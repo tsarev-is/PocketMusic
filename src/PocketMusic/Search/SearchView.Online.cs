@@ -15,6 +15,7 @@ using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using OnlineAlbumCard = PocketMusic.Core.Search.Online.AlbumCard;
@@ -204,7 +205,7 @@ public sealed partial class SearchView
             line.HorizontalAlignment = HorizontalAlignment.Center;
             lines.Children.Add(line);
             if (source.Failure == SourceFailure.ExcludedPhrase)
-                lines.Children.Add(Ui.Button("Подробности", ShowSoulseekSearchDetails));
+                lines.Children.Add(Ui.Button(Strings.Search_Details, ShowSoulseekSearchDetails));
         }
 
         lines.IsVisible = lines.Children.Count > 0;
@@ -353,12 +354,12 @@ public sealed partial class SearchView
             {
                 var title = raw.Album ?? SoulseekPaths.Name(SoulseekPaths.ReleaseFolder(source.Hit.File.Path));
                 var hasTitle = !string.IsNullOrWhiteSpace(title);
-                yield return Keep(used, "peer-folder:" + folder, title, () => new SettingsRow(hasTitle ? title : "Папка пира",
+                yield return Keep(used, "peer-folder:" + folder, title, () => new SettingsRow(hasTitle ? title : Strings.Search_PeerFolder,
                     activate: () => _model.Host.Open(new SoulseekFolderRef(source.Hit)))
                 {
                     Name = "SoulseekFolderGroup",
                     Description = source.Hit.Peer.Name,
-                    Value = hasTitle ? "Папка пира" : null,
+                    Value = hasTitle ? Strings.Search_PeerFolder : null,
                     Margin = new Thickness(16, 0),
                 });
             }
@@ -543,8 +544,8 @@ public sealed partial class SearchView
     private void ShowSoulseekSearchDetails()
     {
         if (this.FindAncestorOfType<SheetHost>() is { } host)
-            host.Show(new BottomSheet(Ui.Paragraph("Soulseek не ищет по этому запросу", "Title2"),
-                Ui.Paragraph("Сервер Soulseek исключил часть запроса. Измените запрос и попробуйте снова.", "Body")));
+            host.Show(new BottomSheet(Ui.Paragraph(OnlineSearchTexts.SoulseekExcluded, "Title2"),
+                Ui.Paragraph(Strings.Search_SoulseekExcludedText, "Body")));
     }
 
     // The albums of «Всё» are a shelf; its cards are kept between snapshots, so the shelf does not jump back when more albums arrive.
@@ -938,8 +939,8 @@ public sealed partial class SearchView
         var source = string.Join(", ", card.AllSources.Select(r => OnlineSearchTexts.SourceLabel(r.Source)).Distinct());
         if (card.Detail is { Length: > 0 } detail)
             source = detail + " · " + source;
-        var mark = raw.IsLabel ? $"Лейбл · {source}" : source;
-        var phrase = (raw.IsLabel ? $"Лейбл {raw.Title}" : SearchTexts.SpeakArtist(raw.Title)) + ", " + source;
+        var mark = raw.IsLabel ? Loc.Format(Strings.Search_LabelMark, source) : source;
+        var phrase = (raw.IsLabel ? Loc.Format(Strings.Search_SpeakLabel, raw.Title) : SearchTexts.SpeakArtist(raw.Title)) + ", " + source;
         if (card.Owned.State != OwnedState.No)
         {
             mark += " · " + OnlineSearchTexts.OwnedArtist;
@@ -1067,12 +1068,12 @@ public sealed partial class SearchView
         };
         if (copy.Raw.Soulseek is { } soulseek)
         {
-            actions.Add(new("Папка пира", Icons.LibraryMusic, () =>
+            actions.Add(new(Strings.Search_PeerFolder, Icons.LibraryMusic, () =>
             {
                 _model.Host.Open(new SoulseekFolderRef(soulseek.Hit));
                 return null;
             }));
-            actions.Add(new("Подробности", Icons.Info, () =>
+            actions.Add(new(Strings.Search_Details, Icons.Info, () =>
             {
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => SoulseekResultDetails.Show(host, soulseek));
                 return null;

@@ -309,8 +309,8 @@ public sealed class TrackRow : TemplatedControl
         // The badges stand apart from the title; with none, the title keeps the whole width.
         badges.Margin = badges.Children.Count > 0 ? new Thickness(8, 0, 0, 0) : default;
         time.IsVisible = !model.FromNetwork && (model.UnavailableReason == null || model.Duration > TimeSpan.Zero);
-        time.Text = time.IsVisible ? RuDuration.Track(model.Duration) : "";
-        number.Text = RuNumber.Format(model.Number);
+        time.Text = time.IsVisible ? TextFormat.TrackTime(model.Duration) : "";
+        number.Text = TextFormat.Number(model.Number);
         artwork.IsVisible = model.Variant != RowVariant.Album;
         number.IsVisible = !artwork.IsVisible && model.State == TrackState.Idle;
         if (handle == null && model.Variant == RowVariant.Queue)

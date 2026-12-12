@@ -7,6 +7,7 @@ using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Recommendations.Taste;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Recommendations.Facets;
 
@@ -52,7 +53,7 @@ public sealed class FacetStore(LibraryDbWriter writer, TimeProvider clock, ILogg
     private const int ContextDays = 180;
     private const int ExampleCount = 3;
     private const double SureStyle = 0.1;
-    private const string NoStyle = "Разные стили";
+    private static string NoStyle => CoreStrings.Facets_MixedStyles;
 
     private readonly SemaphoreSlim _turn = new(1, 1);
 

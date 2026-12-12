@@ -3,6 +3,7 @@ using PocketMusic.Core.Sources;
 using System.Globalization;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 using PocketMusic.Search;
 
 namespace PocketMusic.Texts;
@@ -16,42 +17,42 @@ public static class DownloadTexts
     /// <summary>
     /// Snackbar feedback for shared links.
     /// </summary>
-    internal const string NoLink = "В тексте нет ссылки",
-        LinkAdded = "Ссылка добавлена в загрузки",
-        AlreadyCollected = "Уже в коллекции";
+    internal static string NoLink => Strings.Downloads_NoLink;
+    internal static string LinkAdded => Strings.Downloads_LinkAdded;
+    internal static string AlreadyCollected => Strings.Downloads_AlreadyCollected;
 
     /// <summary>
     /// Track provenance labels.
     /// </summary>
-    internal const string OriginHeading = "Происхождение файла",
-        Source = "Источник",
-        OpenSource = "Открыть источник",
-        ImportedFile = "Импортирован из файла",
-        Official = "официальный",
-        VideoUpload = "перезаливка или видео",
-        ArtistAccount = "аккаунт исполнителя",
-        Reupload = "перезаливка",
-        Stream = "поток";
+    internal static string OriginHeading => Strings.Downloads_OriginHeading;
+    internal static string Source => Strings.Downloads_Source;
+    internal static string OpenSource => Strings.Downloads_OpenSource;
+    internal static string ImportedFile => Strings.Downloads_ImportedFile;
+    internal static string Official => Strings.Downloads_Official;
+    internal static string VideoUpload => Strings.Downloads_VideoUpload;
+    internal static string ArtistAccount => Strings.Downloads_ArtistAccount;
+    internal static string Reupload => Strings.Downloads_Reupload;
+    internal static string Stream => Strings.Downloads_Stream;
 
     /// <summary>
     /// Labels and status messages for an explicit artist lookup.
     /// </summary>
-    internal const string FindAndDownload = "Найти и скачать",
-        SearchCollection = "Искать в коллекции",
-        Find = "Найти",
-        EnterArtist = "Введите имя исполнителя",
-        FindingTracks = "Ищем треки",
-        NoArtistTracks = "Треки не найдены",
-        ArtistSearchFailed = "Не удалось найти исполнителя",
-        SubmitArtist = "Нажмите «Найти» для поиска по имени";
+    internal static string FindAndDownload => Strings.Downloads_FindAndDownload;
+    internal static string SearchCollection => Strings.Downloads_SearchCollection;
+    internal static string Find => Strings.Downloads_Find;
+    internal static string EnterArtist => Strings.Downloads_EnterArtist;
+    internal static string FindingTracks => Strings.Downloads_FindingTracks;
+    internal static string NoArtistTracks => Strings.Downloads_NoArtistTracks;
+    internal static string ArtistSearchFailed => Strings.Downloads_ArtistSearchFailed;
+    internal static string SubmitArtist => Strings.Downloads_SubmitArtist;
 
-    internal static string DownloadByLink(string source) => "Скачать по ссылке · " + SourceLabel(source);
-    internal static string DownloadTrack(string title) => "Скачать · " + title;
+    internal static string DownloadByLink(string source) => Loc.Format(Strings.Downloads_DownloadByLink, SourceLabel(source));
+    internal static string DownloadTrack(string title) => Loc.Format(Strings.Downloads_DownloadTrack, title);
 
     /// <summary>
     /// The reason of a SoundCloud track that is deleted, private or closed.
     /// </summary>
-    public const string SoundCloudRemoved = "Удалён или закрыт автором";
+    public static string SoundCloudRemoved => Strings.Downloads_SoundCloudRemoved;
 
     /// <summary>
     /// The state of SoundCloud in «Настройки → Источники»: the state of the last operation (the words of the spec), the share of the
@@ -73,83 +74,106 @@ public static class DownloadTexts
     public static string SoundCloudStatus(Core.Sources.SoundCloud.SoundCloudState state, bool enabled = true, TimeZoneInfo? zone = null)
     {
         if (!enabled)
-            return "Выключен";
+            return Strings.Downloads_SourceOff;
         var text = state.Status switch
         {
-            Core.Sources.SoundCloud.SoundCloudStatus.Working => "Работает",
-            Core.Sources.SoundCloud.SoundCloudStatus.Blocked => "Недоступен из текущей сети",
-            Core.Sources.SoundCloud.SoundCloudStatus.NoAnswer => "Не отвечает",
-            Core.Sources.SoundCloud.SoundCloudStatus.Broken => "Ошибка ответа",
+            Core.Sources.SoundCloud.SoundCloudStatus.Working => Strings.Downloads_SourceWorking,
+            Core.Sources.SoundCloud.SoundCloudStatus.Blocked => Strings.Downloads_SourceBlocked,
+            Core.Sources.SoundCloud.SoundCloudStatus.NoAnswer => Strings.Downloads_SourceNoAnswer,
+            Core.Sources.SoundCloud.SoundCloudStatus.Broken => Strings.Downloads_SourceBroken,
             _ => null,
         };
         if (text is null || state.LastAttempt is not { } at)
-            return "За сутки операций не было";
+            return Strings.Downloads_NoOperations;
         var local = TimeZoneInfo.ConvertTime(at, zone ?? TimeZoneInfo.Local);
-        var share = state.Total > 0 ? $" · {state.Ok * 100 / state.Total} % успешных за сутки" : "";
-        return $"{text}{share} · последняя попытка в {local.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+        var share = state.Total > 0 ? " · " + Loc.Format(Strings.Downloads_SuccessShare, state.Ok * 100 / state.Total) : "";
+        return text + share + " · " + Loc.Format(Strings.Downloads_LastAttempt, local.ToString("HH:mm", CultureInfo.InvariantCulture));
     }
 
     internal static string SourceStatus(Core.Sources.YouTube.SourceHealth health)
     {
-        if (health.Total == 0) return "За сутки операций не было";
-        var state = health.ExtractionErrors ? "ошибки извлечения" : health.Blocked ? "недоступен из текущей сети" : "работает";
-        return $"{state} · {health.SuccessPercent} % успешных за сутки";
+        if (health.Total == 0) return Strings.Downloads_NoOperations;
+        var state = health.ExtractionErrors ? Strings.Downloads_SourceExtractionErrors
+            : health.Blocked ? Strings.Downloads_SourceBlockedLower : Strings.Downloads_SourceWorkingLower;
+        return state + " · " + Loc.Format(Strings.Downloads_SuccessShare, health.SuccessPercent);
     }
 
     /// <summary>
     /// The tab and its first segment.
     /// </summary>
-    public const string Downloads = "Загрузки";
+    public static string Downloads => Strings.Downloads_Downloads;
 
     /// <summary>
     /// The second segment.
     /// </summary>
-    public const string Wishlist = "Желаемое";
+    public static string Wishlist => Strings.Downloads_Wishlist;
 
     /// <summary>
     /// The header actions.
     /// </summary>
-    public const string PauseAll = "Пауза всех", ResumeAll = "Продолжить все", WifiOnly = "Только по Wi-Fi";
+    public static string PauseAll => Strings.Downloads_PauseAll;
+    public static string ResumeAll => Strings.Downloads_ResumeAll;
+    public static string WifiOnly => Strings.Downloads_WifiOnly;
 
     /// <summary>
     /// The banner after «Стоп» in the task manager.
     /// </summary>
-    public const string StoppedBanner = "Загрузки приостановлены", Continue = "Продолжить";
+    public static string StoppedBanner => Strings.Downloads_StoppedBanner;
+    public static string Continue => Strings.Downloads_Continue;
 
     /// <summary>
     /// The empty state of «Загрузки».
     /// </summary>
-    public const string EmptyTitle = "Загрузок нет", EmptyText = "Скачивайте из поиска или делитесь ссылкой с приложением", FindMusic = "Найти музыку";
+    public static string EmptyTitle => Strings.Downloads_EmptyTitle;
+    public static string EmptyText => Strings.Downloads_EmptyText;
+    public static string FindMusic => Strings.Downloads_FindMusic;
 
     /// <summary>
     /// The empty state of «Желаемое».
     /// </summary>
-    public const string WishlistEmptyTitle = "Пока пусто", WishlistEmptyText = "Добавляйте сюда треки и альбомы, которых нет в библиотеке";
+    public static string WishlistEmptyTitle => Strings.Downloads_WishlistEmptyTitle;
+    public static string WishlistEmptyText => Strings.Downloads_WishlistEmptyText;
 
     /// <summary>
     /// «Очистить» of «Готово».
     /// </summary>
-    public const string Clear = "Очистить";
+    public static string Clear => Strings.Downloads_Clear;
 
     /// <summary>
     /// The sheet «Нужен ваш выбор».
     /// </summary>
-    public const string ChoiceTitle = "Нужен ваш выбор", NoneFits = "Ни один не подходит", Preview = "Послушать фрагмент";
+    public static string ChoiceTitle => Strings.Downloads_ChoiceTitle;
+    public static string NoneFits => Strings.Downloads_NoneFits;
+    public static string Preview => Strings.Downloads_Preview;
 
     /// <summary>
     /// The confirmation of a cancel.
     /// </summary>
-    public const string KeepDownloading = "Не отменять", CancelDownload = "Отменить загрузку";
+    public static string KeepDownloading => Strings.Downloads_KeepDownloading;
+    public static string CancelDownload => Strings.Downloads_CancelDownload;
 
     /// <summary>
     /// The sheet «Подробности».
     /// </summary>
-    public const string Details = "Подробности";
+    public static string Details => Strings.Downloads_Details;
 
     /// <summary>
     /// The notification channel and its actions.
     /// </summary>
-    public const string Channel = "Загрузки", Pause = "Пауза", Open = "Открыть";
+    public static string Channel => Strings.Downloads_Channel;
+    public static string Pause => Strings.Downloads_Pause;
+    public static string Open => Strings.Downloads_Open;
+
+    /// <summary>
+    /// The text of the notification while an episode downloads.
+    /// </summary>
+    /// <param name="title">
+    /// The episode.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Episode(string title) => Loc.Format(Strings.Downloads_Episode, title);
 
     /// <summary>
     /// The parent shows the progress of its tracks: «3 из 12».
@@ -161,7 +185,7 @@ public static class DownloadTexts
     /// The text.
     /// </returns>
     public static string Count(DownloadProgress progress) =>
-        RuNumber.Format(progress.Imported) + " из " + RuNumber.Format(progress.Total);
+        Loc.Format(Strings.Downloads_Progress, TextFormat.Number(progress.Imported), TextFormat.Number(progress.Total));
 
     /// <summary>
     /// The title of a section.
@@ -174,11 +198,11 @@ public static class DownloadTexts
     /// </returns>
     public static string SectionTitle(DownloadSection section) => section switch
     {
-        DownloadSection.NeedsAction => "Нужно ваше действие",
-        DownloadSection.Errors => "Ошибки",
-        DownloadSection.Active => "Активные",
-        DownloadSection.Waiting => "Ожидают",
-        _ => "Готово",
+        DownloadSection.NeedsAction => Strings.Downloads_SectionNeedsAction,
+        DownloadSection.Errors => Strings.Downloads_SectionErrors,
+        DownloadSection.Active => Strings.Downloads_SectionActive,
+        DownloadSection.Waiting => Strings.Downloads_SectionWaiting,
+        _ => Strings.Downloads_Done,
     };
 
     /// <summary>
@@ -192,30 +216,30 @@ public static class DownloadTexts
     /// </returns>
     public static string ActionLabel(DownloadAction action) => action switch
     {
-        DownloadAction.EnableSource => "Включить",
-        DownloadAction.FindArtist => "Найти исполнителя",
-        DownloadAction.RetryLater => "Повторить позже",
-        DownloadAction.ChooseVersion => "Выбрать версию",
-        DownloadAction.SignIn => "Войти",
-        DownloadAction.FreeSpace => "Освободить место",
-        DownloadAction.GrantAccess => "Дать доступ",
-        DownloadAction.DownloadOverMobile => "Скачать по мобильной сети",
-        DownloadAction.NetworkSettings => "Настройки сети",
-        DownloadAction.Resume => "Продолжить",
-        DownloadAction.Pause => "Пауза",
-        DownloadAction.StartAgain => "Запустить снова",
-        DownloadAction.ContinueNow => "Продолжить сейчас",
-        DownloadAction.Retry => "Повторить",
-        DownloadAction.RetryAlbum => "Повторить альбом",
-        DownloadAction.DownloadMissingTracks => "Скачать недостающие треки",
-        DownloadAction.OtherSource => "Другой источник",
+        DownloadAction.EnableSource => Strings.Downloads_ActionEnableSource,
+        DownloadAction.FindArtist => Strings.Downloads_ActionFindArtist,
+        DownloadAction.RetryLater => Strings.Downloads_ActionRetryLater,
+        DownloadAction.ChooseVersion => Strings.Downloads_ActionChooseVersion,
+        DownloadAction.SignIn => Strings.Downloads_ActionSignIn,
+        DownloadAction.FreeSpace => Strings.Downloads_ActionFreeSpace,
+        DownloadAction.GrantAccess => Strings.Downloads_ActionGrantAccess,
+        DownloadAction.DownloadOverMobile => Strings.Downloads_ActionDownloadOverMobile,
+        DownloadAction.NetworkSettings => Strings.Downloads_ActionNetworkSettings,
+        DownloadAction.Resume => Strings.Downloads_ActionResume,
+        DownloadAction.Pause => Pause,
+        DownloadAction.StartAgain => Strings.Downloads_ActionStartAgain,
+        DownloadAction.ContinueNow => Strings.Downloads_ActionContinueNow,
+        DownloadAction.Retry => Strings.Downloads_ActionRetry,
+        DownloadAction.RetryAlbum => Strings.Downloads_ActionRetryAlbum,
+        DownloadAction.DownloadMissingTracks => Strings.Downloads_ActionDownloadMissingTracks,
+        DownloadAction.OtherSource => Strings.Downloads_ActionOtherSource,
         DownloadAction.FindAndDownload => FindAndDownload,
-        DownloadAction.Remove => "Убрать",
-        DownloadAction.UpdateExtractor => "Обновить yt-dlp",
-        DownloadAction.DownloadAgain => "Скачать снова",
-        DownloadAction.AddToWishlist => "В список желаний",
-        DownloadAction.Open or DownloadAction.OpenReview => "Открыть",
-        DownloadAction.Cancel => "Отменить",
+        DownloadAction.Remove => Strings.Downloads_ActionRemove,
+        DownloadAction.UpdateExtractor => Strings.Downloads_ActionUpdateExtractor,
+        DownloadAction.DownloadAgain => Strings.Downloads_ActionDownloadAgain,
+        DownloadAction.AddToWishlist => Strings.Downloads_ActionAddToWishlist,
+        DownloadAction.Open or DownloadAction.OpenReview => Open,
+        DownloadAction.Cancel => Strings.Downloads_ActionCancel,
         DownloadAction.Follow => FollowTexts.Follow,
         DownloadAction.AddAnyway => RecheckTexts.AddAnyway,
         DownloadAction.ListenNew => RecheckTexts.Listen,
@@ -233,12 +257,12 @@ public static class DownloadTexts
     /// </returns>
     public static string SourceLabel(string? source) => source switch
     {
-        "Discography" => "Дискография",
+        "Discography" => Strings.Downloads_SourceDiscography,
         "YouTubeMusic" => "YouTube Music",
         "YouTube" => "YouTube",
         "SoundCloud" => "SoundCloud",
         Core.Sources.SourceIds.Telegram => "Telegram",
-        null or "" => "Источник",
+        null or "" => Source,
         _ => source,
     };
 
@@ -259,7 +283,7 @@ public static class DownloadTexts
     /// <summary>
     /// The caption of a replacement candidate row, before the track.
     /// </summary>
-    public const string BetterCopyFor = "Копия лучше для: ";
+    public static string BetterCopyFor => Strings.Downloads_BetterCopyFor;
 
     // A repair downloads the same copy again and keeps its own caption «Исправление файла».
     private static bool IsBetterCopy(DownloadJob job) => job is { IsReplacement: true, RepairFileId: null };
@@ -274,11 +298,11 @@ public static class DownloadTexts
     /// The text.
     /// </returns>
     public static string SourceLine(DownloadJob job) =>
-        (job.RepairFileId is not null ? "Исправление файла · " : "")
+        (job.RepairFileId is not null ? Strings.Downloads_FileRepair + " · " : "")
         + (job is { Kind: DownloadKind.Album, Discography.Subscription: true } ? FollowTexts.DownloadLabel + " · " : "")
         + (job is { FromRecheck: true, ParentId: null } ? RecheckTexts.Label + " · " : "")
         + (job.Quality is { Length: > 0 } quality ? SourceLabel(job.Source) + " · " + quality : SourceLabel(job.Source))
-        + (job.Link?.EditionMismatch == true ? " · Расхождение с изданием" : "");
+        + (job.Link?.EditionMismatch == true ? " · " + Strings.Downloads_EditionMismatch : "");
 
     /// <summary>
     /// A copy in the sheet «Нужен ваш выбор»: title, version, source, quality and length.
@@ -321,13 +345,13 @@ public static class DownloadTexts
     /// An edition offered for an album of «Желаемое»: the version, the artist, the source, the tracks, the quality and the length.
     /// </summary>
     internal static string AlbumLine(Core.Acquisition.Discography.DiscographyEdition edition) => AlbumLine(edition.Title, edition.Artist, edition.Date,
-        edition.Source, RuPlural.Track.Count(edition.Tracks.Count), null, edition.Tracks.Select(track => track.DurationMs));
+        edition.Source, Nouns.Track.Count(edition.Tracks.Count), null, edition.Tracks.Select(track => track.DurationMs));
 
     /// <summary>
     /// A copy that lacks some tracks of the edition the owner chose.
     /// </summary>
     internal static string AlbumLine(Core.Acquisition.Discography.AlbumCandidate copy, int total) => AlbumLine(copy.Copy.Title, copy.Copy.Artist, null, copy.Copy.Source,
-        $"{copy.Matches.Count} из {RuPlural.Track.Count(total)}", copy.Copy.Format, copy.Matches.Values.Select(track => track.DurationMs));
+        Loc.Format(Strings.Downloads_Progress, copy.Matches.Count, Nouns.Track.Count(total)), copy.Copy.Format, copy.Matches.Values.Select(track => track.DurationMs));
 
     private static string AlbumLine(string title, string? artist, string? date, string source, string tracks, Core.Sources.AudioFormat? format,
         IEnumerable<long?> lengths)
@@ -337,7 +361,7 @@ public static class DownloadTexts
         return string.Join(" · ", new[]
         {
             title, versions.Count > 0 ? string.Join(" · ", versions) : null, artist, date, SourceLabel(source), tracks,
-            format is null ? "качество не указано" : new PocketMusic.Core.Search.Matching.QualityFacts(format.Codec, format.BitrateKbps).Caption,
+            format is null ? Strings.Downloads_QualityUnknown : new PocketMusic.Core.Search.Matching.QualityFacts(format.Codec, format.BitrateKbps).Caption,
             known.Count > 0 && known.All(length => length > 0) ? Length(known.Sum(length => length!.Value)) : null,
         }.Where(part => !string.IsNullOrEmpty(part)));
     }
@@ -366,53 +390,55 @@ public static class DownloadTexts
     public static string Status(DownloadJob job, DownloadProgress? progress = null) => job.State switch
     {
         DownloadState.Failed when job.Source == SourceIds.Telegram =>
-            job.ErrorDetail?.StartsWith("archive_rejected", StringComparison.Ordinal) == true ? "Архив не импортирован" : "Не удалось скачать",
-        _ when job.Reason == DownloadReason.ConnectionLost => "Соединение потеряно",
+            job.ErrorDetail?.StartsWith("archive_rejected", StringComparison.Ordinal) == true ? Strings.Downloads_ArchiveRejected : Strings.Downloads_DownloadFailed,
+        _ when job.Reason == DownloadReason.ConnectionLost => Strings.Downloads_ConnectionLost,
         _ when job.Reason == DownloadReason.PeerQueued => int.TryParse(job.ErrorDetail, out var position)
-            ? $"В очереди у пира · позиция {position}" : "В очереди у пира",
+            ? Loc.Format(Strings.Downloads_PeerQueuedAt, position) : Strings.Downloads_PeerQueued,
         _ when job.Source == SourceIds.Soulseek && job.Reason == DownloadReason.ChoiceRequired && job.ErrorDetail == "soulseek_peer_unavailable"
-            => "Нужен ваш выбор · пир недоступен",
-        DownloadState.Queued when job.Source == SourceIds.Soulseek && job.StopKind == StopKind.None => "Ждёт очереди",
-        DownloadState.Failed when job is { RepairFileId: not null, Reason: DownloadReason.Unavailable } => "Источник недоступен",
+            => Strings.Downloads_ChoicePeerUnavailable,
+        DownloadState.Queued when job.Source == SourceIds.Soulseek && job.StopKind == StopKind.None => Strings.Downloads_WaitingInLine,
+        DownloadState.Failed when job is { RepairFileId: not null, Reason: DownloadReason.Unavailable } => Strings.Downloads_SourceUnavailable,
         DownloadState.Failed when job is { IsReplacement: true, ErrorDetail: "source_changed" } => Reason(DownloadReason.TargetChanged),
-        DownloadState.Publishing when job.IsReplacement => "Заменяем файл",
+        DownloadState.Publishing when job.IsReplacement => Strings.Downloads_ReplacingFile,
         DownloadState.Cancelled when job is { IsReplacement: true, Reason: not DownloadReason.None } => Reason(job.Reason),
         DownloadState.Imported when job.Reason == DownloadReason.AwaitingReview => AwaitingReview(job.ErrorDetail),
         DownloadState.Imported when job.Reason is DownloadReason.AlreadyThisCopy or DownloadReason.DifferentRecording
             or DownloadReason.ReviewReplaced or DownloadReason.ReviewKept or DownloadReason.QualityNotConfirmed
             or DownloadReason.AlbumWaiting => Reason(job.Reason),
-        DownloadState.Failed when job.ErrorDetail == "album_format_mismatch" => "Формат трека отличается от формата альбома",
+        DownloadState.Failed when job.ErrorDetail == "album_format_mismatch" => Strings.Downloads_AlbumFormatMismatch,
         _ when job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Failed or DownloadState.Imported }
-            && progress is { } result => $"Скачано {result.AlbumsDone} из {result.Albums}" +
-                (result.NotFound > 0 ? $" · {result.NotFound} {(result.NotFound == 1 ? "не найден" : "не найдено")}" : ""),
+            && progress is { } result => Loc.Format(Strings.Downloads_DownloadedOf, result.AlbumsDone, result.Albums) +
+                (result.NotFound > 0 ? " · " + Loc.Count("Downloads.NotFound", result.NotFound) : ""),
         _ when job is { Kind: DownloadKind.Discography, Discography: not null, State: DownloadState.Downloading }
-            && progress is { } batch => $"{batch.AlbumsDone}/{batch.Albums} {RuPlural.Album.Form(batch.Albums)} · {Tracks(batch)}",
-        _ when job is { Kind: DownloadKind.Album, Discography.Handled: true } => "Убрано из ошибок",
-        _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.NoMatchingCopy } => "Нет источника",
+            && progress is { } batch => $"{batch.AlbumsDone}/{batch.Albums} {Nouns.Album.Form(batch.Albums)} · {Tracks(batch)}",
+        _ when job is { Kind: DownloadKind.Album, Discography.Handled: true } => Strings.Downloads_RemovedFromErrors,
+        _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.NoMatchingCopy } => Strings.Downloads_NoSource,
         _ when job is { Kind: DownloadKind.Album, Discography: not null, Reason: DownloadReason.PartialAlbum }
-            && progress is { } partial => job.Source == SourceIds.Soulseek ? $"Скачано {partial.Imported} из {partial.Total}" : $"{partial.Imported} из {partial.Total}",
+            && progress is { } partial => Loc.Format(job.Source == SourceIds.Soulseek ? Strings.Downloads_DownloadedOf : Strings.Downloads_Progress,
+                partial.Imported, partial.Total),
         DownloadState.Queued when job.RunsAtNight => RecheckTexts.NextNight,
-        DownloadState.Queued when job.StopKind == StopKind.SystemStopped => "Приостановлено системой, продолжится само",
+        DownloadState.Queued when job.StopKind == StopKind.SystemStopped => Strings.Downloads_SystemStopped,
         DownloadState.Queued or DownloadState.Downloading or DownloadState.Failed or DownloadState.Imported when job.Reason != DownloadReason.EmptyPlaylist && job.Link is { Available: int available, Total: int total } && available < total =>
-            $"Частичный плейлист: {available} из {total} доступны",
-        DownloadState.Queued => "В очереди",
-        _ when job.Reason == DownloadReason.Live && job.ErrorDetail == "is_upcoming" => "Ссылка распознана, но премьера ещё не началась",
+            Loc.Format(Strings.Downloads_PartialPlaylist, available, total),
+        DownloadState.Queued => Strings.Downloads_Queued,
+        _ when job.Reason == DownloadReason.Live && job.ErrorDetail == "is_upcoming" => Strings.Downloads_PremiereNotStarted,
         _ when job.Source == "SoundCloud" && job.Reason is DownloadReason.Unavailable or DownloadReason.Private => SoundCloudRemoved,
-        _ when job.Link is not null && job.Reason == DownloadReason.Unavailable => "Недоступно",
-        _ when job.ParentId is not null && job.Reason == DownloadReason.Private => "Удалено или недоступно",
-        DownloadState.Resolving when job.Kind == DownloadKind.Link => "Разбираем ссылку",
-        DownloadState.Resolving => "Ищем источник",
+        _ when job.Link is not null && job.Reason == DownloadReason.Unavailable => Strings.Downloads_Unavailable,
+        _ when job.ParentId is not null && job.Reason == DownloadReason.Private => Strings.Downloads_DeletedOrUnavailable,
+        DownloadState.Resolving when job.Kind == DownloadKind.Link => Strings.Downloads_ReadingLink,
+        DownloadState.Resolving => Strings.Downloads_FindingSource,
         DownloadState.Downloading when progress is not null => Count(progress),
-        DownloadState.Downloading => "Скачивается",
-        DownloadState.Verifying => "Проверяем файл",
-        DownloadState.Publishing => "Добавляем в коллекцию",
+        DownloadState.Downloading => Strings.Downloads_Downloading,
+        DownloadState.Verifying => Strings.Downloads_CheckingFile,
+        DownloadState.Publishing => Strings.Downloads_AddingToCollection,
         DownloadState.Imported when job.Reason == DownloadReason.AlreadyInCollection => AlreadyCollected,
-        DownloadState.Imported when progress is not null => "Готово · " + Count(progress),
-        DownloadState.Imported => "Готово",
-        DownloadState.Paused when job.StopKind == StopKind.UserStop => "Приостановлено",
-        DownloadState.Paused => "На паузе",
-        DownloadState.Cancelled => "Отменено",
-        DownloadState.Failed when job.Reason == DownloadReason.PartialAlbum && progress is not null => "Скачано частично: " + Count(progress),
+        DownloadState.Imported when progress is not null => Loc.Format(Strings.Downloads_DoneProgress, Count(progress)),
+        DownloadState.Imported => Strings.Downloads_Done,
+        DownloadState.Paused when job.StopKind == StopKind.UserStop => Strings.Downloads_Stopped,
+        DownloadState.Paused => Strings.Downloads_Paused,
+        DownloadState.Cancelled => Strings.Downloads_Cancelled,
+        DownloadState.Failed when job.Reason == DownloadReason.PartialAlbum && progress is not null =>
+            Loc.Format(Strings.Downloads_PartlyDownloadedProgress, Count(progress)),
         _ => Reason(job.Reason, job.Source),
     };
 
@@ -426,12 +452,12 @@ public static class DownloadTexts
     /// <returns>
     /// «Ждёт проверки: другой ISRC» and the like.
     /// </returns>
-    public static string AwaitingReview(string? conflict) => Reason(DownloadReason.AwaitingReview) + ": " + conflict switch
+    public static string AwaitingReview(string? conflict) => Loc.Format(Strings.Downloads_AwaitingReviewBecause, conflict switch
     {
-        FileSwapService.IsrcConflict => "другой ISRC",
-        FileSwapService.RecordingConflict => "источник называет другую запись",
-        _ => "нет уверенности, что запись та же",
-    };
+        FileSwapService.IsrcConflict => Strings.Downloads_ConflictIsrc,
+        FileSwapService.RecordingConflict => Strings.Downloads_ConflictRecording,
+        _ => Strings.Downloads_ConflictUncertain,
+    });
 
     /// <summary>
     /// What happened, for a wait or an error.
@@ -447,61 +473,61 @@ public static class DownloadTexts
     /// </returns>
     public static string Reason(DownloadReason reason, string? source = null) => reason switch
     {
-        _ when source == SourceIds.Telegram => "Не удалось скачать",
+        _ when source == SourceIds.Telegram => Strings.Downloads_DownloadFailed,
         DownloadReason.Unavailable or DownloadReason.Private when source == "SoundCloud" => SoundCloudRemoved,
-        DownloadReason.SourceDisabled when source == SourceIds.Soulseek => "Soulseek выключен",
-        DownloadReason.PeerQueued => "В очереди у пира",
-        DownloadReason.PeerUnavailable => "Пир недоступен",
-        DownloadReason.ConnectionLost => "Соединение потеряно",
-        DownloadReason.SourceDisabled when source == "SoundCloud" => "Источник SoundCloud выключен",
-        DownloadReason.SubscriptionOnly => "Только по подписке " + SourceLabel(source is null or "" ? "SoundCloud" : source),
-        DownloadReason.RegionRestricted => "Недоступен в вашем регионе",
-        DownloadReason.WifiRequired => "Ждёт Wi-Fi",
-        DownloadReason.NoNetwork when source is SourceIds.Bandcamp or SourceIds.Soulseek => "Ждёт сети",
-        DownloadReason.NoNetwork => "Нет сети",
-        DownloadReason.LowSpace => "Мало места",
+        DownloadReason.SourceDisabled when source == SourceIds.Soulseek => Strings.Downloads_ReasonSoulseekOff,
+        DownloadReason.PeerQueued => Strings.Downloads_PeerQueued,
+        DownloadReason.PeerUnavailable => Strings.Downloads_ReasonPeerUnavailable,
+        DownloadReason.ConnectionLost => Strings.Downloads_ConnectionLost,
+        DownloadReason.SourceDisabled when source == "SoundCloud" => Strings.Downloads_ReasonSoundCloudOff,
+        DownloadReason.SubscriptionOnly => Loc.Format(Strings.Downloads_ReasonSubscriptionOnly, SourceLabel(source is null or "" ? "SoundCloud" : source)),
+        DownloadReason.RegionRestricted => Strings.Downloads_ReasonRegionRestricted,
+        DownloadReason.WifiRequired => Strings.Downloads_ReasonWifiRequired,
+        DownloadReason.NoNetwork when source is SourceIds.Bandcamp or SourceIds.Soulseek => Strings.Downloads_ReasonWaitingForNetwork,
+        DownloadReason.NoNetwork => Strings.Downloads_ReasonNoNetwork,
+        DownloadReason.LowSpace => Strings.Downloads_ReasonLowSpace,
         DownloadReason.RecheckMismatch => RecheckTexts.Mismatch,
-        DownloadReason.SignInRequired => "Нужен вход",
-        DownloadReason.FileAccessRequired => "Нужен доступ к файлам",
-        DownloadReason.ChoiceRequired => "Нужен ваш выбор",
-        DownloadReason.ScheduleRefused => "Система не дала запустить загрузку",
-        DownloadReason.Blocked => SourceLabel(source) + " недоступен из текущей сети. Попробуйте позже или выберите другой источник.",
-        DownloadReason.Unavailable => "Удалено или скрыто владельцем",
-        DownloadReason.Protected => "Защищено, скачать нельзя",
-        DownloadReason.ExtractorBroken => "Загрузчик не справился с источником. Обновите yt-dlp.",
-        DownloadReason.VerificationFailed => "Файл не прошёл проверку",
-        DownloadReason.CheckInterrupted => "Проверка прервалась: приложение закрылось",
-        DownloadReason.PartialAlbum => "Скачано частично",
-        DownloadReason.Lost => "Файл потерян при импорте",
-        DownloadReason.NoMatchingCopy => "Подходящей копии нет",
+        DownloadReason.SignInRequired => Strings.Downloads_ReasonSignInRequired,
+        DownloadReason.FileAccessRequired => Strings.Downloads_ReasonFileAccessRequired,
+        DownloadReason.ChoiceRequired => ChoiceTitle,
+        DownloadReason.ScheduleRefused => Strings.Downloads_ReasonScheduleRefused,
+        DownloadReason.Blocked => Loc.Format(Strings.Downloads_ReasonBlocked, SourceLabel(source)),
+        DownloadReason.Unavailable => Strings.Downloads_ReasonUnavailable,
+        DownloadReason.Protected => Strings.Downloads_ReasonProtected,
+        DownloadReason.ExtractorBroken => Strings.Downloads_ReasonExtractorBroken,
+        DownloadReason.VerificationFailed => Strings.Downloads_ReasonVerificationFailed,
+        DownloadReason.CheckInterrupted => Strings.Downloads_ReasonCheckInterrupted,
+        DownloadReason.PartialAlbum => Strings.Downloads_ReasonPartialAlbum,
+        DownloadReason.Lost => Strings.Downloads_ReasonLost,
+        DownloadReason.NoMatchingCopy => Strings.Downloads_ReasonNoMatchingCopy,
         DownloadReason.AlreadyInCollection => AlreadyCollected,
-        DownloadReason.SourceDisabled when source == SourceIds.Bandcamp => "Источник Bandcamp выключен",
-        DownloadReason.SourceDisabled => "Источник YouTube выключен",
-        DownloadReason.PurchaseRequired => "Только при покупке на Bandcamp",
+        DownloadReason.SourceDisabled when source == SourceIds.Bandcamp => Strings.Downloads_ReasonBandcampOff,
+        DownloadReason.SourceDisabled => Strings.Downloads_ReasonYouTubeOff,
+        DownloadReason.PurchaseRequired => Strings.Downloads_ReasonPurchaseRequired,
         DownloadReason.ResponseBroken when source == SourceIds.Bandcamp => OnlineSearchTexts.BandcampBroken,
-        DownloadReason.ResponseBroken => "Не удалось прочитать ответ источника. Попробуйте позже или обновите приложение",
-        DownloadReason.Channel => "Скачать канал по ссылке нельзя",
-        DownloadReason.Unsupported => "Ссылка не поддерживается",
-        DownloadReason.Bandcamp => "Найдите трек или альбом в Bandcamp через «Найти и скачать»",
-        DownloadReason.EmptyPlaylist => "Ни один элемент плейлиста не доступен",
-        DownloadReason.AgeRestricted => "Недоступно: ограничено по возрасту",
-        DownloadReason.Private => "Недоступно: удалено или приватно",
-        DownloadReason.Live => "Ссылка распознана, но это идущая трансляция",
-        DownloadReason.NoAudio => "Ссылка распознана, но аудио по ней нет",
-        DownloadReason.MuxedOnly => "Ссылка распознана, но отдельной аудиодорожки нет",
-        DownloadReason.DrcOnly => "Нет обычного аудиопотока",
-        DownloadReason.TargetChanged => "Файл трека изменился",
-        DownloadReason.TargetRemoved => "Трек удалён",
-        DownloadReason.TargetRevoked => "Замена отозвана",
-        DownloadReason.AlreadyThisCopy => "Уже эта копия",
-        DownloadReason.AwaitingReview => "Ждёт проверки",
-        DownloadReason.DifferentRecording => "Другая запись, замены нет",
-        DownloadReason.ReviewReplaced => "Заменено",
-        DownloadReason.ReviewKept => "Оставлен прежний файл",
-        DownloadReason.QualityNotConfirmed => "Качество не подтвердилось",
-        DownloadReason.AlbumWaiting => "Ждёт остальные треки альбома",
-        DownloadReason.FormatUnsupported => "Ссылка распознана, но этот формат не скачивается",
-        DownloadReason.Other => "Не удалось скачать. Попробуйте ещё раз.",
+        DownloadReason.ResponseBroken => Strings.Downloads_ReasonResponseBroken,
+        DownloadReason.Channel => Strings.Downloads_ReasonChannel,
+        DownloadReason.Unsupported => Strings.Downloads_ReasonUnsupported,
+        DownloadReason.Bandcamp => Strings.Downloads_ReasonBandcamp,
+        DownloadReason.EmptyPlaylist => Strings.Downloads_ReasonEmptyPlaylist,
+        DownloadReason.AgeRestricted => Strings.Downloads_ReasonAgeRestricted,
+        DownloadReason.Private => Strings.Downloads_ReasonPrivate,
+        DownloadReason.Live => Strings.Downloads_ReasonLive,
+        DownloadReason.NoAudio => Strings.Downloads_ReasonNoAudio,
+        DownloadReason.MuxedOnly => Strings.Downloads_ReasonMuxedOnly,
+        DownloadReason.DrcOnly => Strings.Downloads_ReasonDrcOnly,
+        DownloadReason.TargetChanged => Strings.Downloads_ReasonTargetChanged,
+        DownloadReason.TargetRemoved => Strings.Downloads_ReasonTargetRemoved,
+        DownloadReason.TargetRevoked => Strings.Downloads_ReasonTargetRevoked,
+        DownloadReason.AlreadyThisCopy => Strings.Downloads_ReasonAlreadyThisCopy,
+        DownloadReason.AwaitingReview => Strings.Downloads_ReasonAwaitingReview,
+        DownloadReason.DifferentRecording => Strings.Downloads_ReasonDifferentRecording,
+        DownloadReason.ReviewReplaced => Strings.Downloads_ReasonReviewReplaced,
+        DownloadReason.ReviewKept => Strings.Downloads_ReasonReviewKept,
+        DownloadReason.QualityNotConfirmed => Strings.Downloads_ReasonQualityNotConfirmed,
+        DownloadReason.AlbumWaiting => Strings.Downloads_ReasonAlbumWaiting,
+        DownloadReason.FormatUnsupported => Strings.Downloads_ReasonFormatUnsupported,
+        DownloadReason.Other => Strings.Downloads_ReasonOther,
         _ => "",
     };
 
@@ -538,20 +564,22 @@ public static class DownloadTexts
     public static string Transfer(long done, long? total, long? speed)
     {
         var parts = new List<string>();
-        parts.Add(total is > 0 ? Megabytes(done) + " / " + RuSize.Format(total.Value) : Megabytes(done) + " МБ");
+        parts.Add(total is > 0 ? Megabytes(done) + " / " + TextFormat.Size(total.Value) : Loc.Format(Strings.Downloads_Megabytes, Megabytes(done)));
         if (speed is > 0)
         {
-            parts.Add(RuSize.Format(speed.Value) + "/с");
+            parts.Add(Loc.Format(Strings.Downloads_Speed, TextFormat.Size(speed.Value)));
         }
 
         if (total is > 0 && speed is > 0)
         {
             var seconds = Math.Max(1, (total.Value - done) / speed.Value);
-            parts.Add("~" + (seconds < 60 ? seconds.ToString(CultureInfo.InvariantCulture) + " с" : RuDuration.Total(TimeSpan.FromSeconds(seconds))));
+            parts.Add("~" + (seconds < 60
+                ? Loc.Format(Strings.Downloads_Seconds, seconds.ToString(CultureInfo.InvariantCulture))
+                : TextFormat.TotalTime(TimeSpan.FromSeconds(seconds))));
         }
         else if (total is null or <= 0)
         {
-            parts.Add("размер неизвестен");
+            parts.Add(Strings.Downloads_SizeUnknown);
         }
 
         return string.Join(" · ", parts);
@@ -567,8 +595,8 @@ public static class DownloadTexts
     /// The question.
     /// </returns>
     public static string CancelQuestion(DownloadKind kind) => kind == DownloadKind.Discography
-        ? "Отменить загрузку дискографии?"
-        : "Отменить загрузку альбома?";
+        ? Strings.Downloads_CancelDiscographyQuestion
+        : Strings.Downloads_CancelAlbumQuestion;
 
     /// <summary>
     /// How many tracks a cancel stops: «Не скачано 7 треков».
@@ -579,7 +607,8 @@ public static class DownloadTexts
     /// <returns>
     /// The text.
     /// </returns>
-    public static string NotDownloaded(int tracks) => (tracks % 10 == 1 && tracks % 100 != 11 ? "Не скачан " : "Не скачано ") + RuPlural.Track.Count(tracks);
+    public static string NotDownloaded(int tracks) =>
+        Loc.Format(Loc.Plural("Downloads.NotDownloaded").Form(tracks), Nouns.Track.Count(tracks));
 
     /// <summary>
     /// The name of the tab TalkBack reads: «Загрузки, 3 активных».
@@ -594,7 +623,7 @@ public static class DownloadTexts
     /// The name, or the title when nothing is active.
     /// </returns>
     public static string TabBadge(string title, int active) =>
-        active > 0 ? title + ", " + RuNumber.Format(active) + " " + (active % 10 == 1 && active % 100 != 11 ? "активная" : "активных") : title;
+        active > 0 ? title + ", " + Loc.Count("Downloads.ActiveCount", active) : title;
 
     /// <summary>
     /// What TalkBack says when a job changes state: only «готово» and «ошибка», once, never percents.
@@ -620,9 +649,9 @@ public static class DownloadTexts
             // A replacement candidate that ended without a switch says how, not «готово».
             DownloadState.Imported when after.Reason is DownloadReason.AwaitingReview or DownloadReason.DifferentRecording
                 or DownloadReason.QualityNotConfirmed or DownloadReason.AlbumWaiting =>
-                "„" + after.Title + "“: " + Status(after),
-            DownloadState.Imported => "„" + after.Title + "“: готово",
-            DownloadState.Failed => "„" + after.Title + "“: ошибка. " + Reason(after.Reason, after.Source),
+                Loc.Format(Strings.Downloads_TitleStatus, after.Title, Status(after)),
+            DownloadState.Imported => Loc.Format(Strings.Downloads_AnnounceDone, after.Title),
+            DownloadState.Failed => Loc.Format(Strings.Downloads_AnnounceFailed, after.Title, Reason(after.Reason, after.Source)),
             _ => null,
         };
     }
@@ -643,19 +672,19 @@ public static class DownloadTexts
     {
         var kind = job.Kind switch
         {
-            DownloadKind.Album when job.Link?.Type == LinkType.Playlist => "Плейлист",
-            DownloadKind.Album => "Альбом",
-            DownloadKind.Discography => "Дискография",
-            DownloadKind.Link => "Ссылка",
-            _ => "Трек",
+            DownloadKind.Album when job.Link?.Type == LinkType.Playlist => Strings.Downloads_KindPlaylist,
+            DownloadKind.Album => Strings.Downloads_KindAlbum,
+            DownloadKind.Discography => Strings.Downloads_KindDiscography,
+            DownloadKind.Link => Strings.Downloads_KindLink,
+            _ => Strings.Downloads_KindTrack,
         };
-        var status = job.Reason == DownloadReason.PeerQueued ? "в очереди у пира"
+        var status = job.Reason == DownloadReason.PeerQueued ? Strings.Downloads_PeerQueuedLower
             : job.State == DownloadState.Downloading && job.Reason == DownloadReason.None && progress is null
-                ? "скачивается" : Status(job, progress).TrimEnd('.');
-        var prefix = job.RepairFileId is not null ? "Исправление файла, "
+                ? Strings.Downloads_DownloadingLower : Status(job, progress).TrimEnd('.');
+        var prefix = job.RepairFileId is not null ? Strings.Downloads_FileRepair + ", "
             : IsBetterCopy(job) ? BetterCopyFor + (job.Artist is { Length: > 0 } artist ? artist + " - " : "") + job.Title + ", "
             : "";
-        return prefix + kind + " „" + job.Title + "“, " + status;
+        return prefix + Loc.Format(Strings.Downloads_RowName, kind, job.Title, status);
     }
 
     /// <summary>
@@ -708,19 +737,19 @@ public static class DownloadTexts
             switch (root.Kind)
             {
                 case DownloadKind.Discography:
-                    return "Дискография " + (root.Artist ?? root.Title) + ": " + progress.AlbumsDone + "/" + progress.Albums + " "
-                        + RuPlural.Album.Form(progress.Albums) + " · " + Tracks(progress);
+                    return Loc.Format(Strings.Downloads_NotificationDiscography, root.Artist ?? root.Title,
+                        progress.AlbumsDone + "/" + progress.Albums + " " + Nouns.Album.Form(progress.Albums) + " · " + Tracks(progress));
                 case DownloadKind.Track:
                     var percent = Percent(root.BytesDone, root.BytesTotal);
-                    return "Скачивается „" + root.Title + "“" + (percent.Length > 0 ? " · " + percent : "");
+                    return Loc.Format(Strings.Downloads_NotificationTrack, root.Title) + (percent.Length > 0 ? " · " + percent : "");
                 default:
-                    return "„" + root.Title + "“: " + Tracks(progress);
+                    return Loc.Format(Strings.Downloads_TitleStatus, root.Title, Tracks(progress));
             }
         }
 
         var all = roots.SelectMany(TracksOf).ToList();
         var sum = DownloadAggregation.ProgressOf(all);
-        return "Загрузки: " + Tracks(sum);
+        return Loc.Format(Strings.Downloads_NotificationAll, Tracks(sum));
     }
 
     private static bool InRun(DownloadJob root, DateTimeOffset? runStarted)
@@ -740,7 +769,7 @@ public static class DownloadTexts
     }
 
     private static string Tracks(DownloadProgress progress) =>
-        progress.Imported + "/" + progress.Total + " " + RuPlural.Track.Form(progress.Total);
+        progress.Imported + "/" + progress.Total + " " + Nouns.Track.Form(progress.Total);
 
     /// <summary>
     /// The lines of «Подробности»: the code, the version of yt-dlp and the times of the stages, without addresses or secrets.
@@ -759,8 +788,8 @@ public static class DownloadTexts
         zone ??= TimeZoneInfo.Local;
         var lines = new List<string>
         {
-            "Код: " + (job.ErrorDetail is { Length: > 0 } code ? "ACQ-" + job.Reason + "/" + code : "ACQ-" + job.Reason),
-            "Версия yt-dlp: " + (job.EngineVersion ?? "нет"),
+            Loc.Format(Strings.Downloads_DetailCode, job.ErrorDetail is { Length: > 0 } code ? "ACQ-" + job.Reason + "/" + code : "ACQ-" + job.Reason),
+            Loc.Format(Strings.Downloads_DetailEngine, job.EngineVersion ?? Strings.Downloads_DetailNone),
         };
         if (job.StageTimes is { Length: > 0 } stages)
         {
@@ -777,25 +806,25 @@ public static class DownloadTexts
 
     private static string StageName(string state) => state switch
     {
-        "queued" => "В очереди",
-        "resolving" => "Ищем источник",
-        "downloading" => "Скачивается",
-        "verifying" => "Проверяем файл",
-        "container_index_retry" => "Скачиваем файл заново",
-        "publishing" => "Добавляем в коллекцию",
-        "imported" => "Готово",
-        "paused" => "На паузе",
-        "waiting_for_network" => "Ждёт сеть",
-        "waiting_for_user" => "Ждёт действия",
-        "failed" => "Ошибка",
-        "cancelled" => "Отменено",
+        "queued" => Strings.Downloads_Queued,
+        "resolving" => Strings.Downloads_FindingSource,
+        "downloading" => Strings.Downloads_Downloading,
+        "verifying" => Strings.Downloads_CheckingFile,
+        "container_index_retry" => Strings.Downloads_StageDownloadingAgain,
+        "publishing" => Strings.Downloads_AddingToCollection,
+        "imported" => Strings.Downloads_Done,
+        "paused" => Strings.Downloads_Paused,
+        "waiting_for_network" => Strings.Downloads_StageWaitingForNetwork,
+        "waiting_for_user" => Strings.Downloads_StageWaitingForUser,
+        "failed" => Strings.Downloads_StageFailed,
+        "cancelled" => Strings.Downloads_Cancelled,
         _ => state,
     };
 
     private static string Megabytes(long bytes)
     {
         var value = Math.Round(bytes / 1_000_000m, bytes < 10_000_000 ? 1 : bytes < 100_000_000 ? 1 : 0, MidpointRounding.AwayFromZero);
-        return RuNumber.Format(value);
+        return TextFormat.Number(value);
     }
 }
 

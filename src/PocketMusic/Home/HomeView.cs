@@ -318,8 +318,8 @@ public sealed partial class HomeView : Grid
         var clock = Ui.Service<TimeProvider>() ?? TimeProvider.System;
         var card = new AlbumCard(album.Title, album.AlbumArtist, DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock);
         if (_large) card.WrapLabels();
-        AutomationProperties.SetName(card, $"Альбом „{album.Title}“, {album.AlbumArtist}" +
-            (TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock.GetUtcNow()) ? ", новый" : ""));
+        AutomationProperties.SetName(card, Loc.Format(Strings.Home_AlbumCard, album.Title, album.AlbumArtist) +
+            (TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock.GetUtcNow()) ? ", " + Strings.Home_New : ""));
         card.Cover.Fallback = ArtworkPlaceholders.ForRelease(album.Id);
         card.Click += (_, _) => _model.OpenAlbum(album);
         if (_model.HasAlbumMenu) card.MenuRequested += () => _model.ShowAlbumMenu(album);
@@ -333,13 +333,13 @@ public sealed partial class HomeView : Grid
         tile.Margin = new Thickness(0, 0, 8, 8);
         var type = item.ObjectType switch
         {
-            ResumeObjectType.Edition => "Подборка",
-            ResumeObjectType.Album => "Альбом",
-            ResumeObjectType.Playlist => "Плейлист",
-            ResumeObjectType.Queue => "Очередь",
-            _ => "Радио",
+            ResumeObjectType.Edition => Strings.Home_TypeEdition,
+            ResumeObjectType.Album => Strings.Home_TypeAlbum,
+            ResumeObjectType.Playlist => Strings.Home_TypePlaylist,
+            ResumeObjectType.Queue => Strings.Home_TypeQueue,
+            _ => Strings.Home_TypeRadio,
         };
-        AutomationProperties.SetName(tile, type == item.Title ? $"{type}, продолжить" : $"{type} „{item.Title}“, продолжить");
+        AutomationProperties.SetName(tile, type == item.Title ? Loc.Format(Strings.Home_ContinueType, type) : Loc.Format(Strings.Home_ContinueItem, type, item.Title));
 
         // Every tile fills its cell: the two of a row are equally wide.
         tile.HorizontalAlignment = HorizontalAlignment.Stretch;

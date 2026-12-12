@@ -8,9 +8,9 @@ internal static class LibraryLabels
 {
     public static string Action(LibraryAction action) => action switch
     {
-        LibraryAction.EditRules => "Изменить правила",
-        LibraryAction.CopyPlaylist => "Сохранить копией",
-        LibraryAction.ToFolder => "В папку…",
+        LibraryAction.EditRules => Strings.Library_EditRules,
+        LibraryAction.CopyPlaylist => Strings.Library_SaveAsCopy,
+        LibraryAction.ToFolder => Strings.Library_ToFolder,
         LibraryAction.LessLike => RecommendationTexts.LessLike,
         LibraryAction.Never => RecommendationTexts.NeverPlay,
         LibraryAction.ExcludeFromRecommendations => RecommendationTexts.ExcludePlaylist,

@@ -7,6 +7,8 @@
         <!-- The repository uses SHA-256 object IDs, which the SDK's git reader rejects; an app needs no Source Link anyway. -->
         <EnableSourceLink>false</EnableSourceLink>
         <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+        <!-- The interface languages: only their satellite assemblies go into the package. -->
+        <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
     </PropertyGroup>
 
     <!-- Default Android SDK and JDK when they sit in the usual places; explicit -p: values still win. -->

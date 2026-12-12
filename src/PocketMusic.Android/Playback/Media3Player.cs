@@ -8,7 +8,7 @@ using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Podcasts;
-using PocketMusic.Core.Radio;
+using PocketMusic.Core.InternetRadio;
 using PocketMusic.Texts;
 using Uri = Android.Net.Uri;
 

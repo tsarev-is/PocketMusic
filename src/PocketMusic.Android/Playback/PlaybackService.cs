@@ -21,8 +21,7 @@ using PocketMusic.Core.Playback.Car;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Podcasts;
-using PocketMusic.Core.Radio;
-using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.InternetRadio;
 using AndroidX.Media3.DataSource;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.DesignSystem;
@@ -66,7 +65,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private IPreviewMarker? _previewMarker;
     private RadioStreamGuard _radioGuard = null!;
     private RadioStations _radioStations = null!;
-    private ExternalServices _external = null!;
+    private StreamingConsents _consents = null!;
     private INetworkStatus _network = null!;
     private INetworkPlayback _networkTracks = null!;
     private Core.Acquisition.DownloadJobStore _downloads = null!;
@@ -134,7 +133,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _podcasts = services.GetRequiredService<PodcastStore>();
         _radioGuard = services.GetRequiredService<RadioStreamGuard>();
         _radioStations = services.GetRequiredService<RadioStations>();
-        _external = services.GetRequiredService<ExternalServices>();
+        _consents = services.GetRequiredService<StreamingConsents>();
         _network = services.GetRequiredService<INetworkStatus>();
         _ = EnsureSnapshotAsync();
         _radioSession = ReadRadioSessionAsync();
@@ -208,8 +207,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         _network.Changed += OnNetworkChanged;
         _episodeDownloads = services.GetRequiredService<PodcastDownloads>();
         _episodeDownloads.Changed += OnEpisodeDownloads;
-        _external.Podcasts.Changed += OnPodcastConsent;
-        _external.InternetRadio.Changed += OnRadioConsent;
+        _consents.Podcasts.Changed += OnPodcastConsent;
+        _consents.InternetRadio.Changed += OnRadioConsent;
         _radioStations.Changed += OnRadioStations;
         _ = RefreshRadioFavoritesAsync();
 
@@ -219,6 +218,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             Enabled = settings.Get(SettingsKeys.SoftFades),
         };
         settings.Changed += OnSettingChanged;
+        Shell.AndroidLanguage.Changed += OnLanguageChanged;
 
         _commands = new(this);
         _forwarding = [.. players.Select(player => new QueueForwardingPlayer(player, _commands))];
@@ -368,6 +368,22 @@ public sealed class PlaybackService : PlaybackLibraryService
             _handler.PostDelayed(_fadeStep, FadeCurve.StepMs);
     }
 
+    protected override void AttachBaseContext(Context? @base) => base.AttachBaseContext(Shell.AndroidLanguage.Wrap(@base));
+
+    // A new interface language: the channel name, the buttons of the notification and Android Auto, the widget and the open lists of
+    // the car are written again; the music goes on.
+    private void OnLanguageChanged(object? sender, EventArgs args)
+    {
+        Post(() =>
+        {
+            Shell.AndroidLanguage.RenameChannel(this, Channel, PlaybackTexts.Channel);
+            _buttons = null;
+            _episodeButtons = false;
+            ShowButtons(_engine.State);
+        });
+        OnTreeChanged();
+    }
+
     private void OnOutput(OutputDevice device)
     {
         _engine.SetOutput(device);
@@ -389,6 +405,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _handler.RemoveCallbacks(_fadeStep);
         _handler.RemoveCallbacks(_crossfadeStep);
         _settings.Changed -= OnSettingChanged;
+        Shell.AndroidLanguage.Changed -= OnLanguageChanged;
         _decks.Deck.LeadChanged -= OnLeadChanged;
         _adapter.Crossfader.Started -= OnCrossfadeStarted;
         _adapter.Crossfader.Finished -= OnCrossfadeFinished;
@@ -408,8 +425,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         _networkTracks.Unavailable -= OnNetworkTrackUnavailable;
         _downloads.NetworkTrackAdopted -= OnNetworkTrackAdopted;
         _episodeDownloads.Changed -= OnEpisodeDownloads;
-        _external.Podcasts.Changed -= OnPodcastConsent;
-        _external.InternetRadio.Changed -= OnRadioConsent;
+        _consents.Podcasts.Changed -= OnPodcastConsent;
+        _consents.InternetRadio.Changed -= OnRadioConsent;
         _radioStations.Changed -= OnRadioStations;
         _radioGuard.Close();
         _output.OutputChanged -= OnOutput;
@@ -593,11 +610,11 @@ public sealed class PlaybackService : PlaybackLibraryService
                 var episodes = await _podcasts.EpisodesAsync().ConfigureAwait(false);
                 await OnMain(() =>
                 {
-                    if (episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected && (_external.Podcasts.Enabled || selected.Downloaded))
+                    if (episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected && (_consents.Podcasts.Enabled || selected.Downloaded))
                     {
                         _fader.Drop();
                         _engine.StartEpisode(selected, EpisodeQueue.For(episodes, segment, selected.PodcastId)
-                            .SkipWhile(e => e.Id != episodeId).Skip(1).Where(e => _external.Podcasts.Enabled || e.Downloaded));
+                            .SkipWhile(e => e.Id != episodeId).Skip(1).Where(e => _consents.Podcasts.Enabled || e.Downloaded));
                     }
                     return true;
                 }).ConfigureAwait(false);
@@ -783,7 +800,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _log.LogWarning(exception, "«Любимое» could not be read for the media session.");
+            _log.LogWarning(exception, "Liked could not be read for the media session.");
         }
     }
 
@@ -797,7 +814,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             {
                 _episodeButtons = true;
                 _buttons = null;
-                SessionButtons.Episode(_session);
+                SessionButtons.Episode(_session, CarTexts.Back15, CarTexts.Forward30);
             }
             return;
         }
@@ -874,7 +891,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     {
         var snapshot = await EnsureSnapshotAsync().ConfigureAwait(false);
         var episode = _restored ? null : await _podcasts.SessionAsync().ConfigureAwait(false);
-        await _external.Podcasts.Ready.ConfigureAwait(false);
+        await _consents.Podcasts.Ready.ConfigureAwait(false);
         var radio = _restored || _radioSession is null ? default : await _radioSession.ConfigureAwait(false);
         return await OnMain(() =>
         {
@@ -883,7 +900,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _restored = true;
                 _engine.Restore(snapshot, installWindow);
                 // A process that ended while a station played: the station comes back paused, its stream is not opened by itself.
-                if (episode is not null && (_external.Podcasts.Enabled || episode.Downloaded))
+                if (episode is not null && (_consents.Podcasts.Enabled || episode.Downloaded))
                     _engine.StartEpisode(episode, restore: true);
                 else if (radio.Station is { } station)
                     _engine.RestoreRadio(station, radio.Favorites);
@@ -1097,8 +1114,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     {
         try
         {
-            await _external.InternetRadio.Ready.ConfigureAwait(false);
-            if (!_external.InternetRadio.Enabled || await _radioStations.SessionAsync().ConfigureAwait(false) is not { } station)
+            await _consents.InternetRadio.Ready.ConfigureAwait(false);
+            if (!_consents.InternetRadio.Enabled || await _radioStations.SessionAsync().ConfigureAwait(false) is not { } station)
                 return (null, []);
             return (station, await _radioStations.FavoritesAsync().ConfigureAwait(false));
         }
@@ -1146,14 +1163,14 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void OnPodcastConsent(object? sender, EventArgs args)
     {
-        if (!_external.Podcasts.Enabled)
+        if (!_consents.Podcasts.Enabled)
             Post(() => _engine.RevokePodcasts());
     }
 
     // «Интернет-радио» switched off: the station stops at once, without the soft fade of a pause (its guard already refuses the next request).
     private void OnRadioConsent(object? sender, EventArgs e)
     {
-        if (!_external.InternetRadio.Enabled)
+        if (!_consents.InternetRadio.Enabled)
             Post(() =>
             {
                 if (!_engine.IsRadio)

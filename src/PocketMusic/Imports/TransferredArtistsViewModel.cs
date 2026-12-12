@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Sources.Imports;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Imports;
 
@@ -35,7 +36,7 @@ public sealed partial class TransferredArtistsViewModel(AccountTransferService t
         {
             logger.LogWarning(exception, "Could not read transferred artists.");
             if (revision == _revision)
-                Message = "Не удалось открыть список";
+                Message = Strings.Transfer_ListFailed;
         }
         finally
         {
@@ -105,7 +106,7 @@ public sealed partial class TransferredArtistsViewModel(AccountTransferService t
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not follow the transferred artist.");
-            Message = "Не удалось подписаться";
+            Message = Strings.Transfer_FollowFailed;
         }
         finally
         {
@@ -132,7 +133,7 @@ public sealed partial class TransferredArtistsViewModel(AccountTransferService t
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not link the subscription to the transferred artist.");
-            Message = "Не удалось обновить список";
+            Message = Strings.Transfer_UpdateFailed;
         }
     }
 }

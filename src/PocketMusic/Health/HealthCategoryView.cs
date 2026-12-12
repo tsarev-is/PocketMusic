@@ -208,7 +208,7 @@ public sealed class HealthCategoryView : UserControl
         var first = group.Copies[0];
         var row = new SettingsRow(first.Title, activate: () => OpenGroup(group))
         {
-            Description = $"{first.Artist} · {RuPlural.Copy.Count(group.Copies.Count)}",
+            Description = $"{first.Artist} · {Nouns.Copy.Count(group.Copies.Count)}",
         };
         return row;
     }

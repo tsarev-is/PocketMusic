@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Sources.Imports;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.Views;
@@ -81,7 +82,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not pick an account export.");
-            Message = "Не удалось открыть файл";
+            Message = Strings.Transfer_OpenFailed;
             Phase = AccountTransferPhase.Error;
         }
     }
@@ -113,7 +114,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
             if (Source == "vk" && export.Kind is ExportArchiveKind.SpotifyAccount or ExportArchiveKind.Takeout)
             {
                 OtherSource = AccountTransferService.Source(export.Kind);
-                Message = "Это выгрузка " + AccountTransferService.SourceName(OtherSource);
+                Message = Loc.Format(Strings.Transfer_OtherExport, AccountTransferService.SourceName(OtherSource));
                 Phase = AccountTransferPhase.Error;
                 return;
             }
@@ -136,7 +137,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not read an account export.");
-            Message = "Не удалось прочитать архив";
+            Message = Strings.Transfer_ReadFailed;
             Phase = AccountTransferPhase.Error;
         }
         finally
@@ -246,7 +247,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not finish an account transfer.");
-            Message = "Не удалось завершить перенос";
+            Message = Strings.Transfer_ApplyFailed;
             Phase = AccountTransferPhase.Error;
         }
     }
@@ -287,7 +288,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not read the effects of removing an account transfer.");
-            Message = "Не удалось показать, что будет удалено";
+            Message = Strings.Transfer_RemovalPreviewFailed;
             return null;
         }
     }
@@ -302,7 +303,7 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not remove an account transfer.");
-            Message = "Не удалось удалить перенесённое";
+            Message = Strings.Transfer_RemoveFailed;
         }
     }
 

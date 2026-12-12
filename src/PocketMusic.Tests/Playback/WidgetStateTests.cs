@@ -186,6 +186,33 @@ public sealed class WidgetStateTests
     }
 
     [Test]
+    public async Task ANewLanguageDrawsTheUnchangedStateAgain()
+    {
+        var clock = new FakeTimeProvider();
+        var shown = new List<(WidgetState? State, string Language)>();
+        var updates = new WidgetUpdates(clock, state => { shown.Add((state, System.Globalization.CultureInfo.CurrentUICulture.Name)); return Task.CompletedTask; });
+        var playback = new CoordinatorPlayback(10);
+        playback.StartAlbum(3);
+        var state = Current(playback);
+        await Flush(updates.UpdateAsync(state));
+        await Flush(updates.UpdateAsync(state));
+        Assert.That(shown, Has.Count.EqualTo(1), "the same state is drawn once");
+
+        // What the app does when the interface language changes: the same state is drawn again, with the texts of the new language.
+        using (TestLanguage.Use("en"))
+            await Flush(updates.RefreshAsync());
+        Assert.That(shown, Has.Count.EqualTo(2));
+        Assert.That(shown[1].State, Is.EqualTo(state));
+        Assert.That(shown[1].Language, Is.EqualTo("en-US"));
+
+        async Task Flush(Task pending)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(250));
+            await pending;
+        }
+    }
+
+    [Test]
     public async Task PauseResumeAndFavoriteRefreshWithinASecondAndPositionTicksDoNothing()
     {
         var playback = new CoordinatorPlayback(2);

@@ -23,6 +23,17 @@ public sealed class ManifestTests
     }
 
     [Test]
+    public void Manifest_DeclaresTheInterfaceLanguages()
+    {
+        var application = Manifest().Root!.Element("application")!;
+        Assert.That(application.Attribute(Android + "localeConfig")?.Value, Is.EqualTo("@xml/locales_config"));
+        var config = XDocument.Load(RepositoryPaths.File("src", "PocketMusic.Android", "Resources", "xml", "locales_config.xml"));
+        var locales = config.Root!.Elements("locale").Select(e => e.Attribute(Android + "name")?.Value);
+        Assert.That(config.Root.Name.LocalName, Is.EqualTo("locale-config"));
+        Assert.That(locales, Is.EqualTo(new[] { "en", "ru" }));
+    }
+
+    [Test]
     public void TargetLevel_IsExplicit36()
     {
         Assert.That(UsesSdk().Attribute(Android + "targetSdkVersion")?.Value, Is.EqualTo("36"));
@@ -175,18 +186,27 @@ public sealed class ManifestTests
     public void HomeWidgetShowsTheTrackAndDescribesEveryButton(string layout, string artHeight, bool heart)
     {
         var view = Resource("layout", layout);
-        var strings = Resource("values", "strings").Elements("string").ToDictionary(e => "@string/" + e.Attribute("name")!.Value, e => e.Value);
+        var strings = Resource("values-ru", "strings").Elements("string").ToDictionary(e => "@string/" + e.Attribute("name")!.Value, e => e.Value);
+        var english = Resource("values", "strings").Elements("string").ToDictionary(e => "@string/" + e.Attribute("name")!.Value, e => e.Value);
         var buttons = view.Descendants("ImageButton").ToArray();
         var expected = new List<string> { "Предыдущий трек", "Играть", "Следующий трек" };
+        var expectedEnglish = new List<string> { "Previous track", "Play", "Next track" };
         if (heart)
+        {
             expected.Insert(0, "Добавить в любимое");
+            expectedEnglish.Insert(0, "Add to Liked");
+        }
+
         Assert.Multiple(() =>
         {
             Assert.That(strings["@string/widget_name"], Is.EqualTo("Pocket Music"));
+            Assert.That(english["@string/widget_name"], Is.EqualTo("Pocket Music"));
             Assert.That(strings["@string/widget_empty"], Is.EqualTo("Нажмите, чтобы выбрать музыку"));
+            Assert.That(english["@string/widget_empty"], Is.EqualTo("Tap to choose music"));
             Assert.That(strings["@string/widget_pause"], Is.EqualTo("Пауза"));
             Assert.That(strings["@string/widget_unlike"], Is.EqualTo("Убрать из любимого"));
             Assert.That(buttons.Select(b => strings[(string)b.Attribute(Android + "contentDescription")!]), Is.EqualTo(expected));
+            Assert.That(buttons.Select(b => english[(string)b.Attribute(Android + "contentDescription")!]), Is.EqualTo(expectedEnglish));
             Assert.That(view.Descendants("TextView").Select(t => (string?)t.Attribute(Android + "id")),
                 Is.EqualTo(new[] { "@+id/widget_title", "@+id/widget_artist" }));
             Assert.That((string?)view.Descendants("ImageView").Single().Attribute(Android + "layout_height"), Is.EqualTo(artHeight));

@@ -329,7 +329,7 @@ public sealed record Edition(long Id, EditionList List, int Slot, DateOnly Day, 
     /// <summary>
     /// «Микс 2»; an edition of «Настроение недели» has a name of its own, «Медленные вечера · пост-рок».
     /// </summary>
-    public string Title => List == EditionCatalog.WeeklyMood && !string.IsNullOrEmpty(Subtitle) ? Subtitle : List.TitleOf(Slot);
+    public string Title => List == EditionCatalog.WeeklyMood && !string.IsNullOrEmpty(Subtitle) ? WeekMood.Localize(Subtitle) : List.TitleOf(Slot);
 
     /// <summary>
     /// The hour of an edition of a list that comes out several times a day, <see langword="null"/> for the others.

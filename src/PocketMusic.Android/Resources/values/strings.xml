@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_name">Pocket Music</string>
-    <string name="widget_empty">Нажмите, чтобы выбрать музыку</string>
-    <string name="widget_open">Сейчас играет</string>
-    <string name="widget_previous">Предыдущий трек</string>
-    <string name="widget_play">Играть</string>
-    <string name="widget_pause">Пауза</string>
-    <string name="widget_next">Следующий трек</string>
-    <string name="widget_like">Добавить в любимое</string>
-    <string name="widget_unlike">Убрать из любимого</string>
+    <string name="widget_empty">Tap to choose music</string>
+    <string name="widget_open">Now Playing</string>
+    <string name="widget_previous">Previous track</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_next">Next track</string>
+    <string name="widget_like">Add to Liked</string>
+    <string name="widget_unlike">Remove from Liked</string>
 </resources>

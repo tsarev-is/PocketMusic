@@ -1,3 +1,4 @@
+using PocketMusic.Core.Text;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -13,7 +14,6 @@ namespace PocketMusic.ViewModels;
 /// </summary>
 public sealed partial class ExtractorSettingsViewModel : ObservableObject
 {
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
     private readonly IExtractorRuntime _runtime;
     private readonly TimeProvider _clock;
     private readonly ILogger<ExtractorSettingsViewModel> _logger;
@@ -119,8 +119,9 @@ public sealed partial class ExtractorSettingsViewModel : ObservableObject
     {
         var local = TimeZoneInfo.ConvertTime(time, _clock.LocalTimeZone);
         return local.Date == _clock.GetLocalNow().Date
-            ? Format(Strings.ExtractorCheckedToday, local.ToString("HH:mm", Russian))
-            : Format(Strings.ExtractorCheckedAt, local.ToString("d MMMM, HH:mm", Russian));
+            ? Format(Strings.ExtractorCheckedToday, local.ToString("HH:mm", CultureInfo.InvariantCulture))
+            : Format(Strings.ExtractorCheckedAt,
+                TextFormat.Current.Date(local.DateTime, withYear: false) + ", " + local.ToString("HH:mm", CultureInfo.InvariantCulture));
     }
 
     public bool HasRollbackHint => RollbackHint is not null;
@@ -181,5 +182,5 @@ public sealed partial class ExtractorSettingsViewModel : ObservableObject
         RollbackCommand.NotifyCanExecuteChanged();
     }
 
-    private static string Format(string template, params object[] values) => string.Format(Russian, template, values);
+    private static string Format(string template, params object[] values) => string.Format(TextFormat.Current.Culture, template, values);
 }

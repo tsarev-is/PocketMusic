@@ -34,7 +34,7 @@ public sealed class CarBrowseTree(CarCatalogue catalogue, ContinueService resume
     /// <summary>
     /// The parent of the tabs.
     /// </summary>
-    public static CarNode Root { get; } = Folder(CarPlace.Root, CarTexts.Home);
+    public static CarNode Root => Folder(CarPlace.Root, CarTexts.Home);
 
     /// <summary>
     /// Reads the items of a list.
@@ -217,7 +217,7 @@ public sealed class CarBrowseTree(CarCatalogue catalogue, ContinueService resume
         return from >= items.Count ? [] : items.Skip((int)from).Take(size).ToArray();
     }
 
-    private static CarNode Radio { get; } = new(CarMediaId.MyRadio, CarTexts.MyRadio) { Icon = CarIcon.Radio };
+    private static CarNode Radio => new(CarMediaId.MyRadio, CarTexts.MyRadio) { Icon = CarIcon.Radio };
 
     // Covers stand in a grid; the tabs themselves and the sections of the library are short lists of names.
     private static IReadOnlyList<CarNode> Tabs { get; } =
@@ -339,7 +339,7 @@ public sealed class CarBrowseTree(CarCatalogue catalogue, ContinueService resume
         var nodes = new List<CarNode>();
         if (await catalogue.TracksAsync(new CarFolder(CarPlace.Liked), cancellationToken).ConfigureAwait(false) is { TrackIds.Count: > 0 and var liked })
         {
-            nodes.Add(Folder(CarPlace.Liked, CarTexts.Liked, RuPlural.Track.Count(liked)));
+            nodes.Add(Folder(CarPlace.Liked, CarTexts.Liked, Nouns.Track.Count(liked)));
         }
 
         if ((await catalogue.RecentAlbumsAsync(cancellationToken).ConfigureAwait(false)).Count > 0)
@@ -349,12 +349,12 @@ public sealed class CarBrowseTree(CarCatalogue catalogue, ContinueService resume
 
         if ((await catalogue.ArtistsAsync(cancellationToken).ConfigureAwait(false)).Count is > 0 and var artists)
         {
-            nodes.Add(Folder(CarPlace.Artists, CarTexts.Artists, RuPlural.Artist.Count(artists)));
+            nodes.Add(Folder(CarPlace.Artists, CarTexts.Artists, Nouns.Artist.Count(artists)));
         }
 
         if ((await catalogue.AlbumsAsync(cancellationToken).ConfigureAwait(false)).Count is > 0 and var albums)
         {
-            nodes.Add(Folder(CarPlace.Albums, CarTexts.Albums, RuPlural.Album.Count(albums)));
+            nodes.Add(Folder(CarPlace.Albums, CarTexts.Albums, Nouns.Album.Count(albums)));
         }
 
         return nodes;
@@ -397,12 +397,12 @@ public sealed class CarBrowseTree(CarCatalogue catalogue, ContinueService resume
     }
 
     private static CarNode Artist(CarRow row) =>
-        Folder(CarPlace.Artist, row.Title, RuPlural.Track.Count(row.Tracks), row.Id) with { Artwork = new(CarArtworkKind.Artist, row.Id) };
+        Folder(CarPlace.Artist, row.Title, Nouns.Track.Count(row.Tracks), row.Id) with { Artwork = new(CarArtworkKind.Artist, row.Id) };
 
     private static CarNode Album(CarRow row) => Folder(CarPlace.Album, row.Title, row.Detail, row.Id) with { Artwork = new(CarArtworkKind.Album, row.Id) };
 
     private static CarNode Playlist(CarRow row) =>
-        Folder(CarPlace.Playlist, row.Title, RuPlural.Track.Count(row.Tracks), row.Id) with { Artwork = new(CarArtworkKind.Playlist, row.Id) };
+        Folder(CarPlace.Playlist, row.Title, Nouns.Track.Count(row.Tracks), row.Id) with { Artwork = new(CarArtworkKind.Playlist, row.Id) };
 
     private static CarNode PlayRow(CarFolder folder) => new(new CarMediaId(CarAction.Play, folder), CarTexts.Play) { Icon = CarIcon.Play };
 

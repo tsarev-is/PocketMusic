@@ -481,7 +481,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                         return;
                     var pos = Math.Clamp(index + (action == Up ? -1 : 1), 0, items.Count - 1);
                     await playlists.MoveEntryAsync(playlist, entry, pos);
-                    Announce(string.Format(Strings.LibPositionOf, RuNumber.Format(pos + 1), RuNumber.Format(items.Count)));
+                    Announce(string.Format(Strings.LibPositionOf, TextFormat.Number(pos + 1), TextFormat.Number(items.Count)));
                 }
                 return;
         }
@@ -522,7 +522,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 var undo = await commands.ChangeVisibilityAsync(ids, action == Trash, album && action == Hide ? row!.Id : null);
                 var label = action == Hide ? Strings.LibHidden : Strings.LibMovedToTrash;
                 if (album) label = string.Format(action == Hide ? Strings.LibAlbumHidden : Strings.LibAlbumTrashed, row!.Title);
-                else if (ids.Count > 1) label += " " + RuPlural.Track.Count(ids.Count);
+                else if (ids.Count > 1) label += " " + Nouns.Track.Count(ids.Count);
                 Notice(label, undo);
                 break;
             case Remove when model?.Target is PlaylistRef p:
@@ -530,7 +530,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 var removed = row?.PlaylistEntryId is long entry
                     ? await playlists.RemoveEntriesAsync(p.PlaylistId, [entry])
                     : await playlists.RemoveAsync(p.PlaylistId, ids);
-                Notice(ids.Count == 1 ? string.Format(Strings.LibRemovedFromPlaylist, owner?.Title) : string.Format(Strings.LibTracksRemovedFromPlaylist, RuPlural.Track.Count(ids.Count), owner?.Title), removed);
+                Notice(ids.Count == 1 ? string.Format(Strings.LibRemovedFromPlaylist, owner?.Title) : string.Format(Strings.LibTracksRemovedFromPlaylist, Nouns.Track.Count(ids.Count), owner?.Title), removed);
                 break;
         }
     }

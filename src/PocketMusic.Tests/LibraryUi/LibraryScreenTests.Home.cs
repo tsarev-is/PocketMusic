@@ -320,7 +320,7 @@ public sealed partial class LibraryScreenTests
     {
         await using var h = Start();
         EditionPages.Register(h.Navigator.Pages, services);
-        Assert.That(h.Navigator.Pages.CanCreate(new MyRadioRef("На основе вашей коллекции")), Is.False);
+        Assert.That(h.Navigator.Pages.CanCreate(new MyRadioRef()), Is.False);
         Assert.That(h.Navigator.Pages.CanCreate(new EditionsRef()), Is.True);
     }
 

@@ -114,7 +114,9 @@ internal sealed class WidgetRenderer
     {
         var large = coverLimitDp.HasValue;
         var views = new RemoteViews(_context.PackageName, large ? Resource.Layout.widget_large : Resource.Layout.widget_small);
-        var empty = _context.GetString(Resource.String.widget_empty);
+        // The texts of the interface language of this render; the layout's own labels would come from the launcher's choice.
+        var texts = Shell.AndroidLanguage.Texts(_context);
+        var empty = texts.GetString(Resource.String.widget_empty);
         views.SetImageViewBitmap(Resource.Id.widget_art, cover);
         // Give the full prompt room beside the two disabled skip buttons on a narrow launcher.
         if (!large)
@@ -132,10 +134,10 @@ internal sealed class WidgetRenderer
             views.SetIntDimen(Resource.Id.widget_art, "setMaxWidth", limit, (int)ComplexUnitType.Dip);
             views.SetOnClickPendingIntent(Resource.Id.widget_art, open);
             views.SetViewVisibility(Resource.Id.widget_like, state.CanLike ? ViewStates.Visible : ViewStates.Gone);
-            views.SetContentDescription(Resource.Id.widget_art, state.OpensPlayer ? _context.GetString(Resource.String.widget_open) : empty);
+            views.SetContentDescription(Resource.Id.widget_art, state.OpensPlayer ? texts.GetString(Resource.String.widget_open) : empty);
             var liked = state.Liked == true;
             views.SetImageViewResource(Resource.Id.widget_like, liked ? Resource.Drawable.widget_liked : Resource.Drawable.widget_like);
-            views.SetContentDescription(Resource.Id.widget_like, _context.GetString(liked ? Resource.String.widget_unlike : Resource.String.widget_like));
+            views.SetContentDescription(Resource.Id.widget_like, texts.GetString(liked ? Resource.String.widget_unlike : Resource.String.widget_like));
             using var like = state.CanLike ? Favorite(state.TrackId!.Value, !liked) : null;
             Button(Resource.Id.widget_like, like);
         }
@@ -144,8 +146,10 @@ internal sealed class WidgetRenderer
         using var next = state.CanSkip ? Skip(WidgetActionReceiver.Next) : null;
         Button(Resource.Id.widget_previous, previous);
         Button(Resource.Id.widget_next, next);
+        views.SetContentDescription(Resource.Id.widget_previous, texts.GetString(Resource.String.widget_previous));
+        views.SetContentDescription(Resource.Id.widget_next, texts.GetString(Resource.String.widget_next));
         views.SetImageViewResource(Resource.Id.widget_play, state.IsPlaying ? Resource.Drawable.widget_pause : Resource.Drawable.widget_play);
-        views.SetContentDescription(Resource.Id.widget_play, _context.GetString(state.IsPlaying ? Resource.String.widget_pause : Resource.String.widget_play));
+        views.SetContentDescription(Resource.Id.widget_play, texts.GetString(state.IsPlaying ? Resource.String.widget_pause : Resource.String.widget_play));
         views.SetViewVisibility(Resource.Id.widget_play, state.OpensPlayer ? ViewStates.Visible : ViewStates.Gone);
         using var toggle = state.OpensPlayer ? PlayPause() : null;
         Button(Resource.Id.widget_play, toggle);

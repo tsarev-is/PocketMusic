@@ -19,6 +19,7 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 
 namespace PocketMusic.Stats;
@@ -123,7 +124,7 @@ public sealed class RecapView : UserControl
         {
             _state.Content = _model switch
             {
-                { Failed: true } => Message(new ErrorState(RecapTexts.Failed, "Попробуйте ещё раз.", "Не удалось прочитать данные на телефоне.", new RelayCommand(_model.Reload))),
+                { Failed: true } => Message(new ErrorState(RecapTexts.Failed, Strings.Stats_TryAgain, Strings.Stats_ReadFailed, new RelayCommand(_model.Reload))),
                 { Gone: true } => Message(new EmptyState(Icons.BarChart, RecapTexts.Gone, "")),
                 { ShowsSkeleton: true } => new Skeleton { Name = "RecapSkeleton", Margin = new Thickness(16, 8, 16, 220), IsHitTestVisible = false },
                 _ => null,

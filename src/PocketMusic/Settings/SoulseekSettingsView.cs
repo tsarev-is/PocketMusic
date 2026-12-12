@@ -10,6 +10,8 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Settings;
 
@@ -27,10 +29,10 @@ public sealed class SoulseekSettingsViewModel(SoulseekSession session, DownloadC
         var result = await session.SignInAsync(name, password, token);
         Message = result switch
         {
-            SoulseekSignIn.Created => "Создана новая учётная запись Soulseek",
-            SoulseekSignIn.InvalidUsername => "Недопустимое имя учётной записи Soulseek. Выберите другое имя",
-            SoulseekSignIn.WrongPassword => "Неверный пароль Soulseek. Проверьте пароль или выберите другое имя",
-            SoulseekSignIn.Unreachable => "Soulseek недоступен из текущей сети. Попробуйте позже",
+            SoulseekSignIn.Created => Strings.Settings_SoulseekCreated,
+            SoulseekSignIn.InvalidUsername => Strings.Settings_SoulseekInvalidName,
+            SoulseekSignIn.WrongPassword => Strings.Settings_SoulseekWrongPassword,
+            SoulseekSignIn.Unreachable => Strings.Settings_SoulseekUnreachable,
             _ => null,
         };
         if (result is SoulseekSignIn.Connected or SoulseekSignIn.Created)
@@ -68,7 +70,7 @@ public sealed class SoulseekSettingsViewModel(SoulseekSession session, DownloadC
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Message = "Soulseek недоступен из текущей сети. Попробуйте позже";
+            Message = Strings.Settings_SoulseekUnreachable;
         }
         finally
         {
@@ -79,10 +81,10 @@ public sealed class SoulseekSettingsViewModel(SoulseekSession session, DownloadC
 
 public sealed class SoulseekSettingsView : UserControl
 {
-    private const string ShareLabel = "Раздавать коллекцию";
-    private const string ShareHint = "Некоторые пиры не отдают файлы тем, кто ничего не раздаёт";
-    private const string SlotsLabel = "Одновременные отдачи";
-    private const string SpeedLabel = "Скорость отдачи";
+    private static string ShareLabel => Strings.Settings_SoulseekShare;
+    private static string ShareHint => Strings.Settings_SoulseekShareHint;
+    private static string SlotsLabel => Strings.Settings_SoulseekSlots;
+    private static string SpeedLabel => Strings.Settings_SoulseekSpeed;
 
     public SoulseekSettingsView(SoulseekSettingsViewModel model)
     {
@@ -91,12 +93,12 @@ public sealed class SoulseekSettingsView : UserControl
         var status = SettingsLayout.Text("");
         var message = SettingsLayout.Text("");
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
-        var name = new TextBox { Name = "SoulseekName", PlaceholderText = "Имя учётной записи" };
-        var password = new TextBox { Name = "SoulseekPassword", PlaceholderText = "Пароль", PasswordChar = '●' };
+        var name = new TextBox { Name = "SoulseekName", PlaceholderText = Strings.Settings_SoulseekAccountName };
+        var password = new TextBox { Name = "SoulseekPassword", PlaceholderText = Strings.Settings_SoulseekPassword, PasswordChar = '●' };
         AutomationProperties.SetName(name, name.PlaceholderText);
         AutomationProperties.SetName(password, password.PlaceholderText);
         uint attempt = 0;
-        var enter = SettingsLayout.Button("Войти", async () =>
+        var enter = SettingsLayout.Button(Strings.Settings_SoulseekSignIn, async () =>
         {
             var current = ++attempt;
             var secret = password.Text ?? "";
@@ -105,16 +107,16 @@ public sealed class SoulseekSettingsView : UserControl
                 password.Text = "";
         }, "primary");
         enter.Name = "SoulseekSignIn";
-        var retry = SettingsLayout.Button("Повторить", () =>
+        var retry = SettingsLayout.Button(Strings.Settings_SoulseekRetry, () =>
         {
             if (session.SignedIn)
                 _ = model.RetryAsync();
             else
                 enter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         });
-        var signOut = new SettingsRow("Выйти", activate: () => _ = model.SignOutAsync());
+        var signOut = new SettingsRow(Strings.Settings_SoulseekSignOut, activate: () => _ = model.SignOutAsync());
         var enabled = SettingsView.Toggle("Soulseek", () => _ = model.EnableAsync());
-        var wifi = SettingsView.Toggle("Только по Wi-Fi", () => _ = model.WifiAsync());
+        var wifi = SettingsView.Toggle(Strings.Settings_SoulseekWifiOnly, () => _ = model.WifiAsync());
         var share = SettingsView.Toggle(ShareLabel, () =>
         {
             if (session.Preferences.Share || session.Preferences.ShareConfirmed)
@@ -165,17 +167,17 @@ public sealed class SoulseekSettingsView : UserControl
             wifi.IsOn = preferences.WifiOnly;
             share.IsOn = preferences.Share;
             slots.Value = preferences.Slots.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            speed.Value = preferences.Speed == 0 ? "Без ограничения" : $"{preferences.Speed} КБ/с";
+            speed.Value = preferences.Speed == 0 ? Strings.Settings_SoulseekNoLimit : Loc.Format(Strings.Settings_SoulseekSpeedValue, preferences.Speed);
             sharing.IsVisible = preferences.Share;
-            sharing.Text = session.SharingUnavailable ? "Раздача недоступна" :
-                session.SharingActive ? "Раздача включена · активна" : "Раздача: включена · сейчас не активна";
-            status.Text = !preferences.Enabled ? "Soulseek выключен" : session.Status switch
+            sharing.Text = session.SharingUnavailable ? Strings.Settings_SoulseekSharingUnavailable :
+                session.SharingActive ? Strings.Settings_SoulseekSharingActive : Strings.Settings_SoulseekSharingInactive;
+            status.Text = !preferences.Enabled ? Strings.Settings_SoulseekOff : session.Status switch
             {
-                SoulseekAccountStatus.Connected => $"Подключено · {preferences.Name}",
-                SoulseekAccountStatus.Connecting => "Подключаемся…",
-                SoulseekAccountStatus.ConnectionLost => "Соединение потеряно",
-                SoulseekAccountStatus.Idle => "Не подключено · подключится при поиске",
-                _ => "Не выполнен вход",
+                SoulseekAccountStatus.Connected => Loc.Format(Strings.Settings_SoulseekConnected, preferences.Name),
+                SoulseekAccountStatus.Connecting => Strings.Settings_SoulseekConnecting,
+                SoulseekAccountStatus.ConnectionLost => Strings.Settings_SoulseekConnectionLost,
+                SoulseekAccountStatus.Idle => Strings.Settings_SoulseekIdle,
+                _ => Strings.Settings_SoulseekSignedOut,
             };
             message.Text = model.Message;
             message.IsVisible = !string.IsNullOrEmpty(model.Message);
@@ -186,7 +188,7 @@ public sealed class SoulseekSettingsView : UserControl
             share.IsEnabled = slots.IsEnabled = speed.IsEnabled = preferences.Enabled && session.SignedIn && !model.Busy;
             enter.IsEnabled = !model.Busy && !string.IsNullOrWhiteSpace(name.Text) && !string.IsNullOrEmpty(password.Text);
             retry.IsVisible = preferences.Enabled && !model.Busy && (session.Status == SoulseekAccountStatus.ConnectionLost ||
-                model.Message == "Soulseek недоступен из текущей сети. Попробуйте позже");
+                model.Message == Strings.Settings_SoulseekUnreachable);
             retry.IsEnabled = session.SignedIn || enter.IsEnabled;
         }
 
@@ -201,8 +203,8 @@ public sealed class SoulseekSettingsView : UserControl
                 Minimum = slots ? 1 : 100, Maximum = slots ? 5 : int.MaxValue, Increment = slots ? 1 : 100,
                 ShowButtonSpinner = false, FormatString = "0", Value = slots ? current.Slots : current.Speed == 0 ? 500 : current.Speed,
             };
-            AutomationProperties.SetName(value, slots ? title : title + ", КБ/с");
-            var save = SettingsLayout.Button("Сохранить", async () =>
+            AutomationProperties.SetName(value, slots ? title : Loc.Format(Strings.Settings_SoulseekSpeedName, title));
+            var save = SettingsLayout.Button(Strings.Settings_SoulseekSave, async () =>
             {
                 if (value.Value is not { } selected)
                     return;
@@ -211,7 +213,7 @@ public sealed class SoulseekSettingsView : UserControl
             }, "primary");
             var body = new StackPanel { Spacing = 8, Children = { value } };
             if (!slots)
-                body.Children.Add(new SettingsRow("Без ограничения", activate: async () =>
+                body.Children.Add(new SettingsRow(Strings.Settings_SoulseekNoLimit, activate: async () =>
                 {
                     await model.LimitsAsync(current.Slots, 0);
                     host.TryCloseTop();
@@ -228,17 +230,17 @@ public sealed class SoulseekSettingsView : UserControl
         var skeletons = new StackPanel { Spacing = 8, Children = { new Skeleton { Width = 128, Height = 14, HorizontalAlignment = HorizontalAlignment.Left },
             new Skeleton { Width = 88, Height = 14, HorizontalAlignment = HorizontalAlignment.Left } } };
         AutomationProperties.SetAccessibilityView(skeletons, AccessibilityView.Raw);
-        var folder = SettingsLayout.Text("Папка Library/", "Headline");
+        var folder = SettingsLayout.Text(Strings.Settings_SoulseekLibraryFolder, "Headline");
         var body = new StackPanel { Spacing = 12, Children =
         {
             folder, skeletons, count,
-            SettingsLayout.Text("Пиры видят имена папок и файлов."),
-            SettingsLayout.Text("Раздача работает только по Wi-Fi, пока клиент Soulseek подключён."),
+            SettingsLayout.Text(Strings.Settings_SoulseekPeersSee),
+            SettingsLayout.Text(Strings.Settings_SoulseekSharingWifi),
         } };
-        var confirm = new Button { Name = "SoulseekConfirmShare", Content = "Раздавать", IsEnabled = false,
+        var confirm = new Button { Name = "SoulseekConfirmShare", Content = Strings.Settings_SoulseekConfirmShare, IsEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         confirm.Classes.Add("primary");
-        var cancel = SettingsLayout.Button("Не сейчас", () => host.TryCloseTop());
+        var cancel = SettingsLayout.Button(Strings.Settings_SoulseekNotNow, () => host.TryCloseTop());
         var buttons = new StackPanel { Spacing = 4, Children = { confirm, cancel } };
         var sheet = new BottomSheet(SettingsLayout.Heading(ShareLabel), body, buttons);
         confirm.Click += async (_, _) =>
@@ -259,9 +261,9 @@ public sealed class SoulseekSettingsView : UserControl
                 var summary = await model.Session.ShareSummaryAsync(stop.Token);
                 if (stop.IsCancellationRequested)
                     return;
-                count.Text = $"{RuPlural.File.Count(summary.Files)} · {SettingsText.Size(summary.Bytes)}";
+                count.Text = $"{Nouns.File.Count(summary.Files)} · {SettingsText.Size(summary.Bytes)}";
                 AutomationProperties.SetAccessibilityView(folder, AccessibilityView.Raw);
-                AutomationProperties.SetName(count, $"Папка Library/, {RuPlural.File.Count(summary.Files)}, {SettingsText.Size(summary.Bytes)}");
+                AutomationProperties.SetName(count, Loc.Format(Strings.Settings_SoulseekShareSummaryName, Nouns.File.Count(summary.Files), SettingsText.Size(summary.Bytes)));
                 confirm.IsEnabled = true;
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -269,7 +271,7 @@ public sealed class SoulseekSettingsView : UserControl
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                count.Text = "Не удалось подсчитать файлы";
+                count.Text = Strings.Settings_SoulseekCountFailed;
             }
             finally
             {

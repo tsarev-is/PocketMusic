@@ -6,6 +6,7 @@ using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Search;
 
@@ -100,9 +101,9 @@ public sealed class NetworkTrackRow : Grid
             var parsed = Core.Sources.Soulseek.SoulseekPaths.Parse(soulseek.Hit.File);
             texts.Children.Add(Ui.Paragraph(SoulseekResultDetails.Info(soulseek), "Caption"));
             if (parsed.Suspicious)
-                texts.Children.Add(Ui.Paragraph("Подозрительный размер", "Caption"));
+                texts.Children.Add(Ui.Paragraph(Strings.Soulseek_SuspiciousSize, "Caption"));
             if (!parsed.Recognized)
-                texts.Children.Add(Ui.Paragraph("Теги не распознаны", "Caption"));
+                texts.Children.Add(Ui.Paragraph(Strings.Soulseek_TagsNotRecognized, "Caption"));
         }
         if (OnlineSearchTexts.RestrictionText(card.Primary.Raw.Restriction) is { } restriction)
             marks.Children.Add(Ui.Text(restriction, "Caption"));

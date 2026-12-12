@@ -37,7 +37,7 @@ public sealed class TransferredArtistsView : UserControl
             ItemsSource = model.Rows,
             ItemTemplate = new FuncDataTemplate<TransferredArtist>((row, _) => row is null ? null : MakeRow(row)),
         };
-        var empty = new EmptyState(Icons.Person, "Пока пусто", "Перенесите библиотеку из Spotify или YouTube Music",
+        var empty = new EmptyState(Icons.Person, Strings.Transfer_EmptyTitle, Strings.Transfer_EmptyText,
             AccountTransferTexts.Transfer, new RelayCommand(() => navigator.Open(new AccountTransferRef())));
         var progress = new ProgressBar { IsIndeterminate = true };
         DockPanel.SetDock(message, Dock.Top);
@@ -63,8 +63,8 @@ public sealed class TransferredArtistsView : UserControl
 
     private Control MakeRow(TransferredArtist artist)
     {
-        var subtitle = artist.LocalId is not null ? "в коллекции · " + RuPlural.Track.Count(artist.Tracks)
-            : artist.Source == "youtube_music" ? "канал YouTube" : "нет в коллекции";
+        var subtitle = artist.LocalId is not null ? Loc.Format(Strings.Transfer_InCollectionTracks, Nouns.Track.Count(artist.Tracks))
+            : artist.Source == "youtube_music" ? Strings.Transfer_YouTubeChannel : Strings.Transfer_NotInCollection;
         var description = AccountTransferService.SourceName(artist.Source) + " · " + subtitle;
         var labels = new StackPanel
         {
@@ -75,7 +75,7 @@ public sealed class TransferredArtistsView : UserControl
         {
             if (this.FindAncestorOfType<SheetHost>() is not { } host)
                 return;
-            var remove = new SettingsRow("Убрать из списка", Strings.SettingsOpen, () =>
+            var remove = new SettingsRow(Strings.Transfer_RemoveFromList, Strings.SettingsOpen, () =>
             {
                 host.TryCloseTop();
                 _ = RemoveAsync(artist);
@@ -83,7 +83,7 @@ public sealed class TransferredArtistsView : UserControl
             host.Show(new BottomSheet(PlayerSheets.Header(artist.Name), remove));
         }
 
-        var more = Ui.IconButton(Icons.MoreVert, "Действия · " + artist.Name, Menu);
+        var more = Ui.IconButton(Icons.MoreVert, Loc.Format(Strings.Transfer_Actions, artist.Name), Menu);
         var follow = ArtistFollowUi.Button(() => artist.Target, button => _ = AskFollowAsync(artist, button));
         if (follow is not null)
         {
@@ -110,11 +110,11 @@ public sealed class TransferredArtistsView : UserControl
         try
         {
             var undo = await _model.RemoveAsync(artist);
-            _messages.Show(new SnackbarMessage("Убрано", new ArtistUndo(undo), FollowTexts.Undo));
+            _messages.Show(new SnackbarMessage(Strings.Transfer_Removed, new ArtistUndo(undo), FollowTexts.Undo));
         }
         catch (Exception exception) when (exception is IOException or Microsoft.Data.Sqlite.SqliteException)
         {
-            _model.Message = "Не удалось убрать исполнителя";
+            _model.Message = Strings.Transfer_RemoveArtistFailed;
         }
     }
 
@@ -139,7 +139,7 @@ public sealed class TransferredArtistsView : UserControl
                 host.TryCloseTop();
                 _ = AskFollowAsync(artist, button, confirmed: true);
             }, "primary");
-            host.Show(new BottomSheet(PlayerSheets.Header("Что приложение отправит"), detail, confirm), button);
+            host.Show(new BottomSheet(PlayerSheets.Header(Strings.Transfer_WhatAppSends), detail, confirm), button);
         });
 
     private sealed class ArtistUndo(LibraryUndo undo) : IUndoableOperation, IDisposable

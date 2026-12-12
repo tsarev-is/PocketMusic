@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -87,7 +88,7 @@ public sealed class AccountTransferView : UserControl
 
     private void ShowSharedChoice(SheetHost host, HistoryFileChoice shared)
     {
-        var sheet = new BottomSheet(PlayerSheets.Header("Импорт выгрузок"), SharedActions(shared, () => host.TryCloseTop()));
+        var sheet = new BottomSheet(PlayerSheets.Header(HistoryImportTexts.SettingsEntry), SharedActions(shared, () => host.TryCloseTop()));
         void Closed(BottomSheet closed)
         {
             if (closed != sheet)
@@ -132,15 +133,15 @@ public sealed class AccountTransferView : UserControl
                 break;
             case AccountTransferPhase.Reading:
                 var progress = new ProgressBar { Name = "TransferProgress", Minimum = 0, Maximum = 100, Value = _model.Progress };
-                AutomationProperties.SetName(progress, "Читаем архив");
-                _body.Children.AddRange([SettingsLayout.Text("Читаем архив"), progress,
-                    Action("TransferCancelRead", "Отменить", Cancel)]);
+                AutomationProperties.SetName(progress, Strings.Transfer_Reading);
+                _body.Children.AddRange([SettingsLayout.Text(Strings.Transfer_Reading), progress,
+                    Action("TransferCancelRead", Strings.Transfer_CancelRead, Cancel)]);
                 break;
             case AccountTransferPhase.Preview:
                 Preview();
                 break;
             case AccountTransferPhase.Applying:
-                _body.Children.AddRange([SettingsLayout.Text("Переносим библиотеку"), new ProgressBar { IsIndeterminate = true }]);
+                _body.Children.AddRange([SettingsLayout.Text(Strings.Transfer_Applying), new ProgressBar { IsIndeterminate = true }]);
                 break;
             case AccountTransferPhase.Result:
                 Result();
@@ -150,11 +151,11 @@ public sealed class AccountTransferView : UserControl
                 if (_model.Report is { } report)
                     _body.Children.Add(ReportButton(report));
                 if (_model.OtherSource is { } source)
-                    _body.Children.Add(Action("TransferOther", "Перенести из " + AccountTransferService.SourceName(source),
+                    _body.Children.Add(Action("TransferOther", Loc.Format(Strings.Transfer_TransferFrom, AccountTransferService.SourceName(source)),
                         () => _ = _model.SwitchSourceAsync()));
                 if (_model.CanUseHistory)
                     _body.Children.Add(Action("TransferOpenHistory", AccountTransferTexts.History, OpenHistory));
-                _body.Children.Add(Action("TransferPickAgain", "Выбрать другой файл", () => _ = _model.PickAsync()));
+                _body.Children.Add(Action("TransferPickAgain", Strings.Transfer_PickAgain, () => _ = _model.PickAsync()));
                 break;
         }
         UpdateApply();
@@ -193,15 +194,16 @@ public sealed class AccountTransferView : UserControl
             _body.Children.Add(SettingsLayout.Text(vk ? AccountTransferTexts.VkHelp : spotify ? AccountTransferTexts.SpotifyHelp : AccountTransferTexts.TakeoutHelp));
             if (!spotify && !vk)
                 _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.TakeoutGaps, "Subhead"));
-            _body.Children.Add(Action("TransferPick", "Выбрать архив", () => _ = _model.PickAsync(), "primary"));
+            _body.Children.Add(Action("TransferPick", Strings.Transfer_PickArchive, () => _ = _model.PickAsync(), "primary"));
         }
         if (_model.Past.Count > 0)
         {
-            _body.Children.Add(SettingsLayout.Heading("Прошлые переносы", "Headline", 2));
+            _body.Children.Add(SettingsLayout.Heading(Strings.Transfer_Past, "Headline", 2));
             foreach (var past in _model.Past)
             {
-                var title = AccountTransferService.SourceName(past.Source) + " · " +
-                    DateTimeOffset.FromUnixTimeMilliseconds(past.CreatedAt).ToLocalTime().ToString("dd.MM.yyyy · HH:mm");
+                var at = DateTimeOffset.FromUnixTimeMilliseconds(past.CreatedAt).ToLocalTime();
+                var title = AccountTransferService.SourceName(past.Source) + " · " + at.ToString("d", TextFormat.Current.Culture) + " · "
+                    + at.ToString("HH:mm", CultureInfo.InvariantCulture);
                 _body.Children.Add(new SettingsRow(title, AccountTransferTexts.RemoveImport, () => _ = ConfirmRemovalAsync(past))
                 { Description = AccountTransferTexts.ResultCounts(past.Counts) });
             }
@@ -221,7 +223,7 @@ public sealed class AccountTransferView : UserControl
             AddReport();
         }
         if (plan.Export.Podcasts > 0)
-            _body.Children.Add(SettingsLayout.Text("Пропущено: " + new RuPlural("подкаст", "подкаста", "подкастов").Count(plan.Export.Podcasts)));
+            _body.Children.Add(SettingsLayout.Text(Loc.Format(Strings.Transfer_Skipped, Loc.Count("Transfer.Podcasts", plan.Export.Podcasts))));
         if (plan.Export.Kind == ExportArchiveKind.Takeout)
             _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.TakeoutGaps, "Subhead"));
         if (plan.Export.HasHistory)
@@ -229,7 +231,7 @@ public sealed class AccountTransferView : UserControl
         if (!_model.HasChoices)
         {
             _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.NothingNew, "Headline"));
-            _body.Children.Add(Action("TransferCancel", "Отмена", Cancel));
+            _body.Children.Add(Action("TransferCancel", Strings.Cancel, Cancel));
             return;
         }
 
@@ -238,18 +240,18 @@ public sealed class AccountTransferView : UserControl
         var activeLists = plan.Playlists.Select(list => (List: list, Rows: list.Rows())).ToArray();
         var playlistOptions = activeLists.Where(item => item.List.RequiresAnswer || item.List.HasBindingChange || item.Rows.Any(row => row.State == TransferRowState.New)
             || AccountTransferViewModel.IsEmptyCandidate(item.List) && !item.List.WasRemoved).ToArray();
-        AddGroup("Плейлисты", playlistOptions.Select(item => (Func<Control>)(() => PlaylistRow(item.List, item.Rows))).ToArray());
+        AddGroup(Strings.Transfer_Playlists, playlistOptions.Select(item => (Func<Control>)(() => PlaylistRow(item.List, item.Rows))).ToArray());
         ItemGroup("saved_track", plan.Export.Kind switch
         {
-            ExportArchiveKind.Takeout => "Сохранённые песни",
-            ExportArchiveKind.VkArchive => "Мои аудиозаписи",
-            _ => "Сохранённые треки",
+            ExportArchiveKind.Takeout => Strings.Transfer_SavedSongsGroup,
+            ExportArchiveKind.VkArchive => Strings.Transfer_MyAudio,
+            _ => Strings.Transfer_SavedTracksGroup,
         });
-        ItemGroup("album", "Альбомы");
-        ItemGroup("artist", plan.Export.Kind == ExportArchiveKind.Takeout ? "Исполнители и каналы" : "Исполнители");
+        ItemGroup("album", Strings.Transfer_Albums);
+        ItemGroup("artist", plan.Export.Kind == ExportArchiveKind.Takeout ? Strings.Transfer_ArtistsAndChannels : Strings.Transfer_Artists);
         PreviousGroup(TransferRowState.Skipped, AccountTransferTexts.PreviouslySkipped);
         PreviousGroup(TransferRowState.Removed, AccountTransferTexts.PreviouslyRemoved);
-        _footer.Children.AddRange([_hint, _apply, Action("TransferCancel", "Отмена", Cancel)]);
+        _footer.Children.AddRange([_hint, _apply, Action("TransferCancel", Strings.Cancel, Cancel)]);
 
         void ItemGroup(string kind, string title) => AddGroup(title, plan.Items.Where(item => item.Kind == kind && item.State == TransferRowState.New)
             .Select(item => (Func<Control>)(() => ItemRow(item))).ToArray());
@@ -283,14 +285,14 @@ public sealed class AccountTransferView : UserControl
             AnnounceExpansion();
             if (visible.IsVisible && visible.Children.Count == 0)
                 AddPage(0);
-        }) { Value = RuNumber.Format(count) };
+        }) { Value = TextFormat.Number(count) };
         AnnounceExpansion();
         section.Children.Add(header);
 
         void AnnounceExpansion()
         {
-            var state = visible.IsVisible ? "развёрнуто" : "свёрнуто";
-            AutomationProperties.SetName(header.FocusTarget, $"{title}, {RuNumber.Format(count)}, {state}");
+            var state = visible.IsVisible ? Strings.Transfer_Expanded : Strings.Transfer_Collapsed;
+            AutomationProperties.SetName(header.FocusTarget, $"{title}, {TextFormat.Number(count)}, {state}");
         }
         section.Children.Add(visible);
         if (visible.IsVisible)
@@ -305,7 +307,7 @@ public sealed class AccountTransferView : UserControl
             if (end < rows.Count)
             {
                 Button? more = null;
-                more = Action("TransferMore", "Показать ещё", () =>
+                more = Action("TransferMore", Strings.Transfer_ShowMore, () =>
                 {
                     visible.Children.Remove(more!);
                     AddPage(end);
@@ -317,13 +319,13 @@ public sealed class AccountTransferView : UserControl
 
     private Control PlaylistRow(TransferPlaylistPlan playlist, IReadOnlyList<TransferTrackRow> rows)
     {
-        var question = $"Это тот же плейлист «{playlist.Title}»?";
+        var question = Loc.Format(Strings.Transfer_SamePlaylist, playlist.Title);
         var panel = new StackPanel();
         if (playlist.RequiresAnswer || playlist.Answer is not null)
             panel.Children.Add(new SettingsRow(question, Strings.SettingsOpen, () => ChoosePlaylist(playlist, question))
             {
                 Description = playlist.Answer is long answer ? playlist.Alternatives.FirstOrDefault(b => b.Id == answer)?.Title
-                    ?? "Новый плейлист" : "Нужен ваш выбор",
+                    ?? Strings.Transfer_NewPlaylist : Strings.Transfer_ChoiceNeeded,
             });
         if (playlist.RequiresAnswer)
             return panel;
@@ -331,13 +333,13 @@ public sealed class AccountTransferView : UserControl
         {
             var include = ToggleRow(playlist.Title, _model.Selected(playlist), _ => _model.Toggle(playlist));
             if (playlist.HasBindingChange)
-                include.Description = "Запомнить плейлист сервиса";
+                include.Description = Strings.Transfer_RememberPlaylist;
             panel.Children.Add(include);
         }
         var tracks = rows.Where(row => row.State == TransferRowState.New).ToArray();
         if (tracks.Length > 0)
             panel.Children.Add(new SettingsRow(playlist.Title, Strings.SettingsOpen, () => ShowTrackRows(playlist.Title, tracks))
-                { Value = RuPlural.Track.Count(tracks.Length) });
+                { Value = Nouns.Track.Count(tracks.Length) });
         return panel;
     }
 
@@ -365,14 +367,14 @@ public sealed class AccountTransferView : UserControl
     private Control ItemRow(TransferItemRow item)
     {
         if (item.Choices is { } choices)
-            return new SettingsRow("Проверьте альбом · " + item.Title, Strings.SettingsOpen, () => ChooseAlbum(item, choices))
-            { Description = item.Artist, Value = _model.HasAlbumChoice(item) ? "Издание выбрано" : null };
+            return new SettingsRow(Loc.Format(Strings.Transfer_CheckAlbumTitle, item.Title), Strings.SettingsOpen, () => ChooseAlbum(item, choices))
+            { Description = item.Artist, Value = _model.HasAlbumChoice(item) ? Strings.Transfer_EditionChosen : null };
         var row = ToggleRow(item.Title, _model.Selected(item), _ => _model.Toggle(item));
         row.Description = item.Kind switch
         {
-            "artist" when item.LocalId is null && _model.Source == "youtube_music" => "канал YouTube",
-            "artist" => item.LocalId is null ? "нет в коллекции" : "в коллекции",
-            "album" => item.Artist + " · " + (item.LocalId is null ? "нет в коллекции" : "в коллекции"),
+            "artist" when item.LocalId is null && _model.Source == "youtube_music" => Strings.Transfer_YouTubeChannel,
+            "artist" => item.LocalId is null ? Strings.Transfer_NotInCollection : Strings.Transfer_InCollection,
+            "album" => item.Artist + " · " + (item.LocalId is null ? Strings.Transfer_NotInCollection : Strings.Transfer_InCollection),
             _ when item.Match is { } trackMatch => string.Join(" · ", new[] { item.Artist, MatchStatus(trackMatch) }
                 .Where(part => part.Length > 0)),
             _ => item.Artist,
@@ -384,27 +386,27 @@ public sealed class AccountTransferView : UserControl
 
     private static string MatchStatus(PlannedPair match) => match.Shown switch
     {
-        MatchBand.Found => "в коллекции",
-        MatchBand.Review => "нужно проверить",
-        _ => "нет в коллекции",
+        MatchBand.Found => Strings.Transfer_InCollection,
+        MatchBand.Review => Strings.Transfer_NeedsCheck,
+        _ => Strings.Transfer_NotInCollection,
     };
 
     private void AddReview(SettingsRow row, PlannedPair match)
     {
         if (match.Band != MatchBand.Review)
             return;
-        row.SetAction(Action("TransferReviewTrack", "Проверьте", () =>
+        row.SetAction(Action("TransferReviewTrack", Strings.Transfer_Check, () =>
         {
             if (Sheets is not { } host)
                 return;
             var options = new StackPanel { Children =
             {
-                SettingsLayout.Text("Из архива · " + match.Title),
-                SettingsLayout.Text("В коллекции · " + match.Candidate),
-                new SettingsRow("Это он", Strings.SettingsOpen, () => Answer(true)),
-                new SettingsRow("Не он", Strings.SettingsOpen, () => Answer(false)),
+                SettingsLayout.Text(Loc.Format(Strings.Transfer_FromArchive, match.Title)),
+                SettingsLayout.Text(Loc.Format(Strings.Transfer_InCollectionTitle, match.Candidate)),
+                new SettingsRow(HistoryImportTexts.ThisOne, Strings.SettingsOpen, () => Answer(true)),
+                new SettingsRow(HistoryImportTexts.NotThis, Strings.SettingsOpen, () => Answer(false)),
             } };
-            host.Show(new BottomSheet(PlayerSheets.Header("Проверьте трек"), options));
+            host.Show(new BottomSheet(PlayerSheets.Header(Strings.Transfer_CheckTrack), options));
             void Answer(bool accepted)
             {
                 host.TryCloseTop();
@@ -422,8 +424,8 @@ public sealed class AccountTransferView : UserControl
         foreach (var candidate in options)
             body.Children.Add(new SettingsRow(candidate.Title, Strings.SettingsOpen, () => Choose(candidate.Id)));
         if (!all)
-            body.Children.Add(new SettingsRow("Выбрать другой…", Strings.SettingsOpen, () => ChoosePlaylist(playlist, question, true)));
-        body.Children.Add(new SettingsRow("Нет, новый плейлист", Strings.SettingsOpen, () => Choose(0)));
+            body.Children.Add(new SettingsRow(Strings.Transfer_ChooseOther, Strings.SettingsOpen, () => ChoosePlaylist(playlist, question, true)));
+        body.Children.Add(new SettingsRow(Strings.Transfer_NoNewPlaylist, Strings.SettingsOpen, () => Choose(0)));
         host.Show(new BottomSheet(PlayerSheets.Header(question), new ScrollViewer { Content = body, MaxHeight = 460 }));
 
         void Choose(long id)
@@ -431,7 +433,7 @@ public sealed class AccountTransferView : UserControl
             if (!_model.ChoosePlaylist(playlist, id))
             {
                 if (body.Children.OfType<TextBlock>().FirstOrDefault() is null)
-                    body.Children.Add(SettingsLayout.Text("Этот плейлист уже выбран"));
+                    body.Children.Add(SettingsLayout.Text(Strings.Transfer_PlaylistTaken));
                 return;
             }
             host.TryCloseTop();
@@ -446,8 +448,8 @@ public sealed class AccountTransferView : UserControl
         var body = new StackPanel();
         foreach (var choice in choices)
             body.Children.Add(new SettingsRow(choice.Title, Strings.SettingsOpen, () => Choose(choice.Id)));
-        body.Children.Add(new SettingsRow("Не отмечать", Strings.SettingsOpen, () => Choose(null)));
-        host.Show(new BottomSheet(PlayerSheets.Header("Проверьте альбом"), body));
+        body.Children.Add(new SettingsRow(Strings.Transfer_DontMark, Strings.SettingsOpen, () => Choose(null)));
+        host.Show(new BottomSheet(PlayerSheets.Header(Strings.Transfer_CheckAlbum), body));
         void Choose(long? id)
         {
             host.TryCloseTop();
@@ -471,14 +473,12 @@ public sealed class AccountTransferView : UserControl
 
     internal static BottomSheet RemovalSheet(TransferRemoval counts, Action remove, Action cancel)
     {
-        var removed = $"Будут удалены · {RuPlural.Playlist.Count(counts.Playlists)} · "
-            + $"{new RuPlural("строка", "строки", "строк").Count(counts.Rows)} · отметок «Любимое» {counts.Hearts} · "
-            + $"пометок альбомов {counts.AlbumMarks} · исполнителей {counts.Artists} · записей желаемого {counts.Wishes}";
-        var kept = $"Останутся · {RuPlural.Playlist.Count(counts.KeptPlaylists)} с другими строками · "
-            + $"записей желаемого {counts.KeptWishes} · подписок {counts.Subscriptions} · скачанные файлы и текущие загрузки";
+        var removed = Loc.Format(Strings.Transfer_RemovalRemoved, Nouns.Playlist.Count(counts.Playlists), Loc.Count("Transfer.Rows", counts.Rows),
+            counts.Hearts, counts.AlbumMarks, counts.Artists, counts.Wishes);
+        var kept = Loc.Format(Strings.Transfer_RemovalKept, Nouns.Playlist.Count(counts.KeptPlaylists), counts.KeptWishes, counts.Subscriptions);
         return new BottomSheet(PlayerSheets.Header(AccountTransferTexts.RemoveImport),
             new StackPanel { Spacing = 8, Children = { SettingsLayout.Text(removed), SettingsLayout.Text(kept) } },
-            new StackPanel { Children = { Action("TransferConfirmRemove", "Удалить", remove, "primary"), Action("TransferKeep", "Отмена", cancel) } });
+            new StackPanel { Children = { Action("TransferConfirmRemove", Strings.Transfer_Delete, remove, "primary"), Action("TransferKeep", Strings.Cancel, cancel) } });
     }
 
     private void AddReport()
@@ -493,7 +493,7 @@ public sealed class AccountTransferView : UserControl
         var label = AccountTransferTexts.Skipped(report.Pages, report.Rows);
         _body.Children.Add(new SettingsRow(label, Strings.SettingsOpen, () =>
         {
-            var lines = report.Details.Select(detail => $"{detail.Page} · {detail.Reason} · строк {detail.Rows}");
+            var lines = report.Details.Select(detail => Loc.Format(Strings.Transfer_ReportLine, detail.Page, detail.Reason, detail.Rows));
             Sheets?.Show(new BottomSheet(PlayerSheets.Header(label), SettingsLayout.Text(string.Join("\n", lines)),
                 ReportButton(report)));
         }));
@@ -504,7 +504,7 @@ public sealed class AccountTransferView : UserControl
         var text = SettingsLayout.Text(report.Structure, "Subhead");
         text.FontFamily = new Avalonia.Media.FontFamily("monospace");
         Sheets?.Show(new BottomSheet(PlayerSheets.Header(AccountTransferTexts.Structure), text,
-            Action("VkCopy", "Скопировать", () => _ = CopyAsync(report.Structure))));
+            Action("VkCopy", Strings.Transfer_Copy, () => _ = CopyAsync(report.Structure))));
     });
 
     private async Task CopyAsync(string structure)
@@ -514,7 +514,7 @@ public sealed class AccountTransferView : UserControl
             if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
             {
                 await clipboard.SetTextAsync(structure);
-                _messages?.Show(new SnackbarMessage("Скопировано"));
+                _messages?.Show(new SnackbarMessage(Strings.Transfer_Copied));
                 return;
             }
         }
@@ -522,17 +522,17 @@ public sealed class AccountTransferView : UserControl
         {
             // Clipboard access may be withdrawn when the application loses focus.
         }
-        _messages?.Show(new SnackbarMessage("Не удалось скопировать"));
+        _messages?.Show(new SnackbarMessage(Strings.Transfer_CopyFailed));
     }
 
     private void Result()
     {
         var counts = _model.Result?.Counts ?? new();
-        _body.Children.Add(SettingsLayout.Heading("Перенос завершён", "Headline", 2));
+        _body.Children.Add(SettingsLayout.Heading(Strings.Transfer_Finished, "Headline", 2));
         _body.Children.Add(SettingsLayout.Text(AccountTransferTexts.ResultCounts(counts, includeSkipped: false)));
         if (_model.Result?.Source == "vk")
         {
-            _body.Children.Add(SettingsLayout.Text("Другие разделы архива не открывались", "Subhead"));
+            _body.Children.Add(SettingsLayout.Text(Strings.Transfer_OtherSectionsClosed, "Subhead"));
             AddReport();
             if (counts.Wishes > 0)
             {
@@ -544,18 +544,18 @@ public sealed class AccountTransferView : UserControl
             }
         }
         if (counts.Artists > 0)
-            _body.Children.Add(new SettingsRow($"Исполнители ({RuNumber.Format(counts.Artists)})", Strings.SettingsOpen,
+            _body.Children.Add(new SettingsRow(Loc.Format(Strings.Transfer_ArtistsCount, TextFormat.Number(counts.Artists)), Strings.SettingsOpen,
                 () => _navigator.Open(new TransferredArtistsRef())));
-        _body.Children.Add(Action("TransferDone", "Готово", Cancel, "primary"));
+        _body.Children.Add(Action("TransferDone", Strings.Transfer_Done, Cancel, "primary"));
     }
 
     private void UpdateApply()
     {
-        var title = $"Перенести ({RuNumber.Format(_model.SelectionCount)})";
+        var title = Loc.Format(Strings.Transfer_Apply, TextFormat.Number(_model.SelectionCount));
         _apply.Content = title;
         AutomationProperties.SetName(_apply, title);
         _apply.IsEnabled = _model.CanApply;
-        _hint.Text = _model.Questions > 0 ? $"Ответьте на вопросы о плейлистах ({RuNumber.Format(_model.Questions)})"
+        _hint.Text = _model.Questions > 0 ? Loc.Format(Strings.Transfer_AnswerQuestions, TextFormat.Number(_model.Questions))
             : _model.SelectionCount == 0 ? AccountTransferTexts.SelectItems : "";
         _hint.IsVisible = !string.IsNullOrEmpty(_hint.Text);
     }
@@ -596,7 +596,7 @@ public sealed class AccountTransferView : UserControl
         {
             row.IsOn = !row.IsOn;
             toggle(row.IsOn);
-        }, "включено", "выключено") { IsOn = initial };
+        }, Strings.Transfer_On, Strings.Transfer_Off) { IsOn = initial };
         return row;
     }
 }

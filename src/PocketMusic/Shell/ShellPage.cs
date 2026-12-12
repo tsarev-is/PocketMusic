@@ -81,4 +81,12 @@ public sealed class ShellPage
             page.Dismiss();
         View = null;
     }
+
+    /// <summary>
+    /// Forgets the view without dismissing the model, so the next show builds it again (after a language change).
+    /// </summary>
+    public void DropView()
+    {
+        View = null;
+    }
 }

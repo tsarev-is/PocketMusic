@@ -130,7 +130,7 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
     public Task EndPreview(bool restore = true) => Do("EndPreview", () => Engine.EndPreview(restore));
 
-    public Task StartRadio(PocketMusic.Core.Radio.RadioStation station) => Do("StartRadio(" + station.Name + ")", () => Engine.StartRadio(station));
+    public Task StartRadio(PocketMusic.Core.InternetRadio.RadioStation station) => Do("StartRadio(" + station.Name + ")", () => Engine.StartRadio(station));
 
     public Task StartEpisode(string id, PodcastSegment segment) => Do("StartEpisode", () => { });
 
@@ -217,9 +217,9 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
     {
         public PreviewItem? Preview { get; private set; }
 
-        public PocketMusic.Core.Radio.RadioStation? Station { get; private set; }
+        public PocketMusic.Core.InternetRadio.RadioStation? Station { get; private set; }
 
-        public PocketMusic.Core.Radio.IcyTitle? StationTitle { get; private set; }
+        public PocketMusic.Core.InternetRadio.IcyTitle? StationTitle { get; private set; }
 
         public bool OpenEpisode(Core.Podcasts.Episode episode, long position, bool local)
         {
@@ -233,7 +233,7 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         public void CloseEpisode() => Pause();
         public void SetSpeed(int tenths) { }
 
-        public void PlayRadio(PocketMusic.Core.Radio.RadioStation station, long generation)
+        public void PlayRadio(PocketMusic.Core.InternetRadio.RadioStation station, long generation)
         {
             Station = station;
             Items = [];
@@ -249,7 +249,7 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
             IsPlaying = WantsPlayback = false;
         }
 
-        public void ShowRadioTitle(PocketMusic.Core.Radio.RadioStation station, PocketMusic.Core.Radio.IcyTitle? title) => StationTitle = title;
+        public void ShowRadioTitle(PocketMusic.Core.InternetRadio.RadioStation station, PocketMusic.Core.InternetRadio.IcyTitle? title) => StationTitle = title;
 
         public void PlayPreview(PreviewItem item, long positionMs, bool play)
         {

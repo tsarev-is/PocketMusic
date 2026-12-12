@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Settings;
 
 namespace PocketMusic.Core.Metadata.Outbound;
 
@@ -8,7 +9,7 @@ namespace PocketMusic.Core.Metadata.Outbound;
 /// permission in the database. Every change writes the next number first and only then cancels the work; work keeps the number it started
 /// with and goes on only while it is the stored one.
 /// </summary>
-public sealed class OperationGrant
+public sealed class OperationGrant : IStreamingConsent
 {
     private readonly LibraryDbWriter? _writer;
     private readonly SemaphoreSlim _changes = new(1, 1);

@@ -186,7 +186,7 @@ public sealed partial class HomeViewModel
     internal void OpenList(EditionList list) => _navigator.Open(new EditionRef(list.Generator));
     internal void OpenEdition(EditionState card) =>
         _navigator.Open(new EditionRef(card.List.Generator, card.Slot, card.IssueId) { FromHome = true });
-    internal void OpenRadio(string subtitle) => _navigator.Open(new MyRadioRef(subtitle));
+    internal void OpenRadio(MyRadioRef target) => _navigator.Open(target);
     internal void StartRadio() => _library?.Radio?.StartMine();
     internal void OpenArtist(RadioArtist artist) => _navigator.Open(new ArtistRef(artist.Id));
     internal void PlayArtist(RadioArtist artist)

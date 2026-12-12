@@ -6,6 +6,7 @@ using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Search.Text;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Recommendations.Editions;
 
@@ -456,7 +457,7 @@ internal static partial class EditionGenerators
     private static string Names(EditionData data, IEnumerable<long> artists)
     {
         var names = artists.Take(3).Select(id => data.Ranking.Names[data.Ranking.Nodes[id]]).ToArray();
-        return names.Length < 2 ? names.FirstOrDefault() ?? string.Empty : string.Join(", ", names[..^1]) + " и " + names[^1];
+        return names.Length < 2 ? names.FirstOrDefault() ?? string.Empty : CoreText.Format(CoreStrings.Editions_ArtistsAnd, string.Join(", ", names[..^1]), names[^1]);
     }
 
     // «Радар релизов»: what the subscriptions and the common feed found, and what came into the collection this week.

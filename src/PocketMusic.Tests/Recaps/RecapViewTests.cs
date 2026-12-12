@@ -119,7 +119,7 @@ public sealed class RecapViewTests
 
         internal void Open(RecapSummary recap)
         {
-            Assert.That(Shell.Navigator.Open(new RecapRef(recap.Id, recap.Title)), Is.True);
+            Assert.That(Shell.Navigator.Open(new RecapRef(recap.Id, recap.Period)), Is.True);
             Shell.View.FinishTransitions();
             ShellHarness.RunUntil(() => Model.Cards.Count > 0);
             Shell.Pump();
@@ -627,7 +627,7 @@ public sealed class RecapViewTests
         Assert.That(AutomationProperties.GetName(tile), Is.EqualTo("Итоги февраля, 36 минут · 12 прослушиваний"));
         Assert.That(tile.Bounds.Width, Is.EqualTo(328).Within(1), "one card takes the whole width");
         shell.Tap(tile);
-        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new RecapRef(month.Id, "Итоги февраля")));
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new RecapRef(month.Id, month.Period)));
         shell.Shell.HandleBack();
         shell.View.FinishTransitions();
 

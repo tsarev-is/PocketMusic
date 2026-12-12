@@ -1,4 +1,5 @@
 using System.Globalization;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Search.Matching;
 
@@ -265,27 +266,27 @@ public static class Replacement
     /// <summary>
     /// «качество выше».
     /// </summary>
-    public const string QualityHigher = "качество выше";
+    public static string QualityHigher => CoreStrings.Replacement_QualityHigher;
 
     /// <summary>
     /// The reason of a gain below the target.
     /// </summary>
-    public const string BelowTarget = "лучше, но ниже цели";
+    public static string BelowTarget => CoreStrings.Replacement_BelowTarget;
 
     /// <summary>
     /// The reason of a lossless candidate.
     /// </summary>
-    public const string MoreSpace = "больше места";
+    public static string MoreSpace => CoreStrings.Replacement_MoreSpace;
 
     /// <summary>
     /// The reason of a fix of the source.
     /// </summary>
-    public const string AlbumInsteadOfClip = "альбомная версия вместо звука из клипа";
+    public static string AlbumInsteadOfClip => CoreStrings.Replacement_AlbumInsteadOfClip;
 
     /// <summary>
     /// The reason of a candidate refused after the check.
     /// </summary>
-    public const string NotConfirmed = "Качество не подтвердилось";
+    public static string NotConfirmed => CoreStrings.Replacement_NotConfirmed;
 
     /// <summary>
     /// Decides about one candidate.
@@ -330,7 +331,7 @@ public static class Replacement
             // A file without a target (Vorbis) is not known to be below it: a candidate that reaches the target is offered, not applied.
             return state == TargetState.NoTarget
                 ? new(ReplacementOutcome.ManualOnly, QualityHigher, state)
-                : new(ReplacementOutcome.Gain, QualityHigher + ": " + candidate.Caption + " вместо " + Bitrate(current, candidate), state);
+                : new(ReplacementOutcome.Gain, CoreText.Format(CoreStrings.Replacement_Gain, QualityHigher, candidate.Caption, Bitrate(current, candidate)), state);
         }
 
         return state == TargetState.Below && QualityTarget.Share(candidate) > QualityTarget.Share(current)

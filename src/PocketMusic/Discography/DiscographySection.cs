@@ -18,6 +18,7 @@ using PocketMusic.Downloads;
 using PocketMusic.Search;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Discography;
 
@@ -188,7 +189,7 @@ internal sealed class DiscographySection : StackPanel
     }
 
     private void OnAlbumCompleted(DownloadJob job) =>
-        _pages.Message($"Альбом „{job.Title}“ скачан", "Играть", () => _ = _pages.PlayAsync(job.Id, job.Title));
+        _pages.Message(Loc.Format(Strings.Discography_AlbumDownloaded, job.Title), Strings.Discography_Play, () => _ = _pages.PlayAsync(job.Id, job.Title));
 
     private void OnEditionChanged(string group) => Dispatcher.UIThread.Post(async () =>
     {
@@ -220,8 +221,8 @@ internal sealed class DiscographySection : StackPanel
         }
         if (_model.Failed)
         {
-            var message = _model.Disabled ? "Источник отключён" : _model.CatalogFailure is { } failure
-                ? OnlineSearchTexts.BandcampFailure(failure) : "Нет сети";
+            var message = _model.Disabled ? Strings.Discography_SourceDisabled : _model.CatalogFailure is { } failure
+                ? OnlineSearchTexts.BandcampFailure(failure) : Strings.Discography_NoNetwork;
             Children.Add(Ui.Paragraph(message, "Subhead"));
             Children.Add(Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text"));
         }
@@ -229,13 +230,13 @@ internal sealed class DiscographySection : StackPanel
             return;
         if (catalog.Choices.Count > 0)
         {
-            Children.Add(Ui.Button("Выбрать исполнителя", () => ShowArtists(catalog.Choices), "secondary"));
+            Children.Add(Ui.Button(Strings.Discography_ChooseArtist, () => ShowArtists(catalog.Choices), "secondary"));
             return;
         }
         if (catalog.Releases.Count == 0)
         {
             // Nothing in any catalog: MusicBrainz switched off and the services that did not answer are the reason, each with its action.
-            var empty = Ui.Text("Релизы не найдены", "Subhead");
+            var empty = Ui.Text(Strings.Discography_NoReleases, "Subhead");
             empty.Name = "DiscographyEmpty";
             Children.Add(empty);
             if (catalog.MusicBrainzDisabled)
@@ -244,7 +245,7 @@ internal sealed class DiscographySection : StackPanel
                 .Concat(catalog.FailedSources).ToList();
             if (unanswered.Count > 0)
             {
-                var reason = Ui.Paragraph(_model.Offline ? "Нет сети" : DiscographyText.Unanswered(unanswered), "Subhead");
+                var reason = Ui.Paragraph(_model.Offline ? Strings.Discography_NoNetwork : DiscographyText.Unanswered(unanswered), "Subhead");
                 reason.Name = "DiscographyEmptyReason";
                 Children.Add(reason);
                 Children.Add(Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text"));
@@ -274,9 +275,9 @@ internal sealed class DiscographySection : StackPanel
         }
         if (catalog.Total > catalog.Releases.Count)
         {
-            var count = $"Загружено {catalog.Releases.Count} из {catalog.Total}";
+            var count = Loc.Format(Strings.Discography_Loaded, catalog.Releases.Count, catalog.Total);
             Children.Add(catalog.Capped ? Ui.Text(count, "Subhead")
-                : Ui.Button(count + " · Повторить", () => _ = _model.LoadAsync(), "text"));
+                : Ui.Button(count + " · " + DiscographyText.Retry, () => _ = _model.LoadAsync(), "text"));
         }
 
         if (!catalog.YouTube && catalog.Source != SourceIds.Bandcamp)
@@ -286,20 +287,20 @@ internal sealed class DiscographySection : StackPanel
         var actions = new WrapPanel();
         if (!catalog.YouTube && catalog.Source != SourceIds.Bandcamp && !_model.Selecting)
         {
-            _downloadMissing = Ui.Button("Скачать все недостающие альбомы", () => _ = _model.SelectAllAsync(true, true), "primary");
+            _downloadMissing = Ui.Button(Strings.Discography_DownloadAllMissing, () => _ = _model.SelectAllAsync(true, true), "primary");
             _downloadMissing.IsVisible = _model.HasMissingAlbums;
             actions.Children.Add(_downloadMissing);
         }
         if (_model.Selecting)
         {
             if (catalog.YouTube || catalog.Source == SourceIds.Bandcamp)
-                actions.Children.Add(Ui.Button("Выбрать всё", () => _ = _model.SelectAllAsync(false, false, _model.Shown), "secondary"));
+                actions.Children.Add(Ui.Button(Strings.Discography_SelectAll, () => _ = _model.SelectAllAsync(false, false, _model.Shown), "secondary"));
             else
-                actions.Children.Add(Ui.Button("Выбрать недостающее", () => _ = _model.SelectAllAsync(false, true), "secondary"));
-            actions.Children.Add(Ui.Button("Готово", _model.ExitSelection, "secondary"));
+                actions.Children.Add(Ui.Button(Strings.Discography_SelectMissing, () => _ = _model.SelectAllAsync(false, true), "secondary"));
+            actions.Children.Add(Ui.Button(Strings.Discography_Done, _model.ExitSelection, "secondary"));
         }
         else
-            actions.Children.Add(Ui.Button("Выбрать", _model.EnterSelection, "secondary"));
+            actions.Children.Add(Ui.Button(Strings.Discography_Select, _model.EnterSelection, "secondary"));
         Children.Add(actions);
 
         if (catalog.YouTube || catalog.Source == SourceIds.Bandcamp)
@@ -318,7 +319,7 @@ internal sealed class DiscographySection : StackPanel
             AutomationProperties.SetHeadingLevel(section, 3);
             Children.Add(section);
             if (_model.Selecting)
-                Children.Add(Ui.Button("Выбрать всё в разделе", () => _ = _model.SelectAllAsync(false, false, rows), "secondary"));
+                Children.Add(Ui.Button(Strings.Discography_SelectAllInSection, () => _ = _model.SelectAllAsync(false, false, rows), "secondary"));
             AddCards(rows);
         }
     }
@@ -361,10 +362,10 @@ internal sealed class DiscographySection : StackPanel
         }
         Children.Add(new ChipStrip(chips) { Name = "DiscographyTypes" });
         var filters = new WrapPanel();
-        filters.Children.Add(new ChoiceChip(_model.Options.ByName ? "По названию" : "По году", ShowSort) { Name = "DiscographySort" });
-        filters.Children.Add(Ui.Button("Это другой исполнитель", () => _ = _model.LoadAsync(chooseAgain: true), "secondary"));
+        filters.Children.Add(new ChoiceChip(_model.Options.ByName ? Strings.Discography_ByName : Strings.Discography_ByYear, ShowSort) { Name = "DiscographySort" });
+        filters.Children.Add(Ui.Button(Strings.Discography_OtherArtist, () => _ = _model.LoadAsync(chooseAgain: true), "secondary"));
         Children.Add(filters);
-        Children.Add(new SettingsRow("Показывать бутлеги и промо", Strings.SettingsSwitch,
+        Children.Add(new SettingsRow(Strings.Discography_ShowUnofficial, Strings.SettingsSwitch,
             () => _ = _model.SetOptionsAsync(_model.Options with { IncludeUnofficial = !_model.Options.IncludeUnofficial }, reload: true),
             Strings.SettingsOn, Strings.SettingsOff) { IsOn = _model.Options.IncludeUnofficial });
     }
@@ -374,13 +375,13 @@ internal sealed class DiscographySection : StackPanel
         if (this.FindAncestorOfType<SheetHost>() is not { } host)
             return;
         var choices = new StackPanel();
-        foreach (var (label, byName) in new[] { ("По году", false), ("По названию", true) })
+        foreach (var (label, byName) in new[] { (Strings.Discography_ByYear, false), (Strings.Discography_ByName, true) })
             choices.Children.Add(Ui.Row(label, () =>
             {
                 host.TryCloseTop();
                 _ = _model.SetOptionsAsync(_model.Options with { ByName = byName });
             }));
-        host.Show(new BottomSheet(Ui.Text("Сортировка", "Title2"), choices, Ui.Button("Назад", () => host.TryCloseTop(), "secondary")));
+        host.Show(new BottomSheet(Ui.Text(Strings.Discography_Sort, "Title2"), choices, Ui.Button(Strings.Discography_Back, () => host.TryCloseTop(), "secondary")));
     }
 
     private sealed class ReleaseTile : StackPanel
@@ -445,9 +446,9 @@ internal sealed class DiscographySection : StackPanel
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = default, Margin = new Thickness(4),
             };
             _open.Click += (_, _) => _section.Open(Row);
-            _retry = Ui.Button("Ещё раз", () => { if (Row.Job is { } job) _ = _section._pages.RetryAsync(job); }, "text");
+            _retry = Ui.Button(Strings.Discography_TryAgain, () => { if (Row.Job is { } job) _ = _section._pages.RetryAsync(job); }, "text");
             _wish = Ui.Button(OnlineSearchTexts.AddToWishlist, () => { if (Row.Job is { } job) _ = _section._pages.WishAsync(job); }, "text");
-            _missing = Ui.Button("Скачать недостающие треки",
+            _missing = Ui.Button(Strings.Discography_DownloadMissing,
                 () => { if (Row.Job is { } job) _ = _section._pages.RetryAsync(job, missingTracks: true); }, "text");
             Children.Add(_open);
             Children.Add(_retry);
@@ -471,7 +472,7 @@ internal sealed class DiscographySection : StackPanel
             _status.IsVisible = owned || _mark.IsVisible;
             var selected = _section._model.IsSelected(row);
             _selection.IsVisible = selected;
-            _selection.Text = row.Presence is { Tracks.Count: > 0 } ? "Только недостающие треки" : "Выбрано";
+            _selection.Text = row.Presence is { Tracks.Count: > 0 } ? Strings.Discography_OnlyMissing : Strings.Discography_Selected;
             _progress.IsVisible = row.Job?.State == DownloadState.Downloading;
             _progress.Set(row.Job is { Discography.EstimatedBytes: > 0 } running
                 ? (double)running.BytesDone / running.Discography.EstimatedBytes : 0);
@@ -480,7 +481,7 @@ internal sealed class DiscographySection : StackPanel
                 row.Release.Title, row.Release.KnownSources.Count > 1 ? DiscographyText.Sources(row.Release) : "",
                 row.Release.CheckEdition && mark != DiscographyText.Review ? DiscographyText.Review : "", fresh ? Texts.FollowTexts.NewMark : "",
                 owned ? CollectionMark.AccessibleName : "", mark,
-                selected ? "Выбрано" : "",
+                selected ? Strings.Discography_Selected : "",
             }.Where(s => s.Length > 0)));
             var canRetry = !_section._model.Selecting && row.Job is { State: DownloadState.Failed, Discography.Handled: false };
             _wish.IsVisible = canRetry && row.Job?.Reason == DownloadReason.NoMatchingCopy;
@@ -498,7 +499,7 @@ internal sealed class DiscographySection : StackPanel
         }
         if (row.Complete)
         {
-            _pages.Message("Уже в коллекции");
+            _pages.Message(Strings.Discography_AlreadyOwned);
             return;
         }
         _ = _model.ToggleAsync(row);
@@ -661,8 +662,8 @@ internal sealed class DiscographySection : StackPanel
             option.Click += (_, _) => Select(choice);
             list.Children.Add(option);
         }
-        list.Children.Add(Ui.Row("Нет в списке", () => Select(null)));
-        var sheet = new BottomSheet(Ui.Text("Выберите исполнителя", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text"))
+        list.Children.Add(Ui.Row(Strings.Discography_NotListed, () => Select(null)));
+        var sheet = new BottomSheet(Ui.Text(Strings.Discography_ChooseArtistTitle, "Title2"), list, Ui.Button(Strings.Discography_Back, () => host.TryCloseTop(), "text"))
         {
             Name = "DiscographyArtistChoice",
         };
@@ -680,9 +681,17 @@ internal sealed class DiscographySection : StackPanel
 
     private static string Describe(PocketMusic.Core.Metadata.MusicBrainz.MbArtist artist)
     {
-        var type = artist.Type switch { "Group" => "группа", "Person" => "исполнитель", "Orchestra" => "оркестр", "Choir" => "хор", _ => null };
-        var country = artist.Country switch { "US" => "США", "GB" => "Великобритания", "RU" => "Россия", "DE" => "Германия",
-            "FR" => "Франция", "JP" => "Япония", "CA" => "Канада", "AU" => "Австралия", _ => artist.Country };
+        var type = artist.Type switch
+        {
+            "Group" => Strings.Discography_ArtistType_Group, "Person" => Strings.Discography_ArtistType_Person,
+            "Orchestra" => Strings.Discography_ArtistType_Orchestra, "Choir" => Strings.Discography_ArtistType_Choir, _ => null,
+        };
+        var country = artist.Country switch
+        {
+            "US" => Strings.Discography_Country_US, "GB" => Strings.Discography_Country_GB, "RU" => Strings.Discography_Country_RU,
+            "DE" => Strings.Discography_Country_DE, "FR" => Strings.Discography_Country_FR, "JP" => Strings.Discography_Country_JP,
+            "CA" => Strings.Discography_Country_CA, "AU" => Strings.Discography_Country_AU, _ => artist.Country,
+        };
         var begin = artist.Begin is { Length: >= 4 } start ? start[..4] : artist.Begin;
         var end = artist.End is { Length: >= 4 } stop ? stop[..4] : artist.End;
         return string.Join(" · ", new[] { artist.Disambiguation, type, country, end is null ? begin : $"{begin}–{end}" }

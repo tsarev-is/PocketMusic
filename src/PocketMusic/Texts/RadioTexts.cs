@@ -1,6 +1,7 @@
 using System.Globalization;
 using PocketMusic.Core.Playback;
-using PocketMusic.Core.Radio;
+using PocketMusic.Core.InternetRadio;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -10,64 +11,64 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class RadioTexts
 {
-    public const string Section = "Радио",
-        Favorites = "Избранные",
-        Recent = "Недавние",
-        Search = "Найти станцию",
-        AddByLink = "Добавить по ссылке",
-        Operation = "Интернет-радио",
-        ServiceHint = "Поиск станций в каталоге Radio Browser и потоки станций с их серверов, только пока станция играет",
-        Explanation = "Станции играют с серверов их владельцев, а найти их помогает общественный каталог Radio Browser. Пока интернет-радио выключено, приложение никуда не обращается.",
-        TurnOnRadio = "Включить интернет-радио",
-        SheetTitle = "Что уходит наружу",
-        SheetCatalog = "Текст поиска, выбранный жанр и страна уходят в общественный каталог Radio Browser. Логотипы станций загружаются с их адресов.",
-        SheetStream = "Поток идёт с сервера станции, только пока она играет. Сервер видит адрес телефона и время прослушивания.",
-        SheetNever = "Каталог не узнаёт, какую станцию вы слушаете. История прослушиваний, отметки ♥ и коллекция не отправляются никогда.",
-        TurnOn = "Включить",
-        NotNow = "Не сейчас",
-        WifiOnly = "Радио только по Wi-Fi",
-        WifiOnlyHint = "В мобильной сети станции не запускаются",
-        OnAir = "В эфире",
-        Connecting = "Подключение",
-        Reconnecting = "Переподключение",
-        Unavailable = "Станция недоступна",
-        Retry = "Повторить",
-        NoNetwork = "Нет сети",
-        Change = "Изменить",
-        Paused = "На паузе",
-        CatalogUnavailable = "Каталог станций недоступен",
-        Searching = "Ищем станции",
-        NoFavoritesTitle = "Пока нет избранных станций",
-        NoFavoritesText = "Найдите станцию или добавьте её по ссылке",
-        NoRecentTitle = "Пока пусто",
-        NoRecentText = "Здесь появятся станции, которые вы слушали",
-        NothingFoundTitle = "Ничего не найдено",
-        NothingFoundText = "Попробуйте другое название, жанр или страну",
-        ToFavorites = "В избранное",
-        RemoveFavorite = "Убрать из избранного",
-        OpenSite = "Открыть сайт станции",
-        ToWishlist = "В желаемое",
-        AddedToWishlist = "Добавлено в желаемое",
-        AlreadyInWishlist = "Уже в желаемом",
-        WishlistOrigin = "из радио",
-        LinkField = "Адрес потока или плейлиста",
-        NameField = "Название",
-        Add = "Добавить",
-        Checking = "Проверяем ссылку",
-        NoStream = "По этой ссылке нет радиопотока",
-        NotAddress = "Нужен адрес, который начинается с http:// или https://",
-        Unreachable = "Сервер станции не отвечает. Проверьте ссылку или попробуйте позже.",
-        LinkWifiOnly = "Включено «Радио только по Wi-Fi», а телефон сейчас в мобильной сети",
-        Added = "Станция в избранном",
-        Country = "Страна",
-        AnyCountry = "Любая страна",
-        AnyGenre = "Все жанры",
-        More = "Ещё",
-        CatalogOperation = "Каталог радиостанций",
-        StreamOperation = "Поток радиостанции",
-        StationServer = "Сервер станции",
-        ConsentRequired = "Интернет-радио выключено. Включите его во внешних сервисах.",
-        Logo = "Логотип станции";
+    public static string Section => Strings.Radio_Section;
+    public static string Favorites => Strings.Radio_Favorites;
+    public static string Recent => Strings.Radio_Recent;
+    public static string Search => Strings.Radio_Search;
+    public static string AddByLink => Strings.Radio_AddByLink;
+    public static string Operation => Strings.Radio_Operation;
+    public static string ServiceHint => Strings.Radio_ServiceHint;
+    public static string Explanation => Strings.Radio_Explanation;
+    public static string TurnOnRadio => Strings.Radio_TurnOnRadio;
+    public static string SheetTitle => Strings.Radio_SheetTitle;
+    public static string SheetCatalog => Strings.Radio_SheetCatalog;
+    public static string SheetStream => Strings.Radio_SheetStream;
+    public static string SheetNever => Strings.Radio_SheetNever;
+    public static string TurnOn => Strings.Radio_TurnOn;
+    public static string NotNow => Strings.Radio_NotNow;
+    public static string WifiOnly => Strings.Radio_WifiOnly;
+    public static string WifiOnlyHint => Strings.Radio_WifiOnlyHint;
+    public static string OnAir => Strings.Radio_OnAir;
+    public static string Connecting => Strings.Radio_Connecting;
+    public static string Reconnecting => Strings.Radio_Reconnecting;
+    public static string Unavailable => Strings.Radio_Unavailable;
+    public static string Retry => Strings.Radio_Retry;
+    public static string NoNetwork => Strings.Radio_NoNetwork;
+    public static string Change => Strings.Radio_Change;
+    public static string Paused => Strings.Radio_Paused;
+    public static string CatalogUnavailable => Strings.Radio_CatalogUnavailable;
+    public static string Searching => Strings.Radio_Searching;
+    public static string NoFavoritesTitle => Strings.Radio_NoFavoritesTitle;
+    public static string NoFavoritesText => Strings.Radio_NoFavoritesText;
+    public static string NoRecentTitle => Strings.Radio_NoRecentTitle;
+    public static string NoRecentText => Strings.Radio_NoRecentText;
+    public static string NothingFoundTitle => Strings.Radio_NothingFoundTitle;
+    public static string NothingFoundText => Strings.Radio_NothingFoundText;
+    public static string ToFavorites => Strings.Radio_ToFavorites;
+    public static string RemoveFavorite => Strings.Radio_RemoveFavorite;
+    public static string OpenSite => Strings.Radio_OpenSite;
+    public static string ToWishlist => Strings.Radio_ToWishlist;
+    public static string AddedToWishlist => Strings.Radio_AddedToWishlist;
+    public static string AlreadyInWishlist => Strings.Radio_AlreadyInWishlist;
+    public static string WishlistOrigin => Strings.Radio_WishlistOrigin;
+    public static string LinkField => Strings.Radio_LinkField;
+    public static string NameField => Strings.Radio_NameField;
+    public static string Add => Strings.Radio_Add;
+    public static string Checking => Strings.Radio_Checking;
+    public static string NoStream => Strings.Radio_NoStream;
+    public static string NotAddress => Strings.Radio_NotAddress;
+    public static string Unreachable => Strings.Radio_Unreachable;
+    public static string LinkWifiOnly => Strings.Radio_LinkWifiOnly;
+    public static string Added => Strings.Radio_Added;
+    public static string Country => Strings.Radio_Country;
+    public static string AnyCountry => Strings.Radio_AnyCountry;
+    public static string AnyGenre => Strings.Radio_AnyGenre;
+    public static string More => Strings.Radio_More;
+    public static string CatalogOperation => Strings.Radio_CatalogOperation;
+    public static string StreamOperation => Strings.Radio_StreamOperation;
+    public static string StationServer => Strings.Radio_StationServer;
+    public static string ConsentRequired => Strings.Radio_ConsentRequired;
+    public static string Logo => Strings.Radio_Logo;
 
     /// <summary>
     /// The line under the name of a station in the player: its track, or its state.
@@ -143,11 +144,11 @@ public static class RadioTexts
     public static string Speech(RadioStation station, bool playing)
     {
         var details = Details(station).Replace(" · ", ", ", StringComparison.Ordinal);
-        return "Станция „" + station.Name + "“" + (details.Length > 0 ? ", " + details : "") + (playing ? ", играет сейчас" : "");
+        return Loc.Format(Strings.Radio_StationSpeech, station.Name) + (details.Length > 0 ? ", " + details : "") + (playing ? ", " + Strings.Radio_PlayingNow : "");
     }
 
     /// <summary>
-    /// The name of a country in Russian, or the name the catalog gives.
+    /// The name of a country in the interface language, or the name the catalog gives.
     /// </summary>
     /// <param name="code">
     /// The ISO 3166-1 code.
@@ -159,7 +160,9 @@ public static class RadioTexts
     /// «Россия».
     /// </returns>
     public static string CountryName(string code, string? fallback = null) =>
-        Countries.TryGetValue(code.ToUpperInvariant(), out var name) ? name : fallback ?? code.ToUpperInvariant();
+        Countries.Contains(code.ToUpperInvariant()) && Strings.ResourceManager.GetString("Radio.Country" + code.ToUpperInvariant(), Strings.Culture) is { } name
+            ? name
+            : fallback ?? code.ToUpperInvariant();
 
     /// <summary>
     /// The country of the phone, the default of the search.
@@ -180,17 +183,12 @@ public static class RadioTexts
         }
     }
 
-    private static readonly Dictionary<string, string> Countries = new(StringComparer.Ordinal)
+    // The countries whose names the resources hold (keys Radio.Country<code>).
+    private static readonly HashSet<string> Countries = new(StringComparer.Ordinal)
     {
-        ["RU"] = "Россия", ["BY"] = "Беларусь", ["UA"] = "Украина", ["KZ"] = "Казахстан", ["UZ"] = "Узбекистан", ["KG"] = "Киргизия",
-        ["AM"] = "Армения", ["GE"] = "Грузия", ["AZ"] = "Азербайджан", ["MD"] = "Молдова", ["LV"] = "Латвия", ["LT"] = "Литва",
-        ["EE"] = "Эстония", ["FI"] = "Финляндия", ["SE"] = "Швеция", ["NO"] = "Норвегия", ["DK"] = "Дания", ["DE"] = "Германия",
-        ["AT"] = "Австрия", ["CH"] = "Швейцария", ["FR"] = "Франция", ["BE"] = "Бельгия", ["NL"] = "Нидерланды", ["LU"] = "Люксембург",
-        ["GB"] = "Великобритания", ["IE"] = "Ирландия", ["ES"] = "Испания", ["PT"] = "Португалия", ["IT"] = "Италия", ["GR"] = "Греция",
-        ["PL"] = "Польша", ["CZ"] = "Чехия", ["SK"] = "Словакия", ["HU"] = "Венгрия", ["RO"] = "Румыния", ["BG"] = "Болгария",
-        ["RS"] = "Сербия", ["HR"] = "Хорватия", ["SI"] = "Словения", ["TR"] = "Турция", ["IL"] = "Израиль", ["US"] = "США",
-        ["CA"] = "Канада", ["MX"] = "Мексика", ["BR"] = "Бразилия", ["AR"] = "Аргентина", ["CL"] = "Чили", ["CO"] = "Колумбия",
-        ["JP"] = "Япония", ["CN"] = "Китай", ["KR"] = "Южная Корея", ["IN"] = "Индия", ["TH"] = "Таиланд", ["VN"] = "Вьетнам",
-        ["ID"] = "Индонезия", ["AU"] = "Австралия", ["NZ"] = "Новая Зеландия", ["ZA"] = "ЮАР", ["EG"] = "Египет", ["AE"] = "ОАЭ",
+        "RU", "BY", "UA", "KZ", "UZ", "KG", "AM", "GE", "AZ", "MD", "LV", "LT", "EE", "FI", "SE",
+        "NO", "DK", "DE", "AT", "CH", "FR", "BE", "NL", "LU", "GB", "IE", "ES", "PT", "IT", "GR",
+        "PL", "CZ", "SK", "HU", "RO", "BG", "RS", "HR", "SI", "TR", "IL", "US", "CA", "MX", "BR",
+        "AR", "CL", "CO", "JP", "CN", "KR", "IN", "TH", "VN", "ID", "AU", "NZ", "ZA", "EG", "AE",
     };
 }

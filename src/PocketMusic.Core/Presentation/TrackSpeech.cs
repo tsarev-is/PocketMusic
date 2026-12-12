@@ -1,4 +1,5 @@
 using PocketMusic.Core.Text;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Presentation;
 
@@ -16,16 +17,18 @@ public static class TrackSpeech
             ? char.ToLowerInvariant(reason[0]) + reason[1..]
             : state switch
             {
-                TrackState.Playing => "играет сейчас",
-                TrackState.Paused => "на паузе",
+                TrackState.Playing => CoreStrings.Speech_Playing,
+                TrackState.Paused => CoreStrings.Speech_Paused,
                 _ => null
             };
         if (reason is { Length: > 0 } && duration <= TimeSpan.Zero)
         {
-            return $"Трек „{title}“, исполнитель {artist}, {status}";
+            return Format(title, artist, status);
         }
 
-        return $"Трек „{title}“, исполнитель {artist}, {RuDuration.Spoken(duration)}" +
-               (status is null ? "" : ", " + status);
+        return Format(title, artist, TextFormat.SpokenTime(duration)) + (status is null ? "" : ", " + status);
     }
+
+    private static string Format(string title, string artist, string? rest) =>
+        CoreText.Format(CoreStrings.Speech_Track, title, artist, rest);
 }

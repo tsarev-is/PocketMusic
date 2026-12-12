@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Text;
 using PocketMusic.Resources;
 
 namespace PocketMusic.ViewModels;
@@ -13,8 +14,6 @@ namespace PocketMusic.ViewModels;
 public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimeProvider clock, ILogger<OutboundLogViewModel> logger)
     : ObservableObject
 {
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
-
     /// <summary>
     /// Screen title.
     /// </summary>
@@ -63,7 +62,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
                     {
                         0 => Strings.PrivacyToday,
                         1 => Strings.PrivacyYesterday,
-                        _ => local.ToString(today.Year == local.Year ? "d MMMM" : "d MMMM yyyy", Russian),
+                        _ => TextFormat.Current.Date(local.Date, withYear: today.Year != local.Year),
                     };
                     rows.Add(new OutboundLogRow(heading, HeadingId: $"outbound-heading-{day:yyyy-MM-dd}"));
                     previousDay = day;
@@ -86,15 +85,15 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
     {
         var operation = entry.Operation switch
         {
-            OutboundOperation.SoulseekLogin => "Soulseek: вход",
-            OutboundOperation.SoulseekSearch => "Soulseek: поиск",
-            OutboundOperation.SoulseekDownload => "Soulseek: загрузка",
-            OutboundOperation.SoulseekShare => "Soulseek: раздача",
-            OutboundOperation.SoulseekWishlist => "Список желаний Soulseek",
-            OutboundOperation.QualityUpgrade => "Улучшение копий",
+            OutboundOperation.SoulseekLogin => Strings.Outbound_SoulseekLogin,
+            OutboundOperation.SoulseekSearch => Strings.Outbound_SoulseekSearch,
+            OutboundOperation.SoulseekDownload => Strings.Outbound_SoulseekDownload,
+            OutboundOperation.SoulseekShare => Strings.Outbound_SoulseekShare,
+            OutboundOperation.SoulseekWishlist => Strings.Outbound_SoulseekWishlist,
+            OutboundOperation.QualityUpgrade => Strings.Outbound_QualityUpgrade,
             OutboundOperation.WishlistRecheck => Texts.RecheckTexts.Operation,
             OutboundOperation.AcoustIdLookup => Strings.PrivacyAcoustIdLookup,
-            OutboundOperation.MusicLinkResolve => "Разбор музыкальной ссылки",
+            OutboundOperation.MusicLinkResolve => Strings.Outbound_MusicLinkResolve,
             OutboundOperation.SourceSearch => Strings.PrivacySourceSearch,
             OutboundOperation.RestoredSearchArtwork => Strings.PrivacyRestoredSearchArtwork,
             OutboundOperation.ArtistCatalog => Strings.PrivacyArtistCatalog,
@@ -107,9 +106,9 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => Texts.FollowTexts.PrivacyNewReleases,
             OutboundOperation.DiscoveryCandidates => Texts.EditionTexts.Candidates,
             OutboundOperation.SoundModelDownload => Texts.SoundTexts.Operation,
-            OutboundOperation.PodcastFeed => "Лента подкаста",
-            OutboundOperation.PodcastEpisode => "Эпизод подкаста",
-            OutboundOperation.PodcastSearch => "Поиск подкастов через iTunes",
+            OutboundOperation.PodcastFeed => Strings.Outbound_PodcastFeed,
+            OutboundOperation.PodcastEpisode => Strings.Outbound_PodcastEpisode,
+            OutboundOperation.PodcastSearch => Strings.Outbound_PodcastSearch,
             OutboundOperation.RadioCatalog => Texts.RadioTexts.CatalogOperation,
             OutboundOperation.NetworkTrackStream => Texts.NetworkTrackTexts.Operation,
             OutboundOperation.RadioStream => Texts.RadioTexts.StreamOperation,
@@ -121,7 +120,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundProvider.RadioStation => Texts.RadioTexts.StationServer,
             OutboundProvider.YouTubeMusic => "YouTube Music",
             OutboundProvider.AppleMusic => "Apple Music",
-            OutboundProvider.YandexMusic => "Яндекс Музыка",
+            OutboundProvider.YandexMusic => Strings.Outbound_YandexMusic,
             OutboundProvider.CoverArtArchive => Strings.PrivacyCoverArtArchive,
             OutboundProvider.Lrclib => Strings.PrivacyLrclib,
             OutboundProvider.HuggingFace => "Hugging Face",
@@ -132,14 +131,14 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
         if (entry.Provider == OutboundProvider.Bandcamp)
             operation = entry.Operation switch
             {
-                OutboundOperation.SourceSearch => "Bandcamp: поиск",
-                OutboundOperation.ArtistCatalog => "Bandcamp: каталог",
-                OutboundOperation.Download => "Bandcamp: загрузка",
-                OutboundOperation.Preview => "Bandcamp: предпрослушивание",
+                OutboundOperation.SourceSearch => Strings.Outbound_BandcampSearch,
+                OutboundOperation.ArtistCatalog => Strings.Outbound_BandcampCatalog,
+                OutboundOperation.Download => Strings.Outbound_BandcampDownload,
+                OutboundOperation.Preview => Strings.Outbound_BandcampPreview,
                 _ => operation,
             };
         var result = entry.Blocked ? Strings.PrivacyBlocked : entry.Cancelled ? Strings.PrivacyCancelled : entry.Ok ? Strings.PrivacySuccess : Strings.PrivacyFailed;
         var detail = entry.Detail is { Length: > 0 } subject ? " · " + subject : string.Empty;
-        return new OutboundLogRow(operation, $"{provider}{detail} · {local.ToString("HH:mm", Russian)} · {result}");
+        return new OutboundLogRow(operation, $"{provider}{detail} · {local.ToString("HH:mm", CultureInfo.InvariantCulture)} · {result}");
     }
 }

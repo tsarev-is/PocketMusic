@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Sources;
 using PocketMusic.Search;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Downloads;
@@ -253,11 +255,11 @@ public sealed partial class DownloadsViewModel
             RaiseWishlist();
         }
 
-        var summary = new List<string> { $"В очереди: {started}" };
+        var summary = new List<string> { Loc.Format(Strings.Wishlist_QueuedCount, started) };
         if (noSpace > 0)
-            summary.Add($"не хватает места: {noSpace}");
+            summary.Add(Loc.Format(Strings.Wishlist_NoSpaceCount, noSpace));
         if (failed > 0)
-            summary.Add($"не удалось: {failed}");
+            summary.Add(Loc.Format(Strings.Wishlist_FailedCount, failed));
         return string.Join(" · ", summary);
     }
 

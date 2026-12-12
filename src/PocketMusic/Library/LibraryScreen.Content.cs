@@ -41,7 +41,7 @@ public sealed partial class LibraryScreen
         if (model.Target is ArtistRef && owner == null) return new EmptyState(Icons.Person, Strings.LibEmptyArtist, "",
             Strings.LibGoToLibrary, new RelayCommand(() => { actions.Shell?.SelectTab(TabId.Library); actions.Shell?.SelectedTab.Stack.PopToRoot(); }));
         if (model.Smart) return new EmptyState(Icons.PlaylistPlay, SmartPlaylistEditor.Empty, "");
-        if (model.Target is PlaylistFolderRef) return new EmptyState(Icons.Folder, Strings.EmptyPlaylists, "Выберите «В папку…» в меню плейлиста");
+        if (model.Target is PlaylistFolderRef) return new EmptyState(Icons.Folder, Strings.EmptyPlaylists, Strings.Library_EmptyFolderHint);
         if (model.Target is PlaylistRef p) return new EmptyState(Icons.PlaylistPlay, Strings.LibEmptyPlaylist, "",
             Strings.LibAddTracks, new RelayCommand(() => actions.Open(new AddTracksRef(p.PlaylistId, owner?.Title ?? ""))));
         return new EmptyState(Icons.LibraryMusic, spec.Section switch
@@ -71,7 +71,7 @@ public sealed partial class LibraryScreen
         }
         var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
         if (!overview || likes > 0 || await actions.Catalogue.List(new(Section.Albums, new(ListSort.Liked, true), Favorites: true)).CountAsync() > 0)
-            items.Add(ObjectRow(new(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : RuPlural.Track.Count(likes), Section.Playlists), false));
+            items.Add(ObjectRow(new(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : Nouns.Track.Count(likes), Section.Playlists), false));
         if (Ui.Service<Core.Recommendations.Editions.EditionStore>() is not null)
         {
             items.Add(new SettingsRow(EditionTexts.Title, Strings.SettingsOpen, () => actions.Open(new Editions.EditionsRef()))
@@ -104,7 +104,7 @@ public sealed partial class LibraryScreen
         }
         if (!overview)
         {
-            items.Add(Ui.Row("Создать папку", () => actions.PlaylistSheets.FolderName()));
+            items.Add(Ui.Row(Strings.Library_CreateFolder, () => actions.PlaylistSheets.FolderName()));
         }
         if (overview && !itemsHaveMusic && likes == 0 && actions.Shell?.ImportEntry is { } entry)
             items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle, Strings.LibraryEmptyText, Strings.LibAddFiles, entry.AddFilesCommand));
@@ -169,7 +169,7 @@ public sealed partial class LibraryScreen
     private async Task MovePin(Pin pin, int to, int count)
     {
         await actions.Pins.MoveAsync(pin.Target, to);
-        actions.Announce(string.Format(Strings.LibPositionOf, RuNumber.Format(to + 1), RuNumber.Format(count)));
+        actions.Announce(string.Format(Strings.LibPositionOf, TextFormat.Number(to + 1), TextFormat.Number(count)));
         Reload();
     }
 
@@ -210,7 +210,7 @@ public sealed partial class LibraryScreen
         if (Ui.Service<Core.Sources.Imports.AccountTransferService>() is not { } transfers)
             return;
         var count = await transfers.ArtistCountAsync();
-        var label = $"{AccountTransferTexts.ImportedArtists} ({RuNumber.Format(count)})";
+        var label = $"{AccountTransferTexts.ImportedArtists} ({TextFormat.Number(count)})";
         items.Add(new SettingsRow(label, Strings.SettingsOpen, () => actions.Open(new Imports.TransferredArtistsRef())));
     }
 
@@ -231,7 +231,7 @@ public sealed partial class LibraryScreen
         var presence = await pages.Downloads.PresenceAsync(edition);
         var missing = edition.Tracks.Count - presence.Tracks.Count;
         if (missing > 0)
-            header.Children.Add(Ui.Button($"Скачать недостающее ({RuNumber.Format(missing)})",
+            header.Children.Add(Ui.Button(Loc.Format(Strings.Library_DownloadMissing, TextFormat.Number(missing)),
                 () => pages.ShowConfirmation(this, artist, identity.ArtistMbid, [new(release, edition, MissingSingles: true)],
                     albumOnly: true, () => { })));
     }
@@ -263,7 +263,7 @@ public sealed partial class LibraryScreen
                 header.Children.Add(await Mosaic(info, 144));
                 if (model.Editing) { AddEditor(header, info); break; }
                 if (info.Subtitle.Length > 0) header.Children.Add(Ui.Text(info.Subtitle, "Body", 4));
-                var date = new RuRelativeDate(actions.Time, TimeZoneInfo.Local).Format(DateTimeOffset.FromUnixTimeMilliseconds(info.Timestamp));
+                var date = new RelativeDate(actions.Time, TimeZoneInfo.Local).Format(DateTimeOffset.FromUnixTimeMilliseconds(info.Timestamp));
                 header.Children.Add(Ui.Text(string.Format(Strings.LibPlaylistMetadata, total.Format(Section.Tracks), date), "Subhead", 3));
                 if (actions.Recommendations is not null && await actions.Playlists.IsExcludedAsync(info.Id))
                     header.Children.Add(Ui.Text(RecommendationTexts.PlaylistExcluded, "Subhead", 3));
@@ -275,7 +275,7 @@ public sealed partial class LibraryScreen
                 TrackHeading(artistHeading);
                 artistHeading.Name = "ArtistHeading";
                 artist.Children.Add(artistHeading);
-                artist.Children.Add(Ui.Text(string.Format(Strings.LibArtistMetadata, RuPlural.Album.Count(info.Albums), RuPlural.Track.Count(info.Tracks)), "Subhead", 3));
+                artist.Children.Add(Ui.Text(string.Format(Strings.LibArtistMetadata, Nouns.Album.Count(info.Albums), Nouns.Track.Count(info.Tracks)), "Subhead", 3));
                 header.Children.Add(artist);
                 break;
         }
@@ -346,7 +346,7 @@ public sealed partial class LibraryScreen
                 foreach (var (type, count) in types)
                 {
                     var label = type switch { "ep" => "EP", "single" => Strings.LibSingles, "compilation" => Strings.LibCompilations, _ => Strings.LibSectionAlbums };
-                    chips.Children.Add(Chip(label + " " + RuNumber.Format(count), type == (model.ArtistType ?? types[0].Type), () =>
+                    chips.Children.Add(Chip(label + " " + TextFormat.Number(count), type == (model.ArtistType ?? types[0].Type), () =>
                     {
                         model.ArtistType = type; Reload();
                     }));
@@ -545,7 +545,7 @@ public sealed partial class LibraryScreen
                 if (slot.Spec!.Album != null && discs > 1)
                 {
                     var prev = index == 0 ? null : (await slot.Source.GetPageAsync((index - 1) / 200 * 200)).ElementAtOrDefault((index - 1) % 200);
-                    if (prev?.Disc != row.Disc) cell = new StackPanel { Children = { Ui.Text(string.Format(Strings.LibDiscNumber, RuNumber.Format(row.Disc)), "Headline"), cell } };
+                    if (prev?.Disc != row.Disc) cell = new StackPanel { Children = { Ui.Text(string.Format(Strings.LibDiscNumber, TextFormat.Number(row.Disc)), "Headline"), cell } };
                 }
                 cells.Place(cell, i);
             }
@@ -563,10 +563,10 @@ public sealed partial class LibraryScreen
         {
             _ when row.Status == "excluded" => RecommendationTexts.NotCounted,
             Section.Artists when row.Id < 0 => EditionTexts.NotInCollection,
-            Section.Artists => $"{RuPlural.Album.Count(row.Albums)} · {RuPlural.Track.Count(row.Tracks)}",
-            Section.Folders => RuPlural.Track.Count(row.Tracks),
-            Section.Playlists when row.Status == "smart" => "Умный · " + RuPlural.Track.Count(row.Tracks),
-            Section.Playlists when row.Id != 0 => RuPlural.Track.Count(row.Tracks),
+            Section.Artists => $"{Nouns.Album.Count(row.Albums)} · {Nouns.Track.Count(row.Tracks)}",
+            Section.Folders => Nouns.Track.Count(row.Tracks),
+            Section.Playlists when row.Status == "smart" => Loc.Format(Strings.Library_SmartSubtitle, Nouns.Track.Count(row.Tracks)),
+            Section.Playlists when row.Id != 0 => Nouns.Track.Count(row.Tracks),
             Section.Albums => string.Join(" · ", new[] { row.Subtitle, Year(row.Date) }.Where(s => !string.IsNullOrEmpty(s))),
             _ => row.Subtitle,
         };
@@ -637,7 +637,7 @@ public sealed partial class LibraryScreen
         if (pos >= 0)
         {
             await actions.Playlists.MoveEntryAsync(playlist, id, pos);
-            actions.Announce(string.Format(Strings.LibPositionOf, RuNumber.Format(pos + 1), RuNumber.Format(all.Count)));
+            actions.Announce(string.Format(Strings.LibPositionOf, TextFormat.Number(pos + 1), TextFormat.Number(all.Count)));
         }
     }
 

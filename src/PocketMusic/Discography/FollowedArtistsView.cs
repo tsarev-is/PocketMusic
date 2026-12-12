@@ -180,7 +180,7 @@ internal sealed class FollowedArtistsView : UserControl
             Description = item.Description,
             Name = "FollowedArtist." + artist.Id,
         };
-        var more = Ui.IconButton(Icons.MoreVert, "Действия · " + artist.Name, () =>
+        var more = Ui.IconButton(Icons.MoreVert, Loc.Format(Strings.Discography_ArtistActions, artist.Name), () =>
         {
             if (ArtistFollowUi.Host(this) is not { } host)
                 return;

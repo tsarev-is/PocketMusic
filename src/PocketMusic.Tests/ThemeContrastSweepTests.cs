@@ -225,7 +225,7 @@ public sealed class ThemeContrastSweepTests
         await archive.Pending;
         var recap = (await recaps.ArchiveAsync()).Single();
         check("Recap archive", shell, shell.View, recap.Title);
-        Open(new RecapRef(recap.Id, recap.Title));
+        Open(new RecapRef(recap.Id, recap.Period));
         var recapModel = (RecapViewModel)shell.Shell.SelectedTab.Stack.Top.ViewModel;
         ShellHarness.RunUntil(() => recapModel.Cards.Count > 0);
         check("Recap cards", shell, shell.View, recap.Title);

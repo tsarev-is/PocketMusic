@@ -5,6 +5,8 @@ using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Facets;
+using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -13,90 +15,86 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class EditionTexts
 {
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
-
     /// <summary>
     /// The list of the generated lists and the page of an edition.
     /// </summary>
-    internal const string Title = "Подборки",
-        Subtitle = "Моё радио, миксы, радар и открытия",
-        Mixes = "Миксы",
-        Play = "Играть",
-        Shuffle = "Перемешать",
-        Save = "Сохранить как плейлист",
-        Saved = "Сохранено",
-        Open = "Открыть",
-        Previous = "Прошлый выпуск",
-        Delayed = "Обновление задержалось",
-        ColdStart = "Подборки станут точнее через несколько дней",
-        FirstBySound = "Миксы теперь собираются по звучанию",
-        FindCopy = "Найти копию",
-        Loading = "Загрузка",
-        Failed = "Не удалось. Попробуйте ещё раз",
-        NothingToPlay = "В этом выпуске нет треков, которые можно сыграть";
+    internal static string Title => Strings.Editions_Title;
+    internal static string Subtitle => Strings.Editions_Subtitle;
+    internal static string Mixes => Strings.Editions_Mixes;
+    internal static string Play => Strings.Editions_Play;
+    internal static string Shuffle => Strings.Editions_Shuffle;
+    internal static string Save => Strings.Editions_Save;
+    internal static string Saved => Strings.Editions_Saved;
+    internal static string Open => Strings.Editions_Open;
+    internal static string Previous => Strings.Editions_Previous;
+    internal static string Delayed => Strings.Editions_Delayed;
+    internal static string ColdStart => Strings.Editions_ColdStart;
+    internal static string FirstBySound => Strings.Editions_FirstBySound;
+    internal static string FindCopy => Strings.Editions_FindCopy;
+    internal static string Loading => Strings.Editions_Loading;
+    internal static string Failed => Strings.Editions_Failed;
+    internal static string NothingToPlay => Strings.Editions_NothingToPlay;
 
     /// <summary>
     /// Releases and artists outside the collection.
     /// </summary>
-    internal const string Shelf = "Можно скачать",
-        ShelfWaiting = "Ищем кандидатов, нужен Wi-Fi",
-        ShelfOff = "Поиск кандидатов выключен в настройках приватности",
-        ShelfEmpty = "На этой неделе новых кандидатов не нашлось",
-        Download = "Скачать",
-        DownloadRelease = "Скачать релиз",
-        Discography = "Дискография",
-        Preview = "Послушать фрагмент",
-        PreviewPending = "Ищем фрагмент",
-        PreviewMissing = "Фрагмент не найден",
-        Wish = "В желаемое",
-        Wished = "В желаемом",
-        Refuse = "Не интересно",
-        Refused = "Скрыто",
-        Queued = "В очереди",
-        DownloadStarted = "Добавлено в загрузки",
-        SearchingSource = "Ищем источник",
-        NoSource = "Источник не найден",
-        NoSpace = "Мало места",
-        AlreadyOwned = "Уже в коллекции",
-        NotInCollection = "Нет в коллекции";
+    internal static string Shelf => Strings.Editions_Shelf;
+    internal static string ShelfWaiting => Strings.Editions_ShelfWaiting;
+    internal static string ShelfOff => Strings.Editions_ShelfOff;
+    internal static string ShelfEmpty => Strings.Editions_ShelfEmpty;
+    internal static string Download => Strings.Editions_Download;
+    internal static string DownloadRelease => Strings.Editions_DownloadRelease;
+    internal static string Discography => Strings.Editions_Discography;
+    internal static string Preview => Strings.Editions_Preview;
+    internal static string PreviewPending => Strings.Editions_PreviewPending;
+    internal static string PreviewMissing => Strings.Editions_PreviewMissing;
+    internal static string Wish => Strings.Editions_Wish;
+    internal static string Wished => Strings.Editions_Wished;
+    internal static string Refuse => Strings.Editions_Refuse;
+    internal static string Refused => Strings.Editions_Refused;
+    internal static string Queued => Strings.Editions_Queued;
+    internal static string DownloadStarted => Strings.Editions_DownloadStarted;
+    internal static string SearchingSource => Strings.Editions_SearchingSource;
+    internal static string NoSource => Strings.Editions_NoSource;
+    internal static string NoSpace => Strings.Editions_NoSpace;
+    internal static string AlreadyOwned => Strings.Editions_AlreadyOwned;
+    internal static string NotInCollection => Strings.Editions_NotInCollection;
 
     /// <summary>
     /// Radio and smart shuffle.
     /// </summary>
-    internal const string MyRadio = "Моё радио",
-        MyRadioHint = "Вся коллекция по вашему вкусу",
-        Radio = "Радио",
-        TrackRadio = "Радио по треку",
-        SmartShuffle = "Умное перемешивание",
-        NothingSimilar = "Похожего в коллекции пока нет",
-        NothingSimilarAnywhere = "Похожего пока нет",
-        RadioEnded = "Похожие треки закончились",
-        AllRested = "Всё подходящее звучало в последние часы",
-        NothingToOffer = "В коллекции пока нечего предложить",
-        NothingInMood = "Подходящих треков сейчас нет",
-        Inserted = "Подобрано приложением";
+    internal static string MyRadio => Strings.Editions_MyRadio;
+    internal static string MyRadioHint => Strings.Editions_MyRadioHint;
+    internal static string Radio => Strings.Editions_Radio;
+    internal static string TrackRadio => Strings.Editions_TrackRadio;
+    internal static string SmartShuffle => Strings.Editions_SmartShuffle;
+    internal static string NothingSimilar => Strings.Editions_NothingSimilar;
+    internal static string NothingSimilarAnywhere => Strings.Editions_NothingSimilarAnywhere;
+    internal static string RadioEnded => Strings.Editions_RadioEnded;
+    internal static string AllRested => Strings.Editions_AllRested;
+    internal static string NothingToOffer => Strings.Editions_NothingToOffer;
+    internal static string NothingInMood => Strings.Editions_NothingInMood;
+    internal static string Inserted => Strings.Editions_Inserted;
 
     /// <summary>
     /// «Автопродолжение» in the queue and in the settings.
     /// </summary>
-    internal const string Autoplay = "Автопродолжение",
-        AutoplayHint = "Похожие треки из коллекции после конца очереди",
-        AutoplayDefault = "Автопродолжение по умолчанию",
-        AutoplayDefaultHint = "Новая очередь продолжится похожими треками из коллекции";
+    internal static string Autoplay => Strings.Editions_Autoplay;
+    internal static string AutoplayHint => Strings.Editions_AutoplayHint;
+    internal static string AutoplayDefault => Strings.Editions_AutoplayDefault;
+    internal static string AutoplayDefaultHint => Strings.Editions_AutoplayDefaultHint;
 
     /// <summary>
     /// The operation in «Приватность» and in the journal of what the app sent.
     /// </summary>
-    internal const string Candidates = "Кандидаты „Открытий“",
-        CandidatesHint = "Ночью по Wi-Fi приложение ищет исполнителей, которых нет в коллекции: раз в неделю в YouTube Music, Bandcamp и SoundCloud, " +
-            "а для радио и миксов каждую ночь в YouTube Music, до 100 поисков. Раз в неделю оно ищет и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на телефоне. " +
-            "Уходят только имена этих исполнителей, названия стилей и запросы фрагментов";
+    internal static string Candidates => Strings.Editions_Candidates;
+    internal static string CandidatesHint => Strings.Editions_CandidatesHint;
 
     /// <summary>
     /// What stands in the place of the two lists of the sound on «Главная» before they come out.
     /// </summary>
-    internal const string MoodHint = "Появится после недели прослушиваний с анализом звучания",
-        RightNowHint = "Появится, когда накопится история в это время суток";
+    internal static string MoodHint => Strings.Editions_MoodHint;
+    internal static string RightNowHint => Strings.Editions_RightNowHint;
 
     /// <summary>
     /// The name of what a state stands for.
@@ -123,19 +121,19 @@ public static class EditionTexts
     /// </returns>
     public static string Next(DateOnly next, DateOnly today) => (next.DayNumber - today.DayNumber) switch
     {
-        <= 0 => "Обновится сегодня",
-        1 => "Обновится завтра",
-        <= 6 => "Обновится " + next.DayOfWeek switch
+        <= 0 => Strings.Editions_UpdatesToday,
+        1 => Strings.Editions_UpdatesTomorrow,
+        <= 6 => next.DayOfWeek switch
         {
-            DayOfWeek.Monday => "в понедельник",
-            DayOfWeek.Tuesday => "во вторник",
-            DayOfWeek.Wednesday => "в среду",
-            DayOfWeek.Thursday => "в четверг",
-            DayOfWeek.Friday => "в пятницу",
-            DayOfWeek.Saturday => "в субботу",
-            _ => "в воскресенье",
+            DayOfWeek.Monday => Strings.Editions_UpdatesMonday,
+            DayOfWeek.Tuesday => Strings.Editions_UpdatesTuesday,
+            DayOfWeek.Wednesday => Strings.Editions_UpdatesWednesday,
+            DayOfWeek.Thursday => Strings.Editions_UpdatesThursday,
+            DayOfWeek.Friday => Strings.Editions_UpdatesFriday,
+            DayOfWeek.Saturday => Strings.Editions_UpdatesSaturday,
+            _ => Strings.Editions_UpdatesSunday,
         },
-        _ => "Обновится " + Day(next, today),
+        _ => Loc.Format(Strings.Editions_UpdatesOn, Day(next, today)),
     };
 
     /// <summary>
@@ -150,7 +148,7 @@ public static class EditionTexts
     /// <returns>
     /// «Обновится в 12:00», «Обновится в понедельник».
     /// </returns>
-    public static string Next(EditionState state, DateOnly today) => state.NextHour is { } hour ? "Обновится в " + Hour(hour) : Next(state.Next, today);
+    public static string Next(EditionState state, DateOnly today) => state.NextHour is { } hour ? Loc.Format(Strings.Editions_UpdatesAt, Hour(hour)) : Next(state.Next, today);
 
     /// <summary>
     /// An hour on the clock.
@@ -175,7 +173,7 @@ public static class EditionTexts
     /// <returns>
     /// «11 декабря», with the year when it is another one.
     /// </returns>
-    public static string Day(DateOnly day, DateOnly today) => day.ToString(day.Year == today.Year ? "d MMMM" : "d MMMM yyyy", Russian);
+    public static string Day(DateOnly day, DateOnly today) => TextFormat.Current.Date(day.ToDateTime(TimeOnly.MinValue), day.Year != today.Year);
 
     /// <summary>
     /// The name of a playlist made of an edition.
@@ -188,8 +186,11 @@ public static class EditionTexts
     /// </returns>
     public static string PlaylistName(Edition edition)
     {
-        var day = edition.Day.ToString("d MMM", Russian);
-        return edition.Title + " · " + (day.EndsWith('.') || edition.Day.Month == 5 ? day : day + ".") + (edition.Hour is { } hour ? ", " + Hour(hour) : string.Empty);
+        var culture = TextFormat.Current.Culture;
+        var day = TextFormat.Current == TextFormat.Russian ? edition.Day.ToString("d MMM", culture) : edition.Day.ToString("MMM d", culture);
+        if (TextFormat.Current == TextFormat.Russian && !day.EndsWith('.') && edition.Day.Month != 5)
+            day += ".";
+        return edition.Title + " · " + day + (edition.Hour is { } hour ? ", " + Hour(hour) : string.Empty);
     }
 
     /// <summary>
@@ -203,17 +204,17 @@ public static class EditionTexts
     /// </returns>
     public static (string Title, string Text) Hint(EditionHint hint) => hint switch
     {
-        EditionHint.EverythingHeard => ("Всё в коллекции уже прослушано", "Можно скачать новое"),
-        EditionHint.OfferedRecently => ("Новое уже было в недавних выпусках", "Треки, которые вы не включали, вернутся через четыре недели. Можно скачать новое"),
-        EditionHint.NothingNew => ("Нового выпуска нет", "В прошлом было всё подходящее. Следующий появится, когда накопится новое"),
-        EditionHint.ShortHistory => ("Пока рано", "Появится, когда накопится история за несколько месяцев"),
-        EditionHint.NothingForgotten => ("Забытых треков нет", "Всё, что вы часто слушали, звучало недавно"),
-        EditionHint.NoListens => ("Пока пусто", "Послушайте немного, и здесь появятся треки"),
-        EditionHint.NoReleases => ("Новинок нет", "Подпишитесь на исполнителей, чтобы видеть их новинки"),
-        EditionHint.SmallCollection => ("Миксов пока нет", "Для микса нужно хотя бы 30 треков похожих исполнителей"),
-        EditionHint.NoSoundOfWeek => ("Пока рано", MoodHint),
-        EditionHint.QuietSlot => ("Пока рано", RightNowHint),
-        _ => ("Выпуск ещё собирается", "Он появится здесь сам"),
+        EditionHint.EverythingHeard => (Strings.Editions_Hint_EverythingHeard, Strings.Editions_Hint_EverythingHeardText),
+        EditionHint.OfferedRecently => (Strings.Editions_Hint_OfferedRecently, Strings.Editions_Hint_OfferedRecentlyText),
+        EditionHint.NothingNew => (Strings.Editions_Hint_NothingNew, Strings.Editions_Hint_NothingNewText),
+        EditionHint.ShortHistory => (Strings.Editions_Hint_TooEarly, Strings.Editions_Hint_ShortHistoryText),
+        EditionHint.NothingForgotten => (Strings.Editions_Hint_NothingForgotten, Strings.Editions_Hint_NothingForgottenText),
+        EditionHint.NoListens => (Strings.Editions_Hint_NoListens, Strings.Editions_Hint_NoListensText),
+        EditionHint.NoReleases => (Strings.Editions_Hint_NoReleases, Strings.Editions_Hint_NoReleasesText),
+        EditionHint.SmallCollection => (Strings.Editions_Hint_SmallCollection, Strings.Editions_Hint_SmallCollectionText),
+        EditionHint.NoSoundOfWeek => (Strings.Editions_Hint_TooEarly, MoodHint),
+        EditionHint.QuietSlot => (Strings.Editions_Hint_TooEarly, RightNowHint),
+        _ => (Strings.Editions_Hint_NotReady, Strings.Editions_Hint_NotReadyText),
     };
 
     /// <summary>
@@ -259,14 +260,14 @@ public static class EditionTexts
         OfferStatus.Queued => job switch
         {
             null => Queued,
-            { State: DownloadState.Imported } => "Скачано",
+            { State: DownloadState.Imported } => Strings.Editions_Downloaded,
             { State: DownloadState.Cancelled or DownloadState.Failed } => null,
-            { State: DownloadState.Paused } => "На паузе",
-            { State: DownloadState.WaitingForNetwork } => "Ждёт сеть",
+            { State: DownloadState.Paused } => Strings.Editions_Paused,
+            { State: DownloadState.WaitingForNetwork } => Strings.Editions_WaitingForNetwork,
             { State: DownloadState.WaitingForUser, Reason: DownloadReason.LowSpace } => NoSpace,
-            { State: DownloadState.WaitingForUser } => "Ждёт действия",
-            { State: DownloadState.Downloading, BytesTotal: > 0 } => "Скачивается " + DownloadTexts.Percent(job.BytesDone, job.BytesTotal),
-            { State: DownloadState.Downloading } => "Скачивается",
+            { State: DownloadState.WaitingForUser } => Strings.Editions_WaitingForUser,
+            { State: DownloadState.Downloading, BytesTotal: > 0 } => Loc.Format(Strings.Editions_DownloadingPercent, DownloadTexts.Percent(job.BytesDone, job.BytesTotal)),
+            { State: DownloadState.Downloading } => Strings.Editions_Downloading,
             _ => Queued,
         },
         _ => null,
@@ -328,7 +329,7 @@ public static class EditionTexts
     {
         { Type: RecommendationSurfaces.MyRadio } => ": " + (RadioSeed.Of(source)?.Mood is { } mood ? MoodRadio(mood) : MyRadio),
         { Type: RecommendationSurfaces.Radio, Title: { Length: > 0 } title } => ": " + title,
-        { Type: { } type, Title: { Length: > 0 } title } when EditionCatalog.Find(type) is not null => " подборки „" + title + "“",
+        { Type: { } type, Title: { Length: > 0 } title } when EditionCatalog.Find(type) is not null => " " + Loc.Format(Strings.Editions_SourceMix, title),
         _ => null,
     };
 }

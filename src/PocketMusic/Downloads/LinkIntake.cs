@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.DesignSystem;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Downloads;
@@ -47,7 +48,7 @@ public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue mess
                     var shell = services.GetRequiredService<ShellViewModel>();
                     shell.OpenFindAndDownload();
                     if (music.Length > 1)
-                        messages.Show(new($"Пропущено музыкальных ссылок: {music.Length - 1}"));
+                        messages.Show(new(Loc.Format(Strings.Downloads_SkippedLinks, music.Length - 1)));
                     if (shell.SelectedTab.Stack.Root.ViewModel is Search.SearchViewModel search)
                         await search.ShareMusicLinkAsync(music[0].Music!, text);
                 }

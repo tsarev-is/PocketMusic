@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 
 namespace PocketMusic.DesignSystem.Controls;
@@ -26,14 +27,14 @@ internal sealed class EditionCard : MediaCard
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var (caption, glyph, color, description) = state.List.Generator switch
         {
-            RecommendationSurfaces.ReleaseRadar => ("Радар", Icons.Album, "#643176", "Новинки исполнителей"),
-            RecommendationSurfaces.WeeklyDiscoveries => ("Открытия", Icons.Headphones, "#165965", "Ещё не слышали"),
-            RecommendationSurfaces.ForgottenFavorites => ("Забытое", Icons.Restore, "#624239", "Давно не слушали"),
-            RecommendationSurfaces.OnRepeat => (state.Title, Icons.Repeat, "#38487A", "Часто слушаете"),
-            RecommendationSurfaces.FavoritesMix => ("Любимое", Icons.Favorite, "#782C52", "Микс любимых треков"),
-            RecommendationSurfaces.WeeklyMood => ("Настроение", Icons.MusicNote, "#4E3A6E", "Как звучала неделя"),
-            RecommendationSurfaces.RightNow => ("Сейчас", Icons.Timer, "#1F5A4A", "Подходит к этому времени"),
-            _ => (state.Title, Icons.GraphicEq, MixColors[Math.Clamp(state.Slot - 1, 0, MixColors.Length - 1)], "По вашему вкусу"),
+            RecommendationSurfaces.ReleaseRadar => (Strings.Recommendations_CardReleaseRadar, Icons.Album, "#643176", Strings.Recommendations_CardReleaseRadarHint),
+            RecommendationSurfaces.WeeklyDiscoveries => (Strings.Recommendations_CardDiscoveries, Icons.Headphones, "#165965", Strings.Recommendations_CardDiscoveriesHint),
+            RecommendationSurfaces.ForgottenFavorites => (Strings.Recommendations_CardForgotten, Icons.Restore, "#624239", Strings.Recommendations_CardForgottenHint),
+            RecommendationSurfaces.OnRepeat => (state.Title, Icons.Repeat, "#38487A", Strings.Recommendations_CardOnRepeatHint),
+            RecommendationSurfaces.FavoritesMix => (Strings.Recommendations_CardFavorites, Icons.Favorite, "#782C52", Strings.Recommendations_CardFavoritesHint),
+            RecommendationSurfaces.WeeklyMood => (Strings.Recommendations_CardMood, Icons.MusicNote, "#4E3A6E", Strings.Recommendations_CardMoodHint),
+            RecommendationSurfaces.RightNow => (Strings.Recommendations_CardRightNow, Icons.Timer, "#1F5A4A", Strings.Recommendations_CardRightNowHint),
+            _ => (state.Title, Icons.GraphicEq, MixColors[Math.Clamp(state.Slot - 1, 0, MixColors.Length - 1)], Strings.Recommendations_CardMixHint),
         };
         Tint = Color.Parse(color);
         var cover = new Grid { Width = Edge, Height = Edge, Background = new SolidColorBrush(Tint) };
@@ -62,8 +63,10 @@ internal sealed class EditionCard : MediaCard
             VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10),
         });
 
-        var date = "обновлено в " + (state.Hour is { } hour ? EditionTexts.Hour(hour) : Week[(int)state.Day!.Value.DayOfWeek]);
-        var status = state.Delayed ? "обновление задержалось" : date;
+        var date = state.Hour is { } hour
+            ? Loc.Format(Strings.Recommendations_UpdatedAt, EditionTexts.Hour(hour))
+            : Loc.Format(Strings.Recommendations_UpdatedOn, Week[(int)state.Day!.Value.DayOfWeek]);
+        var status = state.Delayed ? Strings.Recommendations_UpdateDelayed : date;
         var labels = new StackPanel { Margin = new(10, 6, 10, 10), Spacing = 2 };
         if (state.IsNew)
         {
@@ -71,7 +74,7 @@ internal sealed class EditionCard : MediaCard
             dot.Role(Border.BackgroundProperty, "Accent");
             var badge = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6 };
             badge.Place(dot, 0);
-            badge.Place(Ui.Paragraph("Новый выпуск", "Caption"), 1);
+            badge.Place(Ui.Paragraph(Strings.Recommendations_NewEditionBadge, "Caption"), 1);
             labels.Children.Add(badge);
         }
         var detail = state.Subtitle ?? description;
@@ -90,13 +93,17 @@ internal sealed class EditionCard : MediaCard
         layout.Place(labels, wide ? 1 : 0, wide ? 0 : 1);
         labels.VerticalAlignment = VerticalAlignment.Center;
         Content = layout;
-        var spokenDate = state.Day == today && state.Hour is null ? "обновлено сегодня" : date;
-        AutomationProperties.SetName(this, $"Подборка „{state.Title}“, " + (state.IsNew ? "новый выпуск, " : "") +
+        var spokenDate = state.Day == today && state.Hour is null ? Strings.Recommendations_UpdatedToday : date;
+        AutomationProperties.SetName(this, Loc.Format(Strings.Recommendations_EditionName, state.Title) + ", " + (state.IsNew ? Strings.Recommendations_NewEdition + ", " : "") +
             (state.Delayed ? status + ", " : "") + spokenDate + (state.FirstBySound ? ", " + char.ToLowerInvariant(EditionTexts.FirstBySound[0]) + EditionTexts.FirstBySound[1..] : ""));
     }
 
     private static readonly string[] MixColors = ["#344574", "#75314C", "#176356", "#6F4420", "#4C3378", "#255470"];
-    private static readonly string[] Week = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+    private static string[] Week =>
+    [
+        Strings.Recommendations_WeekSun, Strings.Recommendations_WeekMon, Strings.Recommendations_WeekTue, Strings.Recommendations_WeekWed,
+        Strings.Recommendations_WeekThu, Strings.Recommendations_WeekFri, Strings.Recommendations_WeekSat,
+    ];
 }
 
 /// <summary>
@@ -104,7 +111,7 @@ internal sealed class EditionCard : MediaCard
 /// </summary>
 internal sealed class EditionHintCard : MediaCard
 {
-    internal EditionHintCard(EditionList list, string text) : base($"Подборка „{list.Title}“. {text}")
+    internal EditionHintCard(EditionList list, string text) : base(Loc.Format(Strings.Recommendations_EditionHint, list.Title, text))
     {
         Name = "EditionHintCard";
         Tag = list;
@@ -135,7 +142,7 @@ internal sealed class RadioCard : Grid
             Children = { Ui.Paragraph(EditionTexts.MyRadio, "Headline"), Ui.Paragraph(subtitle, "Subhead") },
         };
         foreach (var label in labels.Children.OfType<TextBlock>()) label.Foreground = Brushes.White;
-        var body = new MediaCard(EditionTexts.MyRadio + ", " + char.ToLowerInvariant(subtitle[0]) + subtitle[1..] + ", открыть")
+        var body = new MediaCard(Loc.Format(Strings.Recommendations_OpenMyRadio, EditionTexts.MyRadio, char.ToLowerInvariant(subtitle[0]) + subtitle[1..]))
         {
             Name = "OpenMyRadio", VerticalContentAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Content = new Border
@@ -152,7 +159,7 @@ internal sealed class RadioCard : Grid
             },
         };
         body.Click += (_, _) => open();
-        var button = Ui.IconButton(Icons.PlayArrow, "Играть Моё радио", play);
+        var button = Ui.IconButton(Icons.PlayArrow, Strings.Recommendations_PlayMyRadio, play);
         button.Role(Button.BackgroundProperty, "Accent");
         button.Role(Button.ForegroundProperty, "Accent.Label");
         ((PmIcon)button.Content!).IsFilled = true;

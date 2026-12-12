@@ -17,6 +17,7 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Podcasts;
 
@@ -24,7 +25,7 @@ internal sealed class PodcastView : UserControl
 {
     private readonly PodcastViewModel _model;
     private readonly RowListBox _list = new() { Name = "PodcastRows" };
-    private readonly TextBox _query = new() { Name = "PodcastQuery", IsUndoEnabled = false, MinHeight = 48, PlaceholderText = "Название подкаста" };
+    private readonly TextBox _query = new() { Name = "PodcastQuery", IsUndoEnabled = false, MinHeight = 48, PlaceholderText = Strings.Podcasts_QueryName };
     private readonly StackPanel _top = new() { Margin = new Thickness(16, 8), Spacing = 6 };
     private readonly ProgressIndicator _loading = new() { Name = "PodcastLoading" };
     private readonly TextBlock _message = Ui.Paragraph("");
@@ -39,7 +40,7 @@ internal sealed class PodcastView : UserControl
         if (model.Show is not null)
             _segment = PodcastSegment.Show;
         _message.Name = "PodcastMessage";
-        AutomationProperties.SetName(_query, "Название подкаста");
+        AutomationProperties.SetName(_query, Strings.Podcasts_QueryName);
         _query.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -71,7 +72,7 @@ internal sealed class PodcastView : UserControl
         var panel = new DockPanel();
         DockPanel.SetDock(_top, Dock.Top);
         panel.Children.AddRange([_top, _list]);
-        Content = SettingsLayout.PageWithContent(model.SearchPage ? "Найти подкаст" : "Подкасты", panel);
+        Content = SettingsLayout.PageWithContent(model.SearchPage ? Strings.Podcasts_FindPodcast : Strings.Podcasts_Title, panel);
         AttachedToVisualTree += (_, _) =>
         {
             model.PropertyChanged += Changed;
@@ -99,7 +100,7 @@ internal sealed class PodcastView : UserControl
         {
             _query.Text = "";
             rows.Add(Inset(Ui.Paragraph(PodcastConsent.Explanation)));
-            var button = SettingsLayout.Button("Включить подкасты", () => model.Consent.Ask(this, model.Consent.Main), "primary");
+            var button = SettingsLayout.Button(Strings.Podcasts_EnablePodcasts, () => model.Consent.Ask(this, model.Consent.Main), "primary");
             button.Name = "PodcastEnable";
             rows.Add(Inset(button));
             if (!model.SearchPage)
@@ -113,11 +114,11 @@ internal sealed class PodcastView : UserControl
             if (!model.SearchingAllowed)
             {
                 _query.Text = "";
-                rows.Add(Inset(SettingsLayout.Button("Найти подкаст", AskSearch)));
+                rows.Add(Inset(SettingsLayout.Button(Strings.Podcasts_FindPodcast, AskSearch)));
             }
             else
             {
-                var find = SettingsLayout.Button("Найти", Find, "primary");
+                var find = SettingsLayout.Button(Strings.Podcasts_Find, Find, "primary");
                 find.Name = "PodcastFind";
                 find.IsEnabled = !model.Busy;
                 _top.Children.AddRange([_query, find]);
@@ -130,27 +131,27 @@ internal sealed class PodcastView : UserControl
             {
                 rows.Add(ShowRow(show, details: true));
                 rows.Add(Inset(Ui.Paragraph(show.Description, "Subhead")));
-                rows.Add(new SettingsRow("Скачивать новые", Strings.SettingsSwitch,
-                    () => _ = model.RunAsync(_ => model.Store.AutomaticAsync(id, !show.Automatic), "Не удалось изменить настройку"), Strings.SettingsOn, Strings.SettingsOff)
+                rows.Add(new SettingsRow(Strings.Podcasts_DownloadNew, Strings.SettingsSwitch,
+                    () => _ = model.RunAsync(_ => model.Store.AutomaticAsync(id, !show.Automatic), Strings.Podcasts_SettingFailed), Strings.SettingsOn, Strings.SettingsOff)
                 {
-                    IsOn = show.Automatic, Description = "До трёх эпизодов за ночь, если включено ночное обновление",
+                    IsOn = show.Automatic, Description = Strings.Podcasts_DownloadNewHint,
                 });
                 rows.Add(Remove(show));
                 _segment = PodcastSegment.Show;
                 rows.AddRange(EpisodeQueue.For(model.Episodes, PodcastSegment.Show, id));
             }
             else if (!model.Busy)
-                rows.Add(Inset(Ui.Paragraph("Подписка удалена")));
+                rows.Add(Inset(Ui.Paragraph(Strings.Podcasts_Unsubscribed)));
         }
         else
         {
             if (_segment == PodcastSegment.Downloads)
                 _segment = PodcastSegment.New;
-            _top.Children.Add(new ChipStrip([Segment("Новые", PodcastSegment.New), Segment("Продолжить", PodcastSegment.Continue),
-                Segment("Подписки", null)]));
-            rows.Add(new SettingsRow("Найти подкаст", Strings.SettingsOpen, AskSearch) { Name = "PodcastSearch" });
-            rows.Add(new SettingsRow("Добавить по ссылке", Strings.SettingsOpen, AddLink) { Name = "PodcastLink" });
-            rows.Add(new SettingsRow("Подписки OPML", Strings.SettingsOpen, Transfer) { Name = "PodcastOpml" });
+            _top.Children.Add(new ChipStrip([Segment(Strings.Podcasts_New, PodcastSegment.New), Segment(Strings.Podcasts_Continue, PodcastSegment.Continue),
+                Segment(Strings.Podcasts_Subscriptions, null)]));
+            rows.Add(new SettingsRow(Strings.Podcasts_FindPodcast, Strings.SettingsOpen, AskSearch) { Name = "PodcastSearch" });
+            rows.Add(new SettingsRow(Strings.Podcasts_AddByLink, Strings.SettingsOpen, AddLink) { Name = "PodcastLink" });
+            rows.Add(new SettingsRow(Strings.Podcasts_Opml, Strings.SettingsOpen, Transfer) { Name = "PodcastOpml" });
             var before = rows.Count;
             if (_segment is { } segment)
                 rows.AddRange(EpisodeQueue.For(model.Episodes, segment));
@@ -171,9 +172,9 @@ internal sealed class PodcastView : UserControl
     {
         var empty = Inset(Ui.Paragraph(_segment switch
         {
-            PodcastSegment.New => "Новых эпизодов пока нет",
-            PodcastSegment.Continue => "Здесь появятся начатые эпизоды",
-            _ => "Подписок пока нет",
+            PodcastSegment.New => Strings.Podcasts_EmptyNew,
+            PodcastSegment.Continue => Strings.Podcasts_EmptyContinue,
+            _ => Strings.Podcasts_EmptySubscriptions,
         }));
         empty.Name = "PodcastEmpty";
         return empty;
@@ -232,7 +233,7 @@ internal sealed class PodcastView : UserControl
     private ItemRow HitRow(PodcastHit hit)
     {
         var subscribed = _model.Shows.Any(show => show.Feed == hit.Feed);
-        var action = subscribed ? "Вы подписаны" : "Подписаться";
+        var action = subscribed ? Strings.Podcasts_Subscribed : Strings.Podcasts_Subscribe;
         var labels = new StackPanel
         {
             Margin = new Thickness(16, 8), Spacing = 4,
@@ -246,19 +247,19 @@ internal sealed class PodcastView : UserControl
         }, labels) { Name = "PodcastResult" };
     }
 
-    private SettingsRow Remove(Podcast show) => new("Убрать подписку", Strings.SettingsOpen, () =>
+    private SettingsRow Remove(Podcast show) => new(Strings.Podcasts_Unsubscribe, Strings.SettingsOpen, () =>
     {
         if (Host is not { } host)
             return;
-        var remove = SettingsLayout.Button("Убрать подписку", () =>
+        var remove = SettingsLayout.Button(Strings.Podcasts_Unsubscribe, () =>
         {
             host.TryCloseTop();
-            _ = _model.RunAsync(_ => _model.Store.RemoveAsync(show.Id), "Не удалось убрать подписку");
+            _ = _model.RunAsync(_ => _model.Store.RemoveAsync(show.Id), Strings.Podcasts_UnsubscribeFailed);
         });
         remove.Name = "PodcastRemoveConfirm";
-        var cancel = SettingsLayout.Button("Отмена", () => host.TryCloseTop());
-        host.Show(new BottomSheet(SettingsLayout.Heading("Убрать подписку?"),
-            SettingsLayout.Text($"Прогресс и загрузки подкаста «{show.Title}» будут удалены"),
+        var cancel = SettingsLayout.Button(Strings.Podcasts_Cancel, () => host.TryCloseTop());
+        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_UnsubscribeQuestion),
+            SettingsLayout.Text(Loc.Format(Strings.Podcasts_UnsubscribeText, show.Title)),
             new StackPanel { Children = { remove, cancel } }));
     }) { Name = "PodcastRemove" };
 
@@ -286,7 +287,7 @@ internal sealed class PodcastView : UserControl
         };
         art.DetachedFromVisualTree += (_, _) => { (art.Source as Bitmap)?.Dispose(); art.Source = null; };
         var unavailable = show.Failures >= 3;
-        var line = unavailable ? "Лента недоступна" : show.Author;
+        var line = unavailable ? Strings.Podcasts_FeedUnavailable : show.Author;
         return new ItemRow($"{show.Title}, {line}", () =>
         {
             if (!details)
@@ -297,7 +298,7 @@ internal sealed class PodcastView : UserControl
     private ItemRow EpisodeRow(EpisodeLine line)
     {
         var item = line.Value;
-        var date = new RuRelativeDate(_model.Time, _model.Time.LocalTimeZone).Format(DateTimeOffset.FromUnixTimeMilliseconds(item.Published));
+        var date = new RelativeDate(_model.Time, _model.Time.LocalTimeZone).Format(DateTimeOffset.FromUnixTimeMilliseconds(item.Published));
         var metadata = Ui.Paragraph("", "Subhead");
         var status = Ui.Paragraph("", "Subhead");
         var state = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
@@ -306,17 +307,17 @@ internal sealed class PodcastView : UserControl
         state.Children.Add(status);
         var face = new StackPanel { Margin = new Thickness(16, 8), Spacing = 4,
             Children = { Ui.Paragraph(item.Title, "Headline"), metadata, state } };
-        var more = Ui.IconButton(Icons.MoreVert, "Действия · " + item.Title, () => Menu(line.Value));
+        var more = Ui.IconButton(Icons.MoreVert, Loc.Format(Strings.Podcasts_Actions, item.Title), () => Menu(line.Value));
         var row = new ItemRow(item.Title, () => _ = _model.PlayAsync(line.Value, _segment ?? PodcastSegment.Show), face, more)
             { Name = "PodcastEpisode" };
         void Update()
         {
             var episode = line.Value;
-            var duration = episode.Duration > 0 ? RuDuration.Track(TimeSpan.FromMilliseconds(episode.Duration)) : "";
+            var duration = episode.Duration > 0 ? TextFormat.TrackTime(TimeSpan.FromMilliseconds(episode.Duration)) : "";
             var minutes = Math.Max(0, (episode.Duration - episode.Position + 59999) / 60000);
-            var remaining = episode.Played ? "Прослушано" : episode.Duration > 0 ? $"осталось {minutes} мин" : "";
-            var spoken = episode.Played || episode.Duration <= 0 ? remaining : "осталось " + RuPlural.Minute.Count(minutes);
-            var file = episode.Downloaded ? "Скачано" : episode.Failed ? "Не удалось скачать" : episode.Pending ? "В загрузках" : "";
+            var remaining = episode.Played ? Strings.Podcasts_Played : episode.Duration > 0 ? Loc.Format(Strings.Podcasts_MinutesLeft, minutes) : "";
+            var spoken = episode.Played || episode.Duration <= 0 ? remaining : Loc.Format(Strings.Podcasts_SpokenLeft, Nouns.Minute.Count(minutes));
+            var file = episode.Downloaded ? Strings.Podcasts_Downloaded : episode.Failed ? Strings.Podcasts_DownloadError : episode.Pending ? Strings.Podcasts_InDownloads : "";
             metadata.Text = Join(" · ", episode.Show, date, duration);
             status.Text = Join(" · ", remaining, file);
             state.IsVisible = status.Text.Length > 0;
@@ -340,11 +341,11 @@ internal sealed class PodcastView : UserControl
             _ = run();
         }));
         if (episode.Downloaded)
-            Add("Удалить загрузку", () => _model.RunAsync(_ => _model.Downloads.ClearAsync(episode.Id), "Не удалось удалить загрузку"));
+            Add(Strings.Podcasts_DeleteDownload, () => _model.RunAsync(_ => _model.Downloads.ClearAsync(episode.Id), Strings.Podcasts_DeleteDownloadFailed));
         else
-            Add(episode.Failed ? "Повторить загрузку" : episode.Pending ? "Продолжить загрузку" : "Скачать", () => _model.DownloadAsync(episode));
-        Add("Отметить прослушанным", () => _model.RunAsync(_ => _model.Store.ProgressAsync(episode, episode.Position, true), "Не удалось отметить эпизод"));
-        Add("Сбросить прогресс", () => _model.ResetAsync(episode));
+            Add(episode.Failed ? Strings.Podcasts_RetryDownload : episode.Pending ? Strings.Podcasts_ResumeDownload : Strings.Podcasts_Download, () => _model.DownloadAsync(episode));
+        Add(Strings.Podcasts_MarkPlayed, () => _model.RunAsync(_ => _model.Store.ProgressAsync(episode, episode.Position, true), Strings.Podcasts_MarkFailed));
+        Add(Strings.Podcasts_ResetProgress, () => _model.ResetAsync(episode));
         host.Show(new BottomSheet(SettingsLayout.Heading(episode.Title), menu));
     }
 
@@ -352,15 +353,15 @@ internal sealed class PodcastView : UserControl
     {
         if (Host is not { } host)
             return;
-        var link = new TextBox { Name = "PodcastAddress", PlaceholderText = "Адрес RSS-ленты", MinHeight = 48 };
-        AutomationProperties.SetName(link, "Адрес RSS-ленты");
-        var add = SettingsLayout.Button("Подписаться", () =>
+        var link = new TextBox { Name = "PodcastAddress", PlaceholderText = Strings.Podcasts_FeedAddress, MinHeight = 48 };
+        AutomationProperties.SetName(link, Strings.Podcasts_FeedAddress);
+        var add = SettingsLayout.Button(Strings.Podcasts_Subscribe, () =>
         {
             host.TryCloseTop();
             _segment = null;
             _ = _model.SubscribeAsync(link.Text ?? "");
         }, "primary");
-        host.Show(new BottomSheet(SettingsLayout.Heading("Добавить по ссылке"), link, add));
+        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_AddByLink), link, add));
     }
 
     private void Transfer()
@@ -368,23 +369,23 @@ internal sealed class PodcastView : UserControl
         if (Host is not { } host)
             return;
         var actions = new StackPanel();
-        actions.Children.Add(new SettingsRow("Импортировать OPML", Strings.SettingsOpen, () =>
+        actions.Children.Add(new SettingsRow(Strings.Podcasts_ImportOpml, Strings.SettingsOpen, () =>
         {
             host.TryCloseTop();
-            _ = _model.RunAsync(PickAsync, "Не удалось прочитать файл OPML");
+            _ = _model.RunAsync(PickAsync, Strings.Podcasts_ReadOpmlFailed);
         }));
-        actions.Children.Add(new SettingsRow("Выгрузить OPML", Strings.SettingsOpen, () =>
+        actions.Children.Add(new SettingsRow(Strings.Podcasts_ExportOpml, Strings.SettingsOpen, () =>
         {
             host.TryCloseTop();
             _ = _model.ExportAsync();
         }));
-        host.Show(new BottomSheet(SettingsLayout.Heading("Подписки OPML"), actions));
+        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_Opml), actions));
     }
 
     private async Task PickAsync(CancellationToken token)
     {
         var storage = TopLevel.GetTopLevel(this)!.StorageProvider;
-        var selected = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = "Выберите файл OPML" });
+        var selected = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false, Title = Strings.Podcasts_ChooseOpml });
         using var file = selected.FirstOrDefault();
         if (file is null)
             return;
@@ -405,11 +406,11 @@ internal sealed class PodcastView : UserControl
     {
         if (Host is not { } host)
             return;
-        var label = "Подписаться на " + new RuPlural("подкаст", "подкаста", "подкастов").Count(subscriptions.Count);
+        var label = Loc.Format(Strings.Podcasts_SubscribeTo, Loc.Count("Podcasts.Podcast", subscriptions.Count));
         var list = new StackPanel { Spacing = 8 };
         foreach (var row in subscriptions)
             list.Children.Add(Ui.Paragraph($"{row.Title} · {row.Feed.IdnHost}"));
-        var action = SettingsLayout.Button("Подписаться", () =>
+        var action = SettingsLayout.Button(Strings.Podcasts_Subscribe, () =>
         {
             host.TryCloseTop();
             _segment = null;

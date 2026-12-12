@@ -33,7 +33,7 @@ public static class LibraryPages
         PodcastPage<Podcasts.PodcastsRef>();
         PodcastPage<Podcasts.PodcastRef>();
         PodcastPage<Podcasts.PodcastSearchRef>();
-        pages.Register<Radio.RadioRef>(_ => services.GetRequiredService<Radio.RadioViewModel>(), m => new Radio.RadioView((Radio.RadioViewModel)m,
+        pages.Register<InternetRadio.RadioRef>(_ => services.GetRequiredService<InternetRadio.RadioViewModel>(), m => new InternetRadio.RadioView((InternetRadio.RadioViewModel)m,
             () => services.GetService<INavigator>()?.Open(new Settings.SettingsExternalServicesRef())));
         pages.Register<TrackLyricsRef>(r => r, m => LyricsPage(services, (TrackLyricsRef)m));
         return pages;

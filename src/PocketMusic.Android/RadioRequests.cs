@@ -1,5 +1,5 @@
 using Com.Pocketmusic.Playback;
-using PocketMusic.Core.Radio;
+using PocketMusic.Core.InternetRadio;
 
 namespace PocketMusic.Android;
 

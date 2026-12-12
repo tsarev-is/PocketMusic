@@ -1,0 +1,25 @@
+# Files whose Cyrillic string literals are not interface texts: path relative to the repository<TAB>reason.
+# Read by scripts/list-ui-literals.sh and by InterfaceTextTests.
+src/PocketMusic.Core/Text/RussianFormatter.cs	the Russian formatter: word forms, units and month names
+src/PocketMusic.Core/Search/Stemming/RussianStemmer.cs	Russian stemming rules
+src/PocketMusic.Core/Search/SearchBenchmark.cs	benchmark queries
+src/PocketMusic.Core/Search/Text/KeyboardLayout.cs	keyboard layout table for search
+src/PocketMusic.Core/Search/Matching/RecordingMatcher.cs	version tokens in titles of sources
+src/PocketMusic.Core/Search/Online/ResultNormalizer.cs	tokens in titles of sources
+src/PocketMusic.Core/Search/Online/SourceQueryPlanner.cs	stop words of queries
+src/PocketMusic.Core/Search/Online/CachedRecordingIdentity.cs	tokens in artist names of sources
+src/PocketMusic.Core/Sources/Imports/ExportArchive.cs	file and column names of Google Takeout exports
+src/PocketMusic.Core/Sources/Imports/ListParsers.cs	column headers of imported lists
+src/PocketMusic.Core/Sources/Imports/JsonExports.cs	tokens of exported files
+src/PocketMusic.Core/Sources/Imports/VkArchive.cs	folder names of the VK archive and its technical report
+src/PocketMusic.Core/Sources/Imports/VkMarkup.cs	diagnostics placeholder of the VK archive
+src/PocketMusic.Core/Sources/Links/MusicLinks.cs	tokens of shared texts
+src/PocketMusic.Core/Sources/Links/MusicPage.cs	tokens of music pages
+src/PocketMusic.Core/InternetRadio/IcyTitle.cs	tokens of radio stream titles
+src/PocketMusic.Core/Diagnostics/DiagnosticPrivacy.cs	redaction markers of the diagnostic log (logs are not translated)
+src/PocketMusic.Core/Platform/SecretStore.cs	redaction markers of the diagnostic log (logs are not translated)
+src/PocketMusic.Core/Playback/Journal/JournalDumpFormatter.cs	diagnostic dump of the playback journal (logs are not translated)
+src/PocketMusic.Android/Storage/DataSafetyDebug.cs	debug-only test data
+src/PocketMusic.Core/Recommendations/Ranking/LanguageOf.cs	letters that tell languages apart
+src/PocketMusic/Library/AlphabetScrubber.cs	sample Cyrillic letter that sizes the scrubber (not shown as text)
+src/PocketMusic/DesignSystem/Gallery/DesignSystemGalleryView.cs	sample artist name in the debug design gallery (names are not translated)

@@ -1,5 +1,7 @@
 using System.Globalization;
 using PocketMusic.Core.Diagnostics;
+using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -11,29 +13,27 @@ public static class DiagnosticsTexts
     /// <summary>
     /// The row in «О приложении» and the heading of its sheet.
     /// </summary>
-    public const string Title = "Диагностика";
+    public static string Title => Strings.Diagnostics_Title;
 
     /// <summary>
     /// The heading of the list of earlier ends of the app.
     /// </summary>
-    public const string ExitsHeading = "Последние завершения";
+    public static string ExitsHeading => Strings.Diagnostics_ExitsHeading;
 
     /// <summary>
     /// The list is empty.
     /// </summary>
-    public const string NoExits = "Завершений не было";
+    public static string NoExits => Strings.Diagnostics_NoExits;
 
     /// <summary>
     /// The button that opens the system share sheet with the log archive.
     /// </summary>
-    public const string Share = "Поделиться журналом";
+    public static string Share => Strings.Diagnostics_Share;
 
     /// <summary>
     /// How many earlier ends the sheet shows.
     /// </summary>
     public const int Shown = 5;
-
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
 
     /// <summary>
     /// One earlier end: «сегодня, 14:07 · Приложение закрылось само, код 255».
@@ -63,16 +63,16 @@ public static class DiagnosticsTexts
         var status = exit.Status.ToString(CultureInfo.InvariantCulture);
         return exit.Reason switch
         {
-            ProcessExit.ExitSelf => "Приложение закрылось само, код " + status,
-            ProcessExit.Signaled => "Аварийное завершение, сигнал " + status,
-            ProcessExit.Crash => "Ошибка в приложении",
-            ProcessExit.CrashNative => "Аварийное завершение в системной библиотеке",
-            ProcessExit.Anr => "Приложение не отвечало",
-            ProcessExit.LowMemory => "Системе не хватило памяти",
-            ProcessExit.UserRequested or ProcessExit.UserStopped => "Остановлено вручную",
-            9 => "Система остановила из-за нагрузки",
-            15 or 16 => "Обновление приложения",
-            _ => "Закрыто системой",
+            ProcessExit.ExitSelf => Loc.Format(Strings.Diagnostics_ExitSelf, status),
+            ProcessExit.Signaled => Loc.Format(Strings.Diagnostics_Signaled, status),
+            ProcessExit.Crash => Strings.Diagnostics_Crash,
+            ProcessExit.CrashNative => Strings.Diagnostics_CrashNative,
+            ProcessExit.Anr => Strings.Diagnostics_Anr,
+            ProcessExit.LowMemory => Strings.Diagnostics_LowMemory,
+            ProcessExit.UserRequested or ProcessExit.UserStopped => Strings.Diagnostics_UserStopped,
+            9 => Strings.Diagnostics_Excessive,
+            15 or 16 => Strings.Diagnostics_Update,
+            _ => Strings.Diagnostics_OtherExit,
         };
     }
 
@@ -81,9 +81,9 @@ public static class DiagnosticsTexts
         var local = time.ToLocalTime();
         var today = now.ToLocalTime().Date;
         var clock = local.ToString("HH:mm", CultureInfo.InvariantCulture);
-        if (local.Date == today) return "сегодня, " + clock;
-        if (local.Date == today.AddDays(-1)) return "вчера, " + clock;
-        var day = local.Year == today.Year ? local.ToString("d MMMM", Russian) : local.ToString("d MMMM yyyy", Russian);
+        if (local.Date == today) return Loc.Format(Strings.Diagnostics_Today, clock);
+        if (local.Date == today.AddDays(-1)) return Loc.Format(Strings.Diagnostics_Yesterday, clock);
+        var day = TextFormat.Current.Date(local.DateTime, withYear: local.Year != today.Year);
         return day + ", " + clock;
     }
 }

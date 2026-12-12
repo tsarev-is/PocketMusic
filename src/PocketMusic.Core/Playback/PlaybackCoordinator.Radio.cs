@@ -1,5 +1,5 @@
 using PocketMusic.Core.Playback.Journal;
-using PocketMusic.Core.Radio;
+using PocketMusic.Core.InternetRadio;
 
 namespace PocketMusic.Core.Playback;
 

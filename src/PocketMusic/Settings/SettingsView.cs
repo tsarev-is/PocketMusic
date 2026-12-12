@@ -41,6 +41,7 @@ public sealed class SettingsView : UserControl
     private readonly SettingsRow _changePassword;
     private readonly SettingsRow _theme;
     private readonly SettingsRow _accent;
+    private readonly SettingsRow _language;
     private readonly SettingsRow _autoplay;
     private readonly SettingsRow _crossfade;
     private readonly SettingsRow _smooth;
@@ -160,7 +161,9 @@ public sealed class SettingsView : UserControl
 
         _theme = Row(Strings.SettingsTheme, Strings.SettingsChoice, OpenTheme);
         _accent = Toggle(Strings.SettingsCoverAccent, async () => await _model.SetAsync(SettingsKeys.CoverAccent, !_model.CoverAccent));
-        var appearance = Group(Strings.SettingsAppearance, _theme, _accent);
+        _language = Row(Strings.Settings_Language, Strings.SettingsOpen, _model.OpenLanguage, _model.LanguageValue);
+        _language.IsVisible = _model.HasLanguage;
+        var appearance = Group(Strings.SettingsAppearance, _theme, _accent, _language);
 
         var about = Group(Strings.SettingsAbout,
             Row(Strings.SettingsVersion, Strings.SettingsInfo, value: _model.Version),
@@ -192,7 +195,7 @@ public sealed class SettingsView : UserControl
             await RefreshSource();
         });
         soundCloudWifi.Name = "SoundCloudWifiOnly";
-        soundCloudWifi.Description = "Для загрузок из SoundCloud";
+        soundCloudWifi.Description = Strings.Settings_SoundCloudWifiHint;
         soundCloudWifi.IsOn = model.SoundCloudWifiOnly;
         soundCloudWifi.IsVisible = model.SoundCloudEnabled;
         SettingsRow bandcamp = null!;
@@ -210,7 +213,7 @@ public sealed class SettingsView : UserControl
             RefreshBandcamp();
         });
         bandcamp.Name = "BandcampSource";
-        bandcampWifi = Toggle("Только по Wi-Fi · Bandcamp", async () =>
+        bandcampWifi = Toggle(Strings.Settings_BandcampWifiOnly, async () =>
         {
             await model.ToggleBandcampWifiAsync();
             RefreshBandcamp();
@@ -375,6 +378,7 @@ public sealed class SettingsView : UserControl
         _preamp.Value = SettingsText.Preamp(_model.Preamp);
         _theme.Value = ThemeLabel(_model.Theme);
         _accent.IsOn = _model.CoverAccent;
+        _language.Value = _model.LanguageValue;
         _autoplay.IsOn = _model.Autoplay;
         _crossfade.Value = CrossfadeTexts.Value(_model.Crossfade);
         _smooth.IsOn = _model.Smooth;
@@ -399,8 +403,8 @@ public sealed class SettingsView : UserControl
     {
         if (usage.TrashCount == 0 && usage.TrashCopyCount == 0) return Strings.SettingsEmpty;
         var parts = new List<string>(3);
-        if (usage.TrashCount > 0) parts.Add(RuPlural.Track.Count(usage.TrashCount));
-        if (usage.TrashCopyCount > 0) parts.Add(RuPlural.Copy.Count(usage.TrashCopyCount));
+        if (usage.TrashCount > 0) parts.Add(Nouns.Track.Count(usage.TrashCount));
+        if (usage.TrashCopyCount > 0) parts.Add(Nouns.Copy.Count(usage.TrashCopyCount));
         parts.Add(SettingsText.Size(usage.TrashBytes));
         return string.Join(" · ", parts);
     }
@@ -414,16 +418,16 @@ public sealed class SettingsView : UserControl
         _access.IsVisible = !access;
         _free.Value = access && usage is { HasAccess: true } ? SettingsText.Size(usage.FreeBytes) : access ? null : Strings.SettingsFreeSpaceUnavailable;
         _trash.Value = usage is null ? null : TrashSummary(usage);
-        _hidden.Value = usage is null ? null : usage.HiddenCount == 0 ? Strings.SettingsNone : RuNumber.Format(usage.HiddenCount);
+        _hidden.Value = usage is null ? null : usage.HiddenCount == 0 ? Strings.SettingsNone : TextFormat.Number(usage.HiddenCount);
         _cache.Value = _model.CacheBytes is { } bytes ? SettingsText.Size(bytes) : null;
         _clearCache.IsEnabled = _model.CanClearCache;
         _usageSkeleton.IsVisible = _freeSkeleton.IsVisible = access && _model.IsUsageLoading;
         _cacheSkeleton.IsVisible = _model.IsCacheLoading;
         _covers.IsVisible = _model.HasCoverSettings;
         _covers.Value = _model.CoverCounts is { } covers
-            ? string.Format(Strings.CoverStorageCounts, RuNumber.Format(covers.Missing), RuNumber.Format(covers.Small)) : null;
+            ? string.Format(Strings.CoverStorageCounts, TextFormat.Number(covers.Missing), TextFormat.Number(covers.Small)) : null;
         _covers.Description = _model.CoverProgress is { } progress
-            ? string.Format(Strings.CoverStorageProgress, RuNumber.Format(progress.Done), RuNumber.Format(progress.Total))
+            ? string.Format(Strings.CoverStorageProgress, TextFormat.Number(progress.Done), TextFormat.Number(progress.Total))
             : !_model.CoverRefreshEnabled ? Strings.CoverStorageDisabled : !access ? Strings.SettingsNoAccess : null;
         _covers.FocusTarget.IsEnabled = _model.CanRefreshCovers;
         _coverProgress.IsVisible = _model.RefreshingCovers;

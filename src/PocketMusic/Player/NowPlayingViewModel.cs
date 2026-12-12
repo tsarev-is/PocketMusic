@@ -13,6 +13,7 @@ using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Presentation.Color;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Recommendations;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -73,7 +74,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     private long _lyricsRequest;
     private TimeProvider? _lyricsClock;
     private IShareText? _lyricsShare;
-    private readonly Radio.RadioActions? _radio;
+    private readonly InternetRadio.RadioActions? _radio;
 
     [ObservableProperty]
     private string _formatText = string.Empty;
@@ -141,7 +142,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         Core.Analysis.AnalysisStore? analysis = null,
         RecommendationActions? recommendations = null,
         Settings.EqualizerViewModel? equalizer = null,
-        Radio.RadioActions? radio = null,
+        InternetRadio.RadioActions? radio = null,
         ITrackSoundSource? sound = null,
         NetworkTracks.NetworkTrackActions? network = null)
     {
@@ -315,7 +316,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// Gets the caption of the timer button: «Таймер», «28 мин» or «Трек».
     /// </summary>
     public string TimerText => Session.State.Episode is not null && Session.State.Sleep.Choice == SleepChoice.EndOfTrack
-        ? "До конца эпизода" : PlaybackTexts.Timer(Session.State.Sleep);
+        ? Strings.Player_TimerEndOfEpisode : PlaybackTexts.Timer(Session.State.Sleep);
 
     /// <summary>
     /// Gets whether the sleep timer runs.

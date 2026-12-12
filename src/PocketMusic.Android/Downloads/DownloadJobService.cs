@@ -93,10 +93,18 @@ public sealed class DownloadJobService : JobService
                 notifications.Update(this, run.Parameters);
         }
 
+        // A new interface language rebuilds the notification of this job under the same ID.
+        void Relabel(object? sender, EventArgs args)
+        {
+            if (run.Parameters.IsUserInitiatedJob)
+                notifications.Update(this, run.Parameters, always: true);
+        }
+
         var retry = false;
         var podcasts = services.GetRequiredService<Core.Podcasts.PodcastDownloads>();
         podcasts.TransferChanged += Update;
         store.Changed += Update;
+        Shell.AndroidLanguage.Changed += Relabel;
         try
         {
             // Android can start a retained transfer before the activity has finished opening.
@@ -133,6 +141,7 @@ public sealed class DownloadJobService : JobService
         {
             podcasts.TransferChanged -= Update;
             store.Changed -= Update;
+            Shell.AndroidLanguage.Changed -= Relabel;
             lock (_gate)
             {
                 if (_runs.GetValueOrDefault(run.Parameters.JobId) == run)

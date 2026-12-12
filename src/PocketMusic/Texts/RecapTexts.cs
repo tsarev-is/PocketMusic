@@ -1,6 +1,7 @@
 using System.Globalization;
 using PocketMusic.Core.Recommendations.Recaps;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 using PocketMusic.Stats;
 
 namespace PocketMusic.Texts;
@@ -10,38 +11,61 @@ namespace PocketMusic.Texts;
 /// </summary>
 internal static class RecapTexts
 {
-    internal const string Shelf = "Итоги",
-        SectionHint = "Месяцы и год: топы и карточки",
-        Back = "Назад",
-        Next = "Далее",
-        BackName = "Назад, предыдущая карточка",
-        NextName = "Далее, следующая карточка",
-        Share = "Поделиться картинкой",
-        ShareHint = "На картинке ваши прослушивания; она уйдёт туда, куда вы её отправите",
-        ShareFailed = "Не удалось поделиться. Попробуйте ещё раз",
-        Playlist = "Плейлист",
-        Delayed = "Обновление задержалось",
-        Few = "Мало прослушиваний в этом месяце",
-        Minutes = "Время с музыкой",
-        Days = "Дни с музыкой",
-        Streak = "Самая длинная серия",
-        Artists = "Исполнители",
-        Albums = "Альбомы",
-        Tracks = "Треки",
-        NewArtists = "Впервые услышал",
-        NewArtistsOfYear = "Новые исполнители года",
-        BestDay = "Самый музыкальный день",
-        Genres = "Главные жанры",
-        Months = "Месяцы",
-        Gone = "Этих итогов больше нет",
-        Failed = "Не удалось открыть итоги",
-        EmptyTitle = "Итогов пока нет",
-        EmptyText = "Итоги месяца появляются первого числа, „Мой год“ в декабре";
+    internal static string Shelf => Strings.Recaps_Shelf;
 
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
-    private static readonly RuPlural Plays = new("прослушивание", "прослушивания", "прослушиваний");
-    private static readonly string[] MonthNames =
-        ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+    internal static string SectionHint => Strings.Recaps_SectionHint;
+
+    internal static string Back => Strings.Recaps_Back;
+
+    internal static string Next => Strings.Recaps_Next;
+
+    internal static string BackName => Strings.Recaps_BackName;
+
+    internal static string NextName => Strings.Recaps_NextName;
+
+    internal static string Share => Strings.Recaps_Share;
+
+    internal static string ShareHint => Strings.Recaps_ShareHint;
+
+    internal static string ShareFailed => Strings.Recaps_ShareFailed;
+
+    internal static string Playlist => Strings.Recaps_Playlist;
+
+    internal static string Delayed => Strings.Recaps_Delayed;
+
+    internal static string Few => Strings.Recaps_FewPlays;
+
+    internal static string Minutes => Strings.Recaps_Minutes;
+
+    internal static string Days => Strings.Recaps_Days;
+
+    internal static string Streak => Strings.Recaps_Streak;
+
+    internal static string Artists => Strings.Recaps_Artists;
+
+    internal static string Albums => Strings.Recaps_Albums;
+
+    internal static string Tracks => Strings.Recaps_Tracks;
+
+    internal static string NewArtists => Strings.Recaps_NewArtists;
+
+    internal static string NewArtistsOfYear => Strings.Recaps_NewArtistsOfYear;
+
+    internal static string BestDay => Strings.Recaps_BestDay;
+
+    internal static string Genres => Strings.Recaps_Genres;
+
+    internal static string Months => Strings.Recaps_Months;
+
+    internal static string Gone => Strings.Recaps_Gone;
+
+    internal static string Failed => Strings.Recaps_Failed;
+
+    internal static string EmptyTitle => Strings.Recaps_EmptyTitle;
+
+    internal static string EmptyText => Strings.Recaps_EmptyText;
+
+    private static PluralForms Plays => Loc.Plural("Stats.Plays");
 
     /// <summary>
     /// The name of a recap among others: a month of long ago has its year.
@@ -51,7 +75,7 @@ internal static class RecapTexts
 
     internal static string? Through(RecapPeriod period) =>
         period.Kind == RecapKind.Year && period.End < new DateOnly(period.Start.Year, 12, 31)
-            ? "по " + period.End.ToString("d MMMM", Russian)
+            ? Loc.Format(Strings.Recaps_Through, TextFormat.Current.Date(period.End.ToDateTime(TimeOnly.MinValue), withYear: false))
             : null;
 
     /// <summary>
@@ -62,17 +86,17 @@ internal static class RecapTexts
     /// <summary>
     /// «Показать ещё: 23».
     /// </summary>
-    internal static string ShowMore(int count) => "Показать ещё: " + RuNumber.Format(count);
+    internal static string ShowMore(int count) => Loc.Format(Strings.Recaps_ShowMore, TextFormat.Number(count));
 
     /// <summary>
     /// «Карточка 2 из 10».
     /// </summary>
-    internal static string Position(int index, int count) => FormattableString.Invariant($"Карточка {index + 1} из {count}");
+    internal static string Position(int index, int count) => Loc.Format(Strings.Recaps_Position, index + 1, count);
 
     /// <summary>
     /// The reason of a track in the playlist.
     /// </summary>
-    internal static string Top(string? plays) => long.TryParse(plays, CultureInfo.InvariantCulture, out var count) ? "Топ: " + Plays.Count(count) : "Топ ваших прослушиваний";
+    internal static string Top(string? plays) => long.TryParse(plays, CultureInfo.InvariantCulture, out var count) ? Loc.Format(Strings.Recaps_Top, Plays.Count(count)) : Strings.Recaps_TopOfYours;
 
     /// <summary>
     /// The cards of a recap in their order. A card without anything to tell is left out.
@@ -83,19 +107,19 @@ internal static class RecapTexts
         var year = recap.Period.Kind == RecapKind.Year;
         if (data.Few && !year)
         {
-            return [Number(Few, data.PlayedMs / TimeSpan.MillisecondsPerMinute, RuPlural.Minute, null)];
+            return [Number(Few, data.PlayedMs / TimeSpan.MillisecondsPerMinute, Nouns.Minute, null)];
         }
 
         var cards = new List<RecapCard>
         {
-            Number(Minutes, data.PlayedMs / TimeSpan.MillisecondsPerMinute, RuPlural.Minute, Plays.Count(data.Plays) + (year ? string.Empty : ", " + RuPlural.Day.Count(data.Days) + " с музыкой")),
+            Number(Minutes, data.PlayedMs / TimeSpan.MillisecondsPerMinute, Nouns.Minute, Plays.Count(data.Plays) + (year ? string.Empty : ", " + Loc.Format(Strings.Recaps_WithMusic, Nouns.Day.Count(data.Days)))),
         };
         if (year)
         {
-            cards.Add(Number(Days, data.Days, RuPlural.Day, null));
+            cards.Add(Number(Days, data.Days, Nouns.Day, null));
             if (data.Streak > 0)
             {
-                cards.Add(Number(Streak, data.Streak, RuPlural.Day, data.Streak == 1 ? null : "с музыкой подряд"));
+                cards.Add(Number(Streak, data.Streak, Nouns.Day, data.Streak == 1 ? null : Strings.Recaps_WithMusicInARow));
             }
         }
 
@@ -104,7 +128,7 @@ internal static class RecapTexts
         Rows(Tracks, Ranked(recap.Tracks.Take(RecapBuilder.TopSize), RecapRowKind.Track, item => WithArtist(item)));
         if (recap.NewArtists.Count > 0)
         {
-            cards.Add(Number(year ? NewArtistsOfYear : NewArtists, recap.NewArtists.Count, RuPlural.Artist, null) with
+            cards.Add(Number(year ? NewArtistsOfYear : NewArtists, recap.NewArtists.Count, Nouns.Artist, null) with
             {
                 Rows = recap.NewArtists.Select(a => new RecapRow(RecapRowKind.Artist, null, a.Name, null, a.Id)).ToArray(),
                 Shown = RecapBuilder.TopSize,
@@ -115,7 +139,7 @@ internal static class RecapTexts
         {
             if (data.BestDay is { } best && data.BestDayMs > 0)
             {
-                cards.Add(new RecapCard(BestDay, best.ToString("d MMMM", Russian), null, MinutesOf(data.BestDayMs), []));
+                cards.Add(new RecapCard(BestDay, TextFormat.Current.Date(best.ToDateTime(TimeOnly.MinValue), withYear: false), null, MinutesOf(data.BestDayMs), []));
             }
 
             Rows(Genres, data.Genres.Select((g, i) => new RecapRow(RecapRowKind.Plain, i + 1, g.Genre, MinutesOf(g.PlayedMs))));
@@ -123,7 +147,7 @@ internal static class RecapTexts
             if (most > 0)
             {
                 cards.Add(new RecapCard(Months, null, null, null, data.Months.Take(recap.Period.End.Month)
-                    .Select((time, i) => new RecapRow(RecapRowKind.Plain, null, MonthNames[i], MinutesOf(time), Share: (double)time / most)).ToArray()));
+                    .Select((time, i) => new RecapRow(RecapRowKind.Plain, null, MonthName(i + 1), MinutesOf(time), Share: (double)time / most)).ToArray()));
             }
         }
 
@@ -143,7 +167,13 @@ internal static class RecapTexts
 
     private static string WithArtist(RecapItem item) => (string.IsNullOrWhiteSpace(item.Artist) ? string.Empty : item.Artist + " · ") + Plays.Count(item.Plays);
 
-    private static RecapCard Number(string title, long number, RuPlural unit, string? note) => new(title, RuNumber.Format(number), unit.Form(number), note, []);
+    private static RecapCard Number(string title, long number, PluralForms unit, string? note) => new(title, TextFormat.Number(number), unit.Form(number), note, []);
 
-    private static string MinutesOf(long milliseconds) => RuPlural.Minute.Count(milliseconds / TimeSpan.MillisecondsPerMinute);
+    private static string MonthName(int month)
+    {
+        var name = TextFormat.Current.MonthName(month);
+        return char.ToUpper(name[0], TextFormat.Current.Culture) + name[1..];
+    }
+
+    private static string MinutesOf(long milliseconds) => Nouns.Minute.Count(milliseconds / TimeSpan.MillisecondsPerMinute);
 }

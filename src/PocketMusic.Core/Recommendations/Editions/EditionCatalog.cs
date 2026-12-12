@@ -1,3 +1,4 @@
+using PocketMusic.Core.Resources;
 namespace PocketMusic.Core.Recommendations.Editions;
 
 /// <summary>
@@ -6,8 +7,8 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// <param name="Generator">
 /// A code of <see cref="RecommendationSurfaces"/>.
 /// </param>
-/// <param name="Title">
-/// Its name; a mix adds its number.
+/// <param name="TitleKey">
+/// The resource key of its name in <see cref="CoreStrings" />; a mix adds its number.
 /// </param>
 /// <param name="Day">
 /// The day of the week a new edition comes out, or <see langword="null"/> for every day.
@@ -18,8 +19,13 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// <param name="Size">
 /// How many tracks an edition has at most.
 /// </param>
-public sealed record EditionList(string Generator, string Title, DayOfWeek? Day, int Hour, int Size)
+public sealed record EditionList(string Generator, string TitleKey, DayOfWeek? Day, int Hour, int Size)
 {
+    /// <summary>
+    /// Its name in the interface language.
+    /// </summary>
+    public string Title => CoreStrings.ResourceManager.GetString(TitleKey, System.Globalization.CultureInfo.CurrentUICulture) ?? TitleKey;
+
     /// <summary>
     /// The hours between two editions of a list that comes out several times a day, counted from <see cref="Hour"/>; <see langword="null"/> for
     /// the others.
@@ -79,42 +85,42 @@ public static class EditionCatalog
     /// <summary>
     /// «Микс N».
     /// </summary>
-    public static readonly EditionList Mix = new(RecommendationSurfaces.Mix, "Микс", null, 4, 50);
+    public static readonly EditionList Mix = new(RecommendationSurfaces.Mix, "Editions.Mix", null, 4, 50);
 
     /// <summary>
     /// «На повторе».
     /// </summary>
-    public static readonly EditionList OnRepeat = new(RecommendationSurfaces.OnRepeat, "На повторе", null, 4, 30);
+    public static readonly EditionList OnRepeat = new(RecommendationSurfaces.OnRepeat, "Editions.OnRepeat", null, 4, 30);
 
     /// <summary>
     /// «Любимое, микс».
     /// </summary>
-    public static readonly EditionList FavoritesMix = new(RecommendationSurfaces.FavoritesMix, "Любимое, микс", DayOfWeek.Wednesday, 4, 40);
+    public static readonly EditionList FavoritesMix = new(RecommendationSurfaces.FavoritesMix, "Editions.FavoritesMix", DayOfWeek.Wednesday, 4, 40);
 
     /// <summary>
     /// «Радар релизов».
     /// </summary>
-    public static readonly EditionList ReleaseRadar = new(RecommendationSurfaces.ReleaseRadar, "Радар релизов", DayOfWeek.Friday, 6, 30);
+    public static readonly EditionList ReleaseRadar = new(RecommendationSurfaces.ReleaseRadar, "Editions.ReleaseRadar", DayOfWeek.Friday, 6, 30);
 
     /// <summary>
     /// «Открытия недели».
     /// </summary>
-    public static readonly EditionList Discoveries = new(RecommendationSurfaces.WeeklyDiscoveries, "Открытия недели", DayOfWeek.Monday, 4, 30);
+    public static readonly EditionList Discoveries = new(RecommendationSurfaces.WeeklyDiscoveries, "Editions.Discoveries", DayOfWeek.Monday, 4, 30);
 
     /// <summary>
     /// «Забытое любимое».
     /// </summary>
-    public static readonly EditionList ForgottenFavorites = new(RecommendationSurfaces.ForgottenFavorites, "Забытое любимое", DayOfWeek.Sunday, 4, 30);
+    public static readonly EditionList ForgottenFavorites = new(RecommendationSurfaces.ForgottenFavorites, "Editions.ForgottenFavorites", DayOfWeek.Sunday, 4, 30);
 
     /// <summary>
     /// «Настроение недели».
     /// </summary>
-    public static readonly EditionList WeeklyMood = new(RecommendationSurfaces.WeeklyMood, "Настроение недели", DayOfWeek.Monday, 4, 25);
+    public static readonly EditionList WeeklyMood = new(RecommendationSurfaces.WeeklyMood, "Editions.WeeklyMood", DayOfWeek.Monday, 4, 25);
 
     /// <summary>
     /// «Сейчас подходит».
     /// </summary>
-    public static readonly EditionList RightNow = new(RecommendationSurfaces.RightNow, "Сейчас подходит", null, 0, 30) { Every = 4 };
+    public static readonly EditionList RightNow = new(RecommendationSurfaces.RightNow, "Editions.RightNow", null, 0, 30) { Every = 4 };
 
     /// <summary>
     /// Every list in the order it is shown.

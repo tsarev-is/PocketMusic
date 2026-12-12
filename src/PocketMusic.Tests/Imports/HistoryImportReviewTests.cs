@@ -505,10 +505,11 @@ public sealed class HistoryImportReviewTests
         Assert.That((await rig.Work.Store.GetAllAsync()).Single().SourceId, Is.EqualTo("abcdefghijk"));
     }
 
-    [TestCase(true, WishlistOutcome.NoSource, OnlineSearchTexts.WishlistNoSource)]
-    [TestCase(false, WishlistOutcome.Unavailable, OnlineSearchTexts.Unreachable)]
-    public async Task PlaylistFindReportsWhyNoCopyWasQueued(bool sourceEnabled, WishlistOutcome expected, string notice)
+    [TestCase(true, WishlistOutcome.NoSource)]
+    [TestCase(false, WishlistOutcome.Unavailable)]
+    public async Task PlaylistFindReportsWhyNoCopyWasQueued(bool sourceEnabled, WishlistOutcome expected)
     {
+        var notice = sourceEnabled ? OnlineSearchTexts.WishlistNoSource : OnlineSearchTexts.Unreachable;
         await using var rig = await DiscographyRig.CreateAsync();
         rig.Metadata.Services.SetEnabled(OutboundProvider.YouTubeMusic, sourceEnabled);
         rig.Metadata.Network.Route(uri => uri.AbsolutePath == "/youtubei/v1/search",

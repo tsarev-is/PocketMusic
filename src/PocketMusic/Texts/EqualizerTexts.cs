@@ -1,5 +1,6 @@
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -8,22 +9,19 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class EqualizerTexts
 {
-    private static readonly RuPlural Hertz = new("герц", "герца", "герц");
-    private static readonly RuPlural Kilohertz = new("килогерц", "килогерца", "килогерц");
-
     /// <summary>
     /// The screen, its row in «Воспроизведение», its item in the menu of «Сейчас играет» and its switch.
     /// </summary>
-    internal const string Title = "Эквалайзер",
-        Off = "Выключен",
-        Unavailable = "Эквалайзер недоступен на этом устройстве",
-        Hint = "Изменения слышны сразу. Если в телефоне включён системный эквалайзер, он звучит вместе с этим.",
-        Shared = "Одна настройка для всех",
-        SharedHint = "Одинаково для динамика, наушников, Bluetooth и машины",
-        Presets = "Предустановки",
-        Outputs = "Вывод звука",
-        Now = "сейчас",
-        Reset = "Сбросить";
+    internal static string Title => Strings.Equalizer_Title;
+    internal static string Off => Strings.Equalizer_Off;
+    internal static string Unavailable => Strings.Equalizer_Unavailable;
+    internal static string Hint => Strings.Equalizer_Hint;
+    internal static string Shared => Strings.Equalizer_Shared;
+    internal static string SharedHint => Strings.Equalizer_SharedHint;
+    internal static string Presets => Strings.Equalizer_Presets;
+    internal static string Outputs => Strings.Equalizer_Outputs;
+    internal static string Now => Strings.Equalizer_Now;
+    internal static string Reset => Strings.Equalizer_Reset;
 
     /// <summary>
     /// The name of a preset on its chip and in the row of the settings.
@@ -36,12 +34,12 @@ public static class EqualizerTexts
     /// </returns>
     public static string Preset(EqualizerPreset preset) => preset switch
     {
-        EqualizerPreset.Flat => "Ровно",
-        EqualizerPreset.BassBoost => "Больше баса",
-        EqualizerPreset.BassCut => "Меньше баса",
-        EqualizerPreset.Voice => "Голос",
-        EqualizerPreset.TrebleBoost => "Больше высоких",
-        _ => "Своя",
+        EqualizerPreset.Flat => Strings.Equalizer_PresetFlat,
+        EqualizerPreset.BassBoost => Strings.Equalizer_PresetBassBoost,
+        EqualizerPreset.BassCut => Strings.Equalizer_PresetBassCut,
+        EqualizerPreset.Voice => Strings.Equalizer_PresetVoice,
+        EqualizerPreset.TrebleBoost => Strings.Equalizer_PresetTrebleBoost,
+        _ => Strings.Equalizer_PresetCustom,
     };
 
     /// <summary>
@@ -55,9 +53,9 @@ public static class EqualizerTexts
     /// </returns>
     public static string Profile(EqualizerProfile profile) => profile switch
     {
-        EqualizerProfile.Speaker => "Динамик",
-        EqualizerProfile.Car => "Машина",
-        EqualizerProfile.Wired => "Наушники",
+        EqualizerProfile.Speaker => Strings.Equalizer_ProfileSpeaker,
+        EqualizerProfile.Car => Strings.Equalizer_ProfileCar,
+        EqualizerProfile.Wired => Strings.Equalizer_ProfileWired,
         _ => "Bluetooth",
     };
 
@@ -71,7 +69,9 @@ public static class EqualizerTexts
     /// The label.
     /// </returns>
     public static string Frequency(int hertz) =>
-        hertz < 1000 ? $"{RuNumber.Format(hertz)}\u00A0Гц" : $"{RuNumber.Format(hertz / 1000m)}\u00A0кГц";
+        hertz < 1000
+            ? Loc.Format(Strings.Equalizer_Hz, TextFormat.Number(hertz))
+            : Loc.Format(Strings.Equalizer_KHz, TextFormat.Number(hertz / 1000m));
 
     /// <summary>
     /// The frequency as TalkBack says it: «125 герц», «2 килогерца».
@@ -82,7 +82,7 @@ public static class EqualizerTexts
     /// <returns>
     /// The spoken frequency.
     /// </returns>
-    public static string SpokenFrequency(int hertz) => hertz < 1000 ? Hertz.Count(hertz) : Kilohertz.Count(hertz / 1000);
+    public static string SpokenFrequency(int hertz) => hertz < 1000 ? Loc.Count("Equalizer.Hertz", hertz) : Loc.Count("Equalizer.Kilohertz", hertz / 1000);
 
     /// <summary>
     /// The gain above a slider: «+3 дБ», «−0,5 дБ», «0 дБ».
@@ -94,7 +94,7 @@ public static class EqualizerTexts
     /// The label.
     /// </returns>
     public static string Gain(decimal gain) =>
-        (gain switch { > 0 => "+", < 0 => "−", _ => "" }) + RuNumber.Format(Math.Abs(gain)) + "\u00A0дБ";
+        Loc.Format(Strings.Equalizer_Gain, (gain switch { > 0 => "+", < 0 => "−", _ => "" }) + TextFormat.Number(Math.Abs(gain)));
 
     /// <summary>
     /// A band as TalkBack says it: «125 герц, плюс 0,5 дБ».
@@ -110,8 +110,8 @@ public static class EqualizerTexts
     /// </returns>
     public static string SpokenBand(int hertz, decimal gain)
     {
-        var sign = gain switch { > 0 => "плюс ", < 0 => "минус ", _ => "" };
-        return $"{SpokenFrequency(hertz)}, {sign}{RuNumber.Format(Math.Abs(gain))} дБ";
+        var format = gain switch { > 0 => Strings.Equalizer_BandPlus, < 0 => Strings.Equalizer_BandMinus, _ => Strings.Equalizer_Band };
+        return Loc.Format(format, SpokenFrequency(hertz), TextFormat.Number(Math.Abs(gain)));
     }
 
     /// <summary>
@@ -123,7 +123,7 @@ public static class EqualizerTexts
     /// <returns>
     /// The name.
     /// </returns>
-    public static string Lower(int hertz) => $"Уменьшить, {SpokenFrequency(hertz)}";
+    public static string Lower(int hertz) => Loc.Format(Strings.Equalizer_Lower, SpokenFrequency(hertz));
 
     /// <summary>
     /// The name of the button that raises a band.
@@ -134,5 +134,5 @@ public static class EqualizerTexts
     /// <returns>
     /// The name.
     /// </returns>
-    public static string Raise(int hertz) => $"Увеличить, {SpokenFrequency(hertz)}";
+    public static string Raise(int hertz) => Loc.Format(Strings.Equalizer_Raise, SpokenFrequency(hertz));
 }

@@ -56,7 +56,7 @@ public sealed class EditionView : UserControl
             ItemTemplate = new FuncDataTemplate<EditionItem>((item, _) => item is null ? null : Row(item)),
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
-        _error = new ErrorState(EditionTexts.Failed, "Не удалось прочитать данные на телефоне.", "", new RelayCommand(model.Refresh)) { Name = "EditionFailed", IsVisible = false };
+        _error = new ErrorState(EditionTexts.Failed, Strings.Editions_ReadFailed, "", new RelayCommand(model.Refresh)) { Name = "EditionFailed", IsVisible = false };
         Content = SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _list, _error } });
         _watcher = new RowWatcher(this, model, () => actions.Shell, model.Clock, OnScreen, Shown);
         _list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => _watcher.Watch());

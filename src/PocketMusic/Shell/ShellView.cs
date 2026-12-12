@@ -19,6 +19,7 @@ using PocketMusic.DesignSystem.Motion;
 using PocketMusic.Onboarding;
 using PocketMusic.Home;
 using PocketMusic.Player;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 using PocketMusic.Views;
@@ -538,7 +539,7 @@ public sealed class ShellView : UserControl, IShellSurface
         }
 
         AutomationProperties.SetName(button, tab.AccessibleName);
-        AutomationProperties.SetItemStatus(button, tab.IsSelected ? "выбрано" : string.Empty);
+        AutomationProperties.SetItemStatus(button, tab.IsSelected ? Strings.Controls_Selected : string.Empty);
         icon.IsFilled = tab.IsSelected;
         var color = tab.IsSelected ? "Accent" : "Text.Secondary";
         icon.Role(TextBlock.ForegroundProperty, color);
@@ -1339,7 +1340,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException)
                 {
-                    Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(exception, "The sheet «О треке» could not be opened.");
+                    Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(exception, "The track info sheet could not be opened.");
                 }
 
                 break;

@@ -9,8 +9,10 @@ using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Search;
 
@@ -63,7 +65,7 @@ internal sealed class SoulseekFolderView : UserControl
     {
         var body = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 4 };
         var scroll = new ScrollViewer { Content = body };
-        Content = SettingsLayout.PageWithList("Папка пира", scroll);
+        Content = SettingsLayout.PageWithList(Strings.Search_PeerFolder, scroll);
         CancellationTokenSource? lifetime = null;
         AttachedToVisualTree += async (_, _) =>
         {
@@ -88,22 +90,22 @@ internal sealed class SoulseekFolderView : UserControl
             switch (model.Status)
             {
                 case SoulseekFolderStatus.Loading:
-                    body.Children.Add(NetworkPageParts.Notice("SoulseekFolderLoading", Icons.LibraryMusic, "Загрузка…", ""));
+                    body.Children.Add(NetworkPageParts.Notice("SoulseekFolderLoading", Icons.LibraryMusic, Strings.Soulseek_Loading, ""));
                     break;
                 case SoulseekFolderStatus.Unavailable:
                     body.Children.Add(NetworkPageParts.Notice("SoulseekFolderUnavailable", Icons.LibraryMusic,
-                        "Пир недоступен. Попробуйте другой результат", "", "Повторить",
+                        Strings.Soulseek_PeerUnavailable, "", Strings.Soulseek_Retry,
                         () => { if (lifetime is not null) _ = model.LoadAsync(lifetime.Token); }));
                     break;
                 case SoulseekFolderStatus.Empty:
-                    body.Children.Add(NetworkPageParts.Notice("SoulseekFolderEmpty", Icons.LibraryMusic, "В папке нет музыки", ""));
+                    body.Children.Add(NetworkPageParts.Notice("SoulseekFolderEmpty", Icons.LibraryMusic, Strings.Soulseek_NoMusic, ""));
                     break;
                 case SoulseekFolderStatus.Ready:
                     foreach (var file in model.Files)
                     {
                         if (!SoulseekPaths.IsAudio(file.Path))
                         {
-                            body.Children.Add(new SettingsRow(SoulseekPaths.Name(file.Path)) { Value = RuSize.Format(file.Size) });
+                            body.Children.Add(new SettingsRow(SoulseekPaths.Name(file.Path)) { Value = TextFormat.Size(file.Size) });
                             continue;
                         }
 
@@ -111,8 +113,8 @@ internal sealed class SoulseekFolderView : UserControl
                         var title = parsed.Number is { } number ? $"{number}. {parsed.Title}" : parsed.Title;
                         body.Children.Add(new SettingsRow(title, activate: () => _ = model.DownloadAsync(file))
                         {
-                            Description = $"{parsed.Quality} · {RuSize.Format(file.Size)}",
-                            Value = "Скачать",
+                            Description = $"{parsed.Quality} · {TextFormat.Size(file.Size)}",
+                            Value = Strings.Soulseek_Download,
                         });
                     }
                     break;
@@ -130,9 +132,9 @@ internal static class SoulseekResultDetails
         return string.Join(" · ", new[] { album, parsed.Quality, Peer(result.Hit.Peer) }.OfType<string>());
     }
 
-    internal static string Peer(SoulseekPeer peer) => (peer.FreeSlot ? "Свободный слот"
-        : peer.QueueLength > 0 ? $"Очередь {peer.QueueLength}" : "Нет свободного слота")
-        + (peer.Speed > 0 ? $" · {Math.Max(1, peer.Speed / 1024)} КБ/с" : "");
+    internal static string Peer(SoulseekPeer peer) => (peer.FreeSlot ? Strings.Soulseek_FreeSlot
+        : peer.QueueLength > 0 ? Loc.Format(Strings.Soulseek_Queue, peer.QueueLength) : Strings.Soulseek_NoFreeSlot)
+        + (peer.Speed > 0 ? " · " + Loc.Format(Strings.Soulseek_Speed, Math.Max(1, peer.Speed / 1024)) : "");
 
     internal static void Show(SheetHost host, SoulseekResult result)
     {
@@ -144,13 +146,13 @@ internal static class SoulseekResultDetails
             SettingsLayout.Text(Info(result), "Subhead"),
         } };
         if (!result.PhrasesReceived)
-            lines.Children.Add(SettingsLayout.Text("Список фраз не получен"));
+            lines.Children.Add(SettingsLayout.Text(Strings.Soulseek_NoPhrases));
         if (!parsed.Recognized)
-            lines.Children.Add(SettingsLayout.Text("Теги не распознаны"));
+            lines.Children.Add(SettingsLayout.Text(Strings.Soulseek_TagsNotRecognized));
         if (parsed.DurationMs is null)
-            lines.Children.Add(SettingsLayout.Text("Длительность не проверена"));
+            lines.Children.Add(SettingsLayout.Text(Strings.Soulseek_DurationUnchecked));
         if (parsed.Suspicious)
-            lines.Children.Add(SettingsLayout.Text("Подозрительный размер. Размер файла не соответствует указанному формату и длительности."));
-        host.Show(new BottomSheet(SettingsLayout.Heading("Подробности"), lines));
+            lines.Children.Add(SettingsLayout.Text(Strings.Soulseek_SuspiciousSizeText));
+        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Search_Details), lines));
     }
 }

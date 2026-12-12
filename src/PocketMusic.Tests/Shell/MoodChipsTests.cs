@@ -78,7 +78,7 @@ public sealed class MoodChipsTests
         {
             var recommendations = new RecommendationActions(Radio.Taste.Reactions, Radio.Taste.Exposures, Radio.Taste.Session, Radio.Taste.Settings, Radio.Playback, Messages,
                 NullLogger<RecommendationActions>.Instance);
-            return Show(new MyRadioView(new MyRadioRef("На основе вашей коллекции"), Actions, recommendations, Model()));
+            return Show(new MyRadioView(new MyRadioRef(), Actions, recommendations, Model()));
         }
 
         public async ValueTask DisposeAsync()
@@ -323,7 +323,7 @@ public sealed class MoodChipsTests
         ShellHarness.PumpUntil(() => chip.Selected && fixture.Radio.Queue.Current is not null);
         await fixture.Radio.SettleAsync();
 
-        await fixture.Radio.Playback.StartRadio(new Core.Radio.RadioStation(Core.Radio.RadioSource.Url, null, "Станция", "http://s.example:8000/live"));
+        await fixture.Radio.Playback.StartRadio(new Core.InternetRadio.RadioStation(Core.InternetRadio.RadioSource.Url, null, "Станция", "http://s.example:8000/live"));
         ShellHarness.PumpUntil(() => !chip.Selected);
         Click(chip);
         ShellHarness.PumpUntil(() => fixture.Radio.Playback.State.Radio is null && chip.Selected);

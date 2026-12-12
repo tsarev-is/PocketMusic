@@ -3,6 +3,7 @@ using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Text;
 using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.ViewModels;
 
@@ -69,7 +70,7 @@ public sealed partial class ScanStatusStripViewModel : ObservableObject, IDispos
             return;
         }
 
-        Text = string.Format(Strings.ProgressOfEstimate, Strings.Scan, RuNumber.Format(state.Processed), RuNumber.Format(state.Discovered));
+        Text = string.Format(Strings.ProgressOfEstimate, Strings.Scan, TextFormat.Number(state.Processed), TextFormat.Number(state.Discovered));
         IsVisible = true;
         if (!_announced)
         {
@@ -83,7 +84,6 @@ public sealed partial class ScanStatusStripViewModel : ObservableObject, IDispos
     /// </summary>
     private static string ScanFinished(int addedTracks)
     {
-        var phrase = new RuPlural(Strings.LibraryScanFinishedOne, Strings.LibraryScanFinishedMany, Strings.LibraryScanFinishedMany);
-        return string.Format(phrase.Form(addedTracks), RuPlural.Track.Count(addedTracks));
+        return Loc.Format(Loc.Plural("Library.ScanFinished").Form(addedTracks), Nouns.Track.Count(addedTracks));
     }
 }

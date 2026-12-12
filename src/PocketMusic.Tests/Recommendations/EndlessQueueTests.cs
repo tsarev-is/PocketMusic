@@ -205,7 +205,7 @@ public sealed class EndlessQueueTests
         var upcoming = rig.Queue.Upcoming.Select(e => e.TrackId).ToArray();
         var exposures = rig.Count("SELECT count(*) FROM exposure");
 
-        await rig.Playback.StartRadio(new Core.Radio.RadioStation(Core.Radio.RadioSource.Url, null, "Станция", "http://s.example:8000/live"));
+        await rig.Playback.StartRadio(new Core.InternetRadio.RadioStation(Core.InternetRadio.RadioSource.Url, null, "Станция", "http://s.example:8000/live"));
         // A reaction while the station plays would choose the saved queue anew.
         await rig.Taste.Reactions.NeverAsync(new(FeedbackTargetType.Recording, rig.Taste.Recording(upcoming[0]), "Песня"), RecommendationSurfaces.MyRadio);
         await rig.SettleAsync();

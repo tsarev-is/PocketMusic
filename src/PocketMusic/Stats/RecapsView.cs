@@ -11,6 +11,7 @@ using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 
@@ -75,7 +76,7 @@ public sealed class RecapsView : UserControl
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _empty = new EmptyState(Icons.BarChart, RecapTexts.EmptyTitle, RecapTexts.EmptyText) { Name = "RecapsEmpty", Margin = new Thickness(24, 32), IsVisible = false };
-        _error = new ErrorState(RecapTexts.Failed, "Попробуйте ещё раз.", "Не удалось прочитать данные на телефоне.", new RelayCommand(() => Pending = LoadAsync()))
+        _error = new ErrorState(RecapTexts.Failed, Strings.Stats_TryAgain, Strings.Stats_ReadFailed, new RelayCommand(() => Pending = LoadAsync()))
         {
             Name = "RecapsFailed", Margin = new Thickness(24, 32), IsVisible = false,
         };
@@ -106,7 +107,7 @@ public sealed class RecapsView : UserControl
             }
 
             var today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
-            KeyedRows.Apply(_items, recaps.Select(r => new Item(new RecapRef(r.Id, RecapTexts.Title(r.Period, today)), RecapTexts.Totals(r))).ToList(), item => item.Target.RecapId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            KeyedRows.Apply(_items, recaps.Select(r => new Item(new RecapRef(r.Id, r.Period), RecapTexts.Title(r.Period, today), RecapTexts.Totals(r))).ToList(), item => item.Target.RecapId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             _error.IsVisible = false;
             _empty.IsVisible = _items.Count == 0;
         }
@@ -118,8 +119,5 @@ public sealed class RecapsView : UserControl
         }
     }
 
-    private sealed record Item(RecapRef Target, string Detail)
-    {
-        internal string Title => Target.Title;
-    }
+    private sealed record Item(RecapRef Target, string Title, string Detail);
 }

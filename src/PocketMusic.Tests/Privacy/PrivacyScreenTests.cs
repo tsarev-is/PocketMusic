@@ -209,7 +209,7 @@ public sealed class PrivacyScreenTests
         var bundled = new ExtractorVersion("bundled", "1", true);
         var runtime = new ExtractorSettingsViewTests.FakeRuntime(new ExtractorStatus(bundled, null, ExtractorChannel.Stable,
             true, false, null, null, bundled.Id));
-        using var consent = new PocketMusic.Radio.RadioConsentViewModel(services, settings);
+        using var consent = new PocketMusic.InternetRadio.RadioConsentViewModel(services, settings);
         var host = new SheetHost { Page = new ExternalServicesView(new ExternalServicesViewModel(services, runtime, radio: consent)) };
         var window = DesignTestApp.Show(host);
         try
@@ -241,7 +241,7 @@ public sealed class PrivacyScreenTests
             Assert.That((services.InternetRadio.Enabled, host.IsOpen), Is.EqualTo((false, false)), "off needs no sheet");
 
             Press((Button)wifi.FocusTarget);
-            Assert.That((wifi.IsOn, settings.Get(Core.Radio.RadioStreamGuard.WifiOnlyKey)), Is.EqualTo((true, "on")));
+            Assert.That((wifi.IsOn, settings.Get(Core.InternetRadio.RadioStreamGuard.WifiOnlyKey)), Is.EqualTo((true, "on")));
         }
         finally
         {

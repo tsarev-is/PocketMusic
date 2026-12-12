@@ -11,7 +11,7 @@ namespace PocketMusic.ViewModels;
 /// Presents the outbound service switches and their data disclosures.
 /// </summary>
 public sealed partial class ExternalServicesViewModel(ExternalServices services, IExtractorRuntime runtime, Core.Metadata.AcoustId.AcoustIdAccount? account = null, ILogger<ExternalServicesViewModel>? logger = null,
-    Downloads.WishlistRecheckViewModel? recheck = null, Radio.RadioConsentViewModel? radio = null, Podcasts.PodcastConsent? podcasts = null,
+    Downloads.WishlistRecheckViewModel? recheck = null, InternetRadio.RadioConsentViewModel? radio = null, Podcasts.PodcastConsent? podcasts = null,
     Core.Settings.ISettingsStore? settings = null) : ObservableObject
 {
     /// <summary>
@@ -29,7 +29,7 @@ public sealed partial class ExternalServicesViewModel(ExternalServices services,
     /// <summary>
     /// The consent «Интернет-радио» and «Радио только по Wi-Fi».
     /// </summary>
-    internal Radio.RadioConsentViewModel? Radio => radio;
+    internal InternetRadio.RadioConsentViewModel? Radio => radio;
 
     private bool _changingCoverSources;
 

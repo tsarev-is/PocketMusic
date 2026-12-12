@@ -1,5 +1,6 @@
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -8,21 +9,21 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class NetworkTrackTexts
 {
-    internal const string FromNetwork = "из сети",
-        Title = "Новое из сети",
-        Hint = "Треки, которых нет в коллекции, играют по сети. Наружу уходит только ID трека",
-        Operation = "Поток трека из сети",
-        NeedsNetwork = "Нужна сеть",
-        SwitchedOff = "Выключено в настройках",
-        Download = "Скачать",
-        Wish = "В желаемое",
-        Why = "Почему этот трек",
-        WifiAndMobile = "Wi-Fi и мобильные",
-        WifiOnly = "Только Wi-Fi",
-        Off = "Выключено",
-        Cache = "Кэш треков из сети",
-        CacheHint = "Сыгранное не скачивается заново. Когда места не хватает, удаляются треки, которые давно не играли",
-        Offline = "Нет сети. Играем из коллекции";
+    internal static string FromNetwork => Strings.NetworkTracks_FromNetwork;
+    internal static string Title => Strings.NetworkTracks_Title;
+    internal static string Hint => Strings.NetworkTracks_Hint;
+    internal static string Operation => Strings.NetworkTracks_Operation;
+    internal static string NeedsNetwork => Strings.NetworkTracks_NeedsNetwork;
+    internal static string SwitchedOff => Strings.NetworkTracks_SwitchedOff;
+    internal static string Download => Strings.NetworkTracks_Download;
+    internal static string Wish => Strings.NetworkTracks_Wish;
+    internal static string Why => Strings.NetworkTracks_Why;
+    internal static string WifiAndMobile => Strings.NetworkTracks_WifiAndMobile;
+    internal static string WifiOnly => Strings.NetworkTracks_WifiOnly;
+    internal static string Off => Strings.NetworkTracks_Off;
+    internal static string Cache => Strings.NetworkTracks_Cache;
+    internal static string CacheHint => Strings.NetworkTracks_CacheHint;
+    internal static string Offline => Strings.NetworkTracks_Offline;
 
     /// <summary>
     /// Names a value of «Новое из сети».
@@ -65,7 +66,9 @@ public static class NetworkTrackTexts
     /// <returns>
     /// «500 МБ» or «1 ГБ».
     /// </returns>
-    public static string CacheLimit(int megabytes) => megabytes >= 1024 ? $"{megabytes / 1024} ГБ" : $"{megabytes} МБ";
+    public static string CacheLimit(int megabytes) => megabytes >= 1024
+        ? Loc.Format(Strings.NetworkTracks_CacheGigabytes, megabytes / 1024)
+        : Loc.Format(Strings.NetworkTracks_CacheMegabytes, megabytes);
 
     /// <summary>
     /// Says that an edition was saved without its network tracks.
@@ -77,5 +80,5 @@ public static class NetworkTrackTexts
     /// The text of the snackbar.
     /// </returns>
     public static string SavedWithout(int count) =>
-        $"Сохранено без {RuNumber.Format(count)} {(count % 10 == 1 && count % 100 != 11 ? "трека" : "треков")} из сети";
+        Loc.Format(Loc.Plural("NetworkTracks.SavedWithout").Form(count), TextFormat.Number(count));
 }

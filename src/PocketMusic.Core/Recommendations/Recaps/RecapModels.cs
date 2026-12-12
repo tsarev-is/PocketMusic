@@ -1,4 +1,5 @@
 using System.Globalization;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Recommendations.Recaps;
 
@@ -12,9 +13,6 @@ public static class RecapNames
     /// </summary>
     internal const string SourcePrefix = "recap.";
 
-    private static readonly string[] Months =
-        ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-
     /// <summary>
     /// The name of a recap and of its playlist.
     /// </summary>
@@ -25,8 +23,8 @@ public static class RecapNames
     /// «Итоги февраля», «Мой 2026».
     /// </returns>
     public static string Title(RecapPeriod period) => period.Kind == RecapKind.Month
-        ? "Итоги " + Months[period.Start.Month - 1]
-        : "Мой " + period.Start.Year.ToString(CultureInfo.InvariantCulture);
+        ? CoreText.Format(CoreStrings.Recaps_MonthTitle, Text.TextFormat.Current.MonthName(period.Start.Month, genitive: true))
+        : CoreText.Format(CoreStrings.Recaps_YearTitle, period.Start.Year.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
     /// The generator of the playlists of a kind (<c>playlist.source</c>).

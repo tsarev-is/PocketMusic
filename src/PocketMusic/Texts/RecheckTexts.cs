@@ -3,6 +3,7 @@ using PocketMusic.Core.Acquisition.WishlistRecheck;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Text;
 using PocketMusic.Core.Upgrades;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -12,28 +13,28 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class RecheckTexts
 {
-    internal const string Operation = "Перепроверка желаемого",
-        Switch = "Перепроверять ночью",
-        ServiceHint = "Ночью на Wi-Fi: исполнитель и название из «Желаемого» в YouTube Music, SoundCloud, Bandcamp и Soulseek",
-        Label = "Перепроверка",
-        SheetTitle = "Что уходит наружу",
-        Sends = "Исполнитель и название каждого трека или альбома из «Желаемого», затем ID выбранной копии.",
-        Where = "Куда",
-        When = "Ночью с 01:00 до 06:00: на Wi-Fi без тарификации, на зарядке и пока не играет музыка.",
-        Downloads = "Уверенные находки скачиваются сами в пределах дневного лимита. Остальное ждёт вашего выбора.",
-        Never = "Прослушивания, отметки ♥, коллекция и история поиска не отправляются никогда.",
-        TurnOn = "Включить",
-        NotNow = "Не сейчас",
-        Limit = "Дневной лимит",
-        Mode = "Режим",
-        Any = "Любая копия",
-        Better = "Копия лучше",
-        NextNight = "Продолжится ночью",
-        Mismatch = "Похоже, это другая запись",
-        AddAnyway = "Добавить в библиотеку",
-        Listen = "Послушать новую",
-        OwnedBelow = "в коллекции ниже цели",
-        Running = "Перепроверка идёт";
+    internal static string Operation => Strings.Recheck_Operation;
+    internal static string Switch => Strings.Recheck_Switch;
+    internal static string ServiceHint => Strings.Recheck_ServiceHint;
+    internal static string Label => Strings.Recheck_Label;
+    internal static string SheetTitle => Strings.Recheck_SheetTitle;
+    internal static string Sends => Strings.Recheck_Sends;
+    internal static string Where => Strings.Recheck_Where;
+    internal static string When => Strings.Recheck_When;
+    internal static string Downloads => Strings.Recheck_Downloads;
+    internal static string Never => Strings.Recheck_Never;
+    internal static string TurnOn => Strings.Recheck_TurnOn;
+    internal static string NotNow => Strings.Recheck_NotNow;
+    internal static string Limit => Strings.Recheck_Limit;
+    internal static string Mode => Strings.Recheck_Mode;
+    internal static string Any => Strings.Recheck_Any;
+    internal static string Better => Strings.Recheck_Better;
+    internal static string NextNight => Strings.Recheck_NextNight;
+    internal static string Mismatch => Strings.Recheck_Mismatch;
+    internal static string AddAnyway => Strings.Recheck_AddAnyway;
+    internal static string Listen => Strings.Recheck_Listen;
+    internal static string OwnedBelow => Strings.Recheck_OwnedBelow;
+    internal static string Running => Strings.Recheck_Running;
 
     /// <summary>
     /// What happens with a service, for the sheet.
@@ -49,10 +50,10 @@ public static class RecheckTexts
         };
         return name + ": " + state switch
         {
-            RecheckService.Used => "используется",
-            RecheckService.Off => "источник выключен, не используется",
-            RecheckService.SignedOut => "вход не выполнен, не используется",
-            _ => "используется, только пока приложение уже подключено к нему",
+            RecheckService.Used => Strings.Recheck_ServiceUsed,
+            RecheckService.Off => Strings.Recheck_ServiceOff,
+            RecheckService.SignedOut => Strings.Recheck_ServiceSignedOut,
+            _ => Strings.Recheck_ServiceIfConnected,
         };
     }
 
@@ -60,8 +61,8 @@ public static class RecheckTexts
     /// «Экономный · 5 элементов, 50 МБ».
     /// </summary>
     internal static string LimitOf(DailyLimitPreset preset) =>
-        (preset == DailyLimitPreset.Normal ? "Обычный" : "Экономный") + " · " + new RuPlural("элемент", "элемента", "элементов").Count(preset.Items)
-            + ", " + RuSize.Format(preset.Bytes);
+        (preset == DailyLimitPreset.Normal ? Strings.Recheck_LimitNormal : Strings.Recheck_LimitEconomy) + " · " + Loc.Count("Recheck.Items", preset.Items)
+            + ", " + TextFormat.Size(preset.Bytes);
 
     /// <summary>
     /// «Последняя перепроверка: сегодня 03:12 · проверено 12 · скачивается 2 · ждут выбора 1».
@@ -81,35 +82,37 @@ public static class RecheckTexts
     internal static string Summary(RecheckRun run, bool running, DateTimeOffset now)
     {
         var at = (run.FinishedAt ?? run.StartedAt).ToOffset(now.Offset);
-        var day = at.Date == now.Date ? "сегодня" : at.Date == now.Date.AddDays(-1) ? "вчера" : at.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+        var day = at.Date == now.Date ? Strings.Recheck_Today : at.Date == now.Date.AddDays(-1) ? Strings.Recheck_Yesterday
+            : at.ToString("d", TextFormat.Current.Culture);
         var parts = new List<string>
         {
-            running && run.FinishedAt is null ? Running : $"Последняя перепроверка: {day} {at.ToString("HH:mm", CultureInfo.InvariantCulture)}",
-            $"проверено {run.Checked}",
+            running && run.FinishedAt is null ? Running
+                : Loc.Format(Strings.Recheck_LastRun, day, at.ToString("HH:mm", CultureInfo.InvariantCulture)),
+            Loc.Format(Strings.Recheck_Checked, run.Checked),
         };
         if (run.Queued > 0)
-            parts.Add($"скачивается {run.Queued}");
+            parts.Add(Loc.Format(Strings.Recheck_Queued, run.Queued));
         if (run.Choice > 0)
-            parts.Add($"ждут выбора {run.Choice}");
+            parts.Add(Loc.Format(Strings.Recheck_AwaitingChoice, run.Choice));
         if (run.BelowTarget > 0)
-            parts.Add($"ниже цели {run.BelowTarget}");
+            parts.Add(Loc.Format(Strings.Recheck_BelowTarget, run.BelowTarget));
         if (!running && Stopped(run.Stop ?? RecheckStop.System) is { } reason)
-            parts.Add("остановлено: " + reason);
+            parts.Add(Loc.Format(Strings.Recheck_StoppedBecause, reason));
         if (run.Bytes > 0)
-            parts.Add("трафик " + RuSize.Format(run.Bytes));
+            parts.Add(Loc.Format(Strings.Recheck_Traffic, TextFormat.Size(run.Bytes)));
         return string.Join(" · ", parts);
     }
 
     private static string? Stopped(RecheckStop stop) => stop switch
     {
         RecheckStop.Done => null,
-        RecheckStop.Limit => "лимит на сегодня",
-        RecheckStop.Music => "играла музыка",
-        RecheckStop.Network => "не было Wi-Fi без тарификации",
-        RecheckStop.Charging => "телефон сняли с зарядки",
-        RecheckStop.Window => "закончилась ночь",
-        RecheckStop.Consent => "перепроверка выключена",
-        RecheckStop.Sources => "источники недоступны",
-        _ => "прервал телефон",
+        RecheckStop.Limit => Strings.Recheck_StopLimit,
+        RecheckStop.Music => Strings.Recheck_StopMusic,
+        RecheckStop.Network => Strings.Recheck_StopNetwork,
+        RecheckStop.Charging => Strings.Recheck_StopCharging,
+        RecheckStop.Window => Strings.Recheck_StopWindow,
+        RecheckStop.Consent => Strings.Recheck_StopConsent,
+        RecheckStop.Sources => Strings.Recheck_StopSources,
+        _ => Strings.Recheck_StopSystem,
     };
 }

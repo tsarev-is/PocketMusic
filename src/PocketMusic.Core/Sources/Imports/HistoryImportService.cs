@@ -7,6 +7,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Text;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Sources.Imports;
 
@@ -826,7 +827,7 @@ public sealed class HistoryImportService
         var taken = connection.Scalar<long>("SELECT COUNT(*) FROM playlist WHERE name = @name", ("@name", name)) > 0;
         if (!taken)
         {
-            return name.Length == 0 ? "Импорт" : name;
+            return name.Length == 0 ? CoreStrings.Imports_DefaultName : name;
         }
 
         for (var n = 2; ; n++)
@@ -902,11 +903,11 @@ public sealed class HistoryImportService
     /// </returns>
     public static string OriginLabel(ExportKind kind) => kind switch
     {
-        ExportKind.YouTubeMusic => "Из YouTube Music",
-        ExportKind.M3u => "Из M3U",
-        ExportKind.Csv => "Из CSV",
-        ExportKind.Text => "Из текста",
-        _ => "Из Spotify",
+        ExportKind.YouTubeMusic => CoreStrings.Imports_FromYouTubeMusic,
+        ExportKind.M3u => CoreStrings.Imports_FromM3u,
+        ExportKind.Csv => CoreStrings.Imports_FromCsv,
+        ExportKind.Text => CoreStrings.Imports_FromText,
+        _ => CoreStrings.Imports_FromSpotify,
     };
 
     /// <summary>
@@ -920,8 +921,8 @@ public sealed class HistoryImportService
     /// </returns>
     public static string WishlistSource(ExportKind kind) => kind switch
     {
-        ExportKind.YouTubeMusic => "Импорт из YouTube Music",
-        ExportKind.Spotify or ExportKind.SpotifyExtended => "Импорт из Spotify",
-        _ => "Импорт списка",
+        ExportKind.YouTubeMusic => CoreStrings.Imports_WishlistYouTubeMusic,
+        ExportKind.Spotify or ExportKind.SpotifyExtended => CoreStrings.Imports_WishlistSpotify,
+        _ => CoreStrings.Imports_WishlistList,
     };
 }

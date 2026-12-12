@@ -32,7 +32,7 @@ public static class TrackBadges
                 "OPUS" => bitrateKbps >= BadgeTuning.PreferredOpusKbps,
                 _ => false
             };
-            if (!preferred) badges.Add(RuNumber.Format(bitrateKbps));
+            if (!preferred) badges.Add(TextFormat.Number(bitrateKbps));
         }
         if (hasSyncedLyrics) badges.Add("♪");
         if (IsNew(addedAt, now) && badges.Count < 3) badges.Add("•");

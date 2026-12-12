@@ -208,6 +208,15 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     public IReadOnlyList<TabViewModel> Tabs { get; }
 
     /// <summary>
+    /// Forgets the views of every page in every tab, keeping the stacks, so a new activity shows them in the new language.
+    /// </summary>
+    public void DropPageViews()
+    {
+        foreach (var page in Tabs.SelectMany(t => t.Stack.Pages))
+            page.DropView();
+    }
+
+    /// <summary>
     /// Gets the navigator the screens use.
     /// </summary>
     public ShellNavigator Navigator { get; }

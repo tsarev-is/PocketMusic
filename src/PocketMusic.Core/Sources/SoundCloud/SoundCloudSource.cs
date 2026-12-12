@@ -369,7 +369,7 @@ public sealed class SoundCloudSource(IExtractorRuntime runtime, SoundCloudClient
             };
             var officiality = SoundCloudOfficiality.Label(SoundCloudOfficiality.Of(track.User, SoundCloudResults.NamedArtists(track)));
             var named = SoundCloudResults.Named(track);
-            tracks.Add(new DownloadItem(SoundCloudParser.SourceName, id, track.PermalinkUrl ?? TrackAddress + id, track.IsStub ? $"Трек {i}" : named.Title,
+            tracks.Add(new DownloadItem(SoundCloudParser.SourceName, id, track.PermalinkUrl ?? TrackAddress + id, track.IsStub ? Acquisition.LinkOutput.Untitled(i) : named.Title,
                 named.Artist ?? artist, album ? release.Title : null, i, track.DurationMs)
             {
                 Artwork = track.ArtworkUrl is { } image ? new(Thumbnails: [new(image)]) : null,

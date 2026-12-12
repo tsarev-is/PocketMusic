@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Library.Tags;
 
@@ -123,7 +124,7 @@ public sealed record SniffResult(
 
     internal static SniffResult Rejected(string format)
     {
-        return new SniffResult(SniffStatus.Unsupported, null, format, "формат не поддерживается: " + format);
+        return new SniffResult(SniffStatus.Unsupported, null, format, CoreText.Format(CoreStrings.Sniff_Unsupported, format));
     }
 
     internal static SniffResult NotAudioFile(string format)
@@ -133,7 +134,7 @@ public sealed record SniffResult(
 
     internal static SniffResult Damaged(string detail)
     {
-        return new SniffResult(SniffStatus.Unreadable, null, "", "файл не читается: " + detail);
+        return new SniffResult(SniffStatus.Unreadable, null, "", CoreText.Format(CoreStrings.Sniff_Unreadable, detail));
     }
 }
 
@@ -190,7 +191,7 @@ public static class ContainerSniffer
         var read = ReadAtMost(stream, head);
         if (read < 4)
         {
-            return SniffResult.Damaged("слишком короткий");
+            return SniffResult.Damaged(CoreStrings.Sniff_TooShort);
         }
 
         var span = head.AsSpan(0, read);
@@ -246,14 +247,14 @@ public static class ContainerSniffer
             return SniffResult.NotAudioFile("image");
         }
 
-        return SniffMpegFrames(stream, 0) ?? SniffResult.Damaged("неизвестный формат");
+        return SniffMpegFrames(stream, 0) ?? SniffResult.Damaged(CoreStrings.Sniff_UnknownFormat);
     }
 
     private static SniffResult SniffAfterId3(Stream stream, ReadOnlySpan<byte> head)
     {
         if (head.Length < 10)
         {
-            return SniffResult.Damaged("обрезан заголовок ID3");
+            return SniffResult.Damaged(CoreStrings.Sniff_Id3HeaderCut);
         }
 
         var size = (head[6] & 0x7F) << 21 | (head[7] & 0x7F) << 14 | (head[8] & 0x7F) << 7 | (head[9] & 0x7F);
@@ -261,7 +262,7 @@ public static class ContainerSniffer
         long offset = 10 + size + footer;
         if (offset >= stream.Length)
         {
-            return SniffResult.Damaged("файл обрезан внутри тегов");
+            return SniffResult.Damaged(CoreStrings.Sniff_CutInsideTags);
         }
 
         stream.Position = offset;
@@ -271,7 +272,7 @@ public static class ContainerSniffer
             return SniffResult.Ok(ContainerKind.Flac, "flac");
         }
 
-        return SniffMpegFrames(stream, offset) ?? SniffResult.Damaged("после тегов нет звука");
+        return SniffMpegFrames(stream, offset) ?? SniffResult.Damaged(CoreStrings.Sniff_NoAudioAfterTags);
     }
 
     private static SniffResult? SniffMpegFrames(Stream stream, long start)
@@ -374,13 +375,13 @@ public static class ContainerSniffer
         var header = new byte[27];
         if (ReadAtMost(stream, header) < 27)
         {
-            return SniffResult.Damaged("обрезана страница Ogg");
+            return SniffResult.Damaged(CoreStrings.Sniff_OggPageCut);
         }
 
         var segments = new byte[header[26]];
         if (ReadAtMost(stream, segments) < segments.Length)
         {
-            return SniffResult.Damaged("обрезана страница Ogg");
+            return SniffResult.Damaged(CoreStrings.Sniff_OggPageCut);
         }
 
         var packet = new byte[8];
@@ -418,8 +419,8 @@ public static class ContainerSniffer
         var codec = formats.FirstOrDefault(Mp4AudioFormats.Contains);
         return codec switch
         {
-            null => SniffResult.Damaged("в MP4 нет звуковой дорожки"),
-            "mp4a" => IsAac(formats) ? SniffResult.Ok(ContainerKind.Mp4, "aac") : SniffResult.Rejected("MP4 mp4a не AAC"),
+            null => SniffResult.Damaged(CoreStrings.Sniff_Mp4NoAudio),
+            "mp4a" => IsAac(formats) ? SniffResult.Ok(ContainerKind.Mp4, "aac") : SniffResult.Rejected(CoreStrings.Sniff_Mp4NotAac),
             "alac" => SniffResult.Rejected("ALAC"),
             _ => SniffResult.Rejected("MP4 " + codec),
         };
@@ -606,7 +607,7 @@ public static class ContainerSniffer
         var reader = new EbmlReader(stream);
         if (reader.ReadElement() is not { Id: 0x1A45DFA3 } ebml)
         {
-            return SniffResult.Damaged("обрезан заголовок EBML");
+            return SniffResult.Damaged(CoreStrings.Sniff_EbmlHeaderCut);
         }
 
         string? docType = null;
@@ -621,7 +622,7 @@ public static class ContainerSniffer
         stream.Position = ebml.DataEnd;
         if (reader.ReadElement() is not { Id: 0x18538067 } segment)
         {
-            return SniffResult.Damaged("нет сегмента Matroska");
+            return SniffResult.Damaged(CoreStrings.Sniff_NoMatroskaSegment);
         }
 
         foreach (var child in reader.Children(segment))
@@ -688,7 +689,7 @@ public static class ContainerSniffer
             }
         }
 
-        return SniffResult.Damaged("в Matroska нет звуковой дорожки");
+        return SniffResult.Damaged(CoreStrings.Sniff_MatroskaNoAudio);
     }
 
     private static int ReadAtMost(Stream stream, Span<byte> buffer)

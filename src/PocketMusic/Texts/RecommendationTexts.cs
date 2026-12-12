@@ -3,6 +3,7 @@ using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Facets;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Signals;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -14,75 +15,75 @@ public static class RecommendationTexts
     /// <summary>
     /// The sheet «Почему этот трек» and the reactions.
     /// </summary>
-    internal const string Why = "Почему?",
-        WhyTitle = "Почему этот трек",
-        MoreLike = "Больше такого",
-        LessLike = "Меньше такого",
-        NotNow = "Не сейчас",
-        Never = "Никогда",
-        NeverPlay = "Не играть никогда",
-        NeverTrack = "Не играть никогда этот трек",
-        Noted = "Учтём",
-        TrackExcluded = "Трек исключён",
-        ArtistExcluded = "Исполнитель исключён",
-        StyleExcluded = "Стиль исключён",
-        Failed = "Не удалось сохранить. Попробуйте ещё раз",
-        OpenTrack = "Открыть трек";
+    internal static string Why => Strings.Recommendations_Why;
+    internal static string WhyTitle => Strings.Recommendations_WhyTitle;
+    internal static string MoreLike => Strings.Recommendations_MoreLike;
+    internal static string LessLike => Strings.Recommendations_LessLike;
+    internal static string NotNow => Strings.Recommendations_NotNow;
+    internal static string Never => Strings.Recommendations_Never;
+    internal static string NeverPlay => Strings.Recommendations_NeverPlay;
+    internal static string NeverTrack => Strings.Recommendations_NeverTrack;
+    internal static string Noted => Strings.Recommendations_Noted;
+    internal static string TrackExcluded => Strings.Recommendations_TrackExcluded;
+    internal static string ArtistExcluded => Strings.Recommendations_ArtistExcluded;
+    internal static string StyleExcluded => Strings.Recommendations_StyleExcluded;
+    internal static string Failed => Strings.Recommendations_Failed;
+    internal static string OpenTrack => Strings.Recommendations_OpenTrack;
 
     /// <summary>
     /// The chips of the moods and the filter of the voice.
     /// </summary>
-    internal const string Moods = "Настроение радио",
-        Voice = "Вокал",
-        UnknownVoiceHint = "Треки, звучание которых ещё не проанализировано, остаются";
+    internal static string Moods => Strings.Recommendations_Moods;
+    internal static string Voice => Strings.Recommendations_Voice;
+    internal static string UnknownVoiceHint => Strings.Recommendations_UnknownVoiceHint;
 
     /// <summary>
     /// The session that is not counted and the playlist that is not counted.
     /// </summary>
-    internal const string ExcludeSession = "Не учитывать эту сессию",
-        SessionExcluded = "Сессия не учитывается",
-        NotCounted = "Не учитывалось",
-        On = "включено",
-        ExcludePlaylist = "Не учитывать в рекомендациях",
-        ExcludePlaylistHint = "Прослушивания и порядок треков не влияют на ваш вкус",
-        PlaylistExcluded = "Плейлист не учитывается в рекомендациях",
-        PlaylistCounted = "Плейлист снова учитывается в рекомендациях";
+    internal static string ExcludeSession => Strings.Recommendations_ExcludeSession;
+    internal static string SessionExcluded => Strings.Recommendations_SessionExcluded;
+    internal static string NotCounted => Strings.Recommendations_NotCounted;
+    internal static string On => Strings.Recommendations_On;
+    internal static string ExcludePlaylist => Strings.Recommendations_ExcludePlaylist;
+    internal static string ExcludePlaylistHint => Strings.Recommendations_ExcludePlaylistHint;
+    internal static string PlaylistExcluded => Strings.Recommendations_PlaylistExcluded;
+    internal static string PlaylistCounted => Strings.Recommendations_PlaylistCounted;
 
     /// <summary>
     /// Similar artists on the page of an artist.
     /// </summary>
-    internal const string SimilarArtists = "Похожие исполнители",
-        InCollection = "В коллекции";
+    internal static string SimilarArtists => Strings.Recommendations_SimilarArtists;
+    internal static string InCollection => Strings.Recommendations_InCollection;
 
     /// <summary>
     /// The settings section and its sheets.
     /// </summary>
-    internal const string Title = "Рекомендации",
-        NoveltyTitle = "Знакомое и новое",
-        NoveltyHint = "Для того, что приложение выбирает само",
-        Less = "Меньше нового",
-        More = "Больше нового",
-        Versions = "Не предлагать версии",
-        Languages = "Языки",
-        AllLanguages = "Все",
-        NothingExcluded = "Предлагать все",
-        Years = "Годы выпуска",
-        AnyYears = "Любые",
-        YearFrom = "С года",
-        YearTo = "По год",
-        YearsInvalid = "Укажите годы четырьмя цифрами, первый не позже второго",
-        UnknownLanguageHint = "Треки, язык которых не понять по названию, остаются",
-        UnknownYearHint = "Треки без года остаются",
-        NeverEmpty = "Пока пусто",
-        NeverEmptyHint = "Здесь будут исполнители, треки и стили, которые вы исключили",
-        Return = "Вернуть",
-        Returned = "Возвращено",
-        Reset = "Сбросить профиль",
-        ResetQuestion = "Сбросить профиль?",
-        ResetText = "Приложение забудет, что вам нравится. История, любимое, плейлисты и список «Не играть никогда» останутся.",
-        ResetDone = "Профиль сброшен",
-        Cancel = "Отмена",
-        Save = "Сохранить";
+    internal static string Title => Strings.Recommendations_Title;
+    internal static string NoveltyTitle => Strings.Recommendations_NoveltyTitle;
+    internal static string NoveltyHint => Strings.Recommendations_NoveltyHint;
+    internal static string Less => Strings.Recommendations_Less;
+    internal static string More => Strings.Recommendations_More;
+    internal static string Versions => Strings.Recommendations_Versions;
+    internal static string Languages => Strings.Recommendations_Languages;
+    internal static string AllLanguages => Strings.Recommendations_AllLanguages;
+    internal static string NothingExcluded => Strings.Recommendations_NothingExcluded;
+    internal static string Years => Strings.Recommendations_Years;
+    internal static string AnyYears => Strings.Recommendations_AnyYears;
+    internal static string YearFrom => Strings.Recommendations_YearFrom;
+    internal static string YearTo => Strings.Recommendations_YearTo;
+    internal static string YearsInvalid => Strings.Recommendations_YearsInvalid;
+    internal static string UnknownLanguageHint => Strings.Recommendations_UnknownLanguageHint;
+    internal static string UnknownYearHint => Strings.Recommendations_UnknownYearHint;
+    internal static string NeverEmpty => Strings.Recommendations_NeverEmpty;
+    internal static string NeverEmptyHint => Strings.Recommendations_NeverEmptyHint;
+    internal static string Return => Strings.Recommendations_Return;
+    internal static string Returned => Strings.Recommendations_Returned;
+    internal static string Reset => Strings.Recommendations_Reset;
+    internal static string ResetQuestion => Strings.Recommendations_ResetQuestion;
+    internal static string ResetText => Strings.Recommendations_ResetText;
+    internal static string ResetDone => Strings.Recommendations_ResetDone;
+    internal static string Cancel => Strings.Recommendations_Cancel;
+    internal static string Save => Strings.Recommendations_Save;
 
     /// <summary>
     /// The value of the slider.
@@ -93,7 +94,7 @@ public static class RecommendationTexts
     /// <returns>
     /// «Знакомое 70 %, новое 30 %».
     /// </returns>
-    public static string Novelty(int percent) => $"Знакомое\u00a0{100 - percent}\u00a0%, новое\u00a0{percent}\u00a0%";
+    public static string Novelty(int percent) => Loc.Format(Strings.Recommendations_Novelty, 100 - percent, percent);
 
     /// <summary>
     /// The name of a mood.
@@ -106,12 +107,12 @@ public static class RecommendationTexts
     /// </returns>
     public static string Mood(RadioMood mood) => mood switch
     {
-        RadioMood.Calm => "Спокойное",
-        RadioMood.Energetic => "Энергичное",
-        RadioMood.Sad => "Грустное",
-        RadioMood.Dance => "Танцевальное",
-        RadioMood.Focus => "Для работы",
-        _ => "Бег",
+        RadioMood.Calm => Strings.Recommendations_MoodCalm,
+        RadioMood.Energetic => Strings.Recommendations_MoodEnergetic,
+        RadioMood.Sad => Strings.Recommendations_MoodSad,
+        RadioMood.Dance => Strings.Recommendations_MoodDance,
+        RadioMood.Focus => Strings.Recommendations_MoodFocus,
+        _ => Strings.Recommendations_MoodRun,
     };
 
     /// <summary>
@@ -126,7 +127,8 @@ public static class RecommendationTexts
     /// <returns>
     /// «Спокойное, настроение радио, выбрано».
     /// </returns>
-    public static string MoodName(RadioMood mood, bool selected) => Mood(mood) + ", настроение радио, " + (selected ? "выбрано" : "не выбрано");
+    public static string MoodName(RadioMood mood, bool selected) =>
+        Loc.Format(selected ? Strings.Recommendations_MoodSelected : Strings.Recommendations_MoodNotSelected, Mood(mood));
 
     /// <summary>
     /// A choice of the filter «Вокал».
@@ -139,9 +141,9 @@ public static class RecommendationTexts
     /// </returns>
     public static string VoiceName(VoiceFilter voice) => voice switch
     {
-        VoiceFilter.Vocal => "Только с вокалом",
-        VoiceFilter.Instrumental => "Только инструментал",
-        _ => "Любые",
+        VoiceFilter.Vocal => Strings.Recommendations_VoiceVocal,
+        VoiceFilter.Instrumental => Strings.Recommendations_VoiceInstrumental,
+        _ => Strings.Recommendations_VoiceAny,
     };
 
     /// <summary>
@@ -155,36 +157,36 @@ public static class RecommendationTexts
     /// </returns>
     public static string Reason(Explanation reason) => (reason.Kind, reason.Subject) switch
     {
-        (ExplanationKind.SimilarTo, { } subject) => $"Похоже на {subject}",
-        (ExplanationKind.ListenersAlsoPlay, { } subject) => $"Слушатели {subject} часто слушают и {reason.Artist ?? "этого исполнителя"} (ListenBrainz)",
-        (ExplanationKind.MemberOf, { } subject) => $"Участник группы {subject}",
-        (ExplanationKind.GroupWith, { } subject) => $"Группа, в которой играет {subject}",
-        (ExplanationKind.WorkedWith, { } subject) => $"Есть совместные записи с {subject}",
-        (ExplanationKind.Producer, { } subject) => $"Общая работа над записями: {subject}",
-        (ExplanationKind.SameLabel, { } subject) => $"Тот же лейбл, что у {subject}",
-        (ExplanationKind.OwnNeighbour, { } subject) => $"Часто стоит рядом с {subject} в ваших плейлистах и сессиях",
-        (ExplanationKind.FavoriteTrack, _) => "Вам нравится этот трек",
-        (ExplanationKind.FavoriteArtist, { } subject) => $"Вы часто слушаете {subject}",
-        (ExplanationKind.NewRelease, _) => "Новый релиз исполнителя, на которого вы подписаны",
-        (ExplanationKind.OwnCollection, _) => "Из вашей коллекции",
-        (ExplanationKind.OnRepeat, _) => "Вы часто слушали его в последний месяц",
-        (ExplanationKind.LongSilent, _) => "Раньше вы часто его слушали, но давно не включали",
-        (ExplanationKind.AddedLately, _) => "Добавлено в коллекцию на этой неделе",
-        (ExplanationKind.NewByFavorite, { } subject) => $"Новый релиз: {subject}, вы часто слушаете этого исполнителя",
-        (ExplanationKind.NewBySimilar, { } subject) => $"Новый релиз исполнителя, близкого к {subject}",
-        (ExplanationKind.NewInStyle, _) => "Новинка в стиле, который вы слушаете",
-        (ExplanationKind.InCollection, { } subject) => $"В вашей коллекции много треков {subject} или они добавлены недавно",
-        (ExplanationKind.InCollection, _) => "Из вашей коллекции",
+        (ExplanationKind.SimilarTo, { } subject) => Loc.Format(Strings.Recommendations_ReasonSimilarTo, subject),
+        (ExplanationKind.ListenersAlsoPlay, { } subject) => Loc.Format(Strings.Recommendations_ReasonListenersAlsoPlay, subject, reason.Artist ?? Strings.Recommendations_ReasonThisArtist),
+        (ExplanationKind.MemberOf, { } subject) => Loc.Format(Strings.Recommendations_ReasonMemberOf, subject),
+        (ExplanationKind.GroupWith, { } subject) => Loc.Format(Strings.Recommendations_ReasonGroupWith, subject),
+        (ExplanationKind.WorkedWith, { } subject) => Loc.Format(Strings.Recommendations_ReasonWorkedWith, subject),
+        (ExplanationKind.Producer, { } subject) => Loc.Format(Strings.Recommendations_ReasonProducer, subject),
+        (ExplanationKind.SameLabel, { } subject) => Loc.Format(Strings.Recommendations_ReasonSameLabel, subject),
+        (ExplanationKind.OwnNeighbour, { } subject) => Loc.Format(Strings.Recommendations_ReasonOwnNeighbour, subject),
+        (ExplanationKind.FavoriteTrack, _) => Strings.Recommendations_ReasonFavoriteTrack,
+        (ExplanationKind.FavoriteArtist, { } subject) => Loc.Format(Strings.Recommendations_ReasonFavoriteArtist, subject),
+        (ExplanationKind.NewRelease, _) => Strings.Recommendations_ReasonNewRelease,
+        (ExplanationKind.OwnCollection, _) => Strings.Recommendations_ReasonOwnCollection,
+        (ExplanationKind.OnRepeat, _) => Strings.Recommendations_ReasonOnRepeat,
+        (ExplanationKind.LongSilent, _) => Strings.Recommendations_ReasonLongSilent,
+        (ExplanationKind.AddedLately, _) => Strings.Recommendations_ReasonAddedLately,
+        (ExplanationKind.NewByFavorite, { } subject) => Loc.Format(Strings.Recommendations_ReasonNewByFavorite, subject),
+        (ExplanationKind.NewBySimilar, { } subject) => Loc.Format(Strings.Recommendations_ReasonNewBySimilar, subject),
+        (ExplanationKind.NewInStyle, _) => Strings.Recommendations_ReasonNewInStyle,
+        (ExplanationKind.InCollection, { } subject) => Loc.Format(Strings.Recommendations_ReasonInCollection, subject),
+        (ExplanationKind.InCollection, _) => Strings.Recommendations_ReasonOwnCollection,
         (ExplanationKind.RecapTop, _) => RecapTexts.Top(reason.Detail),
-        (ExplanationKind.SimilarSound, { } subject) => $"Похоже по звучанию на „{subject}“" + (reason.Detail is { } artist ? ", " + artist : string.Empty),
-        (ExplanationKind.SimilarSound, _) => "Похоже по звучанию на то, что вы слушаете",
-        (ExplanationKind.MoodOfWeek, _) => "Подходит к настроению вашей недели",
-        (ExplanationKind.UsualNow, { } subject) => $"В это время вы часто слушаете {subject}",
-        (ExplanationKind.UsualNow, _) => "Похоже на то, что вы слушаете в это время",
-        (ExplanationKind.SoundsLike, { } subject) when reason.TrackId is not null => $"Похоже по звучанию на „{subject}“" + (reason.Detail is { } by ? ", " + by : string.Empty),
-        (ExplanationKind.SoundsLike, { } subject) => $"Похоже по звучанию на {subject}",
-        (ExplanationKind.TasteFacet, { } label) => $"Ваш вкус: {label}",
-        _ => "Пробуем новое",
+        (ExplanationKind.SimilarSound, { } subject) => Loc.Format(Strings.Recommendations_ReasonSoundsLikeTrack, subject) + (reason.Detail is { } artist ? ", " + artist : string.Empty),
+        (ExplanationKind.SimilarSound, _) => Strings.Recommendations_ReasonSimilarSound,
+        (ExplanationKind.MoodOfWeek, _) => Strings.Recommendations_ReasonMoodOfWeek,
+        (ExplanationKind.UsualNow, { } subject) => Loc.Format(Strings.Recommendations_ReasonUsualNow, subject),
+        (ExplanationKind.UsualNow, _) => Strings.Recommendations_ReasonUsualNowAny,
+        (ExplanationKind.SoundsLike, { } subject) when reason.TrackId is not null => Loc.Format(Strings.Recommendations_ReasonSoundsLikeTrack, subject) + (reason.Detail is { } by ? ", " + by : string.Empty),
+        (ExplanationKind.SoundsLike, { } subject) => Loc.Format(Strings.Recommendations_ReasonSoundsLike, subject),
+        (ExplanationKind.TasteFacet, { } label) => Loc.Format(Strings.Recommendations_ReasonTasteFacet, label),
+        _ => Strings.Recommendations_ReasonExploring,
     };
 
     /// <summary>
@@ -198,28 +200,28 @@ public static class RecommendationTexts
     /// </returns>
     public static string? Evidence(Explanation reason) => reason.Kind switch
     {
-        ExplanationKind.SimilarTo when reason.Detail is { } style => $"Общий стиль: {style}",
-        ExplanationKind.SameLabel when reason.Detail is { } label => $"Лейбл: {label}",
-        ExplanationKind.MemberOf or ExplanationKind.GroupWith or ExplanationKind.WorkedWith => "По данным MusicBrainz",
-        ExplanationKind.Producer => "Продюсер, по данным MusicBrainz",
-        ExplanationKind.FavoriteTrack => "По вашим прослушиваниям и отметкам",
+        ExplanationKind.SimilarTo when reason.Detail is { } style => Loc.Format(Strings.Recommendations_EvidenceStyle, style),
+        ExplanationKind.SameLabel when reason.Detail is { } label => Loc.Format(Strings.Recommendations_EvidenceLabel, label),
+        ExplanationKind.MemberOf or ExplanationKind.GroupWith or ExplanationKind.WorkedWith => Strings.Recommendations_EvidenceMusicBrainz,
+        ExplanationKind.Producer => Strings.Recommendations_EvidenceProducer,
+        ExplanationKind.FavoriteTrack => Strings.Recommendations_EvidenceFavoriteTrack,
         ExplanationKind.NewRelease => reason.Subject,
-        ExplanationKind.Exploring => "Этого исполнителя вы почти не слушали",
-        ExplanationKind.OwnCollection => "Отдельной причины выбрать именно его нет",
-        ExplanationKind.OnRepeat when Times(reason.Detail) is { } times => $"Прослушиваний за 30 дней: {times}",
-        ExplanationKind.LongSilent when Times(reason.Detail) is { } times => $"Прослушиваний: {times}, последнее больше двух месяцев назад",
+        ExplanationKind.Exploring => Strings.Recommendations_EvidenceExploring,
+        ExplanationKind.OwnCollection => Strings.Recommendations_EvidenceOwnCollection,
+        ExplanationKind.OnRepeat when Times(reason.Detail) is { } times => Loc.Format(Strings.Recommendations_EvidenceOnRepeat, times),
+        ExplanationKind.LongSilent when Times(reason.Detail) is { } times => Loc.Format(Strings.Recommendations_EvidenceLongSilent, times),
         ExplanationKind.AddedLately => reason.Subject,
-        ExplanationKind.NewByFavorite or ExplanationKind.NewBySimilar => "По данным ListenBrainz",
-        ExplanationKind.NewInStyle when reason.Detail is { } style => $"Стиль: {style}",
-        ExplanationKind.SimilarSound or ExplanationKind.MoodOfWeek => "По анализу звучания на телефоне",
-        ExplanationKind.UsualNow => "По вашим прослушиваниям в эти часы за восемь недель",
-        ExplanationKind.TasteFacet => "Звучит как то, что вы часто слушаете",
-        ExplanationKind.InCollection => "Пока прослушиваний мало, подборки собираются по составу коллекции",
+        ExplanationKind.NewByFavorite or ExplanationKind.NewBySimilar => Strings.Recommendations_EvidenceListenBrainz,
+        ExplanationKind.NewInStyle when reason.Detail is { } style => Loc.Format(Strings.Recommendations_EvidenceNewInStyle, style),
+        ExplanationKind.SimilarSound or ExplanationKind.MoodOfWeek => Strings.Recommendations_EvidenceSound,
+        ExplanationKind.UsualNow => Strings.Recommendations_EvidenceUsualNow,
+        ExplanationKind.TasteFacet => Strings.Recommendations_EvidenceTasteFacet,
+        ExplanationKind.InCollection => Strings.Recommendations_EvidenceInCollection,
         _ => null,
     };
 
     private static string? Times(string? detail) =>
-        long.TryParse(detail, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count) ? Core.Text.RuNumber.Format(count) : null;
+        long.TryParse(detail, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count) ? Core.Text.TextFormat.Number(count) : null;
 
     /// <summary>
     /// Why an artist stands among the similar ones of another.
@@ -235,12 +237,12 @@ public static class RecommendationTexts
     /// </returns>
     public static string Similar(SimilarArtist artist, string self) => artist.Kind switch
     {
-        ArtistEdgeKind.Similar => $"Слушатели {self} часто слушают и {artist.Name}",
-        ArtistEdgeKind.Member => artist.Forward ? $"Участник группы {self}" : $"Группа, в которой играет {self}",
-        ArtistEdgeKind.Collaboration => "Есть совместные записи",
-        ArtistEdgeKind.Producer => artist.Forward ? $"Продюсер записей {self}" : $"{self} продюсирует записи",
-        ArtistEdgeKind.Label => "Тот же лейбл",
-        _ => "Часто рядом в ваших плейлистах и сессиях",
+        ArtistEdgeKind.Similar => Loc.Format(Strings.Recommendations_SimilarListeners, self, artist.Name),
+        ArtistEdgeKind.Member => Loc.Format(artist.Forward ? Strings.Recommendations_ReasonMemberOf : Strings.Recommendations_ReasonGroupWith, self),
+        ArtistEdgeKind.Collaboration => Strings.Recommendations_SimilarCollaboration,
+        ArtistEdgeKind.Producer => Loc.Format(artist.Forward ? Strings.Recommendations_SimilarProducerOf : Strings.Recommendations_SimilarProducedBy, self),
+        ArtistEdgeKind.Label => Strings.Recommendations_SimilarLabel,
+        _ => Strings.Recommendations_SimilarNeighbour,
     };
 
     /// <summary>
@@ -254,8 +256,8 @@ public static class RecommendationTexts
     /// </returns>
     public static string NeverLabel(NeverTarget target) => target.Type switch
     {
-        FeedbackTargetType.Artist => $"Не играть никогда исполнителя {target.Name}",
-        FeedbackTargetType.Style => $"Не играть никогда стиль {target.Name}",
+        FeedbackTargetType.Artist => Loc.Format(Strings.Recommendations_NeverArtist, target.Name),
+        FeedbackTargetType.Style => Loc.Format(Strings.Recommendations_NeverStyle, target.Name),
         _ => NeverTrack,
     };
 
@@ -270,9 +272,9 @@ public static class RecommendationTexts
     /// </returns>
     public static string NeverKind(NeverTarget target) => target.Type switch
     {
-        FeedbackTargetType.Artist => "Исполнитель",
-        FeedbackTargetType.Style => "Стиль",
-        _ => target.Artist is { Length: > 0 } artist ? "Трек · " + artist : "Трек",
+        FeedbackTargetType.Artist => Strings.Recommendations_KindArtist,
+        FeedbackTargetType.Style => Strings.Recommendations_KindStyle,
+        _ => target.Artist is { Length: > 0 } artist ? Strings.Recommendations_KindTrack + " · " + artist : Strings.Recommendations_KindTrack,
     };
 
     /// <summary>
@@ -302,12 +304,12 @@ public static class RecommendationTexts
     /// </returns>
     public static string Version(string version) => version switch
     {
-        "live" => "Концертные",
-        "remix" => "Ремиксы",
-        "cover" => "Каверы",
+        "live" => Strings.Recommendations_VersionLive,
+        "remix" => Strings.Recommendations_VersionRemix,
+        "cover" => Strings.Recommendations_VersionCover,
         "sped" => "Sped up",
-        "karaoke" => "Караоке",
-        "instrumental" => "Инструментальные",
+        "karaoke" => Strings.Recommendations_VersionKaraoke,
+        "instrumental" => Strings.Recommendations_VersionInstrumental,
         _ => version,
     };
 
@@ -322,9 +324,9 @@ public static class RecommendationTexts
     /// </returns>
     public static string Language(TrackLanguage language) => language switch
     {
-        TrackLanguage.Russian => "Русский",
-        TrackLanguage.Latin => "Английский и другие на латинице",
-        _ => "Остальные",
+        TrackLanguage.Russian => Strings.Recommendations_LanguageRussian,
+        TrackLanguage.Latin => Strings.Recommendations_LanguageLatin,
+        _ => Strings.Recommendations_LanguageOther,
     };
 
     /// <summary>
@@ -342,8 +344,8 @@ public static class RecommendationTexts
     public static string YearRange(int? from, int? to) => (from, to) switch
     {
         ({ } a, { } b) => $"{a}–{b}",
-        ({ } a, null) => $"с {a}",
-        (null, { } b) => $"по {b}",
+        ({ } a, null) => Loc.Format(Strings.Recommendations_YearsFrom, a),
+        (null, { } b) => Loc.Format(Strings.Recommendations_YearsTo, b),
         _ => AnyYears,
     };
 }

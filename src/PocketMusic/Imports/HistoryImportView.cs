@@ -276,8 +276,8 @@ public sealed class HistoryImportView : UserControl
         {
             Name = name,
             IsChecked = true,
-            OnContent = "вкл",
-            OffContent = "выкл",
+            OnContent = Strings.HistoryImport_On,
+            OffContent = Strings.HistoryImport_Off,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
         };

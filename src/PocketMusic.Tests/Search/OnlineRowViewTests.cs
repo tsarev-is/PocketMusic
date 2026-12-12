@@ -648,7 +648,7 @@ public sealed class OnlineRowViewTests
         Assert.That(facts, Does.StartWith("Soulseek · MP3 320 · "));
         Assert.That(facts, Does.Contain("3:59"));
         Assert.That(facts, Does.EndWith(OnlineSearchTexts.FreeSlot));
-        Assert.That(facts, Does.Contain(PocketMusic.Core.Text.RuSize.Format(9_600_000)));
+        Assert.That(facts, Does.Contain(PocketMusic.Core.Text.TextFormat.Size(9_600_000)));
         Assert.That(options.Select(AutomationProperties.GetName), Has.Some.EndsWith(". " + facts));
         Assert.That(options.All(o => o.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Stretch), Is.True, "the whole row is pressed");
     }

@@ -483,7 +483,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         {
             var copy = track.IsStub ? null : SoundCloudResults.Track(track);
             var available = SoundCloudCatalog.Available(track);
-            return new DiscographyTrack(i + 1, 1, i + 1, track.IsStub ? $"Трек {i + 1}" : track.Title, track.DurationMs,
+            return new DiscographyTrack(i + 1, 1, i + 1, track.IsStub ? LinkOutput.Untitled(i + 1) : track.Title, track.DurationMs,
                 VideoId: available ? copy?.Id : null, Artist: copy?.Artists.FirstOrDefault())
             {
                 SourceUrl = copy?.PageUrl, StreamAvailable = available, SoundCloudCopy = copy,

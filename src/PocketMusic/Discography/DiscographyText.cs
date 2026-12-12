@@ -2,51 +2,56 @@ using PocketMusic.Core.Sources;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 using PocketMusic.Search;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Discography;
 
 internal static class DiscographyText
 {
-    internal const string Title = "Дискография";
-    internal const string Retry = "Повторить";
-    internal const string Review = "Проверьте издание";
-    internal const string StreamUnavailable = "Поток недоступен";
-    internal const string Missing = "нет";
-    internal const string NoSource = "Нет источника";
-    internal const string FindCopies = "Найти копии";
-    internal const string Estimates = "Формат и размер указаны приблизительно";
+    internal static string Title => Strings.Discography_Title;
+    internal static string Retry => Strings.Discography_Retry;
+    internal static string Review => Strings.Discography_Review;
+    internal static string StreamUnavailable => Strings.Discography_StreamUnavailable;
+    internal static string Missing => Strings.Discography_Missing;
+    internal static string NoSource => Strings.Discography_NoSource;
+    internal static string FindCopies => Strings.Discography_FindCopies;
+    internal static string Estimates => Strings.Discography_Estimates;
 
-    internal static readonly (ReleaseTypes Type, string Label)[] Types =
+    internal static (ReleaseTypes Type, string Label)[] Types =>
     [
-        (ReleaseTypes.Album, "Альбомы"), (ReleaseTypes.Ep, "EP"), (ReleaseTypes.Single, "Синглы"),
-        (ReleaseTypes.Live, "Концертные"), (ReleaseTypes.Compilation, "Сборники"), (ReleaseTypes.Soundtrack, "Саундтреки"),
-        (ReleaseTypes.Remix, "Ремиксы"), (ReleaseTypes.DjMix, "DJ-миксы"), (ReleaseTypes.Demo, "Демо"),
-        (ReleaseTypes.Mixtape, "Микстейпы"), (ReleaseTypes.Other, "Прочее"),
+        (ReleaseTypes.Album, Strings.Discography_Type_Albums), (ReleaseTypes.Ep, "EP"), (ReleaseTypes.Single, Strings.Discography_Type_Singles),
+        (ReleaseTypes.Live, Strings.Discography_Type_Live), (ReleaseTypes.Compilation, Strings.Discography_Type_Compilations),
+        (ReleaseTypes.Soundtrack, Strings.Discography_Type_Soundtracks), (ReleaseTypes.Remix, Strings.Discography_Type_Remixes),
+        (ReleaseTypes.DjMix, Strings.Discography_Type_DjMixes), (ReleaseTypes.Demo, Strings.Discography_Type_Demos),
+        (ReleaseTypes.Mixtape, Strings.Discography_Type_Mixtapes), (ReleaseTypes.Other, Strings.Discography_Type_OtherReleases),
     ];
 
-    internal static string Size(long bytes) => bytes >= 1_000_000_000 ? (bytes / 1e9).ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + " ГБ" : $"{Math.Ceiling(bytes / 1e6):0} МБ";
+    internal static string Size(long bytes) => bytes >= 1_000_000_000
+        ? Loc.Format(Strings.Discography_Gigabytes, (bytes / 1e9).ToString("0.#", TextFormat.Current.Culture))
+        : Loc.Format(Strings.Discography_Megabytes, Math.Ceiling(bytes / 1e6).ToString("0", TextFormat.Current.Culture));
 
-    internal static string Shortage(long bytes) => $"Не хватает ~{Size(bytes)}";
+    internal static string Shortage(long bytes) => Loc.Format(Strings.Discography_Shortage, Size(bytes));
 
     internal static string Selection(int number, long size, long free) =>
-        $"Выбрано {RuNumber.Format(number)} · ~{Size(size)} · свободно {Size(free)}";
+        Loc.Format(Strings.Discography_Selection, TextFormat.Number(number), Size(size), Size(free));
 
     internal static (string Text, bool Owned) Mark(DiscographyRow row) => row.Job switch
     {
         { State: DownloadState.Downloading } job => job.Discography is { EstimatedBytes: > 0 } plan
-            ? ($"{Math.Clamp(job.BytesDone * 100.0 / plan.EstimatedBytes, 0, 99):0} %", false) : ("Скачивается", false),
-        { State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired } => ("Нужен ваш выбор", false),
-        { State: DownloadState.Queued or DownloadState.WaitingForNetwork } => ("в очереди", false),
-        { State: DownloadState.Paused } => ("На паузе", false),
+            ? ($"{Math.Clamp(job.BytesDone * 100.0 / plan.EstimatedBytes, 0, 99):0} %", false) : (Strings.Discography_Downloading, false),
+        { State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired } => (Strings.Discography_ChoiceRequired, false),
+        { State: DownloadState.Queued or DownloadState.WaitingForNetwork } => (Strings.Discography_Queued, false),
+        { State: DownloadState.Paused } => (Strings.Discography_Paused, false),
         _ when row.Complete => (row.Presence?.Format ?? "", true),
         _ when row.Review => (Review, false),
         { State: DownloadState.Failed, Reason: DownloadReason.NoMatchingCopy, Discography.Handled: false } => (NoSource, false),
         { State: DownloadState.Failed, Reason: DownloadReason.PartialAlbum } when row.Presence is { Tracks.Count: > 0 } partial =>
-            ($"{partial.Tracks.Count} из {partial.Total}", false),
-        { State: DownloadState.Failed, Discography.Handled: false } => ("ошибка · ещё раз", false),
-        _ when row.Presence is { Tracks.Count: > 0 } presence => ($"{presence.Tracks.Count} из {presence.Total}", false),
-        _ when row.Release.Source == SourceIds.Bandcamp => ("нет", false),
+            (Loc.Format(Strings.Discography_PartOf, partial.Tracks.Count, partial.Total), false),
+        { State: DownloadState.Failed, Discography.Handled: false } => (Strings.Discography_FailedRetry, false),
+        _ when row.Presence is { Tracks.Count: > 0 } presence => (Loc.Format(Strings.Discography_PartOf, presence.Tracks.Count, presence.Total), false),
+        _ when row.Release.Source == SourceIds.Bandcamp => (Missing, false),
         _ => ("", false),
     };
 
@@ -63,9 +68,9 @@ internal static class DiscographyText
     {
         var sources = catalog.Releases.SelectMany(SourcesOf).Distinct().ToList();
         if (sources.Count <= 1)
-            return sources.FirstOrDefault() is { } only && only != "YouTubeMusic" ? "Каталог " + SourceName(only) : "Каталог по YouTube Music, может быть неполным";
-        var names = sources.Select(SourceName).ToList();
-        return "Каталоги " + string.Join(", ", names.Take(names.Count - 1)) + " и " + names[^1];
+            return sources.FirstOrDefault() is { } only && only != "YouTubeMusic"
+                ? Loc.Format(Strings.Discography_CatalogOf, SourceName(only)) : Strings.Discography_CatalogYouTubeMusic;
+        return Loc.Format(Strings.Discography_CatalogsOf, Join(sources.Select(SourceName).ToList()));
     }
 
     /// <summary>
@@ -77,7 +82,7 @@ internal static class DiscographyText
     /// <returns>
     /// «Bandcamp недоступен, показана часть каталога».
     /// </returns>
-    internal static string PartialCatalog(string source) => SourceName(source) + " недоступен, показана часть каталога";
+    internal static string PartialCatalog(string source) => Loc.Format(Strings.Discography_PartialCatalog, SourceName(source));
 
     /// <summary>
     /// The name of MusicBrainz in the lines of the catalog.
@@ -87,21 +92,21 @@ internal static class DiscographyText
     /// <summary>
     /// «Дополнить альбом» of an album whose edition is not known.
     /// </summary>
-    internal const string WhichEdition = "Какое издание у вашего альбома?",
-        WhichEditionHint = "От издания зависит, каких треков не хватает",
-        ChooseEdition = "Выбрать издание",
-        EditionsUnavailableHint = "Издания альбома не загрузились. Попробуйте ещё раз",
-        Download = "Скачать";
+    internal static string WhichEdition => Strings.Discography_WhichEdition;
+    internal static string WhichEditionHint => Strings.Discography_WhichEditionHint;
+    internal static string ChooseEdition => Strings.Discography_ChooseEdition;
+    internal static string EditionsUnavailableHint => Strings.Discography_EditionsUnavailableHint;
+    internal static string Download => Strings.Discography_Download;
 
     /// <summary>
     /// «MusicBrainz выключен в настройках».
     /// </summary>
-    internal const string MusicBrainzOff = MusicBrainz + " выключен в настройках";
+    internal static string MusicBrainzOff => Loc.Format(Strings.Discography_SourceOff, MusicBrainz);
 
     /// <summary>
     /// «Включить».
     /// </summary>
-    internal const string EnableMusicBrainz = "Включить";
+    internal static string EnableMusicBrainz => Strings.Discography_EnableMusicBrainz;
 
     /// <summary>
     /// Gets the line of a catalog shown in place of MusicBrainz that did not answer or is switched off.
@@ -119,10 +124,10 @@ internal static class DiscographyText
     internal static string MusicBrainzFallback(ArtistCatalog catalog, bool disabled)
     {
         var names = catalog.Releases.SelectMany(SourcesOf).Distinct().Select(SourceName).ToList();
-        var state = disabled ? MusicBrainzOff : MusicBrainz + " недоступен";
+        var state = disabled ? MusicBrainzOff : Loc.Format(Strings.Discography_SourceUnavailable, MusicBrainz);
         return names.Count <= 1
-            ? state + ", показан каталог " + (names.FirstOrDefault() ?? OnlineSearchTexts.SourceName)
-            : state + ", показаны каталоги " + Join(names);
+            ? Loc.Format(Strings.Discography_ShowingCatalog, state, names.FirstOrDefault() ?? OnlineSearchTexts.SourceName)
+            : Loc.Format(Strings.Discography_ShowingCatalogs, state, Join(names));
     }
 
     /// <summary>
@@ -137,11 +142,11 @@ internal static class DiscographyText
     internal static string Unanswered(IReadOnlyList<string> sources)
     {
         var names = sources.Select(SourceName).Distinct().ToList();
-        return Join(names) + (names.Count == 1 ? " недоступен" : " недоступны");
+        return Loc.Format(names.Count == 1 ? Strings.Discography_SourceUnavailable : Strings.Discography_SourcesUnavailable, Join(names));
     }
 
     private static string Join(IReadOnlyList<string> names) =>
-        names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " и " + names[^1];
+        names.Count == 1 ? names[0] : Loc.Format(Strings.Discography_And, string.Join(", ", names.Take(names.Count - 1)), names[^1]);
 
     /// <summary>
     /// Gets the sources of a release.
@@ -176,27 +181,27 @@ internal static class DiscographyText
     /// The line.
     /// </returns>
     internal static string AlbumTaskSummary(AlbumTaskResult result) =>
-        $"Скачано {result.Published.Count} из {result.Total} · не найдено {result.Missing}";
+        Loc.Format(Strings.Discography_AlbumTaskSummary, result.Published.Count, result.Total, result.Missing);
 
     /// <summary>
     /// «Повторить альбом».
     /// </summary>
-    internal const string RetryAlbum = "Повторить альбом";
+    internal static string RetryAlbum => Strings.Discography_RetryAlbum;
 
     /// <summary>
     /// «В желаемое».
     /// </summary>
-    internal const string ToWishlist = "В желаемое";
+    internal static string ToWishlist => Strings.Discography_ToWishlist;
 
     /// <summary>
     /// «Освободить место».
     /// </summary>
-    internal const string FreeSpace = "Освободить место";
+    internal static string FreeSpace => Strings.Discography_FreeSpace;
 
     /// <summary>
     /// The title of the list of the candidates of an album.
     /// </summary>
-    internal const string CandidatesTitle = "Источники альбома";
+    internal static string CandidatesTitle => Strings.Discography_CandidatesTitle;
 
     /// <summary>
     /// Gets the line of a candidate in the list: the source, the format, the size, the tracks and durations that agree and, for a peer, its
@@ -210,8 +215,8 @@ internal static class DiscographyText
     /// </returns>
     internal static string CandidateLine(AlbumCandidateFacts facts) => string.Join(" · ", new[]
     {
-        SourceName(facts.Source), facts.Format, facts.SizeBytes > 0 ? RuSize.Format(facts.SizeBytes) : "",
-        $"треки {facts.Matched}/{facts.Total}", $"длительности {facts.DurationsMatched}/{facts.Matched}",
+        SourceName(facts.Source), facts.Format, facts.SizeBytes > 0 ? TextFormat.Size(facts.SizeBytes) : "",
+        Loc.Format(Strings.Discography_TracksMatched, facts.Matched, facts.Total), Loc.Format(Strings.Discography_DurationsMatched, facts.DurationsMatched, facts.Matched),
         facts.Peer is { } peer ? peer.FreeSlot ? OnlineSearchTexts.FreeSlot : OnlineSearchTexts.Queue(peer.QueueLength) : "",
         facts.Peer is { } speed ? OnlineSearchTexts.Speed(speed.SpeedKBps) : "",
     }.Where(p => p.Length > 0));

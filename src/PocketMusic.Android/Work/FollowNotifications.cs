@@ -25,6 +25,34 @@ internal sealed class FollowNotifications(ILogger<FollowNotifications> logger)
 
     private const string ChannelId = "new_releases";
     private const int NotificationId = 7302;
+    private readonly Lock _gate = new();
+    private IReadOnlyList<FollowedRelease>? _shown;
+
+    /// <summary>
+    /// Gives the channel its name in a new interface language.
+    /// </summary>
+    /// <param name="context">
+    /// Any context of the app.
+    /// </param>
+    internal static void RenameChannel(Context context) =>
+        Shell.AndroidLanguage.RenameChannel(context, ChannelId, FollowTexts.Channel, FollowTexts.ChannelDescription);
+
+    /// <summary>
+    /// Writes the notification still on the screen again in a new interface language, with the releases it showed.
+    /// </summary>
+    /// <param name="context">
+    /// Any context of the app.
+    /// </param>
+    internal void Relabel(Context context)
+    {
+        IReadOnlyList<FollowedRelease>? shown;
+        lock (_gate)
+            shown = _shown;
+        if (shown is null || context.GetSystemService(Context.NotificationService) is not NotificationManager manager ||
+            manager.GetActiveNotifications()?.Any(n => n.Id == NotificationId) != true)
+            return;
+        Show(context, shown);
+    }
 
     /// <summary>
     /// Posts the notification of a check.
@@ -37,6 +65,8 @@ internal sealed class FollowNotifications(ILogger<FollowNotifications> logger)
     /// </param>
     internal void Show(Context context, IReadOnlyList<FollowedRelease> found)
     {
+        lock (_gate)
+            _shown = found;
         if (FollowTexts.Notification(found) is not { } text ||
             context.CheckSelfPermission(Manifest.Permission.PostNotifications) != Permission.Granted ||
             context.GetSystemService(Context.NotificationService) is not NotificationManager manager || !manager.AreNotificationsEnabled())
@@ -59,6 +89,7 @@ internal sealed class FollowNotifications(ILogger<FollowNotifications> logger)
         builder.SetContentTitle(FollowTexts.NotificationTitle);
         builder.SetContentText(text);
         builder.SetAutoCancel(true);
+        builder.SetOnlyAlertOnce(true);
         builder.SetContentIntent(openIntent);
         using var notification = builder.Build()!;
         try

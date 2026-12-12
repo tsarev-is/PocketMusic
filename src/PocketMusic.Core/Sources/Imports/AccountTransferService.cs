@@ -8,6 +8,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Text;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Sources.Imports;
 
@@ -239,7 +240,7 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
         var wishes = new HashSet<long>();
         var usedBindings = new HashSet<long>();
         var states = ItemStates(c, source);
-        var label = "Перенос из " + SourceName(source);
+        var label = CoreText.Format(CoreStrings.Imports_TransferFrom, SourceName(source));
         var bindings = TransferPlaylists.Load(c, source).ToDictionary(binding => binding.Id);
         foreach (var list in plan.Playlists)
         {

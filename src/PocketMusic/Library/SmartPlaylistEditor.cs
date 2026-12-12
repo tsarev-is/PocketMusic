@@ -28,49 +28,52 @@ internal sealed partial class SmartPreview(SmartPlaylistService service, TimePro
         var request = ++revision;
         if (rules is null)
         {
-            Summary = "Проверьте значения";
+            Summary = Strings.Library_SmartCheckValues;
             return;
         }
         await Task.Delay(TimeSpan.FromMilliseconds(300), time);
         if (request != revision) return;
         var total = await service.PreviewAsync(rules);
         if (request == revision)
-            Summary = total.Count == 0 ? SmartPlaylistEditor.Empty : "Подходит " + total.Format(Section.Tracks);
+            Summary = total.Count == 0 ? SmartPlaylistEditor.Empty : Loc.Format(Strings.Library_SmartMatches, total.Format(Section.Tracks));
     }
 }
 
 internal sealed class SmartPlaylistEditor
 {
-    internal const string Empty = "Пока ничего не подходит";
-    internal const string Create = "Создать умный плейлист";
+    internal static string Empty => Strings.Library_SmartEmpty;
+    internal static string Create => Strings.Library_SmartCreate;
 
-    private sealed record Template(string Title, params SmartRule[] Rules);
+    private sealed record Template(Func<string> Name, params SmartRule[] Rules)
+    {
+        internal string Title => Name();
+    }
 
-    private static readonly Template RecentlyAdded = new("Добавлено за 30 дней", SmartRule.Number("added", "within_days", 30));
+    private static readonly Template RecentlyAdded = new(() => Strings.Library_SmartTemplateRecentlyAdded, SmartRule.Number("added", "within_days", 30));
     private static readonly Template[] Templates =
     [
         RecentlyAdded,
-        new("Любимое, которое давно не звучало", new SmartRule("favorite", "is_true"), SmartRule.Number("last_played", "not_within_days", 30)),
-        new("Ни разу не слушал", new SmartRule("last_played", "never")),
-        new("Быстрое: от 120 BPM", SmartRule.Number("bpm", "gte", 120)),
+        new(() => Strings.Library_SmartTemplateForgottenLiked, new SmartRule("favorite", "is_true"), SmartRule.Number("last_played", "not_within_days", 30)),
+        new(() => Strings.Library_SmartTemplateNeverPlayed, new SmartRule("last_played", "never")),
+        new(() => Strings.Library_SmartTemplateFast, SmartRule.Number("bpm", "gte", 120)),
     ];
 
-    private static readonly Dictionary<string, string> Fields = new()
+    private static Dictionary<string, string> Fields => new()
     {
-        ["genre"] = "Жанр", ["artist"] = "Исполнитель", ["album"] = "Альбом", ["year"] = "Год",
-        ["added"] = "Дата добавления", ["last_played"] = "Последнее прослушивание", ["plays"] = "Число прослушиваний",
-        ["favorite"] = "В любимом", ["format"] = "Формат", ["bitrate"] = "Битрейт, кбит/с",
-        ["duration"] = "Длительность, с", ["bpm"] = "Темп, BPM", ["playlist"] = "В плейлисте",
+        ["genre"] = Strings.Library_SmartFieldGenre, ["artist"] = Strings.Library_SmartFieldArtist, ["album"] = Strings.Library_SmartFieldAlbum, ["year"] = Strings.Library_SmartFieldYear,
+        ["added"] = Strings.Library_SmartFieldAdded, ["last_played"] = Strings.Library_SmartFieldLastPlayed, ["plays"] = Strings.Library_SmartFieldPlays,
+        ["favorite"] = Strings.Library_SmartFieldFavorite, ["format"] = Strings.Library_SmartFieldFormat, ["bitrate"] = Strings.Library_SmartFieldBitrate,
+        ["duration"] = Strings.Library_SmartFieldDuration, ["bpm"] = Strings.Library_SmartFieldBpm, ["playlist"] = Strings.Library_SmartFieldPlaylist,
     };
-    private static readonly Dictionary<string, string> Labels = new()
+    private static Dictionary<string, string> Labels => new()
     {
-        ["is"] = "Совпадает", ["is_not"] = "Не совпадает", ["contains"] = "Содержит",
-        ["between"] = "От и до", ["gte"] = "От", ["lte"] = "До", ["within_days"] = "За последние дни",
-        ["not_within_days"] = "Раньше или никогда", ["never"] = "Никогда", ["is_true"] = "Да", ["is_false"] = "Нет",
-        ["none"] = "Без ограничения", ["tracks"] = "Треки", ["minutes"] = "Минуты", ["mb"] = "Мегабайты",
-        ["random"] = "Случайные", ["most_played"] = "Чаще слушаемые", ["least_played"] = "Реже слушаемые",
-        ["recently_added"] = "Недавно добавленные", ["least_recent_played"] = "Давно не слушанные",
-        ["all"] = "Все правила", ["any"] = "Любое правило",
+        ["is"] = Strings.Library_SmartIs, ["is_not"] = Strings.Library_SmartIsNot, ["contains"] = Strings.Library_SmartContains,
+        ["between"] = Strings.Library_SmartBetween, ["gte"] = Strings.Library_SmartFrom, ["lte"] = Strings.Library_SmartTo, ["within_days"] = Strings.Library_SmartWithinDays,
+        ["not_within_days"] = Strings.Library_SmartNotWithinDays, ["never"] = Strings.Library_SmartNever, ["is_true"] = Strings.Library_SmartYes, ["is_false"] = Strings.Library_SmartNo,
+        ["none"] = Strings.Library_SmartNoLimit, ["tracks"] = Strings.Library_SmartTracks, ["minutes"] = Strings.Library_SmartMinutes, ["mb"] = Strings.Library_SmartMegabytes,
+        ["random"] = Strings.Library_SmartRandom, ["most_played"] = Strings.Library_SmartMostPlayed, ["least_played"] = Strings.Library_SmartLeastPlayed,
+        ["recently_added"] = Strings.Library_SmartRecentlyAdded, ["least_recent_played"] = Strings.Library_SmartLeastRecentPlayed,
+        ["all"] = Strings.Library_SmartAllRules, ["any"] = Strings.Library_SmartAnyRule,
     };
 
     private sealed class Draft(SmartRule rule)
@@ -126,7 +129,7 @@ internal sealed class SmartPlaylistEditor
         limit = rules.Limit.Kind;
         amount = limit == "none" ? "50" : rules.Limit.Value.ToString(CultureInfo.InvariantCulture);
         order = rules.Limit.Order;
-        tempo = coverage is > 0 ? $"Темп известен у {coverage} % коллекции" : "Нет данных о темпе";
+        tempo = coverage is > 0 ? Loc.Format(Strings.Library_SmartTempoKnown, coverage) : Strings.Library_SmartNoTempo;
         save = Ui.Button(ShellTexts.Save, Save, "primary");
         save.Classes.Add("muted-disabled");
         save.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -138,7 +141,7 @@ internal sealed class SmartPlaylistEditor
             templateChips.Add(template, chip);
             templates.Children.Add(chip);
         }
-        body.Children.AddRange([name, Ui.Paragraph("Шаблоны", "Headline"), templates, confirmation, rulesPanel]);
+        body.Children.AddRange([name, Ui.Paragraph(Strings.Library_SmartTemplates, "Headline"), templates, confirmation, rulesPanel]);
     }
 
     internal static async Task OpenAsync(LibraryActions actions, ListRow? existing = null)
@@ -146,7 +149,7 @@ internal sealed class SmartPlaylistEditor
         if (actions.Sheets is not { } host) return;
         var rules = existing is null ? new SmartRules("all", RecentlyAdded.Rules, new())
             : await actions.Smart.ReadAsync(existing.Id);
-        if (rules is null) { actions.Notice("Не удалось прочитать правила"); return; }
+        if (rules is null) { actions.Notice(Strings.Library_SmartReadFailed); return; }
         var editor = new SmartPlaylistEditor(actions, existing, rules, await actions.Smart.TempoPercentAsync());
         foreach (var row in editor.rows.Where(r => r.Field == "playlist"))
         {
@@ -163,7 +166,7 @@ internal sealed class SmartPlaylistEditor
         AutomationProperties.SetLiveSetting(counter, AutomationLiveSetting.Polite);
         preview.PropertyChanged += (_, _) => counter.Text = preview.Summary;
         var footer = new StackPanel { Spacing = 8, Children = { counter, save } };
-        var sheet = new BottomSheet(PlayerSheets.Header(id is null ? "Умный плейлист" : "Изменить правила"), body, footer)
+        var sheet = new BottomSheet(PlayerSheets.Header(id is null ? Strings.Library_SmartPlaylist : Strings.Library_EditRules), body, footer)
         {
             FullHeight = true, VerticalAlignment = VerticalAlignment.Stretch, Name = "SmartEditor",
         };
@@ -236,18 +239,18 @@ internal sealed class SmartPlaylistEditor
     private void Render()
     {
         rulesPanel.Children.Clear();
-        rulesPanel.Children.Add(Choice("Подходят", match, ["all", "any"], v => match = v, editsRules: true));
+        rulesPanel.Children.Add(Choice(Strings.Library_SmartMatch, match, ["all", "any"], v => match = v, editsRules: true));
         for (var i = 0; i < rows.Count; i++) AddRule(rows[i], i + 1);
         if (rows.Count < 100)
-            rulesPanel.Children.Add(Ui.Button("Добавить правило", () =>
+            rulesPanel.Children.Add(Ui.Button(Strings.Library_SmartAddRule, () =>
             {
                 dirty = true;
                 rows.Add(new(new("favorite", "is_true")));
                 Render();
             }, "secondary"));
-        rulesPanel.Children.Add(Choice("Ограничить", limit, ["none", "tracks", "minutes", "mb"], v => limit = v));
+        rulesPanel.Children.Add(Choice(Strings.Library_SmartLimit, limit, ["none", "tracks", "minutes", "mb"], v => limit = v));
         if (limit != "none") rulesPanel.Children.Add(Input(Labels[limit], amount, v => amount = v, editsRules: false));
-        rulesPanel.Children.Add(Choice("Порядок", order, ["random", "most_played", "least_played", "recently_added", "least_recent_played"], v => order = v));
+        rulesPanel.Children.Add(Choice(Strings.Library_SmartOrder, order, ["random", "most_played", "least_played", "recently_added", "least_recent_played"], v => order = v));
         Changed();
     }
 
@@ -263,9 +266,9 @@ internal sealed class SmartPlaylistEditor
             return;
         }
 
-        var prompt = Ui.Paragraph("Заменить правила шаблоном?", "Headline");
+        var prompt = Ui.Paragraph(Strings.Library_SmartReplacePrompt, "Headline");
         AutomationProperties.SetLiveSetting(prompt, AutomationLiveSetting.Polite);
-        var replace = Ui.Button("Заменить", () => { ApplyTemplate(template); chip.Focus(); }, "primary");
+        var replace = Ui.Button(Strings.Library_SmartReplace, () => { ApplyTemplate(template); chip.Focus(); }, "primary");
         var cancel = Ui.Button(Strings.Cancel, () => { confirmation.IsVisible = false; chip.Focus(); }, "secondary");
         confirmation.Children.AddRange([prompt, new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { replace, cancel } }]);
         confirmation.IsVisible = true;
@@ -290,39 +293,41 @@ internal sealed class SmartPlaylistEditor
 
     private void AddRule(Draft row, int index)
     {
-        var label = $"Правило {index}";
-        var field = Fields[row.Field];
+        var label = Loc.Format(Strings.Library_SmartRule, index);
+        var fields = Fields;
+        var field = fields[row.Field];
         var panel = new StackPanel { Spacing = 6 };
-        panel.Children.Add(Choice(label, row.Field, Fields.Keys, v =>
+        panel.Children.Add(Choice(label, row.Field, fields.Keys, v =>
         {
             if (row.Field == v) return;
             row.Field = v;
             row.Op = SmartRule.Operations(v)[0];
             row.Input = row.Upper = "";
             row.Playlist = null;
-        }, Fields, editsRules: true));
+        }, fields, editsRules: true));
         var operations = Labels;
         if (row.Field == "added")
-            operations = new(Labels) { ["not_within_days"] = "Раньше" };
-        panel.Children.Add(Choice(label + " · Условие", row.Op, SmartRule.Operations(row.Field), v => row.Op = v, operations, editsRules: true));
+            operations = new(Labels) { ["not_within_days"] = Strings.Library_SmartEarlier };
+        panel.Children.Add(Choice(label + " · " + Strings.Library_SmartCondition, row.Op, SmartRule.Operations(row.Field), v => row.Op = v, operations, editsRules: true));
         if (row.Field == "bpm") panel.Children.Add(Ui.Paragraph(tempo, "Subhead"));
         if (row.Field is "genre" or "artist" or "album" or "playlist" or "format")
             AddLookup(panel, row, label + " · " + field);
         else if (row.Op is not ("never" or "is_true" or "is_false"))
         {
-            var unit = row.Field is "added" or "last_played" ? "Дней" : field;
-            var lower = row.Op == "between" ? "От" : operations[row.Op];
-            if (unit == "Дней") panel.Children.Add(Ui.Paragraph(unit, "Subhead"));
+            var days = row.Field is "added" or "last_played";
+            var unit = days ? Strings.Library_SmartDays : field;
+            var lower = row.Op == "between" ? Strings.Library_SmartFrom : operations[row.Op];
+            if (days) panel.Children.Add(Ui.Paragraph(unit, "Subhead"));
             if (row.Op == "between") panel.Children.Add(Ui.Paragraph(lower, "Subhead"));
             panel.Children.Add(Input($"{label} · {unit} · {lower}", row.Input, v => row.Input = v));
             if (row.Op == "between")
             {
-                panel.Children.Add(Ui.Paragraph("До", "Subhead"));
-                panel.Children.Add(Input($"{label} · {unit} · До", row.Upper, v => row.Upper = v));
+                panel.Children.Add(Ui.Paragraph(Strings.Library_SmartTo, "Subhead"));
+                panel.Children.Add(Input($"{label} · {unit} · {Strings.Library_SmartTo}", row.Upper, v => row.Upper = v));
             }
         }
         if (rows.Count > 1)
-            panel.Children.Add(Row($"Удалить правило {index}", () => { dirty = true; rows.Remove(row); Render(); }));
+            panel.Children.Add(Row(Loc.Format(Strings.Library_SmartDeleteRule, index), () => { dirty = true; rows.Remove(row); Render(); }));
         rulesPanel.Children.Add(panel);
     }
 

@@ -54,7 +54,7 @@ public sealed record CarRequest
 /// </param>
 public sealed class CarPlayback(CarCatalogue catalogue, IPlaybackCatalogue files, ContinueService resume, EndlessQueue radio, ExposureLog exposures)
 {
-    private static readonly CarRequest Unavailable = new() { Error = CarTexts.Unavailable };
+    private static CarRequest Unavailable => new() { Error = CarTexts.Unavailable };
 
     /// <summary>
     /// What an item of the tree plays.

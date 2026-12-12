@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Platform;
+using PocketMusic.Resources;
 
 namespace PocketMusic.DesignSystem.Controls;
 
@@ -89,7 +90,7 @@ internal static class Ui
         using var transition = SuspendFillTransition(button, selected != button.Classes.Contains("primary"));
         button.Classes.Set("primary", selected);
         button.Classes.Set("secondary", !selected);
-        AutomationProperties.SetItemStatus(button, selected ? "выбрано" : "");
+        AutomationProperties.SetItemStatus(button, selected ? Strings.Controls_Selected : "");
     }
 
     // Selection changes the label and fill together. Suspend the fill transition only for that update,

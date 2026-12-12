@@ -361,16 +361,16 @@ public sealed partial class LibraryScreen : Grid
             var chips = sections.Select(section => (Control)Chip(LibraryLabels.Section(section), section == model.RootSection, () => Select(section))).ToList();
             // Keep the last two sections visible at the end of the strip even with large type.
             if (actions.CanOpen(new Podcasts.PodcastsRef()))
-                chips.Insert(chips.Count - 1, Chip("Подкасты", false, () =>
+                chips.Insert(chips.Count - 1, Chip(Strings.Library_Podcasts, false, () =>
                 {
                     actions.Open(new Podcasts.PodcastsRef());
                     BuildTop();
                 }));
             // «Радио» is a page of its own: its chip opens it and stays unselected here.
-            if (actions.CanOpen(new Radio.RadioRef()))
+            if (actions.CanOpen(new InternetRadio.RadioRef()))
                 chips.Add(Chip(Texts.RadioTexts.Section, false, () =>
                 {
-                    actions.Open(new Radio.RadioRef());
+                    actions.Open(new InternetRadio.RadioRef());
                     BuildTop();
                 }));
             top.Children.Add(Chips(chips));

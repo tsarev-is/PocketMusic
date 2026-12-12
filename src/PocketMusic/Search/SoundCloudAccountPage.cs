@@ -18,6 +18,7 @@ using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Search;
@@ -359,9 +360,15 @@ public sealed class SoundCloudAccountView : Grid
     /// <summary>
     /// The texts of the page.
     /// </summary>
-    public const string NotFoundTitle = "Аккаунт SoundCloud не найден", NotFoundText = "Он удалён или закрыт", BackToSearch = "Назад к поиску",
-        FailedTitle = "SoundCloud не ответил", FailedText = "Попробуйте позже", Albums = "Альбомы", Playlists = "Плейлисты", Tracks = "Треки",
-        Loading = "Загружаем аккаунт…";
+    public static string NotFoundTitle => Strings.Search_SoundCloudNotFoundTitle;
+    public static string NotFoundText => Strings.Search_SoundCloudNotFoundText;
+    public static string BackToSearch => Strings.Search_SoundCloudBackToSearch;
+    public static string FailedTitle => Strings.Search_SoundCloudFailedTitle;
+    public static string FailedText => Strings.Search_SoundCloudFailedText;
+    public static string Albums => Strings.Search_SoundCloudAlbums;
+    public static string Playlists => Strings.Search_SoundCloudPlaylists;
+    public static string Tracks => Strings.Search_SoundCloudTracks;
+    public static string Loading => Strings.Search_SoundCloudLoading;
 
     private sealed record HeaderRow;
 

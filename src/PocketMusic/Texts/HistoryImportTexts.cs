@@ -1,157 +1,156 @@
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
 /// <summary>
-/// Russian copy for importing an export.
+/// Interface texts for importing an export.
 /// </summary>
 public static class HistoryImportTexts
 {
     /// <summary>
     /// The settings row and the screen title.
     /// </summary>
-    public const string SettingsEntry = "Импорт выгрузок";
+    public static string SettingsEntry => Strings.HistoryImport_SettingsEntry;
 
     /// <summary>
     /// The home empty-state action.
     /// </summary>
-    public const string HomeButton = "Импорт истории";
+    public static string HomeButton => Strings.HistoryImport_HomeButton;
 
     /// <summary>
     /// The file button.
     /// </summary>
-    public const string PickFile = "Выбрать файл";
+    public static string PickFile => Strings.HistoryImport_PickFile;
 
     /// <summary>
     /// What the intro lists when there is no past import.
     /// </summary>
-    public const string Supported =
-        "Поддерживаются: Spotify (плейлисты, библиотека, история), Google Takeout (YouTube Music), M3U, CSV и текст, в котором исполнитель и название разделены тире";
+    public static string Supported => Strings.HistoryImport_Supported;
 
     /// <summary>
     /// Where the owner gets an export. Shown with <see cref="Supported"/>.
     /// </summary>
-    public const string HowTo =
-        "Spotify: сайт, учётная запись, конфиденциальность, «Загрузить данные». Google: Takeout, YouTube и YouTube Music, история в JSON.";
+    public static string HowTo => Strings.HistoryImport_HowTo;
 
     /// <summary>
     /// A file could not be read.
     /// </summary>
-    public const string ReadFailed = "Не удалось прочитать файл. Выберите его ещё раз.";
+    public static string ReadFailed => Strings.HistoryImport_ReadFailed;
 
     /// <summary>
     /// A file that is none of those.
     /// </summary>
-    public const string Unrecognized = "Не похоже на выгрузку Spotify, Google Takeout или список треков · " + Supported;
+    public static string Unrecognized => Loc.Format(Strings.HistoryImport_Unrecognized, Supported);
 
     /// <summary>
     /// Takeout history that arrived as HTML.
     /// </summary>
-    public const string HtmlHistory = "История в формате HTML не поддерживается · При выгрузке выберите формат JSON";
+    public static string HtmlHistory => Strings.HistoryImport_HtmlHistory;
 
     /// <summary>
     /// A ZIP that failed the shared archive limits.
     /// </summary>
-    public const string UnsafeArchive = "Архив повреждён или небезопасен";
+    public static string UnsafeArchive => Strings.HistoryImport_UnsafeArchive;
 
     /// <summary>
     /// Stops a parse. The library is left as it was.
     /// </summary>
-    public const string CancelParse = "Отменить";
+    public static string CancelParse => Strings.HistoryImport_CancelParse;
 
     /// <summary>
     /// Leaves the preview without writing.
     /// </summary>
-    public const string Cancel = "Отмена";
+    public static string Cancel => Strings.HistoryImport_Cancel;
 
     /// <summary>
     /// Writes the preview.
     /// </summary>
-    public const string Import = "Импортировать";
+    public static string Import => Strings.HistoryImport_Import;
 
     /// <summary>
     /// Loved tracks that are in the collection become hearts. On by default.
     /// </summary>
-    public const string Hearts = "Отметить любимым";
+    public static string Hearts => Strings.HistoryImport_Hearts;
 
     /// <summary>
     /// Missing tracks go to «Желаемое». On by default.
     /// </summary>
-    public const string ToWishlist = "Недостающее в желаемое";
+    public static string ToWishlist => Strings.HistoryImport_ToWishlist;
 
     /// <summary>
     /// Accepts a review.
     /// </summary>
-    public const string ThisOne = "Это он";
+    public static string ThisOne => Strings.HistoryImport_ThisOne;
 
     /// <summary>
     /// Rejects a review.
     /// </summary>
-    public const string NotThis = "Не он";
+    public static string NotThis => Strings.HistoryImport_NotThis;
 
     /// <summary>
     /// The review heading.
     /// </summary>
-    public const string Review = "Проверьте";
+    public static string Review => Strings.HistoryImport_Review;
 
     /// <summary>
     /// An export with no playlists, no loved tracks and no listens.
     /// </summary>
-    public const string Empty = "В выгрузке нет музыки для импорта";
+    public static string Empty => Strings.HistoryImport_Empty;
 
     /// <summary>
     /// The same file was already applied.
     /// </summary>
-    public const string AlreadyEverything = "Уже импортировано: всё";
+    public static string AlreadyEverything => Strings.HistoryImport_AlreadyEverything;
 
     /// <summary>
     /// Shown after a process died during apply, and the way back to the file picker.
     /// </summary>
-    public const string Interrupted = "Импорт прерван · Начать снова";
+    public static string Interrupted => Strings.HistoryImport_Interrupted;
 
     /// <summary>
     /// Removes what an import wrote, after a confirmation.
     /// </summary>
-    public const string Delete = "Удалить импортированное";
+    public static string Delete => Strings.HistoryImport_Delete;
 
     /// <summary>
     /// The confirmation.
     /// </summary>
-    public const string DeleteQuestion = "Удалить импортированное?";
+    public static string DeleteQuestion => Strings.HistoryImport_DeleteQuestion;
 
     /// <summary>
     /// Confirms the deletion.
     /// </summary>
-    public const string DeleteConfirm = "Удалить";
+    public static string DeleteConfirm => Strings.HistoryImport_DeleteConfirm;
 
     /// <summary>
     /// A grey row and a missing pair.
     /// </summary>
-    public const string NotInCollection = "Нет в коллекции";
+    public static string NotInCollection => Strings.HistoryImport_NotInCollection;
 
     /// <summary>
     /// The action on a grey row.
     /// </summary>
-    public const string FindOne = "Найти и скачать";
+    public static string FindOne => Strings.HistoryImport_FindOne;
 
     /// <summary>
     /// «Желаемое» while a copy is queued. The search itself is not started by the import.
     /// </summary>
-    public const string SearchingCopy = "ищем копию";
+    public static string SearchingCopy => Strings.HistoryImport_SearchingCopy;
 
-    public const string SearchResults = "Результаты в «Желаемом»";
-    public const string SearchFailed = "Не удалось найти копии";
+    public static string SearchResults => Strings.HistoryImport_SearchResults;
+    public static string SearchFailed => Strings.HistoryImport_SearchFailed;
 
     /// <summary>
     /// The column sheet.
     /// </summary>
-    public const string ColumnsTitle = "Столбцы";
+    public static string ColumnsTitle => Strings.HistoryImport_ColumnsTitle;
 
     /// <summary>
     /// Applies the chosen columns.
     /// </summary>
-    public const string ColumnsApply = "Дальше";
+    public static string ColumnsApply => Strings.HistoryImport_ColumnsApply;
 
     /// <summary>
     /// Progress while a history is read. The numbers use a non-breaking thousands separator.
@@ -167,7 +166,7 @@ public static class HistoryImportTexts
     /// </returns>
     public static string Progress(long done, long estimated)
     {
-        return "Разбираем: " + RuNumber.Format(done) + " из ~" + RuNumber.Format(Math.Max(done, estimated)) + " записей";
+        return Loc.Format(Strings.HistoryImport_Progress, TextFormat.Number(done), TextFormat.Number(Math.Max(done, estimated)));
     }
 
     /// <summary>
@@ -195,39 +194,39 @@ public static class HistoryImportTexts
         var newPlaylists = Math.Max(0, numbers.Playlists - numbers.AlreadyPlaylists);
         if (newPlaylists > 0)
         {
-            parts.Add(RuPlural.Playlist.Count(newPlaylists));
+            parts.Add(Nouns.Playlist.Count(newPlaylists));
         }
 
         if (numbers.AlreadyPlaylists > 0)
         {
-            parts.Add(RuNumber.Format(numbers.AlreadyPlaylists) + " уже есть");
+            parts.Add(Loc.Format(Strings.HistoryImport_AlreadyThere, TextFormat.Number(numbers.AlreadyPlaylists)));
         }
 
-        parts.Add(RuPlural.Track.Count(numbers.Found) + " найдено");
+        parts.Add(Loc.Format(Strings.HistoryImport_Found, Nouns.Track.Count(numbers.Found)));
         if (numbers.Review > 0)
         {
-            parts.Add(RuNumber.Format(numbers.Review) + " проверьте");
+            parts.Add(Loc.Format(Strings.HistoryImport_ToCheck, TextFormat.Number(numbers.Review)));
         }
 
         if (numbers.Missing > 0)
         {
-            parts.Add(RuNumber.Format(numbers.Missing) + " нет в коллекции");
+            parts.Add(Loc.Format(Strings.HistoryImport_Missing, TextFormat.Number(numbers.Missing)));
         }
 
         var newListens = Math.Max(0, numbers.Listens - numbers.AlreadyListens);
         if (newListens > 0)
         {
-            parts.Add(new RuPlural("прослушивание", "прослушивания", "прослушиваний").Count(newListens));
+            parts.Add(Loc.Count("HistoryImport.Listens", newListens));
         }
 
         if (numbers.AlreadyListens > 0)
         {
-            parts.Add(RuNumber.Format(numbers.AlreadyListens) + " уже в истории");
+            parts.Add(Loc.Format(Strings.HistoryImport_AlreadyInHistory, TextFormat.Number(numbers.AlreadyListens)));
         }
 
         if (numbers.Loved > 0)
         {
-            parts.Add(new RuPlural("любимый", "любимых", "любимых").Count(numbers.Loved));
+            parts.Add(Loc.Count("HistoryImport.Loved", numbers.Loved));
         }
 
         return string.Join(" · ", parts);
@@ -244,7 +243,7 @@ public static class HistoryImportTexts
     /// </returns>
     public static string UnrecognizedLines(int count)
     {
-        return new RuPlural("строка не распознана", "строки не распознаны", "строк не распознаны").Count(count);
+        return Loc.Count("HistoryImport.UnrecognizedLines", count);
     }
 
     /// <summary>
@@ -262,7 +261,7 @@ public static class HistoryImportTexts
     public static string PastLine(string sourceLabel, long createdAtUtcMs)
     {
         var at = DateTimeOffset.FromUnixTimeMilliseconds(createdAtUtcMs).ToLocalTime();
-        return sourceLabel + " · " + at.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        return sourceLabel + " · " + at.ToString("d", TextFormat.Current.Culture);
     }
 
     /// <summary>
@@ -276,7 +275,7 @@ public static class HistoryImportTexts
     /// </returns>
     public static string FindMissing(int count)
     {
-        return "Найти и скачать недостающее (" + RuNumber.Format(count) + ")";
+        return Loc.Format(Strings.HistoryImport_FindMissing, TextFormat.Number(count));
     }
 
     /// <summary>
@@ -288,7 +287,7 @@ public static class HistoryImportTexts
     /// <returns>
     /// «В выгрузке: …».
     /// </returns>
-    public static string InExport(string label) => "В выгрузке: " + label;
+    public static string InExport(string label) => Loc.Format(Strings.HistoryImport_InExport, label);
 
     /// <summary>
     /// The collection side of a review row.
@@ -315,10 +314,10 @@ public static class HistoryImportTexts
 
         if (durationMs is > 0)
         {
-            parts.Add(RuDuration.Track(TimeSpan.FromMilliseconds(durationMs.Value)));
+            parts.Add(TextFormat.TrackTime(TimeSpan.FromMilliseconds(durationMs.Value)));
         }
 
-        return "В коллекции: " + string.Join(" · ", parts);
+        return Loc.Format(Strings.HistoryImport_InCollection, string.Join(" · ", parts));
     }
 
     /// <summary>
@@ -353,41 +352,41 @@ public static class HistoryImportTexts
         var added = new List<string>();
         if (playlists > 0)
         {
-            added.Add(RuPlural.Playlist.Count(playlists));
+            added.Add(Nouns.Playlist.Count(playlists));
         }
 
         if (hearts > 0)
         {
-            added.Add(new RuPlural("любимый", "любимых", "любимых").Count(hearts));
+            added.Add(Loc.Count("HistoryImport.Loved", hearts));
         }
 
         if (listens > 0)
         {
-            added.Add(new RuPlural("прослушивание", "прослушивания", "прослушиваний").Count(listens));
+            added.Add(Loc.Count("HistoryImport.Listens", listens));
         }
 
         if (wishes > 0)
         {
-            added.Add(RuNumber.Format(wishes) + " в «Желаемом»");
+            added.Add(Loc.Format(Strings.HistoryImport_InWishlist, TextFormat.Number(wishes)));
         }
 
         var parts = new List<string>
         {
-            added.Count == 0 ? "Ничего нового не добавлено" : "Добавлено: " + string.Join(" · ", added),
+            added.Count == 0 ? Strings.HistoryImport_NothingAdded : Loc.Format(Strings.HistoryImport_Added, string.Join(" · ", added)),
         };
         if (unmatched > 0)
         {
-            parts.Add(RuNumber.Format(unmatched) + " не сопоставлено");
+            parts.Add(Loc.Format(Strings.HistoryImport_Unmatched, TextFormat.Number(unmatched)));
         }
 
         if (skippedPlaylists > 0)
         {
-            parts.Add(RuNumber.Format(skippedPlaylists) + " уже есть");
+            parts.Add(Loc.Format(Strings.HistoryImport_AlreadyThere, TextFormat.Number(skippedPlaylists)));
         }
 
         if (skippedListens > 0)
         {
-            parts.Add(RuNumber.Format(skippedListens) + " уже в истории");
+            parts.Add(Loc.Format(Strings.HistoryImport_AlreadyInHistory, TextFormat.Number(skippedListens)));
         }
 
         return string.Join(" · ", parts);
@@ -407,22 +406,22 @@ public static class HistoryImportTexts
         var parts = new List<string> { PastLine(HistoryImportService.OriginLabel(Kind(import.Source)), import.CreatedAt) };
         if (import.PlaylistCount > 0)
         {
-            parts.Add(RuPlural.Playlist.Count(import.PlaylistCount));
+            parts.Add(Nouns.Playlist.Count(import.PlaylistCount));
         }
 
         if (import.ListenCount > 0)
         {
-            parts.Add(new RuPlural("прослушивание", "прослушивания", "прослушиваний").Count(import.ListenCount));
+            parts.Add(Loc.Count("HistoryImport.Listens", import.ListenCount));
         }
 
         if (import.LovedCount > 0)
         {
-            parts.Add(new RuPlural("любимый", "любимых", "любимых").Count(import.LovedCount));
+            parts.Add(Loc.Count("HistoryImport.Loved", import.LovedCount));
         }
 
         if (import.WishlistCount > 0)
         {
-            parts.Add(RuNumber.Format(import.WishlistCount) + " в «Желаемом»");
+            parts.Add(Loc.Format(Strings.HistoryImport_InWishlist, TextFormat.Number(import.WishlistCount)));
         }
 
         return string.Join(" · ", parts);
@@ -441,32 +440,32 @@ public static class HistoryImportTexts
     {
         if (import is null)
         {
-            return DeleteQuestion + " Треки коллекции останутся.";
+            return Strings.HistoryImport_DeleteDetailUnknown;
         }
 
         var parts = new List<string>();
         if (import.PlaylistCount > 0)
         {
-            parts.Add(RuPlural.Playlist.Count(import.PlaylistCount));
+            parts.Add(Nouns.Playlist.Count(import.PlaylistCount));
         }
 
         if (import.ListenCount > 0)
         {
-            parts.Add(new RuPlural("прослушивание", "прослушивания", "прослушиваний").Count(import.ListenCount));
+            parts.Add(Loc.Count("HistoryImport.Listens", import.ListenCount));
         }
 
         if (import.LovedCount > 0)
         {
-            parts.Add(new RuPlural("любимый", "любимых", "любимых").Count(import.LovedCount));
+            parts.Add(Loc.Count("HistoryImport.Loved", import.LovedCount));
         }
 
         if (import.WishlistCount > 0)
         {
-            parts.Add(RuNumber.Format(import.WishlistCount) + " в «Желаемом»");
+            parts.Add(Loc.Format(Strings.HistoryImport_InWishlist, TextFormat.Number(import.WishlistCount)));
         }
 
-        var list = parts.Count == 0 ? "записи этого импорта" : string.Join(", ", parts);
-        return "Удалить импортированное? Будут удалены " + list + ". Треки коллекции останутся.";
+        var list = parts.Count == 0 ? Strings.HistoryImport_ThisImportRecords : string.Join(", ", parts);
+        return Loc.Format(Strings.HistoryImport_DeleteDetail, list);
     }
 
     private static ExportKind Kind(string source) => source switch

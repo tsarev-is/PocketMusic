@@ -1,5 +1,6 @@
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -11,127 +12,127 @@ public static class ImportTexts
     /// <summary>
     /// Title of the import sheet.
     /// </summary>
-    public const string SheetTitle = "Импорт";
+    public static string SheetTitle => Strings.Import_SheetTitle;
 
     /// <summary>
     /// The button that removes the finished lines from the sheet.
     /// </summary>
-    public const string Clear = "Очистить";
+    public static string Clear => Strings.Import_Clear;
 
     /// <summary>
     /// The button that tries a failed file again.
     /// </summary>
-    public const string Retry = "Повторить";
+    public static string Retry => Strings.Import_Retry;
 
     /// <summary>
     /// The action that opens the imported track or its album.
     /// </summary>
-    public const string Open = "Открыть";
+    public static string Open => Strings.Import_Open;
 
     /// <summary>
     /// The action of the summary that has errors.
     /// </summary>
-    public const string Details = "Подробнее";
+    public static string Details => Strings.Import_Details;
 
     /// <summary>
     /// The sheet has nothing to show.
     /// </summary>
-    public const string SheetEmpty = "Импортов пока нет";
+    public static string SheetEmpty => Strings.Import_SheetEmpty;
 
     /// <summary>
     /// Announced when a batch starts.
     /// </summary>
-    public const string Started = "Импорт начался";
+    public static string Started => Strings.Import_Started;
 
     /// <summary>
     /// Announced when a batch has ended.
     /// </summary>
-    public const string Finished = "Импорт завершён";
+    public static string Finished => Strings.Import_Finished;
 
     /// <summary>
     /// Summary when nothing new came.
     /// </summary>
-    public const string AllAlreadyInLibrary = "Все файлы уже в коллекции";
+    public static string AllAlreadyInLibrary => Strings.Import_AllAlreadyInLibrary;
 
     /// <summary>
     /// Name of the menu button of the main screen.
     /// </summary>
-    public const string More = "Ещё";
+    public static string More => Strings.Import_More;
 
     /// <summary>
     /// Title of the menu that opens from it.
     /// </summary>
-    public const string MenuTitle = "Добавить музыку";
+    public static string MenuTitle => Strings.Import_MenuTitle;
 
     /// <summary>
     /// The «Добавить файлы» entry of the menu and the empty state.
     /// </summary>
-    public const string AddFiles = "Добавить файлы";
+    public static string AddFiles => Strings.Import_AddFiles;
 
     /// <summary>
     /// The «Найти музыку на телефоне» entry.
     /// </summary>
-    public const string FindMusic = "Найти музыку на телефоне";
+    public static string FindMusic => Strings.Import_FindMusic;
 
     /// <summary>
     /// The name of a file the sender did not name.
     /// </summary>
-    public const string UnknownFile = "Файл из другого приложения";
+    public static string UnknownFile => Strings.Import_UnknownFile;
 
     /// <summary>
     /// Title of the first-run step.
     /// </summary>
-    public const string FoldersTitle = "Где музыка";
+    public static string FoldersTitle => Strings.Import_FoldersTitle;
 
     /// <summary>
     /// The search is running.
     /// </summary>
-    public const string Searching = "Ищем музыку на телефоне…";
+    public static string Searching => Strings.Import_Searching;
 
     /// <summary>
     /// The search found folders.
     /// </summary>
-    public const string FoundHint = "Выберите, что сделать с каждой папкой.";
+    public static string FoundHint => Strings.Import_FoundHint;
 
     /// <summary>
     /// The search found nothing.
     /// </summary>
-    public const string NothingFound = "Музыки вне коллекции не найдено";
+    public static string NothingFound => Strings.Import_NothingFound;
 
     /// <summary>
     /// The button that moves a folder into the collection.
     /// </summary>
-    public const string Move = "Перенести в коллекцию";
+    public static string Move => Strings.Import_Move;
 
     /// <summary>
     /// The button that copies a folder into the collection.
     /// </summary>
-    public const string Copy = "Скопировать в коллекцию";
+    public static string Copy => Strings.Import_Copy;
 
     /// <summary>
     /// The button that leaves a folder as it is.
     /// </summary>
-    public const string Leave = "Оставить как есть";
+    public static string Leave => Strings.Import_Leave;
 
     /// <summary>
     /// The button that confirms the choice.
     /// </summary>
-    public const string Start = "Начать импорт";
+    public static string Start => Strings.Import_Start;
 
     /// <summary>
     /// The button that skips the first-run step.
     /// </summary>
-    public const string Skip = "Пропустить";
+    public static string Skip => Strings.Import_Skip;
 
     /// <summary>
     /// The same button in the rescan mode.
     /// </summary>
-    public const string Close = "Закрыть";
+    public static string Close => Strings.Import_Close;
 
     /// <summary>
     /// The button of the empty result in the rescan mode.
     /// </summary>
-    public const string Done = "Готово";
+    public static string Done => Strings.Import_Done;
 
     /// <summary>
     /// «Импорт: 3 из 12».
@@ -147,7 +148,7 @@ public static class ImportTexts
     /// </returns>
     public static string Progress(int processed, int total)
     {
-        return $"Импорт: {RuNumber.Format(processed)} из {RuNumber.Format(total)}";
+        return Loc.Format(Strings.Import_Progress, TextFormat.Number(processed), TextFormat.Number(total));
     }
 
     /// <summary>
@@ -161,7 +162,7 @@ public static class ImportTexts
     /// </returns>
     public static string Errors(int errors)
     {
-        return $"Ошибки импорта: {RuNumber.Format(errors)} · {Details}";
+        return Loc.Format(Strings.Import_Errors, TextFormat.Number(errors), Details);
     }
 
     /// <summary>
@@ -180,8 +181,7 @@ public static class ImportTexts
             return string.Empty;
         }
 
-        var verb = RuPlural.File.Form(files) == RuPlural.File.One ? "ждёт" : "ждут";
-        return $"{RuPlural.File.Count(files)} {verb} импорта";
+        return Loc.Count("Import.PendingFiles", files);
     }
 
     /// <summary>
@@ -201,18 +201,15 @@ public static class ImportTexts
     /// </returns>
     public static string Summary(int added, int failed, int skipped = 0)
     {
-        var verb = RuPlural.Track.Form(added) == RuPlural.Track.One ? "Добавлен" : "Добавлено";
-        var text = $"{verb} {RuPlural.Track.Count(added)}";
+        var text = Loc.Format(Loc.Plural("Import.Added").Form(added), Nouns.Track.Count(added));
         if (failed > 0)
         {
-            var withErrors = new RuPlural("с ошибкой", "с ошибками", "с ошибками");
-            text += $", {RuNumber.Format(failed)} {withErrors.Form(failed)}";
+            text += ", " + Loc.Count("Import.Failed", failed);
         }
 
         if (skipped > 0)
         {
-            var skippedForms = new RuPlural("пропущен", "пропущено", "пропущено");
-            text += $", {RuNumber.Format(skipped)} {skippedForms.Form(skipped)}";
+            text += ", " + Loc.Count("Import.Skipped", skipped);
         }
 
         return text;
@@ -229,7 +226,7 @@ public static class ImportTexts
     /// </returns>
     public static string MoreRows(int count)
     {
-        return $"И ещё {RuNumber.Format(count)}";
+        return Loc.Format(Strings.Import_MoreRows, TextFormat.Number(count));
     }
 
     /// <summary>
@@ -244,17 +241,17 @@ public static class ImportTexts
     public static string RowText(ImportRow row)
     {
         if (row.ArchiveFormatHint)
-            return Reason(row.Reason, row.Detail) + "\nСкачайте архив заново в MP3 320 или FLAC. На Bandcamp формат выбирается при скачивании";
+            return Reason(row.Reason, row.Detail) + "\n" + Strings.Import_ArchiveFormatHint;
         return row.State switch
         {
-            ImportItemState.Receiving or ImportItemState.Staged => "В очереди",
-            ImportItemState.WaitingAccess => "Ждёт доступа",
-            ImportItemState.Extracting => "Распаковывается",
-            ImportItemState.Publishing => "Копируется",
-            ImportItemState.Done => row.Reason is { Length: > 0 } warning ? "Готово. " + Reason(warning, row.Detail) : "Готово",
+            ImportItemState.Receiving or ImportItemState.Staged => Strings.Import_Queued,
+            ImportItemState.WaitingAccess => Strings.Import_WaitingAccess,
+            ImportItemState.Extracting => Strings.Import_Extracting,
+            ImportItemState.Publishing => Strings.Import_Publishing,
+            ImportItemState.Done => row.Reason is { Length: > 0 } warning ? Loc.Format(Strings.Import_DoneWithWarning, Reason(warning, row.Detail)) : Done,
             ImportItemState.AlreadyInLibrary when row.Reason == ImportReasons.SourceNotRemoved => Reason(row.Reason, row.Detail),
             ImportItemState.Duplicate or ImportItemState.AlreadyInLibrary => Reason(ImportReasons.AlreadyInLibrary, null),
-            ImportItemState.Failed when row.Reason == ImportReasons.NoSpace && !row.HasStaging => "Не хватает места. Освободите место и отправьте файл ещё раз",
+            ImportItemState.Failed when row.Reason == ImportReasons.NoSpace && !row.HasStaging => Strings.Import_NoSpaceResend,
             ImportItemState.Skipped or ImportItemState.Failed when row.Detail == ImportReasons.SourceNotRemoved =>
                 Reason(row.Reason, null) + ". " + Reason(ImportReasons.SourceNotRemoved, null),
             ImportItemState.Skipped or ImportItemState.Failed => Reason(row.Reason, row.Detail),
@@ -278,21 +275,21 @@ public static class ImportTexts
     {
         return reason switch
         {
-            ImportReasons.UnsupportedFormat => "Формат не поддерживается",
-            ImportReasons.Unreadable => "Файл повреждён или не читается",
-            ImportReasons.NoSpace => "Не хватает места",
-            ImportReasons.ReceiveFailed => "Не удалось получить файл. Поделитесь им ещё раз",
-            ImportReasons.SourceMissing => "Файл не найден",
-            ImportReasons.Lost => "Файл потерян при импорте",
-            ImportReasons.ZipCorrupt => "Архив повреждён",
-            ImportReasons.ZipEncrypted => "Архив защищён паролем",
-            ImportReasons.ZipLimits => "Архив превышает ограничения",
-            ImportReasons.SourceNotRemoved => string.IsNullOrEmpty(detail) ? "Оригиналы не удалены" : $"Исходный файл не удалён: {detail}",
-            ImportReasons.AlreadyInLibrary => "Уже в коллекции",
-            ImportReasons.NotAudio => "Не музыка",
-            ImportReasons.NestedArchive => "Вложенный архив пропущен",
-            ImportReasons.UnsafePath => "Файл с недопустимым путём пропущен",
-            _ => "Не удалось импортировать",
+            ImportReasons.UnsupportedFormat => Strings.Import_ReasonUnsupportedFormat,
+            ImportReasons.Unreadable => Strings.Import_ReasonUnreadable,
+            ImportReasons.NoSpace => Strings.Import_ReasonNoSpace,
+            ImportReasons.ReceiveFailed => Strings.Import_ReasonReceiveFailed,
+            ImportReasons.SourceMissing => Strings.Import_ReasonSourceMissing,
+            ImportReasons.Lost => Strings.Import_ReasonLost,
+            ImportReasons.ZipCorrupt => Strings.Import_ReasonZipCorrupt,
+            ImportReasons.ZipEncrypted => Strings.Import_ReasonZipEncrypted,
+            ImportReasons.ZipLimits => Strings.Import_ReasonZipLimits,
+            ImportReasons.SourceNotRemoved => string.IsNullOrEmpty(detail) ? Strings.Import_ReasonOriginalsNotRemoved : Loc.Format(Strings.Import_ReasonSourceNotRemoved, detail),
+            ImportReasons.AlreadyInLibrary => Strings.Import_ReasonAlreadyInLibrary,
+            ImportReasons.NotAudio => Strings.Import_ReasonNotAudio,
+            ImportReasons.NestedArchive => Strings.Import_ReasonNestedArchive,
+            ImportReasons.UnsafePath => Strings.Import_ReasonUnsafePath,
+            _ => Strings.Import_ReasonFailed,
         };
     }
 
@@ -307,7 +304,7 @@ public static class ImportTexts
     /// </returns>
     public static string FolderLine(FoundFolder folder)
     {
-        return $"{folder.Name}: {RuPlural.File.Count(folder.FileCount)}, {RuSize.Format(folder.TotalBytes)}";
+        return $"{folder.Name}: {Nouns.File.Count(folder.FileCount)}, {TextFormat.Size(folder.TotalBytes)}";
     }
 
     /// <summary>
@@ -326,7 +323,7 @@ public static class ImportTexts
             return string.Empty;
         }
 
-        var text = $"Не хватает места: нужно {RuSize.Format(estimate.NeededBytes)}, свободно {RuSize.Format(estimate.FreeBytes)}.";
-        return estimate.SuggestMove ? text + " Выберите «Перенести»." : text;
+        var text = Loc.Format(Strings.Import_SpaceWarning, TextFormat.Size(estimate.NeededBytes), TextFormat.Size(estimate.FreeBytes));
+        return estimate.SuggestMove ? text + " " + Strings.Import_SpaceSuggestMove : text;
     }
 }

@@ -538,9 +538,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 return known;
         }
 
-        var byName = c.Scalar<long?>(
-            "SELECT id FROM artist WHERE kind = @k AND name_norm = @n ORDER BY id LIMIT 1",
-            ("@k", artist.KindName), ("@n", artist.NameNorm));
+        // The unknown artist is one row whatever its name: the name follows the interface language (LocalizedNames).
+        var byName = artist.Kind == ArtistKind.Unknown
+            ? c.Scalar<long?>("SELECT id FROM artist WHERE kind = 'unknown' ORDER BY id LIMIT 1")
+            : c.Scalar<long?>(
+                "SELECT id FROM artist WHERE kind = @k AND name_norm = @n ORDER BY id LIMIT 1",
+                ("@k", artist.KindName), ("@n", artist.NameNorm));
         if (byName is { } id)
         {
             if (artist.Mbid is not null)

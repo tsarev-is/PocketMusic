@@ -30,8 +30,23 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null,
     IAppSettings? appSettings = null, RecommendationSettingsViewModel? recommendations = null, EqualizerViewModel? equalizer = null,
     CarModeController? carMode = null, Core.Podcasts.PodcastDownloads? podcasts = null,
-    Core.NetworkTracks.NetworkCacheLimit? networkCache = null) : ObservableObject
+    Core.NetworkTracks.NetworkCacheLimit? networkCache = null, IAppLanguage? language = null) : ObservableObject
 {
+    /// <summary>
+    /// Gets whether the row «Язык» is shown: the platform can open its choice of the app language.
+    /// </summary>
+    public bool HasLanguage => language is not null;
+
+    /// <summary>
+    /// Gets the value of «Язык»: «Как в системе: English», «Как в системе: Русский», «English» or «Русский».
+    /// </summary>
+    public string LanguageValue => language is null ? "" : SettingsText.Language(language.Chosen, language.Current);
+
+    /// <summary>
+    /// Opens the system choice of the language of Pocket Music.
+    /// </summary>
+    public void OpenLanguage() => language?.OpenSystemSettings();
+
     internal ISettingsStore Store => settings;
     internal Core.Podcasts.PodcastDownloads? Podcasts => podcasts;
     internal CarModeController? CarMode => carMode;
@@ -222,12 +237,12 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     internal Task ToggleBandcampWifiAsync() => BandcampEnabled
         ? downloads?.SetBandcampWifiOnlyAsync(!BandcampWifiOnly) ?? Task.CompletedTask : Task.CompletedTask;
 
-    internal string? BandcampStatus => !BandcampEnabled ? null : network?.IsConnected == false ? "Нет сети" : bandcamp?.Failure switch
+    internal string? BandcampStatus => !BandcampEnabled ? null : network?.IsConnected == false ? Strings.Settings_BandcampNoNetwork : bandcamp?.Failure switch
     {
-        SourceFailure.Blocked => "Недоступен из текущей сети",
-        SourceFailure.Unreachable => "Не отвечает",
-        SourceFailure.Broken => "Ошибка ответа",
-        _ => bandcamp?.HasOutcome == true ? "Работает" : "Операций пока не было",
+        SourceFailure.Blocked => Strings.Settings_BandcampBlocked,
+        SourceFailure.Unreachable => Strings.Settings_BandcampUnreachable,
+        SourceFailure.Broken => Strings.Settings_BandcampBroken,
+        _ => bandcamp?.HasOutcome == true ? Strings.Settings_BandcampWorks : Strings.Settings_BandcampNoOperations,
     };
 
     /// <summary>
@@ -254,8 +269,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         await GuardAsync(async () =>
         {
             var (done, total) = await analysis.ProgressAsync();
-            AnalysisProgress = done == total ? null : string.Format(System.Globalization.CultureInfo.GetCultureInfo("ru-RU"),
-                PocketMusic.Resources.Strings.AnalysisProgress, done, total);
+            AnalysisProgress = done == total ? null : Texts.Loc.Format(PocketMusic.Resources.Strings.AnalysisProgress, done, total);
             OnPropertyChanged(nameof(AnalysisProgress));
         });
     }

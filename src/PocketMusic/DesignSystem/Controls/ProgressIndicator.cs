@@ -60,7 +60,7 @@ public sealed class ProgressIndicator : StackPanel
         bar.Value = fraction;
         arc.SweepAngle = total == null ? 90 : fraction * 360;
         if (modeChanged) Spin();
-        spoken = total == null ? operation : string.Format(Strings.ProgressOfEstimate, operation, RuNumber.Format(processed), RuNumber.Format(total.Value));
+        spoken = total == null ? operation : string.Format(Strings.ProgressOfEstimate, operation, TextFormat.Number(processed), TextFormat.Number(total.Value));
         label.Text = spoken;
         AutomationProperties.SetName(this, spoken);
         bool finished = total.HasValue && processed >= total.Value;

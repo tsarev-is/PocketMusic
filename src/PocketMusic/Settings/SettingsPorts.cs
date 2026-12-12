@@ -50,3 +50,24 @@ public interface ISettingsDiagnostics
         remove { }
     }
 }
+
+/// <summary>
+/// The language of Pocket Music chosen in the system settings («App languages»).
+/// </summary>
+public interface IAppLanguage
+{
+    /// <summary>
+    /// Gets the language chosen for the app (<c>en</c> or <c>ru</c>), or <see langword="null"/> when it follows the system.
+    /// </summary>
+    string? Chosen { get; }
+
+    /// <summary>
+    /// Gets the interface language in use, <c>en</c> or <c>ru</c>.
+    /// </summary>
+    string Current { get; }
+
+    /// <summary>
+    /// Opens the system screen that chooses the language of Pocket Music.
+    /// </summary>
+    void OpenSystemSettings();
+}

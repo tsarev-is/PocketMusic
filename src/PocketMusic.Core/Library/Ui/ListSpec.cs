@@ -70,11 +70,11 @@ public sealed record ListTotals(int Count, long Duration)
 {
     public string Format(Section section) => section switch
     {
-        Section.Tracks => RuPlural.Track.Count(Count) + " · " + RuDuration.Total(TimeSpan.FromMilliseconds(Duration)),
-        Section.Albums => RuPlural.Album.Count(Count),
-        Section.Playlists => RuPlural.Playlist.Count(Count),
-        Section.Artists => RuPlural.Artist.Count(Count),
-        Section.Folders => new RuPlural("папка", "папки", "папок").Count(Count),
-        _ => RuNumber.Format(Count),
+        Section.Tracks => Nouns.Track.Count(Count) + " · " + TextFormat.TotalTime(TimeSpan.FromMilliseconds(Duration)),
+        Section.Albums => Nouns.Album.Count(Count),
+        Section.Playlists => Nouns.Playlist.Count(Count),
+        Section.Artists => Nouns.Artist.Count(Count),
+        Section.Folders => Resources.CoreText.Plural("Library.Folders").Count(Count),
+        _ => TextFormat.Number(Count),
     };
 }

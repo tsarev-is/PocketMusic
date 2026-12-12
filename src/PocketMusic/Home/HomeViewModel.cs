@@ -325,7 +325,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
 
     internal bool HasAlbumMenu => _library is not null;
     internal void ShowAlbumMenu(RecentAlbum album) => _library?.ShowAlbumMenu(album.Id);
-    internal void OpenRecap(Core.Recommendations.Recaps.RecapSummary recap) => _navigator.Open(new Stats.RecapRef(recap.Id, recap.Title));
+    internal void OpenRecap(Core.Recommendations.Recaps.RecapSummary recap) => _navigator.Open(new Stats.RecapRef(recap.Id, recap.Period));
     internal void OpenRecaps() => _navigator.Open(new Stats.RecapsRef());
     internal void OpenRecentlyAdded() => _navigator.Open(new RecentlyAddedRef());
 

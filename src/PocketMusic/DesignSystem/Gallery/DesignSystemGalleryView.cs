@@ -10,6 +10,7 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem.Motion;
 using SkiaSharp;
 using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.DesignSystem.Gallery;
 
@@ -35,11 +36,11 @@ public sealed class DesignSystemGalleryView : UserControl
     public DesignSystemGalleryView()
     {
         this.Role(BackgroundProperty, "Bg.Base");
-        sections.Children.Add(Ui.Text("Дизайн-система", "Display"));
+        sections.Children.Add(Ui.Text(Strings.Gallery_Title, "Display"));
         sections.Children.Add(new SheetProbe { Height = 600 });
-        var themes = new[] { ("Системная", Appearance.System), ("Тёмная", Appearance.Dark), ("Светлая", Appearance.Light) };
+        var themes = new[] { (Strings.Gallery_ThemeSystem, Appearance.System), (Strings.Gallery_ThemeDark, Appearance.Dark), (Strings.Gallery_ThemeLight, Appearance.Light) };
         sections.Children.Add(new ChipStrip(themes.Select(t => Ui.Button(t.Item1, async () => await app.Theme.ApplyAsync(t.Item2), "chip"))));
-        var large = new Chip("Крупный шрифт");
+        var large = new Chip(Strings.Gallery_LargeFont);
         large.SelectionChanged += enabled =>
         {
             if (enabled) Typography.Apply(Resources, new PreviewScale(2));
@@ -50,28 +51,28 @@ public sealed class DesignSystemGalleryView : UserControl
                     Resources.Remove(key);
             }
         };
-        var reduced = new Chip("Уменьшить движение", !app.Motion.AnimationsEnabled);
+        var reduced = new Chip(Strings.Gallery_ReduceMotion, !app.Motion.AnimationsEnabled);
         reduced.SelectionChanged += app.Motion.Reduce;
         sections.Children.Add(new ChipStrip([large, reduced]));
         SettingsRow? switchRow = null;
-        switchRow = new SettingsRow("Цвет из обложки", "переключатель", async () =>
+        switchRow = new SettingsRow(Strings.Gallery_ArtworkColor, Strings.Gallery_SwitchRole, async () =>
         {
             await app.Theme.SetArtworkEnabledAsync(!app.Theme.ArtworkEnabled);
             switchRow!.IsOn = app.Theme.ArtworkEnabled;
-        }, "включён", "выключен")
+        }, Strings.Gallery_SwitchOn, Strings.Gallery_SwitchOff)
         {
-            Description = "Акцент меняется вместе с обложкой",
+            Description = Strings.Gallery_ArtworkColorHint,
             IsOn = app.Theme.ArtworkEnabled,
         };
         sections.Children.Add(switchRow);
-        sections.Children.Add(new SettingsRow("Папка коллекции", "сведения") { Value = "Music/\u2060PocketMusic" });
+        sections.Children.Add(new SettingsRow(Strings.Gallery_CollectionFolder, Strings.Gallery_DetailsRole) { Value = "Music/\u2060PocketMusic" });
         AddArtwork();
         AddButtons();
         AddTracks();
         AddCards();
         AddStates();
         AddMotion();
-        var feedback = new[] { ("Шаг", Haptic.Tick), ("Подтвердить", Haptic.Confirm), ("Удержать", Haptic.LongPress), ("Отклонить", Haptic.Reject) };
+        var feedback = new[] { (Strings.Gallery_HapticTick, Haptic.Tick), (Strings.Gallery_HapticConfirm, Haptic.Confirm), (Strings.Gallery_HapticLongPress, Haptic.LongPress), (Strings.Gallery_HapticReject, Haptic.Reject) };
         sections.Children.Add(new ChipStrip(feedback.Select(f => Ui.Button(f.Item1, () => Ui.Service<IHaptics>()?.Perform(f.Item2)))));
         foreach (var section in sections.Children)
             if (section is not Shelf) section.Margin += new Thickness(16, 0);
@@ -86,7 +87,7 @@ public sealed class DesignSystemGalleryView : UserControl
         backdrop.Height = 88;
         sections.Children.Add(backdrop);
         var buttons = new List<Control>();
-        foreach (var (name, color) in new[] { ("Красная", SKColors.Firebrick), ("Серая", SKColors.Gray), ("Белая", SKColors.White) })
+        foreach (var (name, color) in new[] { (Strings.Gallery_ColorRed, SKColors.Firebrick), (Strings.Gallery_ColorGray, SKColors.Gray), (Strings.Gallery_ColorWhite, SKColors.White) })
         {
             var button = new Button { Content = name };
             button.Classes.Add("chip");
@@ -108,20 +109,20 @@ public sealed class DesignSystemGalleryView : UserControl
 
     private void AddButtons()
     {
-        sections.Children.Add(Ui.Text("Действия", "Title2"));
-        var disabled = Ui.Button("Создать", () => { }, "primary");
+        sections.Children.Add(Ui.Text(Strings.Gallery_Actions, "Title2"));
+        var disabled = Ui.Button(Strings.Gallery_Create, () => { }, "primary");
         disabled.IsEnabled = false;
-        AutomationProperties.SetHelpText(disabled, "Введите название");
+        AutomationProperties.SetHelpText(disabled, ShellTexts.EnterName);
         sections.Children.Add(new ChipStrip([Ui.Button(Strings.Play,() => log.Text = Strings.Play,"primary"),
-            Ui.Button("Сохранить",() => messages.Show(new("Сохранено")),"secondary"),disabled]));
-        sections.Children.Add(Ui.Text("Введите название", "Subhead"));
+            Ui.Button(ShellTexts.Save,() => messages.Show(new(Strings.Gallery_Saved)),"secondary"),disabled]));
+        sections.Children.Add(Ui.Text(ShellTexts.EnterName, "Subhead"));
         var filter = new FilterChip();
         bool flac = false, synced = false;
         filter.ResetRequested += () => { flac = false; synced = false; };
         filter.OpenRequested += () =>
         {
             var format = new Chip("FLAC", flac);
-            var lyrics = new Chip("С текстом", synced);
+            var lyrics = new Chip(Strings.Gallery_WithLyrics, synced);
             void Count()
             {
                 filter.ActiveCount = (flac ? 1 : 0) + (synced ? 1 : 0);
@@ -131,35 +132,35 @@ public sealed class DesignSystemGalleryView : UserControl
             sheets.Show(new BottomSheet(Ui.Text(Strings.Filters, "Headline"),
                 new StackPanel { Children = { format, lyrics } }), filter.Filters);
         };
-        sections.Children.Add(new ChipStrip([filter,new ChoiceChip("Формат", () =>
+        sections.Children.Add(new ChipStrip([filter,new ChoiceChip(Strings.Gallery_Format, () =>
         {
             var options = new StackPanel();
             foreach (var codec in new[]{"MP3","FLAC","Opus"})
                 options.Children.Add(Ui.Button(codec,() => { log.Text = codec; sheets.TryCloseTop(); }));
-            sheets.Show(new BottomSheet(Ui.Text("Формат","Headline"),options));
+            sheets.Show(new BottomSheet(Ui.Text(Strings.Gallery_Format,"Headline"),options));
         })]));
         sections.Children.Add(new ChipStrip([new FavoriteButton(), new PlayPauseButton(), new ShuffleButton(), new RepeatModeButton(), increment]));
     }
 
     private void AddTracks()
     {
-        sections.Children.Add(Ui.Text("Треки", "Title2"));
+        sections.Children.Add(Ui.Text(Strings.Gallery_Tracks, "Title2"));
         var track = new TrackRowModel("Karma Police", "Radiohead", "OK Computer", TimeSpan.FromSeconds(264));
         foreach (var model in new[]{track,track with { Title = "Paranoid Android", State = TrackState.Playing, Badges = ["LIVE","FLAC","♪"] },
             track with { Title = "Lucky", Variant = RowVariant.Album, AlbumArtist = "Radiohead", Number = 11, State = TrackState.Paused },
             track with { Title = "Let Down",Variant = RowVariant.Queue },track with { UnavailableReason = Strings.FileMissing }})
         {
             var row = new TrackRow { Model = model };
-            row.PlayRequested += () => log.Text = model.Title + ", играет сейчас";
+            row.PlayRequested += () => log.Text = Loc.Format(Strings.Gallery_PlayingNow, model.Title);
             row.QueueAtEndRequested += () => messages.Show(Enqueue(model.Title));
             row.MenuRequested += () =>
             {
                 MenuAction[] actions = model.UnavailableReason == null
                     ? [new(Strings.QueueAtEnd,Icons.PlaylistAdd,() => Enqueue(model.Title)),
-                       new("Играть следующим",Icons.SkipNext,() => Enqueue(model.Title,true))]
-                    : [new("Найти файл", Icons.Folder, () => new("Выберите файл"))];
+                       new(Strings.Gallery_PlayNext,Icons.SkipNext,() => Enqueue(model.Title,true))]
+                    : [new(Strings.Gallery_FindFile, Icons.Folder, () => new(Strings.Gallery_ChooseFile))];
                 var menu = ActionMenu.Create(model.Title, model.Artist, null, [actions,
-                    [new("В корзину",Icons.Delete,() => new("Перемещено в корзину",new Undo(() => log.Text = "Восстановлено")), IsDestructive:true)]],
+                    [new(Strings.Gallery_ToTrash,Icons.Delete,() => new(Strings.Gallery_MovedToTrash,new Undo(() => log.Text = Strings.Gallery_Restored)), IsDestructive:true)]],
                     sheets, messages);
                 sheets.Show(menu);
             };
@@ -173,16 +174,16 @@ public sealed class DesignSystemGalleryView : UserControl
         var entry = Guid.NewGuid();
         queue.Insert(next ? 0 : queue.Count, entry);
         log.Text = $"{Strings.Queued}: „{title}“"; increment.Show();
-        return new(next ? $"Будет следующим: „{title}“" : Strings.Queued, new Undo(() =>
+        return new(next ? Loc.Format(Strings.PlaybackNext, title) : Strings.Queued, new Undo(() =>
         {
             queue.Remove(entry);
-            log.Text = $"В очереди: {queue.Count}";
+            log.Text = Loc.Format(Strings.Gallery_InQueue, queue.Count);
         }));
     }
 
     private void AddCards()
     {
-        sections.Children.Add(new Shelf("Альбомы", new[] { "In Rainbows", "Kid A", "OK Computer" }.Select((name, i) =>
+        sections.Children.Add(new Shelf(Strings.Gallery_Albums, new[] { "In Rainbows", "Kid A", "OK Computer" }.Select((name, i) =>
         {
             var card = new AlbumCard(name, "Radiohead", now.AddDays(-12 * i), TimeProvider.System);
             card.Click += (_, _) => log.Text = name;
@@ -194,13 +195,13 @@ public sealed class DesignSystemGalleryView : UserControl
         sections.Children.Add(new AdaptiveGridPanel
         {
             Children =
-            { new ContinueTile("Продолжить · In Rainbows"), new ContinueTile("Продолжить · Kid A") }
+            { new ContinueTile(ShellTexts.Continue + " · In Rainbows"), new ContinueTile(ShellTexts.Continue + " · Kid A") }
         });
     }
 
     private void AddStates()
     {
-        sections.Children.Add(Ui.Text("Состояния", "Title2"));
+        sections.Children.Add(Ui.Text(Strings.Gallery_States, "Title2"));
         sections.Children.Add(new SeekBar { Duration = 240, Position = 87 });
         var bar = new ProgressIndicator();
         bar.Report(Strings.Scan, 1240, 5000);
@@ -210,21 +211,21 @@ public sealed class DesignSystemGalleryView : UserControl
         quarter.Report(Strings.Scan, 1, 4);
         sections.Children.AddRange([bar,ring,quarter,new Skeleton(),new EmptyState(Icons.LibraryMusic,Strings.EmptyPlaylists,Strings.EmptyHelp,
             Strings.CreatePlaylist,new RelayCommand(() => sheets.Show(new BottomSheet(Ui.Text(Strings.CreatePlaylist),
-                new TextBox { PlaceholderText = "Название" },Ui.Button("Создать",() => sheets.TryCloseTop(),"primary"))))),
-            new ErrorState("Не удалось открыть библиотеку","Повторите или перезапустите приложение.","EIO",
-                new RelayCommand(() => messages.Show(new("Чтение библиотеки"))))]);
+                new TextBox { PlaceholderText = ShellTexts.PlaylistName },Ui.Button(Strings.Gallery_Create,() => sheets.TryCloseTop(),"primary"))))),
+            new ErrorState(Strings.Gallery_LibraryFailed,Strings.Gallery_LibraryFailedHint,"EIO",
+                new RelayCommand(() => messages.Show(new(Strings.Gallery_ReadingLibrary))))]);
     }
 
     private void AddMotion()
     {
-        var page = new TransitioningContentControl { Content = Ui.Text("Альбомы", "Title2"), MinHeight = 48 };
+        var page = new TransitioningContentControl { Content = Ui.Text(Strings.Gallery_Albums, "Title2"), MinHeight = 48 };
         int index = 0;
-        var choices = new[] { ("Вперёд", TransitionKind.ForwardSlide), ("Назад", TransitionKind.BackSlide), ("Сменить вкладку", TransitionKind.CrossFade) };
+        var choices = new[] { (Strings.Gallery_Forward, TransitionKind.ForwardSlide), (Strings.Gallery_Back, TransitionKind.BackSlide), (Strings.Gallery_SwitchTab, TransitionKind.CrossFade) };
         sections.Children.Add(page);
         sections.Children.Add(new ChipStrip(choices.Select(choice => Ui.Button(choice.Item1, () =>
         {
             page.PageTransition = Motion.Motion.Create(choice.Item2, app.Motion);
-            page.Content = Ui.Text(++index % 2 == 0 ? "Альбомы" : "Исполнители", "Title2");
+            page.Content = Ui.Text(++index % 2 == 0 ? Strings.Gallery_Albums : Strings.Gallery_Artists, "Title2");
         }))));
     }
 

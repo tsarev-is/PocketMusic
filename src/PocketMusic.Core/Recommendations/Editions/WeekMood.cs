@@ -1,4 +1,5 @@
 using PocketMusic.Core.Analysis.Sound;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Recommendations.Editions;
 
@@ -91,22 +92,52 @@ internal sealed class WeekMood
     /// </summary>
     internal static string Words(int mood, int energy) => (mood, energy) switch
     {
-        (0, 0) => "Тёмные вечера",
-        (0, 1) => "Тяжёлый звук",
-        (0, _) => "Полная мощность",
-        (1, 0) => "Тёплые вечера",
-        (1, 1) => "Хорошее настроение",
-        (1, _) => "Бодрое утро",
-        (2, 0) => "Перед вечеринкой",
-        (2, 1) => "Вечер с друзьями",
-        (2, _) => "Танцы до утра",
-        (3, 0) => "Медленные вечера",
-        (3, 1) => "Спокойные дни",
-        (3, _) => "Лёгкий подъём",
-        (_, 0) => "Тихая грусть",
-        (_, 1) => "Задумчивые дни",
-        _ => "Светлая грусть",
+        (0, 0) => CoreStrings.Mood_DarkEvenings,
+        (0, 1) => CoreStrings.Mood_HeavySound,
+        (0, _) => CoreStrings.Mood_FullPower,
+        (1, 0) => CoreStrings.Mood_WarmEvenings,
+        (1, 1) => CoreStrings.Mood_GoodMood,
+        (1, _) => CoreStrings.Mood_BrightMorning,
+        (2, 0) => CoreStrings.Mood_BeforeTheParty,
+        (2, 1) => CoreStrings.Mood_EveningWithFriends,
+        (2, _) => CoreStrings.Mood_DancingTillDawn,
+        (3, 0) => CoreStrings.Mood_SlowEvenings,
+        (3, 1) => CoreStrings.Mood_CalmDays,
+        (3, _) => CoreStrings.Mood_GentleLift,
+        (_, 0) => CoreStrings.Mood_QuietSadness,
+        (_, 1) => CoreStrings.Mood_ThoughtfulDays,
+        _ => CoreStrings.Mood_BrightSadness,
     };
+
+    /// <summary>
+    /// The name of a mood edition in the interface language: the stored name is in the language of the day it was made, and may
+    /// carry a style after « · » («Медленные вечера · пост-рок»), which is a tag and stays as it is.
+    /// </summary>
+    /// <param name="stored">
+    /// The stored name.
+    /// </param>
+    /// <returns>
+    /// The same mood in the interface language, or the stored text when it starts with no mood name.
+    /// </returns>
+    internal static string Localize(string stored)
+    {
+        var split = stored.IndexOf(StyleSeparator, StringComparison.Ordinal);
+        var (mood, style) = split < 0 ? (stored, string.Empty) : (stored[..split], stored[split..]);
+        foreach (var key in MoodKeys)
+        {
+            if (Languages.Any(culture => CoreStrings.ResourceManager.GetString(key, culture) == mood))
+                return (CoreStrings.ResourceManager.GetString(key, System.Globalization.CultureInfo.CurrentUICulture) ?? mood) + style;
+        }
+
+        return stored;
+    }
+
+    private const string StyleSeparator = " · ";
+
+    private static readonly string[] MoodKeys = ["Mood.DarkEvenings", "Mood.HeavySound", "Mood.FullPower", "Mood.WarmEvenings", "Mood.GoodMood", "Mood.BrightMorning", "Mood.BeforeTheParty", "Mood.EveningWithFriends", "Mood.DancingTillDawn", "Mood.SlowEvenings", "Mood.CalmDays", "Mood.GentleLift", "Mood.QuietSadness", "Mood.ThoughtfulDays", "Mood.BrightSadness"];
+
+    private static readonly System.Globalization.CultureInfo[] Languages =
+        [Text.UiLanguage.Culture(Text.UiLanguage.English), Text.UiLanguage.Culture(Text.UiLanguage.Russian)];
 
     private static double[] Place(SoundTraits t) =>
         [t.Moods.Aggressive, t.Moods.Happy, t.Moods.Party, t.Moods.Relaxed, t.Moods.Sad, ((t.Arousal ?? 5) - 1) / 8, ((t.Valence ?? 5) - 1) / 8];

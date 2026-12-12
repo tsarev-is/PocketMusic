@@ -20,7 +20,7 @@
     <!-- Downloads: one user-initiated data transfer job and its notification. -->
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <application android:label="Pocket Music" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:networkSecurityConfig="@xml/network_security_config" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon">
+    <application android:label="Pocket Music" android:localeConfig="@xml/locales_config" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:networkSecurityConfig="@xml/network_security_config" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon">
         <!-- Android Auto lists the app among the players and takes its tree from PlaybackService. -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <service android:name="com.pocketmusic.playback.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback">

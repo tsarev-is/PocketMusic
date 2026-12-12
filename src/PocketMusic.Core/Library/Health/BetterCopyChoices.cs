@@ -54,7 +54,7 @@ public sealed record CopyChoice(CopyCandidate Candidate, ReplacementDecision Dec
     /// <summary>
     /// Whether the row carries «лучше, но ниже цели».
     /// </summary>
-    public bool BelowTarget => Decision is { Outcome: ReplacementOutcome.ManualOnly, Reason: Replacement.BelowTarget };
+    public bool BelowTarget => Decision is { Outcome: ReplacementOutcome.ManualOnly } decision && decision.Reason == Replacement.BelowTarget;
 }
 
 /// <summary>

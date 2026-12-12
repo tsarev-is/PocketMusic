@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Text;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Sources.Imports;
 
@@ -474,7 +475,7 @@ public static class HistoryMatcher
             return title;
         }
 
-        return videoId is { Length: > 0 } ? "Видео YouTube · " + videoId : "";
+        return videoId is { Length: > 0 } ? CoreText.Format(CoreStrings.Tracks_YouTubeVideo, videoId) : "";
     }
 
     private static bool PathMatches(string? filePath, string playlistPath)

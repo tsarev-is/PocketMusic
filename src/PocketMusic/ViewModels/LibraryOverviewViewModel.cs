@@ -85,7 +85,7 @@ public sealed partial class LibraryOverviewViewModel : ObservableObject, IDispos
             UiThread.Run(() =>
             {
                 TrackCount = tracks.Count;
-                Summary = string.Format(Strings.LibrarySummary, RuPlural.Track.Count(tracks.Count), RuPlural.Album.Count(albums.Count));
+                Summary = string.Format(Strings.LibrarySummary, Nouns.Track.Count(tracks.Count), Nouns.Album.Count(albums.Count));
                 Albums.Clear();
                 foreach (var album in shown)
                 {

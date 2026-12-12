@@ -1,4 +1,3 @@
-using System.Globalization;
 using PocketMusic.Core.Playback;
 using PocketMusic.Resources;
 
@@ -6,8 +5,6 @@ namespace PocketMusic.Texts;
 
 public static class PlaybackTexts
 {
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
-
     public static string Channel => Strings.PlaybackChannel;
 
     public static string Loudness(LoudnessInfo info) => info.Basis switch
@@ -43,9 +40,9 @@ public static class PlaybackTexts
         PlaybackMessageKind.Moved => Strings.PlaybackMoved,
         PlaybackMessageKind.Cleared => Strings.PlaybackCleared,
         PlaybackMessageKind.Replaced => Strings.PlaybackReplaced,
-        PlaybackMessageKind.EpisodeOffline => "Нет сети, попробуйте включить эпизод позже",
+        PlaybackMessageKind.EpisodeOffline => Strings.Playback_EpisodeOffline,
         PlaybackMessageKind.NetworkTracksOffline => NetworkTrackTexts.Offline,
-        PlaybackMessageKind.EpisodeFailed => "Не удалось воспроизвести эпизод",
+        PlaybackMessageKind.EpisodeFailed => Strings.Playback_EpisodeFailed,
         PlaybackMessageKind.RadioConsentRequired => RadioTexts.ConsentRequired,
         _ => throw new ArgumentOutOfRangeException(nameof(message))
     };
@@ -57,5 +54,5 @@ public static class PlaybackTexts
         _ => message.UndoToken.HasValue ? Strings.Undo : null
     };
 
-    private static string Format(string format, object argument) => string.Format(Russian, format, argument);
+    private static string Format(string format, object argument) => Loc.Format(format, argument);
 }

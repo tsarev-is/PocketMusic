@@ -7,6 +7,7 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Podcasts;
 
@@ -14,17 +15,17 @@ internal static class PodcastStorage
 {
     internal static Control Section(PodcastDownloads downloads)
     {
-        var size = new SettingsRow("Загрузки подкастов");
+        var size = new SettingsRow(Strings.Podcasts_Downloads);
         var section = new StackPanel();
         SettingsRow retention = null!;
-        retention = new SettingsRow("Удалять прослушанные эпизоды", Strings.SettingsChoice, Choose);
-        var remove = new SettingsRow("Удалить загрузки подкастов", Strings.SettingsOpen, Confirm);
+        retention = new SettingsRow(Strings.Podcasts_DeletePlayed, Strings.SettingsChoice, Choose);
+        var remove = new SettingsRow(Strings.Podcasts_DeleteDownloads, Strings.SettingsOpen, Confirm);
         section.Children.AddRange([size, retention, remove]);
         section.AttachedToVisualTree += (_, _) => { downloads.Changed += Changed; _ = UpdateAsync(); };
         section.DetachedFromVisualTree += (_, _) => downloads.Changed -= Changed;
         return section;
 
-        static string Label(int days) => days == 0 ? "Не удалять" : "Через " + RuPlural.Day.Count(days);
+        static string Label(int days) => days == 0 ? Strings.Podcasts_KeepPlayed : Loc.Format(Strings.Podcasts_After, Nouns.Day.Count(days));
         void Changed() => Dispatcher.UIThread.Post(() => _ = UpdateAsync());
 
         async Task UpdateAsync(bool delete = false)
@@ -34,11 +35,11 @@ internal static class PodcastStorage
             {
                 if (delete)
                     await downloads.ClearAsync();
-                size.Value = RuSize.Format(await downloads.SizeAsync());
+                size.Value = TextFormat.Size(await downloads.SizeAsync());
             }
             catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException or UnauthorizedAccessException)
             {
-                size.Value = delete ? "Не удалось удалить загрузки" : "Не удалось узнать размер загрузок";
+                size.Value = delete ? Strings.Podcasts_DeleteFailed : Strings.Podcasts_SizeFailed;
             }
         }
 
@@ -61,8 +62,8 @@ internal static class PodcastStorage
         {
             if (section.FindAncestorOfType<SheetHost>() is not { } host)
                 return;
-            host.Show(new BottomSheet(SettingsLayout.Heading("Удалить загрузки подкастов?"),
-                SettingsLayout.Text("Подписки и прогресс останутся"), SettingsLayout.Button("Удалить", () =>
+            host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_DeleteDownloadsQuestion),
+                SettingsLayout.Text(Strings.Podcasts_DeleteDownloadsHint), SettingsLayout.Button(Strings.Podcasts_Delete, () =>
                 {
                     host.TryCloseTop();
                     _ = UpdateAsync(delete: true);

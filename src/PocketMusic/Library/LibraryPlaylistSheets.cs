@@ -79,8 +79,8 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
     internal void Added(long id, string name, AddResult result, bool fromPicker = false)
     {
         var text = result.Added == 0 ? string.Format(Strings.LibAlreadyIn, name) : result.Existing > 0
-            ? string.Format(Strings.LibAddedWithExisting, RuNumber.Format(result.Added), name, RuNumber.Format(result.Existing))
-            : fromPicker ? string.Format(Strings.LibTracksAdded, RuPlural.Track.Count(result.Added), name) : string.Format(Strings.LibAddedTo, name);
+            ? string.Format(Strings.LibAddedWithExisting, TextFormat.Number(result.Added), name, TextFormat.Number(result.Existing))
+            : fromPicker ? string.Format(Strings.LibTracksAdded, Nouns.Track.Count(result.Added), name) : string.Format(Strings.LibAddedTo, name);
         messages.Show(result.Added == 0 ? new(text) : new(text, ActionLabel: Strings.Open, Action: () => actions.Open(new PlaylistRef(id))));
     }
 
@@ -101,14 +101,14 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
         name.Focus();
     }
 
-    internal void Copy(ListRow row) => NameSheet("Сохранить копией", row.Title + " (копия)", async name =>
+    internal void Copy(ListRow row) => NameSheet(Strings.Library_SaveAsCopy, Loc.Format(Strings.Library_CopyName, row.Title), async name =>
     {
         var id = await actions.Smart.CopyAsync(row.Id, name);
         actions.Open(new PlaylistRef(id));
     });
 
     internal void FolderName(PlaylistFolder? existing = null, long? move = null) =>
-        NameSheet(existing == null ? "Создать папку" : "Переименовать", existing?.Name ?? "", async name =>
+        NameSheet(existing == null ? Strings.Library_CreateFolder : Strings.Library_Rename, existing?.Name ?? "", async name =>
         {
             if (existing != null) await actions.Playlists.RenameFolderAsync(existing.Id, name);
             else
@@ -122,14 +122,14 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
     {
         var folders = await actions.Playlists.FoldersAsync();
         void Move(long? id) => actions.Run(() => actions.Playlists.SetFolderAsync(playlist, id));
-        actions.Choices("В папку…", [("Без папки", () => Move(null)),
+        actions.Choices(Strings.Library_ToFolder, [(Strings.Library_NoFolder, () => Move(null)),
             .. folders.Select(f => (f.Name, (Action)(() => Move(f.Id)))),
-            ("Создать папку", () => FolderName(move: playlist))]);
+            (Strings.Library_CreateFolder, () => FolderName(move: playlist))]);
     }
 
     internal Control FolderRow(PlaylistFolder folder)
     {
-        var subtitle = RuPlural.Playlist.Count(folder.Count);
+        var subtitle = Nouns.Playlist.Count(folder.Count);
         async Task Play(bool shuffle)
         {
             var ids = await actions.Playlists.FolderTracksAsync(folder.Id);
@@ -139,10 +139,10 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
 
         void Menu() => actions.Menu(folder.Name, subtitle, [
             [actions.Item(LibraryAction.Play, () => Play(false)), actions.Item(LibraryAction.Shuffle, () => Play(true))],
-            [new("Переименовать", Icons.ChevronRight, () => { FolderName(folder); return null; }),
-             new("Удалить папку", Icons.Delete, () =>
+            [new(Strings.Library_Rename, Icons.ChevronRight, () => { FolderName(folder); return null; }),
+             new(Strings.Library_DeleteFolder, Icons.Delete, () =>
              {
-                 actions.Run(async () => actions.Notice("Папка удалена", await actions.Playlists.DeleteFolderAsync(folder.Id)));
+                 actions.Run(async () => actions.Notice(Strings.Library_FolderDeleted, await actions.Playlists.DeleteFolderAsync(folder.Id)));
                  return null;
              }, IsDestructive: true)]]);
         var face = ItemRow.ArtworkAndLabels(new PmIcon { Text = Icons.Folder, Width = 48 }, folder.Name, subtitle);

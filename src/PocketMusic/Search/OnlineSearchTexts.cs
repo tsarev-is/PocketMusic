@@ -3,6 +3,8 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Search;
 
@@ -13,7 +15,7 @@ public static class OnlineSearchTexts
 {
     internal static string? WishlistNotice(WishlistOutcome outcome) => outcome switch
     {
-        WishlistOutcome.NoSpace => "Не хватает места",
+        WishlistOutcome.NoSpace => Strings.Search_OnlineNoSpace,
         WishlistOutcome.NoSource => WishlistNoSource,
         WishlistOutcome.Unavailable => Unreachable,
         WishlistOutcome.NeedsChoice => WishlistNeedsChoice,
@@ -23,103 +25,103 @@ public static class OnlineSearchTexts
     /// <summary>
     /// The first segment of the mode switch.
     /// </summary>
-    public const string ModeCollection = "Коллекция";
+    public static string ModeCollection => Strings.Search_OnlineModeCollection;
 
     /// <summary>
     /// The second segment of the mode switch.
     /// </summary>
-    public const string ModeFindAndDownload = "Найти и скачать";
+    public static string ModeFindAndDownload => Strings.Search_OnlineModeFindAndDownload;
 
     /// <summary>
     /// Accessible name of the mode switch.
     /// </summary>
-    public const string ModeName = "Где искать";
+    public static string ModeName => Strings.Search_OnlineModeName;
 
     /// <summary>
     /// Placeholder of the field in the mode «Найти и скачать».
     /// </summary>
-    public const string Placeholder = "Что найти в сети";
+    public static string Placeholder => Strings.Search_OnlinePlaceholder;
 
     /// <summary>
     /// Accessible name of the field in the mode «Найти и скачать».
     /// </summary>
-    public const string FieldName = "Поиск в сети";
+    public static string FieldName => Strings.Search_OnlineFieldName;
 
     /// <summary>
     /// The hint of an empty field or a text that is not sent yet.
     /// </summary>
-    public const string Hint = "Введите от 3 символов или нажмите «Найти»";
+    public static string Hint => Strings.Search_OnlineHint;
 
     /// <summary>
     /// The button that sends the text.
     /// </summary>
-    public const string Find = "Найти";
+    public static string Find => Strings.Search_OnlineFind;
 
     /// <summary>
     /// The line under results while a source is still answering.
     /// </summary>
-    public const string SearchingMore = "Ищем ещё";
+    public static string SearchingMore => Strings.Search_OnlineSearchingMore;
 
     /// <summary>
     /// The state of a search that is running without results yet.
     /// </summary>
-    public const string Searching = "Ищем в YouTube Music…";
-    internal const string SearchingSources = "Ищем в источниках…";
+    public static string Searching => Strings.Search_OnlineSearching;
+    internal static string SearchingSources => Strings.Search_OnlineSearchingSources;
 
     /// <summary>
     /// The title of a search without results.
     /// </summary>
-    public const string NothingFoundTitle = "Ничего не найдено";
+    public static string NothingFoundTitle => Strings.Search_OnlineNothingFoundTitle;
 
     /// <summary>
     /// The text of a search without results.
     /// </summary>
-    public const string NothingFoundText = "Измените запрос";
+    public static string NothingFoundText => Strings.Search_OnlineNothingFoundText;
 
     /// <summary>
     /// The title of the state without network.
     /// </summary>
-    public const string NoNetworkTitle = "Нет сети";
+    public static string NoNetworkTitle => Strings.Search_OnlineNoNetworkTitle;
 
     /// <summary>
     /// The text of the state without network.
     /// </summary>
-    public const string NoNetworkText = "Коллекция доступна без сети";
+    public static string NoNetworkText => Strings.Search_OnlineNoNetworkText;
 
     /// <summary>
     /// The source status when it is blocked or does not answer.
     /// </summary>
-    public const string Unreachable = "YouTube Music недоступен из текущей сети";
+    public static string Unreachable => Strings.Search_OnlineUnreachable;
 
     /// <summary>
     /// The source status when the owner switched it off.
     /// </summary>
-    public const string Disabled = "YouTube Music выключен в настройках";
+    public static string Disabled => Strings.Search_OnlineDisabled;
 
     /// <summary>
     /// The source status when the answer could not be read.
     /// </summary>
-    public const string Broken = "YouTube Music ответил непонятно";
+    public static string Broken => Strings.Search_OnlineBroken;
 
     /// <summary>
     /// The button that repeats the search.
     /// </summary>
-    public const string Retry = "Повторить";
+    public static string Retry => Strings.Search_OnlineRetry;
 
     /// <summary>
     /// The button that opens settings of sources.
     /// </summary>
-    public const string OpenSettings = "Настройки";
+    public static string OpenSettings => Strings.Search_OnlineOpenSettings;
 
     /// <summary>
     /// The button of an empty collection search.
     /// </summary>
-    public const string FindInNetworkButton = "Найти в сети";
-    internal const string FindElsewhere = "Найти в других источниках";
+    public static string FindInNetworkButton => Strings.Search_OnlineFindInNetworkButton;
+    internal static string FindElsewhere => Strings.Search_OnlineFindElsewhere;
 
     internal static string? CopyOriginLabel(RawResult copy) => copy.CopyOrigin switch
     {
-        SearchCopyReason.Opened => "отсюда открыто",
+        SearchCopyReason.Opened => Strings.Search_OnlineOpenedFromHere,
         SearchCopyReason.DownloadFailed => CopyDownloadFailed,
         _ => null,
     };
@@ -127,183 +129,183 @@ public static class OnlineSearchTexts
     /// <summary>
     /// The action «Скачать».
     /// </summary>
-    public const string Download = "Скачать";
+    public static string Download => Strings.Search_OnlineDownload;
 
     /// <summary>
     /// The action «Послушать фрагмент».
     /// </summary>
-    public const string Preview = "Послушать фрагмент";
+    public static string Preview => Strings.Search_OnlinePreview;
 
     /// <summary>
     /// The action «В список желаний».
     /// </summary>
-    public const string AddToWishlist = "В список желаний";
+    public static string AddToWishlist => Strings.Search_OnlineAddToWishlist;
 
     /// <summary>
     /// The action that opens the artist.
     /// </summary>
-    public const string ToArtist = "К исполнителю";
+    public static string ToArtist => Strings.Search_OnlineToArtist;
 
     /// <summary>
     /// The action that downloads the whole album.
     /// </summary>
-    public const string DownloadAlbum = "Скачать альбом";
+    public static string DownloadAlbum => Strings.Search_OnlineDownloadAlbum;
 
     /// <summary>
     /// The title of the sheet of other copies.
     /// </summary>
-    public const string OtherCopiesTitle = "Другие копии";
+    public static string OtherCopiesTitle => Strings.Search_OnlineOtherCopiesTitle;
 
     /// <summary>
     /// The mark of the copy the owner could not download.
     /// </summary>
-    public const string CopyDownloadFailed = "не скачалась";
+    public static string CopyDownloadFailed => Strings.Search_OnlineCopyDownloadFailed;
 
     /// <summary>
     /// The mark of a card that has a better copy than the shown one.
     /// </summary>
-    public const string BetterCopy = "Есть копия лучше";
+    public static string BetterCopy => Strings.Search_OnlineBetterCopy;
 
     /// <summary>
     /// The mark of a copy whose length was not checked.
     /// </summary>
-    public const string DurationUnchecked = "длительность не проверена";
+    public static string DurationUnchecked => Strings.Search_OnlineDurationUnchecked;
 
     /// <summary>
     /// The text of an item that is already in the collection.
     /// </summary>
-    public const string Owned = "есть";
+    public static string Owned => Strings.Search_OnlineOwned;
 
     /// <summary>
     /// The name of the source on a card.
     /// </summary>
     public const string SourceName = "YouTube Music";
 
-    internal const string BandcampPurchase = "Только при покупке на Bandcamp";
-    internal const string OpenBandcamp = "Открыть на Bandcamp";
-    internal const string OpenInSource = "Открыть в источнике";
-    internal static string OpenIn(string name) => $"Открыть в {name}";
-    internal const string BandcampFree = "Бесплатно на Bandcamp: скачайте архив в нужном формате в браузере и поделитесь им с PocketMusic";
-    internal const string BandcampLimited = "Bandcamp ограничил прослушивание этого релиза";
-    internal const string BandcampPageMissing = "Страница Bandcamp не найдена";
-    internal const string BandcampPageMoved = "Она удалена или переименована";
-    internal const string BackToSearch = "Назад к поиску";
-    internal const string SourcesDidNotRespond = "Источники не ответили";
-    internal const string SourcesFailed = "Поиск в источниках не удался";
-    internal const string BandcampUnreachable = "Bandcamp не ответил";
-    internal const string BandcampBlocked = "Bandcamp недоступен из текущей сети. Попробуйте позже или выберите другой источник";
-    internal const string BandcampBroken = "Bandcamp: не удалось прочитать ответ. Попробуйте позже или обновите приложение";
+    internal static string BandcampPurchase => Strings.Search_OnlineBandcampPurchase;
+    internal static string OpenBandcamp => Strings.Search_OnlineOpenBandcamp;
+    internal static string OpenInSource => Strings.Search_OnlineOpenInSource;
+    internal static string OpenIn(string name) => Loc.Format(Strings.Search_OnlineOpenIn, name);
+    internal static string BandcampFree => Strings.Search_OnlineBandcampFree;
+    internal static string BandcampLimited => Strings.Search_OnlineBandcampLimited;
+    internal static string BandcampPageMissing => Strings.Search_OnlineBandcampPageMissing;
+    internal static string BandcampPageMoved => Strings.Search_OnlineBandcampPageMoved;
+    internal static string BackToSearch => Strings.Search_OnlineBackToSearch;
+    internal static string SourcesDidNotRespond => Strings.Search_OnlineSourcesDidNotRespond;
+    internal static string SourcesFailed => Strings.Search_OnlineSourcesFailed;
+    internal static string BandcampUnreachable => Strings.Search_OnlineBandcampUnreachable;
+    internal static string BandcampBlocked => Strings.Search_OnlineBandcampBlocked;
+    internal static string BandcampBroken => Strings.Search_OnlineBandcampBroken;
     internal static string SourceLabel(string source) => source == "YouTubeMusic" ? SourceName : source;
 
     /// <summary>
     /// The caption of a copy that is a song of the source or of an official channel.
     /// </summary>
-    public const string Official = "официальный";
+    public static string Official => Strings.Search_OnlineOfficial;
 
     /// <summary>
     /// The caption of a copy that is a reupload or a video.
     /// </summary>
-    public const string Reupload = "перезаливка или видео";
+    public static string Reupload => Strings.Search_OnlineReupload;
 
     /// <summary>
     /// The compact label of a reupload or a video after the title.
     /// </summary>
-    public const string ReuploadLabel = "перезаливка";
+    public static string ReuploadLabel => Strings.Search_OnlineReuploadLabel;
 
     /// <summary>
     /// The status of a source that does not answer, in the line of the sources.
     /// </summary>
-    public const string StatusUnreachable = "недоступен";
+    public static string StatusUnreachable => Strings.Search_OnlineStatusUnreachable;
 
     /// <summary>
     /// The status of a source that the owner switched off, in the line of the sources.
     /// </summary>
-    public const string StatusDisabled = "выключен";
+    public static string StatusDisabled => Strings.Search_OnlineStatusDisabled;
 
     /// <summary>
     /// The status of a source whose answer could not be read, in the line of the sources.
     /// </summary>
-    public const string StatusBroken = "ответил непонятно";
+    public static string StatusBroken => Strings.Search_OnlineStatusBroken;
 
     /// <summary>
     /// The status of a source that is still answering, in the line of the sources.
     /// </summary>
-    public const string StatusSearching = "ищет";
+    public static string StatusSearching => Strings.Search_OnlineStatusSearching;
 
     /// <summary>
     /// The status of a source that the network blocks, in the line of the sources.
     /// </summary>
-    public const string StatusBlocked = "недоступен из текущей сети";
+    public static string StatusBlocked => Strings.Search_OnlineStatusBlocked;
 
     /// <summary>
     /// The status of a source that did not answer in its time, in the line of the sources.
     /// </summary>
-    public const string StatusNoAnswer = "не ответил";
+    public static string StatusNoAnswer => Strings.Search_OnlineStatusNoAnswer;
 
     /// <summary>
     /// The action that searches the network for the artist by the name when the copy has no page of the artist.
     /// </summary>
-    public const string FindArtist = "Найти исполнителя";
+    public static string FindArtist => Strings.Search_OnlineFindArtist;
 
     /// <summary>
     /// The mark of an artist that is in the collection.
     /// </summary>
-    public const string OwnedArtist = "в коллекции";
+    public static string OwnedArtist => Strings.Search_OnlineOwnedArtist;
 
     /// <summary>
     /// The mark of an album track that is missing.
     /// </summary>
-    public const string Missing = "нет";
+    public static string Missing => Strings.Search_OnlineMissing;
 
     /// <summary>
     /// The heading of the discography on the page of an artist.
     /// </summary>
-    public const string Discography = "Дискография";
+    public static string Discography => Strings.Search_OnlineDiscography;
 
     /// <summary>
     /// The text under a card while the preview is being prepared.
     /// </summary>
-    public const string PreparingPreview = "Готовим фрагмент…";
+    public static string PreparingPreview => Strings.Search_OnlinePreparingPreview;
 
     /// <summary>
     /// The snackbar when a preview cannot be played.
     /// </summary>
-    public const string PreviewUnavailable = "Фрагмент недоступен";
+    public static string PreviewUnavailable => Strings.Search_OnlinePreviewUnavailable;
 
     /// <summary>
     /// The badge of the mini-player and the player in preview.
     /// </summary>
-    public const string PreviewBadge = "ПРЕВЬЮ";
+    public static string PreviewBadge => Strings.Search_OnlinePreviewBadge;
 
     /// <summary>
     /// The button that closes a preview.
     /// </summary>
-    public const string ClosePreview = "Закрыть превью";
+    public static string ClosePreview => Strings.Search_OnlineClosePreview;
 
     /// <summary>
     /// The snackbar after «В список желаний».
     /// </summary>
-    public const string AddedToWishlist = "Добавлено в список желаний";
+    public static string AddedToWishlist => Strings.Search_OnlineAddedToWishlist;
 
     /// <summary>
     /// The snackbar when the item is already in the wishlist.
     /// </summary>
-    public const string AlreadyInWishlist = "Уже в списке желаний";
+    public static string AlreadyInWishlist => Strings.Search_OnlineAlreadyInWishlist;
 
     /// <summary>
     /// The action of a snackbar that opens a list.
     /// </summary>
-    public const string Open = "Открыть";
+    public static string Open => Strings.Search_OnlineOpen;
 
     /// <summary>
     /// The snackbar after «Скачать».
     /// </summary>
-    public const string DownloadStarted = "Загрузка началась";
+    public static string DownloadStarted => Strings.Search_OnlineDownloadStarted;
 
     /// <summary>
     /// The album has no track that a copy fits.
     /// </summary>
-    public const string AlbumNothingFits = "Подходящих копий треков альбома не нашлось";
+    public static string AlbumNothingFits => Strings.Search_OnlineAlbumNothingFits;
 
     /// <summary>
     /// The album started, and some of its tracks were left out.
@@ -314,12 +316,12 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The text.
     /// </returns>
-    public static string AlbumStartedWithSkipped(int skipped) => $"Загрузка началась, без треков: {skipped}";
+    public static string AlbumStartedWithSkipped(int skipped) => Loc.Format(Strings.Search_OnlineAlbumStartedWithSkipped, skipped);
 
     /// <summary>
     /// The snackbar when the track is already in the collection.
     /// </summary>
-    public const string AlreadyOwned = "Этот трек уже в коллекции";
+    public static string AlreadyOwned => Strings.Search_OnlineAlreadyOwned;
 
     /// <summary>
     /// The snackbar when the app cannot download from the source of the copy yet.
@@ -330,52 +332,52 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The text.
     /// </returns>
-    public static string NoDownloader(string source) => $"Скачивание из {source} пока недоступно. Выберите другую копию";
+    public static string NoDownloader(string source) => Loc.Format(Strings.Search_OnlineNoDownloader, source);
 
     /// <summary>
     /// The snackbar when the source is off.
     /// </summary>
-    public const string SourceOff = "Источник выключен. Включите его в настройках загрузки";
+    public static string SourceOff => Strings.Search_OnlineSourceOff;
 
     /// <summary>
     /// The wishlist segment: the action that finds a copy and downloads it.
     /// </summary>
-    public const string WishlistDownload = "Скачать";
+    public static string WishlistDownload => Strings.Search_OnlineWishlistDownload;
 
     /// <summary>
     /// The wishlist segment: the action that removes an item.
     /// </summary>
-    public const string WishlistRemove = "Убрать";
+    public static string WishlistRemove => Strings.Search_OnlineWishlistRemove;
 
     /// <summary>
     /// The snackbar when no copy was found for a wishlist item.
     /// </summary>
-    public const string WishlistNoSource = "Подходящая копия не найдена";
+    public static string WishlistNoSource => Strings.Search_OnlineWishlistNoSource;
 
     /// <summary>
     /// The snackbar when the choice of a copy is needed.
     /// </summary>
-    public const string WishlistNeedsChoice = "Нужен ваш выбор: откройте загрузки";
+    public static string WishlistNeedsChoice => Strings.Search_OnlineWishlistNeedsChoice;
 
     /// <summary>
     /// The accessible name of the menu button of a row.
     /// </summary>
-    public const string Actions = "Действия";
+    public static string Actions => Strings.Search_OnlineActions;
 
     /// <summary>
     /// The label of a section of artists.
     /// </summary>
-    public const string Artists = "Исполнители";
+    public static string Artists => Strings.Search_OnlineArtists;
 
     /// <summary>
     /// The label of a section of albums.
     /// </summary>
-    public const string Albums = "Альбомы";
+    public static string Albums => Strings.Search_OnlineAlbums;
 
     /// <summary>
     /// The label of a section of tracks.
     /// </summary>
-    public const string Tracks = "Треки";
+    public static string Tracks => Strings.Search_OnlineTracks;
 
     /// <summary>
     /// The text for a search with the button «Найти „…“ в сети».
@@ -386,7 +388,7 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The label.
     /// </returns>
-    public static string FindInNetwork(string query) => $"Найти «{query}» в сети";
+    public static string FindInNetwork(string query) => Loc.Format(Strings.Search_OnlineFindInNetwork, query);
 
     /// <summary>
     /// Gets the caption of the number of other copies of a card.
@@ -422,7 +424,7 @@ public static class OnlineSearchTexts
     public static string SetLine(RawResult set) => string.Join(" · ", new[]
     {
         "SoundCloud", ReleaseKind(set.ReleaseType), set.Artists.FirstOrDefault() ?? "",
-        set.TrackCount is > 0 and var count ? Core.Text.RuPlural.Track.Count(count) : "",
+        set.TrackCount is > 0 and var count ? Core.Text.Nouns.Track.Count(count) : "",
     }.Where(p => p.Length > 0));
 
     /// <summary>
@@ -454,37 +456,37 @@ public static class OnlineSearchTexts
     /// <summary>
     /// The label of a copy uploaded by the account of the artist (SoundCloud).
     /// </summary>
-    public const string ArtistAccount = "аккаунт исполнителя";
+    public static string ArtistAccount => Strings.Search_OnlineArtistAccount;
 
     /// <summary>
     /// The reason of a copy that only a subscription of SoundCloud plays.
     /// </summary>
-    public const string SubscriptionOnly = "Только по подписке SoundCloud";
+    public static string SubscriptionOnly => Strings.Search_OnlineSubscriptionOnly;
 
     /// <summary>
     /// The reason of a copy that the region does not get.
     /// </summary>
-    public const string RegionRestricted = "Недоступен в вашем регионе";
+    public static string RegionRestricted => Strings.Search_OnlineRegionRestricted;
 
     /// <summary>
     /// The hint of a SoundCloud track whose uploader allowed the download of the original.
     /// </summary>
-    public const string OriginalOnSite = "Оригинал автора есть на сайте SoundCloud (нужен вход)";
+    public static string OriginalOnSite => Strings.Search_OnlineOriginalOnSite;
 
     /// <summary>
     /// The action that opens the page of a SoundCloud copy in the browser.
     /// </summary>
-    public const string OpenInSoundCloud = "Открыть в SoundCloud";
+    public static string OpenInSoundCloud => Strings.Search_OnlineOpenInSoundCloud;
 
     /// <summary>
     /// The action that opens the account of a SoundCloud copy.
     /// </summary>
-    public const string ToAccount = "К аккаунту SoundCloud";
+    public static string ToAccount => Strings.Search_OnlineToAccount;
 
     /// <summary>
     /// The action that downloads a SoundCloud playlist.
     /// </summary>
-    public const string DownloadPlaylist = "Скачать плейлист";
+    public static string DownloadPlaylist => Strings.Search_OnlineDownloadPlaylist;
 
     /// <summary>
     /// Gets the reason why a copy cannot be had, or <see langword="null"/>.
@@ -524,11 +526,11 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string ReleaseKind(string? releaseType) => releaseType?.Trim().ToUpperInvariant() switch
     {
-        "ALBUM" => "Альбом",
-        "SINGLE" => "Сингл",
+        "ALBUM" => Strings.Search_OnlineKindAlbum,
+        "SINGLE" => Strings.Search_OnlineKindSingle,
         "EP" => "EP",
-        "PLAYLIST" => "Плейлист",
-        "COMPILATION" => "Сборник",
+        "PLAYLIST" => Strings.Search_OnlineKindPlaylist,
+        "COMPILATION" => Strings.Search_OnlineKindCompilation,
         null or "" => "",
         _ => releaseType!,
     };
@@ -558,7 +560,7 @@ public static class OnlineSearchTexts
             {
                 SourceFailure.Disabled => StatusDisabled,
                 SourceFailure.ConnectionLost => StatusConnectionLost,
-                SourceFailure.Unreachable when state.Name == SourceIds.Bandcamp => "не ответил",
+                SourceFailure.Unreachable when state.Name == SourceIds.Bandcamp => StatusNoAnswer,
                 SourceFailure.Broken when state.Name == SourceIds.Bandcamp => StatusUnreachable,
                 SourceFailure.Broken => StatusBroken,
                 SourceFailure.Blocked => StatusBlocked,
@@ -572,12 +574,12 @@ public static class OnlineSearchTexts
     /// <summary>
     /// The line of Soulseek when its server does not search by a phrase of the query.
     /// </summary>
-    public const string SoulseekExcluded = "Soulseek не ищет по этому запросу";
+    public static string SoulseekExcluded => Strings.Search_OnlineSoulseekExcluded;
 
     /// <summary>
     /// The state of a source whose connection broke during the search.
     /// </summary>
-    public const string StatusConnectionLost = "соединение потеряно";
+    public static string StatusConnectionLost => Strings.Search_OnlineStatusConnectionLost;
 
     /// <summary>
     /// Gets the title of the screen when a search found nothing because a source failed: the source by its name.
@@ -591,12 +593,12 @@ public static class OnlineSearchTexts
     public static string FailureTitle(SourceState state) => state.Failure switch
     {
         SourceFailure.ExcludedPhrase => SoulseekExcluded,
-        SourceFailure.ConnectionLost => $"{state.Name}: соединение потеряно",
-        SourceFailure.Disabled => $"{state.Name} выключен в настройках",
-        SourceFailure.Broken => $"{state.Name} ответил непонятно",
-        SourceFailure.SiteChanged => $"{state.Name} изменил сайт",
-        SourceFailure.NoAnswer => $"{state.Name} не ответил",
-        _ => $"{state.Name} недоступен из текущей сети",
+        SourceFailure.ConnectionLost => Loc.Format(Strings.Search_OnlineTitleConnectionLost, state.Name),
+        SourceFailure.Disabled => Loc.Format(Strings.Search_OnlineSourceDisabled, state.Name),
+        SourceFailure.Broken => Loc.Format(Strings.Search_OnlineSourceBroken, state.Name),
+        SourceFailure.SiteChanged => Loc.Format(Strings.Search_OnlineSourceSiteChanged, state.Name),
+        SourceFailure.NoAnswer => Loc.Format(Strings.Search_OnlineSourceNoAnswer, state.Name),
+        _ => Loc.Format(Strings.Search_OnlineSourceUnreachable, state.Name),
     };
 
     /// <summary>
@@ -626,15 +628,15 @@ public static class OnlineSearchTexts
         SourceStatus.Failed => state.Failure switch
         {
             { } failure when state.Name == SourceIds.Bandcamp => BandcampFailure(failure),
-            SourceFailure.ExcludedPhrase => "Soulseek не ищет по этому запросу",
-            SourceFailure.ConnectionLost => "Соединение потеряно",
-            SourceFailure.Disabled => $"{state.Name} выключен в настройках",
-            SourceFailure.Broken => $"{state.Name} ответил непонятно",
-            SourceFailure.SiteChanged => $"{state.Name} изменил сайт. Попробуйте позже или обновите приложение",
-            SourceFailure.Blocked => $"{state.Name} недоступен из текущей сети. Попробуйте позже или выберите другой источник",
+            SourceFailure.ExcludedPhrase => SoulseekExcluded,
+            SourceFailure.ConnectionLost => Strings.Search_OnlineConnectionLost,
+            SourceFailure.Disabled => Loc.Format(Strings.Search_OnlineSourceDisabled, state.Name),
+            SourceFailure.Broken => Loc.Format(Strings.Search_OnlineSourceBroken, state.Name),
+            SourceFailure.SiteChanged => Loc.Format(Strings.Search_OnlineSiteChangedTryLater, state.Name),
+            SourceFailure.Blocked => Loc.Format(Strings.Search_OnlineBlockedTryLater, state.Name),
             // A source that did not answer in its time is told in the line of the sources only, not over the results.
             SourceFailure.NoAnswer => "",
-            _ => $"{state.Name} недоступен из текущей сети",
+            _ => Loc.Format(Strings.Search_OnlineSourceUnreachable, state.Name),
         },
         _ => "",
     };
@@ -669,21 +671,21 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string Spoken(string label) => label switch
     {
-        "LIVE" => "концертная запись",
-        "REMIX" => "ремикс",
-        "COVER" => "кавер",
-        "ACOUSTIC" => "акустическая версия",
-        "REMASTER" => "ремастер",
-        "INSTRUMENTAL" => "инструментальная версия",
-        "KARAOKE" => "караоке",
-        "SPED UP" => "ускоренная версия",
-        "EXTENDED" => "расширенная версия",
-        "RADIO EDIT" => "радио-версия",
-        "TRIBUTE" => "трибьют",
-        "LULLABY" => "колыбельная",
-        "PIANO" => "фортепианная версия",
-        "ACAPELLA" => "акапелла",
-        "DEMO" => "демо",
+        "LIVE" => Strings.Search_OnlineSpokenLive,
+        "REMIX" => Strings.Search_OnlineSpokenRemix,
+        "COVER" => Strings.Search_OnlineSpokenCover,
+        "ACOUSTIC" => Strings.Search_OnlineSpokenAcoustic,
+        "REMASTER" => Strings.Search_OnlineSpokenRemaster,
+        "INSTRUMENTAL" => Strings.Search_OnlineSpokenInstrumental,
+        "KARAOKE" => Strings.Search_OnlineSpokenKaraoke,
+        "SPED UP" => Strings.Search_OnlineSpokenSpedUp,
+        "EXTENDED" => Strings.Search_OnlineSpokenExtended,
+        "RADIO EDIT" => Strings.Search_OnlineSpokenRadioEdit,
+        "TRIBUTE" => Strings.Search_OnlineSpokenTribute,
+        "LULLABY" => Strings.Search_OnlineSpokenLullaby,
+        "PIANO" => Strings.Search_OnlineSpokenPiano,
+        "ACAPELLA" => Strings.Search_OnlineSpokenAcapella,
+        "DEMO" => Strings.Search_OnlineSpokenDemo,
         _ => label.ToLowerInvariant(),
     };
 
@@ -735,7 +737,7 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string OwnedLine(OwnedMark mark) => mark.State switch
     {
-        OwnedState.Partial => $"{mark.Have} из {mark.Total}",
+        OwnedState.Partial => Loc.Format(Strings.Search_OnlineOwnedPartial, mark.Have, mark.Total),
         OwnedState.No => "",
         _ => Owned,
     };
@@ -772,7 +774,7 @@ public static class OnlineSearchTexts
         var peer = copy.Raw.Peer is { } state ? state.FreeSlot ? FreeSlot : Queue(state.QueueLength) : "";
         return string.Join(" · ", new[]
         {
-            SourceLabel(copy.Raw.Source), QualityCaption(copy.Raw.Format), copy.Raw.SizeBytes is { } size ? Core.Text.RuSize.Format(size) : "", duration, peer,
+            SourceLabel(copy.Raw.Source), QualityCaption(copy.Raw.Format), copy.Raw.SizeBytes is { } size ? Core.Text.TextFormat.Size(size) : "", duration, peer,
             copy.DurationDiffers ? DurationDiffers : "",
         }.Where(p => p.Length > 0));
     }
@@ -786,7 +788,7 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The text.
     /// </returns>
-    public static string Queue(int length) => "очередь " + length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public static string Queue(int length) => Loc.Format(Strings.Search_OnlineQueue, length.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Gets the speed of a peer: «скорость 450 КБ/с».
@@ -797,7 +799,7 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The text.
     /// </returns>
-    public static string Speed(double kbps) => "скорость " + Math.Round(kbps).ToString(System.Globalization.CultureInfo.InvariantCulture) + " КБ/с";
+    public static string Speed(double kbps) => Loc.Format(Strings.Search_OnlineSpeed, Math.Round(kbps).ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Gets the label «Есть копия лучше» with its reason.
@@ -835,7 +837,7 @@ public static class OnlineSearchTexts
     /// <returns>
     /// «Поиск завершён: найдено 12».
     /// </returns>
-    public static string SearchDone(int count) => "Поиск завершён: найдено " + count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public static string SearchDone(int count) => Loc.Format(Strings.Search_OnlineSearchDone, count.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Gets the line of one source of an album: «Soulseek · FLAC · 12/12».
@@ -867,89 +869,89 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string SourceReason(SourceState state) => state.Failure switch
     {
-        SourceFailure.ExcludedPhrase => "Сервер Soulseek не ищет по фразе из этого запроса. Измените запрос",
-        SourceFailure.ConnectionLost => $"Соединение с {state.Name} потеряно. Попробуйте позже",
-        SourceFailure.Disabled => $"{state.Name} выключен в настройках",
-        SourceFailure.Broken => $"{state.Name} ответил непонятно. Попробуйте позже или обновите приложение",
-        SourceFailure.SiteChanged => $"{state.Name} изменил сайт. Попробуйте позже или обновите приложение",
-        SourceFailure.Blocked => $"{state.Name} недоступен из текущей сети. Попробуйте позже или выберите другой источник",
-        _ => $"{state.Name} не ответил. Попробуйте позже или выберите другой источник",
+        SourceFailure.ExcludedPhrase => Strings.Search_OnlineExcludedReason,
+        SourceFailure.ConnectionLost => Loc.Format(Strings.Search_OnlineConnectionLostTryLater, state.Name),
+        SourceFailure.Disabled => Loc.Format(Strings.Search_OnlineSourceDisabled, state.Name),
+        SourceFailure.Broken => Loc.Format(Strings.Search_OnlineBrokenTryLater, state.Name),
+        SourceFailure.SiteChanged => Loc.Format(Strings.Search_OnlineSiteChangedTryLater, state.Name),
+        SourceFailure.Blocked => Loc.Format(Strings.Search_OnlineBlockedTryLater, state.Name),
+        _ => Loc.Format(Strings.Search_OnlineNoAnswerTryLater, state.Name),
     };
 
     /// <summary>
     /// «ничего не найдено».
     /// </summary>
-    public const string StatusNothing = "ничего не найдено";
+    public static string StatusNothing => Strings.Search_OnlineStatusNothing;
 
     /// <summary>
     /// «официальнее».
     /// </summary>
-    public const string MoreOfficial = "официальнее";
+    public static string MoreOfficial => Strings.Search_OnlineMoreOfficial;
 
     /// <summary>
     /// «качество выше».
     /// </summary>
-    public const string HigherQuality = "качество выше";
+    public static string HigherQuality => Strings.Search_OnlineHigherQuality;
 
     /// <summary>
     /// «свободный слот».
     /// </summary>
-    public const string FreeSlot = "свободный слот";
+    public static string FreeSlot => Strings.Search_OnlineFreeSlot;
 
     /// <summary>
     /// «длительность отличается».
     /// </summary>
-    public const string DurationDiffers = "длительность отличается";
+    public static string DurationDiffers => Strings.Search_OnlineDurationDiffers;
 
     /// <summary>
     /// The chip of the source.
     /// </summary>
-    public const string FilterSource = "Источник";
+    public static string FilterSource => Strings.Search_OnlineFilterSource;
 
     /// <summary>
     /// The chip of the format.
     /// </summary>
-    public const string FilterFormat = "Формат";
+    public static string FilterFormat => Strings.Search_OnlineFilterFormat;
 
     /// <summary>
     /// The chip of full albums.
     /// </summary>
-    public const string FilterFullAlbum = "Только полный альбом";
+    public static string FilterFullAlbum => Strings.Search_OnlineFilterFullAlbum;
 
     /// <summary>
     /// The chip that clears the filters.
     /// </summary>
-    public const string FilterReset = "Сбросить";
+    public static string FilterReset => Strings.Search_OnlineFilterReset;
 
     /// <summary>
     /// The option that clears the filter of the source.
     /// </summary>
-    public const string AnySource = "Все источники";
+    public static string AnySource => Strings.Search_OnlineAnySource;
 
     /// <summary>
     /// The option that clears the filter of the format.
     /// </summary>
-    public const string AnyFormat = "Любой формат";
+    public static string AnyFormat => Strings.Search_OnlineAnyFormat;
 
     /// <summary>
     /// The state when the filters hide every card.
     /// </summary>
-    public const string FilteredOut = "Под фильтры ничего не подходит";
+    public static string FilteredOut => Strings.Search_OnlineFilteredOut;
 
     /// <summary>
     /// The hint of the state when the filters hide every card.
     /// </summary>
-    public const string FilteredOutText = "Сбросьте фильтры или выберите другие";
+    public static string FilteredOutText => Strings.Search_OnlineFilteredOutText;
 
     /// <summary>
     /// The title of the sheet of the sources of an album.
     /// </summary>
-    public const string AlbumSourcesTitle = "Источники альбома";
+    public static string AlbumSourcesTitle => Strings.Search_OnlineAlbumSourcesTitle;
 
     /// <summary>
     /// The name of the line of the sources for TalkBack.
     /// </summary>
-    public const string SourcesStatusName = "Состояние источников";
+    public static string SourcesStatusName => Strings.Search_OnlineSourcesStatusName;
 
 
     /// <summary>

@@ -12,6 +12,7 @@ using PocketMusic.Core.Recommendations.Stats;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 
 namespace PocketMusic.Stats;
@@ -52,20 +53,20 @@ public sealed class StatisticsView : UserControl
     public StatisticsView(StatisticsViewModel model)
     {
         _model = model;
-        _listening = Ui.Segment("Прослушивания", "StatsListening", () => model.SelectSegment(false));
-        _recommendations = Ui.Segment("Рекомендации", "StatsRecommendations", () => model.SelectSegment(true));
+        _listening = Ui.Segment(Strings.Stats_Listening, "StatsListening", () => model.SelectSegment(false));
+        _recommendations = Ui.Segment(Strings.Stats_Recommendations, "StatsRecommendations", () => model.SelectSegment(true));
         var segments = new AdaptiveGridPanel { Margin = new Thickness(16, 0), MaxWidth = 448, Children = { _listening, _recommendations } };
         _days = new()
         {
-            [ListeningPeriod.Week] = Period("7 дней", () => model.SelectPeriod(ListeningPeriod.Week)),
-            [ListeningPeriod.Month] = Period("30 дней", () => model.SelectPeriod(ListeningPeriod.Month)),
-            [ListeningPeriod.Year] = Period("Год", () => model.SelectPeriod(ListeningPeriod.Year)),
-            [ListeningPeriod.All] = Period("Всё время", () => model.SelectPeriod(ListeningPeriod.All)),
+            [ListeningPeriod.Week] = Period(Strings.Stats_Days7, () => model.SelectPeriod(ListeningPeriod.Week)),
+            [ListeningPeriod.Month] = Period(Strings.Stats_Days30, () => model.SelectPeriod(ListeningPeriod.Month)),
+            [ListeningPeriod.Year] = Period(Strings.Stats_Year, () => model.SelectPeriod(ListeningPeriod.Year)),
+            [ListeningPeriod.All] = Period(Strings.Stats_AllTime, () => model.SelectPeriod(ListeningPeriod.All)),
         };
         _weeks = new()
         {
-            [RecommendationPeriod.Week] = Period("Неделя", () => model.SelectPeriod(RecommendationPeriod.Week)),
-            [RecommendationPeriod.FourWeeks] = Period("4 недели", () => model.SelectPeriod(RecommendationPeriod.FourWeeks)),
+            [RecommendationPeriod.Week] = Period(Strings.Stats_Week, () => model.SelectPeriod(RecommendationPeriod.Week)),
+            [RecommendationPeriod.FourWeeks] = Period(Strings.Stats_FourWeeks, () => model.SelectPeriod(RecommendationPeriod.FourWeeks)),
         };
         _listeningPeriods = Periods(_days.Values);
         _recommendationPeriods = Periods(_weeks.Values);
@@ -120,11 +121,11 @@ public sealed class StatisticsView : UserControl
         {
             ReportState.Ready => ShowList(),
             ReportState.Skeleton => Skeletons(recommendations),
-            ReportState.Empty => Message(new EmptyState(Icons.BarChart, "Пока нечего показывать",
-                "Статистика появится после первых прослушиваний", "К библиотеке", _model.Library)),
-            ReportState.EmptyPeriod => Message(new EmptyState(Icons.BarChart, "За этот период прослушиваний нет", "")),
-            ReportState.Error => Message(new ErrorState("Не удалось посчитать статистику", "Попробуйте ещё раз.",
-                "Не удалось прочитать данные на телефоне.", new RelayCommand(() => _ = _model.RefreshAsync()))),
+            ReportState.Empty => Message(new EmptyState(Icons.BarChart, Strings.Stats_EmptyTitle,
+                Strings.Stats_EmptyText, Strings.Stats_ToLibrary, _model.Library)),
+            ReportState.EmptyPeriod => Message(new EmptyState(Icons.BarChart, Strings.Stats_EmptyPeriod, "")),
+            ReportState.Error => Message(new ErrorState(Strings.Stats_Failed, Strings.Stats_TryAgain,
+                Strings.Stats_ReadFailed, new RelayCommand(() => _ = _model.RefreshAsync()))),
             _ => null,
         };
     }
@@ -164,7 +165,7 @@ public sealed class StatisticsView : UserControl
         if (!recommendations)
         {
             placeholders.Children.Add(new Skeleton { Height = 72, Margin = new Thickness(0, 8) });
-            var heading = Ui.Paragraph("Исполнители", "Title2");
+            var heading = Ui.Paragraph(Strings.Stats_Artists, "Title2");
             heading.Margin = new Thickness(0, 16, 0, 4);
             placeholders.Children.Add(heading);
         }

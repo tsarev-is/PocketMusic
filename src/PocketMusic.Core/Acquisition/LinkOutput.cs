@@ -12,6 +12,17 @@ public sealed record LinkCollection(DownloadItem Parent, IReadOnlyList<DownloadI
 
 internal static class LinkOutput
 {
+    /// <summary>
+    /// The title of a track the source gives no title for.
+    /// </summary>
+    /// <param name="number">
+    /// Its number in the list, from 1.
+    /// </param>
+    /// <returns>
+    /// «Track 3», «Трек 3».
+    /// </returns>
+    internal static string Untitled(int number) => Resources.CoreText.Format(Resources.CoreStrings.Tracks_Untitled, number);
+
     // Unclassified addresses can point at an entire feed. Read one extra entry to detect overflow.
     internal const int DiscoveryLimit = 100;
 
@@ -62,7 +73,7 @@ internal static class LinkOutput
             var url = e.Text("webpage_url") ?? e.Text("url");
             if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || parsed.Scheme is not ("http" or "https"))
                 url = owner.Source is "YouTube" or "YouTubeMusic" && id is not null ? "https://www.youtube.com/watch?v=" + Uri.EscapeDataString(id) : null;
-            tracks.Add(new DownloadItem(owner.Source!, id, url, name ?? $"Трек {index}", Artist(e) ?? artist, album ? title : null, index, duration)
+            tracks.Add(new DownloadItem(owner.Source!, id, url, name ?? Untitled(index), Artist(e) ?? artist, album ? title : null, index, duration)
             {
                 Artwork = WithThumbnails(e),
                 Link = new(LinkType.Track, album ? artist : null, album ? year : null, album ? index : null, EditionMismatch: mismatch),

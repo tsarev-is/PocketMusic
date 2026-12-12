@@ -6,7 +6,7 @@ Requires Android 14 or newer (arm64).
 
 ## Features
 
-Pocket Music plays the music you keep in the phone's own folder `Music/PocketMusic` (see "Collection"). The interface is in Russian.
+Pocket Music plays the music you keep in the phone's own folder `Music/PocketMusic` (see "Collection"). The interface is in English and Russian (see "Language"); this README names screens by their Russian titles.
 
 - Four tabs: «Главная» (Continue, recently added, Favorites; the gear opens the settings), «Поиск», «Библиотека» and «Загрузки». Tap the mini player or swipe up to open «Сейчас играет». Swipe down to collapse it. Swiping sideways on the title switches tracks.
 - «Статистика» on Home shows listening time, counted plays, distinct artists and the top ten artists, albums and tracks. It groups plays by the local day recorded when they started. Previews and imported history are excluded. Hidden tracks still contribute to totals. The «Рекомендации» segment reads weekly counters, the baseline comparison and popularity distributions when the on-device recommendation engine has recorded them. The screen makes no network requests.
@@ -31,6 +31,15 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Import: «Поделиться», «Добавить файлы», ZIP archives and the search for music elsewhere on the phone (see "Import").
 - Settings: playback, storage (usage, cache, trash, hidden tracks, «Найти музыку на телефоне», «Здоровье библиотеки»), backups, appearance (theme, color from the cover) and about (version, licenses, «Диагностика»: the latest ends of the app and the local log to share).
 - Backups: a daily two-part snapshot, restore after a reinstall, playlists as M3U8 (see "Backups, playlists and restore").
+
+## Language
+
+- The interface, notifications, the widget and Android Auto are in English or Russian. The language chosen for Pocket Music in the system settings («Языки приложений», App languages) wins; otherwise the first system language is used when it is English or Russian, and English for any other (a German system with Russian second gets English).
+- «Настройки → Оформление → Язык» shows the language («Как в системе: English», «Как в системе: Русский», «English», «Русский») and opens the system choice for Pocket Music.
+- A change applies at once: the screen is rebuilt with the same tab, page and «Сейчас играет», the music goes on, and the notification, its channel names, the widget and Android Auto switch too.
+- Names the app made (mixes, «Мой год», «Итоги месяца», the mood of the week, the unknown artist) follow the language; names you gave stay as they are. Track titles, artists, genres, lyrics and podcast texts are never translated, and the diagnostic log stays in English.
+- Counts, sizes, durations and dates follow the language: «21 трек», «1 ч 12 мин» in Russian, "21 tracks", "1 h 12 min" in English.
+- Texts live in `src/PocketMusic/Resources/Strings.resx` (English) and `Strings.ru.resx` (Russian), the core's in `src/PocketMusic.Core/Resources/CoreStrings*.resx`, Android's in `values*/strings.xml`. `scripts/list-ui-literals.sh` lists Russian string literals left in the code; `InterfaceTextTests` fails on any outside `scripts/ui-literal-exceptions.txt`, on a key without both translations or with different placeholders, and on a long dash, arrow or check mark in either language.
 
 ## Build
 
@@ -335,7 +344,7 @@ The «Поиск» tab searches the collection on the phone only: artists, album
 - Lyrics are searched in the same `track_fts` table: every line is a row of its own above the rows of names (`SearchSchema.LyricsRowBase`), and its words carry a mark, so a word of a song is never mixed with the same word of a name. «В текстах» finds the words in a row, then within one line; a word that more than 1000 lines hold lists its tracks in library order.
 - Every search writes its time to logcat: `adb logcat -s PocketMusic | grep PM_PERF` shows `PM_PERF search <ms> ms chars=<n>`.
 - Recent queries (20) and recently opened objects (10) stay on the phone, only in the private part of a backup. «Очистить историю» removes both.
-- Voice input uses the recogniser that works on the device (Russian, `createOnDeviceSpeechRecognizer`); the microphone permission is asked at the first touch of the microphone. Without it, or without an installed offline language, the keyboard opens.
+- Voice input uses the recogniser that works on the device in the interface language (`createOnDeviceSpeechRecognizer`); the microphone permission is asked at the first touch of the microphone. Without it, or without an installed offline language, the keyboard opens.
 
 ### Find and download
 

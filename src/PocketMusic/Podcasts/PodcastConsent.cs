@@ -12,9 +12,9 @@ namespace PocketMusic.Podcasts;
 
 public sealed class PodcastConsent(ExternalServices services, ILogger<PodcastConsent> logger)
 {
-    internal const string SearchName = "Поиск подкастов через iTunes";
-    internal const string Explanation = "Ленты, обложки и эпизоды запрашиваются с серверов авторов и счётчиков скачиваний. Они видят адрес телефона и выбранные эпизоды. История прослушиваний музыки и коллекция не отправляются. Ночное обновление включается отдельно.";
-    internal const string SearchExplanation = "Текст, который вы ввели, уходит в Apple (itunes.apple.com) вместе с адресом телефона. История прослушиваний, подписки и коллекция не отправляются.";
+    internal static string SearchName => Strings.Podcasts_SearchName;
+    internal static string Explanation => Strings.Podcasts_Explanation;
+    internal static string SearchExplanation => Strings.Podcasts_SearchExplanation;
     internal OperationGrant Main => services.Podcasts;
     internal OperationGrant Search => services.PodcastSearch;
     internal OperationGrant Night => services.PodcastNightRefresh;
@@ -31,15 +31,15 @@ public sealed class PodcastConsent(ExternalServices services, ILogger<PodcastCon
         var name = grant == Search ? "PodcastSearch" : "Podcast";
         var text = SettingsLayout.Text(grant == Search ? SearchExplanation : Explanation);
         text.Name = name + "ConsentSheet";
-        var enable = SettingsLayout.Button("Включить", () =>
+        var enable = SettingsLayout.Button(Strings.Podcasts_Enable, () =>
         {
             host.TryCloseTop();
             _ = SetAsync(grant, true, accepted);
         }, "primary");
         enable.Name = name + "ConsentAccept";
-        var later = SettingsLayout.Button("Не сейчас", () => host.TryCloseTop());
+        var later = SettingsLayout.Button(Strings.Podcasts_NotNow, () => host.TryCloseTop());
         later.Name = name + "ConsentLater";
-        host.Show(new BottomSheet(SettingsLayout.Heading("Что уходит наружу"), text,
+        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_WhatGoesOut), text,
             new StackPanel { Children = { enable, later } }));
     }
 
@@ -76,9 +76,9 @@ public sealed class PodcastConsent(ExternalServices services, ILogger<PodcastCon
             row.DetachedFromVisualTree += (_, _) => { grant.Changed -= Changed; Main.Changed -= Changed; };
             section.Children.Add(row);
         }
-        Add(Main, "Подкасты", "Ленты, обложки и эпизоды с серверов авторов", "PodcastsSwitch");
-        Add(Search, SearchName, "В Apple уходит только текст по нажатию «Найти»", "PodcastSearchSwitch");
-        Add(Night, "Обновлять подкасты ночью", "С 02:00 до 05:00 по Wi-Fi без тарификации, на зарядке и без музыки", "PodcastNightSwitch");
+        Add(Main, Strings.Podcasts_Title, Strings.Podcasts_MainHint, "PodcastsSwitch");
+        Add(Search, SearchName, Strings.Podcasts_SearchHint, "PodcastSearchSwitch");
+        Add(Night, Strings.Podcasts_Night, Strings.Podcasts_NightHint, "PodcastNightSwitch");
         return section;
     }
 }

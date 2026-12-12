@@ -1,5 +1,7 @@
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Search;
 
@@ -11,67 +13,69 @@ public static class SearchTexts
     /// <summary>
     /// Placeholder of the query field.
     /// </summary>
-    public const string Placeholder = "Исполнитель, альбом, трек или текст";
+    public static string Placeholder => Strings.Search_Placeholder;
 
     /// <summary>
     /// Accessible name of the field.
     /// </summary>
-    public const string FieldName = "Поиск в коллекции";
+    public static string FieldName => Strings.Search_FieldName;
 
     /// <summary>
     /// Name of the button that clears the field.
     /// </summary>
-    public const string Clear = "Очистить";
+    public static string Clear => Strings.Search_Clear;
 
     /// <summary>
     /// Name of the microphone button.
     /// </summary>
-    public const string Voice = "Голосовой ввод";
+    public static string Voice => Strings.Search_Voice;
 
     /// <summary>
     /// Text of the field while the phone listens.
     /// </summary>
-    public const string Listening = "Слушаю…";
+    public static string Listening => Strings.Search_Listening;
 
     /// <summary>
     /// Chip «Всё».
     /// </summary>
-    public const string ChipAll = "Всё";
+    public static string ChipAll => Strings.Search_ChipAll;
 
     /// <summary>
     /// Chip «Исполнители».
     /// </summary>
-    public const string ChipArtists = "Исполнители";
+    public static string ChipArtists => Strings.Search_ChipArtists;
 
     /// <summary>
     /// Chip «Альбомы».
     /// </summary>
-    public const string ChipAlbums = "Альбомы";
+    public static string ChipAlbums => Strings.Search_ChipAlbums;
 
     /// <summary>
     /// Chip «Треки».
     /// </summary>
-    public const string ChipTracks = "Треки";
+    public static string ChipTracks => Strings.Search_ChipTracks;
 
     /// <summary>
     /// Chip «Плейлисты».
     /// </summary>
-    public const string ChipPlaylists = "Плейлисты";
+    public static string ChipPlaylists => Strings.Search_ChipPlaylists;
 
     /// <summary>
     /// Chip «Тексты».
     /// </summary>
-    public const string ChipLyrics = "Тексты";
+    public static string ChipLyrics => Strings.Search_ChipLyrics;
 
     /// <summary>
     /// Section «В текстах»: its title, the button of a result, and what it says while the index of the lyrics is built.
     /// </summary>
-    public const string InLyrics = "В текстах", PlayFromLine = "Играть с этой строки", LyricsIndexing = "Индекс текстов строится";
+    public static string InLyrics => Strings.Search_InLyrics;
+    public static string PlayFromLine => Strings.Search_PlayFromLine;
+    public static string LyricsIndexing => Strings.Search_LyricsIndexing;
 
     /// <summary>
     /// The chip «Тексты» without results.
     /// </summary>
-    public const string NoLyricsFound = "В текстах ничего не найдено";
+    public static string NoLyricsFound => Strings.Search_NoLyricsFound;
 
     /// <summary>
     /// The button of the empty chip «Тексты»: «Найти „группа крови“ в сети».
@@ -82,7 +86,7 @@ public static class SearchTexts
     /// <returns>
     /// The label.
     /// </returns>
-    public static string FindInNetwork(string query) => $"Найти „{query}“ в сети";
+    public static string FindInNetwork(string query) => Loc.Format(Strings.Search_FindInNetwork, query);
 
     /// <summary>
     /// What TalkBack reads for a result of «В текстах»: «Трек „Группа крови“, Кино, в тексте: „Группа крови на рукаве“».
@@ -103,7 +107,7 @@ public static class SearchTexts
     /// The phrase.
     /// </returns>
     public static string SpeakLyricsHit(string title, string artist, string line, string? reason = null) =>
-        $"Трек „{title}“, {artist}, в тексте: „{line}“" + (reason is null ? string.Empty : ", " + reason);
+        Loc.Format(Strings.Search_SpeakLyricsHit, title, artist, line) + (reason is null ? string.Empty : ", " + reason);
 
     /// <summary>
     /// What TalkBack reads for «Играть с этой строки» of a result.
@@ -119,132 +123,132 @@ public static class SearchTexts
     /// <summary>
     /// Heading of the best result.
     /// </summary>
-    public const string BestResult = "Лучший результат";
+    public static string BestResult => Strings.Search_BestResult;
 
     /// <summary>
     /// Section of folders.
     /// </summary>
-    public const string Folders = "Папки";
+    public static string Folders => Strings.Search_Folders;
 
     /// <summary>
     /// Button of a section that has more results.
     /// </summary>
-    public const string ShowAll = "Показать все";
+    public static string ShowAll => Strings.Search_ShowAll;
 
     /// <summary>
     /// Button that plays the best result.
     /// </summary>
-    public const string Play = "Играть";
+    public static string Play => Strings.Search_Play;
 
     /// <summary>
     /// Section of recent queries.
     /// </summary>
-    public const string RecentQueries = "Недавние запросы";
+    public static string RecentQueries => Strings.Search_RecentQueries;
 
     /// <summary>
     /// Section of recently opened objects.
     /// </summary>
-    public const string RecentObjects = "Недавно открытое";
+    public static string RecentObjects => Strings.Search_RecentObjects;
 
     /// <summary>
     /// Section of genre tiles.
     /// </summary>
-    public const string Genres = "Жанры";
+    public static string Genres => Strings.Search_Genres;
 
     /// <summary>
     /// Button that clears the history.
     /// </summary>
-    public const string ClearHistory = "Очистить историю";
+    public static string ClearHistory => Strings.Search_ClearHistory;
 
     /// <summary>
     /// Title of the confirmation sheet.
     /// </summary>
-    public const string ClearHistoryTitle = "Очистить историю поиска?";
+    public static string ClearHistoryTitle => Strings.Search_ClearHistoryTitle;
 
     /// <summary>
     /// Text of the confirmation sheet.
     /// </summary>
-    public const string ClearHistoryText = "Недавние запросы и недавно открытое будут удалены. Это нельзя отменить.";
+    public static string ClearHistoryText => Strings.Search_ClearHistoryText;
 
     /// <summary>
     /// Confirming button of the sheet.
     /// </summary>
-    public const string ClearConfirm = "Очистить";
+    public static string ClearConfirm => Strings.Search_ClearConfirm;
 
     /// <summary>
     /// Cancelling button of the sheet.
     /// </summary>
-    public const string Cancel = "Отмена";
+    public static string Cancel => Strings.Search_Cancel;
 
     /// <summary>
     /// Title while the index is being built and nothing was found.
     /// </summary>
-    public const string IndexingTitle = "Коллекция ещё индексируется";
+    public static string IndexingTitle => Strings.Search_IndexingTitle;
 
     /// <summary>
     /// Explanation while the index is being built and nothing was found.
     /// </summary>
-    public const string IndexingText = "Результаты появятся, когда поиск будет готов.";
+    public static string IndexingText => Strings.Search_IndexingText;
 
     /// <summary>
     /// Line above results that may be incomplete.
     /// </summary>
-    public const string IndexingPartial = "Коллекция ещё индексируется. Результаты могут быть неполными";
+    public static string IndexingPartial => Strings.Search_IndexingPartial;
 
     /// <summary>
     /// Hint of the «Ничего не найдено» state.
     /// </summary>
-    public const string NothingFoundHint = "Проверьте написание или попробуйте другое слово.";
+    public static string NothingFoundHint => Strings.Search_NothingFoundHint;
 
     /// <summary>
     /// Button of the «Ничего не найдено» state.
     /// </summary>
-    public const string ClearQuery = "Очистить запрос";
+    public static string ClearQuery => Strings.Search_ClearQuery;
 
     /// <summary>
     /// Title of the state of an empty collection.
     /// </summary>
-    public const string CollectionEmptyTitle = "Коллекция пуста";
+    public static string CollectionEmptyTitle => Strings.Search_CollectionEmptyTitle;
 
     /// <summary>
     /// Explanation of the state of an empty collection.
     /// </summary>
-    public const string CollectionEmptyText = "Добавьте файлы, и они появятся в поиске.";
+    public static string CollectionEmptyText => Strings.Search_CollectionEmptyText;
 
     /// <summary>
     /// Button of the state of an empty collection.
     /// </summary>
-    public const string AddFiles = "Добавить файлы";
+    public static string AddFiles => Strings.Search_AddFiles;
 
     /// <summary>
     /// Title of the error state.
     /// </summary>
-    public const string ErrorTitle = "Не удалось выполнить поиск";
+    public static string ErrorTitle => Strings.Search_ErrorTitle;
 
     /// <summary>
     /// Explanation of the error state.
     /// </summary>
-    public const string ErrorText = "Музыка продолжает играть. Попробуйте ещё раз.";
+    public static string ErrorText => Strings.Search_ErrorText;
 
     /// <summary>
     /// Button of the error state.
     /// </summary>
-    public const string Retry = "Повторить";
+    public static string Retry => Strings.Search_Retry;
 
     /// <summary>
     /// Message when the microphone is not allowed.
     /// </summary>
-    public const string NoMicrophone = "Нет доступа к микрофону";
+    public static string NoMicrophone => Strings.Search_NoMicrophone;
 
     /// <summary>
     /// Message when the phone cannot recognise speech on the device.
     /// </summary>
-    public const string VoiceUnavailable = "Голосовой ввод недоступен без офлайн-распознавания";
+    public static string VoiceUnavailable => Strings.Search_VoiceUnavailable;
 
     /// <summary>
     /// Message when nothing was recognised.
     /// </summary>
-    public const string NothingHeard = "Не удалось распознать речь";
+    public static string NothingHeard => Strings.Search_NothingHeard;
 
     /// <summary>
     /// Title of a search state, for example «Ничего не найдено по „qwzx“».
@@ -255,7 +259,7 @@ public static class SearchTexts
     /// <returns>
     /// The title.
     /// </returns>
-    public static string NothingFound(string query) => $"Ничего не найдено по „{query}“";
+    public static string NothingFound(string query) => Loc.Format(Strings.Search_NothingFound, query);
 
     /// <summary>
     /// Name of the source of a queue started from the results, for «Играет из …».
@@ -266,7 +270,7 @@ public static class SearchTexts
     /// <returns>
     /// The name.
     /// </returns>
-    public static string PlayingFrom(string query) => $"поиска „{query.Trim()}“";
+    public static string PlayingFrom(string query) => Loc.Format(Strings.Search_PlayingFrom, query.Trim());
 
     /// <summary>
     /// Name of the button that removes a recent query.
@@ -277,7 +281,7 @@ public static class SearchTexts
     /// <returns>
     /// The name.
     /// </returns>
-    public static string RemoveQuery(string query) => $"Удалить запрос „{query}“";
+    public static string RemoveQuery(string query) => Loc.Format(Strings.Search_RemoveQuery, query);
 
     /// <summary>
     /// Name of a «Показать все» button.
@@ -302,7 +306,7 @@ public static class SearchTexts
     /// <returns>
     /// The text.
     /// </returns>
-    public static string ArtistLine(int albums, int tracks) => $"{RuPlural.Album.Count(albums)} · {RuPlural.Track.Count(tracks)}";
+    public static string ArtistLine(int albums, int tracks) => $"{Nouns.Album.Count(albums)} · {Nouns.Track.Count(tracks)}";
 
     /// <summary>
     /// Second line of an album.
@@ -331,7 +335,7 @@ public static class SearchTexts
     /// <returns>
     /// The phrase.
     /// </returns>
-    public static string SpeakArtist(string name) => $"Исполнитель {name}";
+    public static string SpeakArtist(string name) => Loc.Format(Strings.Search_SpeakArtist, name);
 
     /// <summary>
     /// Phrase TalkBack reads for an album.
@@ -346,7 +350,7 @@ public static class SearchTexts
     /// The phrase.
     /// </returns>
     public static string SpeakAlbum(string title, string artist) =>
-        string.IsNullOrEmpty(artist) ? $"Альбом {title}" : $"Альбом {title}, исполнитель {artist}";
+        string.IsNullOrEmpty(artist) ? Loc.Format(Strings.Search_SpeakAlbum, title) : Loc.Format(Strings.Search_SpeakAlbumWithArtist, title, artist);
 
     /// <summary>
     /// Phrase TalkBack reads for a track.
@@ -381,7 +385,7 @@ public static class SearchTexts
     /// <returns>
     /// The phrase.
     /// </returns>
-    public static string SpeakPlaylist(string name, int tracks) => $"Плейлист {name}, {RuPlural.Track.Count(tracks)}";
+    public static string SpeakPlaylist(string name, int tracks) => Loc.Format(Strings.Search_SpeakPlaylist, name, Nouns.Track.Count(tracks));
 
     /// <summary>
     /// Phrase TalkBack reads for a folder.
@@ -395,7 +399,7 @@ public static class SearchTexts
     /// <returns>
     /// The phrase.
     /// </returns>
-    public static string SpeakFolder(string name, int tracks) => $"Папка {name}, {RuPlural.Track.Count(tracks)}";
+    public static string SpeakFolder(string name, int tracks) => Loc.Format(Strings.Search_SpeakFolder, name, Nouns.Track.Count(tracks));
 
     /// <summary>
     /// Phrase TalkBack reads for a genre tile.
@@ -409,5 +413,5 @@ public static class SearchTexts
     /// <returns>
     /// The phrase.
     /// </returns>
-    public static string SpeakGenre(string name, int tracks) => $"Жанр {name}, {RuPlural.Track.Count(tracks)}";
+    public static string SpeakGenre(string name, int tracks) => Loc.Format(Strings.Search_SpeakGenre, name, Nouns.Track.Count(tracks));
 }

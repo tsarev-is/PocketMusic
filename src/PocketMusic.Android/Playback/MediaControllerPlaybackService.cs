@@ -140,7 +140,7 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     public Task ReplacePreviewStream(PreviewItem item) => Send(PlaybackSessionCommand.ReplacePreview, args => PutPreview(args, item));
     public Task EndPreview(bool restore = true) => Send(PlaybackSessionCommand.EndPreview, args => args.PutBoolean("restore", restore));
 
-    public Task StartRadio(PocketMusic.Core.Radio.RadioStation station) => Send(PlaybackSessionCommand.StartRadio, args =>
+    public Task StartRadio(PocketMusic.Core.InternetRadio.RadioStation station) => Send(PlaybackSessionCommand.StartRadio, args =>
     {
         args.PutString("source", station.Source.ToString());
         args.PutString("sourceId", station.SourceId);

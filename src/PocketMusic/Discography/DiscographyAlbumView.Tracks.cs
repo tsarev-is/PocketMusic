@@ -13,6 +13,7 @@ using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
 using PocketMusic.Player;
+using PocketMusic.Resources;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -43,7 +44,7 @@ internal sealed partial class DiscographyAlbumView
         row.Tag = state;
         var status = owned ? null : closed ? Restriction(edition, track) : job switch
         {
-            _ when percent.HasValue => $"Скачивается · {percent}%",
+            _ when percent.HasValue => Loc.Format(Strings.Discography_DownloadingPercent, percent),
             { Reason: DownloadReason.NoMatchingCopy } => DiscographyText.NoSource,
             null or { State: DownloadState.Cancelled or DownloadState.Imported } => null,
             _ => DownloadTexts.Status(job),
@@ -76,7 +77,7 @@ internal sealed partial class DiscographyAlbumView
 
         if (await _pages.Downloads.StartTrackAsync(edition, track.Position, found, _model.Cover, from) is { } id)
         {
-            _pages.Message("Трек добавлен в загрузки", OnlineSearchTexts.Open, () => _pages.Shell?.SelectTab(TabId.Downloads));
+            _pages.Message(Strings.Discography_TrackAdded, OnlineSearchTexts.Open, () => _pages.Shell?.SelectTab(TabId.Downloads));
             _awaitingChoice = id;
             await _model.RefreshJobAsync();
         }
@@ -103,7 +104,7 @@ internal sealed partial class DiscographyAlbumView
 
         if (_pages.Offline)
         {
-            _pages.Message("Нет сети");
+            _pages.Message(Strings.Discography_NoNetwork);
             return;
         }
 
@@ -185,19 +186,19 @@ internal sealed partial class DiscographyAlbumView
         var closed = track.StreamAvailable == false || track.SoundCloudCopy is { Restriction: not SourceRestriction.None };
         if (owned is { } local)
         {
-            Add("Играть следующим", Icons.PlayArrow, () => _pages.Playback.PlayNext([local.Id], track.Title));
-            Add("В конец очереди", Icons.PlaylistAdd, () => _pages.Playback.AddToEnd([local.Id]));
+            Add(Strings.Discography_PlayNext, Icons.PlayArrow, () => _pages.Playback.PlayNext([local.Id], track.Title));
+            Add(Strings.Discography_AddToEnd, Icons.PlaylistAdd, () => _pages.Playback.AddToEnd([local.Id]));
         }
         else if (enabled && closed)
             subtitle = Restriction(edition, track);
         else if (enabled && job is { State: DownloadState.Failed } && DownloadActions.For(job).Contains(DownloadAction.Retry))
             Add(DiscographyText.Retry, Icons.Download, () => _pages.Queue.RetryAsync(job.Id));
         else if (enabled && (job is null || job.IsFinished) && (known is not null || EditionTrackCopies.CanFind(edition)))
-            Add("Скачать трек", Icons.Download, () => DownloadTrackAsync(edition, track));
+            Add(Strings.Discography_DownloadTrack, Icons.Download, () => DownloadTrackAsync(edition, track));
         if (job is { State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired, CandidatesJson: not null } && enabled)
-            actions.Add(new("Выбрать копию", Icons.LibraryMusic, () => { ShowChoice(host, job); return null; }));
+            actions.Add(new(Strings.Discography_ChooseCopy, Icons.LibraryMusic, () => { ShowChoice(host, job); return null; }));
         if (job is not null && DownloadStateMachine.IsUnfinished(job.State) && job.State != DownloadState.Publishing)
-            Add("Отменить", Icons.Close, () => _pages.Queue.CancelAsync(job.Id));
+            Add(Strings.Discography_Cancel, Icons.Close, () => _pages.Queue.CancelAsync(job.Id));
         var url = known?.Raw.PageUrl ?? known?.Raw.Url ?? track.SourceUrl ??
             (known is { Raw.Source: "YouTube" or "YouTubeMusic" } ? NetworkDownloads.UrlOf(known.Raw) : null);
         var open = edition.Source == SourceIds.Bandcamp ? OnlineSearchTexts.OpenBandcamp :
@@ -210,7 +211,7 @@ internal sealed partial class DiscographyAlbumView
             {
                 if (_pages.Offline)
                 {
-                    _pages.Message("Нет сети");
+                    _pages.Message(Strings.Discography_NoNetwork);
                     return;
                 }
                 if (await FindAsync(edition, track, CancellationToken.None) is { } found)
@@ -263,7 +264,7 @@ internal sealed partial class DiscographyAlbumView
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _pages.Logger<DiscographyAlbumView>().LogWarning(ex, "The album track action failed.");
-            _pages.Message("Не удалось выполнить действие");
+            _pages.Message(Strings.Discography_ActionFailed);
         }
     }
 }

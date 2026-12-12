@@ -78,7 +78,7 @@ internal static class PlayerSheets
         Add(ShellTexts.Timer30, SleepChoice.Minutes30, "Timer30");
         Add(ShellTexts.Timer45, SleepChoice.Minutes45, "Timer45");
         Add(ShellTexts.Timer60, SleepChoice.Minutes60, "Timer60");
-        Add(model.Session.State.Episode is null ? ShellTexts.TimerEndOfTrack : "До конца эпизода", SleepChoice.EndOfTrack, "TimerEndOfTrack");
+        Add(model.Session.State.Episode is null ? ShellTexts.TimerEndOfTrack : Strings.Player_TimerEndOfEpisode, SleepChoice.EndOfTrack, "TimerEndOfTrack");
         if (model.IsTimerActive)
         {
             Add(ShellTexts.TimerOff, SleepChoice.Off, "TimerOff");

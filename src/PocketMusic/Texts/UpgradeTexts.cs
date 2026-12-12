@@ -1,5 +1,6 @@
 using PocketMusic.Core.Text;
 using PocketMusic.Core.Upgrades;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -8,87 +9,90 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class UpgradeTexts
 {
-    internal const string Title = "Улучшения",
-        Pilot = "Проба улучшений",
-        PilotHint = "Приложение проверит на вашем списке, стоит ли искать копии лучше без нажатия",
-        PilotIntro = "Выберите скачанные треки ниже цели качества. Приложение поищет для них копии лучше в YouTube Music и посчитает, есть ли от этого польза. Треков не из списка проба не касается.",
-        PilotLimits = "Только на зарядке и в сети без тарификации, не больше 5 треков и 50 МБ в сутки.",
-        NothingBelow = "Подходящих треков нет",
-        NothingBelowText = "Пробе нужны скачанные из YouTube Music треки ниже цели качества",
-        ConfirmList = "Подтвердить список",
-        ChangeList = "Изменить список",
-        Allow = "Разрешить пробу",
-        NotNow = "Не сейчас",
-        ConsentTitle = "Согласие на пробу",
-        ConsentSends = "В YouTube Music уходят исполнитель и название треков из вашего списка, затем ID выбранной копии. История прослушиваний не отправляется.",
-        ConsentGood = "Когда трек уже звучит хорошо, Pocket Music больше не ищет копию.",
-        ConsentSwap = "Файл заменяется сам, только если проверка подтвердила ту же версию. Прежний файл 30 дней лежит в корзине.",
-        ConsentStop = "Остановить пробу можно в любой момент.",
-        Stop = "Остановить пробу",
-        Report = "Итог пробы",
-        CloseReport = "Закрыть итог",
-        AwaitsCheck = "Пока недоступна",
-        AwaitsCheckText = "Сравнение копий ещё настраивается. Пока оно не может само подтвердить ту же версию, каждая копия ждала бы вашего решения, и проба зря тратила бы трафик. Она станет доступна с обновлением приложения.",
-        Decision = "Работа без нажатия",
-        Passes = "Подходит для работы без нажатия",
-        Failed = "Не удалось открыть улучшения";
+    internal static string Title => Strings.Upgrades_Title;
+    internal static string Pilot => Strings.Upgrades_Pilot;
+    internal static string PilotHint => Strings.Upgrades_PilotHint;
+    internal static string PilotIntro => Strings.Upgrades_PilotIntro;
+    internal static string PilotLimits => Strings.Upgrades_PilotLimits;
+    internal static string NothingBelow => Strings.Upgrades_NothingBelow;
+    internal static string NothingBelowText => Strings.Upgrades_NothingBelowText;
+    internal static string ConfirmList => Strings.Upgrades_ConfirmList;
+    internal static string ChangeList => Strings.Upgrades_ChangeList;
+    internal static string Allow => Strings.Upgrades_Allow;
+    internal static string NotNow => Strings.Upgrades_NotNow;
+    internal static string ConsentTitle => Strings.Upgrades_ConsentTitle;
+    internal static string ConsentSends => Strings.Upgrades_ConsentSends;
+    internal static string ConsentGood => Strings.Upgrades_ConsentGood;
+    internal static string ConsentSwap => Strings.Upgrades_ConsentSwap;
+    internal static string ConsentStop => Strings.Upgrades_ConsentStop;
+    internal static string Stop => Strings.Upgrades_Stop;
+    internal static string Report => Strings.Upgrades_Report;
+    internal static string CloseReport => Strings.Upgrades_CloseReport;
+    internal static string AwaitsCheck => Strings.Upgrades_AwaitsCheck;
+    internal static string AwaitsCheckText => Strings.Upgrades_AwaitsCheckText;
+    internal static string Decision => Strings.Upgrades_Decision;
+    internal static string Passes => Strings.Upgrades_Passes;
+    internal static string Failed => Strings.Upgrades_Failed;
 
-    internal const string Marks = "Отметки Soulseek",
-        MarksList = "Отмеченные для улучшения",
-        MarksHint = "Поиск отмеченных треков, пока клиент Soulseek подключён",
-        MarksConsentSends = "В сеть Soulseek уходят исполнитель и название отмеченных треков.",
-        MarksConsentWhen = "Поиск идёт, только когда Soulseek уже подключён по другой причине, и не чаще, чем разрешает сервер. Сам он клиент не подключает.",
-        MarksConsentPress = "Найденное появится в «Нужна проверка». Загрузка начнётся только по вашему нажатию.",
-        MarksAllow = "Искать по отметкам",
-        MarksLowYield = "Поиск по отметкам почти ничего не находит",
-        MarksEmpty = "Отмеченных треков нет",
-        MarksEmptyText = "Откройте «О треке» и выберите «Искать лучше в Soulseek»",
-        MarkTrack = "Искать лучше в Soulseek",
-        Marked = "Трек отмечен",
-        MarkedButOff = "Трек отмечен. Поиск по отметкам выключен",
-        OpenMarks = "Открыть",
-        Unmark = "Убрать отметку",
-        NotSuitable = "Не подходит",
-        FindChanged = "Файл трека или копия уже другие. Посмотрите список снова";
+    internal static string Marks => Strings.Upgrades_Marks;
+    internal static string MarksList => Strings.Upgrades_MarksList;
+    internal static string MarksHint => Strings.Upgrades_MarksHint;
+    internal static string MarksConsentSends => Strings.Upgrades_MarksConsentSends;
+    internal static string MarksConsentWhen => Strings.Upgrades_MarksConsentWhen;
+    internal static string MarksConsentPress => Strings.Upgrades_MarksConsentPress;
+    internal static string MarksAllow => Strings.Upgrades_MarksAllow;
+    internal static string MarksLowYield => Strings.Upgrades_MarksLowYield;
+    internal static string MarksEmpty => Strings.Upgrades_MarksEmpty;
+    internal static string MarksEmptyText => Strings.Upgrades_MarksEmptyText;
+    internal static string MarkTrack => Strings.Upgrades_MarkTrack;
+    internal static string Marked => Strings.Upgrades_Marked;
+    internal static string MarkedButOff => Strings.Upgrades_MarkedButOff;
+    internal static string OpenMarks => Strings.Upgrades_OpenMarks;
+    internal static string Unmark => Strings.Upgrades_Unmark;
+    internal static string NotSuitable => Strings.Upgrades_NotSuitable;
+    internal static string FindChanged => Strings.Upgrades_FindChanged;
 
-    internal static string MarksValue(bool enabled, bool lowYield) => enabled ? "Включены" : lowYield ? "Выключены. " + MarksLowYield : "Выключены";
+    internal static string MarksValue(bool enabled, bool lowYield) => enabled ? Strings.Upgrades_MarksOn
+        : lowYield ? Loc.Format(Strings.Upgrades_MarksOffLowYield, MarksLowYield) : Strings.Upgrades_MarksOff;
 
     internal static string MarkStatus(MarkState state) => state switch
     {
-        MarkState.Found => "Найдена копия лучше",
-        MarkState.NothingYet => "Пока ничего лучше",
-        MarkState.AtTarget => "Уже звучит хорошо",
-        MarkState.NotMeasured => "Качество ещё не измерено",
-        _ => "Ждёт поиска",
+        MarkState.Found => Strings.Upgrades_MarkFound,
+        MarkState.NothingYet => Strings.Upgrades_MarkNothingYet,
+        MarkState.AtTarget => Strings.Upgrades_MarkAtTarget,
+        MarkState.NotMeasured => Strings.Upgrades_MarkNotMeasured,
+        _ => Strings.Upgrades_MarkWaiting,
     };
 
-    internal static string Find(MarkFind find) => $"Soulseek: {find.Offered} вместо {find.Current} · {RuSize.Format(find.Size)}";
+    internal static string Find(MarkFind find) => Loc.Format(Strings.Upgrades_Find, find.Offered, find.Current, TextFormat.Size(find.Size));
 
     internal static string Chosen(int tracks, long bytes) =>
-        tracks == 0 ? "Ничего не выбрано" : $"Выбрано: {RuPlural.Track.Count(tracks)} · около {RuSize.Format(bytes)} трафика";
+        tracks == 0 ? Strings.Upgrades_NothingChosen : Loc.Format(Strings.Upgrades_Chosen, Nouns.Track.Count(tracks), TextFormat.Size(bytes));
 
     internal static string Stage(PilotStatus status) => status.Stage switch
     {
         PilotStage.AwaitsCheck => AwaitsCheck,
-        PilotStage.NoList => "Не начата",
-        PilotStage.NeedsConsent => $"Список готов: {RuPlural.Track.Count(status.Tracks)}. Нужно ваше согласие",
-        PilotStage.Measuring => $"Сначала измеряем обычные загрузки: {RuNumber.Format(Math.Min(status.BaselineSamples, UpgradePilot.LeastSamples))} из {UpgradePilot.LeastSamples}",
-        PilotStage.Running => $"Проверено {RuNumber.Format(status.Done)} из {RuPlural.Track.Count(status.Tracks)}",
-        _ => "Закончена",
+        PilotStage.NoList => Strings.Upgrades_StageNotStarted,
+        PilotStage.NeedsConsent => Loc.Format(Strings.Upgrades_StageNeedsConsent, Nouns.Track.Count(status.Tracks)),
+        PilotStage.Measuring => Loc.Format(Strings.Upgrades_StageMeasuring,
+            TextFormat.Number(Math.Min(status.BaselineSamples, UpgradePilot.LeastSamples)), UpgradePilot.LeastSamples),
+        PilotStage.Running => Loc.Format(Strings.Upgrades_StageRunning, TextFormat.Number(status.Done), Nouns.Track.Count(status.Tracks)),
+        _ => Strings.Upgrades_StageFinished,
     };
 
     internal static string Today(UpgradeDay day) =>
-        $"{RuPlural.Track.Count(day.Tracks)} из {UpgradeLimits.Pilot.Tracks} · {RuSize.Format(day.Bytes)} из {RuSize.Format(UpgradeLimits.Pilot.Bytes)}";
+        Loc.Format(Strings.Upgrades_TodayValue, Nouns.Track.Count(day.Tracks), UpgradeLimits.Pilot.Tracks, TextFormat.Size(day.Bytes),
+            TextFormat.Size(UpgradeLimits.Pilot.Bytes));
 
-    internal static string Route(UpgradeRoute route) => route == UpgradeRoute.Album ? "Альбомный трек вместо звука клипа" : "Лучший поток той же записи";
+    internal static string Route(UpgradeRoute route) => route == UpgradeRoute.Album ? Strings.Upgrades_RouteAlbum : Strings.Upgrades_RouteStream;
 
     internal static string Counts(RouteReport route) =>
-        $"Ниже цели: {RuNumber.Format(route.Below)} · найдены копии: {RuNumber.Format(route.Available)} · та же версия: {RuNumber.Format(route.SameVersion)}"
-        + $" · заменены: {RuNumber.Format(route.Applied)} · трафик {RuSize.Format(route.Bytes)} · запросы для треков на цели: {RuNumber.Format(route.RequestsOnTarget)}";
+        Loc.Format(Strings.Upgrades_Counts, TextFormat.Number(route.Below), TextFormat.Number(route.Available), TextFormat.Number(route.SameVersion),
+            TextFormat.Number(route.Applied), TextFormat.Size(route.Bytes), TextFormat.Number(route.RequestsOnTarget));
 
     internal static string Yield(RouteReport route) =>
-        $"Улучшены {RuNumber.Format((decimal)Math.Round(route.Share * 100))} % треков"
-        + (route.BytesPerUpgrade is { } bytes ? $" · {RuSize.Format(bytes)} на одно улучшение" : "");
+        Loc.Format(Strings.Upgrades_Yield, TextFormat.Number((decimal)Math.Round(route.Share * 100)))
+        + (route.BytesPerUpgrade is { } bytes ? " · " + Loc.Format(Strings.Upgrades_PerUpgrade, TextFormat.Size(bytes)) : "");
 
     internal static string Decide(RouteDecision decision)
     {
@@ -96,32 +100,34 @@ public static class UpgradeTexts
             return Passes;
         var reasons = new List<string>();
         if (decision.Failed.Count > 0)
-            reasons.Add("Не включится: " + string.Join(", ", decision.Failed.Select(FailedThreshold)));
+            reasons.Add(Loc.Format(Strings.Upgrades_WontTurnOn, string.Join(", ", decision.Failed.Select(FailedThreshold))));
         if (decision.Missing.Count > 0)
-            reasons.Add((decision.Failed.Count > 0 ? "Нет данных: " : "Не включится, нет данных: ") + string.Join(", ", decision.Missing.Select(MissingThreshold)));
+            reasons.Add(Loc.Format(decision.Failed.Count > 0 ? Strings.Upgrades_NoData : Strings.Upgrades_WontTurnOnNoData,
+                string.Join(", ", decision.Missing.Select(MissingThreshold))));
         return string.Join(". ", reasons);
     }
 
     private static string FailedThreshold(PilotThreshold threshold) => threshold switch
     {
-        PilotThreshold.Share => "улучшено меньше 15 % треков",
-        PilotThreshold.Traffic => "больше 25 МБ на одно улучшение",
-        PilotThreshold.FalseReplacements => "были ложные замены",
-        PilotThreshold.OnTarget => "были запросы для хороших треков",
-        _ => "обычные загрузки стали медленнее",
+        PilotThreshold.Share => Strings.Upgrades_FailedShare,
+        PilotThreshold.Traffic => Strings.Upgrades_FailedTraffic,
+        PilotThreshold.FalseReplacements => Strings.Upgrades_FailedFalseReplacements,
+        PilotThreshold.OnTarget => Strings.Upgrades_FailedOnTarget,
+        _ => Strings.Upgrades_FailedSpeed,
     };
 
     private static string MissingThreshold(PilotThreshold threshold) => threshold switch
     {
-        PilotThreshold.Share => "доля улучшений",
-        PilotThreshold.Traffic => "трафик на одно улучшение",
-        PilotThreshold.FalseReplacements => "проверка на ложные замены",
-        PilotThreshold.OnTarget => "запросы для хороших треков",
-        _ => "скорость обычных загрузок",
+        PilotThreshold.Share => Strings.Upgrades_MissingShare,
+        PilotThreshold.Traffic => Strings.Upgrades_MissingTraffic,
+        PilotThreshold.FalseReplacements => Strings.Upgrades_MissingFalseReplacements,
+        PilotThreshold.OnTarget => Strings.Upgrades_MissingOnTarget,
+        _ => Strings.Upgrades_MissingSpeed,
     };
 
     internal static string Speed(PilotReport report) =>
-        $"до пробы {Seconds(report.BaselineP95Ms)} · во время пробы {Seconds(report.PilotP95Ms)}";
+        Loc.Format(Strings.Upgrades_Speed, Seconds(report.BaselineP95Ms), Seconds(report.PilotP95Ms));
 
-    private static string Seconds(long? milliseconds) => milliseconds is { } ms ? RuNumber.Format(Math.Round(ms / 1000m, 1)) + " с" : "не измерено";
+    private static string Seconds(long? milliseconds) => milliseconds is { } ms
+        ? Loc.Format(Strings.Upgrades_Seconds, TextFormat.Number(Math.Round(ms / 1000m, 1))) : Strings.Upgrades_NotMeasured;
 }

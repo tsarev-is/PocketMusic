@@ -1,3 +1,4 @@
+using System.Globalization;
 using SQLitePCL;
 
 namespace PocketMusic.Tests;
@@ -8,6 +9,13 @@ namespace PocketMusic.Tests;
 [SetUpFixture]
 public sealed class ProcessSetup
 {
+    /// <summary>
+    /// Makes Russian the interface language of every thread, the headless UI thread included: the tests were written for
+    /// the Russian texts, and the English ones are checked with <see cref="TestLanguage" /> or <c>[SetUICulture("en-US")]</c>.
+    /// </summary>
+    [OneTimeSetUp]
+    public void UseRussianInterface() => CultureInfo.DefaultThreadCurrentUICulture = TestLanguage.Russian;
+
     /// <summary>
     /// Turns off the memory statistics of SQLite, which must happen before SQLite starts.
     /// </summary>

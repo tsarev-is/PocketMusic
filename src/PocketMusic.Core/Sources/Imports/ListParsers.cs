@@ -423,6 +423,6 @@ internal static class ListParsers
     private static string CleanName(string name)
     {
         var cleaned = Path.GetFileNameWithoutExtension(name).Trim();
-        return cleaned.Length == 0 ? "Импорт" : cleaned;
+        return cleaned.Length == 0 ? Resources.CoreStrings.Imports_DefaultName : cleaned;
     }
 }

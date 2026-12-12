@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using PocketMusic.Core.Platform;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Views;
 
@@ -9,7 +10,7 @@ namespace PocketMusic.Views;
 /// </summary>
 public sealed class AvaloniaImportPicker : IImportPicker
 {
-    private static readonly FilePickerFileType Music = new("Музыка и архивы")
+    private static FilePickerFileType Music => new(Strings.Import_PickerType)
     {
         MimeTypes = ["audio/*", "application/ogg", "video/webm", "application/zip", "application/x-zip-compressed"],
         Patterns = ["*.mp3", "*.m4a", "*.aac", "*.flac", "*.ogg", "*.opus", "*.webm", "*.zip"],

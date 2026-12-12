@@ -15,8 +15,10 @@ using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Core.Text;
 using PocketMusic.Library;
+using PocketMusic.Resources;
 using PocketMusic.Search;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Discography;
 
@@ -185,7 +187,7 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
             {
                 pages.Logger<DiscographyAlbumModel>().LogWarning(ex, "The local album could not be linked to the edition.");
             }
-            pages.Message("Не удалось связать альбом с изданием");
+            pages.Message(Strings.Discography_BindFailed);
             await RefreshAsync();
         }
     }
@@ -361,14 +363,14 @@ internal sealed partial class DiscographyAlbumView : Grid
         }
         if (_model.Failed || _model.Edition is not { } edition || _model.Presence is not { } presence)
         {
-            _body.Children.Add(NetworkPageParts.Notice("EditionUnavailable", Icons.CloudOff, "Не удалось загрузить издание", "",
+            _body.Children.Add(NetworkPageParts.Notice("EditionUnavailable", Icons.CloudOff, Strings.Discography_EditionLoadFailed, "",
                 DiscographyText.Retry, () => _ = _model.LoadAsync()));
             return;
         }
 
-        var metadata = $"Издание: {string.Join(" · ", new[] { edition.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            RuPlural.Track.Count(edition.Tracks.Count), RuDuration.Total(TimeSpan.FromMilliseconds(edition.Tracks.Sum(t => t.DurationMs ?? 0))) }
-            .Where(s => s is not null))}";
+        var metadata = Loc.Format(Strings.Discography_EditionMetadata, string.Join(" · ", new[] { edition.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Nouns.Track.Count(edition.Tracks.Count), TextFormat.TotalTime(TimeSpan.FromMilliseconds(edition.Tracks.Sum(t => t.DurationMs ?? 0))) }
+            .Where(s => s is not null)));
         AlbumHeading.Add(_body, DiscographySection.Picture(_model.Cover, 220, Placeholder(edition)), edition.Title, edition.Artist, metadata, null);
         if (edition.Source == SourceIds.Bandcamp)
         {
@@ -391,22 +393,23 @@ internal sealed partial class DiscographyAlbumView : Grid
             _body.Children.Add(open);
         }
         if (_model.Editions.Count > 1)
-            _body.Children.Add(Ui.Button("Изменить", ShowEditions, "secondary"));
+            _body.Children.Add(Ui.Button(Strings.Discography_ChangeEdition, ShowEditions, "secondary"));
         if (presence.Review is { } review)
         {
             _body.Children.Add(Ui.Text(DiscographyText.Review, "Title2"));
-            _body.Children.Add(Ui.Text($"Ваш альбом · {review.Title} · {PocketMusic.Core.Text.RuPlural.Track.Count(review.Tracks.Count)}", "Subhead", 2));
+            _body.Children.Add(Ui.Text(Loc.Format(Strings.Discography_YourAlbum, review.Title, PocketMusic.Core.Text.Nouns.Track.Count(review.Tracks.Count)), "Subhead", 2));
             foreach (var track in review.Tracks)
                 _body.Children.Add(Ui.Text(track.Title, "Caption", 2));
-            _body.Children.Add(Ui.Button("Это он", () => _ = _model.BindAsync(), "secondary"));
-            _body.Children.Add(Ui.Text("Это издание", "Headline"));
+            _body.Children.Add(Ui.Button(Strings.Discography_ThisIsIt, () => _ = _model.BindAsync(), "secondary"));
+            _body.Children.Add(Ui.Text(Strings.Discography_ThisEdition, "Headline"));
         }
 
         _body.Children.Add(_jobStatus);
         var missing = edition.Tracks.Count(t => t.StreamAvailable != false && !presence.Tracks.ContainsKey(t.Position));
         if (missing > 0)
         {
-            var text = presence.Review is not null ? "Скачать это издание" : presence.Tracks.Count == 0 ? "Скачать альбом" : $"Скачать недостающие треки ({missing})";
+            var text = presence.Review is not null ? Strings.Discography_DownloadEdition : presence.Tracks.Count == 0 ? Strings.Discography_DownloadAlbum
+                : Loc.Format(Strings.Discography_DownloadMissingCount, missing);
             _download = Ui.Button(text, () =>
             {
                 if (_model.Job is { State: DownloadState.Failed, Discography.Handled: false } failed)
@@ -425,7 +428,7 @@ internal sealed partial class DiscographyAlbumView : Grid
         foreach (var disc in edition.Tracks.GroupBy(t => t.Disc))
         {
             if (edition.DiscCount > 1)
-                _body.Children.Add(Ui.Text($"Диск {disc.Key}", "Headline"));
+                _body.Children.Add(Ui.Text(Loc.Format(Strings.Discography_Disc, disc.Key), "Headline"));
             foreach (var track in disc)
             {
                 // The row's press highlight runs edge to edge, past the page's side margins.
@@ -498,7 +501,7 @@ internal sealed partial class DiscographyAlbumView : Grid
         foreach (var edition in _model.Editions.OrderBy(e => DiscographyMatching.DateSortKey(e.Date), StringComparer.Ordinal))
         {
             var line = string.Join(" · ", new[] { edition.Title, edition.Date, edition.Country,
-                PocketMusic.Core.Text.RuPlural.Track.Count(edition.Tracks.Count), edition == _model.Edition ? "Выбрано" : null }.Where(s => s is not null));
+                PocketMusic.Core.Text.Nouns.Track.Count(edition.Tracks.Count), edition == _model.Edition ? Strings.Discography_Selected : null }.Where(s => s is not null));
             list.Children.Add(Ui.Row(line, () =>
             {
                 host.TryCloseTop();
@@ -507,6 +510,6 @@ internal sealed partial class DiscographyAlbumView : Grid
                 _ = _model.ChooseAsync(edition);
             }));
         }
-        host.Show(new BottomSheet(Ui.Text("Выберите издание", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text")));
+        host.Show(new BottomSheet(Ui.Text(Strings.Discography_ChooseEditionTitle, "Title2"), list, Ui.Button(Strings.Discography_Back, () => host.TryCloseTop(), "text")));
     }
 }

@@ -989,7 +989,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return new ReadItem(path, entry, new SniffResult(SniffStatus.Unreadable, null, "", "файл не читается: " + exception.Message), null, null, IoError: true);
+            return new ReadItem(path, entry, new SniffResult(SniffStatus.Unreadable, null, "", Resources.CoreText.Format(Resources.CoreStrings.Sniff_Unreadable, exception.Message)), null, null, IoError: true);
         }
     }
 

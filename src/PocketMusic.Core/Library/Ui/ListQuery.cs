@@ -152,9 +152,12 @@ internal sealed class ListQuery
         if (smart is null && s.Playlist is long missingPlaylist)
         {
             var missingId = Param(missingPlaylist);
+            var video = Param(Resources.CoreStrings.Tracks_YouTubeVideo);
+            var videoSlot = Param("{0}");
+            var notInCollection = Param(Resources.CoreStrings.Tracks_NotInCollection);
             body += $"""
                  UNION ALL
-                 SELECT -pi.entry_id, coalesce(nullif(pi.title, ''), 'Видео YouTube · ' || pi.video_id, 'Нет в коллекции'),
+                 SELECT -pi.entry_id, coalesce(nullif(pi.title, ''), replace({video}, {videoSlot}, pi.video_id), {notInCollection}),
                     coalesce(pi.artist, ''), 'Tracks', 0, 'not_in_library',
                     NULL, coalesce(pi.album, ''), '', 0, 0, NULL, 0, 0, pi.video_id, NULL, coalesce(pi.added_at, 0), NULL,
                     '9' || coalesce(pi.title, ''), '#', coalesce(pi.artist, ''), NULL, NULL, 0, 0, pi.pos, pi.entry_id, NULL

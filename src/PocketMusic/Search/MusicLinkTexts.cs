@@ -1,17 +1,19 @@
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources.Links;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Search;
 
 internal static class MusicLinkTexts
 {
-    internal const string Channel = "Исполнитель YouTube Music";
-    internal const string Match = "Совпадает со ссылкой";
+    internal static string Channel => Strings.Links_Channel;
+    internal static string Match => Strings.Links_Match;
 
     internal static string ServiceName(OutboundProvider service) => service switch
     {
-        OutboundProvider.YandexMusic => "Яндекс Музыка",
+        OutboundProvider.YandexMusic => Strings.Links_YandexMusic,
         OutboundProvider.AppleMusic => "Apple Music",
         OutboundProvider.YouTubeMusic => "YouTube Music",
         _ => service.ToString(),
@@ -20,39 +22,38 @@ internal static class MusicLinkTexts
     internal static (string Header, string Detail, string? Action) Describe(MusicLinkState state)
     {
         var service = ServiceName(state.Link.Service);
-        var from = state.Link.Service == OutboundProvider.YandexMusic ? "Яндекс Музыки" : service;
+        var from = state.Link.Service == OutboundProvider.YandexMusic ? Strings.Links_FromYandexMusic : service;
         var kind = state.Link.Kind switch
         {
-            MusicLinkKind.Artist => "исполнитель",
-            MusicLinkKind.Album => "альбом",
-            MusicLinkKind.Track => "трек",
-            MusicLinkKind.Playlist => "плейлист",
-            _ => "ссылка",
+            MusicLinkKind.Artist => Strings.Links_KindArtist,
+            MusicLinkKind.Album => Strings.Links_KindAlbum,
+            MusicLinkKind.Track => Strings.Links_KindTrack,
+            MusicLinkKind.Playlist => Strings.Links_KindPlaylist,
+            _ => Strings.Links_KindOther,
         };
         var header = $"{service} · {kind}";
         if (state.Link.Kind == MusicLinkKind.Playlist)
-            return (header, $"Плейлисты {from} по ссылке не переносятся. Найдите треки по названию", null);
+            return (header, Loc.Format(Strings.Links_PlaylistNotTransferred, from), null);
         if (state.Link.Kind == MusicLinkKind.Other)
-            return (header, "По этой ссылке нет трека, альбома или исполнителя", null);
+            return (header, Strings.Links_NothingToOpen, null);
 
-        var failed = $"Не удалось прочитать ссылку {from}";
         var detail = state.Target is { } target
             ? target.Kind == MusicLinkKind.Artist || target.Artist.Length == 0 ? target.Title : $"{target.Artist} · {target.Title}"
             : "";
         return state.Status switch
         {
-            MusicLinkStatus.Reading => (header, "Читаем ссылку", null),
-            MusicLinkStatus.Offline => (header, "Нет сети. Проверьте подключение и нажмите «Повторить»", "Повторить"),
-            MusicLinkStatus.Failed => (header, failed + ". Попробуйте ещё раз", "Повторить"),
-            MusicLinkStatus.Fallback => (header, failed + ". Ищем по тексту ссылки", "Найти"),
-            MusicLinkStatus.NoAlbum => (header, "Точного совпадения нет. Выберите альбом в выдаче", null),
+            MusicLinkStatus.Reading => (header, Strings.Links_Reading, null),
+            MusicLinkStatus.Offline => (header, Strings.Links_Offline, Strings.Links_Retry),
+            MusicLinkStatus.Failed => (header, Loc.Format(Strings.Links_FailedTryAgain, from), Strings.Links_Retry),
+            MusicLinkStatus.Fallback => (header, Loc.Format(Strings.Links_FailedSearching, from), Strings.Links_Search),
+            MusicLinkStatus.NoAlbum => (header, Strings.Links_NoAlbum, null),
             MusicLinkStatus.Opened when state.Link.Kind != MusicLinkKind.Artist => (header, detail, null),
             _ => (header, detail, state.Link.Kind switch
             {
-                MusicLinkKind.Artist => "Открыть исполнителя",
-                MusicLinkKind.Album => "Открыть альбом",
-                MusicLinkKind.Short => "Прочитать ссылку",
-                _ => "Найти",
+                MusicLinkKind.Artist => Strings.Links_OpenArtist,
+                MusicLinkKind.Album => Strings.Links_OpenAlbum,
+                MusicLinkKind.Short => Strings.Links_ReadLink,
+                _ => Strings.Links_Search,
             }),
         };
     }

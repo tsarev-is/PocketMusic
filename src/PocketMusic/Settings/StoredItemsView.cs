@@ -241,7 +241,7 @@ public sealed class StoredItemsView : UserControl
         var row = new SettingsRow(track.Title, activate: activate) { Description = track.Artist };
         if (_trash)
         {
-            row.Value = string.Format(Strings.SettingsRemaining, RuPlural.Day.Count(_model.Remaining(track.TrashedAt)));
+            row.Value = string.Format(Strings.SettingsRemaining, Nouns.Day.Count(_model.Remaining(track.TrashedAt)));
             row.SetAction(Ui.IconButton(Icons.MoreVert, $"{Strings.SettingsMore}, {track.Title}", () => OpenTrackMenu(track)));
             row.OnHold(() => OpenTrackMenu(track));
         }
@@ -255,7 +255,7 @@ public sealed class StoredItemsView : UserControl
     internal SettingsRow CopyRow(TrashedFileCopy copy)
     {
         var title = FileSwapTexts.CopyTitle(copy);
-        var remaining = string.Format(Strings.SettingsRemaining, RuPlural.Day.Count(_model.Remaining(copy.TrashedAt)));
+        var remaining = string.Format(Strings.SettingsRemaining, Nouns.Day.Count(_model.Remaining(copy.TrashedAt)));
         var row = new SettingsRow(title) { Description = $"{SettingsText.Size(copy.Size)} · {remaining}" };
         row.SetAction(Ui.IconButton(Icons.MoreVert, $"{Strings.SettingsMore}, {title}", () => OpenCopyMenu(copy, title)));
         return row;
@@ -308,7 +308,7 @@ public sealed class StoredItemsView : UserControl
     }
 
     private void ConfirmDelete(IReadOnlyList<long> ids) =>
-        ConfirmDelete(string.Format(Strings.SettingsDeleteQuestion, RuPlural.Track.Count(ids.Count)), () => _model.DeleteAsync(ids));
+        ConfirmDelete(string.Format(Strings.SettingsDeleteQuestion, Nouns.Track.Count(ids.Count)), () => _model.DeleteAsync(ids));
 
     private void ConfirmDelete(string question, Func<Task> delete)
     {

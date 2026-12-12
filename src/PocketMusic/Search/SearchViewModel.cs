@@ -1,3 +1,4 @@
+using PocketMusic.Core.Text;
 using PocketMusic.Core.Sources.Links;
 using PocketMusic.Texts;
 using PocketMusic.Core.Sources.YouTube;
@@ -730,7 +731,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         SpeechOutcome outcome;
         try
         {
-            outcome = await _speech.ListenAsync("ru-RU", () => UiThread.Run(() => IsListening = !cancellation.IsCancellationRequested), cancellation.Token);
+            outcome = await _speech.ListenAsync(TextFormat.Current.Culture.Name, () => UiThread.Run(() => IsListening = !cancellation.IsCancellationRequested), cancellation.Token);
         }
         catch (OperationCanceledException)
         {

@@ -5,6 +5,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -113,7 +114,7 @@ public sealed class UpgradePilotView : UserControl
                 break;
             case PilotStage.Measuring or PilotStage.Running:
                 rows.Add(UpgradeTexts.PilotLimits);
-                rows.Add(new SettingsRow("Сегодня") { Value = UpgradeTexts.Today(status.Today), PlaceValueBelowLabel = true });
+                rows.Add(new SettingsRow(Strings.Upgrades_TodayLabel) { Value = UpgradeTexts.Today(status.Today), PlaceValueBelowLabel = true });
                 if (status.Stage == PilotStage.Running)
                     Report(rows, status);
                 AddButton("PilotStop", UpgradeTexts.Stop, () => _ = _model.StopAsync(), "secondary");
@@ -139,7 +140,7 @@ public sealed class UpgradePilotView : UserControl
                 rows.Add(new SettingsRow(UpgradeTexts.Decision) { Name = "PilotDecision" + route.Route, Value = UpgradeTexts.Decide(decision), PlaceValueBelowLabel = true });
         }
 
-        rows.Add(new SettingsRow("Время до первой играющей копии") { Name = "PilotSpeed", Value = UpgradeTexts.Speed(report), PlaceValueBelowLabel = true });
+        rows.Add(new SettingsRow(Strings.Upgrades_SpeedLabel) { Name = "PilotSpeed", Value = UpgradeTexts.Speed(report), PlaceValueBelowLabel = true });
     }
 
     private void AddButton(string name, string label, Action run, string style)
@@ -167,7 +168,7 @@ public sealed class UpgradePilotView : UserControl
 
     private CheckBox TrackRow(PilotCandidate track)
     {
-        var details = string.Join(" · ", new[] { track.Artist, track.Format, track.FromClip ? "звук из клипа" : null }.Where(part => !string.IsNullOrEmpty(part)));
+        var details = string.Join(" · ", new[] { track.Artist, track.Format, track.FromClip ? Strings.Upgrades_FromClip : null }.Where(part => !string.IsNullOrEmpty(part)));
         var check = Ui.CheckRow(track.Title, _model.IsChosen(track.TrackId));
         check.Content = new StackPanel { Spacing = 2, Children = { SettingsLayout.Text(track.Title), SettingsLayout.Text(details, "Subhead") } };
         AutomationProperties.SetName(check, track.Title + ", " + details);

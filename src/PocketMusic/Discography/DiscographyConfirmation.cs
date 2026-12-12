@@ -13,6 +13,7 @@ using PocketMusic.Settings;
 using PocketMusic.Resources;
 using PocketMusic.Search;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Discography;
 
@@ -134,23 +135,23 @@ internal static class DiscographyConfirmation
 {
     internal static BottomSheet Create(SheetHost host, DiscographyConfirmationModel model, INavigator? navigator, Action complete, Func<DiscographyEdition, Task>? wish = null)
     {
-        var title = Ui.Text("Подтверждение загрузки", "Title2");
+        var title = Ui.Text(Strings.Discography_ConfirmTitle, "Title2");
         var list = new StackPanel { Name = "DiscographySources", Spacing = 8 };
         var options = new StackPanel { Spacing = 4 };
         var total = Ui.Text("", "Subhead");
         var shortage = Ui.Text("", "Body");
-        var space = Ui.Button("Освободить место", () =>
+        var space = Ui.Button(DiscographyText.FreeSpace, () =>
         {
             host.TryCloseTop();
             navigator?.Open(new SettingsStorageRef());
         }, "text");
-        var change = Ui.Button("Изменить выбор", () => host.TryCloseTop(), "text");
-        var wifi = new SettingsRow("Только по Wi-Fi", Strings.SettingsSwitch, () => model.WifiOnly = !model.WifiOnly,
+        var change = Ui.Button(Strings.Discography_ChangeSelection, () => host.TryCloseTop(), "text");
+        var wifi = new SettingsRow(Strings.Discography_WifiOnly, Strings.SettingsSwitch, () => model.WifiOnly = !model.WifiOnly,
             Strings.SettingsOn, Strings.SettingsOff) { Name = "DiscographyWifiOnly", IsOn = model.WifiOnly };
         wifi.FocusTarget.Name = "DiscographyWifiOnlySwitch";
         wifi.FocusTarget.AddHandler(Button.ClickEvent, (_, _) => wifi.IsOn = model.WifiOnly);
-        var back = Ui.Button("Назад", () => host.TryCloseTop(), "secondary");
-        var start = Ui.Button("Начать", () => _ = StartAsync(), "primary");
+        var back = Ui.Button(Strings.Discography_Back, () => host.TryCloseTop(), "secondary");
+        var start = Ui.Button(Strings.Discography_Start, () => _ = StartAsync(), "primary");
         start.Name = "DiscographyStart";
         var actions = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8 };
         back.HorizontalAlignment = start.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -223,14 +224,14 @@ internal static class DiscographyConfirmation
             if (model.ReserveShortfall is > 0 and var required)
             {
                 var missing = model.Shortfall;
-                shortage.Text = missing > 0 ? DiscographyText.Shortage(missing) : DiscographyText.Shortage(required) + " для запаса";
+                shortage.Text = missing > 0 ? DiscographyText.Shortage(missing) : Loc.Format(Strings.Discography_ShortageReserve, DiscographyText.Size(required));
                 options.Children.Add(shortage);
                 options.Children.Add(space);
                 options.Children.Add(change);
             }
             if (model.Rows.Any(r => r.Failed))
             {
-                options.Children.Add(Ui.Text("Загрузка начнётся для подготовленных изданий", "Subhead", 2));
+                options.Children.Add(Ui.Text(Strings.Discography_StartPrepared, "Subhead", 2));
                 options.Children.Add(Ui.Button(DiscographyText.Retry, () =>
                 {
                     if (active is null)
@@ -252,17 +253,17 @@ internal static class DiscographyConfirmation
                 complete();
             }
             else
-                Ui.Service<SnackbarQueue>()?.Show(new SnackbarMessage("Не удалось начать загрузку"));
+                Ui.Service<SnackbarQueue>()?.Show(new SnackbarMessage(Strings.Discography_StartFailed));
         }
     }
 
     private static string Status(ConfirmationAlbum row) => row switch
     {
-        { Failed: true } => "Будет пропущено · издание недоступно",
-        { Prepared: null } => "Ищем источник…",
-        { Prepared.Presence.Complete: true } => "Уже в коллекции",
+        { Failed: true } => Strings.Discography_WillSkip,
+        { Prepared: null } => Strings.Discography_SearchingSource,
+        { Prepared.Presence.Complete: true } => Strings.Discography_AlreadyOwned,
         { Prepared.Singles.Count: > 0 } => $"YouTube Music · {DiscographyMatching.NominalFormat} · {row.Prepared.Singles.Count}/{row.Prepared.Missing.Count()}",
-        { Prepared.SearchFailed: true } => "Источник недоступен",
+        { Prepared.SearchFailed: true } => Strings.Discography_SourceDown,
         _ => DiscographyText.NoSource,
     };
 
@@ -279,7 +280,7 @@ internal static class DiscographyConfirmation
                 {
                     Ui.Text(candidate.Copy.Title, "Headline", 2),
                     Ui.Text(DiscographyText.Source(candidate) + $" · ~{DiscographyText.Size(candidate.Estimate(album.Missing))}", "Subhead"),
-                    Ui.Text($"Длительности совпали · {candidate.DurationsMatched}/{candidate.Total}", "Subhead"),
+                    Ui.Text(Loc.Format(Strings.Discography_DurationsAgree, candidate.DurationsMatched, candidate.Total), "Subhead"),
                 },
             };
             // A folder of a peer also tells its slot or queue and its speed.
@@ -302,7 +303,7 @@ internal static class DiscographyConfirmation
             };
             list.Children.Add(button);
         }
-        var sheet = new BottomSheet(Ui.Text("Выбрать источник", "Title2"), list, Ui.Button("Назад", () => host.TryCloseTop(), "text"));
+        var sheet = new BottomSheet(Ui.Text(Strings.Discography_ChooseSource, "Title2"), list, Ui.Button(Strings.Discography_Back, () => host.TryCloseTop(), "text"));
         host.Show(sheet);
         if (back is not null)
         {

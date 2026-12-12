@@ -1038,7 +1038,7 @@ public sealed class DownloadCoordinator
             jobs.Any(j => j.State == DownloadState.Queued && j.StopKind == StopKind.SystemStopped);
         if (stoppedByOwner)
         {
-            _logger.LogInformation("The download job was stopped by the owner: {Count} active jobs wait for «Продолжить».", working.Count);
+            _logger.LogInformation("The download job was stopped by the owner: {Count} active jobs wait for Continue.", working.Count);
             if (!await _runner.RecoverIfIdleAsync(working, DownloadTrigger.UserStop).ConfigureAwait(false))
             {
                 return;

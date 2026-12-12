@@ -142,8 +142,18 @@ public class MainActivity : AvaloniaMainActivity
         (Application as MainApplication)?.RequestLibraryStart();
     }
 
+    // The interface language the pages of the shell were built in. The system makes the activity anew after a change of the app
+    // language; the view models (tab, its stack, «Сейчас играет») are singletons and stay, the pages are built again in the new language.
+    private static string? s_viewLanguage;
+
+    protected override void AttachBaseContext(global::Android.Content.Context? @base) => base.AttachBaseContext(Shell.AndroidLanguage.Wrap(@base));
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
+        Shell.AndroidLanguage.Apply(this);
+        if (s_viewLanguage is not null && s_viewLanguage != Shell.AndroidLanguage.Applied)
+            MainApplication.Services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().DropPageViews();
+        s_viewLanguage = Shell.AndroidLanguage.Applied;
         Current = this;
         SplashScreen?.SetOnExitAnimationListener(new StartupSplash(this));
         base.OnCreate(savedInstanceState);

@@ -6,6 +6,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.DesignSystem.Gallery;
 
@@ -15,7 +17,7 @@ namespace PocketMusic.DesignSystem.Gallery;
 internal sealed class SheetProbe : Grid
 {
     internal const int Cycles = 20;
-    private static readonly string[] Labels = ["Обложка", "Размытие снимка", "Готовый фон"];
+    private static string[] Labels => [Strings.Gallery_ProbeCover, Strings.Gallery_ProbeBlur, Strings.Gallery_ProbeReady];
     private readonly StackPanel _content = new() { IsHitTestVisible = false };
     private readonly Image _background = new() { Stretch = Stretch.UniformToFill };
     private readonly Artwork _cover = new(312, 16);
@@ -27,7 +29,7 @@ internal sealed class SheetProbe : Grid
     internal SheetProbe()
     {
         _content.Role(BackgroundProperty, "Bg.Base");
-        _content.Children.Add(Ui.Text("Треки", "Title2"));
+        _content.Children.Add(Ui.Text(Strings.Gallery_Tracks, "Title2"));
         foreach (var title in new[] { "Karma Police", "Paranoid Android", "Lucky", "Let Down", "Airbag", "No Surprises" })
         {
             _content.Children.Add(new TrackRow
@@ -37,7 +39,7 @@ internal sealed class SheetProbe : Grid
         }
         _stage.Children.Add(_cover);
         Children.AddRange([_content, _background, _stage]);
-        _start = Ui.Button("Замер шторки", Run, "primary");
+        _start = Ui.Button(Strings.Gallery_ProbeStart, Run, "primary");
         Children.Add(new StackPanel
         {
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
@@ -116,7 +118,7 @@ internal sealed class SheetProbe : Grid
             Sample(phase < 400 ? phase / 400 : (700 - phase) / 300);
             if (elapsed >= Cycles * 700)
             {
-                _result.Text += $"{Labels[variant]} p95 {P95(samples):F2} мс\n";
+                _result.Text += Loc.Format(Strings.Gallery_ProbeResult, Labels[variant], P95(samples)) + "\n";
                 if (++variant == Labels.Length)
                 {
                     _start.IsEnabled = true;

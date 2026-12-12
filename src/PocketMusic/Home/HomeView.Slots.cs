@@ -113,11 +113,11 @@ public sealed partial class HomeView
         {
             var heading = section switch
             {
-                HomeSection.ForYou => "Подборки для вас",
-                HomeSection.Radar => "Радар релизов · пт",
-                HomeSection.Discoveries => "Открытия недели · пн",
+                HomeSection.ForYou => Strings.Home_ForYou,
+                HomeSection.Radar => Strings.Home_Radar,
+                HomeSection.Discoveries => Strings.Home_Discoveries,
                 HomeSection.Forgotten => EditionCatalog.ForgottenFavorites.Title,
-                _ => "Радио по вашим исполнителям",
+                _ => Strings.Home_ArtistsRadio,
             };
             shelf = new Shelf(heading, []) { Name = section + "Shelf" };
             shelf.AllRequested += () => _model.OpenShelf(section);
@@ -128,7 +128,7 @@ public sealed partial class HomeView
         shelf.SetItems(slot.State switch
         {
             SlotState.Loading => Placeholders(slot),
-            SlotState.Error => [new ShelfHint("Не удалось открыть подборку", Strings.Retry, () => _ = _model.ReadSectionAsync(section))],
+            SlotState.Error => [new ShelfHint(Strings.Home_MixFailed, Strings.Retry, () => _ = _model.ReadSectionAsync(section))],
             SlotState.Hint => Empty(slot),
             _ when section == HomeSection.Artists => slot.Artists.Select(Artist),
             _ => EditionCatalog.All.SelectMany(list => slot.Awaited.Contains(list) ? [Awaited(list)]
@@ -160,22 +160,17 @@ public sealed partial class HomeView
 
     private Control HintFor(HomeSection section) => section switch
     {
-        HomeSection.ForYou => new ShelfHint("Послушайте немного, и здесь появятся миксы", HistoryImportTexts.HomeButton, _model.OpenHistoryImport, Icons.GraphicEq),
-        HomeSection.Radar => new ShelfHint("Подпишитесь на исполнителей, чтобы видеть их новинки", "Исполнители", _model.OpenArtists),
-        HomeSection.Discoveries => new ShelfHint("Здесь появятся треки, которые вы ещё не слушали", EditionTexts.Open, _model.OpenDiscoveries),
-        HomeSection.Forgotten => new ShelfHint("Появится, когда накопится история за несколько месяцев"),
-        _ => new ShelfHint("Здесь появятся радио ваших исполнителей"),
+        HomeSection.ForYou => new ShelfHint(Strings.Home_ForYouHint, HistoryImportTexts.HomeButton, _model.OpenHistoryImport, Icons.GraphicEq),
+        HomeSection.Radar => new ShelfHint(Strings.Home_RadarHint, Strings.Home_Artists, _model.OpenArtists),
+        HomeSection.Discoveries => new ShelfHint(Strings.Home_DiscoveriesHint, EditionTexts.Open, _model.OpenDiscoveries),
+        HomeSection.Forgotten => new ShelfHint(Strings.Home_ForgottenHint),
+        _ => new ShelfHint(Strings.Home_RadioHint),
     };
 
     private RadioCard Radio(IReadOnlyList<RadioArtist> artists, long[] covers)
     {
-        var subtitle = artists.Count switch
-        {
-            0 => "На основе вашей коллекции",
-            1 => $"На основе {artists[0].Name} и других",
-            _ => $"На основе {artists[0].Name}, {artists[1].Name} и других",
-        };
-        var card = new RadioCard(subtitle, () => _model.OpenRadio(subtitle), _model.StartRadio);
+        var target = new MyRadioRef(artists.ElementAtOrDefault(0)?.Name, artists.ElementAtOrDefault(1)?.Name);
+        var card = new RadioCard(target.Subtitle, () => _model.OpenRadio(target), _model.StartRadio);
         if (_model.Artwork is { } art)
             HomeArtwork.Bind(card, () => art.LoadAsync(covers, Color.Parse("#344574")),
                 bitmap => card.Mosaic.Background = bitmap is null ? null : new ImageBrush(bitmap) { Stretch = Stretch.Fill });
@@ -185,12 +180,12 @@ public sealed partial class HomeView
     private ArtistCard Artist(RadioArtist artist)
     {
         var card = new ArtistCard(artist.Name, wrap: _large) { Width = 120, Name = "ArtistRadioCard" };
-        AutomationProperties.SetName(card, $"Радио исполнителя „{artist.Name}“, играть");
+        AutomationProperties.SetName(card, Loc.Format(Strings.Home_ArtistRadio, artist.Name));
         card.Click += (_, _) => _model.PlayArtist(artist);
         if (artist.ArtworkId is { } id) _ = LoadAsync(card.Picture, id);
         card.MenuRequested += () => Menu(card, artist.Name, EditionTexts.Radio, picture => picture.Source = card.Picture.Source,
-            Command("Играть радио", Icons.GraphicEq, () => _model.PlayArtist(artist)),
-            Command("Открыть исполнителя", Icons.Person, () => _model.OpenArtist(artist)));
+            Command(Strings.Home_PlayRadio, Icons.GraphicEq, () => _model.PlayArtist(artist)),
+            Command(Strings.Home_OpenArtist, Icons.Person, () => _model.OpenArtist(artist)));
         return card;
     }
 

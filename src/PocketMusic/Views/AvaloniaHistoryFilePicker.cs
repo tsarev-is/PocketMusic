@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Imports;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Views;
 
@@ -10,7 +11,7 @@ namespace PocketMusic.Views;
 /// </summary>
 public sealed class AvaloniaHistoryFilePicker(HistoryExportCache cache) : IHistoryFilePicker
 {
-    private static readonly FilePickerFileType Exports = new("Выгрузки")
+    private static FilePickerFileType Exports => new(Strings.HistoryImport_PickerType)
     {
         MimeTypes = ["application/zip", "application/json", "text/csv", "text/plain", "audio/x-mpegurl", "application/vnd.apple.mpegurl"],
         Patterns = ["*.zip", "*.json", "*.csv", "*.txt", "*.m3u", "*.m3u8"],

@@ -118,7 +118,7 @@ public sealed partial class LibraryScreen
                         SetDock(discHeading, Dock.Top);
                         Children.Insert(0, discHeading);
                     }
-                    discHeading.Text = string.Format(Strings.LibDiscNumber, RuNumber.Format(next.Disc));
+                    discHeading.Text = string.Format(Strings.LibDiscNumber, TextFormat.Number(next.Disc));
                 }
                 if (discHeading != null) discHeading.IsVisible = showDisc;
             });

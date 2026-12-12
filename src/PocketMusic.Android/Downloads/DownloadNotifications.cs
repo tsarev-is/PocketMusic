@@ -101,7 +101,7 @@ internal sealed class DownloadNotifications
         using var builder = new Notification.Builder(context, ChannelId);
         builder.SetSmallIcon(global::Android.Resource.Drawable.StatSysDownload);
         builder.SetContentTitle(DownloadTexts.Channel);
-        builder.SetContentText(_podcasts.ActiveTitle is { } title ? $"Скачивается эпизод „{title}“" :
+        builder.SetContentText(_podcasts.ActiveTitle is { } title ? DownloadTexts.Episode(title) :
             DownloadTexts.Notification(jobs, RunStarted) ?? DownloadTexts.Downloads);
         builder.SetOngoing(true);
         builder.SetOnlyAlertOnce(true);
@@ -125,7 +125,10 @@ internal sealed class DownloadNotifications
     /// <param name="parameters">
     /// The running job.
     /// </param>
-    public void Update(JobService service, JobParameters parameters)
+    /// <param name="always">
+    /// Rebuilds the notification even when there is nothing new to say (a new interface language).
+    /// </param>
+    public void Update(JobService service, JobParameters parameters, bool always = false)
     {
         TimeSpan delay;
         lock (_gate)
@@ -156,7 +159,7 @@ internal sealed class DownloadNotifications
                 }
 
                 var jobs = await _store.GetAllAsync().ConfigureAwait(false);
-                if (_podcasts.ActiveTitle is null && DownloadTexts.Notification(jobs, RunStarted) is null)
+                if (!always && _podcasts.ActiveTitle is null && DownloadTexts.Notification(jobs, RunStarted) is null)
                 {
                     return;
                 }
@@ -175,6 +178,14 @@ internal sealed class DownloadNotifications
             }
         });
     }
+
+    /// <summary>
+    /// Gives the channel its name in a new interface language.
+    /// </summary>
+    /// <param name="context">
+    /// Any context of the app.
+    /// </param>
+    internal static void RenameChannel(Context context) => Shell.AndroidLanguage.RenameChannel(context, ChannelId, DownloadTexts.Channel);
 
     private void EnsureChannel(Context context)
     {
@@ -220,7 +231,7 @@ public sealed class DownloadPauseReceiver : BroadcastReceiver
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                services.GetRequiredService<ILogger<DownloadPauseReceiver>>().LogWarning(exception, "«Пауза» of the notification failed.");
+                services.GetRequiredService<ILogger<DownloadPauseReceiver>>().LogWarning(exception, "Pause of the notification failed.");
             }
             finally
             {

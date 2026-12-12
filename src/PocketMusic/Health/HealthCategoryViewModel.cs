@@ -298,7 +298,7 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            logger.LogWarning(exception, "The tracks of «Найти тексты» could not be read.");
+            logger.LogWarning(exception, "The tracks for Find lyrics could not be read.");
             messages.Show(new SnackbarMessage(HealthTexts.Failed));
             return;
         }
@@ -568,7 +568,7 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            logger.LogWarning(exception, "The scan of «Проверить снова» failed.");
+            logger.LogWarning(exception, "The scan for Check again failed.");
         }
 
         if (_observing)

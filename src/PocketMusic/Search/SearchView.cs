@@ -610,7 +610,7 @@ public sealed partial class SearchView : Grid
         return card;
     }
 
-    private static string RuTracks(int count) => Core.Text.RuPlural.Track.Count(count);
+    private static string RuTracks(int count) => Core.Text.Nouns.Track.Count(count);
 
     private Control ArtistRow(SearchArtist artist) =>
         ObjectRow(artist.Name, SearchTexts.ArtistLine(artist.Albums, artist.Tracks), SearchTexts.SpeakArtist(artist.Name), null, true,
@@ -622,7 +622,7 @@ public sealed partial class SearchView : Grid
             menu: () => _model.Host.ShowAlbumMenu(album.Id));
 
     private static string PlaylistCount(SearchPlaylist playlist) =>
-        (playlist.Smart ? "Умный · " : "") + RuTracks(playlist.Tracks);
+        playlist.Smart ? Loc.Format(Strings.Search_SmartSubtitle, RuTracks(playlist.Tracks)) : RuTracks(playlist.Tracks);
 
     private Control PlaylistRow(SearchPlaylist playlist) => playlist.Smart
         ? new ItemRow(playlist.Name + ", " + PlaylistCount(playlist), () => Run(() => _model.OpenAsync(SearchKind.Playlist, playlist)),
@@ -847,7 +847,7 @@ public sealed partial class SearchView : Grid
                     SearchKind.Artist => SearchTexts.SpeakArtist(recent.Title),
                     SearchKind.Album => SearchTexts.SpeakAlbum(recent.Title, recent.Subtitle),
                     SearchKind.Playlist => SearchTexts.SpeakPlaylist(recent.Title, 0).Split(',')[0],
-                    _ => "Папка " + recent.Title,
+                    _ => Loc.Format(Strings.Search_SpeakFolderName, recent.Title),
                 };
                 var fallback = recent.Kind switch
                 {

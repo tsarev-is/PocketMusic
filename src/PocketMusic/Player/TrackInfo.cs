@@ -1,7 +1,6 @@
 using PocketMusic.Resources;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Metadata.AcoustId;
-using System.Globalization;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Enrichment;
@@ -77,13 +76,11 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
     internal static string BandLabel(int hz, string codec, int? bitrate, int? sampleRate)
     {
         if (sampleRate > 0 && hz >= sampleRate / 2 - 100)
-            return string.Format(Russian, Strings.AnalysisBandUpperLimit, sampleRate / 2000d);
-        string label = string.Format(Russian, Strings.AnalysisBandCut, hz / 1000d);
+            return Loc.Format(Strings.AnalysisBandUpperLimit, sampleRate / 2000d);
+        string label = Loc.Format(Strings.AnalysisBandCut, hz / 1000d);
         if (!AnalysisTuning.SuspectedUpscale(hz, codec, bitrate, sampleRate)) return label;
         return label + (hz <= AnalysisTuning.LowCutoff ? Strings.AnalysisBandLow : Strings.AnalysisBandMedium);
     }
-
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
 
     /// <summary>
     /// Gets the MusicBrainz row; <see langword="null"/> for a track the enrichment does not concern.
@@ -135,31 +132,31 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         {
             var name = System.IO.Path.GetFileName(details.Path);
             var folder = System.IO.Path.GetDirectoryName(details.Path) ?? string.Empty;
-            file.Add(new("Имя", name));
-            file.Add(new("Папка", OwnerFolder(folder).Replace("Music/PocketMusic", "Music/\u2060PocketMusic", StringComparison.Ordinal)));
-            file.Add(new("Размер", Size(details.Size)));
-            file.Add(new("Добавлен", DateTimeOffset.FromUnixTimeMilliseconds(details.AddedAt).ToLocalTime().ToString("d MMMM yyyy", Russian)));
+            file.Add(new(Strings.Player_FileName, name));
+            file.Add(new(Strings.Player_Folder, OwnerFolder(folder).Replace("Music/PocketMusic", "Music/\u2060PocketMusic", StringComparison.Ordinal)));
+            file.Add(new(Strings.Player_Size, Size(details.Size)));
+            file.Add(new(Strings.Player_Added, TextFormat.Current.Date(DateTimeOffset.FromUnixTimeMilliseconds(details.AddedAt).ToLocalTime().DateTime, true)));
 
-            format.Add(new("Контейнер", details.Container.ToUpperInvariant()));
-            format.Add(new("Кодек", details.Codec));
+            format.Add(new(Strings.Player_Container, details.Container.ToUpperInvariant()));
+            format.Add(new(Strings.Player_Codec, details.Codec));
             if (details.BitrateKbps is { } bitrate)
             {
-                format.Add(new("Битрейт", bitrate.ToString(Russian) + " кбит/с"));
+                format.Add(new(Strings.Player_Bitrate, Loc.Format(Strings.Player_BitrateValue, bitrate)));
             }
 
             if (details.SampleRate is { } rate)
             {
-                format.Add(new("Частота", (rate / 1000.0).ToString("0.#", Russian) + " кГц"));
+                format.Add(new(Strings.Player_SampleRate, Loc.Format(Strings.Player_SampleRateValue, (rate / 1000.0).ToString("0.#", TextFormat.Current.Culture))));
             }
 
             if (details.BitDepth is { } depth)
             {
-                format.Add(new("Разрядность", depth.ToString(Russian) + " бит"));
+                format.Add(new(Strings.Player_BitDepth, Loc.Format(Strings.Player_BitDepthValue, depth)));
             }
 
             if (details.Channels is { } channels)
             {
-                format.Add(new("Каналы", ShellTexts.Channels(channels)));
+                format.Add(new(Strings.Player_Channels, ShellTexts.Channels(channels)));
             }
 
             var sourceLabel = details.TrackGainDb != null || details.AlbumGainDb != null ? Strings.AnalysisTagged
@@ -197,14 +194,14 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         if (details.OriginId is { } archiveId && archiveId.StartsWith("BandcampArchive:", StringComparison.Ordinal) &&
             Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var archivePage) && archivePage.Scheme is "http" or "https")
         {
-            var archived = $"Bandcamp (архив) · {archivePage.IdnHost} · {archiveId["BandcampArchive:".Length..]}";
+            var archived = $"{Strings.Player_BandcampArchive} · {archivePage.IdnHost} · {archiveId["BandcampArchive:".Length..]}";
             return info with { Origin = archived, SourceUri = archivePage, OriginHost = archivePage.IdnHost, Provenance = ProvenanceLines(details, archived, archivePage, received) };
         }
 
         if (details.Provenance != "download")
         {
             // A file the scanner found has no source to name; an import says how it came («Поделиться», Inbox, the files).
-            var origin = details.Provenance is null or "local_scan" ? ShellTexts.UnknownSource(received.ToString("d MMMM yyyy", Russian))
+            var origin = details.Provenance is null or "local_scan" ? ShellTexts.UnknownSource(TextFormat.Current.Date(received.DateTime, true))
                 : details.Provenance is "share" or "picker" or "folder_move" or "folder_copy" or "inbox" ? ShellTexts.Provenance(details.Provenance)
                 : DownloadTexts.ImportedFile;
             return info with { Origin = origin, Provenance = ProvenanceLines(details, origin, null, received) };
@@ -213,9 +210,9 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         if (details.OriginId?.StartsWith(SourceIds.Bandcamp + ":", StringComparison.Ordinal) == true &&
             Uri.TryCreate(details.OriginUrl, UriKind.Absolute, out var bandcampPage) && bandcampPage.Scheme == "https")
         {
-            var day = received.ToString("d MMMM", Russian);
+            var day = TextFormat.Current.Date(received.DateTime, false);
             var host = Uri.TryCreate(details.SourcePage, UriKind.Absolute, out var page) ? page.IdnHost : bandcampPage.IdnHost;
-            var bandcamp = $"Bandcamp · {host} · {day} · поток · MP3 128";
+            var bandcamp = $"Bandcamp · {host} · {day} · {DownloadTexts.Stream} · MP3 128";
             return info with { Origin = bandcamp, SourceUri = bandcampPage, OriginHost = host, Provenance = ProvenanceLines(details, bandcamp, bandcampPage, received) };
         }
 
@@ -225,8 +222,8 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
             var reference = details.OriginId[(SourceIds.Telegram.Length + 1)..];
             var message = reference[(reference.LastIndexOf('/') + 1)..];
             var sent = DateTimeOffset.FromUnixTimeMilliseconds(details.MessageDate ?? details.FetchedAt ?? details.AddedAt).ToLocalTime();
-            var telegram = string.Join(" · ", new[] { SourceIds.Telegram, details.Account, "сообщение " + message,
-                sent.ToString(sent.Year == DateTimeOffset.Now.Year ? "d MMMM" : "d MMMM yyyy", Russian) }.OfType<string>());
+            var telegram = string.Join(" · ", new[] { SourceIds.Telegram, details.Account, Loc.Format(Strings.Player_TelegramMessage, message),
+                TextFormat.Current.Date(sent.DateTime, sent.Year != DateTimeOffset.Now.Year) }.OfType<string>());
             var post = Uri.TryCreate(details.SourcePage, UriKind.Absolute, out var postPage) && postPage.Scheme == "https" ? postPage : null;
             return info with { Origin = telegram, SourceUri = post, Provenance = ProvenanceLines(details, telegram, post, received) };
         }
@@ -240,7 +237,7 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
             "reupload" => DownloadTexts.Reupload,
             _ => null,
         };
-        var date = DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().ToString("d MMMM", Russian);
+        var date = TextFormat.Current.Date(DateTimeOffset.FromUnixTimeMilliseconds(details.FetchedAt ?? details.AddedAt).ToLocalTime().DateTime, false);
         // SoundCloud: «SoundCloud · <аккаунт> · дата · поток · AAC 160».
         var quality = details.EffectiveBitrateKbps is { } effective
             ? Core.Presentation.FormatLabel.Of(details.Codec, effective) : details.Quality;
@@ -265,7 +262,7 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
             lines.Add(new(ShellTexts.SourceIdLabel, details.OriginId));
         }
 
-        lines.Add(new(ShellTexts.ReceivedLabel, received.ToString("d MMMM yyyy", Russian)));
+        lines.Add(new(ShellTexts.ReceivedLabel, TextFormat.Current.Date(received.DateTime, true)));
         lines.Add(new(ShellTexts.OriginalFormatLabel, details.EffectiveBitrateKbps is not null || string.IsNullOrWhiteSpace(details.Quality)
             ? PocketMusic.Core.Presentation.FormatLabel.Of(details.Codec, details.BitrateKbps) : details.Quality));
 
@@ -328,6 +325,6 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         System.Text.RegularExpressions.Regex.Replace(folder, "^/(?:storage/emulated/\\d+|sdcard|storage/self/primary)(?:/|$)", string.Empty);
 
     private static string Size(long bytes) => bytes >= 1024 * 1024
-        ? (bytes / 1024.0 / 1024.0).ToString("0.0", Russian) + " МБ"
-        : Math.Max(1, bytes / 1024).ToString(Russian) + " КБ";
+        ? Loc.Format(Strings.Player_SizeMegabytes, (bytes / 1024.0 / 1024.0).ToString("0.0", TextFormat.Current.Culture))
+        : Loc.Format(Strings.Player_SizeKilobytes, Math.Max(1, bytes / 1024));
 }

@@ -129,8 +129,8 @@ public sealed class DownloadsView : Grid
         var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
         if (model.Recheck is { } recheck)
             content.Children.Add(_recheck = WishlistRecheckControls.Header(recheck));
-        _findAll = Ui.Button("Найти копии для всех", () => _ = model.FindAllWishlistAsync(), "text");
-        _downloadAll = Ui.Button("Скачать всё найденное", () => _ = DownloadAllWishedAsync(), "secondary");
+        _findAll = Ui.Button(Strings.Wishlist_FindAll, () => _ = model.FindAllWishlistAsync(), "text");
+        _downloadAll = Ui.Button(Strings.Wishlist_DownloadAll, () => _ = DownloadAllWishedAsync(), "secondary");
         _wishlistActions = new WrapPanel { Name = "WishlistActions", Margin = new Thickness(12, 0), Children = { _findAll, _downloadAll } };
         // As the list of the downloads: only the rows in sight exist, and a nightly check of one wish changes its row alone.
         _wishlist = new ItemsControl
@@ -215,14 +215,14 @@ public sealed class DownloadsView : Grid
     {
         var origin = item.Origin switch
         {
-            "discography" => "из дискографии",
+            "discography" => Strings.Wishlist_FromDiscography,
             "import" => "",
-            "playlist" => "из плейлиста",
+            "playlist" => Strings.Wishlist_FromPlaylist,
             "subscription" => Texts.FollowTexts.WishlistOrigin,
             "radio" => Texts.RadioTexts.WishlistOrigin,
-            _ => "из поиска",
+            _ => Strings.Wishlist_FromSearch,
         };
-        return string.Join(" · ", new[] { item.Kind == WishlistKind.Release ? "Альбом" : null, item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));
+        return string.Join(" · ", new[] { item.Kind == WishlistKind.Release ? Strings.Downloads_KindAlbum : null, item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));
     }
 
     private Control WishedRow(WishRow row)
@@ -281,7 +281,7 @@ public sealed class DownloadsView : Grid
             }),
         };
         if (item.SearchState is WishlistSearchState.Found or WishlistSearchState.NeedsChoice or WishlistSearchState.BelowTarget)
-            actions.Add(new(item.SearchState == WishlistSearchState.NeedsChoice ? "Нужен ваш выбор" : PocketMusic.Search.OnlineSearchTexts.WishlistDownload,
+            actions.Add(new(item.SearchState == WishlistSearchState.NeedsChoice ? DownloadTexts.ChoiceTitle : PocketMusic.Search.OnlineSearchTexts.WishlistDownload,
                 Icons.Download, () => { _ = DownloadWished(item, messages); return null; }));
         // An album is checked at night only for a whole copy: it has no choice of the quality.
         if (_model.Recheck is not null && item.Kind == WishlistKind.Recording)
@@ -328,7 +328,7 @@ public sealed class DownloadsView : Grid
     private async Task RemoveWishedAsync(WishlistItem item, SnackbarQueue messages)
     {
         await _model.RemoveWishlistAsync(item);
-        messages.Show(new SnackbarMessage("Убрано", new WishlistUndo(() => _ = _model.UndoRemoveWishlistAsync(item))));
+        messages.Show(new SnackbarMessage(Strings.Wishlist_Removed, new WishlistUndo(() => _ = _model.UndoRemoveWishlistAsync(item))));
     }
 
     private sealed class WishlistUndo(Action undo) : IUndoableOperation
@@ -340,19 +340,16 @@ public sealed class DownloadsView : Grid
     {
         var mode = item.Mode == WishlistMode.Better ? RecheckTexts.Better + " · " : "";
         if (finding)
-            return mode + "ищем копию";
-        var copies = new PocketMusic.Core.Text.RuPlural("копия", "копии", "копий");
-        var found = new PocketMusic.Core.Text.RuPlural("найдена", "найдено", "найдено");
-        var variants = new PocketMusic.Core.Text.RuPlural("вариант", "варианта", "вариантов");
+            return mode + Strings.Wishlist_FindingCopy;
         var n = item.CopyCount;
         var state = item.SearchState switch
         {
-            WishlistSearchState.Found => $"{found.Form(n)} {copies.Count(n)}",
-            WishlistSearchState.NoSource => "нет источника",
-            WishlistSearchState.NeedsChoice => "нужен ваш выбор" + (n > 0 ? " · " + variants.Count(n) : ""),
-            WishlistSearchState.Unavailable => "источник недоступен",
-            WishlistSearchState.BelowTarget => "есть копия ниже цели" + (item.FoundBelowTarget is { } quality ? ": " + quality : ""),
-            _ => "ещё не искали",
+            WishlistSearchState.Found => Loc.Format(Loc.Plural("Wishlist.CopiesFound").Form(n), PocketMusic.Core.Text.Nouns.Copy.Count(n)),
+            WishlistSearchState.NoSource => Strings.Wishlist_NoSource,
+            WishlistSearchState.NeedsChoice => Strings.Wishlist_ChoiceNeeded + (n > 0 ? " · " + Loc.Count("Wishlist.Options", n) : ""),
+            WishlistSearchState.Unavailable => Strings.Wishlist_SourceUnavailable,
+            WishlistSearchState.BelowTarget => Strings.Wishlist_BelowTarget + (item.FoundBelowTarget is { } quality ? ": " + quality : ""),
+            _ => Strings.Wishlist_NotSearched,
         };
         // What the owner can do about it stays in sight: a choice, or a source that did not answer.
         if (ownedBelow)
@@ -362,8 +359,10 @@ public sealed class DownloadsView : Grid
         var date = at.ToLocalTime().Date;
         var today = now.ToLocalTime().Date;
         // The night of today is «ночью»; an earlier one is told with its date.
-        var when = date == today ? item.SearchedAtNight ? "" : "сегодня" : date == today.AddDays(-1) ? "вчера" : date.ToString("dd.MM.yyyy");
-        return mode + state + " · искали " + string.Join(' ', new[] { when, item.SearchedAtNight ? "ночью" : "" }.Where(part => part.Length > 0));
+        var when = date == today ? item.SearchedAtNight ? "" : Strings.Wishlist_Today : date == today.AddDays(-1) ? Strings.Wishlist_Yesterday
+            : date.ToString("d", PocketMusic.Core.Text.TextFormat.Current.Culture);
+        return mode + state + " · " + Loc.Format(Strings.Wishlist_Searched,
+            string.Join(' ', new[] { when, item.SearchedAtNight ? Strings.Wishlist_AtNight : "" }.Where(part => part.Length > 0)));
     }
 
     private async Task DownloadWished(PocketMusic.Core.Acquisition.WishlistItem item, SnackbarQueue messages)
@@ -404,7 +403,7 @@ public sealed class DownloadsView : Grid
                     _ = _model.RejectWishOptionsAsync(item);
                 });
                 none.Name = "NoneFitsButton";
-                host.Show(new BottomSheet(PlayerSheets.Header("Выберите копию альбома"), body, none));
+                host.Show(new BottomSheet(PlayerSheets.Header(Strings.Wishlist_ChooseAlbumCopy), body, none));
                 return;
             }
         }
@@ -464,7 +463,7 @@ public sealed class DownloadsView : Grid
             Description = expired ? FileSwapTexts.ReviewExpired
                 : review.Status is { Reason: FileSwapService.Changed, TrackPosition: { } position }
                 ? FileSwapTexts.Cancelled(position)
-                : FileSwapTexts.Reason(review) ?? RuPlural.Track.Count(review.Candidates.Count),
+                : FileSwapTexts.Reason(review) ?? Nouns.Track.Count(review.Candidates.Count),
         };
         row.SetAction(expired
             ? Ui.Button(Strings.LibActionHide, () => _ = _model.DismissSwapReviewAsync(review), "text")
@@ -632,7 +631,7 @@ public sealed class DownloadsView : Grid
         var heading = Ui.Text(DownloadTexts.CancelQuestion(row.Job.Kind), "Title2", 2);
         heading.Name = "CancelSheetTitle";
         var body = Ui.Text(row.Job is { Kind: DownloadKind.Discography, Discography: not null }
-            ? "Не скачано " + PocketMusic.Core.Text.RuPlural.Album.Count(tracks) : DownloadTexts.NotDownloaded(tracks), "Body", 2);
+            ? Loc.Format(Strings.Downloads_NotDownloadedAlbums, PocketMusic.Core.Text.Nouns.Album.Count(tracks)) : DownloadTexts.NotDownloaded(tracks), "Body", 2);
         body.Name = "CancelSheetText";
         var keep = Ui.Button(DownloadTexts.KeepDownloading, () => host.TryCloseTop(), "secondary");
         keep.Name = "KeepDownloadingButton";
@@ -773,7 +772,7 @@ public sealed class DownloadRowView : Border
             ? row.AccessibleName + ". " + DownloadRowModel.LabelOf(DownloadAction.Open) : row.AccessibleName);
         if (row.IsExpandable)
         {
-            AutomationProperties.SetItemStatus(_surface, row.IsExpanded ? "развёрнуто" : "свёрнуто");
+            AutomationProperties.SetItemStatus(_surface, row.IsExpanded ? Strings.Downloads_Expanded : Strings.Downloads_Collapsed);
         }
 
         var labels = string.Join("|", row.Actions);

@@ -1,5 +1,5 @@
-using System.Globalization;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -11,147 +11,142 @@ public static class DataSafetyTexts
     /// <summary>
     /// Title when the database could not be updated.
     /// </summary>
-    public const string MigrationFailedTitle = "Не удалось обновить базу";
+    public static string MigrationFailedTitle => Strings.DataSafety_MigrationFailedTitle;
 
     /// <summary>
     /// What happened to the data when the update failed.
     /// </summary>
-    public const string MigrationFailedText = "Прежняя база возвращена на место, данные не потеряны. Повторите или отправьте диагностику.";
+    public static string MigrationFailedText => Strings.DataSafety_MigrationFailedText;
 
     /// <summary>
     /// Title when there is not enough space to update the database.
     /// </summary>
-    public const string NoSpaceTitle = "Не хватает места для обновления базы";
+    public static string NoSpaceTitle => Strings.DataSafety_NoSpaceTitle;
 
     /// <summary>
     /// Title when the database was made by a newer version.
     /// </summary>
-    public const string NewerSchemaTitle = "База создана более новой версией PocketMusic.";
+    public static string NewerSchemaTitle => Strings.DataSafety_NewerSchemaTitle;
 
     /// <summary>
     /// What to do when the database was made by a newer version.
     /// </summary>
-    public const string NewerSchemaText = "Установите новую версию.";
+    public static string NewerSchemaText => Strings.DataSafety_NewerSchemaText;
 
     /// <summary>
     /// The button that exports the diagnostics.
     /// </summary>
-    public const string ExportDiagnostics = "Экспорт диагностики";
+    public static string ExportDiagnostics => Strings.DataSafety_ExportDiagnostics;
 
     /// <summary>
     /// The button that tries again.
     /// </summary>
-    public const string Retry = "Повторить";
+    public static string Retry => Strings.DataSafety_Retry;
 
     /// <summary>
     /// Title of the first-run step and of the restore screen.
     /// </summary>
-    public const string RestoreQuestion = "Восстановить?";
+    public static string RestoreQuestion => Strings.DataSafety_RestoreQuestion;
 
     /// <summary>
     /// The button that starts the restore.
     /// </summary>
-    public const string Restore = "Восстановить";
+    public static string Restore => Strings.DataSafety_Restore;
 
     /// <summary>
     /// The button that skips the restore on the first start.
     /// </summary>
-    public const string StartOver = "Начать заново";
+    public static string StartOver => Strings.DataSafety_StartOver;
 
     /// <summary>
     /// Title of the restore screen.
     /// </summary>
-    public const string RestoreTitle = "Восстановление из копии";
+    public static string RestoreTitle => Strings.DataSafety_RestoreTitle;
 
     /// <summary>
     /// Heading of the list of snapshots.
     /// </summary>
-    public const string SnapshotsHeading = "Копии";
+    public static string SnapshotsHeading => Strings.DataSafety_SnapshotsHeading;
 
     /// <summary>
     /// The button that closes the restore screen.
     /// </summary>
-    public const string Cancel = "Отмена";
+    public static string Cancel => Strings.DataSafety_Cancel;
 
     /// <summary>
     /// Heading of the password sheet.
     /// </summary>
-    public const string PasswordTitle = "Пароль закрытой копии";
+    public static string PasswordTitle => Strings.DataSafety_PasswordTitle;
 
     /// <summary>
     /// Hint of the password field.
     /// </summary>
-    public const string PasswordHint = "Пароль";
+    public static string PasswordHint => Strings.DataSafety_PasswordHint;
 
     /// <summary>
     /// The wrong password message.
     /// </summary>
-    public const string WrongPassword = "Неверный пароль";
+    public static string WrongPassword => Strings.DataSafety_WrongPassword;
 
     /// <summary>
     /// The button that restores without the listening and search history.
     /// </summary>
-    public const string RestoreWithoutHistory = "Восстановить без истории";
+    public static string RestoreWithoutHistory => Strings.DataSafety_RestoreWithoutHistory;
 
     /// <summary>
     /// The same button after the owner has been told what is lost.
     /// </summary>
-    public const string ConfirmWithoutHistory = "Да, без истории";
+    public static string ConfirmWithoutHistory => Strings.DataSafety_ConfirmWithoutHistory;
 
     /// <summary>
     /// Warning when only the open part is available.
     /// </summary>
-    public const string OpenPartOnly = "История прослушиваний и поиска не будет восстановлена.";
+    public static string OpenPartOnly => Strings.DataSafety_OpenPartOnly;
 
     /// <summary>
     /// Warning that the library of this phone is replaced.
     /// </summary>
-    public const string ReplacesLibrary = "Библиотека этого телефона будет заменена. Прежняя база хранится до следующей копии.";
+    public static string ReplacesLibrary => Strings.DataSafety_ReplacesLibrary;
 
     /// <summary>
     /// A damaged snapshot.
     /// </summary>
-    public const string Corrupt = "Копия повреждена";
+    public static string Corrupt => Strings.DataSafety_Corrupt;
 
     /// <summary>
     /// A snapshot of a newer version.
     /// </summary>
-    public const string NewerVersion = "Копия сделана более новой версией PocketMusic";
+    public static string NewerVersion => Strings.DataSafety_NewerVersion;
 
     /// <summary>
     /// The restore failed and nothing changed.
     /// </summary>
-    public const string RestoreFailed = "Не удалось восстановить. Библиотека не изменена.";
+    public static string RestoreFailed => Strings.DataSafety_RestoreFailed;
 
     /// <summary>
     /// Text of the stage «unpacking».
     /// </summary>
-    public const string StageUnpacking = "Распаковка копии";
+    public static string StageUnpacking => Strings.DataSafety_StageUnpacking;
 
     /// <summary>
     /// Text of the stage «decrypting».
     /// </summary>
-    public const string StageDecrypting = "Проверка пароля и чтение истории";
+    public static string StageDecrypting => Strings.DataSafety_StageDecrypting;
 
     /// <summary>
     /// Text of the stage «migrating».
     /// </summary>
-    public const string StageMigrating = "Обновление базы";
+    public static string StageMigrating => Strings.DataSafety_StageMigrating;
 
     /// <summary>
     /// Text of the stage «binding».
     /// </summary>
-    public const string StageBinding = "Поиск файлов на телефоне";
+    public static string StageBinding => Strings.DataSafety_StageBinding;
 
     /// <summary>
     /// Text of the stage «switching».
     /// </summary>
-    public const string StageSwitching = "Замена библиотеки";
-
-    private static readonly string[] Months =
-    [
-        "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря",
-    ];
+    public static string StageSwitching => Strings.DataSafety_StageSwitching;
 
     /// <summary>
     /// How much space to free, rounded up to whole megabytes.
@@ -165,7 +160,7 @@ public static class DataSafetyTexts
     public static string NoSpaceText(long bytes)
     {
         var megabytes = Math.Max(1, (bytes + 1024 * 1024 - 1) / (1024 * 1024));
-        return $"Освободите около {RuNumber.Format(megabytes)} МБ и повторите.";
+        return Loc.Format(Strings.DataSafety_NoSpaceText, TextFormat.Number(megabytes));
     }
 
     /// <summary>
@@ -179,8 +174,7 @@ public static class DataSafetyTexts
     /// </returns>
     public static string Date(DateTimeOffset date)
     {
-        var local = date.ToLocalTime();
-        return $"{local.Day.ToString(CultureInfo.InvariantCulture)} {Months[local.Month - 1]} {local.Year.ToString(CultureInfo.InvariantCulture)}";
+        return TextFormat.Current.Date(date.ToLocalTime().DateTime, withYear: true);
     }
 
     /// <summary>
@@ -197,7 +191,7 @@ public static class DataSafetyTexts
     /// </returns>
     public static string OfferText(DateTimeOffset date, int tracks)
     {
-        return $"Найдена копия от {Date(date)}: {RuPlural.Track.Count(tracks)}";
+        return Loc.Format(Strings.DataSafety_OfferText, Date(date), Nouns.Track.Count(tracks));
     }
 
     /// <summary>
@@ -211,7 +205,7 @@ public static class DataSafetyTexts
     /// </returns>
     public static string Playlists(int playlists)
     {
-        return $"{RuPlural.Playlist.Count(playlists)}";
+        return $"{Nouns.Playlist.Count(playlists)}";
     }
 
     /// <summary>
@@ -228,7 +222,7 @@ public static class DataSafetyTexts
     /// </returns>
     public static string FoundOnDisk(int found, int total)
     {
-        return $"Найдено на диске: {RuNumber.Format(found)} из {RuNumber.Format(total)}";
+        return Loc.Format(Strings.DataSafety_FoundOnDisk, TextFormat.Number(found), TextFormat.Number(total));
     }
 
     /// <summary>
@@ -242,6 +236,6 @@ public static class DataSafetyTexts
     /// </returns>
     public static string PrivatePart(bool hasPrivate)
     {
-        return hasPrivate ? "Закрытая часть (история): есть" : "Закрытая часть (история): нет";
+        return hasPrivate ? Strings.DataSafety_PrivatePartYes : Strings.DataSafety_PrivatePartNo;
     }
 }

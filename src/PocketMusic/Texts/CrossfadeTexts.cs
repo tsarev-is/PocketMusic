@@ -1,4 +1,5 @@
 using System.Globalization;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -10,12 +11,12 @@ public static class CrossfadeTexts
     /// <summary>
     /// The row, its value while the crossfade is off, its hint and the switch of the soft fades.
     /// </summary>
-    internal const string Title = "Кроссфейд",
-        Off = "Выключен",
-        Hint = "Альбомы по порядку играют без наплыва",
-        Smooth = "Плавные переходы",
-        SmoothHint = "Переход начинается, где трек затихает; длина зависит от темпа и тональности",
-        SoftFades = "Мягкая пауза и перемотка";
+    internal static string Title => Strings.Crossfade_Title;
+    internal static string Off => Strings.Crossfade_Off;
+    internal static string Hint => Strings.Crossfade_Hint;
+    internal static string Smooth => Strings.Crossfade_Smooth;
+    internal static string SmoothHint => Strings.Crossfade_SmoothHint;
+    internal static string SoftFades => Strings.Crossfade_SoftFades;
 
     /// <summary>
     /// The value of the row and the name of a choice.
@@ -27,5 +28,5 @@ public static class CrossfadeTexts
     /// «Выключен» or «6 с».
     /// </returns>
     public static string Value(int seconds) =>
-        seconds <= 0 ? Off : seconds.ToString(CultureInfo.InvariantCulture) + " с";
+        seconds <= 0 ? Off : Loc.Format(Strings.Crossfade_Seconds, seconds.ToString(CultureInfo.InvariantCulture));
 }

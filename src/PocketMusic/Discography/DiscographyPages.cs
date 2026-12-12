@@ -13,8 +13,10 @@ using PocketMusic.Core.Sources.Links;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
+using PocketMusic.Resources;
 using PocketMusic.Search;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Discography;
@@ -116,7 +118,7 @@ public sealed class DiscographyPages(IServiceProvider services)
                 var text = Ui.Text(description, "Body", 3);
                 leadContent.Children.Add(text);
                 if (description.Length > 120)
-                    leadContent.Children.Add(Ui.Button("Подробнее", () => text.MaxLines = text.MaxLines == 0 ? 3 : 0, "secondary"));
+                    leadContent.Children.Add(Ui.Button(Strings.Discography_More, () => text.MaxLines = text.MaxLines == 0 ? 3 : 0, "secondary"));
             }
             lead.Content = leadContent;
         }
@@ -141,7 +143,7 @@ public sealed class DiscographyPages(IServiceProvider services)
                 Spacing = 8,
                 Children =
                 {
-                    Ui.Text("Релизы на YouTube Music", "Headline"),
+                    Ui.Text(Strings.Discography_YouTubeMusicReleases, "Headline"),
                     new ChipStrip(rest.Select(release =>
                         Ui.Button(release.Title, () => Navigator?.Open(new NetworkAlbumRef(release.BrowseId, release.Title, model.Artist.Name)), "chip"))),
                 },
@@ -175,7 +177,7 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal Control SelectionBar(Control anchor, DiscographyViewModel model)
     {
         var rows = model.Selected;
-        var button = Ui.Button("Скачать", () =>
+        var button = Ui.Button(DiscographyText.Download, () =>
         {
             var selected = model.Selected.Select(row => new ConfirmationAlbum(row.Release, row.Edition, MissingSingles: false)).ToList();
             ShowConfirmation(anchor, model.Artist, model.Catalog?.ArtistMbid, selected, false, model.ExitSelection);
@@ -192,7 +194,7 @@ public sealed class DiscographyPages(IServiceProvider services)
                 Spacing = 4,
                 Children =
                 {
-                    Ui.Text(model.Estimating ? $"Выбрано {rows.Count} · Считаем размер… · свободно {DiscographyText.Size(model.Free)}"
+                    Ui.Text(model.Estimating ? Loc.Format(Strings.Discography_SelectionEstimating, rows.Count, DiscographyText.Size(model.Free))
                         : DiscographyText.Selection(rows.Count, rows.Sum(r => r.Estimate), model.Free), "Subhead", 2),
                     button,
                 },
@@ -212,7 +214,7 @@ public sealed class DiscographyPages(IServiceProvider services)
         host.Show(DiscographyConfirmation.Create(host, model, Navigator, () =>
         {
             success?.Invoke();
-            Message("Добавлено в загрузки");
+            Message(Strings.Discography_AddedToDownloads);
         }, WishAsync));
     }
 

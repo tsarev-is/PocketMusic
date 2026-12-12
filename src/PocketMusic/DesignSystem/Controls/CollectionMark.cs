@@ -1,12 +1,13 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using PocketMusic.Resources;
 
 namespace PocketMusic.DesignSystem.Controls;
 
 internal sealed class CollectionMark : Border
 {
-    internal const string AccessibleName = "есть в коллекции";
+    internal static string AccessibleName => Strings.Controls_InCollection;
     private const int Size = 20;
     private readonly PmIcon _icon = new() { Text = Icons.DownloadDone, FontSize = Size };
 

@@ -69,7 +69,7 @@ internal sealed class RecommendationSettingsGroup : StackPanel
             : string.Join(", ", RecommendationSettings.Languages.Where(preferences.Languages.Contains).Select(RecommendationTexts.Language));
         _years.Value = RecommendationTexts.YearRange(preferences.YearFrom, preferences.YearTo);
         _voice.Value = RecommendationTexts.VoiceName(preferences.Voice);
-        _never.Value = _model.Never is { } never ? RuNumber.Format(never.Count) : null;
+        _never.Value = _model.Never is { } never ? TextFormat.Number(never.Count) : null;
     }
 
     private SheetHost? Host => this.FindAncestorOfType<SheetHost>();

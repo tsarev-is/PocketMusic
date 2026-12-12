@@ -18,7 +18,7 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Health;
 
 /// <summary>
-/// «Найти копию лучше» of a track: the sheet with the live answers of the sources, «Скачать и заменить», «В желаемое», and the snackbars
+/// "Find a better copy" of a track: the sheet with the live answers of the sources, «Скачать и заменить», «В желаемое», and the snackbars
 /// «Копия заменена · Отменить» and «Альбом заменён · Отменить» once a replacement is done.
 /// </summary>
 public sealed class BetterCopyFlow
@@ -99,7 +99,7 @@ public sealed class BetterCopyFlow
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogWarning(exception, "The track {Track} could not be read for «Найти копию лучше».", trackId);
+            _logger.LogWarning(exception, "The track {Track} could not be read for Find a better copy.", trackId);
             track = null;
         }
 
@@ -201,7 +201,7 @@ public sealed class BetterCopyFlow
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogWarning(exception, "The album {Release} could not be read for «Найти копию лучше».", releaseId);
+            _logger.LogWarning(exception, "The album {Release} could not be read for Find a better copy.", releaseId);
             album = null;
         }
 
@@ -330,7 +330,7 @@ public sealed class BetterCopyFlow
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                _logger.LogWarning(exception, "{Title} could not be put into «Желаемое».", title);
+                _logger.LogWarning(exception, "{Title} could not be put into the wishlist.", title);
                 _messages.Show(new SnackbarMessage(HealthTexts.Failed));
             }
         }

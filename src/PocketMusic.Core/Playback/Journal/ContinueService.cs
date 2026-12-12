@@ -9,6 +9,7 @@ using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Evaluation;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Playback.Journal;
 
@@ -245,7 +246,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
     /// <summary>
     /// Display title for the «Очередь» continue tile.
     /// </summary>
-    public const string QueueTitle = "Очередь";
+    public static string QueueTitle => CoreStrings.Queue_Title;
 
     private readonly LibraryDatabase _database;
     private readonly EditionStore? _editions;

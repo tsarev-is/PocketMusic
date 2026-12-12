@@ -1,52 +1,49 @@
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
 internal static class AccountTransferTexts
 {
-    internal const string Transfer = "Перенести библиотеку";
-    internal const string History = "Импорт истории";
-    internal const string Vk = "VK · Архив данных";
-    internal const string VkHelp = "На vk.com/data_protection запросите архив данных. Отметьте раздел с музыкой, остальные можно не отмечать. Архив готовится от нескольких часов до нескольких дней, ссылка на скачивание действует недолго. Приложение в VK не входит.";
-    internal const string VkNoHistory = "В архиве VK нет истории прослушиваний";
-    internal const string VkGaps = "Альбомов и исполнителей в архиве VK нет";
-    internal const string Structure = "Отчёт о структуре";
-    internal const string Spotify = "Spotify · Данные аккаунта";
+    internal static string Transfer => Strings.Transfer_Transfer;
+    internal static string History => Strings.Transfer_History;
+    internal static string Vk => Strings.Transfer_Vk;
+    internal static string VkHelp => Strings.Transfer_VkHelp;
+    internal static string VkNoHistory => Strings.Transfer_VkNoHistory;
+    internal static string VkGaps => Strings.Transfer_VkGaps;
+    internal static string Structure => Strings.Transfer_Structure;
+    internal static string Spotify => Strings.Transfer_Spotify;
     internal const string Takeout = "YouTube Music · Google Takeout";
-    internal const string SpotifyHelp = "На spotify.com откройте «Аккаунт», затем «Конфиденциальность» и «Данные аккаунта». Если страница не открывается, напишите на privacy@spotify.com. Архив готовится несколько дней.";
-    internal const string TakeoutHelp = "На takeout.google.com выберите «YouTube и YouTube Music». Включите плейлисты, музыкальную библиотеку и подписки, затем скачайте архив ZIP.";
-    internal const string TakeoutGaps = "Сохранённые альбомы и чужие плейлисты YouTube Music в Takeout не входят";
-    internal const string HistoryNotice = "История в архиве не переносится · Импорт истории";
-    internal const string Empty = "В архиве нет библиотеки для переноса";
-    internal const string HistoryOnly = "В архиве нет библиотеки · Это история прослушиваний";
-    internal const string Unrecognized = "Не похоже на выгрузку Spotify или Google Takeout";
-    internal const string Damaged = "Архив повреждён · Скачайте его заново";
-    internal const string Interrupted = "Перенос прерван · Начать снова";
-    internal const string NothingNew = "Нового нет";
-    internal const string SelectItems = "Отметьте, что перенести";
-    internal const string PreviouslySkipped = "Ранее пропущено";
-    internal const string PreviouslyRemoved = "Ранее удалено";
-    internal const string Heart = "Отметить любимым";
-    internal const string Wishlist = "Недостающее в желаемое";
-    internal const string SavedFilter = "Сохранённые в сервисах";
-    internal const string RemoveImport = "Удалить импортированное";
-    internal const string FollowDisclosure = "Если идентификатор исполнителя (MBID) неизвестен, приложение отправит имя в MusicBrainz для выбора исполнителя. "
-        + "Если совпадений несколько, приложение запросит в MusicBrainz релизы до пяти исполнителей по их MBID, "
-        + "а в Cover Art Archive получит обложки по идентификаторам групп релизов. "
-        + "Раз в сутки по Wi-Fi радар проверяет новые релизы по MBID. Без MBID проверка ждёт вашего выбора. "
-        + "Архив и идентификаторы Spotify и YouTube остаются на телефоне. Автозагрузка выключена.";
-    internal const string ImportedArtists = "Из Spotify / YouTube Music";
+    internal static string SpotifyHelp => Strings.Transfer_SpotifyHelp;
+    internal static string TakeoutHelp => Strings.Transfer_TakeoutHelp;
+    internal static string TakeoutGaps => Strings.Transfer_TakeoutGaps;
+    internal static string HistoryNotice => Strings.Transfer_HistoryNotice;
+    internal static string Empty => Strings.Transfer_Empty;
+    internal static string HistoryOnly => Strings.Transfer_HistoryOnly;
+    internal static string Unrecognized => Strings.Transfer_Unrecognized;
+    internal static string Damaged => Strings.Transfer_Damaged;
+    internal static string Interrupted => Strings.Transfer_Interrupted;
+    internal static string NothingNew => Strings.Transfer_NothingNew;
+    internal static string SelectItems => Strings.Transfer_SelectItems;
+    internal static string PreviouslySkipped => Strings.Transfer_PreviouslySkipped;
+    internal static string PreviouslyRemoved => Strings.Transfer_PreviouslyRemoved;
+    internal static string Heart => Strings.Transfer_Heart;
+    internal static string Wishlist => Strings.Transfer_Wishlist;
+    internal static string SavedFilter => Strings.Transfer_SavedFilter;
+    internal static string RemoveImport => Strings.Transfer_RemoveImport;
+    internal static string FollowDisclosure => Strings.Transfer_FollowDisclosure;
+    internal static string ImportedArtists => Strings.Transfer_ImportedArtists;
 
     internal static string Problem(LibraryExport export, bool vk = false) => export.Problem switch
     {
-        ExportProblem.VkNoMusic => "В архиве нет музыки · Запросите архив заново и отметьте раздел с музыкой",
-        ExportProblem.VkUnknownFormat => "Не удалось разобрать музыку в архиве · Возможно, VK изменил формат",
-        ExportProblem.Unrecognized when vk => "Не похоже на архив данных VK",
-        ExportProblem.Unsafe when export.Kind == ExportArchiveKind.VkArchive => "Архив повреждён или небезопасен",
-        ExportProblem.None when export.Kind == ExportArchiveKind.VkArchive => "В архиве нет музыки для переноса",
+        ExportProblem.VkNoMusic => Strings.Transfer_VkNoMusic,
+        ExportProblem.VkUnknownFormat => Strings.Transfer_VkUnknownFormat,
+        ExportProblem.Unrecognized when vk => Strings.Transfer_VkUnrecognized,
+        ExportProblem.Unsafe when export.Kind == ExportArchiveKind.VkArchive => Strings.Transfer_VkUnsafe,
+        ExportProblem.None when export.Kind == ExportArchiveKind.VkArchive => Strings.Transfer_VkEmpty,
         ExportProblem.Corrupt => Damaged,
-        ExportProblem.Unsafe => "Не удалось открыть архив · Превышены ограничения или есть защищённые файлы",
+        ExportProblem.Unsafe => Strings.Transfer_Unsafe,
         ExportProblem.Unrecognized => Unrecognized,
         _ when export.Empty && export.HasHistory => HistoryOnly,
         _ => Empty,
@@ -57,52 +54,53 @@ internal static class AccountTransferTexts
         var takeout = kind == ExportArchiveKind.Takeout;
         var parts = new List<string>
         {
-            numbers.Playlists == 0 ? "Плейлистов в архиве нет" : RuPlural.Playlist.Count(numbers.Playlists),
+            numbers.Playlists == 0 ? Strings.Transfer_NoPlaylists : Nouns.Playlist.Count(numbers.Playlists),
         };
         if (numbers.Playlists > 0)
         {
-            parts.Add(RuPlural.Track.Count(numbers.Found) + " найдено");
-            parts.Add(RuNumber.Format(numbers.Review) + " проверьте");
-            parts.Add(RuNumber.Format(numbers.Missing) + " нет в коллекции");
+            parts.Add(Loc.Format(Strings.HistoryImport_Found, Nouns.Track.Count(numbers.Found)));
+            parts.Add(Loc.Format(Strings.HistoryImport_ToCheck, TextFormat.Number(numbers.Review)));
+            parts.Add(Loc.Format(Strings.HistoryImport_Missing, TextFormat.Number(numbers.Missing)));
         }
         if (takeout)
-            parts.Add(numbers.Saved == 0 ? "Сохранённых песен в архиве нет" :
-                new RuPlural("сохранённая песня", "сохранённые песни", "сохранённых песен").Count(numbers.Saved));
+            parts.Add(numbers.Saved == 0 ? Strings.Transfer_NoSavedSongs :
+                Loc.Count("Transfer.SavedSongs", numbers.Saved));
         else
-            parts.Add(numbers.Saved == 0 ? "Сохранённых треков в архиве нет" : RuNumber.Format(numbers.Saved) + " сохранённых");
+            parts.Add(numbers.Saved == 0 ? Strings.Transfer_NoSavedTracks : Loc.Format(Strings.Transfer_SavedCount, TextFormat.Number(numbers.Saved)));
         if (kind == ExportArchiveKind.VkArchive)
             return string.Join(" · ", parts);
-        parts.Add(numbers.Albums == 0 ? "Альбомов в архиве нет" :
-            RuPlural.Album.Count(numbers.Albums) + $" ({RuNumber.Format(numbers.OwnedAlbums)} есть, {RuNumber.Format(numbers.Albums - numbers.OwnedAlbums)} нет)");
+        parts.Add(numbers.Albums == 0 ? Strings.Transfer_NoAlbums :
+            Loc.Format(Strings.Transfer_AlbumsOwned, Nouns.Album.Count(numbers.Albums), TextFormat.Number(numbers.OwnedAlbums),
+                TextFormat.Number(numbers.Albums - numbers.OwnedAlbums)));
         if (takeout)
-            parts.Add(numbers.Artists == 0 ? "Подписок в архиве нет" :
-                new RuPlural("подписка", "подписки", "подписок").Count(numbers.Artists));
+            parts.Add(numbers.Artists == 0 ? Strings.Transfer_NoSubscriptions :
+                Loc.Count("Transfer.Subscriptions", numbers.Artists));
         else
-            parts.Add(numbers.Artists == 0 ? "Исполнителей в архиве нет" : RuPlural.Artist.Count(numbers.Artists));
+            parts.Add(numbers.Artists == 0 ? Strings.Transfer_NoArtists : Nouns.Artist.Count(numbers.Artists));
         return string.Join(" · ", parts);
     }
 
     internal static string Skipped(int pages, int rows)
     {
         var parts = new List<string>();
-        if (pages > 0) parts.Add(new RuPlural("страница", "страницы", "страниц").Count(pages));
-        if (rows > 0) parts.Add(new RuPlural("строка", "строки", "строк").Count(rows));
-        return "Пропущено: " + string.Join(", ", parts);
+        if (pages > 0) parts.Add(Loc.Count("Transfer.Pages", pages));
+        if (rows > 0) parts.Add(Loc.Count("Transfer.Rows", rows));
+        return Loc.Format(Strings.Transfer_Skipped, string.Join(", ", parts));
     }
 
     internal static string ResultCounts(TransferCounts counts, bool includeSkipped = true)
     {
         var parts = new List<string>();
-        if (counts.Playlists > 0) parts.Add(RuPlural.Playlist.Count(counts.Playlists));
-        if (counts.Tracks > 0) parts.Add(RuPlural.Track.Count(counts.Tracks));
-        if (counts.Albums > 0) parts.Add(RuPlural.Album.Count(counts.Albums));
-        if (counts.Artists > 0) parts.Add(RuPlural.Artist.Count(counts.Artists));
-        if (counts.Hearts > 0) parts.Add("В «Любимое» " + RuNumber.Format(counts.Hearts));
-        if (counts.Wishes > 0) parts.Add("В «Желаемое» " + RuNumber.Format(counts.Wishes));
+        if (counts.Playlists > 0) parts.Add(Nouns.Playlist.Count(counts.Playlists));
+        if (counts.Tracks > 0) parts.Add(Nouns.Track.Count(counts.Tracks));
+        if (counts.Albums > 0) parts.Add(Nouns.Album.Count(counts.Albums));
+        if (counts.Artists > 0) parts.Add(Nouns.Artist.Count(counts.Artists));
+        if (counts.Hearts > 0) parts.Add(Loc.Format(Strings.Transfer_ToLiked, TextFormat.Number(counts.Hearts)));
+        if (counts.Wishes > 0) parts.Add(Loc.Format(Strings.Transfer_ToWishlist, TextFormat.Number(counts.Wishes)));
         if (includeSkipped && counts.SkippedPages + counts.SkippedRows > 0)
             parts.Add(Skipped(counts.SkippedPages, counts.SkippedRows));
-        return parts.Count == 0 ? "Выбор сохранён" : string.Join(" · ", parts);
+        return parts.Count == 0 ? Strings.Transfer_ChoiceSaved : string.Join(" · ", parts);
     }
 
-    internal static string SavedIn(string source) => "Сохранён в " + AccountTransferService.SourceName(source);
+    internal static string SavedIn(string source) => Loc.Format(Strings.Transfer_SavedIn, AccountTransferService.SourceName(source));
 }

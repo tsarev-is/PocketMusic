@@ -3,6 +3,7 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -12,51 +13,48 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class FollowTexts
 {
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
-
-    internal const string Follow = "Подписаться",
-        Following = "Вы подписаны",
-        Unfollow = "Отписаться",
-        Configure = "Настроить",
-        Unfollowed = "Подписка снята",
-        Undo = "Отменить",
-        SettingsTitle = "Подписка",
-        ModeHeading = "Новые релизы",
-        RadarOnly = "Только в радаре",
-        AutoDownload = "Скачивать автоматически по Wi-Fi",
-        AutoShort = "Автозагрузка",
-        TypesHeading = "Типы релизов",
-        TypesHint = "Какие релизы скачивать автоматически",
-        Done = "Готово",
-        Title = "Подписки",
-        EmptyTitle = "Пока пусто",
-        EmptyText = "Подпишитесь на исполнителя на его странице, чтобы видеть новинки",
-        EmptyAction = "Исполнители",
-        CheckOff = "Проверка новинок выключена в настройках приватности",
-        TurnOn = "Включить",
-        NewReleases = "Новые релизы",
-        NewMark = "новое",
-        OfferTitle = "Подписаться на исполнителя?",
-        OfferText = "Новые релизы будут видны в радаре",
-        OfferToggle = "Скачивать новые релизы автоматически по Wi-Fi",
-        Later = "Не сейчас",
-        PrivacyNewReleases = "Похожесть и новые релизы",
-        PrivacyNewReleasesHint = "Раз в сутки по Wi-Fi приложение спрашивает ListenBrainz и MusicBrainz о похожих исполнителях, а MusicBrainz и о новых релизах " +
-            "исполнителей, на которых вы подписаны. Отправляются только идентификаторы исполнителей, без истории и оценок",
-        PrivacySubscriptionDownloads = "Загрузки по подпискам",
-        PrivacySubscriptionDownloadsHint = "Новые релизы подписок с автозагрузкой скачиваются сами, только по Wi-Fi",
-        WishlistOrigin = "из подписки",
-        DownloadLabel = "Подписка";
+    internal static string Follow => Strings.Follow_Follow;
+    internal static string Following => Strings.Follow_Following;
+    internal static string Unfollow => Strings.Follow_Unfollow;
+    internal static string Configure => Strings.Follow_Configure;
+    internal static string Unfollowed => Strings.Follow_Unfollowed;
+    internal static string Undo => Strings.Follow_Undo;
+    internal static string SettingsTitle => Strings.Follow_SettingsTitle;
+    internal static string ModeHeading => Strings.Follow_ModeHeading;
+    internal static string RadarOnly => Strings.Follow_RadarOnly;
+    internal static string AutoDownload => Strings.Follow_AutoDownload;
+    internal static string AutoShort => Strings.Follow_AutoShort;
+    internal static string TypesHeading => Strings.Follow_TypesHeading;
+    internal static string TypesHint => Strings.Follow_TypesHint;
+    internal static string Done => Strings.Follow_Done;
+    internal static string Title => Strings.Follow_Title;
+    internal static string EmptyTitle => Strings.Follow_EmptyTitle;
+    internal static string EmptyText => Strings.Follow_EmptyText;
+    internal static string EmptyAction => Strings.Follow_EmptyAction;
+    internal static string CheckOff => Strings.Follow_CheckOff;
+    internal static string TurnOn => Strings.Follow_TurnOn;
+    internal static string NewReleases => Strings.Follow_NewReleases;
+    internal static string NewMark => Strings.Follow_NewMark;
+    internal static string OfferTitle => Strings.Follow_OfferTitle;
+    internal static string OfferText => Strings.Follow_OfferText;
+    internal static string OfferToggle => Strings.Follow_OfferToggle;
+    internal static string Later => Strings.Follow_Later;
+    internal static string PrivacyNewReleases => Strings.Follow_PrivacyNewReleases;
+    internal static string PrivacyNewReleasesHint => Strings.Follow_PrivacyNewReleasesHint;
+    internal static string PrivacySubscriptionDownloads => Strings.Follow_PrivacySubscriptionDownloads;
+    internal static string PrivacySubscriptionDownloadsHint => Strings.Follow_PrivacySubscriptionDownloadsHint;
+    internal static string WishlistOrigin => Strings.Follow_WishlistOrigin;
+    internal static string DownloadLabel => Strings.Follow_DownloadLabel;
 
     /// <summary>
     /// The name of the notification channel of new releases.
     /// </summary>
-    public const string Channel = "Новые релизы";
+    public static string Channel => Strings.Follow_Channel;
 
     /// <summary>
     /// The description of the notification channel of new releases.
     /// </summary>
-    public const string ChannelDescription = "Новые релизы исполнителей, на которых вы подписаны";
+    public static string ChannelDescription => Strings.Follow_ChannelDescription;
 
     /// <summary>
     /// The snackbar of a new subscription: «Вы подписаны на Radiohead».
@@ -67,7 +65,7 @@ public static class FollowTexts
     /// <returns>
     /// The text.
     /// </returns>
-    internal static string Followed(string artist) => $"Вы подписаны на {artist}";
+    internal static string Followed(string artist) => Loc.Format(Strings.Follow_Followed, artist);
 
     /// <summary>
     /// The entry of «Библиотека → Исполнители»: «Подписки (12)».
@@ -78,7 +76,7 @@ public static class FollowTexts
     /// <returns>
     /// The text.
     /// </returns>
-    internal static string Subscriptions(int count) => $"{Title} ({RuNumber.Format(count)})";
+    internal static string Subscriptions(int count) => $"{Title} ({TextFormat.Number(count)})";
 
     /// <summary>
     /// The mode as the list of subscriptions names it.
@@ -102,11 +100,11 @@ public static class FollowTexts
     /// </returns>
     internal static string Type(ReleaseTypes type) => type switch
     {
-        ReleaseTypes.Album => "Альбомы",
+        ReleaseTypes.Album => Strings.Follow_TypeAlbums,
         ReleaseTypes.Ep => "EP",
-        ReleaseTypes.Single => "Синглы",
-        ReleaseTypes.Live => "Концертные",
-        ReleaseTypes.Compilation => "Сборники",
+        ReleaseTypes.Single => Strings.Follow_TypeSingles,
+        ReleaseTypes.Live => Strings.Follow_TypeLive,
+        ReleaseTypes.Compilation => Strings.Follow_TypeCompilations,
         _ => type.ToString(),
     };
 
@@ -122,7 +120,7 @@ public static class FollowTexts
     internal static string Types(ReleaseTypes types)
     {
         var chosen = FollowedArtist.Choosable.Where(t => types.HasFlag(t)).Select(Type).ToList();
-        return chosen.Count == 0 ? "Типы не выбраны" : string.Join(", ", chosen);
+        return chosen.Count == 0 ? Strings.Follow_NoTypes : string.Join(", ", chosen);
     }
 
     /// <summary>
@@ -135,8 +133,8 @@ public static class FollowTexts
     /// The text.
     /// </returns>
     internal static string Since(FollowedArtist artist) => artist.SinceTitle is { } title
-        ? $"Будут скачиваться релизы, вышедшие после «{title}»"
-        : $"Будут скачиваться релизы, вышедшие после {Day(artist.SinceDate)}";
+        ? Loc.Format(Strings.Follow_SinceTitle, title)
+        : Loc.Format(Strings.Follow_SinceDate, Day(artist.SinceDate));
 
     /// <summary>
     /// The state of the checks of an artist in «Подписки».
@@ -152,10 +150,10 @@ public static class FollowTexts
     /// </returns>
     internal static string Check(FollowedArtist artist, DateTimeOffset now) => artist.CheckState switch
     {
-        FollowCheckState.Failed when artist.LastCheckAt is { } at => $"Последняя проверка не удалась · {When(at, now)}",
-        FollowCheckState.NeedsChoice => "Не найден в MusicBrainz. Выберите исполнителя на его странице",
-        _ when artist.LastOkAt is { } ok => $"Проверено {When(ok, now)}",
-        _ => "Ещё не проверялось",
+        FollowCheckState.Failed when artist.LastCheckAt is { } at => Loc.Format(Strings.Follow_CheckFailed, When(at, now)),
+        FollowCheckState.NeedsChoice => Strings.Follow_NeedsChoice,
+        _ when artist.LastOkAt is { } ok => Loc.Format(Strings.Follow_CheckedAt, When(ok, now)),
+        _ => Strings.Follow_NotChecked,
     };
 
     /// <summary>
@@ -184,7 +182,7 @@ public static class FollowTexts
             return null;
         var first = found[0];
         var text = $"{first.Artist} · {first.Title}";
-        return found.Count == 1 ? text : $"{text} и ещё {RuNumber.Format(found.Count - 1)}";
+        return found.Count == 1 ? text : Loc.Format(Strings.Follow_AndMore, text, TextFormat.Number(found.Count - 1));
     }
 
     /// <summary>
@@ -227,30 +225,31 @@ public static class FollowTexts
     /// </returns>
     internal static string Status(FollowedRelease release, DownloadJob? job) => release.AutoState switch
     {
-        "owned" => "Уже в коллекции",
-        "wishlist" => "В желаемом",
+        "owned" => Strings.Downloads_AlreadyCollected,
+        "wishlist" => Strings.Follow_InWishlist,
         "queued" => job switch
         {
             null => "",
-            { State: DownloadState.Imported } => "Скачано",
-            { State: DownloadState.Cancelled } => "Загрузка отменена",
-            { State: DownloadState.Failed } => "Не скачано",
-            { State: DownloadState.Paused } => "На паузе",
-            { State: DownloadState.WaitingForNetwork } => "Ждёт Wi-Fi",
-            { State: DownloadState.WaitingForUser, Reason: DownloadReason.LowSpace } => "Мало места",
-            { State: DownloadState.WaitingForUser } => "Ждёт действия",
-            _ => "Скачивается",
+            { State: DownloadState.Imported } => Strings.Follow_Downloaded,
+            { State: DownloadState.Cancelled } => Strings.Follow_DownloadCancelled,
+            { State: DownloadState.Failed } => Strings.Follow_NotDownloaded,
+            { State: DownloadState.Paused } => Strings.Downloads_Paused,
+            { State: DownloadState.WaitingForNetwork } => Strings.Downloads_ReasonWifiRequired,
+            { State: DownloadState.WaitingForUser, Reason: DownloadReason.LowSpace } => Strings.Downloads_ReasonLowSpace,
+            { State: DownloadState.WaitingForUser } => Strings.Downloads_StageWaitingForUser,
+            _ => Strings.Downloads_Downloading,
         },
         _ => "",
     };
 
     private static string TypeName(ReleaseTypes types) =>
-        types.HasFlag(ReleaseTypes.Live) ? "Концертный" : types.HasFlag(ReleaseTypes.Compilation) ? "Сборник"
-        : types.HasFlag(ReleaseTypes.Album) ? "Альбом" : types.HasFlag(ReleaseTypes.Ep) ? "EP" : types.HasFlag(ReleaseTypes.Single) ? "Сингл" : "";
+        types.HasFlag(ReleaseTypes.Live) ? Strings.Follow_KindLive : types.HasFlag(ReleaseTypes.Compilation) ? Strings.Follow_KindCompilation
+        : types.HasFlag(ReleaseTypes.Album) ? Strings.Follow_KindAlbum : types.HasFlag(ReleaseTypes.Ep) ? "EP"
+        : types.HasFlag(ReleaseTypes.Single) ? Strings.Follow_KindSingle : "";
 
     private static string Day(string? date) => FollowDates.Earliest(date) is { } day
-        ? day.ToDateTime(TimeOnly.MinValue).ToString("d MMMM yyyy", Russian)
-        : "сегодняшнего дня";
+        ? TextFormat.Current.Date(day.ToDateTime(TimeOnly.MinValue), withYear: true)
+        : Strings.Follow_SinceToday;
 
     private static string When(DateTimeOffset time, DateTimeOffset now)
     {
@@ -258,9 +257,9 @@ public static class FollowTexts
         var today = now.ToLocalTime().Date;
         var clock = local.ToString("HH:mm", CultureInfo.InvariantCulture);
         if (local.Date == today)
-            return "сегодня, " + clock;
+            return Loc.Format(Strings.Follow_Today, clock);
         if (local.Date == today.AddDays(-1))
-            return "вчера, " + clock;
-        return (local.Year == today.Year ? local.ToString("d MMMM", Russian) : local.ToString("d MMMM yyyy", Russian)) + ", " + clock;
+            return Loc.Format(Strings.Follow_Yesterday, clock);
+        return TextFormat.Current.Date(local.Date, withYear: local.Year != today.Year) + ", " + clock;
     }
 }

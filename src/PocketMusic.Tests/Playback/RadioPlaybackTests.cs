@@ -5,7 +5,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback.Journal;
-using PocketMusic.Core.Radio;
+using PocketMusic.Core.InternetRadio;
 using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.Playback;

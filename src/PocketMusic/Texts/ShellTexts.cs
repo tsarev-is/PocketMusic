@@ -1,6 +1,6 @@
-using System.Globalization;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Text;
+using PocketMusic.Resources;
 
 namespace PocketMusic.Texts;
 
@@ -9,210 +9,256 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class ShellTexts
 {
-    private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
-
     /// <summary>
     /// Tab «Главная».
     /// </summary>
-    public const string Home = "Главная";
+    public static string Home => Strings.Shell_Home;
 
     /// <summary>
     /// Tab «Поиск».
     /// </summary>
-    public const string Search = "Поиск";
+    public static string Search => Strings.Shell_Search;
 
     /// <summary>
     /// Tab «Библиотека».
     /// </summary>
-    public const string Library = "Библиотека";
+    public static string Library => Strings.Shell_Library;
 
     /// <summary>
     /// Role word TalkBack hears after a tab's name.
     /// </summary>
-    public const string TabRole = "вкладка";
+    public static string TabRole => Strings.Shell_TabRole;
 
     /// <summary>
     /// The settings button of the home header.
     /// </summary>
-    public const string Settings = "Настройки";
+    public static string Settings => Strings.Shell_Settings;
 
     /// <summary>
     /// The «Сейчас играет» page and the mini player.
     /// </summary>
-    public const string NowPlaying = "Сейчас играет";
+    public static string NowPlaying => Strings.Shell_NowPlaying;
 
     /// <summary>
     /// The button that closes «Сейчас играет».
     /// </summary>
-    public const string Collapse = "Свернуть";
+    public static string Collapse => Strings.Shell_Collapse;
 
     /// <summary>
     /// Opens the full player from the mini player.
     /// </summary>
-    public const string Expand = "Развернуть";
+    public static string Expand => Strings.Shell_Expand;
 
     /// <summary>
     /// The «⋮» buttons.
     /// </summary>
-    public const string More = "Ещё";
+    public static string More => Strings.Shell_More;
 
     /// <summary>
     /// Transport: next track.
     /// </summary>
-    public const string Next = "Следующий";
+    public static string Next => Strings.Shell_Next;
 
     /// <summary>
     /// Transport: previous track.
     /// </summary>
-    public const string Previous = "Предыдущий";
+    public static string Previous => Strings.Shell_Previous;
 
     /// <summary>
     /// The round button «Текст».
     /// </summary>
-    public const string Lyrics = "Текст";
+    public static string Lyrics => Strings.Shell_Lyrics;
 
     /// <summary>
     /// The round button «Очередь» and the title of the queue sheet.
     /// </summary>
-    public const string Queue = "Очередь";
+    public static string Queue => Strings.Shell_Queue;
 
     /// <summary>
     /// The round button «Вывод звука».
     /// </summary>
-    public const string Output = "Вывод звука";
+    public static string Output => Strings.Shell_Output;
 
     /// <summary>
     /// Title of the sheet «О треке».
     /// </summary>
-    public const string AboutTrack = "О треке";
+    public static string AboutTrack => Strings.Shell_AboutTrack;
 
     /// <summary>
     /// Menu: go to the album.
     /// </summary>
-    public const string ToAlbum = "К альбому";
+    public static string ToAlbum => Strings.Shell_ToAlbum;
 
     /// <summary>
     /// Menu: go to the artist.
     /// </summary>
-    public const string ToArtist = "К исполнителю";
+    public static string ToArtist => Strings.Shell_ToArtist;
 
     /// <summary>
     /// Menu: add to a playlist.
     /// </summary>
-    public const string ToPlaylist = "В плейлист…";
+    public static string ToPlaylist => Strings.Shell_ToPlaylist;
 
     /// <summary>
     /// Menu: seek back 10 seconds.
     /// </summary>
-    public const string SeekBack = "Перемотать на 10 с назад";
+    public static string SeekBack => Strings.Shell_SeekBack;
 
     /// <summary>
     /// Menu: seek forward 10 seconds.
     /// </summary>
-    public const string SeekForward = "Перемотать на 10 с вперёд";
+    public static string SeekForward => Strings.Shell_SeekForward;
 
     /// <summary>
     /// Timer choices.
     /// </summary>
-    public const string Timer15 = "15 мин", Timer30 = "30 мин", Timer45 = "45 мин", Timer60 = "60 мин", TimerEndOfTrack = "До конца трека",
-        TimerOff = "Выключить таймер", TimerTitle = "Таймер сна", TimerIsOff = "выключен";
+    public static string Timer15 => Strings.Shell_Timer15;
+    public static string Timer30 => Strings.Shell_Timer30;
+    public static string Timer45 => Strings.Shell_Timer45;
+    public static string Timer60 => Strings.Shell_Timer60;
+    public static string TimerEndOfTrack => Strings.Shell_TimerEndOfTrack;
+    public static string TimerOff => Strings.Shell_TimerOff;
+    public static string TimerTitle => Strings.Shell_TimerTitle;
+    public static string TimerIsOff => Strings.Shell_TimerIsOff;
 
     /// <summary>
     /// Sections of the sheet «О треке».
     /// </summary>
-    public const string FileSection = "Файл", FormatSection = "Формат", LoudnessSection = "Громкость";
+    public static string FileSection => Strings.Shell_FileSection;
+    public static string FormatSection => Strings.Shell_FormatSection;
+    public static string LoudnessSection => Strings.Shell_LoudnessSection;
 
     /// <summary>
     /// The MusicBrainz row of the sheet «О треке»: the states and the actions that fit them.
     /// </summary>
-    public const string MusicBrainzSection = "MusicBrainz", MusicBrainzStatusLabel = "Статус", MusicBrainzRecordingLabel = "Запись", MusicBrainzReleaseLabel = "Релиз",
-        MusicBrainzCoverLabel = "Обложка", MusicBrainzPending = "Ожидает", MusicBrainzFound = "Найдено", MusicBrainzNotFound = "Не найдено",
-        MusicBrainzUnavailable = "Недоступен, попробуем позже", MusicBrainzNeedsReview = "Нужна проверка", MusicBrainzDisabled = "Выключено",
-        MusicBrainzKept = "Оставлено как есть", MusicBrainzSearchAgain = "Искать снова", MusicBrainzKeep = "Оставить как есть",
-        MusicBrainzEnable = "Включить", MusicBrainzChoose = "Выбрать: ", MusicBrainzCoverOff = "Не загружена: Cover Art Archive выключен";
+    public const string MusicBrainzSection = "MusicBrainz";
+    public static string MusicBrainzStatusLabel => Strings.Shell_MusicBrainzStatusLabel;
+    public static string MusicBrainzRecordingLabel => Strings.Shell_MusicBrainzRecordingLabel;
+    public static string MusicBrainzReleaseLabel => Strings.Shell_MusicBrainzReleaseLabel;
+    public static string MusicBrainzCoverLabel => Strings.Shell_MusicBrainzCoverLabel;
+    public static string MusicBrainzPending => Strings.Shell_MusicBrainzPending;
+    public static string MusicBrainzFound => Strings.Shell_MusicBrainzFound;
+    public static string MusicBrainzNotFound => Strings.Shell_MusicBrainzNotFound;
+    public static string MusicBrainzUnavailable => Strings.Shell_MusicBrainzUnavailable;
+    public static string MusicBrainzNeedsReview => Strings.Shell_MusicBrainzNeedsReview;
+    public static string MusicBrainzDisabled => Strings.Shell_MusicBrainzDisabled;
+    public static string MusicBrainzKept => Strings.Shell_MusicBrainzKept;
+    public static string MusicBrainzSearchAgain => Strings.Shell_MusicBrainzSearchAgain;
+    public static string MusicBrainzKeep => Strings.Shell_MusicBrainzKeep;
+    public static string MusicBrainzEnable => Strings.Shell_MusicBrainzEnable;
+    public static string MusicBrainzChoose => Strings.Shell_MusicBrainzChoose;
+    public static string MusicBrainzCoverOff => Strings.Shell_MusicBrainzCoverOff;
 
     /// <summary>
     /// Loudness without ReplayGain tags.
     /// </summary>
-    public const string LoudnessNoData = "Нет данных, усиление не применяется";
+    public static string LoudnessNoData => Strings.Shell_LoudnessNoData;
 
     /// <summary>
     /// The loudness processor did not start.
     /// </summary>
-    public const string LoudnessUnavailable = "Выравнивание громкости недоступно";
+    public static string LoudnessUnavailable => Strings.Shell_LoudnessUnavailable;
 
     /// <summary>
     /// Queue sections.
     /// </summary>
-    public const string History = "Было", Upcoming = "Далее";
+    public static string History => Strings.Shell_History;
+    public static string Upcoming => Strings.Shell_Upcoming;
 
     /// <summary>
     /// Queue actions.
     /// </summary>
-    public const string Remove = "Убрать", MoveUp = "Выше", MoveDown = "Ниже", Clear = "Очистить", SaveAsPlaylist = "Сохранить как плейлист";
+    public static string Remove => Strings.Shell_Remove;
+    public static string MoveUp => Strings.Shell_MoveUp;
+    public static string MoveDown => Strings.Shell_MoveDown;
+    public static string Clear => Strings.Shell_Clear;
+    public static string SaveAsPlaylist => Strings.Shell_SaveAsPlaylist;
 
     /// <summary>
     /// Empty «Далее».
     /// </summary>
-    public const string NothingNext = "Дальше ничего нет";
+    public static string NothingNext => Strings.Shell_NothingNext;
 
     /// <summary>
     /// Hint under the empty «Далее».
     /// </summary>
-    public const string NothingNextHint = "Свайп вправо добавляет трек в конец очереди";
+    public static string NothingNextHint => Strings.Shell_NothingNextHint;
 
     /// <summary>
     /// Handle of a queue row.
     /// </summary>
-    public const string DragHandle = "Перетащить";
+    public static string DragHandle => Strings.Shell_DragHandle;
 
     /// <summary>
     /// The playlist name sheet.
     /// </summary>
-    public const string NewPlaylistTitle = "Новый плейлист", PlaylistName = "Название", Save = "Сохранить", EnterName = "Введите название";
+    public static string NewPlaylistTitle => Strings.Shell_NewPlaylistTitle;
+    public static string PlaylistName => Strings.Shell_PlaylistName;
+    public static string Save => Strings.Shell_Save;
+    public static string EnterName => Strings.Shell_EnterName;
 
     /// <summary>
     /// The action of the «Сохранено в …» snackbar.
     /// </summary>
-    public const string Open = "Открыть";
+    public static string Open => Strings.Shell_Open;
 
     /// <summary>
     /// The chip that resumes following the lyrics.
     /// </summary>
-    public const string ReturnToLine = "Вернуться";
+    public static string ReturnToLine => Strings.Shell_ReturnToLine;
 
     /// <summary>
     /// Share the selected lyrics lines.
     /// </summary>
-    public const string Share = "Поделиться";
+    public static string Share => Strings.Shell_Share;
 
     /// <summary>
     /// The sections of the sheet «О треке», in their order, and the captions inside «Звук».
     /// </summary>
-    public const string SoundSection = "Звук", ProvenanceSection = "Происхождение и проверка", CreditsSection = "Кредиты",
-        PlaylistsSection = "В плейлистах";
+    public static string SoundSection => Strings.Shell_SoundSection;
+    public static string ProvenanceSection => Strings.Shell_ProvenanceSection;
+    public static string CreditsSection => Strings.Shell_CreditsSection;
+    public static string PlaylistsSection => Strings.Shell_PlaylistsSection;
 
     /// <summary>
     /// «Происхождение и проверка»: the labels of the lines and the texts of a file without a known source or a check.
     /// </summary>
-    public const string SourceLabel = "Источник", SourceLinkLabel = "Ссылка", SourceIdLabel = "Идентификатор", ReceivedLabel = "Получен",
-        OriginalFormatLabel = "Исходный формат", VerificationLabel = "Проверка", NotVerified = "Проверка ещё не выполнена",
-        AcoustIdVerified = "Проверено AcoustID", AcoustIdMismatch = "AcoustID не подтвердил запись", FullBand = "Полоса частот полная";
+    public static string SourceLabel => Strings.Shell_SourceLabel;
+    public static string SourceLinkLabel => Strings.Shell_SourceLinkLabel;
+    public static string SourceIdLabel => Strings.Shell_SourceIdLabel;
+    public static string ReceivedLabel => Strings.Shell_ReceivedLabel;
+    public static string OriginalFormatLabel => Strings.Shell_OriginalFormatLabel;
+    public static string VerificationLabel => Strings.Shell_VerificationLabel;
+    public static string NotVerified => Strings.Shell_NotVerified;
+    public static string AcoustIdVerified => Strings.Shell_AcoustIdVerified;
+    public static string AcoustIdMismatch => Strings.Shell_AcoustIdMismatch;
+    public static string FullBand => Strings.Shell_FullBand;
 
     /// <summary>
     /// «Кредиты»: the four groups, the states without credits and their actions.
     /// </summary>
-    public const string CreditsWriters = "Авторы музыки и слов", CreditsPerformers = "Исполнители", CreditsProducers = "Продюсеры",
-        CreditsEngineers = "Звукорежиссёры", CreditsNotLoaded = "Кредиты ещё не загружены", LoadCredits = "Загрузить кредиты",
-        CreditsNotMatched = "Кредитов нет: трек не сопоставлен с MusicBrainz", CreditsEmpty = "Кредитов в MusicBrainz нет",
-        CreditsUnavailable = "MusicBrainz недоступен. Попробуйте позже", CreditsRetry = "Повторить",
-        CreditsDisabled = "MusicBrainz выключен в настройках", CreditsEnable = "Включить", CreditsLoading = "Загружаем кредиты";
+    public static string CreditsWriters => Strings.Shell_CreditsWriters;
+    public static string CreditsPerformers => Strings.Shell_CreditsPerformers;
+    public static string CreditsProducers => Strings.Shell_CreditsProducers;
+    public static string CreditsEngineers => Strings.Shell_CreditsEngineers;
+    public static string CreditsNotLoaded => Strings.Shell_CreditsNotLoaded;
+    public static string LoadCredits => Strings.Shell_LoadCredits;
+    public static string CreditsNotMatched => Strings.Shell_CreditsNotMatched;
+    public static string CreditsEmpty => Strings.Shell_CreditsEmpty;
+    public static string CreditsUnavailable => Strings.Shell_CreditsUnavailable;
+    public static string CreditsRetry => Strings.Shell_CreditsRetry;
+    public static string CreditsDisabled => Strings.Shell_CreditsDisabled;
+    public static string CreditsEnable => Strings.Shell_CreditsEnable;
+    public static string CreditsLoading => Strings.Shell_CreditsLoading;
 
     /// <summary>
     /// «В плейлистах» of a track that is in none, and the actions under the sections of the sheet.
     /// </summary>
-    public const string NotInPlaylists = "Нет в плейлистах", FindBetterCopy = "Найти копию лучше", EditTags = "Изменить теги", CompleteAlbum = "Дополнить альбом",
-        ActionNotAvailable = "Недоступно в этой версии";
+    public static string NotInPlaylists => Strings.Shell_NotInPlaylists;
+    public static string FindBetterCopy => Strings.Shell_FindBetterCopy;
+    public static string EditTags => Strings.Shell_EditTags;
+    public static string CompleteAlbum => Strings.Shell_CompleteAlbum;
+    public static string ActionNotAvailable => Strings.Shell_ActionNotAvailable;
 
     /// <summary>
     /// The source of a file the scanner found in the collection folder: «Источник неизвестен · найден в папке коллекции 12 марта 2026».
@@ -223,7 +269,7 @@ public static class ShellTexts
     /// <returns>
     /// The phrase.
     /// </returns>
-    public static string UnknownSource(string found) => "Источник неизвестен · найден в папке коллекции " + found;
+    public static string UnknownSource(string found) => Loc.Format(Strings.Shell_UnknownSource, found);
 
     /// <summary>
     /// The mark of a file whose spectrum ends early: «Срез на 16 кГц. Возможно, из 128 кбит/с».
@@ -243,7 +289,7 @@ public static class ShellTexts
             <= 19_200 => 192,
             _ => 0,
         };
-        return bitrate == 0 ? null : $"Срез на {Math.Round(bandLimitHz / 1000.0).ToString(Russian)} кГц. Возможно, из {bitrate.ToString(Russian)} кбит/с";
+        return bitrate == 0 ? null : Loc.Format(Strings.Shell_BandLimit, Math.Round(bandLimitHz / 1000.0), bitrate);
     }
 
     /// <summary>
@@ -263,14 +309,14 @@ public static class ShellTexts
         var parts = attributes.Select(Instrument).ToList();
         return role switch
         {
-            "composer" => "музыка",
-            "lyricist" => "слова",
-            "writer" => "музыка и слова",
-            "vocal" => parts.Count > 0 ? string.Join(", ", parts) : "вокал",
+            "composer" => Strings.Shell_CreditComposer,
+            "lyricist" => Strings.Shell_CreditLyricist,
+            "writer" => Strings.Shell_CreditWriter,
+            "vocal" => parts.Count > 0 ? string.Join(", ", parts) : Strings.Shell_CreditVocals,
             "instrument" => parts.Count > 0 ? string.Join(", ", parts) : null,
-            "mix" => "сведение",
-            "mastering" => "мастеринг",
-            "recording" => "запись",
+            "mix" => Strings.Shell_CreditMix,
+            "mastering" => Strings.Shell_CreditMastering,
+            "recording" => Strings.Shell_CreditRecording,
             _ => null,
         };
     }
@@ -278,42 +324,53 @@ public static class ShellTexts
     // The instruments and voices MusicBrainz names most often; any other keeps the name MusicBrainz gave it.
     private static string Instrument(string name) => name.ToLowerInvariant() switch
     {
-        "vocals" or "lead vocals" => "вокал",
-        "background vocals" or "backing vocals" => "бэк-вокал",
-        "guitar" => "гитара",
-        "electric guitar" => "электрогитара",
-        "acoustic guitar" => "акустическая гитара",
-        "bass" or "bass guitar" or "electric bass guitar" => "бас-гитара",
-        "drums" or "drums (drum set)" or "drum set" => "ударные",
-        "percussion" => "перкуссия",
-        "piano" => "фортепиано",
-        "keyboard" or "keyboards" => "клавишные",
-        "synthesizer" => "синтезатор",
-        "violin" => "скрипка",
-        "cello" => "виолончель",
-        "saxophone" => "саксофон",
-        "trumpet" => "труба",
-        "flute" => "флейта",
-        "accordion" => "аккордеон",
-        "harmonica" => "губная гармоника",
+        "vocals" or "lead vocals" => Strings.Shell_CreditVocals,
+        "background vocals" or "backing vocals" => Strings.Shell_InstrumentBackingVocals,
+        "guitar" => Strings.Shell_InstrumentGuitar,
+        "electric guitar" => Strings.Shell_InstrumentElectricGuitar,
+        "acoustic guitar" => Strings.Shell_InstrumentAcousticGuitar,
+        "bass" or "bass guitar" or "electric bass guitar" => Strings.Shell_InstrumentBass,
+        "drums" or "drums (drum set)" or "drum set" => Strings.Shell_InstrumentDrums,
+        "percussion" => Strings.Shell_InstrumentPercussion,
+        "piano" => Strings.Shell_InstrumentPiano,
+        "keyboard" or "keyboards" => Strings.Shell_InstrumentKeyboards,
+        "synthesizer" => Strings.Shell_InstrumentSynthesizer,
+        "violin" => Strings.Shell_InstrumentViolin,
+        "cello" => Strings.Shell_InstrumentCello,
+        "saxophone" => Strings.Shell_InstrumentSaxophone,
+        "trumpet" => Strings.Shell_InstrumentTrumpet,
+        "flute" => Strings.Shell_InstrumentFlute,
+        "accordion" => Strings.Shell_InstrumentAccordion,
+        "harmonica" => Strings.Shell_InstrumentHarmonica,
         _ => name,
     };
 
     /// <summary>
     /// The lyrics screen without lyrics: the states and their actions.
     /// </summary>
-    public const string LyricsNone = "Текста нет", FindLyrics = "Найти текст", LyricsInstrumental = "Инструментальный трек",
-        LyricsNotFound = "Текст не найден в LRCLIB", LyricsOfflineTitle = "Нет сети",
-        LyricsOfflineText = "Текст можно будет найти, когда появится подключение", LyricsUnavailableTitle = "LRCLIB недоступен",
-        LyricsUnavailableText = "Попробуйте позже", LyricsDisabled = "Поиск текстов выключен в настройках", LyricsEnable = "Включить",
-        LyricsRetry = "Повторить", LyricsSearching = "Ищем текст";
+    public static string LyricsNone => Strings.Shell_LyricsNone;
+    public static string FindLyrics => Strings.Shell_FindLyrics;
+    public static string LyricsInstrumental => Strings.Shell_LyricsInstrumental;
+    public static string LyricsNotFound => Strings.Shell_LyricsNotFound;
+    public static string LyricsOfflineTitle => Strings.Shell_LyricsOfflineTitle;
+    public static string LyricsOfflineText => Strings.Shell_LyricsOfflineText;
+    public static string LyricsUnavailableTitle => Strings.Shell_LyricsUnavailableTitle;
+    public static string LyricsUnavailableText => Strings.Shell_LyricsUnavailableText;
+    public static string LyricsDisabled => Strings.Shell_LyricsDisabled;
+    public static string LyricsEnable => Strings.Shell_LyricsEnable;
+    public static string LyricsRetry => Strings.Shell_LyricsRetry;
+    public static string LyricsSearching => Strings.Shell_LyricsSearching;
 
     /// <summary>
     /// The lyrics screen: the menu item that starts the selection, the hint at the sixth line, the TalkBack action of a timed line.
     /// </summary>
-    public const string SelectLines = "Выбрать строки", SelectionLimit = "Можно выбрать до 5 строк", SeekToLine = "Перемотать к строке",
-        PlayFromLine = "Играть с этой строки", CancelSelection = "Отменить выбор", LyricsMenu = "Меню текста",
-        SelectLinesPrompt = "Коснитесь нужных строк";
+    public static string SelectLines => Strings.Shell_SelectLines;
+    public static string SelectionLimit => Strings.Shell_SelectionLimit;
+    public static string SeekToLine => Strings.Shell_SeekToLine;
+    public static string PlayFromLine => Strings.Shell_PlayFromLine;
+    public static string CancelSelection => Strings.Shell_CancelSelection;
+    public static string LyricsMenu => Strings.Shell_LyricsMenu;
+    public static string SelectLinesPrompt => Strings.Shell_SelectLinesPrompt;
 
     /// <summary>
     /// The selection bar of the lyrics screen: «Выбрано 3».
@@ -324,7 +381,7 @@ public static class ShellTexts
     /// <returns>
     /// The label.
     /// </returns>
-    public static string SelectedLines(int count) => "Выбрано " + count.ToString(System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+    public static string SelectedLines(int count) => Loc.Format(Strings.Shell_SelectedLines, count);
 
     /// <summary>
     /// What TalkBack reads for the heading of the lyrics screen: «Текст: Группа крови».
@@ -362,17 +419,19 @@ public static class ShellTexts
     /// <summary>
     /// Home sections.
     /// </summary>
-    public const string Continue = "Продолжить", RecentlyAdded = "Недавно добавлено", Favorites = "Любимое";
+    public static string Continue => Strings.Shell_Continue;
+    public static string RecentlyAdded => Strings.Shell_RecentlyAdded;
+    public static string Favorites => Strings.Shell_Favorites;
 
     /// <summary>
     /// Empty home: title.
     /// </summary>
-    public const string HomeEmptyTitle = "Здесь появится ваша музыка";
+    public static string HomeEmptyTitle => Strings.Shell_HomeEmptyTitle;
 
     /// <summary>
     /// Empty home: where the music goes.
     /// </summary>
-    public const string HomeEmptyText = "Положите музыку в папку Music/\u2060PocketMusic или добавьте файлы.";
+    public static string HomeEmptyText => Strings.Shell_HomeEmptyText;
 
     /// <summary>
     /// Shown for 1 s in the mini player after tracks were added to the queue.
@@ -383,7 +442,7 @@ public static class ShellTexts
     /// <returns>
     /// «+1 в очереди», «+12 в очереди».
     /// </returns>
-    public static string QueueIncrement(int count) => "+" + count.ToString(Russian) + " в очереди";
+    public static string QueueIncrement(int count) => Loc.Format(Strings.Shell_QueueIncrement, count);
 
     /// <summary>
     /// Name TalkBack reads for a tab.
@@ -401,7 +460,7 @@ public static class ShellTexts
     /// «Поиск, вкладка, 2 из 3».
     /// </returns>
     public static string TabName(string title, int position, int count) =>
-        string.Format(Russian, "{0}, {1}, {2} из {3}", title, TabRole, position, count);
+        Loc.Format(Strings.Shell_TabName, title, TabRole, position, count);
 
     /// <summary>
     /// Name TalkBack reads for the mini player.
@@ -419,7 +478,8 @@ public static class ShellTexts
     /// «Сейчас играет: „Karma Police“, Radiohead».
     /// </returns>
     public static string MiniPlayerName(string title, string? artist, bool playing) =>
-        NowPlaying + ": „" + title + "“" + (string.IsNullOrWhiteSpace(artist) ? string.Empty : ", " + artist) + (playing ? string.Empty : ", на паузе");
+        Loc.Format(Strings.Shell_MiniPlayerName, title) + (string.IsNullOrWhiteSpace(artist) ? string.Empty : ", " + artist)
+        + (playing ? string.Empty : ", " + Strings.Shell_Paused);
 
     /// <summary>
     /// The line «Играет из …» of the «Сейчас играет» header.
@@ -433,17 +493,17 @@ public static class ShellTexts
     public static string PlayingFrom(QueueSource? source)
     {
         if (EditionTexts.Source(source) is { } generated)
-            return "Играет из" + generated;
-        var title = string.IsNullOrWhiteSpace(source?.Title) ? null : "„" + source!.Title + "“";
+            return Loc.Format(Strings.Shell_PlayingFromGenerated, generated);
+        var title = string.IsNullOrWhiteSpace(source?.Title) ? null : source!.Title;
         return (source?.Type, title) switch
         {
-            (PlaybackSurfaces.Album, { } t) => "Играет из альбома " + t,
-            (PlaybackSurfaces.Playlist, { } t) => "Играет из плейлиста " + t,
-            (PlaybackSurfaces.Artist, { } t) => "Играет из исполнителя " + t,
-            (PlaybackSurfaces.Folder, { } t) => "Играет из папки " + t,
-            (PlaybackSurfaces.Favorites, _) => "Играет из любимого",
-            (_, { } t) => "Играет из " + t,
-            _ => "Играет из очереди",
+            (PlaybackSurfaces.Album, { } t) => Loc.Format(Strings.Shell_PlayingFromAlbum, t),
+            (PlaybackSurfaces.Playlist, { } t) => Loc.Format(Strings.Shell_PlayingFromPlaylist, t),
+            (PlaybackSurfaces.Artist, { } t) => Loc.Format(Strings.Shell_PlayingFromArtist, t),
+            (PlaybackSurfaces.Folder, { } t) => Loc.Format(Strings.Shell_PlayingFromFolder, t),
+            (PlaybackSurfaces.Favorites, _) => Strings.Shell_PlayingFromFavorites,
+            (_, { } t) => Loc.Format(Strings.Shell_PlayingFromTitle, t),
+            _ => Strings.Shell_PlayingFromQueue,
         };
     }
 
@@ -459,17 +519,17 @@ public static class ShellTexts
     public static string FromSource(QueueSource? source)
     {
         if (EditionTexts.Source(source) is { } generated)
-            return "Из" + generated;
-        var title = string.IsNullOrWhiteSpace(source?.Title) ? null : "„" + source!.Title + "“";
+            return Loc.Format(Strings.Shell_FromGenerated, generated);
+        var title = string.IsNullOrWhiteSpace(source?.Title) ? null : source!.Title;
         return (source?.Type, title) switch
         {
-            (PlaybackSurfaces.Album, { } t) => "Из альбома " + t,
-            (PlaybackSurfaces.Playlist, { } t) => "Из плейлиста " + t,
-            (PlaybackSurfaces.Artist, { } t) => "Из исполнителя " + t,
-            (PlaybackSurfaces.Folder, { } t) => "Из папки " + t,
-            (PlaybackSurfaces.Favorites, _) => "Из любимого",
-            (_, { } t) => "Из " + t,
-            _ => "Из источника",
+            (PlaybackSurfaces.Album, { } t) => Loc.Format(Strings.Shell_FromAlbum, t),
+            (PlaybackSurfaces.Playlist, { } t) => Loc.Format(Strings.Shell_FromPlaylist, t),
+            (PlaybackSurfaces.Artist, { } t) => Loc.Format(Strings.Shell_FromArtist, t),
+            (PlaybackSurfaces.Folder, { } t) => Loc.Format(Strings.Shell_FromFolder, t),
+            (PlaybackSurfaces.Favorites, _) => Strings.Shell_FromFavorites,
+            (_, { } t) => Loc.Format(Strings.Shell_FromTitle, t),
+            _ => Strings.Shell_FromSource,
         };
     }
 
@@ -485,7 +545,7 @@ public static class ShellTexts
     /// <returns>
     /// «18 треков · 1 ч 12 мин».
     /// </returns>
-    public static string QueueTotal(int count, TimeSpan duration) => RuPlural.Track.Count(count) + " · " + RuDuration.Total(duration);
+    public static string QueueTotal(int count, TimeSpan duration) => Nouns.Track.Count(count) + " · " + TextFormat.TotalTime(duration);
 
     /// <summary>
     /// The position TalkBack announces after «Выше» or «Ниже».
@@ -499,7 +559,7 @@ public static class ShellTexts
     /// <returns>
     /// «Позиция 2 из 7».
     /// </returns>
-    public static string QueuePosition(int position, int count) => string.Format(Russian, "Позиция {0} из {1}", position, count);
+    public static string QueuePosition(int position, int count) => Loc.Format(Strings.Shell_QueuePosition, position, count);
 
     /// <summary>
     /// The snackbar after «Сохранить как плейлист».
@@ -510,7 +570,7 @@ public static class ShellTexts
     /// <returns>
     /// «Сохранено в „Дорога“».
     /// </returns>
-    public static string SavedTo(string name) => "Сохранено в „" + name + "“";
+    public static string SavedTo(string name) => Loc.Format(Strings.Shell_SavedTo, name);
 
     /// <summary>
     /// Card «Любимое · N треков».
@@ -521,7 +581,7 @@ public static class ShellTexts
     /// <returns>
     /// «Любимое · 124 трека».
     /// </returns>
-    public static string FavoritesCard(int count) => Favorites + " · " + RuPlural.Track.Count(count);
+    public static string FavoritesCard(int count) => Favorites + " · " + Nouns.Track.Count(count);
 
     /// <summary>
     /// Name TalkBack reads for the output button.
@@ -534,11 +594,11 @@ public static class ShellTexts
     /// </returns>
     public static string OutputName(OutputDevice output) => Output + ": " + output.Kind switch
     {
-        OutputKind.Car => "машина",
+        OutputKind.Car => Strings.Shell_OutputCar,
         OutputKind.Bluetooth => "Bluetooth",
-        OutputKind.Wired => "наушники",
-        OutputKind.Speaker => "динамик",
-        _ => string.IsNullOrWhiteSpace(output.Name) ? "другое устройство" : output.Name,
+        OutputKind.Wired => Strings.Shell_OutputWired,
+        OutputKind.Speaker => Strings.Shell_OutputSpeaker,
+        _ => string.IsNullOrWhiteSpace(output.Name) ? Strings.Shell_OutputOther : output.Name,
     };
 
     /// <summary>
@@ -554,9 +614,9 @@ public static class ShellTexts
     {
         LoudnessBasis.NoData => LoudnessNoData,
         LoudnessBasis.Unavailable => LoudnessUnavailable,
-        LoudnessBasis.Off => "Выключено",
-        LoudnessBasis.Album => "По альбому, " + PlaybackTexts.AppliedGain(info),
-        _ => "По треку, " + PlaybackTexts.AppliedGain(info),
+        LoudnessBasis.Off => Strings.Shell_LoudnessOff,
+        LoudnessBasis.Album => Loc.Format(Strings.Shell_LoudnessAlbum, PlaybackTexts.AppliedGain(info)),
+        _ => Loc.Format(Strings.Shell_LoudnessTrack, PlaybackTexts.AppliedGain(info)),
     };
 
     /// <summary>
@@ -570,13 +630,13 @@ public static class ShellTexts
     /// </returns>
     public static string Provenance(string? provenance) => provenance switch
     {
-        "share" => "Получен через «Поделиться»",
-        "picker" => "Добавлен из файлов",
-        "folder_move" => "Перенесён из папки телефона",
-        "folder_copy" => "Скопирован из папки телефона",
-        "inbox" => "Из папки Inbox",
-        "download" => "Скачан",
-        _ => "Найден в коллекции",
+        "share" => Strings.Shell_ProvenanceShare,
+        "picker" => Strings.Shell_ProvenancePicker,
+        "folder_move" => Strings.Shell_ProvenanceFolderMove,
+        "folder_copy" => Strings.Shell_ProvenanceFolderCopy,
+        "inbox" => Strings.Shell_ProvenanceInbox,
+        "download" => Strings.Shell_ProvenanceDownload,
+        _ => Strings.Shell_ProvenanceCollection,
     };
 
     /// <summary>
@@ -588,7 +648,8 @@ public static class ShellTexts
     /// <returns>
     /// «−7,2 дБ».
     /// </returns>
-    public static string Decibels(double db) => Math.Round(db, 1, MidpointRounding.AwayFromZero).ToString("+0.0;-0.0;0.0", Russian).Replace('-', '−') + " дБ";
+    public static string Decibels(double db) => Loc.Format(Strings.Shell_Decibels,
+        Math.Round(db, 1, MidpointRounding.AwayFromZero).ToString("+0.0;-0.0;0.0", TextFormat.Current.Culture).Replace('-', '−'));
 
     /// <summary>
     /// Channel count in words.
@@ -601,8 +662,8 @@ public static class ShellTexts
     /// </returns>
     public static string Channels(int channels) => channels switch
     {
-        1 => "моно",
-        2 => "стерео",
-        _ => channels.ToString(Russian) + " " + new RuPlural("канал", "канала", "каналов").Form(channels),
+        1 => Strings.Shell_ChannelsMono,
+        2 => Strings.Shell_ChannelsStereo,
+        _ => Loc.Count("Shell.Channels", channels),
     };
 }

@@ -28,12 +28,12 @@ public final class SessionButtons {
                 button(repeatIcon, REPEAT, repeatName, true)));
     }
 
-    public static void episode(MediaSession session) {
+    public static void episode(MediaSession session, String backName, String forwardName) {
         session.setMediaButtonPreferences(Arrays.asList(
                 new CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15).setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
-                        .setDisplayName("Назад 15 с").setSlots(CommandButton.SLOT_BACK).build(),
+                        .setDisplayName(backName).setSlots(CommandButton.SLOT_BACK).build(),
                 new CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30).setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
-                        .setDisplayName("Вперёд 30 с").setSlots(CommandButton.SLOT_FORWARD).build()));
+                        .setDisplayName(forwardName).setSlots(CommandButton.SLOT_FORWARD).build()));
     }
 
     private static CommandButton button(int icon, String action, String name, boolean enabled) {

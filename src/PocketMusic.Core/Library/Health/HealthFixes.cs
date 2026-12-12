@@ -251,7 +251,7 @@ public sealed class HealthFixes : IDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // The next change of the analysis or the next start tries again; the request is kept.
-            _logger?.LogWarning(exception, "«Распознать» could not go on after AcoustID; it goes on at the next change.");
+            _logger?.LogWarning(exception, "Recognize could not go on after AcoustID; it goes on at the next change.");
         }
     }
 

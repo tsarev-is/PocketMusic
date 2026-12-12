@@ -356,7 +356,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
 
             Preview = preview;
             DateText = DataSafetyTexts.Date(preview.CreatedAt);
-            TracksText = PocketMusic.Core.Text.RuPlural.Track.Count(preview.Tracks);
+            TracksText = PocketMusic.Core.Text.Nouns.Track.Count(preview.Tracks);
             PlaylistsText = DataSafetyTexts.Playlists(preview.Playlists);
             FoundText = DataSafetyTexts.FoundOnDisk(preview.FoundOnDisk, preview.Files);
             PrivateText = DataSafetyTexts.PrivatePart(preview.HasPrivatePart);

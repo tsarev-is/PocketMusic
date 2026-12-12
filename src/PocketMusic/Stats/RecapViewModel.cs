@@ -19,10 +19,10 @@ namespace PocketMusic.Stats;
 /// <param name="RecapId">
 /// <c>recap.id</c>.
 /// </param>
-/// <param name="Title">
-/// Its name, for the header while it is read.
+/// <param name="Period">
+/// Its period; the name of the header is made from it when the page is built, in the language of that moment.
 /// </param>
-public sealed record RecapRef(long RecapId, string Title) : NavRef;
+public sealed record RecapRef(long RecapId, RecapPeriod Period) : NavRef;
 
 /// <summary>
 /// One recap on the screen. When the year is counted anew meanwhile, the cards follow, so that they and the playlist are of one issue.
@@ -83,10 +83,10 @@ public sealed class RecapViewModel : ObservableObject
     {
         (_target, _store, _navigator, _playback, _files, _share, _messages) = (target, store, navigator, playback, files, share, messages);
         (_clock, _logger, _announcer, _palette) = (clock, logger, announcer, palette);
-        Color = CardColor.Background(null, target.Title);
+        Color = CardColor.Background(null, Title);
     }
 
-    internal string Title => _target.Title;
+    internal string Title => RecapTexts.Title(_target.Period, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime));
 
     internal Recap? Recap { get; private set; }
 

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Podcasts;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Podcasts;
@@ -33,8 +34,8 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
     internal bool Busy => _actions > 0 || _refreshing;
     internal event Action<Episode>? EpisodeChanged;
     internal bool SearchingAllowed => consent.Main.Enabled && consent.Search.Enabled;
-    internal const string Offline = "Не удалось обновить, покажем сохранённое";
-    internal const string Unavailable = "Поиск iTunes сейчас недоступен, можно добавить по ссылке";
+    internal static string Offline => Strings.Podcasts_Offline;
+    internal static string Unavailable => Strings.Podcasts_Unavailable;
     private CancellationTokenSource? _lifetime;
 
     internal void Open(NavRef page) => navigation?.Open(page);
@@ -140,7 +141,7 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
             if (token.IsCancellationRequested || finding && !SearchingAllowed)
                 return;
             Message = finding && ex is InvalidDataException or JsonException ? Unavailable
-                : link && ex is InvalidDataException or XmlException ? "По этой ссылке нет ленты подкаста" : error;
+                : link && ex is InvalidDataException or XmlException ? Strings.Podcasts_NoFeed : error;
         }
         finally
         {
@@ -173,33 +174,33 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
                 return;
             Results = rows;
             if (rows.Count == 0)
-                Message = "Ничего не нашлось";
-        }, "Не удалось найти, проверьте сеть", finding: true);
+                Message = Strings.Podcasts_NothingFound;
+        }, Strings.Podcasts_FindFailed, finding: true);
     }
 
     internal Task SubscribeAsync(string link) => RunAsync(token => refresh.SubscribeAsync(link, token),
-        "Не удалось добавить подкаст, проверьте сеть", link: true);
+        Strings.Podcasts_AddFailed, link: true);
 
     internal Task ImportAsync(IReadOnlyList<Subscription> list) => RunAsync(async token =>
     {
         // Once confirmed, the import belongs to the owner even after the page closes.
         var complete = await refresh.ImportAsync(list);
         if (!token.IsCancellationRequested)
-            Message = complete ? "Подписки добавлены" : "Подписки добавлены, часть лент не удалось обновить";
-    }, "Не удалось импортировать подписки");
+            Message = complete ? Strings.Podcasts_Imported : Strings.Podcasts_ImportedPartly;
+    }, Strings.Podcasts_ImportFailed);
 
     internal Task ResetAsync(Episode item) => RunAsync(async _ =>
     {
         if (player is not null)
             await player.ResetEpisode(item.Id);
         await store.ProgressAsync(item, 0, false, reset: true);
-    }, "Не удалось сбросить прогресс");
+    }, Strings.Podcasts_ResetFailed);
 
     internal Task ExportAsync() => RunAsync(async token =>
     {
         if (files is null || access is not { HasCollectionAccess: true })
         {
-            Message = "Дайте доступ к папке коллекции";
+            Message = Strings.Podcasts_NeedAccess;
             return;
         }
         var folder = Path.Combine(access.CollectionRoot, "Playlists");
@@ -210,15 +211,15 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
             using var output = files.OpenWrite(Path.Combine(folder, "podcasts.opml"));
             output.Write(data);
         }, token);
-        Message = "Подписки сохранены в Playlists/podcasts.opml";
-    }, "Не удалось сохранить файл OPML");
+        Message = Strings.Podcasts_Exported;
+    }, Strings.Podcasts_ExportFailed);
 
     internal Task PlayAsync(Episode item, PodcastSegment segment) => RunAsync(_ =>
-        player?.StartEpisode(item.Id, segment) ?? Task.CompletedTask, "Не удалось воспроизвести эпизод");
+        player?.StartEpisode(item.Id, segment) ?? Task.CompletedTask, Strings.Podcasts_PlayFailed);
 
     internal Task DownloadAsync(Episode item) => RunAsync(async _ =>
     {
         if (!await downloads.EnqueueAsync(item))
-            Message = "Не удалось начать загрузку, попробуйте ещё раз";
-    }, "Не удалось начать загрузку");
+            Message = Strings.Podcasts_DownloadRetry;
+    }, Strings.Podcasts_DownloadFailed);
 }

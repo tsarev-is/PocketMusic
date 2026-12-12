@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Text;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Library.Indexing;
 
@@ -62,7 +63,7 @@ public sealed partial record TrackDescriptor
     /// <summary>
     /// Name of the artist of files without one.
     /// </summary>
-    public const string UnknownArtistName = "Неизвестный исполнитель";
+    public static string UnknownArtistName => CoreStrings.Library_UnknownArtist;
 
     /// <summary>
     /// Album artist of compilations.

@@ -71,11 +71,23 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
     internal void RequestLibraryStart() => _libraryRequested.TrySetResult();
 
+    protected override void AttachBaseContext(Context? @base) => base.AttachBaseContext(Shell.AndroidLanguage.Wrap(@base));
+
+    public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        // A change of «App languages» reaches the process here before the activity is made again; Changed does the rest.
+        Shell.AndroidLanguage.Apply(this);
+    }
+
     public override void OnCreate()
     {
+        // The interface language first: every text read from here on (services, notifications, Avalonia) is in it.
+        Shell.AndroidLanguage.Apply(this);
         // Library reads start below, before Avalonia claims the UI thread. Hold their updates until it has.
         App.HoldInterfaceUpdates();
         App.Services ??= BuildServices(this);
+        Shell.AndroidLanguage.Changed += (_, _) => OnLanguageChanged(this, Services);
         // First, so that a crash anywhere below still reaches the diagnostic log.
         CrashHooks.Install(Services.GetRequiredService<CrashReporter>());
         try
@@ -199,6 +211,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Metadata.AcoustId.AcoustIdAccount>();
         services.AddSingleton<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>();
         services.AddSingleton<ExternalServices>();
+        services.AddSingleton(sp =>
+        {
+            var external = sp.GetRequiredService<ExternalServices>();
+            return new PocketMusic.Core.Settings.StreamingConsents(external.Podcasts, external.InternetRadio);
+        });
         services.AddTransient<ExternalServicesViewModel>();
         services.AddTransient<OutboundLogViewModel>();
         services.AddSingleton(sp => new FileLoggerProvider(Path.Combine(context.FilesDir!.AbsolutePath, "logs"),
@@ -574,6 +591,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<AndroidSettingsDiagnostics>();
         services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<AndroidSettingsDiagnostics>());
         services.AddSingleton<ISettingsRestore>(sp => sp.GetRequiredService<RestoreViewModel>());
+        services.AddSingleton<PocketMusic.Settings.IAppLanguage, Shell.AndroidAppLanguage>();
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<EqualizerViewModel>();
         services.AddTransient<StoredItemsViewModel>();
@@ -701,21 +719,21 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IPodcastPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
 
         // Internet radio: the catalog of Radio Browser and the streams of the stations, under «Интернет-радио».
-        services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioStations(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioBrowserClient(
+        services.AddSingleton(sp => new PocketMusic.Core.InternetRadio.RadioStations(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new PocketMusic.Core.InternetRadio.RadioBrowserClient(
             sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
             sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<PocketMusic.Core.Radio.RadioBrowserClient>>()));
-        services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioStreamGuard(sp.GetRequiredService<ExternalServices>(),
-            sp.GetRequiredService<OutboundJournal>(), sp.GetRequiredService<ILogger<PocketMusic.Core.Radio.RadioStreamGuard>>(),
-            sp.GetRequiredService<PocketMusic.Core.Radio.RadioStations>(), sp.GetRequiredService<IAppSettings>()));
-        services.AddSingleton<PocketMusic.Radio.RadioConsentViewModel>();
-        services.AddSingleton<PocketMusic.Radio.RadioActions>();
-        services.AddSingleton<PocketMusic.Radio.RadioViewModel>();
-        services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioLinkCheck(
+            sp.GetRequiredService<ILogger<PocketMusic.Core.InternetRadio.RadioBrowserClient>>()));
+        services.AddSingleton(sp => new PocketMusic.Core.InternetRadio.RadioStreamGuard(sp.GetRequiredService<ExternalServices>(),
+            sp.GetRequiredService<OutboundJournal>(), sp.GetRequiredService<ILogger<PocketMusic.Core.InternetRadio.RadioStreamGuard>>(),
+            sp.GetRequiredService<PocketMusic.Core.InternetRadio.RadioStations>(), sp.GetRequiredService<IAppSettings>()));
+        services.AddSingleton<PocketMusic.InternetRadio.RadioConsentViewModel>();
+        services.AddSingleton<PocketMusic.InternetRadio.RadioActions>();
+        services.AddSingleton<PocketMusic.InternetRadio.RadioViewModel>();
+        services.AddSingleton(sp => new PocketMusic.Core.InternetRadio.RadioLinkCheck(
             sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
-            sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<PocketMusic.Core.Radio.RadioStations>(),
-            sp.GetRequiredService<ILogger<PocketMusic.Core.Radio.RadioLinkCheck>>(), sp.GetRequiredService<IAppSettings>()));
+            sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<PocketMusic.Core.InternetRadio.RadioStations>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.InternetRadio.RadioLinkCheck>>(), sp.GetRequiredService<IAppSettings>()));
 
         // Metadata enrichment: MusicBrainz and Cover Art Archive through the outbound boundary, identification of imported tracks and tag writes.
         services.AddSingleton(PocketMusic.Core.Metadata.MetadataTuning.Default);
@@ -870,6 +888,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
             // The search index is built in the background once the database is migrated.
             _ = EnsureSearchIndexAsync(services, logger);
+
+            // The names the app gave to mixes, recaps and the unknown artist follow the interface language.
+            _ = RefreshLocalizedNamesAsync(services, logger);
             await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
             await services.GetRequiredService<PocketMusic.Core.Sources.Imports.AccountTransferService>().RecoverAsync().ConfigureAwait(false);
 
@@ -881,6 +902,57 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             logger.LogError(exception, "Library start failed.");
         }
+    }
+
+    /// <summary>
+    /// Renames what the app named itself to the interface language once the database is migrated.
+    /// </summary>
+    /// <param name="services">
+    /// The services of the app.
+    /// </param>
+    /// <param name="logger">
+    /// The log.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the rename.
+    /// </returns>
+    private static async Task RefreshLocalizedNamesAsync(IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            var writer = services.GetRequiredService<LibraryDbWriter>();
+            await writer.Ready.ConfigureAwait(false);
+            var language = PocketMusic.Core.Text.UiLanguage.Culture(Shell.AndroidLanguage.Applied ?? PocketMusic.Core.Text.UiLanguage.English);
+            var renamed = await writer.ExecuteAsync(connection => LocalizedNames.Refresh(connection, language)).ConfigureAwait(false);
+            if (renamed > 0)
+                logger.LogInformation("Renamed {Count} generated names to the interface language.", renamed);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "Generated names could not be renamed to the interface language.");
+        }
+    }
+
+    /// <summary>
+    /// Brings what lives longer than the activity to a new interface language: the names in the library, the notification
+    /// channels and the playback notification, the widget and the tree of Android Auto (through <see cref="Shell.AndroidLanguage.Changed" />).
+    /// </summary>
+    /// <param name="context">
+    /// The application.
+    /// </param>
+    /// <param name="services">
+    /// The services of the app.
+    /// </param>
+    private static void OnLanguageChanged(Context context, IServiceProvider services)
+    {
+        var logger = services.GetRequiredService<ILogger<MainApplication>>();
+        logger.LogInformation("Interface language changed to {Language}.", Shell.AndroidLanguage.Applied);
+        Downloads.DownloadNotifications.RenameChannel(context);
+        Work.FollowNotifications.RenameChannel(context);
+        services.GetRequiredService<Work.FollowNotifications>().Relabel(context);
+        // The widget draws the same playback state again, now in the new language, even when the playback service is stopped.
+        _ = services.GetRequiredService<Widget.WidgetRenderer>().Updates.RefreshAsync();
+        _ = RefreshLocalizedNamesAsync(services, logger);
     }
 
     private static async Task EnsureSearchIndexAsync(IServiceProvider services, ILogger logger)

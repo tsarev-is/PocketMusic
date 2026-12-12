@@ -204,8 +204,8 @@ public sealed class SeekBar : StackPanel
         lastPaint.Restart();
         var time = TimeSpan.FromSeconds(gesture.Active ? gesture.Preview : position);
         var total = TimeSpan.FromSeconds(duration);
-        elapsed.Text = preview.Text = RuDuration.Track(time);
-        label.Content = ShowTotal ? RuDuration.Track(total) : RuDuration.Remaining(total - time);
+        elapsed.Text = preview.Text = TextFormat.TrackTime(time);
+        label.Content = ShowTotal ? TextFormat.TrackTime(total) : TextFormat.RemainingTime(total - time);
         fillScale.ScaleX = duration > 0 ? time.TotalSeconds / duration : 0;
         var edge = track.Bounds.Width * fillScale.ScaleX;
         var bubble = (Border)preview.Parent!;
@@ -221,7 +221,7 @@ public sealed class SeekBar : StackPanel
         }
         ownSeek = false;
         spokenName.Restart();
-        AutomationProperties.SetName(track, string.Format(Strings.SeekPosition, Strings.Seek, RuDuration.Spoken(time), RuDuration.SpokenGenitive(total)));
+        AutomationProperties.SetName(track, string.Format(Strings.SeekPosition, Strings.Seek, TextFormat.SpokenTime(time), TextFormat.SpokenTimeGenitive(total)));
     }
 
     private sealed class RangeTrack(SeekBar owner) : Grid

@@ -117,7 +117,7 @@ public sealed partial class LibraryScreen
     {
         if (model.Target is AddTracksRef add)
         {
-            var button = Ui.Button(string.Format(Strings.LibAddCount, RuNumber.Format(picked.Count)), () => actions.Run(async () =>
+            var button = Ui.Button(string.Format(Strings.LibAddCount, TextFormat.Number(picked.Count)), () => actions.Run(async () =>
             {
                 var ids = (await actions.Catalogue.List(model.MakeSpec() with { Query = "" }).IdsAsync()).Where(picked.Contains).ToList();
                 var result = await actions.Playlists.AddAsync(add.PlaylistId, ids);
@@ -140,7 +140,7 @@ public sealed partial class LibraryScreen
                 more.AddRange([LibraryAction.Hide, LibraryAction.Trash]);
                 actions.Menu(Strings.LibMore, "", [more.Select(action => actions.Item(action, () => ApplySelection(action)))]);
             }));
-            bottom.Content = new StackPanel { Children = { Ui.Text(string.Format(Strings.LibSelectedCount, RuNumber.Format(count)), "Headline"), buttons } };
+            bottom.Content = new StackPanel { Children = { Ui.Text(string.Format(Strings.LibSelectedCount, TextFormat.Number(count)), "Headline"), buttons } };
         }
         else if (discography is { Selecting: true } && discographyPages is not null)
             bottom.Content = discographyPages.SelectionBar(this, discography);

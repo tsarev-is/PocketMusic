@@ -12,9 +12,11 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.NetworkTracks;
+using PocketMusic.Resources;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -587,10 +589,10 @@ public sealed class NowPlayingView : Grid
                 host.TryCloseTop();
                 _ = player.EpisodeSpeed(value);
             }));
-        host.Show(new BottomSheet(PlayerSheets.Header("Скорость"), list));
+        host.Show(new BottomSheet(PlayerSheets.Header(Strings.Player_Speed), list));
     }
 
-    private static string SpeedLabel(int speed) => $"{speed / 10},{speed % 10}×";
+    private static string SpeedLabel(int speed) => (speed / 10m).ToString("0.0", TextFormat.Current.Culture) + "×";
 
     // A station plays without a seek bar, shuffle, repeat, ♥, lyrics, queue or facts of a file; «В желаемое» takes its song on air.
     private void UpdateRadio()
@@ -604,15 +606,15 @@ public sealed class NowPlayingView : Grid
         if (episode is not null)
         {
             _speed.Content = SpeedLabel(episode.Speed);
-            AutomationProperties.SetName(_speed, "Скорость " + SpeedLabel(episode.Speed));
+            AutomationProperties.SetName(_speed, Loc.Format(Strings.Player_SpeedName, SpeedLabel(episode.Speed)));
         }
         if (_episodeTransport != (episode is not null))
         {
             _episodeTransport = episode is not null;
             _previous.Content = _episodeTransport ? Ui.Text("−15", "Headline") : new PmIcon { Text = Icons.SkipPrevious };
             _next.Content = _episodeTransport ? Ui.Text("+30", "Headline") : new PmIcon { Text = Icons.SkipNext };
-            AutomationProperties.SetName(_previous, _episodeTransport ? "Назад 15 с" : ShellTexts.Previous);
-            AutomationProperties.SetName(_next, _episodeTransport ? "Вперёд 30 с" : ShellTexts.Next);
+            AutomationProperties.SetName(_previous, _episodeTransport ? Strings.Player_Back15 : ShellTexts.Previous);
+            AutomationProperties.SetName(_next, _episodeTransport ? Strings.Player_Forward30 : ShellTexts.Next);
         }
         _shuffleBox.IsVisible = _repeatBox.IsVisible = !on;
         _favorite.IsVisible = !on;

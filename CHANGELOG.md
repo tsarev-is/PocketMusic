@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- English interface beside Russian, following the language chosen for the app or the system; «Язык» in «Оформление» opens the system choice.
 - Album and track menus can start a prefilled online search with «Найти в сети» or «Найти в других источниках».
 
 - «Подкасты» in «Библиотека» with RSS and OPML subscriptions, optional iTunes search, streaming, resumable downloads and per-show playback speed. Night refresh has its own opt-in. Episode progress stays separate from music history and goes only into encrypted backups.

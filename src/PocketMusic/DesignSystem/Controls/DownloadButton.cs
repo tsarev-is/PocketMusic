@@ -1,5 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.DesignSystem.Controls;
 
@@ -86,7 +88,7 @@ public sealed class DownloadButton : Button
         _state = state;
         _title = title;
         if (state is DownloadButtonState.Waiting or DownloadButtonState.Progress)
-            _ring.Report("Загрузка", (long)((progress ?? 0) * 1000), state == DownloadButtonState.Progress && progress is not null ? 1000 : null);
+            _ring.Report(Strings.Downloads_ButtonDownloading, (long)((progress ?? 0) * 1000), state == DownloadButtonState.Progress && progress is not null ? 1000 : null);
         Apply();
     }
 
@@ -94,11 +96,11 @@ public sealed class DownloadButton : Button
     {
         (Content, var name) = _state switch
         {
-            DownloadButtonState.Waiting or DownloadButtonState.Progress => ((object)_ring, "Загрузка: " + _title),
-            DownloadButtonState.Choice => (_question, "Нужен ваш выбор: " + _title),
-            DownloadButtonState.Done => (SetIcon(Icons.DownloadDone), "Скачано: " + _title),
-            DownloadButtonState.Play => (SetIcon(Icons.PlayArrow), "Играть: " + _title),
-            _ => (SetIcon(Icons.Download), "Скачать: " + _title),
+            DownloadButtonState.Waiting or DownloadButtonState.Progress => ((object)_ring, Loc.Format(Strings.Downloads_ButtonDownloadingName, _title)),
+            DownloadButtonState.Choice => (_question, Loc.Format(Strings.Downloads_ButtonChoiceName, _title)),
+            DownloadButtonState.Done => (SetIcon(Icons.DownloadDone), Loc.Format(Strings.Downloads_ButtonDoneName, _title)),
+            DownloadButtonState.Play => (SetIcon(Icons.PlayArrow), Loc.Format(Strings.Downloads_ButtonPlayName, _title)),
+            _ => (SetIcon(Icons.Download), Loc.Format(Strings.Downloads_ButtonDownloadName, _title)),
         };
         AutomationProperties.SetName(this, name);
     }

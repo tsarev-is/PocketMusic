@@ -63,7 +63,7 @@ public sealed class TextTests
     [TestCase(1234567, "1 234 567")]
     public void Number_GroupsDigitsWithNoBreakSpaces(long value, string expected)
     {
-        Assert.That(RuNumber.Format(value), Is.EqualTo(expected));
+        Assert.That(TextFormat.Number(value), Is.EqualTo(expected));
     }
 
     [TestCase(1, "1 трек")]
@@ -74,6 +74,6 @@ public sealed class TextTests
     [TestCase(104, "104 трека")]
     public void Tracks_UsesPluralForms(long count, string expected)
     {
-        Assert.That(RuPlural.Track.Count(count), Is.EqualTo(expected));
+        Assert.That(Nouns.Track.Count(count), Is.EqualTo(expected));
     }
 }
