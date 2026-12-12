@@ -217,7 +217,9 @@ public sealed class FederatedSearchViewTests
 
         var status = s.Find<Control>("OnlineSourceStatus")!;
         Assert.That(s.Rig.View.Scroller.Offset.Y, Is.EqualTo(0), "the list stays at its top");
-        Assert.That(status.TranslatePoint(default, s.Rig.View.Scroller)!.Value.Y, Is.GreaterThanOrEqualTo(0), "the line of the sources is not under the chips");
+        var typeChips = s.Find<ChipStrip>("SearchChips")!;
+        Assert.That(status.TranslatePoint(default, typeChips)!.Value.Y, Is.GreaterThanOrEqualTo(typeChips.Bounds.Height),
+            "the line of the sources starts below the type chips");
     }
 
     [AvaloniaTest]

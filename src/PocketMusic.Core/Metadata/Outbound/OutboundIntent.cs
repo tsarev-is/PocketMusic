@@ -145,6 +145,17 @@ public sealed class OutboundIntent
         MayDispatch = MayDispatch,
     };
 
+    // Album artwork uses the catalog's permissions and shares the search run in the journal.
+    internal OutboundIntent? ForSearchAlbumArtwork() =>
+        Operation is OutboundOperation.SourceSearch or OutboundOperation.RestoredSearchArtwork
+            ? new(OutboundOperation.ArtistCatalog, WifiOnly, Automatic)
+            {
+                GrantEpoch = GrantEpoch, AdditionalGrant = AdditionalGrant, RunId = RunId,
+                OwnerCancellation = OwnerCancellation, MayDispatch = MayDispatch, MayAsk = MayAsk,
+                TariffFreeOnly = TariffFreeOnly, BeforeRequest = BeforeRequest,
+            }
+            : null;
+
     /// <summary>
     /// Returns an intent for an explicit network search trigger, or null when the event should stay local.
     /// </summary>

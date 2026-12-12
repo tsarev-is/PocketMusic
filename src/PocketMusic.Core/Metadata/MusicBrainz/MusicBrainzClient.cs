@@ -345,13 +345,13 @@ public sealed class MusicBrainzClient
     }
 
     internal async Task<(IReadOnlyList<MbReleaseGroup> Groups, int Total, bool Capped)> BrowseDiscographyAsync(
-        string artistMbid, bool includeUnofficial, CancellationToken token, int? limit = null)
+        string artistMbid, bool includeUnofficial, CancellationToken token, int? limit = null, OutboundIntent? intent = null)
     {
         var groups = new List<MbReleaseGroup>();
         var status = includeUnofficial ? "all" : "website-default";
         var total = 0;
         var pageSize = limit ?? 100;
-        var intent = OutboundIntent.ArtistDiscography;
+        intent ??= OutboundIntent.ArtistDiscography;
         const int maxPages = 10;
         var capped = false;
         for (int pageNumber = 0, offset = 0; pageNumber < maxPages; pageNumber++)
@@ -435,17 +435,20 @@ public sealed class MusicBrainzClient
     /// <param name="token">
     /// Gives up.
     /// </param>
+    /// <param name="allowPartial">
+    /// Whether to return remembered pages even when the rest of the catalog has not been read.
+    /// </param>
     /// <returns>
-    /// The release groups, or <see langword="null"/> when the discography of the artist was not opened or not whole.
+    /// The remembered groups, or <see langword="null"/> when the required pages are absent.
     /// </returns>
-    internal async Task<IReadOnlyList<MbReleaseGroup>?> RememberedReleaseGroupsAsync(string artistMbid, CancellationToken token)
+    internal async Task<IReadOnlyList<MbReleaseGroup>?> RememberedReleaseGroupsAsync(string artistMbid, CancellationToken token, bool allowPartial = false)
     {
         var groups = new List<MbReleaseGroup>();
         for (var offset = 0; ; )
         {
             if (await _cache.TryGetAsync(Provider, $"discography:{artistMbid}:website-default:100:{offset}", token).ConfigureAwait(false)
                 is not { } stored)
-                return null;
+                return allowPartial && groups.Count > 0 ? groups.DistinctBy(g => g.Id).ToList() : null;
             var page = MusicBrainzParser.ParseReleaseGroupPage(stored.Payload);
             groups.AddRange(page.Groups);
             offset += page.Groups.Count;

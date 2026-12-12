@@ -154,7 +154,7 @@ public sealed partial class LibraryScreenTests
         finally { hook.SetValue(platform, input); }
 
         Assert.That(touches, Has.Count.EqualTo(7));
-        ulong start = (ulong)Environment.TickCount64;
+        ulong start = (ulong)(Environment.TickCount64 - 80);
         for (int packet = 0; packet < touches.Count; packet++)
         {
             setTime(touches[packet], start + (ulong)Math.Min(packet * 16, 80));
@@ -171,7 +171,8 @@ public sealed partial class LibraryScreenTests
         var files = new CoverFiles();
         var covers = new CoverReads();
         await using var h = Start(0, height: 640, files: files, artwork: covers, scrollProbe: new(() => true));
-        await UiCollection.Seed(h.Library, 105, 5);
+        // A detail header takes much of the first viewport. Leave enough tracks beyond it to exercise inertia away from the boundary.
+        await UiCollection.Seed(h.Library, section == Section.Albums ? 210 : 105, 5);
         await h.Library.Writer.ExecuteAsync(c => c.Execute("""
             UPDATE release SET album_artist_id=1;
             INSERT INTO artwork(id,sha256,source_kind,source_path,mime)
@@ -197,15 +198,23 @@ public sealed partial class LibraryScreenTests
         bool inertia = false, ended = false;
         list.AddHandler(InputElement.ScrollGestureInertiaStartingEvent, (_, _) => inertia = true, handledEventsToo: true);
         list.AddHandler(InputElement.ScrollGestureEndedEvent, (_, _) => ended = inertia, handledEventsToo: true);
-        var bounds = h.BoundsInWindow(list);
+        var bounds = h.BoundsInWindow(scroll);
         var point = bounds.Center;
         if (section == Section.Albums)
         {
             // Begin on a numbered track, below the album header's playback buttons.
-            list.ScrollIntoView(5);
-            h.Pump();
-            point = list.GetVisualDescendants().OfType<TrackRow>().Select(row => h.BoundsInWindow(row).Center)
-                .First(center => center.Y > bounds.Center.Y && center.Y < bounds.Bottom);
+            scroll.Offset = new Vector(0, scroll.Viewport.Height);
+            TrackRow? target = null;
+            ShellHarness.RunUntil(() =>
+            {
+                target = list.GetVisualDescendants().OfType<TrackRow>().FirstOrDefault(row => row.IsEffectivelyVisible &&
+                    row.Tag is ListRow && h.BoundsInWindow(row).Center.Y > bounds.Center.Y && h.BoundsInWindow(row).Center.Y < bounds.Bottom);
+                return target is not null;
+            });
+            point = h.BoundsInWindow(target!).Center;
+            var hit = h.Window.GetVisualsAt(point, v => v is InputElement { IsHitTestVisible: true }).FirstOrDefault();
+            Assert.That(hit is not null && (hit == target || target!.IsVisualAncestorOf(hit)), Is.True, "The swipe starts on a numbered track.");
+            Assert.That(scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y, Is.GreaterThan(scroll.Viewport.Height));
         }
         Fling(h.Window, point);
         var release = scroll.Offset.Y;

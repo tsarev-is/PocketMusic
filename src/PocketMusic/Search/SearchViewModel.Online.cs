@@ -534,7 +534,11 @@ public sealed partial class SearchViewModel
     /// The encoded picture, or <see langword="null"/> when there is none.
     /// </returns>
     public Task<byte[]?> LoadArtworkAsync(string url, int sizePx, CancellationToken token, bool cacheOnly = false) =>
-        _onlineSearch is { } search ? search.ArtworkAsync(cacheOnly ? null : _artworkIntent, url, sizePx, token) : Task.FromResult<byte[]?>(null);
+        _onlineSearch is { } search ? search.ArtworkAsync(cacheOnly || Filter.Active ? null : _artworkIntent, url, sizePx, token)
+            : Task.FromResult<byte[]?>(null);
+
+    internal Task<string?> FindAlbumCoverAsync(string artist, string album, bool cacheOnly, CancellationToken token) =>
+        _host.FindAlbumCoverAsync(artist, album, cacheOnly || Filter.Active || _onlineSearch?.HasNetwork != true ? null : _artworkIntent, token);
 
     private async Task RunOnlineAsync(string query, OutboundIntent? intent, LinkQuery? target = null)
     {

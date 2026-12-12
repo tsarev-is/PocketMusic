@@ -314,9 +314,20 @@ public sealed class SearchViewTests
         await rig.History.RecordQueryAsync("земфира");
         await rig.History.RecordQueryAsync("muse");
         await rig.Model.RefreshAsync();
-        Await(rig, () => HasText(rig, "земфира"));
+        Await(rig, () => HasText(rig, "земфира") && HasText(rig, "muse"));
 
-        rig.Harness.Click(ButtonNamed(rig, SearchTexts.RemoveQuery("muse")));
+        var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnHistoryChanged() => saved.TrySetResult();
+        rig.History.Changed += OnHistoryChanged;
+        try
+        {
+            rig.Harness.Click(ButtonNamed(rig, SearchTexts.RemoveQuery("muse")));
+            await saved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            rig.History.Changed -= OnHistoryChanged;
+        }
         Await(rig, () => !HasText(rig, "muse"));
         Assert.That((await rig.History.QueriesAsync()).Select(q => q.Query), Is.EqualTo(new[] { "земфира" }));
 

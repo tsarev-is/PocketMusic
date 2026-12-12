@@ -2,10 +2,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.Player;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Library;
@@ -72,8 +74,20 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
 
     public Task AddToEndAsync(long trackId) => harness.Playback.AddToEnd([trackId]);
 
+    public ITrackInfoSource? TrackArtwork { get; set; }
+
     public Func<string?, Bitmap?> Cover { get; set; } = _ => null;
-    public Task<Bitmap?> LoadCoverAsync(string? cover, int size) => Task.FromResult(Cover(cover));
+
+    public Task<Bitmap?> LoadCoverAsync(string? cover, int size) =>
+        TrackArtwork?.LoadCoverAsync(cover, size) ?? Task.FromResult(Cover(cover));
+
+    public async Task<string?> TrackArtworkHashAsync(long trackId) =>
+        TrackArtwork is null ? null : (await TrackArtwork.GetTracksAsync([trackId])).GetValueOrDefault(trackId)?.ArtworkHash;
+
+    public Func<string, string, OutboundIntent?, CancellationToken, Task<string?>>? AlbumCover { get; set; }
+
+    public Task<string?> FindAlbumCoverAsync(string artist, string album, OutboundIntent? artworkIntent, CancellationToken token) =>
+        AlbumCover?.Invoke(artist, album, artworkIntent, token) ?? Task.FromResult<string?>(null);
 
     public Func<long, Bitmap?> PlaylistArt { get; set; } = _ => null;
 

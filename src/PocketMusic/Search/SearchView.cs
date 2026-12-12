@@ -36,8 +36,9 @@ public sealed partial class SearchView : Grid
     private readonly SearchViewModel _model;
     private readonly RootHeader _header = new(ShellTexts.Search, "RootHeader");
     private readonly SearchField _field;
-    private readonly ScrollViewer _scroll = new() { Name = "SearchScroll" };
-    private readonly StackPanel _content = new() { Name = "SearchContent", Spacing = 20, Margin = new Thickness(0, 12, 0, 24) };
+    private readonly ScrollViewer _scroll = new() { Name = "SearchScroll", ClipToBounds = true };
+    private readonly StackPanel _content = new() { Name = "SearchContent", Spacing = 20 };
+    private readonly Border _sourceStatus = new();
     private readonly Control _chipStrip;
     private readonly Chip[] _chips;
     private readonly List<Func<Control>> _items = [];
@@ -61,7 +62,7 @@ public sealed partial class SearchView : Grid
         _model = model;
         Name = "Search";
         DataContext = model;
-        RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*");
+        RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*");
 
         // The header of the shell: a 48 dp row under the status bar (the insets are the shell's), with the slot for its status strip.
         this.Place(_header, 0, 0);
@@ -95,11 +96,13 @@ public sealed partial class SearchView : Grid
 
         _chipStrip = new ChipStrip(_chips) { Name = "SearchChips", Margin = new Thickness(16, 8, 16, 0) };
         this.Place(_chipStrip, 0, 3);
+        this.Place(_sourceStatus, 0, 4);
 
+        _content.Role(MarginProperty, "Search.ContentMargin");
         _scroll.Content = _content;
         ScrollIndicator.ShowWhileScrolling(_scroll);
         _scroll.ScrollChanged += OnScrolled;
-        this.Place(_scroll, 0, 4);
+        this.Place(_scroll, 0, 5);
 
         this.GetResourceObservable("Font.Scale").Subscribe(new ScaleObserver(this));
         ViewLifetime.Observe(this, model, OnModelChanged);
@@ -244,6 +247,7 @@ public sealed partial class SearchView : Grid
 
     private void Rebuild()
     {
+        UpdateOnlineStatus();
         if (!_model.ShowSkeleton && _model.InOnline && _model.Link is null && _model.OnlineState == OnlineScreenState.Results && _onlineResultsShown)
         {
             UpdateOnlineInPlace();

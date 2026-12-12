@@ -2,6 +2,7 @@ using PocketMusic.Core.Acquisition.Discography;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Playback;
 using PocketMusic.DesignSystem;
 using PocketMusic.Discography;
@@ -105,6 +106,14 @@ public sealed class SearchHost : ISearchHost
 
     /// <inheritdoc />
     public Task<Bitmap?> LoadCoverAsync(string? cover, int size) => _covers.LoadCoverAsync(cover, size);
+
+    /// <inheritdoc />
+    public async Task<string?> TrackArtworkHashAsync(long trackId) =>
+        (await _covers.GetTracksAsync([trackId]).ConfigureAwait(false)).GetValueOrDefault(trackId)?.ArtworkHash;
+
+    /// <inheritdoc />
+    public Task<string?> FindAlbumCoverAsync(string artist, string album, OutboundIntent? artworkIntent, CancellationToken token) =>
+        _pages?.Catalog.FindAlbumCoverAsync(artist, album, artworkIntent, token) ?? Task.FromResult<string?>(null);
 
     /// <inheritdoc />
     public Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size) => _actions.LoadPlaylistArtAsync(playlistId, size);

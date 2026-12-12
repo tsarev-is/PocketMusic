@@ -1,4 +1,5 @@
 using Avalonia.Media.Imaging;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Search;
@@ -92,6 +93,38 @@ public interface ISearchHost
     /// The image, or <see langword="null"/>.
     /// </returns>
     Task<Bitmap?> LoadCoverAsync(string? cover, int size);
+
+    /// <summary>
+    /// Gets the cover hash used by playback for a track of the collection.
+    /// </summary>
+    /// <param name="trackId">
+    /// The ID of the track in the collection.
+    /// </param>
+    /// <returns>
+    /// The cover hash, or <see langword="null"/> when the track or its cover is unavailable.
+    /// </returns>
+    Task<string?> TrackArtworkHashAsync(long trackId) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// Finds an album cover through the album catalog, using only saved data when requested.
+    /// </summary>
+    /// <param name="artist">
+    /// The artist name supplied by the search result.
+    /// </param>
+    /// <param name="album">
+    /// The album title supplied by the search result.
+    /// </param>
+    /// <param name="artworkIntent">
+    /// The search's artwork permission and journal run, or <see langword="null"/> to read only from cache.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the lookup.
+    /// </param>
+    /// <returns>
+    /// The path of the album cover, or <see langword="null"/> when no cover is available.
+    /// </returns>
+    Task<string?> FindAlbumCoverAsync(string artist, string album, OutboundIntent? artworkIntent, CancellationToken token) =>
+        Task.FromResult<string?>(null);
 
     /// <summary>
     /// Loads the picture of a playlist without its own cover, as the library shows it (a mosaic or the cover of its tracks).

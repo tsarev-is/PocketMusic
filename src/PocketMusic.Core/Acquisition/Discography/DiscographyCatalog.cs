@@ -21,6 +21,8 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     BandcampDiscography? bandcamp = null, SoundCloudCatalog? soundCloud = null, ExternalServices? services = null)
 {
     private const string ChannelProvider = "youtube-discography";
+    private const int SearchArtworkCatalogPageSize = 100;
+    private readonly SemaphoreSlim _searchCoverLookup = new(1, 1);
 
     /// <summary>
     /// The prefix of the IDs of the releases of SoundCloud in a catalog.
@@ -518,6 +520,70 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     internal string? CachedEditionCover(DiscographyEdition edition) =>
         covers.CachedEditionCover(edition);
 
+    /// <summary>
+    /// Finds artwork for a public search result with an unambiguous artist and album in MusicBrainz.
+    /// </summary>
+    /// <param name="artist">
+    /// The artist name supplied by the search result.
+    /// </param>
+    /// <param name="album">
+    /// The album title supplied by the search result.
+    /// </param>
+    /// <param name="artworkIntent">
+    /// The search's artwork permission and journal run, or <see langword="null"/> to read only from cache.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the lookup.
+    /// </param>
+    /// <returns>
+    /// The path of the album cover, if available.
+    /// </returns>
+    public async Task<string?> FindAlbumCoverAsync(string artist, string album, OutboundIntent? artworkIntent, CancellationToken token)
+    {
+        var artistKey = NameNormalizer.Normalize(artist);
+        var albumKey = DiscographyMatching.AlbumKey(album);
+        if (artistKey.Length == 0 || albumKey.Length == 0)
+            return null;
+
+        var intent = services?.IsEnabled(OutboundProvider.CoverArtArchive) == false ? null : artworkIntent?.ForSearchAlbumArtwork();
+        // Keep at most one search artwork lookup in the MusicBrainz queue. Cache-only reads never wait for it.
+        if (intent is not null)
+            await _searchCoverLookup.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var artists = await musicBrainz.TryGetRememberedArtistsAsync(artist, token).ConfigureAwait(false);
+            var metadataIntent = services?.IsEnabled(OutboundProvider.MusicBrainz) == false ? null : intent;
+            if (artists is null && metadataIntent is not null)
+                artists = (await musicBrainz.SearchArtistsAsync(artist, metadataIntent, token).ConfigureAwait(false)).Value;
+            var matches = artists?.Where(candidate => NameNormalizer.Normalize(candidate.Name) == artistKey).Take(2).ToList();
+            if (matches is not [var matchedArtist])
+                return null;
+
+            var groups = await musicBrainz.RememberedReleaseGroupsAsync(matchedArtist.Id, token, allowPartial: true).ConfigureAwait(false);
+            if (groups is null && metadataIntent is not null)
+                groups = (await musicBrainz.BrowseDiscographyAsync(matchedArtist.Id, false, token,
+                    limit: SearchArtworkCatalogPageSize, intent: metadataIntent).ConfigureAwait(false)).Groups;
+            var albums = groups?.Where(group => DiscographyMatching.AlbumKey(group.Title) == albumKey).Take(2).ToList();
+            if (albums is not [var matchedAlbum])
+                return null;
+
+            var editions = await musicBrainz.RememberedEditionsAsync(matchedAlbum.Id, token).ConfigureAwait(false);
+            var saved = covers.CachedGroupCover(matchedAlbum.Id) ??
+                editions.Select(edition => covers.CachedEditionPreview(edition.Id)).FirstOrDefault(path => path is not null);
+            return saved ?? (intent is null ? null : await CoverAsync(matchedAlbum.Id, intent, token).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException or OutboundBlockedException or JsonException)
+        {
+            logger.LogDebug("The search result's album cover was unavailable ({Error}).", ex.GetType().Name);
+            return null;
+        }
+        finally
+        {
+            if (intent is not null)
+                _searchCoverLookup.Release();
+        }
+    }
+
     public async Task<string?> EditionCoverAsync(DiscographyEdition edition, CancellationToken token)
     {
         try
@@ -565,11 +631,14 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         }
     }
 
-    public async Task<string?> CoverAsync(string group, CancellationToken token)
+    public Task<string?> CoverAsync(string group, CancellationToken token) =>
+        CoverAsync(group, OutboundIntent.ArtistDiscography, token);
+
+    private async Task<string?> CoverAsync(string group, OutboundIntent intent, CancellationToken token)
     {
         try
         {
-            return await covers.GetGroupFrontAsync(group, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false);
+            return await covers.GetGroupFrontAsync(group, intent, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException)
         {

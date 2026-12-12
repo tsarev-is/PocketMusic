@@ -180,12 +180,14 @@ public sealed class CoverArtClient
     internal string? CachedEditionCover(Acquisition.Discography.DiscographyEdition edition)
     {
         if (edition.IsMusicBrainz)
-            return (CacheFileKey("caa", edition.Id, 500) is { } key ? Existing(key) : null)
-                ?? LegacyReleaseCover(edition.Id) ?? CachedGroupCover(edition.GroupId);
+            return CachedEditionPreview(edition.Id) ?? CachedGroupCover(edition.GroupId);
         if (edition.Source is "YouTube" or "YouTubeMusic")
             return (edition.CoverUrl ?? edition.SearchCoverUrl) is { } url ? CachedOpenedAlbumArt(edition.Id, url) : null;
         return CachedArtistPicture(edition.Id);
     }
+
+    internal string? CachedEditionPreview(string id) =>
+        (CacheFileKey("caa", id, 500) is { } key ? Existing(key) : null) ?? LegacyReleaseCover(id);
 
     internal string? CachedGroupCover(string id) => ValidIdentifier(id) ? Existing("group-" + id) ?? Existing("caa-group-" + id + "-250") : null;
     internal string? LegacyReleaseCover(string id) => Guid.TryParse(id, out _) ? Existing(id) : null;

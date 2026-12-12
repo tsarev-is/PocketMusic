@@ -142,7 +142,6 @@ public sealed partial class SearchView
                 break;
             case OnlineScreenState.FilteredOut:
                 // The filters hide every card that came: the chips stay, so the owner sees what is chosen, and «Сбросить» clears them.
-                _content.Children.Add(OnlineStatusRow(_model.Online!.Sources));
                 _content.Children.Add(OnlineFilters(_model.Online!));
                 _content.Children.Add(Notice("OnlineFilteredOut", Icons.FilterList, OnlineSearchTexts.FilteredOut, OnlineSearchTexts.FilteredOutText,
                     OnlineSearchTexts.FilterReset, _model.ResetFilter));
@@ -273,13 +272,6 @@ public sealed partial class SearchView
         var chip = _model.Chip;
         var all = chip is not (SearchChip.Artists or SearchChip.Albums or SearchChip.Tracks);
 
-        // The line of the sources: the icon and what the source found, or that it is still answering or does not answer.
-        if (results.Sources.Count > 0)
-        {
-            var status = string.Join("  ", results.Sources.Select(OnlineSearchTexts.StatusLine));
-            desired.Add(Keep(used, "status", status, () => OnlineStatusRow(results.Sources)));
-        }
-
         // The filters of what came: «Источник», «Формат», «Только полный альбом» and «Сбросить» when something is chosen.
         if (_model.Online is { } all0)
         {
@@ -379,14 +371,32 @@ public sealed partial class SearchView
     private Control OnlineTrackRow(TrackCard card)
     {
         var row = new NetworkTrackRow(card, _model.Network, ShowTrackActions, OnDownloadButton);
-        LoadNetworkCover(row, card.Primary.Raw.ThumbnailUrl, 48, image => row.Cover.Source = image);
+        LoadNetworkCover(row, 48, (size, cacheOnly, token) => LoadTrackCoverAsync(card, size, cacheOnly, token),
+            image => row.Cover.Source = image, cancelOutsideViewport: true);
         return row;
+    }
+
+    private IReadOnlyList<SourceState>? _shownSourceStates;
+
+    private void UpdateOnlineStatus()
+    {
+        var sources = !_model.ShowSkeleton && _model.InOnline && _model.Link is null &&
+            _model.OnlineState is OnlineScreenState.Results or OnlineScreenState.FilteredOut &&
+            _model.Online is { Sources.Count: > 0 } results ? results.Sources : null;
+        if (sources == _shownSourceStates || sources is not null && _shownSourceStates is not null && sources.SequenceEqual(_shownSourceStates))
+            return;
+
+        _shownSourceStates = sources;
+        _sourceStatus.Child = sources is null ? null : OnlineStatusRow(sources);
     }
 
     // TalkBack announces completion once. A failed source opens its reason on tap.
     private Control OnlineStatusRow(IReadOnlyList<SourceState> sources)
     {
-        var row = new WrapPanel { Margin = new Thickness(16, 0), Name = "OnlineSourceStatus" };
+        var row = new WrapPanel { Name = "OnlineSourceStatus" };
+        row.Role(MarginProperty, "Search.StatusMargin");
+        row.Role(WrapPanel.ItemSpacingProperty, "Space.12");
+        row.Role(WrapPanel.LineSpacingProperty, "Space.4");
         AutomationProperties.SetName(row, OnlineSearchTexts.SourcesStatusName);
         foreach (var source in sources)
         {
@@ -400,13 +410,13 @@ public sealed partial class SearchView
             var icon = new PmIcon { Text = glyph, FontSize = 16 };
             icon.Role(TextBlock.ForegroundProperty, "Text.Secondary");
             var text = OnlineSearchTexts.StatusLine(source);
-            var item = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6 };
+            var item = new Grid { ColumnDefinitions = new("Auto,*") };
+            item.Role(ColumnSpacingProperty, "Space.4");
             item.Place(icon, 0);
             item.Place(Ui.Paragraph(text, "Subhead"), 1);
             AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
             if (source.Status != SourceStatus.Failed || source.Failure == SourceFailure.Disabled)
             {
-                item.Margin = new Thickness(0, 0, 12, 4);
                 item.Name = "OnlineSourceItem";
                 AutomationProperties.SetName(item, text);
                 row.Children.Add(item);
@@ -418,8 +428,7 @@ public sealed partial class SearchView
             {
                 Name = "OnlineSourceItem",
                 Content = item,
-                Padding = new Thickness(6, 4),
-                Margin = new Thickness(-6, 0, 6, 0),
+                Padding = new Thickness(4),
                 MinHeight = 48,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 VerticalContentAlignment = VerticalAlignment.Center,
@@ -447,8 +456,6 @@ public sealed partial class SearchView
         host.Show(new BottomSheet(heading, body));
     }
 
-    private Chip[]? _filterChips;
-
     private string FiltersVersion(OnlineResults results) =>
         $"{_model.Filter}|{string.Join(',', ResultFilter.SourcesOf(results))}|{string.Join(',', ResultFilter.FormatsOf(results))}|{results.Albums.Any(a => a.Total is > 0)}";
 
@@ -466,38 +473,42 @@ public sealed partial class SearchView
         Dropdown(format, filter.Format is { } family ? OnlineSearchTexts.FilterFormat + ": " + family : OnlineSearchTexts.FilterFormat, filter.Format is not null);
         source.SelectionChanged += _ =>
         {
-            Dropdown(source, filter.Source is { } current ? OnlineSearchTexts.FilterSource + ": " + _model.SourceName(current) : OnlineSearchTexts.FilterSource,
-                filter.Source is not null);
+            source.SetSelected(filter.Source is not null);
             ShowFilterChoices(OnlineSearchTexts.FilterSource, OnlineSearchTexts.AnySource,
                 ResultFilter.SourcesOf(results).Select(id => (id, _model.SourceName(id))).ToList(), filter.Source,
                 id => _model.SetFilter(_model.Filter with { Source = id }));
         };
         format.SelectionChanged += _ =>
         {
-            Dropdown(format, filter.Format is { } current ? OnlineSearchTexts.FilterFormat + ": " + current : OnlineSearchTexts.FilterFormat, filter.Format is not null);
+            format.SetSelected(filter.Format is not null);
             ShowFilterChoices(OnlineSearchTexts.FilterFormat, OnlineSearchTexts.AnyFormat,
                 ResultFilter.FormatsOf(results).Select(f => (f, f)).ToList(), filter.Format,
                 f => _model.SetFilter(_model.Filter with { Format = f }));
         };
         full.SelectionChanged += selected => _model.SetFilter(_model.Filter with { FullAlbumOnly = selected });
         reset.SelectionChanged += _ => _model.ResetFilter();
-        _filterChips = [source, format, full, reset];
-        return new ChipStrip(_filterChips) { Name = "OnlineFilters", Margin = new Thickness(16, 0) };
+        var strip = new ChipStrip([source, format, full, reset]) { Name = "OnlineFilters" };
+        strip.Role(MarginProperty, "Screen.Padding");
+        return strip;
     }
 
     // A chip that opens a list: its label and the sign of the list, an icon (the text has no arrow).
     private static void Dropdown(Chip chip, string label, bool selected)
     {
+        chip.Classes.Add("chip-select");
+        chip.SpokenName = isSelected => isSelected ? string.Format(PocketMusic.Resources.Strings.ActionState, label, PocketMusic.Resources.Strings.Selected) : label;
         chip.SetSelected(selected);
         var icon = new PmIcon { Text = Icons.ExpandMore, FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
+        var text = Ui.Text(label);
+        chip.UseChipForeground(text);
+        chip.UseChipForeground(icon);
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         chip.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
-            Children = { new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, icon },
+            Children = { text, icon },
         };
-        AutomationProperties.SetName(chip, selected ? string.Format(PocketMusic.Resources.Strings.ActionState, label, PocketMusic.Resources.Strings.Selected) : label);
     }
 
     private void ShowFilterChoices(string title, string any, IReadOnlyList<(string Value, string Label)> options, string? current, Action<string?> choose)
@@ -617,39 +628,80 @@ public sealed partial class SearchView
             + (card.Sources.Count > 1 ? AlbumSources(card) : OnlineSearchTexts.SourceLabel(card.Raw.Source))
             + (card.Owned.State == OwnedState.No ? "" : ", " + OnlineSearchTexts.OwnedLine(card.Owned));
 
-    // The row asks for artwork at the size it shows and releases the bitmap on detach.
+    private async Task<Bitmap?> LoadTrackCoverAsync(TrackCard card, int size, bool cacheOnly, CancellationToken token)
+    {
+        var owned = card.Owned.TrackId is { } id ? await _model.Host.TrackArtworkHashAsync(id) : null;
+        token.ThrowIfCancellationRequested();
+        var cover = TrackCardCover.Pick(card, owned);
+        if (cover.CollectionHash is { Length: > 0 } hash && await _model.Host.LoadCoverAsync(hash, size) is { } local)
+            return local;
+
+        token.ThrowIfCancellationRequested();
+        if (cover.ThumbnailUrl is { } url && await ReadNetworkCoverAsync(url, size, cacheOnly, token) is { } thumbnail)
+            return thumbnail;
+
+        token.ThrowIfCancellationRequested();
+        if (cover.Artist is not { } artist || cover.Album is not { } album ||
+            await _model.FindAlbumCoverAsync(artist, album, cacheOnly, token) is not { } path)
+            return null;
+
+        return await Task.Run(() =>
+        {
+            try
+            {
+                using var stream = File.OpenRead(path);
+                return Bitmap.DecodeToWidth(stream, size);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or
+                InvalidOperationException or NotSupportedException)
+            {
+                return null;
+            }
+        }, token);
+    }
+
+    private async Task<Bitmap?> ReadNetworkCoverAsync(string url, int size, bool cacheOnly, CancellationToken token, bool trimPadding = false)
+    {
+        if (await _model.LoadArtworkAsync(url, size, token, cacheOnly) is not { } bytes)
+            return null;
+        return await Task.Run(() => Decode(bytes, trimPadding), token);
+    }
+
     private void LoadNetworkCover(Control visual, string? url, double sizeDp, Action<Bitmap?> set, bool trimPadding = false)
     {
-        if (url is null)
-        {
-            return;
-        }
+        if (url is not null)
+            LoadNetworkCover(visual, sizeDp, (size, cacheOnly, token) => ReadNetworkCoverAsync(url, size, cacheOnly, token, trimPadding), set);
+    }
 
+    // Load artwork near the viewport and release the bitmap on detach.
+    private void LoadNetworkCover(Control visual, double sizeDp, Func<int, bool, CancellationToken, Task<Bitmap?>> read, Action<Bitmap?> set,
+        bool cancelOutsideViewport = false)
+    {
         Bitmap? bitmap = null;
         CancellationTokenSource? loading = null;
         Rect? viewport = null;
         var retryAfterLoad = false;
-        // A row built for a filter takes its picture only from the memory: a filter sends nothing to the network.
-        var cacheOnly = _model.Filter.Active;
+        var builtForFilter = _model.Filter.Active;
+        var loadingCacheOnly = false;
 
         async Task Load()
         {
             using var mine = new CancellationTokenSource();
             loading = mine;
+            loadingCacheOnly = builtForFilter || _model.Filter.Active;
             var scale = TopLevel.GetTopLevel(visual)?.RenderScaling ?? 1;
             try
             {
-                if (await _model.LoadArtworkAsync(url, (int)Math.Ceiling(sizeDp * scale), mine.Token, cacheOnly) is { } bytes)
+                if (await read((int)Math.Ceiling(sizeDp * scale), loadingCacheOnly, mine.Token) is { } image)
                 {
-                    var image = await Task.Run(() => Decode(bytes, trimPadding), mine.Token);
-                    if (loading == mine && image is not null)
+                    if (loading == mine && !mine.IsCancellationRequested)
                     {
                         bitmap = image;
                         set(image);
                     }
                     else
                     {
-                        image?.Dispose();
+                        image.Dispose();
                     }
                 }
             }
@@ -684,16 +736,16 @@ public sealed partial class SearchView
             {
                 Run(Load);
             }
-            else if (reconnected)
+            else if (reconnected || loading.IsCancellationRequested)
             {
-                // The in-flight load may still be a cache-only attempt made while offline.
+                // Retry a cancelled load after the row re-enters, or a cache-only load after reconnecting.
                 retryAfterLoad = true;
             }
         }
 
         void OnNetworkRestored()
         {
-            if (!cacheOnly && _model.HasRestoredResults)
+            if (!builtForFilter && !_model.Filter.Active && _model.HasRestoredResults)
             {
                 TryLoad(reconnected: true);
             }
@@ -701,9 +753,23 @@ public sealed partial class SearchView
 
         ViewLifetime.While(visual, () => _model.ArtworkNetworkRestored += OnNetworkRestored,
             () => _model.ArtworkNetworkRestored -= OnNetworkRestored);
+        ViewLifetime.Observe(visual, _model, property =>
+        {
+            if (property == nameof(SearchViewModel.Filter) && _model.Filter.Active && !loadingCacheOnly && loading is { } active)
+            {
+                retryAfterLoad = true;
+                active.Cancel();
+            }
+        });
         visual.EffectiveViewportChanged += (_, e) =>
         {
             viewport = e.EffectiveViewport;
+            if (cancelOutsideViewport && !InArtworkViewport(e.EffectiveViewport, visual.Bounds.Size, _model.HasRestoredResults))
+            {
+                retryAfterLoad = false;
+                loading?.Cancel();
+                return;
+            }
             TryLoad();
         };
         visual.DetachedFromVisualTree += (_, _) =>
@@ -816,16 +882,17 @@ public sealed partial class SearchView
         }
     }
 
-    // The first row that is in the viewport and its distance from the top of it.
+    // The first visible row and its position on the screen, including the space above the scroller.
     private (Control Row, double Top)? OnlineAnchor()
     {
         foreach (var section in _content.Children.OfType<StackPanel>().Where(p => p.Name?.StartsWith("Section", StringComparison.Ordinal) == true))
         {
             foreach (var row in section.Children.Skip(1))
             {
-                if (row.TranslatePoint(default, _scroll) is { } point && point.Y + row.Bounds.Height > 0)
+                if (row.TranslatePoint(default, _scroll) is { } point && point.Y + row.Bounds.Height > 0 &&
+                    row.TranslatePoint(default, this) is { } onScreen)
                 {
-                    return (row, point.Y);
+                    return (row, onScreen.Y);
                 }
             }
         }
@@ -834,7 +901,7 @@ public sealed partial class SearchView
     }
 
     // More results arrived while the owner looks at the list: the rows that were shown stay where they were, whatever came above them.
-    // At the top of the list the list stays at its top: what came is put in its place and the line of the sources stays in full view.
+    // At the top of the list, new results are placed without scrolling.
     private void UpdateOnlineInPlace()
     {
         if (_scroll.Offset.Y < 1)
@@ -855,7 +922,7 @@ public sealed partial class SearchView
 
         var row = anchorKey is not null && _onlineRows.TryGetValue(anchorKey, out var current) ? current.Control : kept.Row;
         _scroll.UpdateLayout();
-        if (row.TranslatePoint(default, _scroll) is { } now && Math.Abs(now.Y - kept.Top) > 0.5)
+        if (row.TranslatePoint(default, this) is { } now && Math.Abs(now.Y - kept.Top) > 0.5)
         {
             _scroll.Offset = new Vector(0, Math.Max(0, _scroll.Offset.Y + now.Y - kept.Top));
         }

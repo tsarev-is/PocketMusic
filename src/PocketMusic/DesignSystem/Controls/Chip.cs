@@ -49,8 +49,8 @@ public sealed class Chip : Button
         this.label = label;
         Classes.Add("chip");
         var text = wrapLabel ? Ui.Paragraph(label) : Ui.Text(label);
-        check.Bind(TextBlock.ForegroundProperty, this.GetObservable(ForegroundProperty));
-        text.Bind(TextBlock.ForegroundProperty, this.GetObservable(ForegroundProperty));
+        UseChipForeground(check);
+        UseChipForeground(text);
         AutomationProperties.SetAccessibilityView(check, AccessibilityView.Raw);
         if (wrapLabel)
         {
@@ -67,6 +67,9 @@ public sealed class Chip : Button
         SetSelected(selected);
         Click += (_, _) => { SetSelected(!Selected); SelectionChanged?.Invoke(Selected); };
     }
+
+    internal void UseChipForeground(TextBlock content) =>
+        content.Bind(TextBlock.ForegroundProperty, this.GetObservable(ForegroundProperty));
 
     /// <summary>
     /// Updates the appearance and accessible label for the supplied selection state.

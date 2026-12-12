@@ -81,9 +81,22 @@
     <Style Selector="Button.chip">
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Chip}" />
     </Style>
+    <!-- A selected dropdown changes its fill and label together, including when the theme changes. -->
+    <Style Selector="Button.chip-select.selected /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Transitions">
+            <Transitions />
+        </Setter>
+    </Style>
     <Style Selector="Button:not(.row):pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Surface3}" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    </Style>
+    <Style Selector="Button.chip-select.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Accent}" />
+        <Setter Property="Foreground" Value="{DynamicResource Accent.Label}" />
+    </Style>
+    <Style Selector="Button.chip-select.selected:pressed /template/ Border#FocusOutline">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent.Label}" />
     </Style>
     <Style Selector="Button:focus-visible /template/ Border#FocusOutline">
         <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
