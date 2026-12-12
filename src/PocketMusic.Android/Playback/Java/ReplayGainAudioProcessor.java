@@ -25,6 +25,8 @@ public final class ReplayGainAudioProcessor extends BaseAudioProcessor {
 
     private volatile ConcurrentHashMap<Long, Gain> gains = new ConcurrentHashMap<>();
     private volatile boolean available = true;
+    // The sample-peak ceiling the equalizer asks for (linear), 0 while it is off.
+    private volatile float sourceCeiling;
     private long entryId;
     private float[] frames = new float[0];
     private float[] peaks = new float[0];
@@ -47,6 +49,14 @@ public final class ReplayGainAudioProcessor extends BaseAudioProcessor {
             }
         }
         gains = next;
+    }
+
+    /**
+     * Limits every track to a sample-peak ceiling while the equalizer is on, so the equalized signal keeps its headroom.
+     * NaN switches the ceiling off; the gain reduction then releases smoothly.
+     */
+    public void setSourceCeiling(double ceilingDb) {
+        sourceCeiling = Double.isNaN(ceilingDb) ? 0 : (float) Math.min(1, Math.pow(10, ceilingDb / 20));
     }
 
     public boolean isAvailable() {
@@ -115,13 +125,14 @@ public final class ReplayGainAudioProcessor extends BaseAudioProcessor {
             int inputFrames = input.remaining() / frameSize;
             int outputFrames = Math.max(0, (int) (written - emitted) + inputFrames - delay);
             ByteBuffer output = replaceOutputBuffer(outputFrames * frameSize).order(ByteOrder.nativeOrder());
-            Gain gain = gains.getOrDefault(entryId, UNITY);
+            float ceiling = ceiling();
+            Gain gain = effective(gains.getOrDefault(entryId, UNITY), ceiling);
             boolean floating = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT;
             input.order(ByteOrder.nativeOrder());
             for (int i = 0; i < inputFrames; i++) {
                 readFrame(input, floating);
                 if (written - emitted > delay) {
-                    emitFrame(output, floating, gain);
+                    emitFrame(output, floating, gain, ceiling);
                 }
             }
             output.flip();
@@ -141,12 +152,22 @@ public final class ReplayGainAudioProcessor extends BaseAudioProcessor {
 
         ByteBuffer output = replaceOutputBuffer((int) (written - emitted) * inputAudioFormat.bytesPerFrame)
                 .order(ByteOrder.nativeOrder());
-        Gain gain = gains.getOrDefault(entryId, UNITY);
+        float ceiling = ceiling();
+        Gain gain = effective(gains.getOrDefault(entryId, UNITY), ceiling);
         boolean floating = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT;
         while (emitted < written) {
-            emitFrame(output, floating, gain);
+            emitFrame(output, floating, gain, ceiling);
         }
         output.flip();
+    }
+
+    private float ceiling() {
+        float forced = sourceCeiling;
+        return forced > 0 ? Math.min(CEILING, forced) : CEILING;
+    }
+
+    private Gain effective(Gain gain, float ceiling) {
+        return ceiling < CEILING && !gain.limit ? new Gain(gain.multiplier, true) : gain;
     }
 
     private void readFrame(ByteBuffer input, boolean floating) {
@@ -172,13 +193,14 @@ public final class ReplayGainAudioProcessor extends BaseAudioProcessor {
         peakCount++;
     }
 
-    private void emitFrame(ByteBuffer output, boolean floating, Gain gain) {
+    private void emitFrame(ByteBuffer output, boolean floating, Gain gain, float ceiling) {
         float peak = peaks[peakHead];
-        float desired = gain.limit && peak > 0 ? Math.min(1, CEILING / peak / gain.multiplier) : 1;
+        float desired = gain.limit && peak > 0 ? Math.min(1, ceiling / peak / gain.multiplier) : 1;
         int channels = inputAudioFormat.channelCount;
         int frame = (int) (emitted % capacity) * channels;
         if (!gain.limit) {
-            envelope = 1;
+            // A ceiling that was switched off lets the gain back up gradually, not in one step.
+            envelope = 1 - (1 - envelope) * release;
         } else if (desired < envelope) {
             long untilPeak = peakIndices[peakHead] - emitted;
             envelope += (desired - envelope) / (untilPeak + 1);
@@ -194,7 +216,7 @@ public final class ReplayGainAudioProcessor extends BaseAudioProcessor {
                 currentPeak = Math.max(currentPeak, Math.abs(frames[frame + channel]));
             }
             if (currentPeak > 0) {
-                factor = Math.min(factor, CEILING / currentPeak);
+                factor = Math.min(factor, ceiling / currentPeak);
                 envelope = Math.min(envelope, factor / gain.multiplier);
             }
         }
@@ -216,19 +238,41 @@ public final class ReplayGainAudioProcessor extends BaseAudioProcessor {
         float limited = measuredPeak(0.9f, 6, true);
         float linear = measuredPeak(0.5f, 3, false);
         float expected = (float) (0.5 * Math.pow(10, 3.0 / 20));
+        // The ceiling of the equalizer (-1.5 dBFS) on full-scale signals of a track without ReplayGain.
+        float equalizerCeiling = (float) Math.pow(10, -1.5 / 20);
+        float sine = measuredPeak(1f, 0, false, -1.5, 0);
+        float impulse = measuredPeak(1f, 0, false, -1.5, 1);
+        float mixed = measuredPeak(1f, 0, false, -1.5, 2);
         return "max=" + limited + " linear=" + linear + " expected=" + expected
-                + " pass=" + (limited <= CEILING + 1e-6f && Math.abs(linear - expected) < 1e-6f);
+                + " eqSine=" + sine + " eqImpulse=" + impulse + " eqMixed=" + mixed
+                + " pass=" + (limited <= CEILING + 1e-6f && Math.abs(linear - expected) < 1e-6f
+                        && Math.max(sine, Math.max(impulse, mixed)) <= equalizerCeiling + 1e-6f);
     }
 
     private static float measuredPeak(float amplitude, double gain, boolean limit) throws UnhandledAudioFormatException {
+        return measuredPeak(amplitude, gain, limit, Double.NaN, 0);
+    }
+
+    // Signal 0: a sine of 1 kHz; 1: full-scale impulses every 10 ms; 2: 60 Hz and 3 kHz mixed, peaks at full scale.
+    private static float measuredPeak(float amplitude, double gain, boolean limit, double ceilingDb, int signal)
+            throws UnhandledAudioFormatException {
         ReplayGainAudioProcessor processor = new ReplayGainAudioProcessor();
         processor.setGains(new long[]{1}, new double[]{gain}, new boolean[]{limit});
+        processor.setSourceCeiling(ceilingDb);
         processor.configure(new AudioFormat(48_000, 1, C.ENCODING_PCM_FLOAT));
         processor.flush(StreamMetadata.DEFAULT);
         processor.entryId = 1;
         ByteBuffer input = ByteBuffer.allocateDirect(4800 * Float.BYTES).order(ByteOrder.nativeOrder());
         for (int frame = 0; frame < 4800; frame++) {
-            input.putFloat(amplitude * (float) Math.sin(2 * Math.PI * frame / 48));
+            float sample;
+            if (signal == 1) {
+                sample = frame % 480 == 0 ? amplitude : 0;
+            } else if (signal == 2) {
+                sample = amplitude * (float) (0.5 * Math.sin(2 * Math.PI * frame * 60 / 48_000.0) + 0.5 * Math.sin(2 * Math.PI * frame * 3000 / 48_000.0));
+            } else {
+                sample = amplitude * (float) Math.sin(2 * Math.PI * frame / 48);
+            }
+            input.putFloat(sample);
         }
         input.flip();
         processor.queueInput(input);

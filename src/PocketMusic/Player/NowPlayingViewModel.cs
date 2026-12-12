@@ -76,6 +76,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     [ObservableProperty]
     private string _formatText = string.Empty;
 
+    /// <summary>
+    /// The equalizer of the item «Эквалайзер» of the menu.
+    /// </summary>
+    internal Settings.EqualizerViewModel? Equalizer { get; }
+
     [ObservableProperty]
     private bool _hasLyrics;
 
@@ -132,9 +137,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         ITrackFileActions? fileActions = null,
         TimeProvider? clock = null,
         Core.Analysis.AnalysisStore? analysis = null,
-        RecommendationActions? recommendations = null)
+        RecommendationActions? recommendations = null,
+        Settings.EqualizerViewModel? equalizer = null)
     {
         Recommendations = recommendations;
+        Equalizer = equalizer;
         _lyricsFinder = lyricsFinder;
         _credits = credits;
         _fileActions = fileActions;

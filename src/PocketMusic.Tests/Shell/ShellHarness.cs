@@ -33,6 +33,7 @@ internal sealed class ShellHarness : IAsyncDisposable
     }
 
     private bool _withRecommendations;
+    private bool _withEqualizer;
 
     /// <summary>
     /// The reactions, reasons and the session that is not counted, when the test asked for them.
@@ -53,6 +54,21 @@ internal sealed class ShellHarness : IAsyncDisposable
     public RecordingHaptics Haptics { get; } = new();
 
     public ShellAnnouncer Announcer { get; } = new();
+
+    /// <summary>
+    /// The settings <c>playback.eq.*</c> of the equalizer of «Сейчас играет».
+    /// </summary>
+    internal Tests.Settings.TestSettingsStore EqualizerStore { get; } = new();
+
+    /// <summary>
+    /// What the playback service reports of the equalizer.
+    /// </summary>
+    internal PocketMusic.Core.Playback.EqualizerStatus EqualizerState { get; } = new();
+
+    /// <summary>
+    /// The equalizer of the menu «⋮» of «Сейчас играет», when the harness was created with it.
+    /// </summary>
+    internal PocketMusic.Settings.EqualizerViewModel? Equalizer { get; private set; }
 
     public RecordingMenu Menu { get; } = new();
 
@@ -132,7 +148,7 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// </returns>
     public static ShellHarness Create(int tracks = 12, ISearchTabRoot? search = null, double width = 360, double height = 800,
         double fontScale = 1, ThemeVariant? theme = null, bool firstRunDone = true, bool access = true, Action<ShellHarness, TabRootRegistry>? configureRoots = null,
-        bool recommendations = false)
+        bool recommendations = false, bool equalizer = false)
     {
         var library = Task.Run(() => TempLibrary.CreateAsync(firstRunDone)).GetAwaiter().GetResult();
         var harness = new ShellHarness(library);
@@ -148,6 +164,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         }
 
         harness._withRecommendations = recommendations;
+        harness._withEqualizer = equalizer;
         harness.Build(tracks, search, width, height, fontScale, theme, access, configureRoots);
         return harness;
     }
@@ -417,8 +434,10 @@ internal sealed class ShellHarness : IAsyncDisposable
 
         var favorite = new FavoriteStateViewModel(Favorites, Announcer, Haptics, Snackbars);
         Finder = new FakeLyricsFinder(Facts);
+        if (_withEqualizer)
+            Equalizer = new PocketMusic.Settings.EqualizerViewModel(EqualizerStore, EqualizerState, Announcer);
         NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer, lyricsFinder: Finder, credits: Credits,
-            clock: Playback.Clock, recommendations: Recommendations);
+            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer);
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
         Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations);
         var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,

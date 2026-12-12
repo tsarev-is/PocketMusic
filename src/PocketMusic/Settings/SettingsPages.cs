@@ -53,6 +53,11 @@ public sealed record SettingsStorageRef : NavRef;
 public sealed record SettingsSoulseekRef : NavRef;
 
 /// <summary>
+/// The equalizer of «Воспроизведение».
+/// </summary>
+public sealed record SettingsEqualizerRef : NavRef;
+
+/// <summary>
 /// Registers the Settings routes in the app shell.
 /// </summary>
 public static class SettingsPages
@@ -76,6 +81,8 @@ public static class SettingsPages
             model => LicenseViews.Text((LicenseEntry)model), availableWithoutCollection: true);
         pages.Register<SettingsFolderSearchRef>(_ => services.GetRequiredService<FolderSearchViewModel>(),
             model => new FolderSearchView((FolderSearchViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsEqualizerRef>(_ => services.GetRequiredService<EqualizerViewModel>(),
+            model => new EqualizerView((EqualizerViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsSoulseekRef>(_ => services.GetRequiredService<SoulseekSettingsViewModel>(),
             model => new SoulseekSettingsView((SoulseekSettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsExtractorRef>(_ => services.GetRequiredService<ExtractorSettingsViewModel>(),

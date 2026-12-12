@@ -17,6 +17,7 @@ internal sealed class AudioOutputMonitor : AudioDeviceCallback
     private readonly ILogger _log;
     private readonly Handler _handler;
     private readonly Java.Lang.Runnable _refresh;
+    private readonly RouteRefreshGate _gate = new();
     private bool _closed;
 
     public AudioOutputMonitor(Context context, Handler handler, Action<OutputDevice> changed, ILogger log)
@@ -28,7 +29,11 @@ internal sealed class AudioOutputMonitor : AudioDeviceCallback
         _changed = changed;
         _log = log;
         _handler = handler;
-        _refresh = new Java.Lang.Runnable(Refresh);
+        _refresh = new Java.Lang.Runnable(() =>
+        {
+            _gate.Reading();
+            Refresh();
+        });
         _audio.RegisterAudioDeviceCallback(this, handler);
         _router = MediaRouter2.GetInstance(context);
         _routeChanges = new(ScheduleRefresh);
@@ -44,8 +49,9 @@ internal sealed class AudioOutputMonitor : AudioDeviceCallback
         if (_closed)
             return;
 
-        _handler.RemoveCallbacks(_refresh);
-        _handler.PostDelayed(_refresh, 150);
+        // The delay counts from the first notice of a burst, so the equalizer of the new output is applied within 200 ms.
+        if (_gate.Notice())
+            _handler.PostDelayed(_refresh, (long)RouteRefreshGate.Delay.TotalMilliseconds);
     }
 
     private void Refresh()
@@ -80,6 +86,7 @@ internal sealed class AudioOutputMonitor : AudioDeviceCallback
     {
         _closed = true;
         _handler.RemoveCallbacks(_refresh);
+        _gate.Cancel();
         _audio.UnregisterAudioDeviceCallback(this);
         _router?.UnregisterControllerCallback(_routeChanges);
         _routeChanges.Dispose();

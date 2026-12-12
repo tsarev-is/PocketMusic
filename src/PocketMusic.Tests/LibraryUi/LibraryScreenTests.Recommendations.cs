@@ -246,47 +246,50 @@ public sealed partial class LibraryScreenTests
         });
         Assert.That(h.Navigator.Open(new PlaylistRef(50)), Is.True);
         h.View.FinishTransitions();
-        ShellHarness.PumpUntil(() => Find<Button>(Screen(h), b => b.Name == "TrackRowInlineAction") is not null);
+        var screen = Screen(h);
+        ShellHarness.RunUntil(RowIsVisible);
 
-        // Each time most of the second passes, then something comes before the row for a while.
-        Stand(TimeSpan.FromMilliseconds(700));
+        var shortStay = TimeSpan.FromMilliseconds(700);
+        var absence = TimeSpan.FromSeconds(30);
+
+        // Cover and uncover between samples so each interruption must reset the row on its own.
+        Stand(shortStay);
         await actions.MenuAsync((await actions.ObjectAsync(new PlaylistRef(50)))!, null);
         Assert.That(h.View.HasSheet, Is.True);
-        Away();
-        h.View.Sheets.TryCloseTop();
+        h.Playback.Clock.Advance(absence);
+        Assert.That(h.View.Sheets.TryCloseTop(), Is.True);
 
-        Stand(TimeSpan.FromMilliseconds(700));
+        Stand(shortStay);
         h.Shell.IsInBackground = true;
-        Away();
+        h.Playback.Clock.Advance(absence);
         h.Shell.IsInBackground = false;
 
-        Stand(TimeSpan.FromMilliseconds(700));
+        Stand(shortStay);
         Assert.That(h.Navigator.Open(new AlbumRef(1)), Is.True);
-        h.View.FinishTransitions();
-        Away();
+        // Return before the dispatcher can detach the old page or sample its rows again.
+        h.Playback.Clock.Advance(absence);
         Assert.That(h.Shell.HandleBack(), Is.True);
         h.View.FinishTransitions();
+        Assert.That(Screen(h), Is.SameAs(screen));
 
-        Stand(TimeSpan.FromMilliseconds(700));
-        Assert.That(Rows(h, "SELECT count(*) FROM exposure"), Is.Zero, "no stay was a whole second");
+        Stand(shortStay);
+        Assert.That(await ExposureCount(), Is.Zero, "no stay was a whole second");
         Stand(TimeSpan.FromMilliseconds(600));
-        ShellHarness.RunUntil(() => Rows(h, "SELECT count(*) FROM exposure") == 1);
-        Assert.That(Rows(h, "SELECT count(*) FROM exposure"), Is.EqualTo(1));
+        Assert.That(await ExposureCount(), Is.EqualTo(1));
 
-        // The looks of the timer are made by hand: how often the machine lets it run does not matter then.
+        bool RowIsVisible() => Find<TrackRow>(screen, r => r.Bounds.Height > 0 &&
+            Find<Button>(r, b => b.Name == "TrackRowInlineAction") is not null) is not null;
+
         void Stand(TimeSpan time)
         {
-            ShellHarness.PumpUntil(() => Find<TrackRow>(Screen(h), r => r.IsEffectivelyVisible && r.Bounds.Height > 0) is not null);
-            Screen(h).ObserveRows();
+            Assert.That(RowIsVisible(), Is.True, "the generated row is visible");
+            screen.ObserveRows();
             h.Playback.Clock.Advance(time);
-            Screen(h).ObserveRows();
+            screen.ObserveRows();
         }
 
-        void Away()
-        {
-            h.Playback.Clock.Advance(TimeSpan.FromSeconds(30));
-            h.Pump();
-        }
+        // Read behind any exposures already queued by ObserveRows.
+        Task<long> ExposureCount() => h.Library.Writer.ExecuteAsync(c => c.Scalar<long>("SELECT count(*) FROM exposure"));
     }
 
     [AvaloniaTest]

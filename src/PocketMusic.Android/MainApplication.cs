@@ -266,6 +266,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IPlaybackSnapshotStore, PlaybackSnapshotStore>();
         services.AddSingleton<IPlaybackCatalogue, LibraryPlaybackCatalogue>();
         services.AddSingleton<PlaybackSessionState>();
+        services.AddSingleton<EqualizerStatus>();
         services.AddSingleton<MediaControllerPlaybackService>();
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
         services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IPlaybackReset>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
@@ -510,6 +511,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<AndroidSettingsDiagnostics>());
         services.AddSingleton<ISettingsRestore>(sp => sp.GetRequiredService<RestoreViewModel>());
         services.AddTransient<SettingsViewModel>();
+        services.AddTransient<EqualizerViewModel>();
         services.AddTransient<StoredItemsViewModel>();
         services.AddTransient(sp => new FolderSearchViewModel(
             ActivatorUtilities.CreateInstance<FolderStepViewModel>(sp, ActivatorUtilities.CreateInstance<FolderFinder>(sp), false),

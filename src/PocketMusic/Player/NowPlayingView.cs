@@ -816,10 +816,20 @@ public sealed class NowPlayingView : Grid
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),
             },
-            model.Recommendations is { } recommendations ? [recommendations.SessionItem()] : [],
+            [
+                .. model.Recommendations is { } recommendations ? [recommendations.SessionItem()] : Array.Empty<MenuAction>(),
+                .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
+            ],
         };
         var sheet = ActionMenu.Create(model.Session.Title, model.Session.Artist, model.Session.Cover, actions, sheets, snackbars);
         sheets.Show(sheet, MenuButton);
+    }
+
+    // The sheet opens after the menu has closed, at the segment of the current output.
+    private void ShowEqualizer()
+    {
+        if (_model.Equalizer is { } equalizer && this.FindAncestorOfType<SheetHost>() is { } sheets)
+            sheets.Show(Settings.EqualizerView.Sheet(equalizer), MenuButton);
     }
 
     /// <summary>

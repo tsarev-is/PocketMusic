@@ -42,6 +42,7 @@ public sealed class SettingsView : UserControl
     private readonly SettingsRow _theme;
     private readonly SettingsRow _accent;
     private readonly SettingsRow _autoplay;
+    private readonly SettingsRow? _equalizer;
     private readonly Button _clearCache;
     private readonly Button _access;
     private readonly ProgressBar _backupProgress = new() { Maximum = 1 };
@@ -70,6 +71,25 @@ public sealed class SettingsView : UserControl
         _autoplay.Name = "AutoplayDefault";
         _autoplay.Description = Texts.EditionTexts.AutoplayDefaultHint;
         var playback = Group(Strings.SettingsPlayback, _loudness, _preamp, _autoplay);
+        if (model.Equalizer is { } equalizer)
+        {
+            _equalizer = Link(EqualizerTexts.Title, new SettingsEqualizerRef());
+            _equalizer.Name = "EqualizerRow";
+            playback.Children.Add(_equalizer);
+            void EqualizerChanged(object? sender, PropertyChangedEventArgs args) => UpdateEqualizer();
+            AttachedToVisualTree += (_, _) =>
+            {
+                equalizer.PropertyChanged += EqualizerChanged;
+                equalizer.StartObserving();
+                UpdateEqualizer();
+            };
+            DetachedFromVisualTree += (_, _) =>
+            {
+                equalizer.PropertyChanged -= EqualizerChanged;
+                equalizer.StopObserving();
+            };
+            UpdateEqualizer();
+        }
 
         _collection = Row(Strings.SettingsCollection, Strings.SettingsInfo);
         _access = SettingsLayout.Button(Strings.SettingsGiveAccess, _model.RequestAccess);
@@ -299,6 +319,14 @@ public sealed class SettingsView : UserControl
         _theme.Value = ThemeLabel(_model.Theme);
         _accent.IsOn = _model.CoverAccent;
         _autoplay.IsOn = _model.Autoplay;
+    }
+
+    private void UpdateEqualizer()
+    {
+        if (_equalizer is null || _model.Equalizer is not { } equalizer)
+            return;
+        _equalizer.Value = equalizer.Summary;
+        _equalizer.Description = equalizer.IsAvailable ? null : EqualizerTexts.Unavailable;
     }
 
     private void UpdateLoudness()

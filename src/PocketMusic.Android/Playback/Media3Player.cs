@@ -24,6 +24,8 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
     private const string LyricsOffset = "pocketmusic.lyrics_offset_ms";
     private int _lyricsIndex = -2;
     private long? _lyricsOffset;
+    private float _volume = 1;
+    private float _transition = 1;
 
     public long? CurrentLyricsOffsetMs
     {
@@ -87,7 +89,23 @@ internal sealed class Media3Player(IExoPlayer player, ReplayGainAudioProcessor g
         ? BasePlayer.InterfaceConsts.RepeatModeOne : BasePlayer.InterfaceConsts.RepeatModeOff;
 
     public void SetPauseAtEnd(bool enabled) => player.PauseAtEndOfMediaItems = enabled;
-    public void SetVolume(float volume) => player.Volume = volume;
+    public void SetVolume(float volume)
+    {
+        _volume = volume;
+        player.Volume = _volume * _transition;
+    }
+
+    /// <summary>
+    /// Fades the output for a switch of the equalizer: the volume of the coordinator times this gain.
+    /// </summary>
+    /// <param name="gain">
+    /// 0 for silence, 1 for the volume of the coordinator.
+    /// </param>
+    internal void SetTransitionGain(float gain)
+    {
+        _transition = Math.Clamp(gain, 0, 1);
+        player.Volume = _volume * _transition;
+    }
 
     public void SetGains(IReadOnlyDictionary<long, LoudnessInfo> gains)
     {

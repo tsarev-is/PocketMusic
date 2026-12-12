@@ -28,9 +28,14 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     Core.Sources.Bandcamp.BandcampClient? bandcamp = null, Core.Preview.PreviewController? preview = null, INetworkStatus? network = null,
     Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null,
     CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null,
-    IAppSettings? appSettings = null, RecommendationSettingsViewModel? recommendations = null) : ObservableObject
+    IAppSettings? appSettings = null, RecommendationSettingsViewModel? recommendations = null, EqualizerViewModel? equalizer = null) : ObservableObject
 {
     internal RecommendationSettingsViewModel? Recommendations => recommendations;
+
+    /// <summary>
+    /// The equalizer, for the value of its row.
+    /// </summary>
+    internal EqualizerViewModel? Equalizer => equalizer;
 
     /// <summary>
     /// «Приоритет источников для альбомов»: «официальные» or «качество».

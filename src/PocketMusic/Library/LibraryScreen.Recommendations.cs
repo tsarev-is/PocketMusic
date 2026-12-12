@@ -29,6 +29,7 @@ public sealed partial class LibraryScreen
     private VisibleRows? visibleRows;
     private long visibleEdition;
     private SheetHost? coveringSheets;
+    private TabStack? rowStack;
 
     private async Task LoadReasonsAsync(ListRow? info)
     {
@@ -121,6 +122,13 @@ public sealed partial class LibraryScreen
     {
         rowTimer?.Stop();
         visibleRows?.Interrupt();
+    }
+
+    // A quick return can reuse the page before its outgoing transition detaches it.
+    private void OnRowStackChanged(StackChange change)
+    {
+        if (change.From.ViewModel == model) StopWatchingRows();
+        else if (change.To.ViewModel == model) WatchRows();
     }
 
     // Nothing tells that a sheet opens, and a short one may come and go between two looks of the timer.

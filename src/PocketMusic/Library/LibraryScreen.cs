@@ -161,6 +161,8 @@ public sealed partial class LibraryScreen : Grid
             if (coveringSheets is not null) coveringSheets.Closed += OnSheetClosed;
             if (actions.Shell is { } shell)
             {
+                rowStack = shell.Tabs.FirstOrDefault(tab => tab.Stack.Top.ViewModel == model)?.Stack;
+                if (rowStack is not null) rowStack.Changed += OnRowStackChanged;
                 shell.PropertyChanged += OnShell;
                 shell.ScanStatus.PropertyChanged += OnScanStatus;
             }
@@ -178,6 +180,8 @@ public sealed partial class LibraryScreen : Grid
             StopWatchingRows();
             if (coveringSheets is not null) coveringSheets.Closed -= OnSheetClosed;
             coveringSheets = null;
+            if (rowStack is not null) rowStack.Changed -= OnRowStackChanged;
+            rowStack = null;
             actions.Changes.Changed -= OnLibrary;
             actions.Playlists.Changed -= PlaylistChanged;
             actions.Favorites.Changed -= OnFavorites;

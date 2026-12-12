@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Ten-band equalizer with presets and a setting of its own for the speaker, wired headphones and Bluetooth, in «Воспроизведение» and in the menu of «Сейчас играет».
 - Swipe up from the mini player to open «Сейчас играет», with one cover moving between the mini player, the player and full-screen lyrics.
 - «VK · Архив данных» imports saved tracks and playlists offline from the official VK archive and can add missing tracks to «Желаемое».
 - «Итоги» on Home and in «Статистика»: on the first of a month the month before with minutes, top artists, albums and tracks, «Впервые услышал» and a playlist of 25 tracks, and from 1 December «Мой <год>» with ten cards and a playlist of 100 tracks, renewed every day until the new year. Everything is counted on the phone; recaps go only into the encrypted part of a backup.

@@ -49,6 +49,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     private PlayerObserver _observer = null!;
     private QueueCommands _commands = null!;
     private AudioOutputMonitor _output = null!;
+    private EqualizerEffect _equalizerEffect = null!;
+    private EqualizerController _equalizer = null!;
     private PlaybackSessionState _stream = null!;
     private LibraryEvents _library = null!;
     private IStorageAccess _access = null!;
@@ -119,6 +121,11 @@ public sealed class PlaybackService : PlaybackLibraryService
             services.GetRequiredService<PlaybackSources.IPreviewFactory>());
         builder.SetMediaSourceFactory(sources!);
         _player = builder.Build()!;
+        // One audio session for the life of the service: the equalizer is an effect of this session.
+        var audio = (global::Android.Media.AudioManager)GetSystemService(AudioService)!;
+        var audioSession = audio.GenerateAudioSessionId();
+        if (audioSession > 0)
+            _player.SetAudioSessionId(audioSession);
         using var attributes = new AudioAttributes.Builder().SetUsage(C.UsageMedia)!
             .SetContentType(C.AudioContentTypeMusic)!.Build();
         _player.SetAudioAttributes(attributes, true);
@@ -183,12 +190,27 @@ public sealed class PlaybackService : PlaybackLibraryService
         _playlists.Changed += OnTreeChanged;
         _reactions.Changed += OnTreeChanged;
         _ = LoadFavoritesAsync();
-        _output = new(this, _handler, _engine.SetOutput, _log);
+        // Without a session of its own the effect is not created (session 0 is the global output mix): the equalizer is unavailable.
+        _equalizerEffect = new(audioSession, _handler, () => _player.IsPlaying, _adapter.SetTransitionGain,
+            ceiling => _gain.SetSourceCeiling(ceiling), _log);
+        _equalizer = new(settings, _equalizerEffect, services.GetRequiredService<EqualizerStatus>(), update => _handler.Post(() =>
+        {
+            if (!_destroyed)
+                update();
+        }), _log);
+        _output = new(this, _handler, OnOutput, _log);
+        _equalizer.Start();
         var cache = CacheDir!.AbsolutePath;
         _ = Task.Run(() => PreparePlaceholders(cache, documents));
     }
 
     protected override MediaLibrarySession? PlaybackSession => _session;
+
+    private void OnOutput(OutputDevice device)
+    {
+        _engine.SetOutput(device);
+        _equalizer.SetOutput(device.Kind);
+    }
 
     public override void OnDestroy()
     {
@@ -212,6 +234,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         _playlists.Changed -= OnTreeChanged;
         _reactions.Changed -= OnTreeChanged;
         _output.Close();
+        _equalizer.Dispose();
+        _equalizerEffect.Dispose();
         _engine.StateChanged -= Publish;
         _engine.Message -= _stream.Publish;
 #if DEBUG

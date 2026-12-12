@@ -121,6 +121,7 @@ public static class SettingsKeys
         "recommendations.novelty" => Normalize(Recommendations.Control.RecommendationSettings.Novelty, value),
         "recommendations.year_from" => Normalize(Recommendations.Control.RecommendationSettings.YearFrom, value),
         "recommendations.year_to" => Normalize(Recommendations.Control.RecommendationSettings.YearTo, value),
+        _ when EqualizerSettings.Names.Contains(key) => EqualizerSettings.Normalize(key, value),
         _ => value,
     };
 
