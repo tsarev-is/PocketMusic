@@ -28,6 +28,11 @@ public sealed class ExternalServices
         QualityUpgrades = new OperationGrant(OutboundOperation.QualityUpgrade, writer);
         SoulseekWishlist = new OperationGrant(OutboundOperation.SoulseekWishlist, writer);
         WishlistRecheck = new OperationGrant(OutboundOperation.WishlistRecheck, writer);
+        PodcastSearch = new OperationGrant(OutboundOperation.PodcastSearch, writer);
+        PodcastNightRefresh = new OperationGrant(OutboundOperation.PodcastFeed, writer, nameof(PodcastNightRefresh));
+        Podcasts = new OperationGrant(OutboundOperation.PodcastFeed, writer, nameof(Podcasts))
+            { Dependents = [PodcastNightRefresh, PodcastSearch] };
+        PodcastSearch.Parent = PodcastNightRefresh.Parent = Podcasts;
         InternetRadio = new OperationGrant(OutboundOperation.RadioCatalog, writer, InternetRadioGrant);
     }
 
@@ -40,6 +45,24 @@ public sealed class ExternalServices
     /// The consent «Интернет-радио» (off by default): the catalog of Radio Browser and the streams of the stations.
     /// </summary>
     public OperationGrant InternetRadio { get; }
+
+    public OperationGrant Podcasts { get; }
+    public OperationGrant PodcastSearch { get; }
+    public OperationGrant PodcastNightRefresh { get; }
+
+    internal OutboundIntent PodcastRequest(OutboundOperation operation, Uri address, Func<bool>? night = null, bool wifi = false)
+    {
+        if (operation == OutboundOperation.PodcastSearch && (night is not null || OutboundIntent.CurrentAutomatic is not null))
+            throw new OutboundServiceDisabledException();
+        var primary = Podcasts.Start(operation) ?? throw new OutboundServiceDisabledException();
+        var secondary = operation == OutboundOperation.PodcastSearch ? PodcastSearch : night is null ? null : PodcastNightRefresh;
+        var extra = secondary is null ? null : secondary.Start(operation) ?? throw new OutboundServiceDisabledException();
+        return new OutboundIntent(operation, wifiOnly: wifi || night is not null, automatic: night is not null)
+        {
+            GrantEpoch = primary.GrantEpoch, OwnerCancellation = primary.OwnerCancellation, AdditionalGrant = extra,
+            PodcastAddress = address, StreamHost = address.IdnHost, MayDispatch = night, TariffFreeOnly = night is not null,
+        };
+    }
 
     /// <summary>
     /// The addresses the operations of «Интернет-радио» may reach now.
@@ -66,6 +89,12 @@ public sealed class ExternalServices
     /// </summary>
     internal bool HasCurrentGrant(OutboundIntent intent) => intent.Operation switch
     {
+        OutboundOperation.PodcastSearch => !intent.Automatic && OutboundIntent.CurrentAutomatic is null && Podcasts.IsCurrent(intent)
+            && intent.AdditionalGrant is { } search && PodcastSearch.IsCurrent(search),
+        OutboundOperation.PodcastFeed or OutboundOperation.PodcastEpisode => Podcasts.IsCurrent(intent)
+            && (!intent.Automatic && OutboundIntent.CurrentAutomatic is null ||
+                intent is { Automatic: true, WifiOnly: true, TariffFreeOnly: true, MayDispatch: not null, AdditionalGrant: { } night }
+                && PodcastNightRefresh.IsCurrent(night)),
         OutboundOperation.CoverFromSources => IsCurrentCoverGrant(intent),
         OutboundOperation.QualityUpgrade => QualityUpgrades.IsCurrent(intent),
         OutboundOperation.SoulseekWishlist => SoulseekWishlist.IsCurrent(intent),

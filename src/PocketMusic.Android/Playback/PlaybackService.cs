@@ -19,6 +19,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Car;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Radio;
 using PocketMusic.Core.Metadata.Outbound;
 using AndroidX.Media3.DataSource;
@@ -84,6 +85,9 @@ public sealed class PlaybackService : PlaybackLibraryService
     private EditionStore _editions = null!;
     private PlaylistService _playlists = null!;
     private CarButtons? _buttons;
+    private PodcastDownloads _episodeDownloads = null!;
+    private PodcastStore _podcasts = null!;
+    private bool _episodeButtons;
     private bool _treeRefreshScheduled;
     private Java.Lang.Runnable _tick = null!;
     private Java.Lang.Runnable _pauseTimeout = null!;
@@ -124,6 +128,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _resumePoints = services.GetRequiredService<ResumePointStore>();
         _store = services.GetRequiredService<IPlaybackSnapshotStore>();
         _previewMarker = services.GetService<IPreviewMarker>();
+        _podcasts = services.GetRequiredService<PodcastStore>();
         _radioGuard = services.GetRequiredService<RadioStreamGuard>();
         _radioStations = services.GetRequiredService<RadioStations>();
         _external = services.GetRequiredService<ExternalServices>();
@@ -175,7 +180,8 @@ public sealed class PlaybackService : PlaybackLibraryService
             TimeProvider.System);
         _notePlaceholder = MakePlaceholder();
         _adapter = new(_decks, _gains, artwork, _notePlaceholder, PlaceholderUri, documents.MediaUri,
-            new PreviewRequests(services.GetRequiredService<PocketMusic.Core.Preview.PreviewStreamGuard>()), () => new RadioRequests(_radioGuard.Ticket));
+            new PreviewRequests(services.GetRequiredService<PocketMusic.Core.Preview.PreviewStreamGuard>()), () => new RadioRequests(_radioGuard.Ticket),
+            services.GetRequiredService<EpisodeStream>());
         var settings = services.GetRequiredService<ISettingsStore>();
         _settings = settings;
         var mode = settings.Get(SettingsKeys.LoudnessMode);
@@ -188,9 +194,13 @@ public sealed class PlaybackService : PlaybackLibraryService
             PreviewAddressPolicy = address => PreviewStreamPolicy.IsAllowed(address) || PreviewStreamPolicy.IsBandcamp(address)
                 || PreviewStreamPolicy.IsStagedCopy(address, services.GetRequiredService<IAppDirectories>().StagingDirectory),
             RadioHost = _radioGuard,
+            Podcasts = _podcasts,
         };
         _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered);
         _network.Changed += OnNetworkChanged;
+        _episodeDownloads = services.GetRequiredService<PodcastDownloads>();
+        _episodeDownloads.Changed += OnEpisodeDownloads;
+        _external.Podcasts.Changed += OnPodcastConsent;
         _external.InternetRadio.Changed += OnRadioConsent;
         _radioStations.Changed += OnRadioStations;
         _ = RefreshRadioFavoritesAsync();
@@ -386,6 +396,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         _playlists.Changed -= OnTreeChanged;
         _reactions.Changed -= OnTreeChanged;
         _network.Changed -= OnNetworkChanged;
+        _episodeDownloads.Changed -= OnEpisodeDownloads;
+        _external.Podcasts.Changed -= OnPodcastConsent;
         _external.InternetRadio.Changed -= OnRadioConsent;
         _radioStations.Changed -= OnRadioStations;
         _radioGuard.Close();
@@ -564,6 +576,27 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.EndPreview:
                 _engine.EndPreview(args.GetBoolean("restore"));
                 break;
+            case PlaybackSessionCommand.StartEpisode:
+                var episodeId = args.GetString("episode");
+                var segment = (PodcastSegment)args.GetInt("segment");
+                var episodes = await _podcasts.EpisodesAsync().ConfigureAwait(false);
+                await OnMain(() =>
+                {
+                    if (episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected && (_external.Podcasts.Enabled || selected.Downloaded))
+                    {
+                        _fader.Drop();
+                        _engine.StartEpisode(selected, EpisodeQueue.For(episodes, segment, selected.PodcastId)
+                            .SkipWhile(e => e.Id != episodeId).Skip(1).Where(e => _external.Podcasts.Enabled || e.Downloaded));
+                    }
+                    return true;
+                }).ConfigureAwait(false);
+                break;
+            case PlaybackSessionCommand.ResetEpisode:
+                _engine.ResetEpisode(args.GetString("episode") ?? "");
+                break;
+            case PlaybackSessionCommand.EpisodeSpeed:
+                _engine.EpisodeSpeed(args.GetInt("speed"));
+                break;
             case PlaybackSessionCommand.StartRadio:
                 _engine.StartRadio(ReadStation(args));
                 break;
@@ -640,6 +673,9 @@ public sealed class PlaybackService : PlaybackLibraryService
     internal Task<MediaSession.MediaItemsWithStartPosition> ResumeAsync(bool isForPlayback) =>
         WithSnapshot(() =>
         {
+            // A resumption item carries no network URL. The play command opens the enclosure through its ticket.
+            if (_engine.State.Episode is { } episode)
+                return PlaybackMediaItems.Resume([Media3Player.EpisodeItem(episode, episode.MediaId)], 0, episode.Resume)!;
             var window = isForPlayback ? _engine.PrepareResumption() : _engine.Window;
             if (window.Items.IsEmpty)
                 throw new Java.Lang.UnsupportedOperationException("There is no playable saved queue.");
@@ -742,6 +778,19 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void ShowButtons(PlaybackState state)
     {
+        if (state.Episode is not null)
+        {
+            if (_restored)
+                _ = _widget.Updates.UpdateAsync(WidgetState.From(state, null, null));
+            if (_session is not null && !_episodeButtons)
+            {
+                _episodeButtons = true;
+                _buttons = null;
+                SessionButtons.Episode(_session);
+            }
+            return;
+        }
+        _episodeButtons = false;
         var buttons = _heart.Show(state);
         if (_restored)
         {
@@ -813,6 +862,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     private async Task<T> WithSnapshot<T>(Func<T> operation, bool installWindow = true)
     {
         var snapshot = await EnsureSnapshotAsync().ConfigureAwait(false);
+        var episode = _restored ? null : await _podcasts.SessionAsync().ConfigureAwait(false);
+        await _external.Podcasts.Ready.ConfigureAwait(false);
         var radio = _restored || _radioSession is null ? default : await _radioSession.ConfigureAwait(false);
         return await OnMain(() =>
         {
@@ -821,7 +872,9 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _restored = true;
                 _engine.Restore(snapshot, installWindow);
                 // A process that ended while a station played: the station comes back paused, its stream is not opened by itself.
-                if (radio.Station is { } station)
+                if (episode is not null && (_external.Podcasts.Enabled || episode.Downloaded))
+                    _engine.StartEpisode(episode, restore: true);
+                else if (radio.Station is { } station)
                     _engine.RestoreRadio(station, radio.Favorites);
             }
             else if (installWindow && Lead.MediaItemCount == 0 && !_engine.Window.Items.IsEmpty)
@@ -889,7 +942,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         foreach (var forwarding in _forwarding)
         {
             forwarding.UpdateModes(state.Queue.Shuffle, (int)state.Queue.Repeat);
-            forwarding.UpdateStationSkips(state.Radio is { CanSkip: true });
+            forwarding.UpdateStationSkips(state.Episode is not null || state.Radio is { CanSkip: true });
         }
         ShowButtons(state);
         _stream.Publish(sender, state);
@@ -1047,6 +1100,22 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void OnNetworkChanged(object? sender, EventArgs e) =>
         Post(() => _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered));
+
+    private async void OnEpisodeDownloads()
+    {
+        try
+        {
+            var paths = await _podcasts.DownloadPathsAsync().ConfigureAwait(false);
+            Post(() => _engine.DownloadsChanged(paths));
+        }
+        catch (Exception ex) { _log.LogWarning("Cannot refresh podcast files ({Type}).", ex.GetType().Name); }
+    }
+
+    private void OnPodcastConsent(object? sender, EventArgs args)
+    {
+        if (!_external.Podcasts.Enabled)
+            Post(() => _engine.RevokePodcasts());
+    }
 
     // «Интернет-радио» switched off: the station stops at once, without the soft fade of a pause (its guard already refuses the next request).
     private void OnRadioConsent(object? sender, EventArgs e)
@@ -1403,7 +1472,8 @@ public sealed class PlaybackService : PlaybackLibraryService
             {
                 // The address of a preview stream that expired answers with a bad HTTP status (403): it may be resolved once more.
                 if (error.Equals(service.Lead.PlayerError))
-                    service._engine.OnPlayerError(service._engine.IsRadio ? radioIssue : service._engine.IsPreviewing ? previewIssue : issue, id, play);
+                    service._engine.OnPlayerError(service._engine.IsRadio || service._engine.State.Episode is not null
+                        ? radioIssue : service._engine.IsPreviewing ? previewIssue : issue, id, play);
             });
         }
 

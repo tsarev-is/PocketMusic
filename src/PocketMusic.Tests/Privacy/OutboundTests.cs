@@ -521,6 +521,62 @@ public sealed class OutboundTests
             Does.StartWith("stream.example · "), "«Поток радиостанции · <хост>»");
     }
 
+    [Test]
+    public async Task PodcastAddressesRequireCurrentConsentAndTheExactSelection()
+    {
+        var address = new Uri("https://feed.example/rss");
+        Assert.Throws<OutboundServiceDisabledException>(() => _services.PodcastRequest(OutboundOperation.PodcastFeed, address));
+        await _services.Podcasts.SetAsync(true);
+        foreach (var op in new[] { OutboundOperation.PodcastFeed, OutboundOperation.PodcastEpisode })
+        {
+            Assert.Throws<OutboundServiceDisabledException>(() => _services.PodcastRequest(op, address, () => true));
+            var intent = _services.PodcastRequest(op, address);
+            var search = new Uri("https://itunes.apple.com/search?term=test&media=podcast&entity=podcast&limit=25");
+            using var disguised = Radio(_services.PodcastRequest(op, search), search.AbsoluteUri);
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(disguised));
+            Assert.That(OutboundRegistry.HttpProvider(op, search, HttpMethod.Get, true, podcastAddress: address), Is.Null);
+            using var foreign = Radio(intent, "https://foreign.example/rss");
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(foreign));
+            using var other = Radio(intent, "https://feed.example/other");
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(other));
+        }
+        Assert.That(_transport.Calls, Is.Zero);
+        foreach (var name in new[] { "one", "two", "three" })
+        {
+            var url = $"https://{name}.example/feed";
+            using var selected = Radio(_services.PodcastRequest(OutboundOperation.PodcastFeed, new Uri(url)), url);
+            (await _client.SendAsync(selected)).Dispose();
+        }
+        Assert.That((await _journal.ReadAsync()).Where(r => r.Ok).Select(r => r.Host),
+            Is.EquivalentTo(new[] { "one.example", "two.example", "three.example" }));
+    }
+
+    [Test]
+    public async Task PodcastSearchIsOneExactGetAndBothPermissionsAreRequired()
+    {
+        const string url = "https://itunes.apple.com/search?term=test&media=podcast&entity=podcast&limit=25";
+        Assert.ThrowsAsync<OutboundServiceDisabledException>(() => _services.PodcastSearch.SetAsync(true));
+        await _services.Podcasts.SetAsync(true);
+        Assert.Throws<OutboundServiceDisabledException>(() => _services.PodcastRequest(OutboundOperation.PodcastSearch, new Uri(url)));
+        await _services.PodcastSearch.SetAsync(true);
+        foreach (var wrong in new[] { url.Replace("https", "http"), url.Replace("itunes", "other"), url + "&country=ru",
+            url + "&lang=ru", url + "&term=again", url.Replace("25", "26"), url.Replace("test", ""), url.Replace("podcast", "music") })
+        {
+            using var request = Radio(_services.PodcastRequest(OutboundOperation.PodcastSearch, new Uri(wrong)), wrong);
+            Assert.ThrowsAsync<OutboundBlockedException>(() => _client.SendAsync(request), wrong);
+        }
+        Assert.That(_transport.Calls, Is.Zero);
+        var intent = _services.PodcastRequest(OutboundOperation.PodcastSearch, new Uri(url));
+        using var search = Radio(intent, url);
+        (await _client.SendAsync(search)).Dispose();
+        Assert.That((await _journal.ReadAsync()).Single(r => r.Ok).Host, Is.EqualTo("itunes.apple.com"));
+        await _services.PodcastNightRefresh.SetAsync(true);
+        await _services.Podcasts.SetAsync(false);
+        Assert.That(_services.PodcastSearch.Enabled || _services.PodcastNightRefresh.Enabled, Is.False);
+        Assert.That(intent.OwnerCancellation.IsCancellationRequested, Is.True);
+        Assert.That(intent.AdditionalGrant!.OwnerCancellation.IsCancellationRequested, Is.True);
+    }
+
     private static HttpRequestMessage Radio(OutboundIntent intent, string url)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url);

@@ -1,3 +1,4 @@
+using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Sources.Soulseek;
 using Android.Content;
 using Android.Runtime;
@@ -654,6 +655,22 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Sources.IArtistAliases, PocketMusic.Core.Sources.LibraryArtistAliases>();
         services.AddSingleton<PocketMusic.Core.Preview.PreviewStreamGuard>();
 
+        services.AddSingleton(sp => new PodcastStore(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<TimeProvider>(),
+            Path.Combine(context.FilesDir!.AbsolutePath, "podcasts")));
+        services.AddSingleton(sp => new PodcastDownloads(sp.GetRequiredService<PodcastStore>(),
+            sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(), sp.GetRequiredService<ExternalServices>(),
+            sp.GetRequiredService<IAppSettings>(), sp.GetRequiredService<ILogger<PodcastDownloads>>(), sp.GetRequiredService<IBackgroundWork>()));
+        services.AddSingleton(sp => new PodcastRefresh(sp.GetRequiredService<PodcastStore>(),
+            sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(), sp.GetRequiredService<ExternalServices>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<PodcastDownloads>(), sp.GetRequiredService<ILogger<PodcastRefresh>>()));
+        services.AddSingleton(sp => new PodcastSearchClient(sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(),
+            sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<PocketMusic.Podcasts.PodcastConsent>();
+        services.AddTransient<PocketMusic.Podcasts.PodcastViewModel>();
+        services.AddSingleton<PodcastJobs>();
+        services.AddSingleton<EpisodeStream>();
+        services.AddSingleton<IPodcastPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+
         // Internet radio: the catalog of Radio Browser and the streams of the stations, under «Интернет-радио».
         services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioStations(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new PocketMusic.Core.Radio.RadioBrowserClient(
@@ -877,6 +894,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().ResultsChanged +=
                 services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().VerificationChanged;
             ScheduleExtractorUpdates(services.GetRequiredService<Context>(), services);
+            await services.GetRequiredService<PodcastJobs>().StartAsync().ConfigureAwait(false);
             var analysisJobs = services.GetRequiredService<Analysis.AnalysisJobs>();
             services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().FileImported += () => analysisJobs.Refresh();
             analysisJobs.Start();

@@ -26,7 +26,7 @@ public class MaintenanceJobService : JobService
     public override bool OnStartJob(JobParameters? parameters)
     {
         if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId
-                or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
+                or PodcastJobs.JobId or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
             && !AnalysisJobs.IsJob(parameters.JobId)))
             return false;
@@ -86,6 +86,8 @@ public class MaintenanceJobService : JobService
                 await services.GetRequiredService<DownloadRunner>().RunAsync(cancellation.Token, subscriptionsOnly: true)
                     .WaitAsync(cancellation.Token).ConfigureAwait(false);
             }
+            else if (parameters.JobId == PodcastJobs.JobId)
+                await services.GetRequiredService<PodcastJobs>().RunAsync(cancellation.Token).ConfigureAwait(false);
             else if (parameters.JobId == UpgradeJobs.JobId)
             {
                 // Until the work tells otherwise the job comes back: a failure must not stop the pilot until the next start of the app.
@@ -167,6 +169,8 @@ public class MaintenanceJobService : JobService
                 {
                     _jobs.Remove(parameters.JobId);
                     JobFinished(parameters, reschedule);
+                    if (parameters.JobId == PodcastJobs.JobId)
+                        services.GetRequiredService<PodcastJobs>().Schedule(completed: true);
                     if (EditionScheduler.IsJob(parameters.JobId)) EditionScheduler.Ended(this, services, parameters.JobId, editionsMade);
                     if (parameters.JobId == RecapScheduler.JobId && !reschedule) RecapScheduler.Ended(this, services);
                     if (analysisDelay is { } delay) services.GetRequiredService<AnalysisJobs>().Refresh(parameters.JobId, delay);

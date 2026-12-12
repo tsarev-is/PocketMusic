@@ -234,6 +234,19 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task PodcastsChipOpensTheConsentPageWithoutARequest()
+    {
+        await using var rig = await Podcasts.PodcastRig.CreateAsync(enabled: false);
+        await using var h = Start(scale: 2, register: (_, services) => services.AddSingleton(rig.Model));
+        Rendered(h, "Недавно добавлено");
+        h.Click(Button(Screen(h), "Подкасты"));
+        h.View.FinishTransitions();
+        h.Pump();
+        Assert.That(h.Get<Button>("PodcastEnable").IsEffectivelyVisible, Is.True);
+        Assert.That(rig.Http.Calls, Is.Empty);
+    }
+
+    [AvaloniaTest]
     [TestCase(1)]
     [TestCase(2)]
     public async Task SectionControlsFitAndShelfSharesTheTitleEdge(double scale)

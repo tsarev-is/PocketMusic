@@ -35,6 +35,7 @@ internal sealed class DownloadNotifications
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromSeconds(1);
 
     private readonly DownloadJobStore _store;
+    private readonly Core.Podcasts.PodcastDownloads _podcasts;
     private readonly TimeProvider _time;
     private readonly ILogger<DownloadNotifications> _logger;
     private readonly object _gate = new();
@@ -54,8 +55,13 @@ internal sealed class DownloadNotifications
     /// <param name="logger">
     /// Log.
     /// </param>
-    public DownloadNotifications(DownloadJobStore store, TimeProvider time, ILogger<DownloadNotifications> logger)
+    /// <param name="podcasts">
+    /// The episode sharing the notification with music downloads.
+    /// </param>
+    public DownloadNotifications(DownloadJobStore store, TimeProvider time, ILogger<DownloadNotifications> logger,
+        Core.Podcasts.PodcastDownloads podcasts)
     {
+        _podcasts = podcasts;
         _store = store;
         _time = time;
         _logger = logger;
@@ -95,7 +101,8 @@ internal sealed class DownloadNotifications
         using var builder = new Notification.Builder(context, ChannelId);
         builder.SetSmallIcon(global::Android.Resource.Drawable.StatSysDownload);
         builder.SetContentTitle(DownloadTexts.Channel);
-        builder.SetContentText(DownloadTexts.Notification(jobs, RunStarted) ?? DownloadTexts.Downloads);
+        builder.SetContentText(_podcasts.ActiveTitle is { } title ? $"Скачивается эпизод „{title}“" :
+            DownloadTexts.Notification(jobs, RunStarted) ?? DownloadTexts.Downloads);
         builder.SetOngoing(true);
         builder.SetOnlyAlertOnce(true);
         builder.SetContentIntent(openIntent);
@@ -149,7 +156,7 @@ internal sealed class DownloadNotifications
                 }
 
                 var jobs = await _store.GetAllAsync().ConfigureAwait(false);
-                if (DownloadTexts.Notification(jobs, RunStarted) is null)
+                if (_podcasts.ActiveTitle is null && DownloadTexts.Notification(jobs, RunStarted) is null)
                 {
                     return;
                 }
@@ -208,6 +215,7 @@ public sealed class DownloadPauseReceiver : BroadcastReceiver
         {
             try
             {
+                await services.GetRequiredService<Core.Podcasts.PodcastDownloads>().PauseAsync().ConfigureAwait(false);
                 await services.GetRequiredService<DownloadCoordinator>().PauseAllAsync().ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)

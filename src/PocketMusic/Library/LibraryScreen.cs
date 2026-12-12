@@ -359,6 +359,13 @@ public sealed partial class LibraryScreen : Grid
             }
             var sections = new[] { Section.Playlists, Section.Artists, Section.Albums, Section.Tracks, Section.Folders };
             var chips = sections.Select(section => (Control)Chip(LibraryLabels.Section(section), section == model.RootSection, () => Select(section))).ToList();
+            // Keep the last two sections visible at the end of the strip even with large type.
+            if (actions.CanOpen(new Podcasts.PodcastsRef()))
+                chips.Insert(chips.Count - 1, Chip("Подкасты", false, () =>
+                {
+                    actions.Open(new Podcasts.PodcastsRef());
+                    BuildTop();
+                }));
             // «Радио» is a page of its own: its chip opens it and stays unselected here.
             if (actions.CanOpen(new Radio.RadioRef()))
                 chips.Add(Chip(Texts.RadioTexts.Section, false, () =>

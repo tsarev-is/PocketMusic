@@ -29,8 +29,9 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null,
     CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null,
     IAppSettings? appSettings = null, RecommendationSettingsViewModel? recommendations = null, EqualizerViewModel? equalizer = null,
-    CarModeController? carMode = null) : ObservableObject
+    CarModeController? carMode = null, Core.Podcasts.PodcastDownloads? podcasts = null) : ObservableObject
 {
+    internal Core.Podcasts.PodcastDownloads? Podcasts => podcasts;
     internal CarModeController? CarMode => carMode;
     internal RecommendationSettingsViewModel? Recommendations => recommendations;
 

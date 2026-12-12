@@ -101,9 +101,22 @@ public sealed class OutboundIntent
     internal Guid RunId { get; init; } = Guid.NewGuid();
 
     /// <summary>
-    /// The name of the station server a request of «Поток радиостанции» goes to, which its row of the journal shows.
+    /// The initial host of a radio stream or podcast operation, shown in its journal row.
     /// </summary>
     internal string? StreamHost { get; init; }
+
+    internal Uri? PodcastAddress { get; init; }
+    internal OutboundIntent? AdditionalGrant { get; init; }
+    internal bool Cover { get; init; }
+
+    internal OutboundIntent ForPodcastCover(Uri address) =>
+        new(Operation, WifiOnly, Automatic)
+        {
+            PodcastAddress = address, StreamHost = StreamHost, Cover = true,
+            GrantEpoch = GrantEpoch, AdditionalGrant = AdditionalGrant,
+            OwnerCancellation = OwnerCancellation, MayDispatch = MayDispatch,
+            TariffFreeOnly = TariffFreeOnly, RunId = RunId,
+        };
 
     /// <summary>
     /// The same consent and the same row of the journal for the stream of one station.

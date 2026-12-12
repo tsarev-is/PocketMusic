@@ -10,7 +10,7 @@ using MediaController = AndroidX.Media3.Session.MediaController;
 
 namespace PocketMusic.Android.Playback;
 
-internal sealed class MediaControllerPlaybackService : IPlaybackService, IPreviewPlayback, IRadioPlayback, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
+internal sealed class MediaControllerPlaybackService : IPlaybackService, IPreviewPlayback, IRadioPlayback, IPodcastPlayback, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
 {
     internal const string CommandAction = "com.pocketmusic.playback.QUEUE_COMMAND";
     private readonly Context _context;
@@ -155,6 +155,16 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
             args.PutInt("bitrate", bitrate);
         args.PutBoolean("hls", station.Hls);
     });
+
+    public Task StartEpisode(string id, PodcastSegment segment) => Send(PlaybackSessionCommand.StartEpisode, args =>
+    {
+        args.PutString("episode", id);
+        args.PutInt("segment", (int)segment);
+    });
+
+    public Task ResetEpisode(string id) => Send(PlaybackSessionCommand.ResetEpisode, args => args.PutString("episode", id));
+
+    public Task EpisodeSpeed(int tenths) => Send(PlaybackSessionCommand.EpisodeSpeed, args => args.PutInt("speed", tenths));
 
     public Task EndRadio() => Send(PlaybackSessionCommand.EndRadio);
 

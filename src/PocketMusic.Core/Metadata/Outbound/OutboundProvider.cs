@@ -108,4 +108,6 @@ public enum OutboundProvider
     /// The server of a radio station that streams it.
     /// </summary>
     RadioStation,
+    PodcastHost,
+    ITunes,
 }

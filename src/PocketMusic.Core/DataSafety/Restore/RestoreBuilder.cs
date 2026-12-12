@@ -335,6 +335,7 @@ public sealed class RestoreBuilder
                     INSERT INTO operation_grant (operation, grant_epoch, enabled) VALUES (@op, 1, 0)
                     ON CONFLICT (operation) DO UPDATE SET enabled = 0, grant_epoch = operation_grant.grant_epoch + 1
                     """, ("@op", Metadata.Outbound.ExternalServices.InternetRadioGrant));
+                restore.Execute("UPDATE operation_grant SET enabled=0 WHERE operation IN ('Podcasts','PodcastNightRefresh','PodcastSearch')");
             }
 
             // The journal belongs to this phone. A snapshot never supplies journal rows.

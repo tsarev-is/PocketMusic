@@ -1,0 +1,15 @@
+<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" version="2.0">
+  <channel>
+    <title>Baywatch Berlin</title>
+    <itunes:image href="https://images.podigee-cdn.net/0x,sKl1jBkJzQhalasSZk-t081rvkZ1jaMq35213ibRTr2U=/https://cdn.podigee.com/uploads/u10314/70a0b394-56a9-47ad-883e-38493268d6bb.jpg" />
+    <item>
+      <title>Trailer</title>
+      <pubDate>Mon, 18 Nov 2019 19:14:32 +0000</pubDate>
+      <guid isPermaLink="false">cc973b648d6fb41e4e5ef7e4b4ee7604</guid>
+      <itunes:episode>1</itunes:episode>
+      <itunes:explicit>no</itunes:explicit>
+      <enclosure url="https://cdn.podigee.com/media/podcast_16544_baywatch_berlin_episode_1_trailer.mp3?v=1574079359&amp;source=feed" type="audio/mpeg" length="2338520" />
+      <itunes:duration>114</itunes:duration>
+    </item>
+  </channel>
+</rss>

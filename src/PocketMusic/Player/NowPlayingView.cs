@@ -84,6 +84,8 @@ public sealed class NowPlayingView : Grid
     private readonly Button _radioAction;
     private readonly StackPanel _shuffleBox, _repeatBox;
     private readonly Button _previous, _next;
+    private readonly Button _speed;
+    private bool _episodeTransport;
     private readonly DoubleTapDetector _doubleTap = new(TimeSpan.FromMilliseconds(300));
     private ITimer? _tipTimer, _heartTimer, _coverTimer;
     private int _coverVersion, _backgroundVersion, _blurRequest;
@@ -266,7 +268,10 @@ public sealed class NowPlayingView : Grid
         _lyrics = Round("LyricsButton", Icons.Lyrics, ShellTexts.Lyrics, () => LyricsRequested?.Invoke());
         _radioWish = Round("RadioWishlistButton", Icons.Add, RadioTexts.ToWishlist, model.AddRadioSong);
         _radioWish.IsVisible = false;
-        _buttons.Children.AddRange([_radioWish, _lyrics, _queue, _timer, _output, _format]);
+        _speed = Ui.Button("", Speed, "chip");
+        _speed.Name = "EpisodeSpeed";
+        _speed.IsVisible = false;
+        _buttons.Children.AddRange([_speed, _radioWish, _lyrics, _queue, _timer, _output, _format]);
         _buttons.Margin = new Thickness(PageMargin, 8, PageMargin, 16);
         _layout.Place(_buttons, 0, 6);
         _layout.SizeChanged += (_, _) => FitRoundButtons();
@@ -497,12 +502,12 @@ public sealed class NowPlayingView : Grid
 
         if (property is null or nameof(NowPlayingViewModel.Why))
         {
-            _why.IsVisible = _model.Why is not null && !_model.IsRadio;
+            _why.IsVisible = _model.Why is not null && !_model.IsRadio && _model.Session.State.Episode is null;
         }
 
         if (property is null or nameof(NowPlayingViewModel.IsSessionExcluded))
         {
-            _excluded.IsVisible = _model.IsSessionExcluded && !_model.IsRadio;
+            _excluded.IsVisible = _model.IsSessionExcluded && !_model.IsRadio && _model.Session.State.Episode is null;
         }
 
         if (property is null or nameof(NowPlayingViewModel.HasLyrics) or nameof(NowPlayingViewModel.IsRadio)
@@ -544,13 +549,45 @@ public sealed class NowPlayingView : Grid
         }
     }
 
+    private void Speed()
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host ||
+            _model.Session.Playback is not Core.Playback.IPodcastPlayback player)
+            return;
+        var list = new StackPanel();
+        foreach (var value in Enumerable.Range(8, 13))
+            list.Children.Add(new SettingsRow(SpeedLabel(value), PocketMusic.Resources.Strings.SettingsChoice, () =>
+            {
+                host.TryCloseTop();
+                _ = player.EpisodeSpeed(value);
+            }));
+        host.Show(new BottomSheet(PlayerSheets.Header("Скорость"), list));
+    }
+
+    private static string SpeedLabel(int speed) => $"{speed / 10},{speed % 10}×";
+
     // A station plays without a seek bar, shuffle, repeat, ♥, lyrics, queue or facts of a file; «В желаемое» takes its song on air.
     private void UpdateRadio()
     {
         var radio = _model.Session.Radio;
-        var on = radio is not null;
-        _seek.IsVisible = !on;
-        _onAir.IsVisible = on;
+        var episode = _model.Session.State.Episode;
+        var on = radio is not null || episode is not null;
+        _seek.IsVisible = radio is null;
+        _onAir.IsVisible = radio is not null;
+        _speed.IsVisible = episode is not null;
+        if (episode is not null)
+        {
+            _speed.Content = SpeedLabel(episode.Speed);
+            AutomationProperties.SetName(_speed, "Скорость " + SpeedLabel(episode.Speed));
+        }
+        if (_episodeTransport != (episode is not null))
+        {
+            _episodeTransport = episode is not null;
+            _previous.Content = _episodeTransport ? Ui.Text("−15", "Headline") : new PmIcon { Text = Icons.SkipPrevious };
+            _next.Content = _episodeTransport ? Ui.Text("+30", "Headline") : new PmIcon { Text = Icons.SkipNext };
+            AutomationProperties.SetName(_previous, _episodeTransport ? "Назад 15 с" : ShellTexts.Previous);
+            AutomationProperties.SetName(_next, _episodeTransport ? "Вперёд 30 с" : ShellTexts.Next);
+        }
         _shuffleBox.IsVisible = _repeatBox.IsVisible = !on;
         _favorite.IsVisible = !on;
         _source.IsVisible = !on;
@@ -857,7 +894,7 @@ public sealed class NowPlayingView : Grid
             .. OpenCarMode is { } car ? [Go(CarModeTexts.Title, Icons.Bluetooth, car, true)] : Array.Empty<MenuAction>(),
             .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
         ];
-        var actions = model.IsRadio ? new[] { general } : new[]
+        var actions = model.IsRadio || model.Session.State.Episode is not null ? new[] { general } : new[]
         {
             new[]
             {

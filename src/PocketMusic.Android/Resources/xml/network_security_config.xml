@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Many radio stations stream over plain HTTP. The system allows it; the outbound boundary and the radio source of the player refuse
-     http for every operation but «Поток радиостанции», and only for the server of the station that plays. -->
+<!-- The outbound boundary and guarded player sources restrict plain HTTP to radio streams and podcast feeds and episodes. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

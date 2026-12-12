@@ -72,6 +72,7 @@ public sealed partial class PlaybackCoordinator
     /// </param>
     public void StartRadio(RadioStation station, IReadOnlyList<RadioStation>? favorites = null)
     {
+        LeaveEpisode(restore: false);
         if (_player is not IRadioPlayer)
             return;
         if (favorites is not null)

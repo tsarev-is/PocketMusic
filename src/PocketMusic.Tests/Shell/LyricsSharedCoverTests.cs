@@ -29,8 +29,10 @@ public sealed class LyricsSharedCoverTests
             var overlay = shell.Get<Canvas>("CoverLayer");
             var layer = shell.Get<Grid>("LyricsLayer");
             layer.Children.Add(new Border { Background = Brushes.Lime, IsHitTestVisible = false });
-            shell.Click("LyricsButton");
-            ShellHarness.PumpUntil(() => shell.NowPlaying.IsLyricsOpen);
+            // The fake returns the lyrics synchronously. Inspect the opening frame before pumping the
+            // dispatcher, which can run the completion timer too when the renderer is under load.
+            shell.Get<Button>("LyricsButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.That(shell.NowPlaying.IsLyricsOpen, Is.True);
             Assert.That(overlay.Children.Count, Is.EqualTo(animations ? 1 : 0));
             Assert.That(player.CoverHost.Opacity, Is.EqualTo(animations ? 0 : 1));
             var cover = shell.Get<Artwork>("LyricsCover");

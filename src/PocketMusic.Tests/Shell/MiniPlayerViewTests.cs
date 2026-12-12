@@ -294,11 +294,12 @@ public sealed class MiniPlayerViewTests
         shell.Window.MouseMove(start + (end - start) / 2);
         shell.Window.MouseMove(end);
         shell.Window.MouseUp(end, MouseButton.Left);
-        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 3);
+        // The metadata change and the transition can arrive on different dispatcher frames under load.
+        ShellHarness.RunUntil(() => shell.Session.Current?.TrackId == 3 && enteredFromRight);
         shell.Pump();
 
         Assert.That(enteredFromRight, Is.True, "the new title arrives from the right");
-        ShellHarness.RunUntil(() => Math.Abs(mini.Swipe.Offset) < .5);
+        ShellHarness.RunUntil(() => mini.Swipe.Offset == 0 && shell.Get<TextBlock>("MiniTitle").Text == "Трек 3");
         Assert.That(mini.Swipe.Offset, Is.Zero.Within(.5));
         Assert.That(shell.Get<TextBlock>("MiniTitle").Text, Is.EqualTo("Трек 3"));
     }

@@ -28,6 +28,11 @@ public static class LibraryPages
         Page<RecentlyPlayedRef>();
         Page<AddTracksRef>();
         Page<GenreRef>();
+        void PodcastPage<T>() where T : NavRef => pages.Register<T>(target => target,
+            target => new Podcasts.PodcastView(services.GetRequiredService<Podcasts.PodcastViewModel>(), (NavRef)target));
+        PodcastPage<Podcasts.PodcastsRef>();
+        PodcastPage<Podcasts.PodcastRef>();
+        PodcastPage<Podcasts.PodcastSearchRef>();
         pages.Register<Radio.RadioRef>(_ => services.GetRequiredService<Radio.RadioViewModel>(), m => new Radio.RadioView((Radio.RadioViewModel)m,
             () => services.GetService<INavigator>()?.Open(new Settings.SettingsExternalServicesRef())));
         pages.Register<TrackLyricsRef>(r => r, m => LyricsPage(services, (TrackLyricsRef)m));

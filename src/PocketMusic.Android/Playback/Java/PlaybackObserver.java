@@ -42,6 +42,7 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
 
     @Override
     public void onMediaItemTransition(MediaItem item, int reason) {
+        if (item != null && item.mediaId.startsWith("podcast:")) return;
         long repeatedEntryId = 0;
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
             repeatedEntryId = entryIdOf(item);
@@ -51,6 +52,7 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
 
     @Override
     public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
+        if (newPosition.mediaItem != null && newPosition.mediaItem.mediaId.startsWith("podcast:")) return;
         host.positionDiscontinuity(
                 entryIdOf(oldPosition.mediaItem),
                 oldPosition.positionMs,

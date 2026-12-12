@@ -42,6 +42,7 @@ public sealed partial class PlaybackCoordinator
         }
 
         // A preview of a found copy ends a station; the queue of tracks is what it gives back.
+        LeaveEpisode(restore: true);
         LeaveRadio(restore: true);
 
         OnMediaTransition();
@@ -124,12 +125,14 @@ public sealed partial class PlaybackCoordinator
     private void LeavePreview()
     {
         EndPreview(restore: true);
+        LeaveEpisode(restore: true);
         LeaveRadio(restore: true);
     }
 
     private void DropPreview()
     {
         EndPreview(restore: false);
+        LeaveEpisode(restore: false);
         LeaveRadio(restore: false);
     }
 
@@ -171,7 +174,7 @@ public sealed partial class PlaybackCoordinator
     private void Fire(Task? task)
     {
         task?.ContinueWith(
-            t => _log.LogError(t.Exception, "Could not write the preview marker"),
+            t => _log.LogError(t.Exception, "Could not save player session state"),
             TaskContinuationOptions.OnlyOnFaulted);
     }
 }

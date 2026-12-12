@@ -127,4 +127,7 @@ public enum OutboundOperation
     /// «Интернет-радио».
     /// </summary>
     RadioStream,
+    PodcastFeed,
+    PodcastEpisode,
+    PodcastSearch,
 }

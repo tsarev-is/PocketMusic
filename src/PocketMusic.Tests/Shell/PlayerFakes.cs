@@ -16,7 +16,7 @@ namespace PocketMusic.Tests.Shell;
 /// <summary>
 /// <see cref="IPlaybackService"/> over the real queue logic of the playback service, with a fake player; records commands.
 /// </summary>
-internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, IRadioPlayback
+internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, IRadioPlayback, IPodcastPlayback
 {
     public CoordinatorPlayback(int trackCount = 0, PocketMusic.Core.Playback.Journal.ListeningJournal? journal = null)
     {
@@ -132,6 +132,12 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
     public Task StartRadio(PocketMusic.Core.Radio.RadioStation station) => Do("StartRadio(" + station.Name + ")", () => Engine.StartRadio(station));
 
+    public Task StartEpisode(string id, PodcastSegment segment) => Do("StartEpisode", () => { });
+
+    public Task ResetEpisode(string id) => Do("ResetEpisode", () => Engine.ResetEpisode(id));
+
+    public Task EpisodeSpeed(int tenths) => Do("EpisodeSpeed", () => Engine.EpisodeSpeed(tenths));
+
     public Task EndRadio() => Do("EndRadio", Engine.EndRadio);
 
     public Task Pause() => Do("Pause", Engine.Pause);
@@ -199,13 +205,25 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         public Task RescanAsync() => Task.CompletedTask;
     }
 
-    internal sealed class FakePlayer : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer
+    internal sealed class FakePlayer : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer, IEpisodePlayer
     {
         public PreviewItem? Preview { get; private set; }
 
         public PocketMusic.Core.Radio.RadioStation? Station { get; private set; }
 
         public PocketMusic.Core.Radio.IcyTitle? StationTitle { get; private set; }
+
+        public bool OpenEpisode(Core.Podcasts.Episode episode, long position, bool local)
+        {
+            Items = [];
+            PositionMs = position;
+            CurrentIndex = 0;
+            IsPlaying = WantsPlayback = true;
+            return true;
+        }
+
+        public void CloseEpisode() => Pause();
+        public void SetSpeed(int tenths) { }
 
         public void PlayRadio(PocketMusic.Core.Radio.RadioStation station, long generation)
         {

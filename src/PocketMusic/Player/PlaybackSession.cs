@@ -109,7 +109,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <summary>
     /// Gets whether a track is selected (the queue is not empty).
     /// </summary>
-    public bool HasCurrent => State.Queue.Current is not null || State.Preview is not null || State.Radio is not null;
+    public bool HasCurrent => State.Episode is not null || State.Queue.Current is not null || State.Preview is not null || State.Radio is not null;
 
     /// <summary>
     /// <see langword="true"/> while a fragment of a found copy plays instead of the queue (the queue itself is untouched).
@@ -145,17 +145,17 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <summary>
     /// Gets the title of the current track.
     /// </summary>
-    public string Title => State.Radio?.Station.Name ?? State.Preview?.Title ?? Current?.Title ?? string.Empty;
+    public string Title => State.Episode?.Title ?? State.Radio?.Station.Name ?? State.Preview?.Title ?? Current?.Title ?? string.Empty;
 
     /// <summary>
     /// Gets the artist of the current track.
     /// </summary>
-    public string Artist => State.Radio is { } radio ? RadioTexts.Line(radio) : State.Preview is { } preview ? preview.Artist ?? string.Empty : Current?.Artist ?? string.Empty;
+    public string Artist => State.Episode is { } episode ? episode.Show : State.Radio is { } radio ? RadioTexts.Line(radio) : State.Preview is { } preview ? preview.Artist ?? string.Empty : Current?.Artist ?? string.Empty;
 
     /// <summary>
     /// Gets the duration of the current track.
     /// </summary>
-    public long DurationMs => State.Radio is not null ? 0 : State.Preview is { } preview ? preview.DurationMs ?? 0 : Current?.DurationMs ?? 0;
+    public long DurationMs => State.Episode is { } episode ? episode.Duration : State.Radio is not null ? 0 : State.Preview is { } preview ? preview.DurationMs ?? 0 : Current?.DurationMs ?? 0;
 
     /// <summary>
     /// Gets the played part of the current track, 0 to 1.
@@ -257,7 +257,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             }
 
             // During a preview the queue's cover comes back when the preview ends, read afresh then.
-            if (State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId is { } current && change.TrackIds.Contains(current))
+            if (State.Episode is null && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId is { } current && change.TrackIds.Contains(current))
             {
                 _ = LoadCurrentAsync(current, ++_coverGeneration);
             }
@@ -274,12 +274,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         var previous = State.Queue.Current?.TrackId;
         var previewChanged = (State.Preview is null) != (state.Preview is null);
         var previewReplaced = state.Preview is not null && State.Preview is not null && state.Preview.Ref != State.Preview.Ref;
-        var radioChanged = (State.Radio is null) != (state.Radio is null);
+        var radioChanged = (State.Radio is null) != (state.Radio is null) || (State.Episode is null) != (state.Episode is null);
         State = state;
         PositionMs = state.PositionMs;
         var current = state.Queue.Current?.TrackId;
         UpdatePoll();
-        if (state.Radio is not null)
+        if (state.Episode is not null || state.Radio is not null)
         {
             // A station has no cover of its own in the player: the cover of the saved queue comes back when the radio ends.
             if (radioChanged)
@@ -414,7 +414,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         var stillCurrent = false;
         await OnUi(() =>
         {
-            stillCurrent = _coverGeneration == generation && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId == trackId;
+            stillCurrent = _coverGeneration == generation && State.Episode is null && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId == trackId;
             if (stillCurrent)
             {
                 Current = _known.GetValueOrDefault(trackId);
@@ -443,7 +443,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
 
         await OnUi(() =>
         {
-            if (_coverGeneration == generation && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId == trackId)
+            if (_coverGeneration == generation && State.Episode is null && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId == trackId)
             {
                 ReplaceCover(image, placeholder);
             }

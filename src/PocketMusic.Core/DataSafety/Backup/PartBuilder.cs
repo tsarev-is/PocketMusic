@@ -143,6 +143,9 @@ public static class PartBuilder
 
             if (keep == TableClass.Open)
             {
+                // A restored subscription has no episode cache. The first request needs a full response.
+                if (existing.Contains("podcast"))
+                    copy.Execute("UPDATE podcast SET etag=NULL,last_modified=NULL,refreshed_at=0,attempted_at=0,last_failed=0,failures=0,loaded_image_url=NULL");
                 if (existing.Contains("source_account"))
                 {
                     // Restored accounts remember that a sign-in existed, without referencing a live device secret.

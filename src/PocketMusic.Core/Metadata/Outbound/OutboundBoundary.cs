@@ -29,7 +29,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
     internal void CheckPreferences(OutboundIntent intent, OutboundProvider provider)
     {
         if (!services.IsEnabled(provider) || !services.IsOperationEnabled(intent.Operation) ||
-            intent.Automatic && !services.AutomaticUpdates ||
+            intent is { Automatic: true, Operation: OutboundOperation.ExtractorUpdate } && !services.AutomaticUpdates ||
             !services.HasCurrentGrant(intent) || intent.MayAsk?.Invoke(provider) == false)
             throw new OutboundServiceDisabledException();
         if (intent.WifiOnly && !hasWifi())
@@ -81,7 +81,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
             throw;
         }
         catch (OperationCanceledException) when (ownerCancellation.IsCancellationRequested ||
-            intent.OwnerCancellation.IsCancellationRequested || serviceRevocation.IsCancellationRequested)
+            intent.OwnerCancellation.IsCancellationRequested || intent.AdditionalGrant?.OwnerCancellation.IsCancellationRequested == true || serviceRevocation.IsCancellationRequested)
         {
             if (!optional) await journal.CancelAsync(id).ConfigureAwait(false);
             throw;

@@ -76,6 +76,8 @@ public sealed record WidgetState(long? TrackId, string? Title, string? Artist, s
     /// </returns>
     public static WidgetState From(PlaybackState state, PlaybackTrack? track, bool? liked)
     {
+        if (state.Episode is { } episode)
+            return Empty with { Title = episode.Title, Artist = episode.Show, IsPlaying = state.IsPlaying };
         if (state.Preview is { } preview)
             return Empty with { Title = preview.Title, Artist = preview.Artist, IsPlaying = state.IsPlaying };
         if (state.Queue.Current is not { } entry)

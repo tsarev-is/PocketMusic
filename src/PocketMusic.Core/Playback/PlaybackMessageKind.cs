@@ -15,4 +15,5 @@ public enum PlaybackMessageKind
     PreviewRestricted,
     // A station cannot play without the consent «Интернет-радио».
     RadioConsentRequired,
+    EpisodeOffline, EpisodeFailed,
 }

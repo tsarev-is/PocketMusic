@@ -136,6 +136,57 @@ public sealed class PrivacyScreenTests
         }
     }
 
+    [AvaloniaTest]
+    public async Task PodcastSwitchesAndSeparateSearchDisclosure()
+    {
+        await using var rig = await Podcasts.PodcastRig.CreateAsync(false);
+        var bundled = new ExtractorVersion("bundled", "1", true);
+        var runtime = new ExtractorSettingsViewTests.FakeRuntime(new ExtractorStatus(bundled, null, ExtractorChannel.Stable,
+            true, false, null, null, bundled.Id));
+        var host = new SheetHost { Page = new ExternalServicesView(new ExternalServicesViewModel(rig.Services, runtime, podcasts: rig.Model.Consent)) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            SettingsRow Row(string name) => window.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == name);
+            void Press(Control control)
+            {
+                control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+            var main = Row("PodcastsSwitch");
+            var night = Row("PodcastNightSwitch");
+            var search = Row("PodcastSearchSwitch");
+            Assert.That(main.IsOn || night.IsOn || search.IsOn, Is.False);
+            Assert.That(search.IsEnabled || night.IsEnabled, Is.False);
+            Press(main.FocusTarget);
+            Assert.That(host.IsOpen && !main.IsOn);
+            Press(window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PodcastConsentAccept"));
+            Shell.ShellHarness.PumpUntil(() => main.IsOn && search.IsEnabled && night.IsEnabled);
+            Press(search.FocusTarget);
+            Assert.That(host.IsOpen && !search.IsOn);
+            Press(window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PodcastSearchConsentAccept"));
+            Shell.ShellHarness.PumpUntil(() => search.IsOn);
+            Press(night.FocusTarget);
+            Shell.ShellHarness.PumpUntil(() => night.IsOn);
+            Press(main.FocusTarget);
+            Shell.ShellHarness.PumpUntil(() => !main.IsOn && !night.IsOn && !search.IsOn);
+            Assert.That(rig.Http.Calls, Is.Empty);
+        }
+        finally { window.Close(); }
+    }
+
+    [TestCase(OutboundOperation.PodcastFeed, "Лента подкаста")]
+    [TestCase(OutboundOperation.PodcastEpisode, "Эпизод подкаста")]
+    [TestCase(OutboundOperation.PodcastSearch, "Поиск подкастов через iTunes")]
+    public void PodcastJournalNames(OutboundOperation operation, string name)
+    {
+        var host = operation == OutboundOperation.PodcastSearch ? "itunes.apple.com" : "show.example";
+        var row = OutboundLogViewModel.Format(new OutboundEntry(operation, OutboundProvider.PodcastHost,
+            DateTimeOffset.UnixEpoch, true, false, Host: host), DateTimeOffset.UnixEpoch);
+        Assert.That((row.Text, row.Detail), Is.EqualTo((name, host + " · 00:00 · успешно")));
+    }
+
     [Test]
     public void JournalNamesTheRadioCatalogAndTheServerOfTheStation()
     {

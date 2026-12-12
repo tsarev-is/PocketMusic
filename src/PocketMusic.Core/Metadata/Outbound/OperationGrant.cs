@@ -16,6 +16,9 @@ public sealed class OperationGrant
     private volatile bool _enabled;
     private long _epoch;
 
+    internal OperationGrant? Parent { get; set; }
+    internal OperationGrant[] Dependents { get; init; } = [];
+
     internal OperationGrant(OutboundOperation operation, LibraryDbWriter? writer, string? name = null)
     {
         Operation = operation;
@@ -68,12 +71,20 @@ public sealed class OperationGrant
         await _changes.WaitAsync().ConfigureAwait(false);
         try
         {
-            var (changed, stored) = await _writer.ExecuteAsync(c => (c.Execute(
+            var (changed, stored) = await _writer.ExecuteAsync(c =>
+            {
+                if (enabled && Parent is { } parent && !parent.Read(c).Enabled)
+                    throw new OutboundServiceDisabledException();
+                if (!enabled)
+                    foreach (var child in Dependents)
+                        c.Execute("UPDATE operation_grant SET enabled=0, grant_epoch=grant_epoch+1 WHERE operation=@op AND enabled=1", ("@op", child.Name));
+                return (c.Execute(
                 """
                 INSERT INTO operation_grant (operation, grant_epoch, enabled) VALUES (@op, 1, @enabled)
                 ON CONFLICT (operation) DO UPDATE SET enabled = excluded.enabled, grant_epoch = operation_grant.grant_epoch + 1
                 WHERE operation_grant.enabled <> excluded.enabled
-                """, ("@op", Name), ("@enabled", enabled)), Read(c))).ConfigureAwait(false);
+                """, ("@op", Name), ("@enabled", enabled)), Read(c));
+            }).ConfigureAwait(false);
             if (changed == 0 && _enabled == enabled)
                 return;
             // The number first, then the switch: a start that sees the switch on takes this number or a later one.
@@ -85,6 +96,8 @@ public sealed class OperationGrant
                 _lifetime = new CancellationTokenSource();
                 await old.CancelAsync().ConfigureAwait(false);
                 old.Dispose();
+                foreach (var child in Dependents)
+                    await child.SetAsync(false).ConfigureAwait(false);
             }
         }
         finally

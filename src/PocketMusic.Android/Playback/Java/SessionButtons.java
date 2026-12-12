@@ -28,6 +28,14 @@ public final class SessionButtons {
                 button(repeatIcon, REPEAT, repeatName, true)));
     }
 
+    public static void episode(MediaSession session) {
+        session.setMediaButtonPreferences(Arrays.asList(
+                new CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15).setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .setDisplayName("Назад 15 с").setSlots(CommandButton.SLOT_BACK).build(),
+                new CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30).setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
+                        .setDisplayName("Вперёд 30 с").setSlots(CommandButton.SLOT_FORWARD).build()));
+    }
+
     private static CommandButton button(int icon, String action, String name, boolean enabled) {
         // The overflow slot keeps «previous» and «next» where they are.
         return new CommandButton.Builder(icon).setSessionCommand(new SessionCommand(action, Bundle.EMPTY)).setDisplayName(name)

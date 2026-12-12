@@ -63,7 +63,7 @@ public sealed partial class NowPlayingViewModel
 
     private void BindWhy()
     {
-        var entry = Session.IsPreview ? null : Session.Queue.Current;
+        var entry = Session.IsPreview || Session.State.Episode is not null ? null : Session.Queue.Current;
         (long, long)? key = entry is null ? null : (entry.EntryId, entry.TrackId);
         if (Recommendations is not { } recommendations || key == _whyEntry)
         {

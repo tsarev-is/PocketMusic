@@ -6,6 +6,7 @@ using AndroidX.Media3.ExoPlayer.Source;
 using Com.Pocketmusic.Playback;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Radio;
 using PocketMusic.Texts;
 using Uri = Android.Net.Uri;
@@ -13,8 +14,8 @@ using Uri = Android.Net.Uri;
 namespace PocketMusic.Android.Playback;
 
 internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGainAudioProcessor> processors, MediaSessionArtwork artwork, Uri placeholder,
-    Func<PlaceholderArt, Uri> placeholderUri, Func<string, Uri> mediaUri, IStreamPolicy previews, Func<IRadioStreamPolicy> radio)
-    : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer
+    Func<PlaceholderArt, Uri> placeholderUri, Func<string, Uri> mediaUri, IStreamPolicy previews, Func<IRadioStreamPolicy> radio, EpisodeStream episodes)
+    : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer, IEpisodePlayer
 {
     private readonly Crossfader _crossfader = new(decks.Deck);
 
@@ -213,6 +214,51 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
         Lead.Prepare();
         if (play)
             Lead.Play();
+    }
+
+    private EpisodeStream.Ticket? _ticket;
+
+    private sealed class EpisodeRequests(EpisodeStream.Ticket ticket) : Java.Lang.Object, IRadioStreamPolicy
+    {
+        public bool Allows(string? url, bool redirect) => ticket.Allows(url, redirect);
+        public long Begin(string? url) => ticket.Begin(url);
+        public void Opened(long attempt, bool ok) => ticket.Opened(attempt, ok);
+    }
+
+    public static MediaItem EpisodeItem(Episode item, string address)
+    {
+        using var metadata = new MediaMetadata.Builder().SetTitle(item.Title)!.SetArtist(item.Show)!.Build()!;
+        return new MediaItem.Builder().SetMediaId(item.MediaId)!.SetUri(address)!.SetMediaMetadata(metadata)!.Build()!;
+    }
+
+    public bool OpenEpisode(Episode episode, long position, bool local)
+    {
+        _crossfader.Interrupt();
+        using var item = EpisodeItem(episode, local ? new System.Uri(episode.FilePath!).AbsoluteUri : episode.Audio.AbsoluteUri);
+        if (local)
+            Lead.SetMediaItem(item, position);
+        else
+        {
+            _ticket = episodes.Open(episode);
+            if (_ticket is null)
+                return false;
+            using var source = new ProgressiveMediaSource.Factory(RadioSources.Create(new EpisodeRequests(_ticket))!);
+            Lead.SetMediaSource(source.CreateMediaSource(item)!, position);
+        }
+        Lead.SetWakeMode(local ? C.WakeModeLocal : C.WakeModeNetwork);
+        Lead.Prepare();
+        Lead.Play();
+        return true;
+    }
+
+    public void SetSpeed(int tenths) => Lead.PlaybackParameters = new PlaybackParameters(tenths / 10f, 1f);
+
+    public void CloseEpisode()
+    {
+        _ticket?.Close();
+        _ticket = null;
+        StopRadio();
+        SetSpeed(10);
     }
 
     public void PlayRadio(RadioStation station, long generation)

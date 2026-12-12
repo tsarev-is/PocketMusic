@@ -131,6 +131,8 @@ public sealed class SettingsView : UserControl
         charging.IsOn = model.AnalysisOnlyCharging;
         var progress = SettingsLayout.Text(model.AnalysisProgress ?? string.Empty);
         progress.IsVisible = model.AnalysisProgress != null;
+        if (model.Podcasts is { } podcasts)
+            storage.Children.Add(Podcasts.PodcastStorage.Section(podcasts));
         storage.Children.Add(charging);
         storage.Children.Add(progress);
         void AnalysisChanged(object? sender, PropertyChangedEventArgs args)

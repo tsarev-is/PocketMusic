@@ -27,6 +27,13 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
                     host = service[StationPrefix.Length..];
                     service = nameof(OutboundProvider.RadioStation);
                 }
+                if (service.StartsWith("PodcastHost:", StringComparison.Ordinal))
+                {
+                    host = service["PodcastHost:".Length..];
+                    service = nameof(OutboundProvider.PodcastHost);
+                }
+                if (service == nameof(OutboundProvider.ITunes))
+                    host = "itunes.apple.com";
                 var operation = ReadOperation(key);
                 var provider = Parse<OutboundProvider>(service);
                 return new OutboundEntry(operation, provider, DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(2)),
@@ -41,7 +48,8 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
     private const string StationPrefix = "RadioStation:";
 
     private static string ProviderName(OutboundIntent? intent, OutboundProvider? provider) =>
-        provider == OutboundProvider.RadioStation && intent?.StreamHost is { Length: > 0 } host ? StationPrefix + host
+        provider == OutboundProvider.PodcastHost && intent?.StreamHost is { } server ? "PodcastHost:" + server
+        : provider == OutboundProvider.RadioStation && intent?.StreamHost is { Length: > 0 } host ? StationPrefix + host
         : provider is { } p && Enum.IsDefined(p) ? p.ToString() : "Unknown";
 
     private static T? Parse<T>(string text) where T : struct, Enum =>

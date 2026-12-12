@@ -88,16 +88,32 @@ public sealed class DownloadJobService : JobService
                 notifications.Update(this, run.Parameters);
         }
 
+        var retry = false;
+        var podcasts = services.GetRequiredService<Core.Podcasts.PodcastDownloads>();
+        podcasts.TransferChanged += Update;
         store.Changed += Update;
         try
         {
             // Android can start a retained transfer before the activity has finished opening.
             await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(run.Token).ConfigureAwait(false);
             Update();
-            // The executor is shared: each job joins it with its own stop, and the background job of subscriptions runs only their
-            // downloads.
-            await services.GetRequiredService<DownloadRunner>().RunAsync(run.Token, subscriptionsOnly: run.Parameters.JobId == AutomaticJobId)
-                .WaitAsync(run.Token).ConfigureAwait(false);
+            // The podcast kind shares the owner's UIDT and notification. Its private queue has no music publication step.
+            async Task<bool> EpisodesAsync()
+            {
+                try { return await podcasts.RunAsync(run.Token).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is OperationCanceledException or Core.Metadata.Outbound.OutboundServiceDisabledException)
+                {
+                    run.Token.ThrowIfCancellationRequested();
+                    return false;
+                }
+            }
+            var music = services.GetRequiredService<DownloadRunner>().RunAsync(run.Token, subscriptionsOnly: run.Parameters.JobId == AutomaticJobId);
+            if (run.Parameters.IsUserInitiatedJob)
+                retry = await EpisodesAsync().ConfigureAwait(false);
+            await music.WaitAsync(run.Token).ConfigureAwait(false);
+            // Another press may have joined the same UIDT while the music queue was running.
+            if (run.Parameters.IsUserInitiatedJob && !retry)
+                retry = await EpisodesAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
         {
@@ -109,6 +125,7 @@ public sealed class DownloadJobService : JobService
         }
         finally
         {
+            podcasts.TransferChanged -= Update;
             store.Changed -= Update;
             lock (_gate)
             {
@@ -118,7 +135,7 @@ public sealed class DownloadJobService : JobService
                     if (!run.Token.IsCancellationRequested)
                     {
                         // Nothing is left to download: the job ends and its notification goes with it.
-                        JobFinished(run.Parameters, false);
+                        JobFinished(run.Parameters, retry);
                     }
                 }
             }

@@ -78,7 +78,7 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
 
     internal IHaptics? Haptics => _haptics;
 
-    internal string? RadioLabel => !Session.IsPreview && !Session.IsRadio && Core.Recommendations.Endless.RadioSeed.Of(Session.Queue.Source) is not null
+    internal string? RadioLabel => !Session.IsPreview && !Session.IsRadio && Session.State.Episode is null && Core.Recommendations.Endless.RadioSeed.Of(Session.Queue.Source) is not null
         ? ShellTexts.PlayingFrom(Session.Queue.Source) : null;
 
     /// <summary>
@@ -173,7 +173,7 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </summary>
     public void ShowMenu()
     {
-        if (_menu is not null && !Session.IsPreview && !Session.IsRadio && Session.Queue.Current is { } current)
+        if (_menu is not null && !Session.IsPreview && !Session.IsRadio && Session.State.Episode is null && Session.Queue.Current is { } current)
         {
             _menu.Show(current.TrackId, TrackMenuContext.NowPlaying);
         }

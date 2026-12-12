@@ -17,6 +17,7 @@ Pocket Music plays the music you keep in the phone's own folder `Music/PocketMus
 - Downloads: tracks, albums, playlists and artist discographies from YouTube Music or a shared link, in the background, with pause, retry, Wi-Fi only and a notification; the bundled yt-dlp updates itself (see "Downloads" and "yt-dlp runtime").
 - To sign in to Soulseek, open «Настройки», then «Источники» and «Soulseek». Search peer folders, choose album copies against a MusicBrainz edition, and resume interrupted transfers in Downloads. Soulseek downloads wait for Wi-Fi by default. Collection sharing is off until confirmed and runs on Wi-Fi while the client is connected.
 - Metadata: MusicBrainz identification and Cover Art Archive covers for imported tracks (see "Metadata enrichment").
+- Podcasts in «Библиотека» with RSS subscriptions, OPML, optional iTunes search, offline episodes and per-show speed.
 - Internet radio: «Библиотека → Радио» finds stations in the public Radio Browser catalog by name, genre and country, keeps favourite and recent stations, adds a station by the address of its stream or playlist, and plays it in the main player (see "Internet radio").
 - Privacy: the 30-day journal «Что приложение отправляло» records outbound operations by purpose and service (see "Privacy and outbound requests").
 - «Улучшения» under storage settings: a pilot that looks for better copies of a confirmed list of tracks within a daily limit, and marks «Искать лучше в Soulseek» (see "Quality upgrades").
@@ -700,11 +701,38 @@ Migration `0039_quality_upgrades` adds the consents, the budget, the pilot, the 
 
 ## Internet radio
 
-«Интернет-радио» under «Внешние сервисы» (or «Включить интернет-радио» in «Библиотека → Радио») is off until «Включить» on the sheet «Что уходит наружу», and off again after a restore. Two operations stand behind it. «Каталог радиостанций» (`RadioCatalog`) sends the text of a search, the genre and the country to the servers of the DNS list `all.api.radio-browser.info` (the list is kept for a day, genres and countries for a week) and loads the HTTPS logos of the stations it showed; no click or vote is reported. «Поток радиостанции» (`RadioStream`) asks the server of the chosen station only while it plays: a pause releases the stream, and the journal names the host. It is the only operation allowed to use plain HTTP; `network_security_config.xml` permits cleartext for the system, the outbound boundary and `GuardedHttpDataSource` refuse it for everything else.
+«Интернет-радио» under «Внешние сервисы» (or «Включить интернет-радио» in «Библиотека → Радио») is off until «Включить» on the sheet «Что уходит наружу», and off again after a restore. Two operations stand behind it. «Каталог радиостанций» (`RadioCatalog`) sends the text of a search, the genre and the country to the servers of the DNS list `all.api.radio-browser.info` (the list is kept for a day, genres and countries for a week) and loads the HTTPS logos of the stations it showed; no click or vote is reported. «Поток радиостанции» (`RadioStream`) asks the server of the chosen station only while it plays: a pause releases the stream, and the journal names the host. The outbound boundary limits plain HTTP to the chosen radio stream and podcast feed and episode addresses.
 
 A station plays in the main player with «В эфире» and the song of its ICY metadata instead of the seek bar; «следующий» and «предыдущий» step through the favourites, the sleep timer and the equalizer work, and the queue of tracks comes back paused when a track is played or the radio ends. A dropped stream is reconnected after 2, 5 and 10 seconds, then «Станция недоступна · Повторить»; a refusal of the server (4xx) stops at once, «Нет сети» waits for the network. «Радио только по Wi-Fi» keeps stations off mobile networks. A process that is restarted shows the station paused and opens nothing by itself. «В желаемое» puts the artist and the title of the song on air into «Желаемое» with «из радио», without a request.
 
 Listening to a station is not written to the listening journal, so the statistics, recaps and recommendations do not see it. Migration `0048_internet_radio` adds the favourites (`radio_station`, the open part of a backup), the 20 recent stations (`radio_recent`, the encrypted part) and the station of the player (`radio_session`, on the phone only).
+
+## Podcasts
+
+Open «Подкасты» in «Библиотека». The first consent covers «Лента подкаста» for RSS and show artwork and
+«Эпизод подкаста» for playback and downloads. Publishers and download counters see the phone's network
+address and the requested files. «Добавить по ссылке» accepts RSS. «Подписки OPML» previews imports and
+exports titles and feed URLs to `Music/PocketMusic/Playlists/podcasts.opml`.
+
+«Найти подкаст» asks separately for «Поиск подкастов через iTunes». Only «Найти» sends the trimmed text
+(up to 200 characters) and the fixed podcast search parameters to `itunes.apple.com`. Leaving the page
+clears the query and results. The search loads no artwork. Subscribing reads the publisher's feed.
+
+Opening the section refreshes feeds older than an hour. Pull down to refresh sooner. The separate
+«Обновлять подкасты ночью» switch allows job 7025 between 02:00 and 05:00 local time while charging on
+unmetered Wi-Fi. Playback interrupts the job. A show with «Скачивать новые» can download up to three
+new episodes per night. All three permissions start off. Turning off podcasts revokes both additional
+permissions and leaves completed downloads playable.
+
+The owner's downloads use the existing UIDT job 7003. The `podcast_download` queue keeps partial files and
+completed audio under the app's private `files/podcasts` directory. The storage settings show the size,
+allow deletion and set how long to keep played files (1, 7 or 30 days, or indefinitely). The default is
+7 days. The player remembers speed per show, resumes three seconds before the saved point, and marks an
+episode played at 95%.
+
+Migration `0051_podcasts` keeps subscriptions in the open backup and listening progress in the encrypted
+part. The episode cache, player session and audio downloads stay on the phone. Episodes contribute no
+music listening events, recommendations, statistics or recaps.
 
 ## Wishlist recheck
 

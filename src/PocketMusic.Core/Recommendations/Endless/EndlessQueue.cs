@@ -337,7 +337,7 @@ public sealed class EndlessQueue : IDisposable
         bool waiting;
         lock (_lock)
         {
-            waiting = _rebuild && !_running && state.Radio is null;
+            waiting = _rebuild && !_running && state.Episode is null && state.Radio is null;
         }
 
         if (skipped || cleared || late is not null || waiting || Needs(state, false) is not null)
@@ -409,7 +409,7 @@ public sealed class EndlessQueue : IDisposable
             try
             {
                 var state = _playback.State;
-                if (state.Radio is not null && rebuild)
+                if ((state.Episode is not null || state.Radio is not null) && rebuild)
                 {
                     // A reaction or a setting while a station plays: the queue is chosen anew once it plays again.
                     lock (_lock)
@@ -455,7 +455,7 @@ public sealed class EndlessQueue : IDisposable
     {
         var queue = state.Queue;
         // A station plays instead of the saved queue: nothing is recommended for it until the queue plays again.
-        if (queue.Current is not { } current || queue.StopAfterCurrent || state.Preview is not null || state.Radio is not null || state.QueueFilesMissing || current.EntryId == _exhausted && !rebuild ||
+        if (queue.Current is not { } current || queue.StopAfterCurrent || state.Preview is not null || state.Episode is not null || state.Radio is not null || state.QueueFilesMissing || current.EntryId == _exhausted && !rebuild ||
             Volatile.Read(ref _starting) > 0)
         {
             return null;
@@ -555,7 +555,7 @@ public sealed class EndlessQueue : IDisposable
             return;
         }
 
-        if (_playback.State.Radio is not null)
+        if (_playback.State.Episode is not null || _playback.State.Radio is not null)
         {
             // A station started meanwhile: nothing is shown, so nothing is recorded.
             return;
@@ -590,7 +590,7 @@ public sealed class EndlessQueue : IDisposable
     {
         _prepared = need.Queue.Revision;
         if (result.Tracks.Count == 0 || result.Tracks[0].Track.TrackId == need.Queue.Upcoming.First(e => e.Part == QueuePart.Source).TrackId ||
-            _playback.State.Queue.Revision != need.Queue.Revision || _playback.State.Radio is not null)
+            _playback.State.Queue.Revision != need.Queue.Revision || _playback.State.Episode is not null || _playback.State.Radio is not null)
         {
             return;
         }

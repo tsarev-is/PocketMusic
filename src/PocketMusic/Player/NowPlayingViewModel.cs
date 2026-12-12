@@ -233,17 +233,17 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Gets whether «К альбому» can open.
     /// </summary>
-    public bool CanOpenAlbum => !IsRadio && Session.Current?.ReleaseId is { } id && _navigator.CanOpen(new AlbumRef(id));
+    public bool CanOpenAlbum => !IsRadio && Session.State.Episode is null && Session.Current?.ReleaseId is { } id && _navigator.CanOpen(new AlbumRef(id));
 
     /// <summary>
     /// Gets whether «К исполнителю» can open.
     /// </summary>
-    public bool CanOpenArtist => !IsRadio && ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
+    public bool CanOpenArtist => !IsRadio && Session.State.Episode is null && ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
 
     /// <summary>
     /// Gets whether «В плейлист…» can open.
     /// </summary>
-    public bool CanAddToPlaylist => !IsRadio && _menu is not null;
+    public bool CanAddToPlaylist => !IsRadio && Session.State.Episode is null && _menu is not null;
 
     /// <summary>
     /// <see langword="true"/> while a station plays: «В эфире» replaces the seek bar, the controls of a queue are hidden.
@@ -302,7 +302,8 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Gets the caption of the timer button: «Таймер», «28 мин» or «Трек».
     /// </summary>
-    public string TimerText => PlaybackTexts.Timer(Session.State.Sleep);
+    public string TimerText => Session.State.Episode is not null && Session.State.Sleep.Choice == SleepChoice.EndOfTrack
+        ? "До конца эпизода" : PlaybackTexts.Timer(Session.State.Sleep);
 
     /// <summary>
     /// Gets whether the sleep timer runs.
@@ -392,7 +393,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     public Task DoubleTapCoverAsync()
     {
         // A station is no track: the saved track of the queue behind it is not touched.
-        if (IsRadio)
+        if (IsRadio || Session.State.Episode is not null)
             return Task.CompletedTask;
         HeartRequested?.Invoke();
         return Favorite.AddFromDoubleTapAsync();
@@ -467,7 +468,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </summary>
     public void OpenAlbum()
     {
-        if (!IsRadio && Session.Current?.ReleaseId is { } id)
+        if (!IsRadio && Session.State.Episode is null && Session.Current?.ReleaseId is { } id)
         {
             _navigator.Open(new AlbumRef(id));
         }
@@ -489,7 +490,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </summary>
     public void AddToPlaylist()
     {
-        if (!IsRadio && Session.Queue.Current is { } current)
+        if (!IsRadio && Session.State.Episode is null && Session.Queue.Current is { } current)
         {
             _menu?.Show(current.TrackId, TrackMenuContext.NowPlaying);
         }

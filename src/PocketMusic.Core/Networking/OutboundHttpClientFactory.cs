@@ -66,6 +66,8 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
     public HttpClient CreateClient(Func<HttpMessageHandler, HttpMessageHandler> decorate) =>
         CreateClient(Transport(), decorate);
 
+    internal static readonly HttpRequestOptionsKey<Uri> PermanentFeed = new("PocketMusic.PermanentFeed");
+
     private static SocketsHttpHandler Transport() => new()
     {
         AllowAutoRedirect = false,
@@ -104,7 +106,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
             request.Options.TryGetValue(Operation, out var intent);
             request.Options.TryGetValue(OwnerCancellation, out var ownerCancellation);
             using var grantCancellation = intent is { GrantEpoch: not null, OwnerCancellation.CanBeCanceled: true }
-                ? CancellationTokenSource.CreateLinkedTokenSource(token, intent.OwnerCancellation) : null;
+                ? CancellationTokenSource.CreateLinkedTokenSource(token, intent.OwnerCancellation, intent.AdditionalGrant?.OwnerCancellation ?? default) : null;
             if (grantCancellation is not null)
             {
                 token = grantCancellation.Token;
@@ -115,9 +117,9 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
             OutboundProvider? origin = null;
             for (var hop = 0; ; hop++)
             {
-                var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models, boundary.Radio);
+                var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models, boundary.Radio, intent?.PodcastAddress);
                 if (intent is null || provider is null || request.Headers.Host is not null || request.Method == HttpMethod.Get && request.Content is not null ||
-                    intent.Operation == OutboundOperation.MusicLinkResolve && request.Headers.Any(h => h.Key != "User-Agent") ||
+                    intent.Operation is OutboundOperation.MusicLinkResolve or OutboundOperation.PodcastSearch && request.Headers.Any(h => h.Key != "User-Agent") ||
                     origin is not null && origin != provider ||
                     hop > 0 && request.Method != HttpMethod.Get || hop >= 5)
                     throw await boundary.BlockedAsync(intent, origin ?? provider, token).ConfigureAwait(false);
@@ -134,8 +136,13 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
                     else
                         redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
                     if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview
-                        or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates || intent.Operation == OutboundOperation.SoundModelDownload)
+                        or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates ||
+                        intent.Operation is OutboundOperation.SoundModelDownload or OutboundOperation.PodcastEpisode)
+                    {
                         redirected.Headers.Range = request.Headers.Range;
+                        if (intent.Operation == OutboundOperation.PodcastEpisode)
+                            redirected.Headers.IfRange = request.Headers.IfRange;
+                    }
                 }
                 // Every request of paced work waits for its source here, whoever sends it; a redirect is the answer to the same request.
                 if (hop == 0)
@@ -151,8 +158,9 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
                 var primarySearch = bandcampSearch && request.Method == HttpMethod.Post;
                 var response = await boundary.SendAsync(intent, provider.Value,
                     () => SendHopAsync(dispatch, request, intent, token), r => r.IsSuccessStatusCode || IsRedirect(r) ||
+                        intent.Operation == OutboundOperation.PodcastFeed && r.StatusCode == HttpStatusCode.NotModified ||
                         provider is OutboundProvider.CoverArtArchive or OutboundProvider.Lrclib && r.StatusCode == HttpStatusCode.NotFound, token, ownerCancellation,
-                    optional: bandcampSearch && !primarySearch || RadioLogo(intent, uri), completesRun: primarySearch || RadioAnswer(intent, uri))
+                    optional: intent.Cover || bandcampSearch && !primarySearch || RadioLogo(intent, uri), completesRun: primarySearch || RadioAnswer(intent, uri))
                     .ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.TooManyRequests)
                     intent.Limited?.Invoke(provider.Value,
@@ -174,7 +182,11 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
                 }
 
                 using (response)
+                {
                     uri = new Uri(uri, response.Headers.Location!);
+                    if (hop == 0 && response.StatusCode == HttpStatusCode.MovedPermanently && intent.Operation == OutboundOperation.PodcastFeed)
+                        request.Options.Set(PermanentFeed, uri);
+                }
             }
         }
 

@@ -218,6 +218,11 @@ public static class TableClasses
         ["radio_station"] = TableClass.Open,
         ["radio_recent"] = TableClass.Private,
         ["radio_session"] = TableClass.Excluded,
+        ["podcast"] = TableClass.Open,
+        ["podcast_episode"] = TableClass.Excluded,
+        ["podcast_progress"] = TableClass.Private,
+        ["podcast_download"] = TableClass.Excluded,
+        ["podcast_session"] = TableClass.Excluded,
 
         // The taste in groups by the sound.
         ["taste_facet"] = TableClass.Private,

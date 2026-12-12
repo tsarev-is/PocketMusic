@@ -26,11 +26,19 @@ internal static class OutboundRegistry
     /// <param name="radio">
     /// The addresses «Интернет-радио» may reach now; without them no radio request has an address at all.
     /// </param>
+    /// <param name="podcastAddress">
+    /// The one address authorized by this action.
+    /// </param>
     internal static OutboundProvider? HttpProvider(OutboundOperation? operation, Uri uri, HttpMethod method, bool redirect,
-        IReadOnlyList<Analysis.Sound.SoundModelFile>? models = null, RadioAllowlist? radio = null)
+        IReadOnlyList<Analysis.Sound.SoundModelFile>? models = null, RadioAllowlist? radio = null, Uri? podcastAddress = null)
     {
-        // «Поток радиостанции» is the only operation that may use plain HTTP: many stations broadcast without TLS. It reaches only the
-        // server of the station the owner chose.
+        if (operation is OutboundOperation.PodcastFeed or OutboundOperation.PodcastEpisode)
+            return method == HttpMethod.Get && Podcasts.PodcastHttp.Valid(uri) && podcastAddress is not null
+                && (redirect || uri.AbsoluteUri == podcastAddress.AbsoluteUri) ? OutboundProvider.PodcastHost : null;
+        if (operation == OutboundOperation.PodcastSearch)
+            return method == HttpMethod.Get && !redirect && uri.AbsoluteUri == podcastAddress?.AbsoluteUri
+                && Podcasts.PodcastSearchClient.IsSearch(uri) ? OutboundProvider.ITunes : null;
+
         if (operation == OutboundOperation.RadioStream)
             return method == HttpMethod.Get && radio?.IsStream(uri, redirect) == true ? OutboundProvider.RadioStation : null;
 
