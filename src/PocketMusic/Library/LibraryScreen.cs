@@ -627,7 +627,9 @@ public sealed partial class LibraryScreen : Grid
             await LoadReasonsAsync(info);
             if (generation != version) return;
             var items = new PagedItems();
-            if (model.Overview || model.RootSection == Section.Playlists) await AddOverview(items, model.Overview);
+            var emptyPlaylistsShown = false;
+            if (model.Overview || model.RootSection == Section.Playlists)
+                emptyPlaylistsShown = await AddOverview(items, model.Overview, total.Count == 0 && spec.Query.Length == 0 && spec.State.Active.Count == 0);
             else if (model.Target != null) await AddHeader(items, spec, total, info);
             else if (model.RootSection == Section.Artists)
             {
@@ -639,7 +641,7 @@ public sealed partial class LibraryScreen : Grid
             var albumGrid = spec.Section == Section.Albums && spec.State.Grid && !model.Selecting;
             layoutColumns = Columns;
             items.Add(source, spec, total.Count, albumGrid ? Columns : 1);
-            if (total.Count == 0 && !model.Overview && (model.RootSection != Section.Playlists || playlistFolders == 0) && (model.Target is not FolderRef || nestedFolders == 0)) items.Add(Empty(spec));
+            if (total.Count == 0 && !emptyPlaylistsShown && !model.Overview && (model.RootSection != Section.Playlists || playlistFolders == 0) && (model.Target is not FolderRef || nestedFolders == 0)) items.Add(Empty(spec));
             if (model.Target is ArtistRef discographyArtist && info is not null && discographyPages is not null && !model.Selecting && !model.Searching)
             {
                 hasArtistDiscography ??= await actions.Catalogue.IsNormalArtistAsync(discographyArtist.ArtistId);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input.TextInput;
@@ -9,6 +10,7 @@ using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 
@@ -40,6 +42,18 @@ internal sealed partial class SmartPreview(SmartPlaylistService service, TimePro
 internal sealed class SmartPlaylistEditor
 {
     internal const string Empty = "Пока ничего не подходит";
+    internal const string Create = "Создать умный плейлист";
+
+    private sealed record Template(string Title, params SmartRule[] Rules);
+
+    private static readonly Template RecentlyAdded = new("Добавлено за 30 дней", SmartRule.Number("added", "within_days", 30));
+    private static readonly Template[] Templates =
+    [
+        RecentlyAdded,
+        new("Любимое, которое давно не звучало", new SmartRule("favorite", "is_true"), SmartRule.Number("last_played", "not_within_days", 30)),
+        new("Ни разу не слушал", new SmartRule("last_played", "never")),
+        new("Быстрое: от 120 BPM", SmartRule.Number("bpm", "gte", 120)),
+    ];
 
     private static readonly Dictionary<string, string> Fields = new()
     {
@@ -80,11 +94,16 @@ internal sealed class SmartPlaylistEditor
     private readonly long? id;
     private readonly SmartPreview preview;
     private readonly TextBox name = new() { PlaceholderText = ShellTexts.PlaylistName };
-    private readonly StackPanel body = new() { Spacing = 12 };
+    private readonly StackPanel body = new() { Spacing = 12, Margin = new Thickness(0, 0, 16, 0) };
+    private readonly StackPanel rulesPanel = new() { Spacing = 12 };
+    private readonly StackPanel confirmation = new() { Spacing = 8, IsVisible = false };
+    private readonly Dictionary<Template, Chip> templateChips = [];
     private readonly Button save;
     private readonly List<Draft> rows;
     private readonly string tempo;
-    private bool templates;
+    private Template? selectedTemplate;
+    private string? suggestedName;
+    private bool dirty;
     private string match;
     private string limit;
     private string amount;
@@ -95,12 +114,13 @@ internal sealed class SmartPlaylistEditor
     {
         this.actions = actions;
         id = existing?.Id;
+        dirty = existing is not null;
+        selectedTemplate = existing is null ? RecentlyAdded : null;
         preview = new(actions.Smart, actions.Time);
         name.Text = existing?.Title ?? "";
         name.Name = "SmartName";
         AutomationProperties.SetName(name, ShellTexts.PlaylistName);
         name.TextChanged += (_, _) => EnableSave();
-        templates = existing is null;
         rows = rules.Rules.Select(r => new Draft(r)).ToList();
         match = rules.Match;
         limit = rules.Limit.Kind;
@@ -109,12 +129,21 @@ internal sealed class SmartPlaylistEditor
         tempo = coverage is > 0 ? $"Темп известен у {coverage} % коллекции" : "Нет данных о темпе";
         save = Ui.Button(ShellTexts.Save, Save, "primary");
         save.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var templates = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        foreach (var template in Templates)
+        {
+            var chip = new Chip(template.Title, selected: template == selectedTemplate, wrapLabel: true);
+            chip.SelectionChanged += _ => ChooseTemplate(template);
+            templateChips.Add(template, chip);
+            templates.Children.Add(chip);
+        }
+        body.Children.AddRange([name, Ui.Paragraph("Шаблоны", "Headline"), templates, confirmation, rulesPanel]);
     }
 
     internal static async Task OpenAsync(LibraryActions actions, ListRow? existing = null)
     {
         if (actions.Sheets is not { } host) return;
-        var rules = existing is null ? new SmartRules("all", [SmartRule.Number("added", "within_days", 30)], new())
+        var rules = existing is null ? new SmartRules("all", RecentlyAdded.Rules, new())
             : await actions.Smart.ReadAsync(existing.Id);
         if (rules is null) { actions.Notice("Не удалось прочитать правила"); return; }
         var editor = new SmartPlaylistEditor(actions, existing, rules, await actions.Smart.TempoPercentAsync());
@@ -179,49 +208,83 @@ internal sealed class SmartPlaylistEditor
     }
 
     private Control Choice(string title, string selected, IEnumerable<string> options, Action<string> choose,
-        Dictionary<string, string>? labels = null)
+        Dictionary<string, string>? labels = null, bool editsRules = false)
     {
         labels ??= Labels;
         var menu = new StackPanel { IsVisible = false };
-        var toggle = Row(title + " · " + labels[selected], () =>
+        var toggle = new SettingsRow(title, Strings.SettingsChoice, () =>
         {
             if (menu.Children.Count == 0)
                 foreach (var option in options)
-                    menu.Children.Add(Row(labels[option], () => { choose(option); Render(); }));
+                    menu.Children.Add(Row(labels[option], () =>
+                    {
+                        if (option == selected)
+                        {
+                            menu.IsVisible = false;
+                            return;
+                        }
+                        dirty |= editsRules;
+                        choose(option);
+                        Render();
+                    }));
             menu.IsVisible = !menu.IsVisible;
-        });
+        }) { Value = labels[selected], PlaceValueBelowLabel = true };
         return new StackPanel { Children = { toggle, menu } };
     }
 
     private void Render()
     {
-        body.Children.Clear();
-        body.Children.Add(name);
-        if (templates)
-        {
-            body.Children.Add(Ui.Paragraph("Шаблоны", "Headline"));
-            void Template(string title, params SmartRule[] rules) => body.Children.Add(Row(title, () =>
-            {
-                if (string.IsNullOrWhiteSpace(name.Text)) name.Text = title;
-                templates = false;
-                match = "all";
-                rows.Clear();
-                rows.AddRange(rules.Select(r => new Draft(r)));
-                Render();
-            }));
-            Template("Добавлено за 30 дней", SmartRule.Number("added", "within_days", 30));
-            Template("Любимое, которое давно не звучало", new SmartRule("favorite", "is_true"), SmartRule.Number("last_played", "not_within_days", 30));
-            Template("Ни разу не слушал", new SmartRule("last_played", "never"));
-            Template("Быстрое: от 120 BPM", SmartRule.Number("bpm", "gte", 120));
-        }
-        body.Children.Add(Choice("Подходят", match, ["all", "any"], v => match = v));
+        rulesPanel.Children.Clear();
+        rulesPanel.Children.Add(Choice("Подходят", match, ["all", "any"], v => match = v, editsRules: true));
         for (var i = 0; i < rows.Count; i++) AddRule(rows[i], i + 1);
         if (rows.Count < 100)
-            body.Children.Add(Row("Добавить правило", () => { rows.Add(new(new("favorite", "is_true"))); Render(); }));
-        body.Children.Add(Choice("Ограничить", limit, ["none", "tracks", "minutes", "mb"], v => limit = v));
-        if (limit != "none") body.Children.Add(Input(Labels[limit], amount, v => amount = v));
-        body.Children.Add(Choice("Порядок", order, ["random", "most_played", "least_played", "recently_added", "least_recent_played"], v => order = v));
+            rulesPanel.Children.Add(Ui.Button("Добавить правило", () =>
+            {
+                dirty = true;
+                rows.Add(new(new("favorite", "is_true")));
+                Render();
+            }, "secondary"));
+        rulesPanel.Children.Add(Choice("Ограничить", limit, ["none", "tracks", "minutes", "mb"], v => limit = v));
+        if (limit != "none") rulesPanel.Children.Add(Input(Labels[limit], amount, v => amount = v, editsRules: false));
+        rulesPanel.Children.Add(Choice("Порядок", order, ["random", "most_played", "least_played", "recently_added", "least_recent_played"], v => order = v));
         Changed();
+    }
+
+    private void ChooseTemplate(Template template)
+    {
+        var chip = templateChips[template];
+        chip.SetSelected(template == selectedTemplate);
+        confirmation.IsVisible = false;
+        confirmation.Children.Clear();
+        if (!dirty)
+        {
+            if (template != selectedTemplate || string.IsNullOrWhiteSpace(name.Text)) ApplyTemplate(template);
+            return;
+        }
+
+        var prompt = Ui.Paragraph("Заменить правила шаблоном?", "Headline");
+        AutomationProperties.SetLiveSetting(prompt, AutomationLiveSetting.Polite);
+        var replace = Ui.Button("Заменить", () => { ApplyTemplate(template); chip.Focus(); }, "primary");
+        var cancel = Ui.Button(Strings.Cancel, () => { confirmation.IsVisible = false; chip.Focus(); }, "secondary");
+        confirmation.Children.AddRange([prompt, new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { replace, cancel } }]);
+        confirmation.IsVisible = true;
+        cancel.Focus();
+    }
+
+    private void ApplyTemplate(Template template)
+    {
+        if (string.IsNullOrWhiteSpace(name.Text) || name.Text == suggestedName)
+            name.Text = suggestedName = template.Title;
+        if (selectedTemplate is { } previous) templateChips[previous].SetSelected(false);
+        selectedTemplate = template;
+        templateChips[template].SetSelected(true);
+        confirmation.IsVisible = false;
+        confirmation.Children.Clear();
+        dirty = false;
+        match = "all";
+        rows.Clear();
+        rows.AddRange(template.Rules.Select(r => new Draft(r)));
+        Render();
     }
 
     private void AddRule(Draft row, int index)
@@ -236,11 +299,11 @@ internal sealed class SmartPlaylistEditor
             row.Op = SmartRule.Operations(v)[0];
             row.Input = row.Upper = "";
             row.Playlist = null;
-        }, Fields));
+        }, Fields, editsRules: true));
         var operations = Labels;
         if (row.Field == "added")
             operations = new(Labels) { ["not_within_days"] = "Раньше" };
-        panel.Children.Add(Choice(label + " · Условие", row.Op, SmartRule.Operations(row.Field), v => row.Op = v, operations));
+        panel.Children.Add(Choice(label + " · Условие", row.Op, SmartRule.Operations(row.Field), v => row.Op = v, operations, editsRules: true));
         if (row.Field == "bpm") panel.Children.Add(Ui.Paragraph(tempo, "Subhead"));
         if (row.Field is "genre" or "artist" or "album" or "playlist" or "format")
             AddLookup(panel, row, label + " · " + field);
@@ -258,11 +321,11 @@ internal sealed class SmartPlaylistEditor
             }
         }
         if (rows.Count > 1)
-            panel.Children.Add(Row($"Удалить правило {index}", () => { rows.Remove(row); Render(); }));
-        body.Children.Add(panel);
+            panel.Children.Add(Row($"Удалить правило {index}", () => { dirty = true; rows.Remove(row); Render(); }));
+        rulesPanel.Children.Add(panel);
     }
 
-    private TextBox Input(string title, string value, Action<string> write, bool digits = true)
+    private TextBox Input(string title, string value, Action<string> write, bool digits = true, bool editsRules = true)
     {
         var box = new TextBox { Text = value, PlaceholderText = title };
         if (digits) TextInputOptions.SetContentType(box, TextInputContentType.Digits);
@@ -272,6 +335,7 @@ internal sealed class SmartPlaylistEditor
             var text = box.Text ?? "";
             if (text == value) return;
             value = text;
+            dirty |= editsRules;
             write(text);
             Changed();
         };
@@ -301,6 +365,7 @@ internal sealed class SmartPlaylistEditor
                     {
                         if (playlist)
                         {
+                            dirty = true;
                             row.Input = choice.Id.ToString(CultureInfo.InvariantCulture);
                             row.Playlist = choice.Name;
                             Render();

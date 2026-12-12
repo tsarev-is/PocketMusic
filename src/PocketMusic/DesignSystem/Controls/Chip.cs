@@ -42,15 +42,28 @@ public sealed class Chip : Button
     /// <summary>
     /// Creates a labeled chip with the supplied initial state.
     /// </summary>
-    public Chip(string label, bool selected = false)
+    public Chip(string label, bool selected = false) : this(label, selected, wrapLabel: false) { }
+
+    internal Chip(string label, bool selected, bool wrapLabel)
     {
         this.label = label;
         Classes.Add("chip");
-        var text = Ui.Text(label);
+        var text = wrapLabel ? Ui.Paragraph(label) : Ui.Text(label);
         check.Bind(TextBlock.ForegroundProperty, this.GetObservable(ForegroundProperty));
         text.Bind(TextBlock.ForegroundProperty, this.GetObservable(ForegroundProperty));
         AutomationProperties.SetAccessibilityView(check, AccessibilityView.Raw);
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { check, text } };
+        if (wrapLabel)
+        {
+            var face = new Grid { ColumnDefinitions = new("Auto,*") };
+            face.Place(check, 0);
+            face.Place(text, 1);
+            check.Margin = new Thickness(0, 0, 6, 0);
+            Content = face;
+        }
+        else
+        {
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { check, text } };
+        }
         SetSelected(selected);
         Click += (_, _) => { SetSelected(!Selected); SelectionChanged?.Invoke(Selected); };
     }

@@ -7,8 +7,13 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Presentation.Color;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
 using PocketMusic.Core.Search.Online;
@@ -173,6 +178,80 @@ public sealed class SearchViewTests
             Assert.That(HasText(rig, SearchTexts.Genres), Is.True);
             Assert.That(Find<Button>(rig, b => b.Name == "GenreRock"), Is.Not.Null, "a tile for the genre «Rock»");
         });
+    }
+
+    [AvaloniaTest]
+    [TestCase("dark", false)]
+    [TestCase("light", false)]
+    [TestCase("mixed", false)]
+    [TestCase("none", false)]
+    [TestCase("dark", true)]
+    [TestCase("light", true)]
+    [TestCase("mixed", true)]
+    [TestCase("none", true)]
+    public async Task GenreTileTextHasContrastOverCoverGradientsInBothThemes(string palette, bool darkTheme)
+    {
+        var requested = new List<string?>();
+        await using var test = new Disposer(SearchRig.Start(golden: false, theme: darkTheme ? ThemeVariant.Dark : ThemeVariant.Light,
+            arrange: lib =>
+            {
+                LibraryUi.UiCollection.Seed(lib, tracks: 8, albums: 2).GetAwaiter().GetResult();
+                lib.Writer.ExecuteAsync(db => db.Execute("""
+                    INSERT INTO track_genre SELECT id, 'Рок' FROM track;
+                    INSERT INTO artwork(id,sha256,source_kind,source_path,mime)
+                    SELECT id, 'cover-' || id, 'embedded', 'song', 'image/jpeg' FROM release;
+                    UPDATE release SET artwork_id=id;
+                    """)).GetAwaiter().GetResult();
+            }, cover: hash =>
+            {
+                requested.Add(hash);
+                if (palette == "none") return null;
+                var second = hash == "cover-2";
+                var bitmap = new WriteableBitmap(new PixelSize(8, 8), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                using var buffer = bitmap.Lock();
+                for (var y = 0; y < 8; y++)
+                {
+                    for (var x = 0; x < 8; x++)
+                    {
+                        var color = palette switch
+                        {
+                            "dark" => second ? 0xff241834 : 0xff172d2c,
+                            "light" => second ? 0xffffeedd : 0xffffffff,
+                            _ when x < 4 => second ? 0xff00ff00 : 0xffff0000,
+                            _ => second ? 0xff0080ff : 0xffffff00,
+                        };
+                        System.Runtime.InteropServices.Marshal.WriteInt32(buffer.Address, y * buffer.RowBytes + x * 4, unchecked((int)color));
+                    }
+                }
+                return bitmap;
+            }));
+        var rig = test.Rig;
+        Await(rig, () => Find<MediaCard>(rig, tile => tile.Name == "GenreРок") is not null);
+        var tile = Find<MediaCard>(rig, card => card.Name == "GenreРок")!;
+        var face = (Grid)tile.Content!;
+        var background = ((Border)face.Children[0]).Background;
+        var labels = ((StackPanel)face.Children[1]).Children.Cast<TextBlock>().ToArray();
+        Assert.That(requested, Is.SupersetOf(new[] { "cover-1", "cover-2" }));
+        Assert.That(labels.Select(label => label.Text), Is.EqualTo(new[] { "Рок", "8 треков" }));
+        static Rgb RgbOf(Color color) => Rgb.FromBytes(color.R, color.G, color.B);
+        foreach (var label in labels)
+        {
+            var text = RgbOf(((ISolidColorBrush)label.Foreground!).Color);
+            if (palette == "none")
+            {
+                Assert.That(text.Luminance > 0.5, Is.EqualTo(darkTheme));
+                Assert.That(text.Contrast(RgbOf(((ISolidColorBrush)background!).Color)), Is.GreaterThanOrEqualTo(4.5));
+            }
+            else
+            {
+                Assert.That(text.Luminance, Is.GreaterThan(0.8));
+                var stops = ((LinearGradientBrush)background!).GradientStops;
+                var first = RgbOf(stops[0].Color);
+                var last = RgbOf(stops[1].Color);
+                foreach (var step in Enumerable.Range(0, 101))
+                    Assert.That(text.Contrast(first.Mix(last, step / 100d)), Is.GreaterThanOrEqualTo(4.5));
+            }
+        }
     }
 
     [AvaloniaTest]

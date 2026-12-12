@@ -19,19 +19,23 @@ internal sealed class CarModeView : Grid
     private readonly TextBlock _title = Ui.Text("", "Title1", 2);
     private readonly TextBlock _artist = Ui.Text("", "Title2");
     private readonly UniformGrid _tiles = new() { Name = "CarTiles", Columns = 2 };
+    private readonly TileCover _continueCover;
+    private readonly TileCover _radioCover;
     private readonly Button _play;
     private readonly Button _exit;
     private readonly Button _heart;
     private readonly Button _previous;
     private readonly Button _next;
+    private bool IsLandscape => Bounds.Width > Bounds.Height;
+    private double TileHeight => IsLandscape ? 76 : 96;
 
     internal CarModeView(CarModeViewModel model)
     {
         _model = model;
         Name = "CarMode";
         this.Role(BackgroundProperty, "Bg.Base");
-        RowDefinitions = new("Auto,*");
-        var top = new Grid { Margin = new(8, 0), ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto") };
+        RowDefinitions = new("Auto,*,Auto");
+        var top = new Grid { Margin = new(8, 0), ColumnDefinitions = new("*,Auto") };
         _title.Name = "CarTitle";
         _artist.Name = "CarArtist";
         _artist.Role(TextBlock.ForegroundProperty, "Text.Secondary");
@@ -53,39 +57,47 @@ internal sealed class CarModeView : Grid
         _play.Role(Button.BackgroundProperty, "Accent");
         _play.Role(Button.ForegroundProperty, "Accent.Label");
         ((PmIcon)_play.Content!).Bind(TextBlock.ForegroundProperty, _play.GetObservable(Button.ForegroundProperty));
-        var transport = new UniformGrid { Columns = 3, MinWidth = 288, Children = { _previous, _play, _next } };
-        top.Place(transport, 0, 1);
-        SetColumnSpan(transport, 2);
+        foreach (var button in new[] { _previous, _play, _next })
+        {
+            button.Width = double.NaN;
+            button.MaxWidth = 96;
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        }
+        var transport = new UniformGrid { Columns = 3, MaxWidth = 480, Margin = new(0, 4), Children = { _previous, _play, _next } };
         this.Place(top, 0);
         _tiles.Margin = new(4);
-        this.Place(_tiles, 0, 1);
+        _tiles.VerticalAlignment = VerticalAlignment.Top;
+        this.Place(new ScrollViewer { Content = _tiles }, 0, 1);
+        this.Place(transport, 0, 2);
+        _continueCover = new TileCover(model, "CarContinueCover");
+        _radioCover = new TileCover(model, "CarRadioCover");
+        Tile(CarTexts.Continue, CarTexts.Continue, _model.Continue, _continueCover.Art);
+        Tile(CarTexts.MyRadio, CarTexts.MyRadio, _model.Radio, _radioCover.Art);
 
         SizeChanged += (_, _) =>
         {
-            var wide = Bounds.Width > Bounds.Height;
+            var wide = IsLandscape;
             _tiles.Columns = wide ? 3 : 2;
-            // Put transport beside the metadata in landscape so all six tiles still fit without scrolling.
-            var beside = wide && Bounds.Width >= 560;
-            top.ColumnDefinitions = new(beside ? "*,288,Auto" : "*,Auto");
-            SetColumn(actions, beside ? 2 : 1);
-            SetRow(transport, beside ? 0 : 1);
-            SetColumn(transport, beside ? 1 : 0);
-            SetColumnSpan(transport, beside ? 1 : 2);
+            foreach (var tile in _tiles.Children) tile.MinHeight = TileHeight;
+            actions.Orientation = wide ? Orientation.Horizontal : Orientation.Vertical;
             _title.MaxLines = wide ? 1 : 2;
         };
         AttachedToVisualTree += (_, _) =>
         {
             model.Player.Session.PropertyChanged += PlayerChanged;
             model.Player.Favorite.PropertyChanged += PlayerChanged;
-            model.PropertyChanged += PinsChanged;
+            model.PropertyChanged += ModelChanged;
             ShowPlayer();
             model.LoadPins();
+            _ = model.LoadTileTracksAsync();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             model.Player.Session.PropertyChanged -= PlayerChanged;
             model.Player.Favorite.PropertyChanged -= PlayerChanged;
-            model.PropertyChanged -= PinsChanged;
+            model.PropertyChanged -= ModelChanged;
+            _ = _continueCover.ShowAsync(null);
+            _ = _radioCover.ShowAsync(null);
         };
     }
 
@@ -119,25 +131,64 @@ internal sealed class CarModeView : Grid
         _heart.IsEnabled = player.Favorite.HasTrack;
         ((PmIcon)_heart.Content!).IsFilled = player.Favorite.IsFavorite;
         AutomationProperties.SetName(_heart, player.Favorite.AccessibleName);
+        ShowCovers();
     }
 
-    private void PinsChanged(object? sender, PropertyChangedEventArgs e) => ShowTiles();
-
-    private void ShowTiles()
+    private void ShowCovers()
     {
-        _tiles.Children.Clear();
-        Tile(CarTexts.Continue, CarTexts.Continue, _model.Continue);
-        Tile(CarTexts.MyRadio, CarTexts.MyRadio, _model.Radio);
+        _ = _continueCover.ShowAsync(_model.ContinueTrack);
+        _ = _radioCover.ShowAsync(_model.RadioTrack);
+    }
+
+    private void ModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CarModeViewModel.ContinueTrack))
+        {
+            ShowCovers();
+            return;
+        }
+        _tiles.Children.RemoveRange(2, _tiles.Children.Count - 2);
         foreach (var pin in _model.Pins)
             Tile(pin.Title, $"{(pin.Shuffle ? CarTexts.Shuffle : CarTexts.Play)} · {pin.Title}", () => _model.Play(pin));
     }
 
-    private void Tile(string title, string spoken, Action action)
+    private void Tile(string title, string spoken, Action action, Artwork? cover = null)
     {
         var label = Ui.Text(title, "Headline", 2);
         label.TextAlignment = TextAlignment.Center;
-        var card = new MediaCard(spoken) { Content = label, Margin = new(4), Padding = new(6, 0), ClipToBounds = true };
+        var card = new MediaCard(spoken)
+        {
+            Content = label, Margin = new(4), Padding = new(6, 0), ClipToBounds = true, MinHeight = TileHeight,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+        if (cover is not null)
+        {
+            var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
+            face.Place(cover, 0);
+            face.Place(label, 1);
+            card.Content = face;
+        }
         card.Click += (_, _) => _model.Confirm(action);
         _tiles.Children.Add(card);
+    }
+
+    private sealed class TileCover(CarModeViewModel model, string name)
+    {
+        private long? _track;
+        private int _request;
+        internal Artwork Art { get; } = new(64, 8) { Name = name, VerticalAlignment = VerticalAlignment.Center };
+
+        internal async Task ShowAsync(long? track)
+        {
+            if (_track == track) return;
+            _track = track;
+            var request = ++_request;
+            var previous = Art.Source as CoverImage;
+            Art.Source = null;
+            previous?.Dispose();
+            if (track is not { } id || await model.LoadTileCoverAsync(id) is not { } bitmap) return;
+            if (request == _request) Art.Source = new CoverImage(bitmap);
+            else bitmap.Dispose();
+        }
     }
 }

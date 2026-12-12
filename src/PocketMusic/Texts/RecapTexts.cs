@@ -49,6 +49,11 @@ internal static class RecapTexts
     internal static string Title(RecapPeriod period, DateOnly today) => RecapNames.Title(period) +
         (period.Kind == RecapKind.Month && period.End < today.AddMonths(-11) ? " " + period.Start.Year.ToString(CultureInfo.InvariantCulture) : string.Empty);
 
+    internal static string? Through(RecapPeriod period) =>
+        period.Kind == RecapKind.Year && period.End < new DateOnly(period.Start.Year, 12, 31)
+            ? "по " + period.End.ToString("d MMMM", Russian)
+            : null;
+
     /// <summary>
     /// «1 240 минут · 87 прослушиваний».
     /// </summary>

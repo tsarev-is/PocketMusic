@@ -15,6 +15,7 @@
     <data name="Retry" xml:space="preserve"><value>Повторить</value></data>
     <data name="Details" xml:space="preserve"><value>Подробности</value></data>
     <data name="EmptyPlaylists" xml:space="preserve"><value>Плейлистов пока нет</value></data>
+    <data name="LibNoOwnPlaylists" xml:space="preserve"><value>Своих плейлистов пока нет</value></data>
     <data name="EmptyHelp" xml:space="preserve"><value>Соберите любимые треки в плейлист.</value></data>
     <data name="CreatePlaylist" xml:space="preserve"><value>Новый плейлист</value></data>
     <data name="ReadError" xml:space="preserve"><value>Не удалось открыть библиотеку. Повторите или перезапустите приложение.</value></data>

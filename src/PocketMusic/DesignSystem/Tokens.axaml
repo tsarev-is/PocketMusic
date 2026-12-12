@@ -3,6 +3,7 @@
         <ResourceInclude x:Key="Dark" Source="Themes/Dark.axaml" />
         <ResourceInclude x:Key="Light" Source="Themes/Light.axaml" />
     </ResourceDictionary.ThemeDictionaries>
+    <SolidColorBrush x:Key="OnMedia" Color="#F2F3F5" />
     <x:Double x:Key="Space.4">4</x:Double>
     <x:Double x:Key="Space.8">8</x:Double>
     <x:Double x:Key="Space.12">12</x:Double>

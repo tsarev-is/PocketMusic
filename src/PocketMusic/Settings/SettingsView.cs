@@ -670,7 +670,7 @@ internal static class SettingsLayout
         return PageWithContent(title, scroller, statusAtBottom);
     }
 
-    internal static Control PageWithContent(string title, Control content, bool statusAtBottom = false)
+    internal static Control PageWithContent(string title, Control content, bool statusAtBottom = false, TextBlock? subtitle = null)
     {
         var back = new Button { IsVisible = false };
         back.Classes.Add("icon");
@@ -679,7 +679,7 @@ internal static class SettingsLayout
         AutomationProperties.SetName(back, Strings.SettingsBack);
         back.AttachedToVisualTree += (_, _) => back.IsVisible = back.FindAncestorOfType<ShellView>() is not null;
         back.Click += (_, _) => back.FindAncestorOfType<ShellView>()?.HandleBack();
-        var header = new RootHeader(title, "SettingsPageTitle", back: back);
+        var header = new RootHeader(title, "SettingsPageTitle", back: back, subtitle: subtitle);
         header.Title.Margin = new Thickness(0, 0, 12, 0);
         header.Title.TextWrapping = TextWrapping.Wrap;
         header.Title.TextTrimming = TextTrimming.None;

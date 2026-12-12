@@ -90,6 +90,8 @@ public sealed class RecapViewModel : ObservableObject
 
     internal Recap? Recap { get; private set; }
 
+    internal string? Through { get; private set; }
+
     internal IReadOnlyList<RecapCard> Cards { get; private set; } = [];
 
     /// <summary>
@@ -178,10 +180,14 @@ public sealed class RecapViewModel : ObservableObject
         }
 
         var cards = recap is null ? [] : RecapTexts.Cards(recap);
+        var through = recap is null ? null : RecapTexts.Through(recap.Period);
+        var throughChanged = Through != through;
+        Through = through;
         Recap = recap;
         Gone = recap is null;
         if (cards.Count > 0 && cards.Count == Cards.Count && cards.Zip(Cards).All(pair => pair.First.SameAs(pair.Second)))
         {
+            if (throughChanged) OnPropertyChanged(nameof(Through));
             return;
         }
 

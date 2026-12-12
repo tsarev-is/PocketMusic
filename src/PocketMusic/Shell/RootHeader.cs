@@ -27,7 +27,10 @@ public sealed class RootHeader : StackPanel
     /// <param name="back">
     /// Optional back button for a page pushed on the tab stack.
     /// </param>
-    public RootHeader(string title, string titleName, Control? action = null, Button? back = null)
+    /// <param name="subtitle">
+    /// Optional detail displayed below the title.
+    /// </param>
+    public RootHeader(string title, string titleName, Control? action = null, Button? back = null, TextBlock? subtitle = null)
     {
         Name = "RootHeaderBar";
         Title = Ui.Text(title, "Title1");
@@ -46,7 +49,10 @@ public sealed class RootHeader : StackPanel
             back.VerticalAlignment = VerticalAlignment.Center;
             row.Place(back, 0);
         }
-        row.Place(Title, 1);
+        row.Place(subtitle is null ? Title : new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Children = { Title, subtitle },
+        }, 1);
         if (action is not null)
         {
             action.VerticalAlignment = VerticalAlignment.Center;

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search;
@@ -71,7 +72,8 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
 
     public Task AddToEndAsync(long trackId) => harness.Playback.AddToEnd([trackId]);
 
-    public Task<Bitmap?> LoadCoverAsync(string? cover, int size) => Task.FromResult<Bitmap?>(null);
+    public Func<string?, Bitmap?> Cover { get; set; } = _ => null;
+    public Task<Bitmap?> LoadCoverAsync(string? cover, int size) => Task.FromResult(Cover(cover));
 
     public Func<long, Bitmap?> PlaylistArt { get; set; } = _ => null;
 
@@ -189,7 +191,7 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
         Action<ShellHarness, TabRootRegistry>? configureRoots = null, Func<TempLibrary, OnlineSearch>? online = null,
         PocketMusic.Core.Platform.IAppSettings? settings = null, Func<TempLibrary, SearchSessionStore>? session = null,
         Func<ShellHarness, NetworkSearchActions>? network = null, PocketMusic.Core.Platform.IAccessibilityAnnouncer? announcer = null,
-        PocketMusic.Core.Sources.Links.IMusicLinkResolver? resolver = null)
+        PocketMusic.Core.Sources.Links.IMusicLinkResolver? resolver = null, ThemeVariant? theme = null, Func<string?, Bitmap?>? cover = null)
     {
         SearchViewModel? model = null;
         TestSearchHost? host = null;
@@ -197,7 +199,7 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
         ControlledSearch? search = null;
         var index = new FakeIndexStatus();
         var voice = new FakeSpeech();
-        var harness = ShellHarness.Create(tracks: 400, fontScale: scale, configureRoots: (h, roots) =>
+        var harness = ShellHarness.Create(tracks: 400, fontScale: scale, theme: theme, configureRoots: (h, roots) =>
         {
             if (golden)
             {
@@ -206,6 +208,7 @@ internal sealed record SearchRig(ShellHarness Harness, SearchViewModel Model, Te
 
             arrange?.Invoke(h.Library);
             host = new TestSearchHost(h);
+            if (cover is not null) host.Cover = cover;
             history = new SearchHistory(h.Library.Writer, h.Library.Database, h.Library.Time);
             search = new ControlledSearch(h.Library.Database, index);
             model = new SearchViewModel(search, history, host, h.Playback, index, h.Playback.Clock, speech ? voice : null, links: links,

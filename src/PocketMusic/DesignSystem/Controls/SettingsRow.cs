@@ -4,6 +4,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using PocketMusic.Resources;
 
 namespace PocketMusic.DesignSystem.Controls;
 
@@ -33,6 +34,7 @@ public sealed class SettingsRow : Grid
     private readonly string? _onLabel;
     private readonly string? _offLabel;
     private readonly Control _trailing;
+    private readonly PmIcon? _chevron;
     private string? _current;
     private string? _detail;
     private Control? _action;
@@ -59,6 +61,15 @@ public sealed class SettingsRow : Grid
         _labels.Children.Add(_description);
         _layout.Children.Add(_labels);
         _valueSlot.Children.Add(_value);
+        if (activate is not null && kind == Strings.SettingsChoice)
+        {
+            _value.Classes.Remove("TextBody");
+            _value.Classes.Add("TextSubhead");
+            _chevron = new PmIcon { Text = Icons.ChevronRight, FontSize = 24, VerticalAlignment = VerticalAlignment.Center };
+            _chevron.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            AutomationProperties.SetAccessibilityView(_chevron, AccessibilityView.Raw);
+            _layout.Children.Add(_chevron);
+        }
         _trailing = onLabel is null ? _valueSlot : _switch;
         _layout.Children.Add(_trailing);
         if (activate is null)
@@ -126,8 +137,8 @@ public sealed class SettingsRow : Grid
         {
             if (_placeValueBelowLabel == value) return;
             _placeValueBelowLabel = value;
-            _value.Classes.Set("TextBody", !value);
-            _value.Classes.Set("TextSubhead", value);
+            _value.Classes.Set("TextBody", !value && _chevron is null);
+            _value.Classes.Set("TextSubhead", value || _chevron is not null);
             ArrangeValue(GetValue(FontScaleProperty));
         }
     }
@@ -251,13 +262,18 @@ public sealed class SettingsRow : Grid
         var stacked = (PlaceValueBelowLabel || scale >= 1.5) && _trailing == _valueSlot;
         var hasTrailingValue = _trailing == _valueSlot && (_valueSlot.Children.Count > 1 || _value.IsVisible);
         var columns = hasTrailingValue ? "3*,2*" : "*,Auto";
-        _layout.ColumnDefinitions = new(stacked ? "*" : columns);
+        _layout.ColumnDefinitions = new((stacked ? "*" : columns) + (_chevron is null ? "" : ",Auto"));
         var rows = stacked ? "Auto,Auto" : "Auto";
         _layout.RowDefinitions = new(_rowActionLabel is null ? rows : rows + ",Auto");
         if (_rowActionLabel is not null)
         {
             SetRow(_rowActionLabel, stacked ? 2 : 1);
-            SetColumnSpan(_rowActionLabel, stacked ? 1 : 2);
+            SetColumnSpan(_rowActionLabel, _layout.ColumnDefinitions.Count);
+        }
+        if (_chevron is not null)
+        {
+            SetColumn(_chevron, stacked ? 1 : 2);
+            SetRowSpan(_chevron, stacked ? 2 : 1);
         }
         SetColumn(_trailing, stacked ? 0 : 1);
         SetRow(_trailing, stacked ? 1 : 0);

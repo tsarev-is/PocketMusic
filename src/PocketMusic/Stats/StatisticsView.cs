@@ -26,8 +26,8 @@ public sealed class StatisticsView : UserControl
     private readonly Button _recommendations;
     private readonly Dictionary<ListeningPeriod, Chip> _days;
     private readonly Dictionary<RecommendationPeriod, Chip> _weeks;
-    private readonly ChipStrip _listeningPeriods;
-    private readonly ChipStrip _recommendationPeriods;
+    private readonly WrapPanel _listeningPeriods;
+    private readonly WrapPanel _recommendationPeriods;
     private readonly ContentControl _body = new()
     {
         HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -67,8 +67,8 @@ public sealed class StatisticsView : UserControl
             [RecommendationPeriod.Week] = Period("Неделя", () => model.SelectPeriod(RecommendationPeriod.Week)),
             [RecommendationPeriod.FourWeeks] = Period("4 недели", () => model.SelectPeriod(RecommendationPeriod.FourWeeks)),
         };
-        _listeningPeriods = new ChipStrip(_days.Values) { Margin = new Thickness(16, 4) };
-        _recommendationPeriods = new ChipStrip(_weeks.Values) { Margin = new Thickness(16, 4) };
+        _listeningPeriods = Periods(_days.Values);
+        _recommendationPeriods = Periods(_weeks.Values);
         var recaps = new SettingsRow(RecapTexts.Shelf, null, model.OpenRecaps)
         {
             Name = "StatsRecaps", Description = RecapTexts.SectionHint, IsVisible = model.HasRecaps, Margin = new Thickness(16, 0, 16, 8),
@@ -86,6 +86,13 @@ public sealed class StatisticsView : UserControl
             else model.Cancel();
         });
         DetachedFromVisualTree += (_, _) => model.Cancel();
+    }
+
+    private static WrapPanel Periods(IEnumerable<Chip> chips)
+    {
+        var panel = new WrapPanel { Margin = new Thickness(16, 4), ItemSpacing = 4, LineSpacing = 4 };
+        panel.Children.AddRange(chips);
+        return panel;
     }
 
     private static Chip Period(string label, Action choose)
@@ -108,12 +115,6 @@ public sealed class StatisticsView : UserControl
         _recommendationPeriods.IsVisible = recommendations;
         foreach (var (period, chip) in _days) chip.SetSelected(period == _model.Days);
         foreach (var (period, chip) in _weeks) chip.SetSelected(period == _model.Weeks);
-
-        if (_model.State == ReportState.Pending)
-        {
-            var selected = recommendations ? _weeks[_model.Weeks] : _days[_model.Days];
-            Dispatcher.UIThread.Post(() => selected.BringIntoView(), DispatcherPriority.Loaded);
-        }
 
         _body.Content = _model.State switch
         {

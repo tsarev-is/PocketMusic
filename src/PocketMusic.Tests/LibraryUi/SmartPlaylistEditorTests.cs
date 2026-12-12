@@ -1,12 +1,16 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Library;
+using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Shell;
 using static PocketMusic.Tests.LibraryUi.LibraryScreenTests;
@@ -25,10 +29,14 @@ public sealed class SmartPlaylistEditorTests
     {
         await using var h = harness.Start(scale: 2, height: 1100);
         h.Click(Button(Screen(h), "Плейлисты"));
-        h.Click(Button(Screen(h), "Создать умный плейлист"));
+        h.Tap(Button(Screen(h), "Создать умный плейлист"));
         var sheets = h.View.Sheets;
         foreach (var template in new[] { "Добавлено за 30 дней", "Любимое, которое давно не звучало", "Ни разу не слушал", "Быстрое: от 120 BPM" })
             Assert.That(Button(sheets, template).IsEnabled, Is.True);
+        const string longestTemplate = "Любимое, которое давно не звучало";
+        var longLabel = Button(sheets, longestTemplate).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == longestTemplate);
+        Assert.That(longLabel.TextLayout.TextLines.Count, Is.GreaterThan(1));
+        Assert.That(longLabel.TextLayout.Height, Is.LessThanOrEqualTo(longLabel.Bounds.Height + 1));
         h.Click(Button(sheets, "Быстрое: от 120 BPM"));
         Assert.That(Find<TextBlock>(sheets, t => t.Text == "Нет данных о темпе"), Is.Not.Null);
         Assert.That(Find<TextBox>(sheets, b => b.Text == "120") is { } input &&
@@ -96,18 +104,18 @@ public sealed class SmartPlaylistEditorTests
         var host = h.View.Sheets;
         void Choose(string label) => h.Click(Button(host, label));
         Choose("Добавлено за 30 дней");
-        Choose("Подходят · Все правила");
+        Choose("Подходят, выбор, Все правила");
         Choose("Любое правило");
         Choose("Добавить правило");
-        Choose("Правило 2 · В любимом");
+        Choose("Правило 2, выбор, В любимом");
         Choose("В плейлисте");
         Choose("Вечер");
         Assert.That(Find<Button>(host, b => Equals(b.Content, "Другие")), Is.Null);
-        Choose("Ограничить · Без ограничения");
+        Choose("Ограничить, выбор, Без ограничения");
         Choose("Треки");
         Find<TextBox>(host, b => b.Text == "50")!.Text = "1";
         h.Pump();
-        Choose("Порядок · Недавно добавленные");
+        Choose("Порядок, выбор, Недавно добавленные");
         Choose("Случайные");
         h.Playback.Clock.Advance(TimeSpan.FromMilliseconds(300));
         ShellHarness.RunUntil(() => Find<TextBlock>(host, t => t.Text == "Подходит 1 трек · 1 мин") != null);
@@ -118,6 +126,127 @@ public sealed class SmartPlaylistEditorTests
         Assert.That(saved.Match, Is.EqualTo("any"));
         Assert.That(saved.Rules[1].Value!.Value.GetInt64(), Is.EqualTo(list));
         Assert.That(saved.Limit, Is.EqualTo(new SmartLimit("tracks", 1, "random")));
+    }
+
+    [AvaloniaTest]
+    public async Task TemplatesStaySelectedAndAskBeforeReplacingEditedRules()
+    {
+        await using var h = harness.Start(height: 1100);
+        await SmartPlaylistEditor.OpenAsync(Screen(h).Model.Actions);
+        var host = h.View.Sheets;
+        const string never = "Ни разу не слушал";
+        const string recent = "Добавлено за 30 дней";
+        const string question = "Заменить правила шаблоном?";
+        void Choose(string label) => h.Click(Button(host, label));
+        Chip TemplateChip(string label) => (Chip)Button(host, label);
+        bool Asked() => Find<TextBlock>(host, text => text.Text == question) is not null;
+
+        Assert.That(TemplateChip(recent).Selected, Is.True);
+        Choose(never);
+        Assert.That(TemplateChip(never).Selected, Is.True);
+        Assert.That(TemplateChip(recent).Selected, Is.False);
+        Choose(recent);
+        Assert.That(Asked(), Is.False);
+        Assert.That(TemplateChip(never).Selected, Is.False);
+        Assert.That(TemplateChip(recent).Selected, Is.True);
+        Assert.That(Button(host, "Правило 1 · Условие, выбор, За последние дни"), Is.Not.Null);
+        var days = Find<TextBox>(host, box => box.Text == "30");
+        Assert.That(days, Is.Not.Null);
+        days!.Text = "12";
+        h.Pump();
+        Choose(never);
+        Assert.That(Asked(), Is.True);
+        Assert.That(days.Text, Is.EqualTo("12"));
+        Assert.That(TemplateChip(recent).Selected, Is.True);
+        Choose("Отмена");
+        Assert.That(Asked(), Is.False);
+        Assert.That(Find<TextBox>(host, box => box.Text == "12"), Is.SameAs(days));
+        Choose(recent);
+        Assert.That(Asked(), Is.True);
+        Choose("Заменить");
+        Assert.That(Asked(), Is.False);
+        Assert.That(Find<TextBox>(host, box => box.Text == "30"), Is.Not.Null);
+        Assert.That(TemplateChip(recent).Selected, Is.True);
+        Choose(never);
+        Assert.That(Asked(), Is.False);
+        Assert.That(TemplateChip(never).Selected, Is.True);
+        Assert.That(Button(host, "Правило 1 · Условие, выбор, Никогда"), Is.Not.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task SavedRulesAreProtectedFromTemplateReplacement()
+    {
+        await using var h = harness.Start(height: 1100);
+        var actions = Screen(h).Model.Actions;
+        var id = await actions.Smart.SaveAsync("Свои правила", new("any", [SmartRule.Number("year", "gte", 2001)], new()));
+        await SmartPlaylistEditor.OpenAsync(actions, await actions.ObjectAsync(new PlaylistRef(id)));
+        var host = h.View.Sheets;
+        void Choose(string label) => h.Click(Button(host, label));
+
+        Choose("Ни разу не слушал");
+        Assert.That(Find<TextBlock>(host, text => text.Text == "Заменить правила шаблоном?"), Is.Not.Null);
+        Assert.That(Find<TextBox>(host, box => box.Text == "2001"), Is.Not.Null);
+        Assert.That(Button(host, "Подходят, выбор, Любое правило"), Is.Not.Null);
+        Choose("Отмена");
+        Assert.That(Find<TextBox>(host, box => box.Text == "2001"), Is.Not.Null);
+        Assert.That((await actions.Smart.ReadAsync(id))!.Match, Is.EqualTo("any"));
+
+        Choose("Ни разу не слушал");
+        Choose("Заменить");
+        Assert.That(Button(host, "Правило 1 · Условие, выбор, Никогда"), Is.Not.Null);
+        Choose("Сохранить");
+        ShellHarness.RunUntil(() => !host.IsOpen);
+        var saved = (await actions.Smart.ReadAsync(id))!;
+        Assert.That(saved.Match, Is.EqualTo("all"));
+        Assert.That(saved.Rules, Is.EqualTo(new[] { new SmartRule("last_played", "never") }));
+    }
+
+    [AvaloniaTest]
+    public async Task SmartSheetKeepsItsHandleBelowLiveInsetsAndFieldsBesideTheScrollbar()
+    {
+        await using var h = harness.Start(scale: 2, height: 600);
+        h.View.Insets.Override(new Thickness(0, 48, 0, 24));
+        await SmartPlaylistEditor.OpenAsync(Screen(h).Model.Actions);
+        var sheet = h.View.Sheets.Current!;
+        ShellHarness.RunUntil(() => Math.Abs(h.BoundsInWindow(sheet).Top - 56) <= 1);
+        Assert.That(sheet.Body.Extent.Height, Is.GreaterThan(sheet.Body.Viewport.Height));
+        sheet.Body.AllowAutoHide = false;
+        h.Pump();
+        var scrollBar = sheet.Body.GetVisualDescendants().OfType<ScrollBar>()
+            .Single(bar => bar.TemplatedParent == sheet.Body && bar.Orientation == Avalonia.Layout.Orientation.Vertical);
+        Assert.That(scrollBar.Bounds.Width, Is.GreaterThan(0));
+        var fields = sheet.Body.GetVisualDescendants().OfType<TextBox>().ToList();
+        Assert.That(fields.Select(box => AutomationProperties.GetName(box)), Is.EquivalentTo(new[] { "Название", "Правило 1 · Дней · За последние дни" }));
+        foreach (var field in fields)
+        {
+            field.BringIntoView();
+            h.Pump();
+            Assert.That(h.BoundsInWindow(field).Right, Is.LessThanOrEqualTo(h.BoundsInWindow(scrollBar).Left));
+        }
+
+        h.View.Insets.Override(new Thickness(0, 72, 0, 24));
+        h.Pump();
+        Assert.That(h.BoundsInWindow(sheet).Top, Is.EqualTo(80).Within(1));
+        var choices = sheet.Body.GetVisualDescendants().OfType<SettingsRow>().ToArray();
+        Assert.That(choices.Select(row => AutomationProperties.GetName(row.FocusTarget)), Is.EqualTo(new[]
+        {
+            "Подходят, выбор, Все правила", "Правило 1, выбор, Дата добавления", "Правило 1 · Условие, выбор, За последние дни",
+            "Ограничить, выбор, Без ограничения", "Порядок, выбор, Недавно добавленные",
+        }));
+        Assert.That(choices.All(row => row.GetVisualDescendants().OfType<PmIcon>().Any(icon => icon.Text == Icons.ChevronRight)), Is.True);
+        Assert.That(Button(sheet, "Добавить правило").Classes, Does.Contain("secondary"));
+    }
+
+    [AvaloniaTest]
+    public async Task EqualizerSheetKeepsItsHandleBelowTheStatusBar()
+    {
+        await using var h = ShellHarness.Create(height: 510, fontScale: 2, equalizer: true);
+        h.View.Insets.Override(new Thickness(0, 48, 0, 24));
+        var sheet = EqualizerView.Sheet(h.Equalizer!);
+        h.View.Sheets.Show(sheet);
+        ShellHarness.RunUntil(() => h.BoundsInWindow(sheet).Bottom <= h.Window.ClientSize.Height + 1);
+        Assert.That(h.BoundsInWindow(sheet).Top, Is.GreaterThanOrEqualTo(55));
+        Assert.That(sheet.Body.Extent.Height, Is.GreaterThan(sheet.Body.Viewport.Height));
     }
 
     [AvaloniaTest]

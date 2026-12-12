@@ -3,7 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.NUnit;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Platform;
@@ -15,6 +17,7 @@ using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Editions;
 using PocketMusic.Library;
+using PocketMusic.Player;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Tests.LibraryUi;
@@ -29,16 +32,25 @@ public sealed class CarModeViewTests
         public Task<string?> PickCoverAsync(long playlist) => Task.FromResult<string?>(null);
     }
 
-    private sealed class Resume(FakeHomeSource source) : IContinueProvider
+    private sealed class Resume(FakeHomeSource source, bool fail) : IContinueProvider
     {
         public IReadOnlyList<ContinueItem> Items => source.Snapshot.Continue;
         public event EventHandler<IReadOnlyList<ContinueItem>>? Changed { add { } remove { } }
         public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default)
-            => Task.FromResult(Items);
+            => fail ? Task.FromException<IReadOnlyList<ContinueItem>>(new IOException("Resume read failed.")) : Task.FromResult(Items);
         public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => source.ResumeAsync(target);
     }
 
-    private static ShellHarness Start(CarHost host, double width = 360, double height = 800, double scale = 1) =>
+    private sealed class FailingCoverSource(ITrackInfoSource tracks) : ITrackInfoSource
+    {
+        public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds) =>
+            tracks.GetTracksAsync(trackIds);
+
+        public Task<Bitmap?> LoadCoverAsync(string? artworkHash, int size) =>
+            Task.FromException<Bitmap?>(new IOException("Cover read failed."));
+    }
+
+    private static ShellHarness Start(CarHost host, double width = 360, double height = 800, double scale = 1, bool tileReadsFail = false) =>
         ShellHarness.Create(tracks: 24, width: width, height: height, fontScale: scale, recommendations: true, configureRoots: (h, _) =>
         {
             var lib = h.Library;
@@ -49,15 +61,94 @@ public sealed class CarModeViewTests
                 recommendations.Graph!, settings, lib.Time, lib.Log.For<RecommendationService>());
             var radio = new EndlessQueue(h.Playback, recommender, recommendations.Exposures, recommendations.Reactions, settings, lib.Log.For<EndlessQueue>());
             var playlists = new PlaylistService(lib.Writer, lib.Time);
+            ITrackInfoSource artwork = tileReadsFail ? new FailingCoverSource(h.TrackInfo) : h.TrackInfo;
             var actions = new LibraryActions(new(lib.Database), new(lib.Writer), new(lib.Writer), playlists,
                 new(lib.Writer, lib.Time, playlists, lib.Events, h.Favorites), h.Navigator,
-                lib.Commands, h.Favorites, h.Playback, new Resume(h.HomeSource), h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
+                lib.Commands, h.Favorites, h.Playback, new Resume(h.HomeSource, tileReadsFail), artwork, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
                 new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, radio: new RadioActions(radio, h.Snackbars, NullLogger<RadioActions>.Instance));
-            h.CarMode = new(host.Mode, h.NowPlaying, actions, h.Haptics);
+            h.CarMode = new(host.Mode, h.NowPlaying, actions, h.Haptics, new(lib.Writer), lib.Log.For<CarModeViewModel>());
         });
 
     private static Button ButtonNamed(Control root, string name) =>
         root.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
+
+    [AvaloniaTest]
+    [TestCase(1080, 2392)]
+    [TestCase(360, 2392d / 3)]
+    public async Task PortraitTransportIsInTheBottomThirdAndTilesShowTheirOwnCovers(double width, double height)
+    {
+        using var host = new CarHost();
+        await using var h = Start(host, width, height);
+        h.Playback.Catalogue.WithArtwork = true;
+        var radio = new ResumePointRecord(ResumeObjectType.MyRadio, 0, 3, 0, 0, false, null, 1)
+        {
+            RadioTitle = "Моё радио",
+        };
+        await new ResumePointRepository(h.Library.Writer).UpsertAsync(radio);
+        var playlist = await new PlaylistService(h.Library.Writer, h.Library.Time).CreateAsync("В дорогу", [1]);
+        await new PinService(h.Library.Writer).PinAsync(new PinTarget("playlist", playlist));
+        h.HomeSource.Snapshot = h.HomeSource.Snapshot with { Continue = [FakeHomeSource.Item(5, "Недавний альбом")] };
+        host.Mode.OpenManually();
+        var resume = h.Get<Artwork>("CarContinueCover");
+        var personalRadio = h.Get<Artwork>("CarRadioCover");
+        var tiles = h.Get<UniformGrid>("CarTiles");
+        ShellHarness.RunUntil(() => resume.Source is not null && personalRadio.Source is not null && tiles.Children.Count == 3);
+        var radioCover = personalRadio.Source;
+        var savedCover = resume.Source;
+        Assert.That(h.CarMode!.ContinueTrack, Is.EqualTo(5));
+        Assert.That(h.CarMode.RadioTrack, Is.EqualTo(3));
+        Assert.That(h.Playback.Calls, Is.Empty);
+
+        h.StartAlbum();
+        ShellHarness.RunUntil(() => resume.Source is not null && resume.Source != savedCover);
+        Assert.That(h.CarMode.ContinueTrack, Is.EqualTo(1));
+        Assert.That(personalRadio.Source, Is.SameAs(radioCover));
+        Assert.That(new[] { resume.Bounds.Height, personalRadio.Bounds.Height }, Is.All.EqualTo(64));
+        foreach (var tile in tiles.Children)
+        {
+            var bounds = h.BoundsInWindow(tile);
+            Assert.That(Math.Min(bounds.Width, bounds.Height), Is.GreaterThanOrEqualTo(76));
+            Assert.That(bounds.Bottom, Is.LessThanOrEqualTo(h.BoundsInWindow(h.Get<Button>("CarPlay")).Top));
+        }
+        foreach (var name in new[] { "CarPrevious", "CarPlay", "CarNext" })
+        {
+            var bounds = h.BoundsInWindow(h.Get<Button>(name));
+            Assert.That(bounds.Top, Is.GreaterThanOrEqualTo(height * 2 / 3));
+            Assert.That(bounds.Bottom, Is.LessThanOrEqualTo(height + 1));
+            Assert.That(Math.Min(bounds.Width, bounds.Height), Is.GreaterThanOrEqualTo(76));
+        }
+
+        h.Playback.Engine.PlayContext(new QueueContext(RadioSeed.MyRadio.ToSource("Моё радио"), [4, 5], 0));
+        ShellHarness.RunUntil(() => personalRadio.Source is not null && personalRadio.Source != radioCover);
+        Assert.That(h.CarMode.RadioTrack, Is.EqualTo(4));
+    }
+
+    [AvaloniaTest]
+    public async Task ArtworkReadFailuresKeepTheTilesAvailableWithoutASnackbar()
+    {
+        using var host = new CarHost();
+        await using var h = Start(host, tileReadsFail: true);
+        h.Playback.Catalogue.WithArtwork = true;
+        await new ResumePointRepository(h.Library.Writer).UpsertAsync(new(ResumeObjectType.MyRadio, 0, 3, 0, 0, false, null, 1)
+        {
+            RadioTitle = "Моё радио",
+        });
+
+        host.Mode.OpenManually();
+        var entries = h.Library.Log.Entries;
+        ShellHarness.RunUntil(() => entries.Any(e => e.Message == "Could not read car mode tile cover."));
+        Assert.That(entries.Where(e => e.Message.StartsWith("Could not read car mode ", StringComparison.Ordinal))
+            .Select(e => (e.Level, e.Message)), Is.EquivalentTo(new[]
+        {
+            (LogLevel.Debug, "Could not read car mode Continue resume point."),
+            (LogLevel.Debug, "Could not read car mode tile cover."),
+        }));
+        Assert.That(h.CarMode!.RadioTrack, Is.EqualTo(3));
+        Assert.That(h.Get<Artwork>("CarContinueCover").Source, Is.Null);
+        Assert.That(h.Get<Artwork>("CarRadioCover").Source, Is.Null);
+        Assert.That(ButtonNamed(h.Get<UniformGrid>("CarTiles"), "Моё радио").IsEnabled, Is.True);
+        Assert.That(h.Snackbars.Current, Is.Null);
+    }
 
     [AvaloniaTest]
     public async Task MenuNeedsNoPermissionAndBackRestoresTheTab()

@@ -299,7 +299,7 @@ public sealed partial class LibraryScreenTests
     {
         using var host = new CarHost();
         await using var h = Start(recommendations: true, configureRoots: (shell, _) =>
-            shell.CarMode = new(host.Mode, shell.NowPlaying, actions, shell.Haptics));
+            shell.CarMode = new(host.Mode, shell.NowPlaying, actions, shell.Haptics, new(shell.Library.Writer), shell.Library.Log.For<CarModeViewModel>()));
         var reason = new Explanation(ExplanationKind.MemberOf, "Земфира", "Pearl Jam");
         await h.Library.Writer.ExecuteAsync(c =>
         {

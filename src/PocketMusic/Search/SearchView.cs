@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Reactive;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -12,6 +13,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Presentation.Color;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
 using PocketMusic.DesignSystem.Controls;
@@ -887,7 +889,7 @@ public sealed partial class SearchView : Grid
     {
         var background = new Border { MinHeight = 80 };
         background.Role(Border.CornerRadiusProperty, "Radius.Card");
-        background.Role(Border.BackgroundProperty, "Surface2");
+        var fallback = background.Bind(Border.BackgroundProperty, background.GetResourceObservable("Surface2"));
         var texts = new StackPanel
         {
             Margin = new Thickness(16, 12),
@@ -906,25 +908,21 @@ public sealed partial class SearchView : Grid
         tile.Click += (_, _) => _model.OpenGenre(genre);
         if (genre.Covers.Count > 0)
         {
-            _ = TintAsync(background, genre);
+            _ = TintAsync(background, texts, genre, fallback);
         }
 
         return tile;
     }
 
-    // A gradient from the covers of the genre: the average colour of each cover, darkened towards the bottom for the text.
-    private async Task TintAsync(Border background, SearchGenre genre)
+    private async Task TintAsync(Border background, StackPanel texts, SearchGenre genre, IDisposable fallback)
     {
         try
         {
             var colors = new List<Color>();
             foreach (var hash in genre.Covers.Take(2))
             {
-                if (await _model.Host.LoadCoverAsync(hash, 64) is { } bitmap)
-                {
-                    colors.Add(Average(bitmap));
-                    bitmap.Dispose();
-                }
+                using var bitmap = await _model.Host.LoadCoverAsync(hash, 64);
+                if (bitmap is not null) colors.Add(Average(bitmap));
             }
 
             if (colors.Count == 0)
@@ -932,18 +930,50 @@ public sealed partial class SearchView : Grid
                 return;
             }
 
-            var brush = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative) };
-            brush.GradientStops.Add(new GradientStop(colors[0], 0));
-            brush.GradientStops.Add(new GradientStop(Darken(colors[^1]), 1));
-            background.Background = brush;
+            var gradient = GenreGradient(colors[0], colors[^1]);
+            fallback.Dispose();
+            background.Background = gradient;
+            foreach (var label in texts.Children.OfType<TextBlock>())
+                label.Role(TextBlock.ForegroundProperty, "OnMedia");
         }
         catch (Exception exception) when (exception is IOException or ArgumentException or InvalidOperationException)
         {
-            // The tile keeps its plain surface.
+            Ui.Service<ILogger<SearchView>>()?.LogDebug(exception, "Could not read the genre tile artwork.");
         }
     }
 
-    private static Color Darken(Color color) => Color.FromRgb((byte)(color.R * 0.45), (byte)(color.G * 0.45), (byte)(color.B * 0.45));
+    private static LinearGradientBrush GenreGradient(Color first, Color last)
+    {
+        var start = Rgb.FromBytes(first.R, first.G, first.B);
+        var end = Rgb.FromBytes(last.R, last.G, last.B);
+        var darkening = 0d;
+        var upper = 1d;
+        var maxLuminance = (CardColor.Text.Luminance + 0.05) / AccentTuning.ContrastTarget - 0.05;
+        // Relative luminance is convex along an sRGB gradient. Bound both stops so every
+        // point under the text is readable, even when large type extends above the bottom third.
+        if (Math.Max(start.Luminance, end.Luminance) > maxLuminance)
+        {
+            for (var i = 0; i < 12; i++)
+            {
+                var middle = (darkening + upper) / 2;
+                var brightest = Math.Max(start.Mix(default, middle).Luminance, end.Mix(default, middle).Luminance);
+                if (brightest <= maxLuminance) upper = middle;
+                else darkening = middle;
+            }
+            darkening = upper;
+        }
+
+        return new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops =
+            [
+                new GradientStop(Color.FromUInt32(0xff000000 | start.Mix(default, darkening).Packed), 0),
+                new GradientStop(Color.FromUInt32(0xff000000 | end.Mix(default, darkening).Packed), 1),
+            ],
+        };
+    }
 
     private static Color Average(Bitmap bitmap)
     {
@@ -953,7 +983,8 @@ public sealed partial class SearchView : Grid
         var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(stride * height);
         try
         {
-            bitmap.CopyPixels(new PixelRect(0, 0, width, height), buffer, stride * height, stride);
+            using var pixels = new LockedFramebuffer(buffer, bitmap.PixelSize, stride, bitmap.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul, null);
+            bitmap.CopyPixels(pixels);
             long r = 0, g = 0, b = 0, n = 0;
             var bytes = new byte[stride * height];
             System.Runtime.InteropServices.Marshal.Copy(buffer, bytes, 0, bytes.Length);

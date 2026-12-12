@@ -208,10 +208,12 @@ public sealed class DesignControlTests
     }
 
     [AvaloniaTest]
-    public void ButtonsAndChipsRespondOutsideTheVisiblePill()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ButtonsAndChipsRespondOutsideTheVisiblePill(bool wrapLabel)
     {
         var filter = new FilterChip();
-        var chip = new Chip("Альбомы");
+        var chip = new Chip("Альбомы", selected: false, wrapLabel: wrapLabel);
         var primary = Ui.Button("Играть", () => { }, "primary");
         var disabled = Ui.Button("Создать", () => { }); disabled.IsEnabled = false;
         var panel = new StackPanel { Children = { primary, chip, filter, disabled } };
@@ -223,7 +225,7 @@ public sealed class DesignControlTests
             Assert.That(((ISolidColorBrush)face.Foreground!).Color, Is.EqualTo(Color.Parse("#0B0C0F")));
             Assert.That(disabled.Opacity, Is.EqualTo(.38));
             var p = At(chip, window, 24, 2);
-            var chipFace = (StackPanel)chip.Content!;
+            var chipFace = (Panel)chip.Content!;
             var check = chipFace.Children.OfType<PmIcon>().Single();
             Assert.That(check.IsVisible, Is.False);
             var pressed = chip.GetVisualDescendants().OfType<ContentPresenter>().First();
@@ -234,8 +236,8 @@ public sealed class DesignControlTests
             Assert.That(((ISolidColorBrush)pressed.Background!).Color, Is.EqualTo(Color.Parse("#262A33")));
             window.MouseUp(p, MouseButton.Left);
             Assert.That(chip.Selected, Is.True);
-            Assert.That(((StackPanel)chip.Content!).Children.OfType<PmIcon>().Single().Text, Is.EqualTo(Icons.Check));
-            Assert.That(((StackPanel)chip.Content!).Children.OfType<TextBlock>().Single(t => t is not PmIcon).Text, Is.EqualTo("Альбомы"));
+            Assert.That(check.Text, Is.EqualTo(Icons.Check));
+            Assert.That(chipFace.Children.OfType<TextBlock>().Single(t => t is not PmIcon).Text, Is.EqualTo("Альбомы"));
             Assert.That(chip.Classes.Contains("selected"), Is.True);
             Assert.That(AutomationProperties.GetName(chip), Does.Contain(Resources.Strings.Selected));
             Assert.That(check.IsVisible, Is.True);

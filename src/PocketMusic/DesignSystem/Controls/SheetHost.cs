@@ -94,11 +94,14 @@ public sealed class SheetHost : Grid
         var keyboard = Math.Max(keyboardInset, top?.InputPane?.OccludedRect.Height ?? 0);
         var behindBar = top?.InsetsManager?.DisplayEdgeToEdgePreference == true;
         var inset = keyboard > 0 ? 0 : Math.Max(systemInset, behindBar ? top!.InsetsManager!.SafeAreaPadding.Bottom : 0);
-        sheet.Margin = new Thickness(0, 0, 0, keyboard);
+        // Reserve this space in arrange as well as measure. A stretched sheet can otherwise be centered
+        // in the original slot when its maximum height is smaller than the slot.
+        var topInset = safeArea.Top + 8;
+        sheet.Margin = new Thickness(0, topInset, 0, keyboard);
         sheet.Padding = new Thickness(16, 8, 16, 8 + inset);
         sheet.MaxHeight = Math.Max(0, (Bounds.Height - keyboard) * (sheet.FullHeight ? 1 : .9));
         sheet.Padding = new Thickness(sheet.Padding.Left + safeArea.Left, sheet.Padding.Top, sheet.Padding.Right + safeArea.Right, sheet.Padding.Bottom);
-        sheet.MaxHeight = Math.Min(sheet.MaxHeight, Math.Max(0, Bounds.Height - keyboard - safeArea.Top));
+        sheet.MaxHeight = Math.Min(sheet.MaxHeight, Math.Max(0, Bounds.Height - keyboard - topInset));
     }
 
     /// <summary>

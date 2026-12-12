@@ -33,6 +33,7 @@ public sealed class RecapView : UserControl
     private readonly RecapViewModel _model;
     private readonly CardPager _pager = new() { Name = "RecapPager", Margin = new Thickness(16, 8) };
     private readonly StackPanel _dots = new() { Name = "RecapDots", Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(16, 4) };
+    private readonly TextBlock _through = Ui.Paragraph("", "Subhead");
     private readonly Button _back, _next, _playlist;
     private readonly Control _page;
     private readonly ContentControl _state = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
@@ -92,8 +93,12 @@ public sealed class RecapView : UserControl
         AutomationProperties.SetAccessibilityView(_dots, AccessibilityView.Content);
         var bottom = new StackPanel { Children = { _dots, steps, hint, actions } };
         DockPanel.SetDock(bottom, Dock.Bottom);
+        _through.Name = "RecapThrough";
+        _through.Margin = new Thickness(0, 0, 12, 0);
+        _through.IsVisible = false;
+        _through.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         _page = new DockPanel { Name = "RecapPage", IsVisible = false, Children = { bottom, _pager } };
-        Content = SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _page, _state } });
+        Content = SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _page, _state } }, subtitle: _through);
         if (Ui.Service<ISystemGestureInsets>() is { } insets)
         {
             _pager.Exclusion = new SystemGestureExclusion(insets, () => TopLevel.GetTopLevel(this) is { } top ? (top.Bounds.Width, top.Bounds.Height) : (Bounds.Width, Bounds.Height));
@@ -109,6 +114,8 @@ public sealed class RecapView : UserControl
     private void Render()
     {
         var ready = _model.Cards.Count > 0;
+        _through.Text = _model.Through;
+        _through.IsVisible = ready && _through.Text is not null;
         _page.IsVisible = ready;
         _state.IsVisible = !ready;
         if (!ready)
@@ -129,7 +136,6 @@ public sealed class RecapView : UserControl
             _pager.SetCards(_shown.Count, Card, _model.Index);
             _playlist.IsVisible = _model.Recap?.PlaylistId is not null;
         }
-
         var (index, count) = (_model.Index, _shown.Count);
         _back.IsEnabled = index > 0;
         _next.IsEnabled = index < count - 1;

@@ -54,7 +54,7 @@ public sealed partial class LibraryScreen
         }, Strings.LibEmptyHint, Strings.LibAddFiles, actions.Shell?.ImportEntry?.AddFilesCommand);
     }
 
-    private async Task AddOverview(PagedItems items, bool overview)
+    private async Task<bool> AddOverview(PagedItems items, bool overview, bool noPlaylists)
     {
         if (overview)
         {
@@ -79,22 +79,36 @@ public sealed partial class LibraryScreen
                 Name = "EditionsEntry", Description = EditionTexts.Subtitle,
             });
         }
-        var create = Ui.Row(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist());
-        create.Padding = new(0);
-        create.MinHeight = 64;
-        create.HorizontalAlignment = HorizontalAlignment.Stretch;
-        create.HorizontalContentAlignment = HorizontalAlignment.Left;
-        create.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
-            Children = { new PmIcon { Text = Icons.Add }, Ui.Text(Strings.CreatePlaylist) } };
-        AutomationProperties.SetName(create, Strings.CreatePlaylist);
-        items.Add(create);
+        var emptyPlaylists = !overview && noPlaylists && folders.All(folder => folder.Count == 0) &&
+            (likes > 0 || await actions.Catalogue.List(new(Section.Tracks, SortCatalog.Default(Section.Tracks))).CountAsync() > 0);
+        void OpenSmartEditor() => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions));
+        if (emptyPlaylists)
+        {
+            var empty = new EmptyState(Icons.PlaylistPlay, Strings.LibNoOwnPlaylists, "", Strings.CreatePlaylist,
+                new RelayCommand(() => actions.PlaylistSheets.NewPlaylist()));
+            empty.AddAction(SmartPlaylistEditor.Create, new RelayCommand(OpenSmartEditor));
+            items.Add(empty);
+        }
+        else
+        {
+            var create = Ui.Row(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist());
+            create.Padding = new(0);
+            create.MinHeight = 64;
+            create.HorizontalAlignment = HorizontalAlignment.Stretch;
+            create.HorizontalContentAlignment = HorizontalAlignment.Left;
+            create.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
+                Children = { new PmIcon { Text = Icons.Add }, Ui.Text(Strings.CreatePlaylist) } };
+            AutomationProperties.SetName(create, Strings.CreatePlaylist);
+            items.Add(create);
+            if (!overview) items.Add(Ui.Row(SmartPlaylistEditor.Create, OpenSmartEditor));
+        }
         if (!overview)
         {
-            items.Add(Ui.Row("Создать умный плейлист", () => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions))));
             items.Add(Ui.Row("Создать папку", () => actions.PlaylistSheets.FolderName()));
         }
         if (overview && !itemsHaveMusic && likes == 0 && actions.Shell?.ImportEntry is { } entry)
             items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle, Strings.LibraryEmptyText, Strings.LibAddFiles, entry.AddFilesCommand));
+        return emptyPlaylists;
     }
     private bool itemsHaveMusic;
 

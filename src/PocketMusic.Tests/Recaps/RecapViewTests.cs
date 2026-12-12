@@ -306,6 +306,53 @@ public sealed class RecapViewTests
     }
 
     [AvaloniaTest]
+    public async Task DecemberYearShowsTheSnapshotDateUnderItsTitle()
+    {
+        await using var rig = Rig.Create();
+        rig.Play(1, "2026-11-10T10:00", 20);
+        rig.At("2026-12-12T12:00");
+        var recap = rig.Make(RecapKind.Year);
+        rig.Open(recap);
+        var title = rig.Shell.Get<TextBlock>("SettingsPageTitle");
+        var through = rig.Shell.Get<TextBlock>("RecapThrough");
+        Assert.That(title.Text, Is.EqualTo("Мой 2026"));
+        Assert.That(through.Text, Is.EqualTo("по 11 декабря"));
+        Assert.That(rig.Shell.BoundsInWindow(through).Top, Is.GreaterThanOrEqualTo(rig.Shell.BoundsInWindow(title).Bottom));
+        var tile = new RecapTile(recap, recap.Title, single: true);
+        Assert.That(AutomationProperties.GetName(tile), Does.StartWith("Мой 2026, по 11 декабря, "));
+
+        rig.At("2026-12-13T12:00");
+        rig.Make(RecapKind.Year);
+        ShellHarness.RunUntil(() => through.Text == "по 12 декабря");
+
+        rig.At("2027-01-01T12:00");
+        rig.Make(RecapKind.Year);
+        ShellHarness.RunUntil(() => !through.IsVisible);
+        Assert.That(rig.Model.Recap!.Period.End, Is.EqualTo(new DateOnly(2026, 12, 31)));
+    }
+
+    [AvaloniaTest]
+    public async Task PartialYearShowsItsSnapshotDateUntilTheFinalIssue()
+    {
+        await using var rig = Rig.Create();
+        rig.Play(1, "2026-11-10T10:00", 20);
+        rig.At("2026-12-31T12:00");
+        var recap = rig.Make(RecapKind.Year);
+
+        rig.At("2027-01-01T05:59");
+        rig.Open(recap);
+        var through = rig.Shell.Get<TextBlock>("RecapThrough");
+        Assert.That(through.IsVisible, Is.True);
+        Assert.That(through.Text, Is.EqualTo("по 30 декабря"));
+        Assert.That(AutomationProperties.GetName(new RecapTile(recap, recap.Title, single: true)),
+            Does.StartWith("Мой 2026, по 30 декабря, "));
+
+        rig.At("2027-01-01T06:00");
+        rig.Make(RecapKind.Year);
+        ShellHarness.RunUntil(() => !through.IsVisible);
+    }
+
+    [AvaloniaTest]
     public async Task AYearBelowFiftyListensHasNoTops()
     {
         await using var rig = Rig.Create();

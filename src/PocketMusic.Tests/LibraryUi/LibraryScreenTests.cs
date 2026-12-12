@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Import;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Core.Text;
@@ -618,6 +619,45 @@ public sealed partial class LibraryScreenTests
         Assert.That(Screen(h).Model.Selecting, Is.False);
         h.Shell.HandleBack();
         Rendered(h, "90 треков · 1 ч 30 мин");
+    }
+
+    [AvaloniaTest]
+    [TestCase(0)]
+    [TestCase(3)]
+    public async Task EmptyPlaylistsOfferActionsForTheStateOfTheCollection(int tracks)
+    {
+        await using var import = await Import.ImportFixture.CreateAsync();
+        await using var h = Start(tracks, arrange: shell =>
+        {
+            var lib = import.Library;
+            var folders = new FolderStepViewModel(shell.Status, lib.AppState,
+                new FolderFinder(lib.Storage, NullLogger<FolderFinder>.Instance), import.Service, lib.Storage, import.Data.Files,
+                NullLogger<FolderStepViewModel>.Instance);
+            shell.ImportEntry = new ImportEntryViewModel(import.Service, new Import.FakePicker(), folders, NullLogger<ImportEntryViewModel>.Instance);
+        });
+        h.Click(Button(Screen(h), "Плейлисты"));
+        var emptyTitle = tracks == 0 ? "Плейлистов пока нет" : "Своих плейлистов пока нет";
+        Rendered(h, emptyTitle);
+        Rendered(h, "Любимое");
+        var empty = Find<EmptyState>(Screen(h), state => state.Children.OfType<TextBlock>().Any(label => label.Text == emptyTitle))!;
+        var labels = empty.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
+        var buttons = empty.Children.OfType<Button>().Select(button => button.Content).ToArray();
+        if (tracks == 0)
+        {
+            Assert.That(labels, Does.Contain(Resources.Strings.LibEmptyHint));
+            Assert.That(buttons, Is.EqualTo(new[] { "Добавить файлы" }));
+        }
+        else
+        {
+            Assert.That(labels, Is.EqualTo(new[] { emptyTitle }));
+            Assert.That(buttons, Is.EqualTo(new[] { "Новый плейлист", "Создать умный плейлист" }));
+            Assert.That(Find<Button>(Screen(h), button => Label(button) == "Добавить файлы"), Is.Null);
+            h.Tap(Button(empty, "Новый плейлист"));
+            Assert.That(h.View.Sheets.IsOpen, Is.True);
+            h.View.Sheets.TryCloseTop();
+            h.Tap(Button(empty, "Создать умный плейлист"));
+            ShellHarness.RunUntil(() => h.View.Sheets.Current?.Name == "SmartEditor");
+        }
     }
 
     [AvaloniaTest]

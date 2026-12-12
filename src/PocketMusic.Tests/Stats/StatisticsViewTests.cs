@@ -90,6 +90,28 @@ public sealed class StatisticsViewTests
     }
 
     [AvaloniaTest]
+    public async Task ListeningPeriodChipsWrapAndRemainFullyVisibleAtDoubleScale()
+    {
+        await using var shell = ShellHarness.Create(width: 360, fontScale: 2);
+        var model = Open(shell, new Source());
+        var labels = new[] { "7 дней", "30 дней", "Год", "Всё время" };
+        var chips = labels.Select(label => Period(shell, label)).ToArray();
+        Assert.That(chips.Select(chip => shell.BoundsInWindow(chip).Top).Distinct().Count(), Is.EqualTo(2));
+        for (var i = 0; i < chips.Length; i++)
+        {
+            var chip = chips[i];
+            var bounds = shell.BoundsInWindow(chip);
+            var label = chip.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == labels[i]);
+            Assert.That(bounds.Left, Is.GreaterThanOrEqualTo(0));
+            Assert.That(bounds.Right, Is.LessThanOrEqualTo(360));
+            Assert.That(label.TextLayout.Width, Is.LessThanOrEqualTo(label.Bounds.Width + 1));
+            Assert.That(label.TextLayout.Height, Is.LessThanOrEqualTo(label.Bounds.Height + 1));
+            shell.Tap(chip);
+        }
+        Assert.That(model.Days, Is.EqualTo(ListeningPeriod.All));
+    }
+
+    [AvaloniaTest]
     public async Task EmptyPeriodKeepsChipsAndNoHistoryOpensLibrary()
     {
         await using var shell = ShellHarness.Create();
