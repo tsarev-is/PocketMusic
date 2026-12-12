@@ -128,6 +128,7 @@ internal sealed class SmartPlaylistEditor
         order = rules.Limit.Order;
         tempo = coverage is > 0 ? $"Темп известен у {coverage} % коллекции" : "Нет данных о темпе";
         save = Ui.Button(ShellTexts.Save, Save, "primary");
+        save.Classes.Add("muted-disabled");
         save.HorizontalAlignment = HorizontalAlignment.Stretch;
         var templates = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         foreach (var template in Templates)

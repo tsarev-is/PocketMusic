@@ -76,6 +76,7 @@ public sealed class Chip : Button
     /// </summary>
     public void SetSelected(bool selected)
     {
+        using var transition = Ui.SuspendFillTransition(this, selected != Selected);
         Selected = selected;
         Classes.Set("selected", selected);
         check.IsVisible = selected;

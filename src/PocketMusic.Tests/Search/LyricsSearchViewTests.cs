@@ -40,7 +40,7 @@ public sealed class LyricsSearchViewTests
         });
     }
 
-    private static void SetLyrics(TempLibrary lib, long track, LyricsText text)
+    internal static void SetLyrics(TempLibrary lib, long track, LyricsText text)
     {
         lib.Writer.ExecuteAsync(c => LyricsRepository.SaveLookup(c, c.Scalar<long>("SELECT recording_id FROM track WHERE id = @t", ("@t", track)),
             text.IsSynced ? LyricsOutcome.Synced : LyricsOutcome.Plain, text, "query", 1, null)).GetAwaiter().GetResult();

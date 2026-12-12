@@ -172,18 +172,21 @@ internal sealed class CarModeView : Grid
     {
         var label = Ui.Text(title, "Headline", 2);
         label.TextAlignment = TextAlignment.Center;
-        var card = new MediaCard(spoken)
-        {
-            Content = label, Margin = new(4), Padding = new(6, 0), ClipToBounds = true, MinHeight = TileHeight,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        };
+        Control content = label;
         if (cover is not null)
         {
+            // Build the face before assigning card content. Replacing the label as content after moving it
+            // into the grid detaches it from the logical tree, so the theme's text style never reaches it.
             var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
             face.Place(cover, 0);
             face.Place(label, 1);
-            card.Content = face;
+            content = face;
         }
+        var card = new MediaCard(spoken)
+        {
+            Content = content, Margin = new(4), Padding = new(6, 0), ClipToBounds = true, MinHeight = TileHeight,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
         card.Click += (_, _) => _model.Confirm(action);
         _tiles.Children.Add(card);
     }

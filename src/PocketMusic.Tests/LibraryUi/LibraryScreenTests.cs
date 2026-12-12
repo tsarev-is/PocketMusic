@@ -15,6 +15,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using PocketMusic.Core.Library.Scanning;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -51,9 +52,9 @@ public sealed partial class LibraryScreenTests
     internal ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false,
         bool player = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null,
         Action<ShellHarness, TabRootRegistry>? configureRoots = null, bool recommendations = false, Action<ShellHarness, IServiceCollection>? register = null,
-        Func<ShellHarness, PocketMusic.Editions.RadioActions>? radio = null, bool network = false)
+        Func<ShellHarness, PocketMusic.Editions.RadioActions>? radio = null, bool network = false, ThemeVariant? theme = null)
     {
-        var shell = ShellHarness.Create(tracks: Math.Min(100, Math.Max(tracks, 24)), width: width, height: height, fontScale: scale, recommendations: recommendations, network: network, configureRoots: (h, roots) =>
+        var shell = ShellHarness.Create(tracks: Math.Min(100, Math.Max(tracks, 24)), width: width, height: height, fontScale: scale, theme: theme, recommendations: recommendations, network: network, configureRoots: (h, roots) =>
         {
             var lib = h.Library;
             if (tracks > 0) UiCollection.Seed(lib, tracks).GetAwaiter().GetResult();

@@ -1,6 +1,8 @@
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,6 +78,7 @@ internal static class Ui
     internal static Button Segment(string label, string name, Action activate)
     {
         var button = Button(label, activate, "secondary");
+        button.Classes.Add("segment");
         button.Name = name;
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         return button;
@@ -83,10 +86,16 @@ internal static class Ui
 
     internal static void SelectSegment(Button button, bool selected)
     {
+        using var transition = SuspendFillTransition(button, selected != button.Classes.Contains("primary"));
         button.Classes.Set("primary", selected);
         button.Classes.Set("secondary", !selected);
         AutomationProperties.SetItemStatus(button, selected ? "выбрано" : "");
     }
+
+    // Selection changes the label and fill together. Suspend the fill transition only for that update,
+    // so the presenter can still animate pointer feedback.
+    internal static IDisposable? SuspendFillTransition(Button button, bool selectionChanged) =>
+        selectionChanged ? button.Presenter?.SetValue(Animatable.TransitionsProperty, null, BindingPriority.Animation) : null;
 
     internal static Button IconButton(string glyph, string name, Action click)
     {

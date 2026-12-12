@@ -5,6 +5,11 @@
     <!-- Typed text follows the system font size like the body text around it. -->
     <Style Selector="TextBox">
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}" />
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource Text.Secondary}" />
+    </Style>
+    <!-- The visibility condition gives the opacity setter trigger priority over the Fluent template value. -->
+    <Style Selector="TextBox /template/ TextBlock#PART_Placeholder[IsVisible=true]">
+        <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="TextBlock.TextDisplay">
         <Setter Property="FontSize" Value="{DynamicResource FontSize.Display}" />

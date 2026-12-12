@@ -87,8 +87,9 @@
     <Style Selector="Button.chip:not(.selected):not(.primary)">
         <Setter Property="Background" Value="{DynamicResource ChipBackground}" />
     </Style>
-    <!-- A selected dropdown changes its fill and label together, including when the theme changes. -->
-    <Style Selector="Button.chip-select.selected /template/ ContentPresenter#PART_ContentPresenter">
+    <!-- A selected dropdown or segment changes its fill and label together, including when pressed. -->
+    <Style Selector="Button.chip-select.selected /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.segment.primary /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Transitions">
             <Transitions />
         </Setter>
@@ -241,6 +242,13 @@
     </Style>
     <Style Selector="Button:disabled">
         <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <Style Selector="Button.muted-disabled:disabled">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.muted-disabled:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Tertiary}" />
+        <Setter Property="Background" Value="{DynamicResource Surface3}" />
     </Style>
     <Style Selector="Button.row-action:disabled">
         <Setter Property="Opacity" Value="1" />

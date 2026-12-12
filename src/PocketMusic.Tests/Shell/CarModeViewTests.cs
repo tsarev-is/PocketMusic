@@ -6,8 +6,10 @@ using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -54,8 +56,8 @@ public sealed class CarModeViewTests
             Task.FromException<Bitmap?>(new IOException("Cover read failed."));
     }
 
-    private static ShellHarness Start(CarHost host, double width = 360, double height = 800, double scale = 1, bool tileReadsFail = false) =>
-        ShellHarness.Create(tracks: 24, width: width, height: height, fontScale: scale, recommendations: true, configureRoots: (h, _) =>
+    internal static ShellHarness Start(CarHost host, double width = 360, double height = 800, double scale = 1, bool tileReadsFail = false, ThemeVariant? theme = null) =>
+        ShellHarness.Create(tracks: 24, width: width, height: height, fontScale: scale, theme: theme, recommendations: true, configureRoots: (h, _) =>
         {
             var lib = h.Library;
             UiCollection.Seed(lib).GetAwaiter().GetResult();
@@ -75,6 +77,28 @@ public sealed class CarModeViewTests
 
     private static Button ButtonNamed(Control root, string name) =>
         root.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
+
+    [AvaloniaTest]
+    public async Task DarkThemeTileLabelsUsePrimaryTextAndMeetContrast()
+    {
+        using var host = new CarHost();
+        await using var shell = Start(host, theme: ThemeVariant.Light);
+        host.Mode.OpenManually();
+        shell.Window.RequestedThemeVariant = ThemeVariant.Dark;
+        shell.Pump();
+
+        var tiles = shell.Get<UniformGrid>("CarTiles");
+        var primary = tiles.FindResource(ThemeVariant.Dark, "Text.Primary");
+        foreach (var title in new[] { "Продолжить", "Моё радио" })
+        {
+            var card = ButtonNamed(tiles, title);
+            var label = card.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == title);
+            var sample = ThemeContrastSweepTests.Measure(card).Single(s => s.Text == title);
+            Assert.That(sample.Ratio, Is.GreaterThanOrEqualTo(4.5), sample.ToString());
+            Assert.That(label.Foreground, Is.EqualTo(primary), title);
+            Assert.That(label.GetLogicalParent(), Is.SameAs(card.Content), title);
+        }
+    }
 
     [AvaloniaTest]
     [TestCase(1080, 2392, 4)]

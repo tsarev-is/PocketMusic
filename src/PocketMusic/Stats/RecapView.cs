@@ -75,6 +75,7 @@ public sealed class RecapView : UserControl
         var steps = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, Margin = new Thickness(16, 0) };
         foreach (var (button, column) in new[] { (_back, 0), (_next, 1) })
         {
+            button.Classes.Add("muted-disabled");
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             steps.Place(button, column);
         }
