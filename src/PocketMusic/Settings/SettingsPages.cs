@@ -58,6 +58,11 @@ public sealed record SettingsSoulseekRef : NavRef;
 public sealed record SettingsEqualizerRef : NavRef;
 
 /// <summary>
+/// «Анализ звучания» of «Рекомендации».
+/// </summary>
+public sealed record SettingsSoundRef : NavRef;
+
+/// <summary>
 /// Registers the Settings routes in the app shell.
 /// </summary>
 public static class SettingsPages
@@ -83,6 +88,8 @@ public static class SettingsPages
             model => new FolderSearchView((FolderSearchViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsEqualizerRef>(_ => services.GetRequiredService<EqualizerViewModel>(),
             model => new EqualizerView((EqualizerViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsSoundRef>(_ => services.GetRequiredService<SoundAnalysisViewModel>(),
+            model => new SoundAnalysisView((SoundAnalysisViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsSoulseekRef>(_ => services.GetRequiredService<SoulseekSettingsViewModel>(),
             model => new SoulseekSettingsView((SoulseekSettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsExtractorRef>(_ => services.GetRequiredService<ExtractorSettingsViewModel>(),

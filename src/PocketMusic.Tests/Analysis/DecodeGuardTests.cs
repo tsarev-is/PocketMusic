@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Analysis;
+using PocketMusic.Core.Diagnostics;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
@@ -262,7 +263,7 @@ public sealed class DecodeGuardTests
         var next = new DecodeGuard(_marks, NullLogger<DecodeGuard>.Instance, _ => null, pid =>
         {
             asked.Add(pid);
-            return true;
+            return Exit(pid, ProcessExit.PackageUpdated);
         });
 
         Assert.That(asked, Is.EqualTo(new[] { Environment.ProcessId, Environment.ProcessId }));
@@ -282,9 +283,34 @@ public sealed class DecodeGuardTests
         File.WriteAllText(Path.Combine(_marks, $"active-{Guid.NewGuid():N}.txt"), "analysis\n/old.mp3\n");
 
         var guard = new DecodeGuard(_marks, NullLogger<DecodeGuard>.Instance, _ => null,
-            pid => pid == 42 ? throw new InvalidOperationException("No record.") : pid != 41);
+            pid => pid == 42 ? throw new InvalidOperationException("No record.") : Exit(pid, pid == 41 ? ProcessExit.CrashNative : ProcessExit.UserRequested));
 
         Assert.That(guard.Held, Is.EquivalentTo(new[] { "/crashed.mp3", "/unknown.mp3", "/old.mp3" }));
+        Assert.That(Directory.GetFiles(_marks, "active-*.txt"), Is.Empty);
+    }
+
+    private static ProcessExit Exit(int pid, int reason, int status = 0) => new(DateTimeOffset.UnixEpoch, pid, reason, status, null, 0, 0, 400);
+
+    [TestCase(ProcessExit.LowMemory, 0, true)]
+    [TestCase(ProcessExit.Signaled, 9, true)]
+    [TestCase(ProcessExit.Other, 0, true)]
+    [TestCase(ProcessExit.Signaled, 11, false)]
+    [TestCase(ProcessExit.CrashNative, 11, false)]
+    [TestCase(ProcessExit.Crash, 0, false)]
+    [TestCase(ProcessExit.Anr, 0, false)]
+    [TestCase(ProcessExit.ExitSelf, 0, false)]
+    [TestCase(0, 0, false)]
+    public void AFileGoesBackToItsQueueWhenTheSystemTookTheProcessAndIsHeldWhenTheDecoderCrashed(int reason, int status, bool goesBack)
+    {
+        var first = Guard(_marks);
+        first.Enter("analysis", "/measured.mp3");
+        first.Enter("sound", "/heard.mp3");
+        // Nothing counts the attempts of a comparison: a file that eats the memory would end one process after another.
+        first.Enter("copy", "/compared.mp3");
+
+        var next = new DecodeGuard(_marks, NullLogger<DecodeGuard>.Instance, _ => null, pid => Exit(pid, reason, status));
+
+        Assert.That(next.Held, Is.EquivalentTo(goesBack ? ["/compared.mp3"] : new[] { "/measured.mp3", "/heard.mp3", "/compared.mp3" }));
         Assert.That(Directory.GetFiles(_marks, "active-*.txt"), Is.Empty);
     }
 

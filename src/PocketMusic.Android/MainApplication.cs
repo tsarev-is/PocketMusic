@@ -156,8 +156,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<ILogger<PocketMusic.Core.Analysis.DecodeGuard>>(),
             // Private files (staged downloads) are checked directly; a collection file is forgotten when the library loses it.
             path => CollectionPaths.IsInside(Path.GetFullPath(path), context.ApplicationInfo!.DataDir!) ? File.Exists(path) : null,
-            // A force stop or an update during a decode is not a death on the file.
-            pid => Diagnostics.AndroidProcessExits.StoppedFromOutside(context, pid)));
+            // A force stop, an update or a lack of memory during a decode is not a death on the file.
+            pid => Diagnostics.AndroidProcessExits.Find(context, pid)));
         services.AddSingleton<PocketMusic.Core.Analysis.DecodeRecovery>(sp => new(sp.GetRequiredService<PocketMusic.Core.Analysis.DecodeGuard>(),
             sp.GetRequiredService<PocketMusic.Core.Analysis.AnalysisStore>(),
             path => CollectionPaths.IsInside(Path.GetFullPath(path), context.ApplicationInfo!.DataDir!),
@@ -169,6 +169,21 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Analysis.IAnalysisConditions, Analysis.AnalysisConditions>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisPreferences>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisStore>();
+        // How the tracks sound. Another set of models is another IEmbeddingModel. The download is offered only by a build
+        // with SoundModelDownload=true (build/onnxruntime.targets).
+        services.AddSingleton<PocketMusic.Core.Analysis.Sound.IEmbeddingModel>(new Analysis.QuietEmbeddingModel(new Analysis.OnnxEmbeddingModel()));
+        services.AddSingleton<PocketMusic.Core.Analysis.Sound.ISoundDecoder>(s => s.GetRequiredService<Analysis.MediaCodecDecoder>());
+        services.AddSingleton<PocketMusic.Core.Analysis.Sound.SoundStore>();
+        services.AddSingleton(sp => new PocketMusic.Core.Analysis.Sound.SoundModelInstaller(
+            sp.GetRequiredService<PocketMusic.Core.Analysis.Sound.IEmbeddingModel>().Spec,
+            Path.Combine(sp.GetRequiredService<IAppDirectories>().NoBackupDirectory, "models"),
+            sp.GetRequiredService<PocketMusic.Core.Networking.OutboundHttpClientFactory>().CreateClient(),
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.IDownloadFiles>().FreeSpace, sp.GetRequiredService<INetworkStatus>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<PocketMusic.Core.Analysis.Sound.SoundModelInstaller>>(),
+            mayDownload: System.Reflection.CustomAttributeExtensions.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>(typeof(MainApplication).Assembly)
+                .FirstOrDefault(a => a.Key == "SoundModelDownload")?.Value == "true"));
+        services.AddSingleton<PocketMusic.Core.Analysis.Sound.SoundAnalysis>();
+        services.AddSingleton<PocketMusic.Core.Analysis.Sound.SoundWork>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisWork>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisJobQueue>();
         services.AddSingleton<Analysis.AnalysisJobs>();
@@ -420,6 +435,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Recommendations.Evaluation.RecommendationMetrics>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Evaluation.IPopularityObserver, PocketMusic.Core.Recommendations.Evaluation.PopularityScale>();
         services.AddSingleton<PocketMusic.Recommendations.RecommendationActions>();
+        services.AddTransient<PocketMusic.Settings.SoundAnalysisViewModel>();
         services.AddTransient<PocketMusic.Recommendations.RecommendationSettingsViewModel>();
 
         // Generated lists, radio, smart shuffle and «Автопродолжение». Only the feed of new releases and the night
@@ -466,6 +482,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IImportNavigator, PocketMusic.Library.LibraryImportNavigator>();
         services.AddSingleton<MiniPlayerViewModel>();
         services.AddSingleton<QueueSheetViewModel>();
+        services.AddSingleton<ITrackSoundSource, LibraryTrackSound>();
         services.AddSingleton<NowPlayingViewModel>();
         services.AddSingleton<ITrackDetailsPresenter>(sp => sp.GetRequiredService<NowPlayingViewModel>());
         services.AddSingleton<PlaybackMessagePresenter>();

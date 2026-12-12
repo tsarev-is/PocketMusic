@@ -5,12 +5,37 @@ namespace PocketMusic.Core.Metadata.Outbound;
 
 internal static class OutboundRegistry
 {
-    internal static OutboundProvider? HttpProvider(OutboundOperation? operation, Uri uri, HttpMethod method, bool redirect)
+    /// <summary>
+    /// The provider an operation may ask at an address, or <see langword="null"/> when it may not.
+    /// </summary>
+    /// <param name="operation">
+    /// The action of the owner or of the background work.
+    /// </param>
+    /// <param name="uri">
+    /// The address.
+    /// </param>
+    /// <param name="method">
+    /// The method of the request.
+    /// </param>
+    /// <param name="redirect">
+    /// Whether a server sent the request here.
+    /// </param>
+    /// <param name="models">
+    /// The files of the sound models this app pins; without them the download of a model has no address at all.
+    /// </param>
+    internal static OutboundProvider? HttpProvider(OutboundOperation? operation, Uri uri, HttpMethod method, bool redirect,
+        IReadOnlyList<Analysis.Sound.SoundModelFile>? models = null)
     {
         if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
             return null;
 
         var path = uri.AbsolutePath;
+        // «Скачать модель»: the pinned addresses and nothing else; Hugging Face hands its files over to its own storage.
+        if (operation == OutboundOperation.SoundModelDownload)
+            return method != HttpMethod.Get ? null
+                : redirect ? uri.IdnHost.EndsWith(".hf.co", StringComparison.Ordinal) ? OutboundProvider.HuggingFace : null
+                : models?.FirstOrDefault(file => file.Source == uri)?.Provider;
+
         if (operation == OutboundOperation.MusicLinkResolve)
             return method == HttpMethod.Get && !redirect && uri.Fragment.Length == 0 ? MusicProvider(uri) : null;
 

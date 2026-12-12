@@ -61,6 +61,14 @@ public sealed record ProcessExit(DateTimeOffset Time, int Pid, int Reason, int S
     /// </summary>
     public const int Anr = 6;
     /// <summary>
+    /// <c>REASON_PERMISSION_CHANGE</c>.
+    /// </summary>
+    public const int PermissionChange = 8;
+    /// <summary>
+    /// <c>REASON_EXCESSIVE_RESOURCE_USAGE</c>.
+    /// </summary>
+    public const int ExcessiveResourceUsage = 9;
+    /// <summary>
     /// <c>REASON_USER_REQUESTED</c>.
     /// </summary>
     public const int UserRequested = 10;
@@ -68,6 +76,42 @@ public sealed record ProcessExit(DateTimeOffset Time, int Pid, int Reason, int S
     /// <c>REASON_USER_STOPPED</c>.
     /// </summary>
     public const int UserStopped = 11;
+    /// <summary>
+    /// <c>REASON_DEPENDENCY_DIED</c>.
+    /// </summary>
+    public const int DependencyDied = 12;
+    /// <summary>
+    /// <c>REASON_OTHER</c>: the system ended the process for a reason of its own.
+    /// </summary>
+    public const int Other = 13;
+    /// <summary>
+    /// <c>REASON_FREEZER</c>.
+    /// </summary>
+    public const int Freezer = 14;
+    /// <summary>
+    /// <c>REASON_PACKAGE_STATE_CHANGE</c>.
+    /// </summary>
+    public const int PackageStateChange = 15;
+    /// <summary>
+    /// <c>REASON_PACKAGE_UPDATED</c>.
+    /// </summary>
+    public const int PackageUpdated = 16;
+
+    private const int Kill = 9;
+
+    /// <summary>
+    /// Whether the owner (force stop, removed task) or an app update ended the process.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsStoppedFromOutside => Reason is UserRequested or UserStopped or PackageUpdated;
+
+    /// <summary>
+    /// Whether the system ended the process to have its memory or for another reason of its own. A phone that cannot report a lack of memory
+    /// reports the signal <c>SIGKILL</c> instead; a crash never ends with that one.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsReclaimedBySystem => Reason is LowMemory or PermissionChange or ExcessiveResourceUsage or DependencyDied or Other or Freezer
+        or PackageStateChange || Reason == Signaled && Status == Kill;
 
     /// <summary>
     /// The Android name of the reason, for the log.

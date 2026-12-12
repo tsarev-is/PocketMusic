@@ -77,6 +77,7 @@
     <ItemGroup>
         <PackageReference Include="Avalonia.Android" />
         <PackageReference Include="Xamarin.AndroidX.Palette" />
+        <PackageReference Include="Microsoft.ML.OnnxRuntime" />
         <!-- Align Lifecycle consumers with the AndroidX Core version required by Palette. -->
         <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" />
         <PackageReference Include="Xamarin.AndroidX.Lifecycle.ViewModelSavedState" />
@@ -104,6 +105,7 @@
 
     <Import Project="..\..\build\extractor.targets" />
     <Import Project="..\..\build\pmaudio.targets" />
+    <Import Project="..\..\build\onnxruntime.targets" />
 
     <!-- Computes ApplicationVersion (versionCode) from ApplicationDisplayVersion; must stay the last import. -->
     <Import Project="..\..\build\Versioning.targets" />

@@ -38,6 +38,17 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         _never = Row(RecommendationTexts.NeverPlay, "NeverRow", model.OpenNever);
         var reset = new SettingsRow(RecommendationTexts.Reset, Strings.SettingsAction, OpenReset) { Name = "ResetProfileRow" };
         Children.AddRange([SettingsLayout.Heading(RecommendationTexts.Title, "Title2", 2), _novelty, _versions, _languages, _years, _never, reset]);
+        if (model.Sound is { } analysis)
+        {
+            var sound = Row(SoundTexts.Title, "SoundAnalysisRow", model.OpenSound);
+            sound.PlaceValueBelowLabel = true;
+            Children.Insert(Children.IndexOf(reset), sound);
+            void ShowStatus() => sound.Value = analysis.Status;
+            ShowStatus();
+            ViewLifetime.Observe(this, analysis, _ => ShowStatus());
+            ViewLifetime.While(this, analysis.StartObserving, analysis.StopObserving);
+        }
+
         Refresh();
         ViewLifetime.Observe(this, model, _ => Refresh());
         ViewLifetime.While(this, model.StartObserving, model.StopObserving);

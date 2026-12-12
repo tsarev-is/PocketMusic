@@ -226,6 +226,11 @@ public sealed class OutboundIntent
         return new AutomaticScope(previous);
     }
 
+    /// <summary>
+    /// «Скачать модель», on any network: the owner saw the size and pressed the button.
+    /// </summary>
+    internal static OutboundIntent SoundModel() => new(OutboundOperation.SoundModelDownload);
+
     internal static OutboundIntent Update(bool automatic) => new(OutboundOperation.ExtractorUpdate, wifiOnly: automatic, automatic);
 }
 

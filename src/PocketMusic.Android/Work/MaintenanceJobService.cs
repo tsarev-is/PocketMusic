@@ -28,7 +28,7 @@ public class MaintenanceJobService : JobService
         if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId
                 or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
-            && parameters.JobId is not (>= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)))
+            && !AnalysisJobs.IsJob(parameters.JobId)))
             return false;
 
         var run = new MaintenanceRun();
@@ -46,7 +46,7 @@ public class MaintenanceJobService : JobService
         {
             if (parameters is not null && _jobs.Remove(parameters.JobId, out var run))
             {
-                bool finishFile = parameters.JobId is AnalysisJobs.Imports or AnalysisJobs.Collection &&
+                bool finishFile = parameters.JobId is AnalysisJobs.Imports or AnalysisJobs.Collection or AnalysisJobs.Sound &&
                     (StopReason)parameters.StopReason is StopReason.ConstraintCharging or StopReason.ConstraintBatteryNotLow;
                 run.Stopping = finishFile ? run.Cancellation.CancelAsync() :
                     Task.WhenAll(run.Cancellation.CancelAsync(), run.ActiveFile.CancelAsync());
@@ -75,8 +75,8 @@ public class MaintenanceJobService : JobService
             // of the wishlist take the turn for each of their steps, the batches and the AcoustID lookups for their own requests; the backup,
             // the decoding, the taste of the recommendations, the generated lists and the recaps need none.
             if (parameters.JobId is not (UpgradeJobs.JobId or WishlistRecheckJobs.JobId or BackupScheduler.BackupJobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId
-                    or >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup
                     or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
+                && !AnalysisJobs.IsJob(parameters.JobId)
                 && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
                 && (!EditionScheduler.IsJob(parameters.JobId) || EditionScheduler.UsesNetwork(parameters.JobId)))
                 turn = await services.GetRequiredService<PocketMusic.Core.Platform.BackgroundNetwork>().EnterAsync(cancellation.Token).ConfigureAwait(false);
@@ -134,7 +134,7 @@ public class MaintenanceJobService : JobService
                     reschedule = true;
                 }
             }
-            else if (parameters.JobId is >= AnalysisJobs.Imports and <= AnalysisJobs.Lookup)
+            else if (AnalysisJobs.IsJob(parameters.JobId))
             {
                 reschedule = true;
                 analysisDelay = await services.GetRequiredService<AnalysisJobs>().RunAsync(parameters.JobId, cancellation.Token, activeFile.Token).ConfigureAwait(false);

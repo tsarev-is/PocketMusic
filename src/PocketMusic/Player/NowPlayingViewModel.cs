@@ -59,6 +59,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     private readonly ITrackFacts? _facts;
     private readonly IHaptics? _haptics;
     private readonly Core.Analysis.AnalysisStore? _analysis;
+    private readonly ITrackSoundSource? _sound;
     private readonly ITrackEnrichment? _enrichment;
     private readonly ITrackMenuPresenter? _menu;
     private readonly IAccessibilityAnnouncer? _announcer;
@@ -138,8 +139,10 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         TimeProvider? clock = null,
         Core.Analysis.AnalysisStore? analysis = null,
         RecommendationActions? recommendations = null,
-        Settings.EqualizerViewModel? equalizer = null)
+        Settings.EqualizerViewModel? equalizer = null,
+        ITrackSoundSource? sound = null)
     {
+        _sound = sound;
         Recommendations = recommendations;
         Equalizer = equalizer;
         _lyricsFinder = lyricsFinder;
@@ -624,6 +627,16 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             _logger.LogWarning(exception, "The MusicBrainz state of track {Track} could not be read.", trackId);
         }
 
+        TrackSoundSection? sound = null;
+        try
+        {
+            sound = _sound is null || details is null ? null : await _sound.GetAsync(trackId, details.AnalysisState);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The sound of track {Track} could not be read.", trackId);
+        }
+
         // The credits and the playlists are read from the phone; the network is asked only by «Загрузить кредиты».
         CreditsSectionModel? credits = null;
         IReadOnlyList<TrackPlaylist>? playlists = null;
@@ -647,7 +660,8 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             MusicBrainz = row,
             Credits = credits,
             Playlists = playlists,
-            CheckAgain = details is { AnalysisState: Core.Analysis.AnalysisState.Failed or Core.Analysis.AnalysisState.Unsupported } && _analysis != null ? () => _analysis.CheckAgainAsync(details.FileId) : null,
+            Sound = sound,
+            CheckAgain = details is not null && (details.AnalysisState is Core.Analysis.AnalysisState.Failed or Core.Analysis.AnalysisState.Unsupported || sound?.CanRetry == true) && _analysis != null ? () => _analysis.CheckAgainAsync(details.FileId) : null,
             Recognize = details is { CanRecognize: true } && _analysis != null ? () => _analysis.RecognizeAsync(details.FileId) : null,
         };
     }

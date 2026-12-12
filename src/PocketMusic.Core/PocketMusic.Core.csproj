@@ -27,6 +27,8 @@
     <ItemGroup>
         <!-- Schema migrations NNNN_<name>.sql, applied in order by MigrationRunner. -->
         <EmbeddedResource Include="Library\Migrations\*.sql" LogicalName="PocketMusic.Core.Library.Migrations.%(Filename)%(Extension)" />
+        <!-- The names of the styles in the order of the outputs of Discogs-EffNet. -->
+        <EmbeddedResource Include="Analysis\Sound\discogs-styles.txt" LogicalName="PocketMusic.Core.Analysis.Sound.discogs-styles.txt" />
     </ItemGroup>
 
     <ItemGroup>

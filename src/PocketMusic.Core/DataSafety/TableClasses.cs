@@ -206,6 +206,10 @@ public static class TableClasses
 
         // A digest of the listening history, as private as the history itself.
         ["recap"] = TableClass.Private,
+
+        // How the owner's music sounds; the vectors and the basis they are packed in go together.
+        ["track_vec"] = TableClass.Private,
+        ["sound_basis"] = TableClass.Private,
     };
 
     /// <summary>

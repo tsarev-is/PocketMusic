@@ -81,7 +81,7 @@ internal static class SmartRuleCompiler
                 "last_played" => Date("ls.last_played_at_utc"),
                 "favorite" => $"{negation}EXISTS(SELECT 1 FROM feedback fb WHERE fb.target_type='recording' AND fb.target_id=t.recording_id AND fb.kind='like')",
                 "playlist" => $"{negation}EXISTS(SELECT 1 FROM playlist_item i JOIN playlist p ON p.id=i.playlist_id WHERE p.id={Bind(value.GetInt64())} AND p.kind IN ('manual','imported') AND i.track_id=t.id)",
-                "bpm" => SmartPlaylistService.HasTempoData(c) ? Numeric("(SELECT max(v.bpm) FROM track_vec v WHERE v.recording_id=t.recording_id AND v.bpm>0)") : "0",
+                "bpm" => SmartPlaylistService.HasTempoData(c) ? Numeric($"(SELECT v.bpm FROM track_vec v WHERE v.recording_id=t.recording_id AND v.bpm>0 AND v.model={Analysis.Sound.SoundStore.ActiveModel})") : "0",
                 _ => throw new ArgumentException("Unknown field."),
             };
         }

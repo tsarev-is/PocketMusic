@@ -263,6 +263,24 @@ public sealed class SmartPlaylistTests
     }
 
     [Test]
+    public async Task ATempoRuleFollowsTheSoundAnalysis()
+    {
+        await using var rig = await Analysis.Sound.SoundRig.CreateAsync();
+        using var service = new SmartPlaylistService(rig.Library.Writer, rig.Library.Time, new(rig.Library.Writer, rig.Library.Time), rig.Library.Events, favorites);
+        for (var i = 1; i <= 2; i++) await rig.AddAsync(i, analyzed: true);
+        rig.Answer = (path, _) => Analysis.Sound.SoundRig.Describe(path, path.EndsWith("1.mp3", StringComparison.Ordinal) ? 90 : 124);
+        var id = await service.SaveAsync("Быстрое", new("all", [SmartRule.Number("bpm", "gte", 120)], new()));
+        int Count() => rig.Library.Read(c => SmartPlaylistService.Count(c, id, rig.Library.Time, service));
+        Assert.That(Count(), Is.Zero);
+        Assert.That(await service.TempoPercentAsync(), Is.Null);
+
+        await rig.Sound.RunAsync(default);
+
+        Assert.That(Count(), Is.EqualTo(1), "the count kept for a minute is dropped");
+        Assert.That(await service.TempoPercentAsync(), Is.EqualTo(100));
+    }
+
+    [Test]
     public async Task SharedCountsFollowEventsEvenWithoutAnOpenScreen()
     {
         await UiCollection.Seed(lib, 3);

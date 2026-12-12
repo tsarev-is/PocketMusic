@@ -41,3 +41,21 @@ typedef struct Comparison {
 struct Analyzer *pm_comparison_new(uint32_t rate, uint32_t channels);
 
 int32_t pm_compare(const struct Analyzer *current, const struct Analyzer *candidate, struct Comparison *out);
+
+typedef struct Mel Mel;
+
+typedef struct MelOutput {
+  const float *data;
+  uintptr_t frames;
+  uint32_t bands;
+} MelOutput;
+
+/* recipe: 1 = MusiCNN and Discogs-EffNet (16 kHz, 96 bands), 2 = Beat This! (22050 Hz, 128 bands). */
+struct Mel *pm_mel_new(uint32_t recipe, uint32_t rate, uint32_t channels, uintptr_t limit);
+
+/* Returns 1 when the limit of frames is reached, 0 when more is taken, a negative code on an error. */
+int32_t pm_mel_feed(struct Mel *h, const float *pcm, uintptr_t frames);
+
+int32_t pm_mel_finish(struct Mel *h, struct MelOutput *out);
+
+int32_t pm_mel_free(struct Mel *h);

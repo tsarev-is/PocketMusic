@@ -110,4 +110,9 @@ public enum OutboundOperation
     /// downloaded; under a numbered consent of its own.
     /// </summary>
     WishlistRecheck,
+
+    /// <summary>
+    /// «Скачать модель»: the pinned files of the sound models, by a press of the owner. Nothing about the owner or the music goes out.
+    /// </summary>
+    SoundModelDownload,
 }

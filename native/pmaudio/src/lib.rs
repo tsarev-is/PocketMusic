@@ -1,4 +1,5 @@
 mod comparison;
+mod mel;
 
 use ebur128::{EbuR128, Mode};
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};

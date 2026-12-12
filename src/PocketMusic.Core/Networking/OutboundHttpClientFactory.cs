@@ -7,7 +7,13 @@ namespace PocketMusic.Core.Networking;
 /// <summary>
 /// Creates HTTP clients that enforce the outbound registry on every request and redirect.
 /// </summary>
-public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
+/// <param name="boundary">
+/// The audit and the permissions.
+/// </param>
+/// <param name="soundModel">
+/// The sound models this app pins: the addresses «Скачать модель» may ask. Without it no model can be downloaded.
+/// </param>
+public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysis.Sound.IEmbeddingModel? soundModel = null)
 {
     /// <summary>
     /// Required request option identifying the action that authorized the request.
@@ -71,7 +77,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
     internal HttpClient CreateClient(HttpMessageHandler transport, Func<HttpMessageHandler, HttpMessageHandler>? decorate = null)
     {
         var dispatch = new GrantDispatch(boundary, transport);
-        var client = new HttpClient(new AllowedRedirects(boundary, decorate?.Invoke(dispatch) ?? dispatch)) { Timeout = Timeout.InfiniteTimeSpan };
+        var client = new HttpClient(new AllowedRedirects(boundary, soundModel?.Spec.Files, decorate?.Invoke(dispatch) ?? dispatch)) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("PocketMusic", "1"));
         return client;
     }
@@ -88,7 +94,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
         }
     }
 
-    private sealed class AllowedRedirects(OutboundBoundary boundary, HttpMessageHandler transport) : DelegatingHandler(transport)
+    private sealed class AllowedRedirects(OutboundBoundary boundary, IReadOnlyList<Analysis.Sound.SoundModelFile>? models, HttpMessageHandler transport) : DelegatingHandler(transport)
     {
         protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken token) =>
             SendAsync(request, token).GetAwaiter().GetResult();
@@ -109,7 +115,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
             OutboundProvider? origin = null;
             for (var hop = 0; ; hop++)
             {
-                var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0);
+                var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models);
                 if (intent is null || provider is null || request.Headers.Host is not null || request.Method == HttpMethod.Get && request.Content is not null ||
                     intent.Operation == OutboundOperation.MusicLinkResolve && request.Headers.Any(h => h.Key != "User-Agent") ||
                     origin is not null && origin != provider ||
@@ -128,7 +134,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary)
                     else
                         redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
                     if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview
-                        or OutboundOperation.WishlistRecheck)
+                        or OutboundOperation.WishlistRecheck || intent.Operation == OutboundOperation.SoundModelDownload)
                         redirected.Headers.Range = request.Headers.Range;
                 }
                 // Every request of paced work waits for its source here, whoever sends it; a redirect is the answer to the same request.

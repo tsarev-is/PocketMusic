@@ -84,6 +84,38 @@ The native analyzer uses [ebur128 0.1.11](https://crates.io/crates/ebur128/0.1.1
 [RustFFT 6.4.1](https://crates.io/crates/rustfft/6.4.1) (MIT or Apache-2.0).
 The complete resolved dependency versions are in `native/pmaudio/Cargo.lock`.
 
+## Sound models
+
+[ONNX Runtime 1.32.0](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0) (MIT) runs the models on the phone. Its official builds
+send usage events to Microsoft by default. PocketMusic removes the provider that starts them from the manifest and switches the rest off before
+the library loads.
+
+The models are not in the repository or in the APK. The app downloads them by a press of «Скачать модель» and compares each with its pinned
+SHA-256.
+
+| File and source | Bytes | SHA-256 | License |
+| --- | --- | --- | --- |
+| [discogs-effnet-bsdynamic-1.onnx](https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx) | 18,027,718 | `a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c` | CC BY-NC-SA 4.0 |
+| [mood_aggressive-discogs-effnet-1.onnx](https://essentia.upf.edu/models/classification-heads/mood_aggressive/mood_aggressive-discogs-effnet-1.onnx) | 514,107 | `de36550b5d1660791ad732ed6de6ebfdc3e65dcf50b928b2578ddf103dbfb400` | CC BY-NC-SA 4.0 |
+| [mood_happy-discogs-effnet-1.onnx](https://essentia.upf.edu/models/classification-heads/mood_happy/mood_happy-discogs-effnet-1.onnx) | 514,097 | `0ca322819ef137b4b87e9866bffe7370a630e6f1165184ec106326cef6f81e06` | CC BY-NC-SA 4.0 |
+| [mood_party-discogs-effnet-1.onnx](https://essentia.upf.edu/models/classification-heads/mood_party/mood_party-discogs-effnet-1.onnx) | 514,097 | `c50ac2106ec2f209dd04ad48756582df0e3f3512235310d1a4a3fcc453745f04` | CC BY-NC-SA 4.0 |
+| [mood_relaxed-discogs-effnet-1.onnx](https://essentia.upf.edu/models/classification-heads/mood_relaxed/mood_relaxed-discogs-effnet-1.onnx) | 514,101 | `8ba6515a1e5943a72b3b475e3a25fc7a2ff04142c3eaa6aa0716fca371efdfff` | CC BY-NC-SA 4.0 |
+| [mood_sad-discogs-effnet-1.onnx](https://essentia.upf.edu/models/classification-heads/mood_sad/mood_sad-discogs-effnet-1.onnx) | 514,093 | `1a50d11c23181bdfdeabc7d6032a2dad829dfc19c3776d2ee57ef1724cb08805` | CC BY-NC-SA 4.0 |
+| [danceability-discogs-effnet-1.onnx](https://essentia.upf.edu/models/classification-heads/danceability/danceability-discogs-effnet-1.onnx) | 514,101 | `9ce9b8c44f1dd5df5ffc124e5d41d67acf254232c1b90c7e057e079ab7cead73` | CC BY-NC-SA 4.0 |
+| [voice_instrumental-discogs-effnet-1.onnx](https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-discogs-effnet-1.onnx) | 514,114 | `20155e4c439714b0c45c08644b73c8e12d9dccb173bd4ab9934bf1e5aee837ca` | CC BY-NC-SA 4.0 |
+| [msd-musicnn-1.onnx](https://essentia.upf.edu/models/feature-extractors/musicnn/msd-musicnn-1.onnx) | 3,168,334 | `49668ffec47e52e94b96f45930bb46a28a1368d4bdfb5c05378fa834aca616e1` | CC BY-NC-SA 4.0 |
+| [deam-msd-musicnn-2.onnx](https://essentia.upf.edu/models/classification-heads/deam/deam-msd-musicnn-2.onnx) | 82,032 | `2cb8f33f188d73fcb651f7c065b049959166c7852f454a59c13e66fe2c092bde` | CC BY-NC-SA 4.0 |
+| [beat_this_small0.onnx](https://huggingface.co/jenila-ai/beat-this-small0-onnx/resolve/a1e1e4a99a55e167f4a7dc2df254ae404c2729ec/beat_this_small0.onnx) | 10,401,066 | `1dbbac9e2410debf083d4002f2c2b12b61a42b3cde9b0f6fb27cc9e1b61e7517` | MIT |
+
+- The Essentia models (version 1 of Discogs-EffNet and its heads, version 1 of MusiCNN, version 2 of the arousal and valence head) are by the
+  Music Technology Group, Universitat Pompeu Fabra. The [page of the models](https://essentia.upf.edu/models.html) names CC BY-NC-SA 4.0. The
+  licence file beside them is titled «Attribution-NonCommercial-NoDerivatives», but links to BY-NC-SA and allows adaptation. **This is not
+  settled**, so a build does not offer the download unless `SoundModelDownload` is `true`. Essentia itself (AGPL-3.0) is not used: the
+  spectrogram in `native/pmaudio/src/mel.rs` is written from the published parameters and checked against numbers Essentia printed on a PC.
+- `beat_this_small0.onnx` is an export of the checkpoint `small0` of [Beat This!](https://github.com/CPJKU/beat_this) (MIT, Institute of
+  Computational Perception, JKU Linz) by the Hugging Face account `jenila-ai`, revision `a1e1e4a`.
+- `src/PocketMusic.Core/Analysis/Sound/discogs-styles.txt` lists the 400 styles of Discogs in the order of the outputs of Discogs-EffNet.
+
 ## Placeholder artwork
 
 The WebP pictures in `src/PocketMusic/Assets/Placeholders` are 512 px square. The six covers

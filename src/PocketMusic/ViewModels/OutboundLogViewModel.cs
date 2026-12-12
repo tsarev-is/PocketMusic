@@ -106,6 +106,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.CoverFromSources => Strings.CoverSourcesTitle,
             OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => Texts.FollowTexts.PrivacyNewReleases,
             OutboundOperation.DiscoveryCandidates => Texts.EditionTexts.Candidates,
+            OutboundOperation.SoundModelDownload => Texts.SoundTexts.Operation,
             _ => entry.OperationKey ?? Strings.PrivacyUnknownOperation,
         };
         var provider = entry.ProviderName ?? entry.Provider switch
@@ -115,6 +116,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundProvider.YandexMusic => "Яндекс Музыка",
             OutboundProvider.CoverArtArchive => Strings.PrivacyCoverArtArchive,
             OutboundProvider.Lrclib => Strings.PrivacyLrclib,
+            OutboundProvider.HuggingFace => "Hugging Face",
             OutboundProvider.ExtractorSite => Strings.PrivacyExtractorSite,
             null => Strings.PrivacyUnknownProvider,
             _ => entry.Provider.ToString(),

@@ -96,6 +96,12 @@
     "resource": "Licenses/DotNet.txt"
   },
   {
+    "name": "Microsoft.ML.OnnxRuntime",
+    "version": "1.32.0",
+    "spdx": "MIT",
+    "resource": "Licenses/OnnxRuntime.txt"
+  },
+  {
     "name": "SkiaSharp",
     "version": "3.119.4",
     "spdx": "MIT",
@@ -508,5 +514,17 @@
     "version": "10.0.2",
     "spdx": "GPL-3.0-only + Additional Terms",
     "resource": "Licenses/Soulseek.txt"
+  },
+  {
+    "name": "Discogs-EffNet, MusiCNN (Essentia models)",
+    "version": "1",
+    "spdx": "CC-BY-NC-SA-4.0",
+    "resource": "Licenses/EssentiaModels.txt"
+  },
+  {
+    "name": "Beat This!",
+    "version": "small0",
+    "spdx": "MIT",
+    "resource": "Licenses/BeatThis.txt"
   }
 ]

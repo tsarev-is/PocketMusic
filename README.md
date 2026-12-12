@@ -149,8 +149,9 @@ older version are trimmed at start, so the whole log stays within 4 MB. Every ba
 `DecodeGuard` (`MediaCodecDecoder` per opened file, `GuardedMediaVerifier` for download checks) in `files/decode-guard`;
 without a durable mark the decode does not run. A mark left by a dead process holds the file back: `DecodeRecovery`
 gives a pending analysis «Анализ прервался: приложение закрылось» at start, a download or replacement ends «Проверка
-прервалась» and keeps its staged file, and only the owner's retry releases it. Register new decode paths through the
-guard. Never read a `MediaCodec` input buffer after `QueueInputBuffer`.
+прервалась» and keeps its staged file, and only the owner's retry releases it. An end from outside is no fault of the file: after a force
+stop or an update nothing is held, and after the system took the process (`LowMemory` and the like) the analysis and the
+sound take the file again, up to three attempts. Register new decode paths through the guard. Never read a `MediaCodec` input buffer after `QueueInputBuffer`.
 
 Cover refreshes capture their permission number when the work starts. Switching off «Обложки из источников»
 commits a new number before cancelling queued and active requests. The HTTP boundary validates the permission,
@@ -581,6 +582,36 @@ Track details use the effective bitrate measured from audio packets and decoded 
 Copy verification compares complete local files in three active-audio windows. Replacement fingerprints stay on the phone. The replacement is measured in staging, and the switch saves the new loudness, recomputes album gain, and assigns the lyric offset to the new file. The player follows the offset of the file that is playing. Candidates that qualify for replacement require owner confirmation while the calibration gate is closed.
 
 The device decoder matrix includes HE-AAC with an early output-format change and a deliberately truncated stream.
+
+### How a track sounds
+
+«Настройки → Рекомендации → Анализ звучания» downloads a set of models by a press (about 35 MB) and then describes every recording on the phone: a vector of the sound, up to five styles, five moods, voice or instrumental, danceability, arousal, valence and the tempo. «О треке» shows it as «124 BPM · Энергичное · С вокалом · Synth-pop, Electro», and the tempo rules of smart playlists use it. Nothing about the music leaves the phone, and the results go only into the encrypted part of a backup.
+
+**The download is off in a normal build.** The licence of the Essentia models is not settled ([notices](THIRD-PARTY-NOTICES.md#sound-models)), and the speed and the quality on the owner's phone are not measured yet. Without the download the app shows nothing of this feature. To build with it:
+
+```bash
+dotnet build src/PocketMusic.Android -c Release -p:SoundModelDownload=true
+```
+
+- **Files.** The addresses, sizes and SHA-256 are pinned in `DiscogsEffNet.cs`. A file is used only after its hash matches, at the installation and before every portion of work. The mark `installed` is written after all of them matched; files without it are an unfinished download, and «Продолжить» checks them again. The app may ask only the addresses of the set it registers as `IEmbeddingModel`. The files are in `noBackupFilesDir/models/<version>`.
+- **One pass.** A new track is decoded once for the loudness, the fingerprint and the models. Recordings analyzed before the model came are heard by a job of their own (7203) under the conditions of the collection analysis.
+- **The front end is part of the version.** `native/pmaudio/src/mel.rs` resamples to 16 kHz with the linear converter the model page asks for. Another resampler moves the vector of a track below cosine 0.99, so any change there needs a new `Id` in `DiscogsEffNet.Spec`.
+- **Another model** is another `IEmbeddingModel` with its own `SoundModelSpec`. Its rows are written beside the old ones, and the reads (the tempo rules of smart playlists too) switch in one transaction when it has heard the whole collection.
+- **Storage.** A vector is 1280 half floats. After 1 000 recordings the app finds 128 directions and keeps every vector in those.
+- **Limits.** Thirty windows of 2 s spread over the track give the vector, the middle 30 s give the tempo, and at most the first 15 minutes are heard. A track shorter than 2 s gets no description; one shorter than the 3 s window of arousal and valence is repeated to fill it. A track without a steady beat has no tempo: «О треке» says «Темп не определён», and a tempo rule does not match it.
+- **No telemetry.** The official ONNX Runtime sends usage events to Microsoft. The manifest removes its start-up provider, `OnnxRuntimeHost` sets `ORT_DISABLE_TELEMETRY` before the library loads, and the build fails with `PMX010` when the provider is back.
+
+Besides the host library, the comparison with the reference needs the model files and, for the corpus, the tracks of the reference corpus with `corpus-reference.json`. Tests without their files are skipped.
+
+```bash
+LD_LIBRARY_PATH="$CARGO_TARGET_DIR/release" POCKETMUSIC_NATIVE_TESTS=1 \
+POCKETMUSIC_SOUND_MODELS=/path/to/models POCKETMUSIC_SOUND_REFERENCE=/path/to/reference \
+dotnet test src/PocketMusic.Tests --filter FullyQualifiedName~SoundModelReferenceTests
+```
+
+`stereo.sound.json` holds what Essentia 2.1b6 says about `stereo.wav`: eight rows of the spectrogram, the vector and the answers of the heads.
+
+### Desktop references
 
 The desktop references in `tests/data/analysis/` contain 16-second mono 11.025 kHz and stereo 48 kHz extracts of generated audio with their FFmpeg EBU R128 summary and raw fpcalc fingerprint. Acceptance is within 0.1 LU and 0.2 dBTP, with at least 95% of fingerprint bits matching. For Opus true peak, compare measurements on the same Android-decoded PCM. The decoder's treatment of clipped peaks can differ from FFmpeg.
 

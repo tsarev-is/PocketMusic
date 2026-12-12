@@ -83,6 +83,16 @@ public sealed class LibraryEvents
     /// </summary>
     public event Action<IReadOnlyList<long>, bool>? AnalysisChanged;
 
+    /// <summary>
+    /// The description of the sound of these tracks changed (the tempo, the mood, the styles). Raised after the commit.
+    /// </summary>
+    public event Action<IReadOnlyList<long>>? SoundChanged;
+
+    internal void RaiseSound(IReadOnlyList<long> tracks)
+    {
+        if (tracks.Count > 0) SoundChanged?.Invoke(tracks);
+    }
+
     internal void RaiseAnalysis(IReadOnlyList<long> tracks, bool measurements) => AnalysisChanged?.Invoke(tracks, measurements);
 
     /// <summary>

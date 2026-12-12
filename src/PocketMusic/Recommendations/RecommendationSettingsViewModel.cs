@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.DesignSystem;
+using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -27,8 +28,19 @@ public sealed record NeverListRef : NavRef;
 /// <param name="messages">
 /// The snackbar.
 /// </param>
-public sealed class RecommendationSettingsViewModel(RecommendationActions actions, TasteReset reset, INavigator navigator, SnackbarQueue messages) : ObservableObject
+/// <param name="sound">
+/// The sound analysis, for its row.
+/// </param>
+public sealed class RecommendationSettingsViewModel(RecommendationActions actions, TasteReset reset, INavigator navigator, SnackbarQueue messages,
+    SoundAnalysisViewModel? sound = null) : ObservableObject
 {
+    /// <summary>
+    /// The sound analysis, or <see langword="null"/> when this build does not offer it.
+    /// </summary>
+    internal SoundAnalysisViewModel? Sound => sound is { IsOffered: true } ? sound : null;
+
+    internal void OpenSound() => navigator.Open(new SettingsSoundRef());
+
     private int _request;
 
     internal RecommendationActions Actions => actions;

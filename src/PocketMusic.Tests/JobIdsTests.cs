@@ -26,10 +26,11 @@ public sealed partial class JobIdsTests
         ids.RemoveAll(id => id.Name.EndsWith(".FirstJobId", StringComparison.Ordinal));
         ids.AddRange(Enumerable.Range(first, count).Select(id => ("MaintenanceBatchScheduler", id)));
         var analysis = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Core", "Analysis", "AnalysisJobQueue.cs"));
-        ids.AddRange(new[] { "Imports", "Collection", "Lookup" }.Select(name => ("AnalysisJobQueue." + name, int.Parse(Constant(name).Match(analysis).Groups[1].Value))));
+        ids.AddRange(new[] { "Imports", "Collection", "Lookup", "Sound" }.Select(name => ("AnalysisJobQueue." + name, int.Parse(Constant(name).Match(analysis).Groups[1].Value))));
 
         Assert.That(ids.Select(id => id.Name), Does.Contain("DownloadJobService.JobId").And.Contain("EditionScheduler.ChargingJobId").And.Contain("EditionScheduler.NetworkNextJobId"));
         Assert.That(ids, Does.Contain(("WishlistRecheckJobs.JobId", 7017)).And.Contain(("RecapScheduler.JobId", 7018)));
+        Assert.That(ids, Does.Contain(("AnalysisJobQueue.Sound", 7203)));
         Assert.That(ids.Select(id => id.Id), Is.SupersetOf(Enumerable.Range(7005, 14)));
         Assert.That(ids.Select(id => id.Id), Does.Not.Contain(7004), "Reserved for cancellation of the persisted 0.4.0 feed job.");
         var startup = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic.Android", "MainApplication.cs"));

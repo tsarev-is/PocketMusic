@@ -1325,8 +1325,14 @@ public sealed class ShellView : UserControl, IShellSurface
                                 }
                             });
                         }
+                        void SoundChanged(IReadOnlyList<long> tracks) => Changed(tracks, false);
                         events.AnalysisChanged += Changed;
-                        sheet.DetachedFromVisualTree += (_, _) => events.AnalysisChanged -= Changed;
+                        events.SoundChanged += SoundChanged;
+                        sheet.DetachedFromVisualTree += (_, _) =>
+                        {
+                            events.AnalysisChanged -= Changed;
+                            events.SoundChanged -= SoundChanged;
+                        };
                     }
 
                     _sheets.Show(sheet, invoker);

@@ -144,8 +144,8 @@ public sealed class SmartPlaylistEditorTests
         await using var h = harness.Start(tracks: 3);
         var actions = Screen(h).Model.Actions;
         await h.Library.Writer.ExecuteAsync(c => c.Execute("""
-            CREATE TABLE track_vec(recording_id INTEGER,model TEXT,bpm REAL);
-            INSERT INTO track_vec VALUES (1,'a',95),(1,'b',132),(2,'a',110),(3,'a',NULL);
+            INSERT INTO track_vec(recording_id,model,state,bpm,analyzed_at) VALUES
+                (1,'a','done',132,1),(1,'b','done',95,9),(2,'a','done',110,2),(2,'b','done',140,9),(3,'a','done',NULL,3),(3,'b','done',150,9);
             """));
         var id = await actions.Smart.SaveAsync("Быстрое", new("all", [SmartRule.Number("bpm", "gte", 120)], new()));
         var list = actions.Catalogue.List(new(Section.Tracks, new(ListSort.Position), Playlist: id));

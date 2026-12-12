@@ -36,17 +36,23 @@ internal sealed class AnalysisConditions(Context context, IStorageAccess storage
 }
 
 /// <summary>
-/// Schedules and runs the import (7200), collection (7201) and AcoustID (7202) jobs on background workers.
+/// Schedules and runs the import (7200), collection (7201), AcoustID (7202) and sound (7203) jobs on background workers.
 /// </summary>
 internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, AnalysisStore store, Reconciler reconciler,
     AcoustIdAccount account, LibraryEvents events, AnalysisPreferences preferences, IAnalysisConditions device,
     IStorageAccess storage, ExternalServices services, IPlaybackService playback, LibraryDbWriter writer,
-    TimeProvider time, BackgroundNetwork network, ILogger<AnalysisJobs> logger)
+    TimeProvider time, BackgroundNetwork network, PocketMusic.Core.Analysis.Sound.SoundModelInstaller soundModel, ILogger<AnalysisJobs> logger)
 {
-    internal const int Imports = AnalysisJobQueue.Imports, Collection = AnalysisJobQueue.Collection, Lookup = AnalysisJobQueue.Lookup;
+    internal const int Imports = AnalysisJobQueue.Imports, Collection = AnalysisJobQueue.Collection, Lookup = AnalysisJobQueue.Lookup, Sound = AnalysisJobQueue.Sound;
+
+    /// <summary>
+    /// Whether a job ID belongs to this scheduler.
+    /// </summary>
+    internal static bool IsJob(int job) => AnalysisJobQueue.IsJob(job);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<int, long> _due = [];
-    private readonly int[] _running = new int[3];
+    private readonly int[] _running = new int[4];
     private int _queued;
     private (bool Playing, long? Track) _lastPlayback;
 
@@ -66,6 +72,15 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
         preferences.Changed += () => Refresh();
         store.WorkAdded += () => Refresh();
         account.Changed += () => Refresh();
+        // The download reports its progress too; only a model that came or went changes the work.
+        var hadModel = soundModel.IsInstalled;
+        soundModel.Changed += () =>
+        {
+            var has = soundModel.IsInstalled;
+            if (has == hadModel) return;
+            hadModel = has;
+            Refresh();
+        };
         storage.Changed += (_, _) => Refresh();
         services.Toggled += (_, e) => { if (e.Provider == OutboundProvider.AcoustID) Refresh(); };
         playback.StateChanged += (_, state) =>
@@ -112,7 +127,7 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
             if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler) return;
             long now = time.GetUtcNow().ToUnixTimeMilliseconds();
             if (finished is { } id) _due[id] = now + (long)delay.TotalMilliseconds;
-            foreach (var job in new[] { Imports, Collection, Lookup })
+            foreach (var job in new[] { Imports, Collection, Lookup, Sound })
             {
                 var when = await queue.NextDueAsync(job).ConfigureAwait(false);
                 // Replacing an active JobScheduler job stops it. Let its current file finish.
@@ -125,7 +140,7 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
                 }
                 bool resume = checkCooling && pending?.Extras.GetBoolean("thermal") == true && !device.Hot;
                 if (resume) _due.Remove(job);
-                bool charging = job == Collection && preferences.OnlyCharging;
+                bool charging = job is Collection or Sound && preferences.OnlyCharging;
                 long earliest = Math.Max(when.Value, _due.GetValueOrDefault(job));
                 if (!resume && finished != job && pending != null && pending.IsRequireCharging == charging &&
                     pending.Extras.GetLong("due") <= Math.Max(earliest, now)) continue;

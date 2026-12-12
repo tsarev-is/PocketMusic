@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Diagnostics;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Analysis;
@@ -27,9 +28,11 @@ public sealed class DecodeInterruptedException(string path) : Exception("The pre
 /// <summary>
 /// Marks each file on disk before a background decode starts and removes the mark after it ends. A mark that is still
 /// there when a new process starts means the process died during the decode: the file is held back until the owner retries
-/// it, unless the system says the owner or an app update stopped that process.
+/// it, unless the system says the owner or an app update stopped that process, or the system took its memory.
 /// </summary>
 /// <remarks>
+/// A decode can itself eat the memory the system then takes back. So a file goes back to the queue after such an end only where the queue
+/// counts the attempts and gives up after three (<c>analysis</c>, <c>sound</c>); the mark of any other work still holds it back.
 /// The first instance in a process reads the marks left by the previous process; the host registers it as a singleton.
 /// A mark is written and flushed to disk before the decoder opens the file; without a durable mark the decode does not run.
 /// Marks of the previous process are deleted only after the list of held files that includes them is saved. A held file
@@ -39,7 +42,7 @@ public sealed class DecodeGuard
 {
     private const string HeldFile = "held.txt";
     private readonly string _directory;
-    private readonly Func<int, bool> _stoppedFromOutside;
+    private readonly Func<int, ProcessExit?> _exit;
     private readonly ILogger<DecodeGuard> _logger;
     private readonly Lock _lock = new();
     private readonly List<string> _held = [];
@@ -58,15 +61,15 @@ public sealed class DecodeGuard
     /// Whether a held file still exists: <see langword="false"/> forgets it, <see langword="null"/> (unknown, for example
     /// while the collection is not mounted) keeps it.
     /// </param>
-    /// <param name="stoppedFromOutside">
-    /// Whether the process with this ID was stopped by the owner or by an app update rather than dying on its own; its marks
-    /// then hold nothing back. Without it every leftover mark holds its file back.
+    /// <param name="exit">
+    /// How the system says the process with this ID ended, or <see langword="null"/> when it has no record. Without an answer
+    /// a leftover mark holds its file back.
     /// </param>
-    public DecodeGuard(string directory, ILogger<DecodeGuard> logger, Func<string, bool?>? exists = null, Func<int, bool>? stoppedFromOutside = null)
+    public DecodeGuard(string directory, ILogger<DecodeGuard> logger, Func<string, bool?>? exists = null, Func<int, ProcessExit?>? exit = null)
     {
         _directory = directory;
         _logger = logger;
-        _stoppedFromOutside = stoppedFromOutside ?? (_ => false);
+        _exit = exit ?? (_ => null);
         Recover(exists ?? (_ => null));
     }
 
@@ -113,7 +116,7 @@ public sealed class DecodeGuard
     /// Marks one file before its decode. Dispose the result when the decode ends, with or without an error.
     /// </summary>
     /// <param name="kind">
-    /// The kind of work, for the log: <c>analysis</c>, <c>copy</c> or <c>probe</c>.
+    /// The kind of work, for the log: <c>analysis</c>, <c>sound</c>, <c>copy</c> or <c>probe</c>.
     /// </param>
     /// <param name="path">
     /// The file the decode opens.
@@ -172,10 +175,11 @@ public sealed class DecodeGuard
                 {
                     var lines = File.ReadAllLines(mark);
                     var kind = lines.FirstOrDefault() ?? "?";
-                    if (ProcessOf(mark) is { } pid && StoppedFromOutside(pid))
+                    if (ProcessOf(mark) is { } pid && ExitOf(pid) is { } exit &&
+                        (exit.IsStoppedFromOutside || exit.IsReclaimedBySystem && kind is ("analysis" or "sound")))
                     {
-                        _logger.LogInformation("The previous process was stopped by the owner or an app update while it decoded a file ({Kind}); the file stays in the queue.",
-                            kind);
+                        _logger.LogInformation("The previous process was stopped from outside (reason {Reason}) while it decoded a file ({Kind}); the file stays in the queue.",
+                            exit.Reason, kind);
                         continue;
                     }
 
@@ -220,17 +224,17 @@ public sealed class DecodeGuard
             : null;
     }
 
-    private bool StoppedFromOutside(int pid)
+    private ProcessExit? ExitOf(int pid)
     {
         try
         {
-            return _stoppedFromOutside(pid);
+            return _exit(pid);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // Without the system's answer the mark counts as a death on the file.
             _logger.LogWarning("How the previous process ended could not be read ({ErrorType}).", exception.GetType().Name);
-            return false;
+            return null;
         }
     }
 

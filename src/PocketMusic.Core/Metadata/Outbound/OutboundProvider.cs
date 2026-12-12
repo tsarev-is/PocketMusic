@@ -88,4 +88,14 @@ public enum OutboundProvider
     /// ListenBrainz: artists that the same people listen to.
     /// </summary>
     ListenBrainz,
+
+    /// <summary>
+    /// The server of the Essentia models (Universitat Pompeu Fabra).
+    /// </summary>
+    Essentia,
+
+    /// <summary>
+    /// Hugging Face, for the tempo model.
+    /// </summary>
+    HuggingFace,
 }

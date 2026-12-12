@@ -61,6 +61,11 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
     public Uri? SourceUri { get; init; }
 
     /// <summary>
+    /// How the track sounds; <see langword="null"/> when this build has no sound analysis.
+    /// </summary>
+    public TrackSoundSection? Sound { get; init; }
+
+    /// <summary>
     /// Queues a new analysis of the failed file.
     /// </summary>
     public Func<Task>? CheckAgain { get; init; }

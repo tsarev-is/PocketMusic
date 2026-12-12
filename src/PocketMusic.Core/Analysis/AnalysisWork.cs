@@ -58,7 +58,7 @@ internal sealed class AnalysisEnvironmentException(string message, Exception cau
 /// Serializes decodes and persists each file outcome before advancing the portion.
 /// </summary>
 public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, IAnalysisConditions device,
-    AnalysisPreferences preferences, TimeProvider time, ILogger<AnalysisWork> logger)
+    AnalysisPreferences preferences, TimeProvider time, ILogger<AnalysisWork> logger, Sound.SoundAnalysis? sound = null)
 {
     private readonly SemaphoreSlim _decoder = new(1, 1);
     private readonly Queue<double> _durations = new();
@@ -80,6 +80,8 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
         try
         {
             var start = time.GetTimestamp();
+            // With a sound model on the phone the same decode also feeds the models: a new track is heard once.
+            using var portion = sound?.Begin();
             foreach (var (id, path, generation) in await store.PendingAsync(priority, 25).ConfigureAwait(false))
             {
                 token.ThrowIfCancellationRequested();
@@ -88,6 +90,7 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
                 if (WaitingForPause) break;
                 if (time.GetElapsedTime(start) >= TimeSpan.FromMinutes(4)) break;
 
+                var recordings = portion is null ? [] : await portion.ForFileAsync(id, token).ConfigureAwait(false);
                 var attempt = await store.BeginAsync(id, generation).ConfigureAwait(false);
                 if (attempt == 0) continue;
                 if (attempt > 3)
@@ -96,12 +99,18 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
                     continue;
                 }
                 var fileStart = time.GetTimestamp();
+                Sound.SoundPass? pass = null;
                 AudioMeasurements? result = null;
                 string state = AnalysisState.Done;
                 string? error = null;
                 try
                 {
-                    result = await Task.Run(() => analyzer.Analyze(path, decodeToken), decodeToken).ConfigureAwait(false);
+                    if (recordings.Count > 0)
+                    {
+                        pass = await Task.Run(() => portion!.Decode(path, measure: true, decodeToken), decodeToken).ConfigureAwait(false);
+                        result = pass.Measurements;
+                    }
+                    else result = await Task.Run(() => analyzer.Analyze(path, decodeToken), decodeToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!device.CanRead && ex is IOException or UnauthorizedAccessException)
                 {
@@ -139,20 +148,44 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
                     continue;
                 }
 
-                if (result?.DurationMs is >= 180000 and <= 300000)
-                {
-                    if (_durations.Count == 20) _durations.Dequeue();
-                    _durations.Enqueue(time.GetElapsedTime(fileStart).TotalSeconds);
-                    _slow = Slow();
-                }
                 await store.CompleteAsync(id, generation, result, state, CancellationToken.None, error).ConfigureAwait(false);
+                // The measurements are safe before the models start: a crash of the runtime costs only the description.
+                if (pass is not null && state == AnalysisState.Done)
+                    await portion!.DescribeAsync(recordings, pass, decodeToken).ConfigureAwait(false);
+                if (result is not null) Record(result.DurationMs, time.GetElapsedTime(fileStart));
             }
             return TimeSpan.Zero;
         }
         finally { _decoder.Release(); }
     }
 
-    private static bool IsEnvironmentFailure(Exception exception)
+    /// <summary>
+    /// Waits until no other background decode runs. Dispose the result to let the next one go.
+    /// </summary>
+    internal async Task<IDisposable> EnterDecoderAsync(CancellationToken token)
+    {
+        await _decoder.WaitAsync(token).ConfigureAwait(false);
+        return new DecoderTurn(_decoder);
+    }
+
+    private sealed class DecoderTurn(SemaphoreSlim decoder) : IDisposable
+    {
+        private SemaphoreSlim? _decoder = decoder;
+        public void Dispose() => Interlocked.Exchange(ref _decoder, null)?.Release();
+    }
+
+    /// <summary>
+    /// Counts the time a track of an ordinary length took, everything together, towards the decision to wait while music plays.
+    /// </summary>
+    internal void Record(long trackMs, TimeSpan took)
+    {
+        if (trackMs is < 180000 or > 300000) return;
+        if (_durations.Count == 20) _durations.Dequeue();
+        _durations.Enqueue(took.TotalSeconds);
+        _slow = Slow();
+    }
+
+    internal static bool IsEnvironmentFailure(Exception exception)
     {
         // A storage provider may wrap an access denial or supply the Java cause of the denial.
         for (Exception? cause = exception; cause != null; cause = cause.InnerException)

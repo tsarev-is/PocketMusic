@@ -170,6 +170,7 @@ internal static class PlayerSheets
             Heading(ShellTexts.SoundSection);
             Part(ShellTexts.FormatSection, info.Format);
             ActionButton(Strings.AnalysisRecheck, info.CheckAgain);
+            Sound(info.Sound);
             Part(ShellTexts.LoudnessSection, info.Loudness);
             Part(ShellTexts.FileSection, info.File);
             ActionButton(Strings.AnalysisRecognize, info.Recognize);
@@ -223,6 +224,23 @@ internal static class PlayerSheets
         }
 
         private void Close() => _sheets?.TryCloseTop();
+
+        private void Sound(TrackSoundSection? sound)
+        {
+            if (sound is null) return;
+            Caption(SoundTexts.Section);
+            var text = Whole(Ui.Text(sound.Text, "Body", 3));
+            text.Name = "TrackSound";
+            Children.Add(text);
+            if (sound.NeedsModel && _actions?.Open is { } open)
+            {
+                Children.Add(Link("OpenSoundSettings", SoundTexts.Settings, () =>
+                {
+                    Close();
+                    open(new Settings.SettingsSoundRef());
+                }));
+            }
+        }
 
         private void Heading(string title)
         {

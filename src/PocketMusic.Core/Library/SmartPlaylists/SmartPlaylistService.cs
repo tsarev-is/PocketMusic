@@ -38,12 +38,15 @@ public sealed class SmartPlaylistService : IDisposable
             Invalidate();
             libraryChanged?.Invoke();
         }
+        // The rules about the tempo read the sound analysis.
+        void OnSound(IReadOnlyList<long> tracks) => OnCollection();
         void OnListening()
         {
             Invalidate();
             listeningChanged?.Invoke();
         }
         changes.Changed += OnLibrary;
+        changes.SoundChanged += OnSound;
         favorites.Changed += OnFavorites;
         playlists.Changed += OnCollection;
         if (journal != null) journal.PlaysChanged += OnListening;
@@ -51,6 +54,7 @@ public sealed class SmartPlaylistService : IDisposable
         unsubscribe = () =>
         {
             changes.Changed -= OnLibrary;
+            changes.SoundChanged -= OnSound;
             favorites.Changed -= OnFavorites;
             playlists.Changed -= OnCollection;
             if (journal != null) journal.PlaysChanged -= OnListening;
@@ -80,15 +84,18 @@ public sealed class SmartPlaylistService : IDisposable
         return count;
     }
 
+    // Until the sound analysis has found the first tempo, a share of zero would only look like a bad result. Like the rules, it looks at the version
+    // of the models in use and not at the one that still goes through the collection.
     internal static bool HasTempoData(SqliteConnection c) =>
-        c.Scalar<int>("SELECT count(*) FROM pragma_table_info('track_vec') WHERE name IN ('recording_id','bpm')") == 2;
+        c.Scalar<bool>($"SELECT EXISTS(SELECT 1 FROM track_vec WHERE bpm>0 AND model={Analysis.Sound.SoundStore.ActiveModel})");
 
     /// <summary>
     /// Returns the rounded percentage of visible tracks with a known tempo, or null when unavailable.
     /// </summary>
     public Task<int?> TempoPercentAsync() => writer.Database.ReadAsync(c => HasTempoData(c)
-        ? c.Scalar<int?>("""
-            SELECT round(100.0 * avg(EXISTS(SELECT 1 FROM track_vec v WHERE v.recording_id=t.recording_id AND v.bpm>0)))
+        ? c.Scalar<int?>($"""
+            SELECT round(100.0 * avg(EXISTS(SELECT 1 FROM track_vec v WHERE v.recording_id=t.recording_id AND v.bpm>0
+                AND v.model={Analysis.Sound.SoundStore.ActiveModel})))
             FROM v_track_visible t
             """) : null);
 
