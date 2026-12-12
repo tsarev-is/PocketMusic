@@ -115,6 +115,14 @@ public static class OnlineSearchTexts
     /// The button of an empty collection search.
     /// </summary>
     public const string FindInNetworkButton = "Найти в сети";
+    internal const string FindElsewhere = "Найти в других источниках";
+
+    internal static string? CopyOriginLabel(RawResult copy) => copy.CopyOrigin switch
+    {
+        SearchCopyReason.Opened => "отсюда открыто",
+        SearchCopyReason.DownloadFailed => CopyDownloadFailed,
+        _ => null,
+    };
 
     /// <summary>
     /// The action «Скачать».
@@ -174,6 +182,7 @@ public static class OnlineSearchTexts
     internal const string BandcampPurchase = "Только при покупке на Bandcamp";
     internal const string OpenBandcamp = "Открыть на Bandcamp";
     internal const string OpenInSource = "Открыть в источнике";
+    internal static string OpenIn(string name) => $"Открыть в {name}";
     internal const string BandcampFree = "Бесплатно на Bandcamp: скачайте архив в нужном формате в браузере и поделитесь им с PocketMusic";
     internal const string BandcampLimited = "Bandcamp ограничил прослушивание этого релиза";
     internal const string BandcampPageMissing = "Страница Bandcamp не найдена";
@@ -697,8 +706,8 @@ public static class OnlineSearchTexts
             parts.Add(quality);
         if (card.Primary.MatchesMusicLink)
             parts.Add(MusicLinkTexts.Match);
-        if (card.Primary.Raw.DownloadFailed)
-            parts.Add(CopyDownloadFailed);
+        if (CopyOriginLabel(card.Primary.Raw) is { } origin)
+            parts.Add(origin);
         parts.AddRange(Badges(card.Version).Select(Spoken));
         if (card.Primary.Raw.StreamAvailable == false)
             parts.Add(BandcampPurchase);
@@ -844,7 +853,7 @@ public static class OnlineSearchTexts
     {
         SourceLabel(source.Source), QualityCaption(source.Format),
         source.TrackCount is { } have && total is > 0 ? have.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + total.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
-        source.DownloadFailed ? CopyDownloadFailed : "",
+        CopyOriginLabel(source) ?? "",
     }.Where(p => p.Length > 0));
 
     /// <summary>

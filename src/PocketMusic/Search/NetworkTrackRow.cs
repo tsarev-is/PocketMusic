@@ -92,6 +92,8 @@ public sealed class NetworkTrackRow : Grid
         var source = Ui.Text(OnlineSearchTexts.SourceNameOf(card.Primary.Raw.Source), "Caption");
         source.Name = "NetworkTrackSource";
         marks.Children.Add(source);
+        if (OnlineSearchTexts.CopyOriginLabel(raw) is { } origin)
+            marks.Children.Add(Ui.Text(origin, "Caption"));
         // A file of a peer also tells its format, size and peer, and whether its size or its tags are doubtful.
         if (card.Primary.Raw.Soulseek is { } soulseek)
         {
@@ -106,8 +108,6 @@ public sealed class NetworkTrackRow : Grid
             marks.Children.Add(Ui.Text(restriction, "Caption"));
         if (card.Primary.Raw.Soulseek is null && OnlineSearchTexts.QualityCaption(card.Primary.Raw.Format) is { Length: > 0 } quality)
             marks.Children.Add(Ui.Text(quality, "Caption"));
-        if (card.Primary.Raw.DownloadFailed)
-            marks.Children.Add(Ui.Text(OnlineSearchTexts.CopyDownloadFailed, "Caption"));
         if (card.Alternatives.Count > 0)
             marks.Children.Add(Ui.Text(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), "Caption"));
         if (card.HasBetterCopy)

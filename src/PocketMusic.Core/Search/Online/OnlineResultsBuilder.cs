@@ -30,6 +30,7 @@ public sealed class OnlineResultsBuilder
 
     private readonly long _sequence;
     private readonly string _query;
+    private readonly SearchCopyOrigin? _openedFrom;
     private readonly List<Cluster> _clusters = [];
     private readonly List<Group> _albums = [];
     private readonly List<Group> _artists = [];
@@ -47,10 +48,14 @@ public sealed class OnlineResultsBuilder
     /// <param name="query">
     /// The searched text.
     /// </param>
-    public OnlineResultsBuilder(long sequence, string query)
+    /// <param name="openedFrom">
+    /// The copy that prompted the search, when one is known.
+    /// </param>
+    public OnlineResultsBuilder(long sequence, string query, SearchCopyOrigin? openedFrom = null)
     {
         _sequence = sequence;
         _query = query;
+        _openedFrom = openedFrom;
     }
 
     /// <summary>
@@ -137,10 +142,10 @@ public sealed class OnlineResultsBuilder
         }
 
         cluster.Copies.Add(copy);
-        if (copy.Raw.DownloadFailed)
+        if (copy.Raw.CopyOrigin is not null)
             return cluster.Id;
         var better = CopyRanking.Instance.Compare(CopyRanking.Of(copy.Raw), CopyRanking.Of(cluster.Primary.Raw)) < 0;
-        if (cluster.Primary.Raw.DownloadFailed)
+        if (cluster.Primary.Raw.CopyOrigin is not null)
         {
             cluster.Primary = copy;
         }
@@ -261,9 +266,12 @@ public sealed class OnlineResultsBuilder
         var cards = _clusters.Select(c => new TrackCard(
             c.Id,
             c.Primary,
-            c.Copies.Where(x => x != c.Primary).OrderBy(x => x.Raw.DownloadFailed).ThenBy(x => CopyRanking.Of(x.Raw), CopyRanking.Instance).ToList(),
+            c.Copies.Where(x => x != c.Primary).OrderBy(x => x.Raw.CopyOrigin is not null).ThenBy(x => CopyRanking.Of(x.Raw), CopyRanking.Instance).ToList(),
             c.HasBetter,
-            _owned.GetValueOrDefault(c.Id, OwnedMark.None)) { BetterReason = c.Reason }).ToList();
+            _owned.GetValueOrDefault(c.Id, OwnedMark.None))
+        {
+            BetterReason = c.Reason,
+        }).ToList();
         var artists = new List<ArtistCard>();
         foreach (var group in _artists)
         {
@@ -278,16 +286,17 @@ public sealed class OnlineResultsBuilder
             artists,
             _albums.Select(Album).ToList(),
             cards,
-            _sources.Values.OrderBy(s => s.Name, StringComparer.Ordinal).ToList());
+            _sources.Values.OrderBy(s => s.Name, StringComparer.Ordinal).ToList()) { OpenedFrom = _openedFrom };
     }
 
     private AlbumCard Album(Group group)
     {
-        var sources = group.Sources.OrderBy(copy => copy.DownloadFailed).ToList();
+        var sources = group.Sources.OrderBy(copy => copy.CopyOrigin is not null).ToList();
         return new AlbumCard(sources[0], _owned.GetValueOrDefault(group.First.Ref, OwnedMark.None))
         {
             Sources = sources.Count > 1 ? sources : [],
             Total = TotalOf(group),
+            InitialRef = sources[0].Ref != group.First.Ref ? group.First.Ref : null,
         };
     }
 }

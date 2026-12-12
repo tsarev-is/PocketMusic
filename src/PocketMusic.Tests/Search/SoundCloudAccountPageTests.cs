@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
@@ -7,12 +8,19 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Search;
+using PocketMusic.Shell;
 using PocketMusic.Tests.Metadata;
+using PocketMusic.Tests.Shell;
 using PocketMusic.Tests.Sources;
+using PocketMusic.Texts;
 using PocketMusic.ViewModels;
+using AlbumTile = PocketMusic.DesignSystem.Controls.AlbumCard;
 
 namespace PocketMusic.Tests.Search;
 
@@ -99,6 +107,53 @@ public sealed class SoundCloudAccountPageTests
         Assert.That(SoundCloudAccountView.NotFoundText, Is.EqualTo("Он удалён или закрыт"));
         Assert.That(view.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Content as string == SoundCloudAccountView.BackToSearch), Is.True);
         window.Close();
+    }
+
+    [AvaloniaTest]
+    public async Task AccountMenusSearchByTheAlbumAndTrackShown()
+    {
+        var source = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud", Provider = OutboundProvider.SoundCloud, PlansOwnVariants = true };
+        var rig = SearchRig.Start(golden: false, online: library => OnlineRig.Create(library, source));
+        await using var shell = rig.Harness;
+        using var services = new ServiceCollection().AddSingleton(shell.Shell).AddSingleton(shell.Snackbars).BuildServiceProvider();
+        var account = new SoundCloudAccountRef(Account, "After The Burial");
+        shell.Navigator.Pages.Register<SoundCloudAccountRef>(_ => Model(), model => new SoundCloudAccountView((SoundCloudAccountViewModel)model, services));
+
+        SoundCloudAccountView OpenAccount()
+        {
+            Assert.That(shell.Navigator.Open(account), Is.True);
+            shell.View.FinishTransitions();
+            return (SoundCloudAccountView)shell.Shell.SelectedTab.Stack.Top.GetOrCreateView();
+        }
+
+        void Find(RawResult copy, SearchIntent intent, int calls)
+        {
+            source.Results = _ => [copy];
+            var sheet = shell.View.Sheets.Current!;
+            var find = sheet.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == OnlineSearchTexts.FindElsewhere);
+            shell.Click(find);
+            shell.View.FinishTransitions();
+            ShellHarness.PumpUntil(() => rig.Model.Online is { Searching: false });
+            Assert.That(rig.Model.Query, Is.EqualTo(intent.Query));
+            Assert.That(rig.Model.Chip, Is.EqualTo(intent.Chip));
+            Assert.That(source.Calls, Has.Count.EqualTo(calls));
+            Assert.That(rig.Model.Online!.OpenedFrom, Is.EqualTo(new SearchCopyOrigin(copy.Source, copy.Id, Kind: copy.Kind)));
+        }
+
+        var view = OpenAccount();
+        await Settle((SoundCloudAccountViewModel)shell.Shell.SelectedTab.Stack.Top.ViewModel);
+        var album = ((SoundCloudAccountViewModel)shell.Shell.SelectedTab.Stack.Top.ViewModel).Albums[0].Raw;
+        var tile = view.GetVisualDescendants().OfType<AlbumTile>().First();
+        shell.Click(tile.GetVisualParent()!.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button) == ShellTexts.More));
+        Find(album, SearchIntent.Album(album.Artists.FirstOrDefault() ?? account.Name, album.Title), 1);
+
+        view = OpenAccount();
+        await Settle((SoundCloudAccountViewModel)shell.Shell.SelectedTab.Stack.Top.ViewModel);
+        var trackRow = view.GetVisualDescendants().OfType<NetworkTrackRow>().First();
+        var track = trackRow.Card.Primary;
+        shell.Click(trackRow.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "NetworkTrackOpen"));
+        Find(track.Raw, SearchIntent.Track(track.Artists.FirstOrDefault() ?? account.Name, track.Title), 2);
     }
 
     [AvaloniaTest]

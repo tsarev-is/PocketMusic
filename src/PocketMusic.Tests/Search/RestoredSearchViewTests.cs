@@ -81,6 +81,46 @@ public sealed class RestoredSearchViewTests
     }
 
     [AvaloniaTest]
+    public async Task RetryAfterRestartKeepsTheOpenedCopyLastAndMarked()
+    {
+        var original = Raws.Album("MPREb_okcomputer", "OK Computer", "Radiohead");
+        var first = new FakeSource { Results = _ => [original] };
+        var other = new FakeSource
+        {
+            Id = SourceIds.Bandcamp, DisplayName = SourceIds.Bandcamp, Provider = OutboundProvider.Bandcamp,
+            Results = _ => [original with { Source = SourceIds.Bandcamp, Id = "123" }],
+        };
+        SearchSessionStore? store = null;
+        var network = new FakeNetwork();
+        var settings = new MemorySettings();
+        var initial = SearchRig.Start(golden: false, settings: settings,
+            online: library => OnlineRig.Create(library, [first, other], network),
+            session: library => store = new(library.Writer, library.Time));
+        await using var firstShell = initial.Harness;
+        await initial.Model.SearchFromIntentAsync(SearchIntent.Album("Radiohead", "OK Computer", new(original.Source, original.Id)));
+        Assert.That((await store!.LoadAsync())!.Results!.OpenedFrom?.Id, Is.EqualTo(original.Id));
+
+        var reopened = SearchRig.Start(golden: false, settings: settings,
+            online: library => OnlineRig.Create(library, [first, other], network), session: _ => store);
+        await using var reopenedShell = reopened.Harness;
+        ShellHarness.PumpUntil(() => reopened.Model.Online is { HasCards: true });
+        Assert.That(reopened.Model.Chip, Is.EqualTo(SearchChip.Albums));
+        Assert.That(first.Calls, Has.Count.EqualTo(1));
+
+        await reopened.Model.RetryAsync();
+        ShellHarness.PumpUntil(() => reopened.View.GetVisualDescendants().OfType<TextBlock>()
+            .Any(text => text.IsEffectivelyVisible && text.Text?.Contains("отсюда открыто", StringComparison.Ordinal) == true));
+        Assert.That(first.Calls, Has.Count.EqualTo(2));
+        Assert.That(reopened.Model.Online!.Albums.Single().AllSources.Select(copy => (copy.Source, copy.CopyOrigin)), Is.EqualTo(new[]
+        {
+            (SourceIds.Bandcamp, (SearchCopyReason?)null),
+            (original.Source, (SearchCopyReason?)SearchCopyReason.Opened),
+        }));
+        Assert.That(reopened.View.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text),
+            Has.Some.EndsWith("YouTube Music · отсюда открыто"));
+    }
+
+    [AvaloniaTest]
     public async Task RestoredScrollLoadsAlbumRowsInViewAndTabReturnKeepsTheResults()
     {
         var albums = Albums(40);

@@ -356,8 +356,8 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         }
 
         _ownerTyped = true;
-        _failedCopy = null;
         ClearMusicLink();
+        _searchIntent = null;
         if (OnlineAvailable && input == SearchInput.Pasted && DownloadLinks.Extract(text).FirstOrDefault()?.Music is not null)
             _ = SelectModeAsync(SearchMode.FindAndDownload);
         if (InOnline)
@@ -875,7 +875,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
 
     private void ReplaceQuery(string text)
     {
-        _failedCopy = null;
+        _searchIntent = null;
         Query = text;
         ScrollOffset = 0;
         QueryReplaced?.Invoke(text);

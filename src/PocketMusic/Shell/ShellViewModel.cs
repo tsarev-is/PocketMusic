@@ -130,13 +130,13 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         {
             requests.FindAndDownloadRequested += async (_, action) =>
             {
-                var root = OpenSearchRoot();
-                if (action is SearchIntent intent && root is IFindAndDownloadRoot find)
+                if (action is SearchIntent intent)
                 {
-                    await find.SearchFromIntentAsync(intent);
+                    await OpenFindAndDownloadAsync(intent);
                     return;
                 }
 
+                var root = OpenSearchRoot();
                 EnterFindAndDownload(root);
                 if (action is ChannelLookupEventArgs channel && root is IChannelLookupRoot lookup)
                     await lookup.FindArtistAsync(channel.Artist);
@@ -377,6 +377,17 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
                 root.FocusQueryAndSelectAll();
                 break;
         }
+    }
+
+    internal Task OpenFindAndDownloadAsync(SearchIntent intent)
+    {
+        CloseNowPlaying();
+        var root = OpenSearchRoot();
+        if (root is IFindAndDownloadRoot find)
+            return find.SearchFromIntentAsync(intent);
+
+        EnterFindAndDownload(root);
+        return Task.CompletedTask;
     }
 
     private object OpenSearchRoot()

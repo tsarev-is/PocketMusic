@@ -52,6 +52,17 @@ public sealed class AlbumCard : MediaCard
 
     internal void AddBadge(string text) => ((StackPanel)layout.Children[1]).Children.Add(Ui.Badge(text));
 
+    internal Control WithMenu(Action show)
+    {
+        MenuRequested += show;
+        var more = Ui.IconButton(Icons.MoreVert, Texts.ShellTexts.More, show);
+        more.HorizontalAlignment = HorizontalAlignment.Right;
+        more.VerticalAlignment = VerticalAlignment.Top;
+        var cell = new Grid { Margin = Margin, Children = { this, more } };
+        Margin = default;
+        return cell;
+    }
+
     internal void UseLargeTypeRow()
     {
         SetWide(true);

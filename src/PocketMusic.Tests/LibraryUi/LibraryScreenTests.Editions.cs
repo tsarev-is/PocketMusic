@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations;
@@ -17,6 +18,8 @@ using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Taste;
+using PocketMusic.Core.Search;
+using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -29,7 +32,9 @@ using PocketMusic.Shell;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Metadata;
 using PocketMusic.Tests.Recommendations;
+using PocketMusic.Tests.Search;
 using PocketMusic.Tests.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Tests.LibraryUi;
 
@@ -45,14 +50,22 @@ public sealed partial class LibraryScreenTests
     private DiscoveryShelf shelf = null!;
     private EndlessQueue? endless;
 
-    private ShellHarness StartEditions(int tracks = 24, bool home = false, double scale = 1)
+    private ShellHarness StartEditions(int tracks = 24, bool home = false, double scale = 1, FakeSource[]? sources = null)
     {
         offers = new FakeOffers();
         find = new RecordingFind();
         var h = Start(tracks, scale: scale, recommendations: true, radio: Radio, configureRoots: (shell, roots) =>
         {
-            if (!home) return;
             var library = shell.Library;
+            if (sources is not null)
+            {
+                var index = new FakeIndexStatus();
+                var search = new SearchService(library.Database, index, NullLogger<SearchService>.Instance);
+                var history = new SearchHistory(library.Writer, library.Database, library.Time);
+                SearchPages.Root(roots, new SearchViewModel(search, history, new TestSearchHost(shell), shell.Playback, index,
+                    shell.Playback.Clock, online: OnlineRig.Create(library, sources), settings: shell.Settings));
+            }
+            if (!home) return;
             shell.Home = new Home.HomeViewModel(shell.HomeSource, shell.Navigator, library: actions, recommendations: shell.Recommendations,
                 editions: offers.Store, affinities: new(library.Writer, library.Time, library.Log.For<AffinityStore>()), clock: library.Time,
                 artwork: new(shell.HomeSource, services.GetRequiredService<BackgroundCache>(), library.Log.For<Home.HomeArtwork>()));
@@ -435,6 +448,40 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => h.Session.Queue.Source?.Type == "my_radio");
         Assert.That(h.Playback.LastContext!.Source, Is.EqualTo(new QueueSource("my_radio", null, "Моё радио")));
         Assert.That(h.NowPlaying.PlayingFrom, Is.EqualTo("Играет из: Моё радио"));
+    }
+
+    [AvaloniaTest]
+    public async Task EditionOfferSearchUsesTheAlbumIdentityOfItsPreviewCopy()
+    {
+        var original = Raws.Album("MPREb_offer", "Signal", "Pearl Jam");
+        var youtube = new FakeSource { Results = _ => [original] };
+        var soundCloud = new FakeSource
+        {
+            Id = "SoundCloud", DisplayName = "SoundCloud", Provider = OutboundProvider.SoundCloud,
+            Results = _ => [original with { Id = "42", Source = "SoundCloud" }],
+        };
+        await using var h = StartEditions(sources: [youtube, soundCloud]);
+        var release = new ReleaseOffer(0, "mbrg:offer", "Pearl Jam", "Signal")
+        {
+            Copy = Raws.Track("preview", "First", "Pearl Jam") with { AlbumId = original.Id },
+        };
+        await PublishAsync(EditionCatalog.ReleaseRadar, Day(27, 2), 0,
+            [new DraftRow(new ExposureEntry("follow", 1, null, Why), 0, release)]);
+        var page = Open(h, new EditionRef(EditionCatalog.ReleaseRadar.Generator), view => Find<ItemRow>(view, row => row.Name == "EditionOffer") is not null);
+
+        h.Click(Button(Offer(page), ShellTexts.More));
+        h.Click(Button(h.View.Sheets, OnlineSearchTexts.FindElsewhere));
+        h.View.FinishTransitions();
+        Assert.That(h.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+        var search = (SearchViewModel)h.Shell.SelectedTab.Stack.Root.ViewModel;
+        ShellHarness.PumpUntil(() => search.Online is { Searching: false });
+
+        Assert.That(search.Query, Is.EqualTo("Pearl Jam Signal"));
+        Assert.That(search.Chip, Is.EqualTo(SearchChip.Albums));
+        Assert.That(youtube.Calls, Is.EqualTo(new[] { ("Pearl Jam Signal", OutboundOperation.SourceSearch) }));
+        var album = search.Online!.Albums.Single();
+        Assert.That(album.AllSources.Last().Ref, Is.EqualTo(original.Ref));
+        Assert.That(album.AllSources.Last().CopyOrigin, Is.EqualTo(SearchCopyReason.Opened));
     }
 
     [AvaloniaTest]

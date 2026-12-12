@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -248,7 +249,7 @@ internal sealed partial class DiscographyAlbumView : Grid
         _pages = pages;
         Name = "NetworkAlbum";
         RowDefinitions = new("Auto,*");
-        this.Place(NetworkPageParts.Header(model.Target.Release.Title, pages.Shell), 0);
+        this.Place(NetworkPageParts.Header(model.Target.Release.Title, pages.Shell, ShowAlbumMenu), 0);
         this.Place(new ScrollViewer { Content = _body }, 0, 1);
         ViewLifetime.Observe(this, model, property => { if (property == nameof(model.Job)) UpdateJob(); else Render(); });
         var changes = pages.Store.Changes;
@@ -259,6 +260,45 @@ internal sealed partial class DiscographyAlbumView : Grid
         AttachedToVisualTree += (_, _) => _ = model.LoadAsync();
         DetachedFromVisualTree += (_, _) => { _progress.Stop(); model.Stop(); _preview?.Cancel(); _awaitingChoice = null; };
         Render();
+    }
+
+    private void ShowAlbumMenu()
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } host)
+            return;
+
+        var target = _model.Target;
+        var release = target.Release;
+        var edition = _model.Edition;
+        var artist = edition?.Artist ?? release.Artist ?? target.Artist.Name;
+        var title = edition?.Title ?? release.Title;
+        var source = edition?.Source ?? target.SourceCopy?.Source ?? release.Source ?? "YouTubeMusic";
+        var sourceId = edition?.BrowseId ?? edition?.SourceId ?? edition?.Id ?? release.SourceId ?? release.Id;
+        if (sourceId.StartsWith(DiscographyCatalog.SoundCloudPrefix, StringComparison.Ordinal))
+            sourceId = sourceId[DiscographyCatalog.SoundCloudPrefix.Length..];
+        var origin = edition?.IsMusicBrainz == true || edition is null && release.IsMusicBrainz
+            ? null
+            : target.SourceCopy is { } copy && copy.Source == source ? copy : new SearchCopyOrigin(source, sourceId);
+
+        var actions = new List<MenuAction>();
+        var address = edition?.SourceUrl;
+        var name = OnlineSearchTexts.SourceLabel(source);
+        if (target.SharedLink is { } link)
+        {
+            address = link.Url;
+            name = MusicLinkTexts.ServiceName(link.Service);
+        }
+        else if (address is null && origin is { Source: "YouTubeMusic" or "YouTube" })
+        {
+            address = sourceId.StartsWith("OLAK", StringComparison.Ordinal)
+                ? "https://music.youtube.com/playlist?list=" + Uri.EscapeDataString(sourceId)
+                : "https://music.youtube.com/browse/" + Uri.EscapeDataString(sourceId);
+        }
+        if (address is not null)
+            actions.Add(new(OnlineSearchTexts.OpenIn(name), Icons.ChevronRight, () => { _pages.OpenSource(address); return null; }));
+        actions.Add(FindElsewhere.Action(SearchIntent.Album(artist, title, origin), _pages.Shell));
+        host.Show(ActionMenu.Create(title, artist, null, [actions], host, _pages.Messages,
+            edition is null ? ArtworkPlaceholders.ForAlbum(artist, title) : Placeholder(edition)));
     }
 
     private void OnLibrary(object? sender, PocketMusic.Core.Library.LibraryChange change) => Dispatcher.UIThread.Post(() =>

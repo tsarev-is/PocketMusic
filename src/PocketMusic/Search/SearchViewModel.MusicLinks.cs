@@ -55,6 +55,7 @@ public sealed partial class SearchViewModel
 
     private void BeginMusicLink(MusicLink link)
     {
+        _searchIntent = null;
         ClearMusicLink();
         _searchCancellation?.Cancel();
         _onlineCancellation?.Cancel();
@@ -162,6 +163,7 @@ public sealed partial class SearchViewModel
             if (!checkedAlbums.Add(album.Ref))
                 continue;
             var page = new NetworkAlbumRef(album.Id, album.Title, album.Artists.FirstOrDefault(), album.Source, album.ArtistId, album.ThumbnailUrl);
+            page = page with { SharedLink = Music?.Link };
             if (target.CountMatches(album.TrackCount))
                 return page;
 

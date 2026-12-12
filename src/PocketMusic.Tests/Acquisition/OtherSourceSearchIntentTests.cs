@@ -17,8 +17,8 @@ public sealed class OtherSourceSearchIntentTests
             Source = "YouTubeMusic", SourceId = "failed",
         });
 
-        Assert.That((intent.Query, intent.Chip, intent.FailedCopy),
-            Is.EqualTo(("Dessar Спартак", SearchChip.Tracks, new FailedCopy("YouTubeMusic", "failed", RawKind.Track))));
+        Assert.That((intent.Query, intent.Chip, intent.OpenedFrom),
+            Is.EqualTo(("Dessar Спартак", SearchChip.Tracks, new SearchCopyOrigin("YouTubeMusic", "failed", SearchCopyReason.DownloadFailed, RawKind.Track))));
     }
 
     [TestCase("Альбом", "Dessar Альбом")]
@@ -31,8 +31,8 @@ public sealed class OtherSourceSearchIntentTests
             Source = "YouTubeMusic", SourceId = "release",
         });
 
-        Assert.That((intent.Query, intent.Chip, intent.FailedCopy),
-            Is.EqualTo((query, SearchChip.Albums, new FailedCopy("YouTubeMusic", "release", RawKind.Album))));
+        Assert.That((intent.Query, intent.Chip, intent.OpenedFrom),
+            Is.EqualTo((query, SearchChip.Albums, new SearchCopyOrigin("YouTubeMusic", "release", SearchCopyReason.DownloadFailed, RawKind.Album))));
     }
 
     [TestCase("Title from the source", false, LinkType.Unknown, SearchChip.All, null)]
@@ -47,8 +47,8 @@ public sealed class OtherSourceSearchIntentTests
             Link = new(type) { TitleResolved = recordedBySource },
         });
 
-        Assert.That((intent.Query, intent.Chip, intent.FailedCopy),
-            Is.EqualTo(($"Dessar {title}", chip, new FailedCopy("SoundCloud", "42", kind))));
+        Assert.That((intent.Query, intent.Chip, intent.OpenedFrom),
+            Is.EqualTo(($"Dessar {title}", chip, new SearchCopyOrigin("SoundCloud", "42", SearchCopyReason.DownloadFailed, kind))));
     }
 
     [Test]
@@ -61,8 +61,8 @@ public sealed class OtherSourceSearchIntentTests
             Url = link.Url, Source = link.Source, SourceId = link.Id, Link = new(link.Type) { TitleResolved = true },
         });
 
-        Assert.That((intent.Query, intent.Chip, intent.FailedCopy),
-            Is.EqualTo(("Dessar Спартак", SearchChip.Tracks, new FailedCopy("YouTubeMusic", "abc123def45", RawKind.Track))));
+        Assert.That((intent.Query, intent.Chip, intent.OpenedFrom),
+            Is.EqualTo(("Dessar Спартак", SearchChip.Tracks, new SearchCopyOrigin("YouTubeMusic", "abc123def45", SearchCopyReason.DownloadFailed, RawKind.Track))));
     }
 
     [Test]
@@ -74,8 +74,8 @@ public sealed class OtherSourceSearchIntentTests
             Source = "YouTubeMusic", SourceId = "artist",
         });
 
-        Assert.That((intent.Query, intent.Chip, intent.FailedCopy),
-            Is.EqualTo(("Dessar", SearchChip.Artists, (FailedCopy?)null)));
+        Assert.That((intent.Query, intent.Chip, intent.OpenedFrom),
+            Is.EqualTo(("Dessar", SearchChip.Artists, (SearchCopyOrigin?)null)));
     }
 
     [TestCase("https://music.youtube.com/watch?v=failed", "YouTube Music")]
@@ -93,7 +93,7 @@ public sealed class OtherSourceSearchIntentTests
         {
             Assert.That(intent.Query, Is.Empty);
             Assert.That(intent.Chip, Is.EqualTo(SearchChip.All));
-            Assert.That(intent.FailedCopy, Is.Null);
+            Assert.That(intent.OpenedFrom, Is.Null);
         });
     }
 }

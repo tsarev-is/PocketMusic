@@ -219,7 +219,7 @@ public sealed partial class SearchView : Grid
         ShowChip(_model.Chip);
         ShowMode();
         _chipStrip.IsVisible = _model.InOnline
-            ? _model.OnlineState is OnlineScreenState.Searching or OnlineScreenState.Results or OnlineScreenState.FilteredOut
+            ? _model.ShowOnlineChips
             : _model.State is not (SearchScreenState.Recent or SearchScreenState.Link);
         if (property is nameof(SearchViewModel.ScrollOffset))
         {
@@ -618,7 +618,8 @@ public sealed partial class SearchView : Grid
 
     private Control AlbumRow(SearchAlbum album) =>
         ObjectRow(album.Title, SearchTexts.AlbumLine(album.Artist, album.Date), SearchTexts.SpeakAlbum(album.Title, album.Artist), album.Cover, false,
-            () => Run(() => _model.OpenAsync(SearchKind.Album, album)), fallback: ArtworkPlaceholders.ForRelease(album.Id));
+            () => Run(() => _model.OpenAsync(SearchKind.Album, album)), fallback: ArtworkPlaceholders.ForRelease(album.Id),
+            menu: () => _model.Host.ShowAlbumMenu(album.Id));
 
     private static string PlaylistCount(SearchPlaylist playlist) =>
         (playlist.Smart ? "Умный · " : "") + RuTracks(playlist.Tracks);
@@ -635,7 +636,8 @@ public sealed partial class SearchView : Grid
             () => Run(() => _model.OpenAsync(SearchKind.Folder, folder)), Icons.Folder);
 
     private Control ObjectRow(string title, string subtitle, string phrase, string? cover, bool round, Action open, string? glyph = null,
-        string? networkCover = null, string? badge = null, PlaceholderArt? fallback = null, long? playlistId = null, bool wrapSubtitle = false)
+        string? networkCover = null, string? badge = null, PlaceholderArt? fallback = null, long? playlistId = null, Action? menu = null,
+        bool wrapSubtitle = false)
     {
         var art = Picture(title, cover, round ? 56 : 48, round ? 28 : 8, fallback, glyph);
         if (playlistId is { } id)
@@ -649,6 +651,12 @@ public sealed partial class SearchView : Grid
         }
 
         var face = ItemRow.ArtworkAndLabels(art, title, subtitle, badge, wrapSubtitle);
+        if (menu is not null)
+        {
+            var row = new ItemRow(phrase, open, face, Ui.IconButton(Icons.MoreVert, ShellTexts.More, menu));
+            row.Surface.MenuRequested += menu;
+            return row;
+        }
         return new ItemSurface(phrase, open) { Content = face, MinHeight = 56 };
     }
 

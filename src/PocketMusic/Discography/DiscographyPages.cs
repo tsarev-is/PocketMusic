@@ -9,6 +9,7 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Sources.Links;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
@@ -25,6 +26,8 @@ internal sealed record DiscographyAlbumRef(DiscographyArtist Artist, CatalogRele
     /// </summary>
     internal PocketMusic.Core.Library.Health.AlbumCompletionTarget? Completion { get; init; }
     internal DiscographyEdition? Prepared { get; init; }
+    internal SearchCopyOrigin? SourceCopy { get; init; }
+    internal MusicLink? SharedLink { get; init; }
 }
 
 /// <summary>
@@ -79,7 +82,12 @@ public sealed class DiscographyPages(IServiceProvider services)
                 : target.Source == Core.Sources.SoundCloud.SoundCloudParser.SourceName
                 ? new CatalogRelease(DiscographyCatalog.SoundCloudPrefix + target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail)
                     { Source = target.Source, SourceId = target.BrowseId, Artist = target.Artist }
-                : new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail), null) { Prepared = target.Prepared };
+                : new CatalogRelease(target.BrowseId, target.Title, ReleaseTypes.None, CoverUrl: target.Thumbnail), null)
+        {
+            Prepared = target.Prepared,
+            SourceCopy = new(target.Source, target.BrowseId),
+            SharedLink = target.SharedLink,
+        };
 
     private Control Album(DiscographyAlbumRef target) => new DiscographyAlbumView(new(target, this), this);
 

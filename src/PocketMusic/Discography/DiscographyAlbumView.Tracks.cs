@@ -201,7 +201,7 @@ internal sealed partial class DiscographyAlbumView
         var url = known?.Raw.PageUrl ?? known?.Raw.Url ?? track.SourceUrl ??
             (known is { Raw.Source: "YouTube" or "YouTubeMusic" } ? NetworkDownloads.UrlOf(known.Raw) : null);
         var open = edition.Source == SourceIds.Bandcamp ? OnlineSearchTexts.OpenBandcamp :
-            $"Открыть в {OnlineSearchTexts.SourceLabel(known?.Raw.Source ?? (EditionTrackCopies.CanFind(edition) ? "YouTubeMusic" : edition.Source))}";
+            OnlineSearchTexts.OpenIn(OnlineSearchTexts.SourceLabel(known?.Raw.Source ?? (EditionTrackCopies.CanFind(edition) ? "YouTubeMusic" : edition.Source)));
         if (enabled && url is not null)
             actions.Add(new(open, Icons.ChevronRight, () => { _pages.OpenSource(url); return null; }));
         else if (enabled && owned is null && !closed && EditionTrackCopies.CanFind(edition))
@@ -218,6 +218,10 @@ internal sealed partial class DiscographyAlbumView
                 else
                     _pages.Message(DiscographyText.NoSource);
             });
+
+        var origin = known is not null ? new SearchCopyOrigin(known.Raw.Source, known.Raw.Id)
+            : SearchCopyOrigin.Create(edition.Source, track.VideoId);
+        actions.Add(FindElsewhere.Action(SearchIntent.Track(track.Artist ?? edition.Artist, track.Title, origin), _pages.Shell));
 
         var cover = await MenuCoverAsync();
         if (!this.IsAttachedToVisualTree())

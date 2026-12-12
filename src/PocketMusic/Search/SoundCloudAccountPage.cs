@@ -556,10 +556,27 @@ public sealed class SoundCloudAccountView : Grid
             item.Raw.ReleaseType);
         Load(tile.Cover, item.Raw.ThumbnailUrl, 144);
         var raw = item.Raw;
-        // The release opens as an album page of the app; its page on the site is one button away there.
-        tile.Click += (_, _) => _services.GetService<INavigator>()?.Open(
+        void Open() => _services.GetService<INavigator>()?.Open(
             new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl));
-        return tile;
+        tile.Click += (_, _) => Open();
+        return tile.WithMenu(() =>
+        {
+            if (this.FindAncestorOfType<SheetHost>() is not { } host ||
+                _services.GetService<SnackbarQueue>() is not { } messages)
+                return;
+            var actions = new List<MenuAction>
+            {
+                new(OnlineSearchTexts.Open, Icons.Album, () => { Open(); return null; }),
+            };
+            if (_actions is { } network)
+                actions.Add(new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
+                {
+                    network.OpenSource(NetworkDownloads.UrlOf(raw));
+                    return null;
+                }));
+            actions.Add(FindElsewhere.Action(FindElsewhere.ForResult(raw, raw.Artists.FirstOrDefault() ?? _model.Name), _shell));
+            host.Show(ActionMenu.Create(raw.Title, line, null, [actions], host, messages, tile.Cover.Fallback));
+        });
     }
 
     private Control Row(TrackCard card)
@@ -604,27 +621,30 @@ public sealed class SoundCloudAccountView : Grid
 
     private void ShowActions(TrackCard card)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages || _actions is not { } actions)
+        if (this.FindAncestorOfType<SheetHost>() is not { } host ||
+            (_shell?.Snackbars ?? _services.GetService<SnackbarQueue>()) is not { } messages)
             return;
+        var actions = _actions;
         var copy = card.Primary;
         var available = NetworkSearchActions.CanDownload(copy);
         var list = new List<MenuAction>
         {
             new(OnlineSearchTexts.Download, Icons.Download, () =>
             {
-                _ = actions.DownloadAsync(copy);
+                _ = actions!.DownloadAsync(copy);
                 return null;
-            }, available && card.Owned.State != OwnedState.Yes),
+            }, actions is not null && available && card.Owned.State != OwnedState.Yes),
             new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
             {
-                _ = actions.PreviewAsync(copy);
+                _ = actions!.PreviewAsync(copy);
                 return null;
-            }, actions.CanPreview(copy)),
+            }, actions?.CanPreview(copy) == true),
             new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
             {
-                actions.OpenPage(copy.Raw.PageUrl);
+                actions!.OpenPage(copy.Raw.PageUrl);
                 return null;
-            }, copy.Raw.PageUrl is not null && copy.Raw.OriginalOnSite),
+            }, actions is not null && copy.Raw.PageUrl is not null && copy.Raw.OriginalOnSite),
+            FindElsewhere.Action(FindElsewhere.ForResult(copy.Raw, copy.Artists.FirstOrDefault() ?? _model.Name, copy.Title), _shell),
         };
         var note = OnlineSearchTexts.RestrictionText(copy.Raw.Restriction) ?? (copy.Raw.OriginalOnSite ? OnlineSearchTexts.OriginalOnSite : null);
         host.Show(ActionMenu.Create(copy.Title, "SoundCloud · " + _model.Name + (note is null ? "" : "\n" + note), null, [list], host, messages,

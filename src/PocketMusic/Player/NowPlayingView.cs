@@ -14,6 +14,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using CoreRepeat = PocketMusic.Core.Playback.RepeatMode;
@@ -894,27 +895,29 @@ public sealed class NowPlayingView : Grid
             .. OpenCarMode is { } car ? [Go(CarModeTexts.Title, Icons.Bluetooth, car, true)] : Array.Empty<MenuAction>(),
             .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
         ];
-        var actions = model.IsRadio || model.Session.State.Episode is not null ? new[] { general } : new[]
-        {
-            new[]
-            {
+        MenuAction[][] actions = model.IsRadio || model.Session.State.Episode is not null ? [general] :
+        [
+            [
                 Go(ShellTexts.ToAlbum, Icons.Album, model.OpenAlbum, model.CanOpenAlbum),
                 Go(ShellTexts.ToArtist, Icons.Person, model.OpenArtist, model.CanOpenArtist),
+                .. model.Session is { IsPreview: false, Current: { TrackId: > 0 } track } &&
+                    this.FindAncestorOfType<ShellView>()?.DataContext is ShellViewModel shell
+                    ? [FindElsewhere.Action(SearchIntent.Track(track.Artist, track.Title), shell, online: false)]
+                    : Array.Empty<MenuAction>(),
                 Go(ShellTexts.ToPlaylist, Icons.PlaylistAdd, model.AddToPlaylist, model.CanAddToPlaylist),
                 Go(ShellTexts.Lyrics, Icons.Lyrics, () => LyricsRequested?.Invoke(), true),
                 Go(ShellTexts.AboutTrack, Icons.Info, () => model.OpenLayer(NowPlayingLayer.About), true),
-            },
-            new[]
-            {
+            ],
+            [
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),
-            },
+            ],
             [
                 .. model.Recommendations is { } recommendations ? [recommendations.SessionItem()] : Array.Empty<MenuAction>(),
                 .. OpenCarMode is { } openCar ? [Go(CarModeTexts.Title, Icons.Bluetooth, openCar, true)] : Array.Empty<MenuAction>(),
                 .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
             ],
-        };
+        ];
         var sheet = ActionMenu.Create(model.Session.Title, model.Session.Artist, model.Session.Cover, actions, sheets, snackbars);
         sheets.Show(sheet, MenuButton);
     }

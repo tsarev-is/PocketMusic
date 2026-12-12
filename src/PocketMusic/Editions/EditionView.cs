@@ -226,7 +226,18 @@ public sealed class EditionView : UserControl
         }
 
         var name = string.Join(", ", new[] { item.Title, item.Detail, EditionTexts.NotInCollection, item.Status }.Where(part => !string.IsNullOrEmpty(part)).Distinct());
-        return new ItemRow(name, () => actions?.Open(offer), face, footer: buttons) { Name = "EditionOffer", Tag = item };
+        void ShowMenu()
+        {
+            if (_actions.Sheets is { } host)
+                actions?.ShowReleaseMenu(offer, host, _actions.Shell);
+        }
+        var more = actions is not null && offer.Title is not null && item.State != OfferStatus.Dismissed
+            ? Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu)
+            : null;
+        var row = new ItemRow(name, () => actions?.Open(offer), face, more, buttons) { Name = "EditionOffer", Tag = item };
+        if (more is not null)
+            row.Surface.MenuRequested += ShowMenu;
+        return row;
     }
 
     // As high as the row that takes its place: the gap between two skeletons is inside.

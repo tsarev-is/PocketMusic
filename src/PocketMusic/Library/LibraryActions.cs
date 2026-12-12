@@ -20,6 +20,7 @@ using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
+using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -201,6 +202,13 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             var item = Marked(Item(action, () => ExecuteAsync(action, row, model, surface)), action == ExcludeFromRecommendations && excluded);
             return action == LibraryAction.Radio && row.Kind == Section.Tracks ? item with { Label = EditionTexts.TrackRadio } : item;
         })).ToList();
+        if (row.Kind is Section.Albums or Section.Tracks)
+        {
+            var intent = row.Kind == Section.Albums
+                ? SearchIntent.Album(row.AlbumArtist, row.Title)
+                : SearchIntent.Track(row.Subtitle, row.Title);
+            items.Add([FindElsewhere.Action(intent, Shell, online: false)]);
+        }
         if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
         {
             var details = new AlbumCoverDetailsViewModel(row.Id, covers);

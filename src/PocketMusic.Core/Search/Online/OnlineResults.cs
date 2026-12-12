@@ -111,6 +111,17 @@ public sealed record TrackCard(string ClusterId, NormalizedCopy Primary, IReadOn
 public sealed record AlbumCard(RawResult Raw, OwnedMark Owned)
 {
     /// <summary>
+    /// The original card identity when the search promotes another source to the top of the card.
+    /// </summary>
+    public string? InitialRef { get; init; }
+
+    /// <summary>
+    /// The card's stable key as sources arrive.
+    /// </summary>
+    [JsonIgnore]
+    public string Key => InitialRef ?? Raw.Ref;
+
+    /// <summary>
     /// Every source of the edition with what it has, the first shown first: «Soulseek · FLAC · 12/12». Empty for a card of one source
     /// read from an older session.
     /// </summary>
@@ -265,6 +276,11 @@ public sealed record OnlineResults(
     IReadOnlyList<TrackCard> Tracks,
     IReadOnlyList<SourceState> Sources)
 {
+    /// <summary>
+    /// The copy that prompted the search, kept with the results so Retry can mark it again after restore.
+    /// </summary>
+    public SearchCopyOrigin? OpenedFrom { get; init; }
+
     /// <summary>
     /// The results of nothing.
     /// </summary>

@@ -1,4 +1,5 @@
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
@@ -6,14 +7,14 @@ using PocketMusic.Core.Sources;
 namespace PocketMusic.Search;
 
 /// <summary>
-/// A request from Downloads to look for another copy of a job.
+/// An explicit request to start a network search from another screen.
 /// </summary>
-public sealed class SearchIntent(string query, SearchChip chip, FailedCopy? failedCopy) : EventArgs
+public sealed class SearchIntent(string query, SearchChip chip, SearchCopyOrigin? openedFrom = null) : EventArgs
 {
     /// <summary>
     /// The text to search, or an empty field when the job has no name.
     /// </summary>
-    public string Query { get; } = query;
+    public string Query { get; } = query.Trim();
 
     /// <summary>
     /// The result type to show first.
@@ -21,10 +22,25 @@ public sealed class SearchIntent(string query, SearchChip chip, FailedCopy? fail
     public SearchChip Chip { get; } = chip;
 
     /// <summary>
-    /// The failed copy, if the job knows its identity.
+    /// The copy that prompted the search, when its identity is known.
     /// </summary>
-    public FailedCopy? FailedCopy { get; } = failedCopy;
+    public SearchCopyOrigin? OpenedFrom { get; } = openedFrom;
 
+    /// <summary>
+    /// Searches by the album title and the credited album artist, when specific.
+    /// </summary>
+    internal static SearchIntent Album(string? artist, string title, SearchCopyOrigin? openedFrom = null) =>
+        new(QueryOf(artist, title), SearchChip.Albums, openedFrom is null ? null : openedFrom with { Kind = RawKind.Album });
+
+    /// <summary>
+    /// Searches by the track title and the credited performer, when specific.
+    /// </summary>
+    internal static SearchIntent Track(string? artist, string title, SearchCopyOrigin? openedFrom = null) =>
+        new(QueryOf(artist, title), SearchChip.Tracks, openedFrom is null ? null : openedFrom with { Kind = RawKind.Track });
+
+    /// <summary>
+    /// Builds a search using the download's resolved metadata and source identity.
+    /// </summary>
     internal static SearchIntent FromDownload(DownloadJob job)
     {
         if (job.Kind == DownloadKind.Discography)
@@ -32,8 +48,8 @@ public sealed class SearchIntent(string query, SearchChip chip, FailedCopy? fail
 
         var (query, kind) = job.Kind switch
         {
-            DownloadKind.Track => (Join(job.Artist, job.Title), (RawKind?)RawKind.Track),
-            DownloadKind.Album => (Join(job.Artist, string.IsNullOrWhiteSpace(job.Album) ? job.Title : job.Album),
+            DownloadKind.Track => (QueryOf(job.Artist, job.Title), (RawKind?)RawKind.Track),
+            DownloadKind.Album => (QueryOf(job.Artist, string.IsNullOrWhiteSpace(job.Album) ? job.Title : job.Album),
                 RawKind.Album),
             DownloadKind.Link => LinkQuery(job),
             _ => ("", null),
@@ -46,10 +62,8 @@ public sealed class SearchIntent(string query, SearchChip chip, FailedCopy? fail
         };
         // YouTube Music returns YouTube videos under its own source ID.
         var source = job.Source == "YouTube" ? "YouTubeMusic" : job.Source;
-        var failed = query.Length > 0 && !string.IsNullOrWhiteSpace(source) && !string.IsNullOrWhiteSpace(job.SourceId)
-            ? new FailedCopy(source, job.SourceId, kind)
-            : null;
-        return new(query, chip, failed);
+        var origin = query.Length > 0 ? SearchCopyOrigin.Create(source, job.SourceId, SearchCopyReason.DownloadFailed, kind) : null;
+        return new(query, chip, origin);
     }
 
     private static (string Query, RawKind? Kind) LinkQuery(DownloadJob job)
@@ -58,7 +72,7 @@ public sealed class SearchIntent(string query, SearchChip chip, FailedCopy? fail
         if (title.Length == 0)
             return ("", null);
 
-        return (Join(job.Artist, title), job.Link?.Type switch
+        return (QueryOf(job.Artist, title), job.Link?.Type switch
         {
             LinkType.Track => RawKind.Track,
             LinkType.Album => RawKind.Album,
@@ -66,8 +80,13 @@ public sealed class SearchIntent(string query, SearchChip chip, FailedCopy? fail
         });
     }
 
-    private static string Join(string? artist, string title) =>
-        string.Join(" ", new[] { artist?.Trim(), title.Trim() }.Where(name => !string.IsNullOrEmpty(name)));
+    private static string QueryOf(string? artist, string title)
+    {
+        artist = artist?.Trim();
+        if (string.Equals(artist, TrackDescriptor.VariousArtistsName, StringComparison.OrdinalIgnoreCase))
+            artist = null;
+        return string.Join(" ", new[] { artist, title.Trim() }.Where(name => !string.IsNullOrEmpty(name)));
+    }
 
     private static string LinkTitle(DownloadJob job)
     {
@@ -79,6 +98,7 @@ public sealed class SearchIntent(string query, SearchChip chip, FailedCopy? fail
         // Older jobs kept a label even before the extractor resolved the address.
         return title == initial || title == job.Source || title == job.SourceId || title == job.TargetRef || title == job.Url
             || (job.Source == "YouTubeMusic" && title == "YouTube Music")
+            || (Uri.TryCreate(title, UriKind.Absolute, out var address) && address.Scheme is "http" or "https")
             ? ""
             : title;
     }

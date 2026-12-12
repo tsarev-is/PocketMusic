@@ -297,7 +297,7 @@ public sealed partial class SearchView
             else
             {
                 desired.Add(OnlineSection(OnlineSearchTexts.Albums, results.Albums.Select(card =>
-                    Keep(used, "album:" + card.Raw.Ref, AlbumVersion(card), () => OnlineAlbumRow(card))), SearchChip.Albums, false));
+                    Keep(used, "album:" + card.Key, AlbumVersion(card), () => OnlineAlbumRow(card))), SearchChip.Albums, false));
             }
         }
 
@@ -563,15 +563,15 @@ public sealed partial class SearchView
         }
 
         SyncChildren(_onlineShelfCards!, albums.Select(card =>
-            Keep(used, "albumcard:" + card.Raw.Ref, AlbumVersion(card), () => OnlineAlbumTile(card))).ToList());
+            Keep(used, "albumcard:" + card.Key, AlbumVersion(card), () => OnlineAlbumTile(card))).ToList());
         return _onlineShelf;
     }
 
     private static string AlbumVersion(OnlineAlbumCard card) =>
-        $"{card.Raw.Title}|{card.Owned.State}|{card.Owned.Have}|{card.Owned.Total}|{card.Raw.ThumbnailUrl}|{AlbumSources(card)}";
+        $"{card.Raw.Ref}|{card.Raw.Title}|{card.Owned.State}|{card.Owned.Have}|{card.Owned.Total}|{card.Raw.ThumbnailUrl}|{AlbumSources(card)}";
 
     // An edition of several sources lists each with what it has: «Bandcamp · 12/12; Soulseek · FLAC · 12/12».
-    private static string AlbumSources(OnlineAlbumCard card) => card.Sources.Count > 1 || card.Raw.DownloadFailed
+    private static string AlbumSources(OnlineAlbumCard card) => card.AllSources.Count > 1 || card.Raw.CopyOrigin is not null
         ? string.Join("; ", card.AllSources.Select(s => OnlineSearchTexts.AlbumSourceLine(s, card.Total)))
         : "";
 
@@ -581,20 +581,19 @@ public sealed partial class SearchView
         var tile = new PocketMusic.DesignSystem.Controls.AlbumCard(raw.Title, AlbumLine(card), DateTimeOffset.MinValue, TimeProvider.System);
         if (card.AllSources.Any(source => source.Source == SourceIds.Bandcamp))
             tile.AddBadge(SourceIds.Bandcamp);
-        if (card.AllSources.Any(source => source.DownloadFailed))
+        if (card.AllSources.Any(source => source.CopyOrigin is not null))
             tile.WrapLabels();
         AutomationProperties.SetName(tile, AlbumPhrase(card));
         tile.Cover.Fallback = ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType);
         LoadNetworkCover(tile, raw.ThumbnailUrl, 144, image => tile.Cover.Source = image);
         tile.Click += (_, _) => OpenAlbum(raw);
-        tile.MenuRequested += () => ShowOnlineAlbumMenu(card);
-        return tile;
+        return tile.WithMenu(() => ShowOnlineAlbumMenu(card));
     }
 
     private void ShowOnlineAlbumMenu(OnlineAlbumCard card)
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } host ||
-            this.FindAncestorOfType<ShellView>()?.DataContext is not ShellViewModel { Snackbars: { } messages })
+            this.FindAncestorOfType<ShellView>()?.DataContext is not ShellViewModel { Snackbars: { } messages } shell)
             return;
 
         var actions = new List<MenuAction>
@@ -608,6 +607,7 @@ public sealed partial class SearchView
                 return null;
             }));
         var raw = card.Raw;
+        actions.Add(FindElsewhere.Action(FindElsewhere.ForResult(raw), shell));
         host.Show(ActionMenu.Create(raw.Title, AlbumLine(card), null, [actions], host, messages,
             fallback: ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType),
             loadCover: artwork => LoadNetworkCover(artwork, raw.ThumbnailUrl, artwork.Width, image => artwork.Source = image)));
@@ -820,7 +820,7 @@ public sealed partial class SearchView
     }
 
     private static string TrackVersion(TrackCard card) =>
-        $"{card.Primary.Ref}|{card.Primary.Raw.DownloadFailed}|{card.Primary.MatchesMusicLink}|{card.Primary.TargetIsrc}|{string.Join(',', card.Alternatives.Select(a => (a.Ref, a.Raw.DownloadFailed)))}|{card.HasBetterCopy}|{card.BetterReason}|{card.Owned.State}|{card.Owned.TrackId}|{card.Primary.Raw.DurationMs}|{card.Primary.Title}";
+        $"{card.Primary.Ref}|{card.Primary.Raw.CopyOrigin}|{card.Primary.MatchesMusicLink}|{card.Primary.TargetIsrc}|{string.Join(',', card.Alternatives.Select(a => (a.Ref, a.Raw.CopyOrigin)))}|{card.HasBetterCopy}|{card.BetterReason}|{card.Owned.State}|{card.Owned.TrackId}|{card.Primary.Raw.DurationMs}|{card.Primary.Title}";
 
     private Control Keep(HashSet<string> used, string key, string version, Func<Control> make)
     {
@@ -963,7 +963,7 @@ public sealed partial class SearchView
         return ObjectRow(raw.Title, AlbumLine(card), AlbumPhrase(card), null, false, () => OpenAlbum(raw), networkCover: raw.ThumbnailUrl,
             badge: raw.Source == SourceIds.Bandcamp ? SourceIds.Bandcamp : null,
             fallback: ArtworkPlaceholders.ForNetworkRelease(raw.Artists.FirstOrDefault(), raw.Title, raw.ReleaseType),
-            wrapSubtitle: card.AllSources.Any(source => source.DownloadFailed));
+            menu: () => ShowOnlineAlbumMenu(card), wrapSubtitle: card.AllSources.Any(source => source.CopyOrigin is not null));
     }
 
     // A release of YouTube Music, Bandcamp or SoundCloud (an album or a set) opens its album page; only that page's button leads to the site.
@@ -1007,7 +1007,8 @@ public sealed partial class SearchView
     // The menu of a copy; the copy is the one the owner touched, not the one a later snapshot may prefer.
     private void ShowCopyActions(TrackCard card, NormalizedCopy copy)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host || Ui.Service<SnackbarQueue>() is not { } messages)
+        var shell = this.FindAncestorOfType<ShellView>()?.DataContext as ShellViewModel;
+        if (this.FindAncestorOfType<SheetHost>() is not { } host || (shell?.Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } messages)
         {
             return;
         }
@@ -1024,11 +1025,6 @@ public sealed partial class SearchView
                 Run(() => network!.DownloadAsync(copy, card.Alternatives));
                 return null;
             }, network is not null && !owned && available),
-            new(OnlineSearchTexts.OpenBandcamp, Icons.ChevronRight, () =>
-            {
-                network?.OpenSource(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
-                return null;
-            }, copy.Raw.StreamAvailable == false && copy.Raw.Url is not null),
             // Without a fragment of its own (Soulseek) the card plays the fragment of another copy of it, and says its source.
             new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
             {
@@ -1045,12 +1041,18 @@ public sealed partial class SearchView
                 ShowCopies(card);
                 return null;
             }, card.Alternatives.Count > 0 && ReferenceEquals(copy, card.Primary)),
+            new(OnlineSearchTexts.OpenBandcamp, Icons.ChevronRight, () =>
+            {
+                network?.OpenSource(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
+                return null;
+            }, copy.Raw.StreamAvailable == false && copy.Raw.Url is not null),
             // The original of the uploader is only on the site, for a signed-in user: the page opens in the browser.
             new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
             {
                 network?.OpenPage(copy.Raw.PageUrl);
                 return null;
             }, soundCloud && copy.Raw.OriginalOnSite && copy.Raw.PageUrl is not null),
+            FindElsewhere.Action(FindElsewhere.ForResult(copy.Raw, artist, copy.Title), shell),
             new(soundCloud ? OnlineSearchTexts.ToAccount : OnlineSearchTexts.ToArtist, Icons.Person, () =>
             {
                 Run(() => _model.OpenCopyArtistAsync(copy.Raw, artist));
@@ -1076,7 +1078,10 @@ public sealed partial class SearchView
                 return null;
             }));
         }
-        host.Show(ActionMenu.Create(copy.Title, CopySubtitle(copy, artist), null, [actions], host, messages,
+        var subtitle = CopySubtitle(copy, artist);
+        if (OnlineSearchTexts.CopyOriginLabel(copy.Raw) is { } origin)
+            subtitle += " · " + origin;
+        host.Show(ActionMenu.Create(copy.Title, subtitle, null, [actions], host, messages,
             fallback: NetworkTrackRow.Placeholder(copy.Raw),
             loadCover: artwork => LoadNetworkCover(artwork, copy.Raw.ThumbnailUrl, artwork.Width, image => artwork.Source = image)));
     }
@@ -1111,10 +1116,10 @@ public sealed partial class SearchView
             var facts = OnlineSearchTexts.CopyFacts(item);
             var lines = new StackPanel { Children = { Ui.Text(text, "Body", 2), Ui.Text(facts, "Caption", 2) } };
             text = text + ". " + facts;
-            if (item.Raw.DownloadFailed)
+            if (OnlineSearchTexts.CopyOriginLabel(item.Raw) is { } origin)
             {
-                lines.Children.Add(Ui.Text(OnlineSearchTexts.CopyDownloadFailed, "Caption"));
-                text += ". " + OnlineSearchTexts.CopyDownloadFailed;
+                lines.Children.Add(Ui.Text(origin, "Caption"));
+                text += ". " + origin;
             }
             var option = new ItemSurface
             {

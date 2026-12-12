@@ -110,10 +110,10 @@ public interface IFindAndDownloadRoot : ISearchTabRoot
     void EnterFindAndDownload();
 
     /// <summary>
-    /// Opens the network search for a failed download.
+    /// Opens the network search and submits the supplied intent.
     /// </summary>
     /// <param name="intent">
-    /// The query, chip and failed copy from the download.
+    /// The query, chip, and the copy that prompted the search, when known.
     /// </param>
     Task SearchFromIntentAsync(SearchIntent intent);
 }

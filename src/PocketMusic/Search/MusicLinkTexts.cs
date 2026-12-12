@@ -9,15 +9,17 @@ internal static class MusicLinkTexts
     internal const string Channel = "Исполнитель YouTube Music";
     internal const string Match = "Совпадает со ссылкой";
 
+    internal static string ServiceName(OutboundProvider service) => service switch
+    {
+        OutboundProvider.YandexMusic => "Яндекс Музыка",
+        OutboundProvider.AppleMusic => "Apple Music",
+        OutboundProvider.YouTubeMusic => "YouTube Music",
+        _ => service.ToString(),
+    };
+
     internal static (string Header, string Detail, string? Action) Describe(MusicLinkState state)
     {
-        var service = state.Link.Service switch
-        {
-            OutboundProvider.YandexMusic => "Яндекс Музыка",
-            OutboundProvider.AppleMusic => "Apple Music",
-            OutboundProvider.YouTubeMusic => "YouTube Music",
-            _ => state.Link.Service.ToString(),
-        };
+        var service = ServiceName(state.Link.Service);
         var from = state.Link.Service == OutboundProvider.YandexMusic ? "Яндекс Музыки" : service;
         var kind = state.Link.Kind switch
         {

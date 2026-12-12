@@ -140,12 +140,12 @@ public sealed class OnlineLayoutViewTests
         Assert.Multiple(() =>
         {
             Assert.That(cards.Orientation, Is.EqualTo(Orientation.Horizontal));
-            Assert.That(cards.Children.OfType<PocketMusic.DesignSystem.Controls.AlbumCard>().Count(), Is.EqualTo(10), "ten on the shelf, the rest behind «Показать все»");
+            Assert.That(cards.GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.AlbumCard>().Count(), Is.EqualTo(10), "ten on the shelf, the rest behind «Показать все»");
         });
 
         await s.Model.SelectChipAsync(SearchChip.Albums);
         s.Until(() => s.All<ScrollViewer>().All(v => v.Name != "AlbumShelf"));
-        Assert.That(s.Section(OnlineSearchTexts.Albums)!.Children.OfType<Button>().Count(), Is.EqualTo(12), "the whole list in rows");
+        Assert.That(s.Section(OnlineSearchTexts.Albums)!.Children.OfType<ItemRow>().Count(), Is.EqualTo(12), "the whole list in rows");
     }
 
     [AvaloniaTest]

@@ -2,8 +2,10 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Discography;
 using PocketMusic.Search;
 using PocketMusic.Shell;
@@ -101,6 +103,22 @@ public sealed class OfferActions(IReleaseOffers offers, SnackbarQueue messages, 
             _ => new NetworkArtistRef(string.Empty, offer.Artist, Mbid: offer.ArtistMbid),
         };
         navigator.Open(page);
+    }
+
+    internal void ShowReleaseMenu(ReleaseOffer offer, SheetHost host, ShellViewModel? shell)
+    {
+        if (offer.Title is not { } title)
+            return;
+
+        var copy = offer.Copy;
+        var origin = SearchCopyOrigin.Create(copy?.Source, copy?.Kind == RawKind.Album ? copy.Id : copy?.AlbumId);
+        var actions = new List<MenuAction>();
+        if (origin is not null && Ui.Service<NetworkSearchActions>() is { } network && (offer.Url ?? copy?.ReleaseUrl) is { } url)
+            actions.Add(new(OnlineSearchTexts.OpenIn(OnlineSearchTexts.SourceLabel(origin.Source)), Icons.ChevronRight,
+                () => { network.OpenSource(url); return null; }));
+        actions.Add(FindElsewhere.Action(SearchIntent.Album(offer.Artist, title, origin), shell));
+        host.Show(ActionMenu.Create(title, offer.Artist, null, [actions], host, messages,
+            Core.Presentation.ArtworkPlaceholders.ForAlbum(offer.Artist, title)));
     }
 
     private void OfferWish(string text, ReleaseOffer offer) => messages.Show(offer.Status == OfferStatus.Offered

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Sources.Links;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
@@ -52,6 +53,7 @@ public sealed record NetworkArtistRef(string? BrowseId, string Name, string? Thu
 public sealed record NetworkAlbumRef(string BrowseId, string Title, string? Artist, string Source = "YouTubeMusic", string? SourcePageId = null, string? Thumbnail = null) : NavRef
 {
     internal Core.Acquisition.Discography.DiscographyEdition? Prepared { get; init; }
+    internal MusicLink? SharedLink { get; init; }
 }
 
 /// <summary>
@@ -83,14 +85,16 @@ public static class NetworkPages
 
 internal static class NetworkPageParts
 {
-    internal static Control Header(string title, ShellViewModel? shell)
+    internal static Control Header(string title, ShellViewModel? shell, Action? showMenu = null)
     {
-        var header = new Grid { ColumnDefinitions = new("Auto,*"), MinHeight = 48, Margin = new Thickness(4, 0, 16, 0) };
+        var header = new Grid { ColumnDefinitions = new("Auto,*,Auto"), MinHeight = 48, Margin = new Thickness(4, 0, 16, 0) };
         header.Place(Ui.IconButton(Icons.ArrowBack, Strings.LibBack, () => shell?.HandleBack()), 0);
         var text = Ui.Text(title, "Title2", 1);
         text.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetHeadingLevel(text, 1);
         header.Place(text, 1);
+        if (showMenu is not null)
+            header.Place(Ui.IconButton(Icons.MoreVert, Texts.ShellTexts.More, showMenu), 2);
         return header;
     }
 

@@ -120,13 +120,13 @@ public sealed partial class SearchViewModel
     private SearchSessionStore? _session;
     private SearchMode _mode;
     private OnlineResults? _online;
-    private FailedCopy? _failedCopy;
     private bool _noNetwork;
     private bool _ownerTyped;
     private bool _restoreOnFirstSwitch;
     private bool _saveScheduled;
     private CancellationTokenSource? _debounce;
     private CancellationTokenSource? _onlineCancellation;
+    private SearchIntent? _searchIntent;
     private ResultFilter _filter = ResultFilter.None;
     private IAccessibilityAnnouncer? _announcer;
     private long _announced;
@@ -145,6 +145,9 @@ public sealed partial class SearchViewModel
     /// <see langword="true"/> while the screen is in the mode «Найти и скачать».
     /// </summary>
     public bool InOnline => _mode == SearchMode.FindAndDownload && OnlineAvailable;
+
+    internal bool ShowOnlineChips => _searchIntent is not null ||
+        OnlineState is OnlineScreenState.Searching or OnlineScreenState.Results or OnlineScreenState.FilteredOut;
 
     /// <summary>
     /// The mode of the screen.
@@ -316,13 +319,13 @@ public sealed partial class SearchViewModel
         _searchCancellation?.Cancel();
         ShowSkeleton = false;
         ClearMusicLink();
+        _filter = ResultFilter.None;
         if (!InOnline)
             ChangeMode(SearchMode.FindAndDownload);
 
         Link = null;
         ReplaceQuery(intent.Query);
         Chip = intent.Chip;
-        _failedCopy = intent.FailedCopy;
         if (intent.Query.Length == 0)
         {
             ResetOnline();
@@ -330,6 +333,8 @@ public sealed partial class SearchViewModel
             return Task.CompletedTask;
         }
 
+        _searchIntent = intent;
+        ScrollToTopRequested?.Invoke();
         _host.HideKeyboard();
         return FindOnlineAsync(SearchTrigger.Find, remember: true);
     }
@@ -480,6 +485,7 @@ public sealed partial class SearchViewModel
     // A pasted, spoken or restored text: it waits for «Найти».
     internal void UnsentOnline()
     {
+        _searchIntent = null;
         _debounce?.Cancel();
         _onlineCancellation?.Cancel();
         _noNetwork = false;
@@ -592,6 +598,7 @@ public sealed partial class SearchViewModel
             return;
         }
 
+        var openedFrom = _searchIntent is { } current && current.Query == query ? current.OpenedFrom : null;
         _debounce?.Cancel();
         _onlineCancellation?.Cancel();
         if (!search.HasNetwork)
@@ -601,6 +608,7 @@ public sealed partial class SearchViewModel
             _noNetwork = true;
             _online = null;
             NotifyOnline();
+            SaveSession();
             return;
         }
 
@@ -617,7 +625,7 @@ public sealed partial class SearchViewModel
         try
         {
             var checkedAlbums = new HashSet<string>(StringComparer.Ordinal);
-            await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token, _failedCopy))
+            await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token, openedFrom))
             {
                 if (cancellation != _onlineCancellation || cancellation.IsCancellationRequested)
                 {
@@ -714,6 +722,8 @@ public sealed partial class SearchViewModel
             _artworkIntent = results is null ? null : OutboundIntent.RestoreSearchArtwork;
             ScrollOffset = saved.Scroll;
             ReplaceQuery(saved.Query);
+            if (results?.OpenedFrom is { } origin)
+                _searchIntent = new(saved.Query, Chip, origin);
             ScrollOffset = saved.Scroll;
             NotifyOnline();
         }
