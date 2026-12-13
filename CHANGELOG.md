@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+
+- An icon button that is off, such as «Следующий» at the end of a queue, pales without a grey plate behind it.
+
 ## [0.11.1] - 2026-12-13
 
 ### Fixed

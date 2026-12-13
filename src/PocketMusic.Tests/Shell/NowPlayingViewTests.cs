@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
@@ -569,6 +570,8 @@ public sealed class NowPlayingViewTests
         var next = shell.Get<Button>("NextButton");
         Assert.That((shell.Get<Button>("MiniNext").IsEnabled, next.IsEnabled), Is.EqualTo((false, false)));
         Assert.That(shell.Get<Button>("PreviousButton").IsEnabled, Is.True);
+        Assert.That(next.GetVisualDescendants().OfType<ContentPresenter>().First().Background, Is.InstanceOf<ISolidColorBrush>()
+            .With.Property("Color").Property("A").EqualTo(0), "an icon that is off pales without a plate");
 
         Swipe(shell, view);
         ShellHarness.RunUntil(() => view.CoverSwipe.Offset == 0);
