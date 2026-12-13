@@ -5,8 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-13
+
+### Added
+
+- The screens stand on a soft gradient instead of plain white or black: two colors of the cover that plays, or of the album or artist on the screen, melt into the theme from the top. It stays in place while the content scrolls and keeps every text readable in both themes. Without a cover, or with «Цвет из обложки» off, it is a calm blue-violet.
+
+### Changed
+
+- Cards take the hue of the background under them, and the album page has no tinted box behind its header.
+- The mini player follows the color of the cover with every track; before, it kept the first one until the theme changed.
+
 ### Fixed
 
+- The first scroll of Home after the start no longer stutters: the shelves below the screen are built beforehand, while nothing moves.
+- The clock and the icons of the status bar no longer stay dark on the dark theme after a slow first start.
 - An icon button that is off, such as «Следующий» at the end of a queue, pales without a grey plate behind it.
 
 ## [0.11.1] - 2026-12-13
