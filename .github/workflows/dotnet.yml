@@ -1,6 +1,6 @@
 name: Build
 
-# dev: build and tests. main: the same, then the release of a new version.
+# dev: tests and the APK. main: the same, then the release of a new version.
 on:
   push:
     branches: [ "main", "dev" ]
@@ -18,103 +18,169 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  build:
-    name: Build and test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/setup
-
-      - name: Build
-        working-directory: src
-        run: dotnet build PocketMusic.sln -p:JavaSdkDirectory="$JAVA_HOME_21_X64"
-
-      # Only the fixtures marked [Category("Smoke")]. The full set runs on a PC: dotnet test PocketMusic.Tests
-      - name: Test
-        working-directory: src
-        run: dotnet test PocketMusic.Tests --no-build --filter TestCategory=Smoke
-
-  release:
-    name: Release
-    needs: build
+  # A version is released once: the push that brings a new one to main creates its tag and its release.
+  version:
+    name: Version
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@v7
 
-      # A version is released once: the push that brings a new one to main creates its tag and its release.
       - name: Read the version
         id: version
         run: |
           version=$(grep -oP '<ApplicationDisplayVersion>\K[^<]+' src/PocketMusic.Android/PocketMusic.Android.csproj)
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+          if [ -n "$tag" ]; then
             echo "Version $version is already released."
             echo "new=false" >> "$GITHUB_OUTPUT"
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Read the signing key
-        if: steps.version.outputs.new == 'true'
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-test-${{ hashFiles('src/Directory.Packages.props') }}
+          restore-keys: nuget-test-
+
+      - name: Build
+        working-directory: src
+        run: dotnet build PocketMusic.Tests
+
+      # Only the fixtures marked [Category("Smoke")]. The full set runs on a PC: dotnet test PocketMusic.Tests
+      - name: Test
+        working-directory: src
+        run: dotnet test PocketMusic.Tests --no-build --filter TestCategory=Smoke
+
+  apk:
+    name: APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_NDK_VERSION: 4.1.2
+      NDK_VERSION: 29.0.14206865
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+          workloads: android
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-apk-${{ hashFiles('src/Directory.Packages.props') }}
+          restore-keys: nuget-apk-
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-${{ env.CARGO_NDK_VERSION }}
+
+      # The build checks the SHA-256 of both files every time, cached or not.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            src/PocketMusic.Android/obj/extractor/*.aar
+            src/PocketMusic.Android/obj/extractor/yt-dlp-*
+          key: extractor-${{ hashFiles('build/extractor.lock') }}
+
+      - name: Install the native toolchain
         run: |
-          missing=""
-          [ -n "$KEYSTORE" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
-          [ -n "$STORE_PASSWORD" ] || missing="$missing ANDROID_KEYSTORE_PASSWORD"
-          [ -n "$KEY_PASSWORD" ] || missing="$missing ANDROID_KEY_PASSWORD"
-          if [ -n "$missing" ]; then
-            echo "::error::Missing repository secrets:$missing"
-            exit 1
-          fi
-          umask 077
-          mkdir -p "$HOME/.android"
-          base64 -d <<< "$KEYSTORE" > "$HOME/.android/pocketmusic-release.keystore"
-          printf '%s' "$STORE_PASSWORD" > "$HOME/.android/pocketmusic-release.pass"
-          printf '%s' "$KEY_PASSWORD" > "$HOME/.android/pocketmusic-release.keypass"
+          rustup target add aarch64-linux-android
+          [ -x ~/.cargo/bin/cargo-ndk ] || cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+          [ -d "$ANDROID_HOME/ndk/$NDK_VERSION" ] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
-      - uses: ./.github/actions/setup
-        if: steps.version.outputs.new == 'true'
-
-      - name: Build the APK
-        if: steps.version.outputs.new == 'true'
+      # Signed with a debug key here. The release job signs this same file with the key of the app.
+      - name: Build
         working-directory: src
         env:
           AcoustIdClient: ${{ secrets.ACOUSTID_CLIENT }}
         run: dotnet publish PocketMusic.Android -c Release -p:AndroidPackageFormats=apk -p:JavaSdkDirectory="$JAVA_HOME_21_X64" -o "$RUNNER_TEMP/publish"
 
-      - name: Check the signature
-        if: steps.version.outputs.new == 'true'
+      # The Test job has no Android assembly, so this check of its network calls is skipped there.
+      - name: Check the network calls of the Android assembly
+        working-directory: src
         run: |
-          apk="$RUNNER_TEMP/PocketMusic-${{ steps.version.outputs.version }}.apk"
-          mv "$RUNNER_TEMP/publish/com.pocketmusic-Signed.apk" "$apk"
-          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          certificates=$("$apksigner" verify --print-certs "$apk")
-          echo "$certificates"
-          if grep -q 'CN=Android Debug' <<< "$certificates"; then
-            echo "::error::The APK is signed with the debug key."
-            exit 1
+          test -f PocketMusic.Android/bin/Release/net10.0-android/PocketMusic.Android.dll
+          dotnet test PocketMusic.Tests -c Release --filter FullyQualifiedName~NetworkArchitectureTests
+
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: apk
+          path: ${{ runner.temp }}/publish/com.pocketmusic-Signed.apk
+          if-no-files-found: error
+          compression-level: 0
+          # As long as a failed job can be run again.
+          retention-days: 30
+
+  release:
+    name: Release
+    needs: [ version, test, apk ]
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: ${{ runner.temp }}/apk
+
+      - name: Sign the APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash build/sign-apk.sh "$RUNNER_TEMP/apk/com.pocketmusic-Signed.apk" "$RUNNER_TEMP/PocketMusic-$VERSION.apk"
+
+      # Android installs an update only with the certificate of the installed version.
+      - name: Compare the certificate with the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')
+          if [ -z "$last" ]; then
+            echo "No release to compare with."
+            exit 0
           fi
+          gh release download "$last" --pattern '*.apk' --dir "$RUNNER_TEMP/last"
+          bash build/same-certificate.sh "$RUNNER_TEMP"/last/*.apk "$RUNNER_TEMP/PocketMusic-$VERSION.apk"
 
       # The app updates itself from this release: the name of the APK and of the tag must stay as they are.
       - name: Publish the release
-        if: steps.version.outputs.new == 'true'
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          tag=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          if [ -n "$tag" ]; then
+            echo "::error::The tag v$VERSION appeared during the build."
+            exit 1
+          fi
           awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^(## \[|\[[^]]+\]: )/ { exit } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           gh release create "v$VERSION" "$RUNNER_TEMP/PocketMusic-$VERSION.apk" --target "$GITHUB_SHA" --title "Pocket Music $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
-
-      - name: Remove the signing key
-        if: always()
-        run: rm -f "$HOME"/.android/pocketmusic-release.*

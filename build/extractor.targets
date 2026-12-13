@@ -40,6 +40,11 @@
 
     <Target Name="ExtractorFetch" BeforeTargets="BeforeBuild">
         <DownloadFile SourceUrl="$(ExtractorAarUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="youtubedl-android-$(ExtractorAarVersion).aar" Condition="!Exists('$(ExtractorAarFile)')" Retries="2" ContinueOnError="true" />
+        <!-- An answer that is not the pinned file does not stay in the way of the mirror. -->
+        <GetFileHash Files="$(ExtractorAarFile)" Algorithm="SHA256" HashEncoding="hex" Condition="Exists('$(ExtractorAarFile)')">
+            <Output TaskParameter="Hash" PropertyName="_ExtractorAarFirst" />
+        </GetFileHash>
+        <Delete Files="$(ExtractorAarFile)" Condition="'$(_ExtractorAarFirst.ToLowerInvariant())' != '$(ExtractorAarSha256.ToLowerInvariant())'" />
         <DownloadFile SourceUrl="$(ExtractorAarMirrorUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="youtubedl-android-$(ExtractorAarVersion).aar" Condition="!Exists('$(ExtractorAarFile)')" Retries="2" />
         <DownloadFile SourceUrl="$(ExtractorYtDlpUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="yt-dlp-$(ExtractorYtDlpVersion)" Condition="!Exists('$(ExtractorYtDlpFile)')" Retries="2" />
 
