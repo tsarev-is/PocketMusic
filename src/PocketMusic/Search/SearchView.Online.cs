@@ -290,8 +290,8 @@ public sealed partial class SearchView
         if ((all || chip == SearchChip.Artists) && results.Artists.Count > 0)
         {
             var shown = all ? results.Artists.Take(OnlineArtistsInAll).ToList() : results.Artists;
-            desired.Add(OnlineSection(OnlineSearchTexts.Artists, shown.Select(card =>
-                Keep(used, "artist:" + card.Key, $"{card.Raw.Title}|{card.Owned.State}|{card.Others.Count}|{card.Detail}", () => OnlineArtistRow(card))),
+            desired.Add(OnlineSection(OnlineSearchTexts.Artists, shown.Select(card => new WindowedRow("artist:" + card.Key,
+                $"{card.Raw.Title}|{card.Owned.State}|{card.Others.Count}|{card.Detail}", () => OnlineArtistRow(card))), used, all,
                 SearchChip.Artists, all && results.Artists.Count > shown.Count));
         }
 
@@ -305,14 +305,14 @@ public sealed partial class SearchView
             else
             {
                 desired.Add(OnlineSection(OnlineSearchTexts.Albums, results.Albums.Select(card =>
-                    Keep(used, "album:" + card.Key, AlbumVersion(card), () => OnlineAlbumRow(card))), SearchChip.Albums, false));
+                    new WindowedRow("album:" + card.Key, AlbumVersion(card), () => OnlineAlbumRow(card))), used, all, SearchChip.Albums, false));
             }
         }
 
         if ((all || chip == SearchChip.Tracks) && results.Tracks.Count > 0)
         {
             var shown = all ? results.Tracks.Take(OnlineTracksInAll).ToList() : results.Tracks;
-            desired.Add(OnlineSection(OnlineSearchTexts.Tracks, OnlineTrackRows(used, shown),
+            desired.Add(OnlineSection(OnlineSearchTexts.Tracks, OnlineTrackRows(shown), used, all,
                 SearchChip.Tracks, all && results.Tracks.Count > shown.Count));
         }
 
@@ -351,7 +351,7 @@ public sealed partial class SearchView
         _onlineResultsShown = true;
     }
 
-    private IEnumerable<Control> OnlineTrackRows(HashSet<string> used, IReadOnlyList<TrackCard> cards)
+    private IEnumerable<WindowedRow> OnlineTrackRows(IReadOnlyList<TrackCard> cards)
     {
         foreach (var group in cards.GroupBy(card => (Folder: card.Primary.Raw.Soulseek is null ? null : card.Primary.Raw.AlbumId,
                      Track: card.Primary.Raw.Soulseek is not null && card.Primary.Raw.AlbumId is not null ? null : card.ClusterId)))
@@ -361,7 +361,7 @@ public sealed partial class SearchView
             {
                 var title = raw.Album ?? SoulseekPaths.Name(SoulseekPaths.ReleaseFolder(source.Hit.File.Path));
                 var hasTitle = !string.IsNullOrWhiteSpace(title);
-                yield return Keep(used, "peer-folder:" + folder, title, () => new SettingsRow(hasTitle ? title : Strings.Search_PeerFolder,
+                yield return new("peer-folder:" + folder, title, () => new SettingsRow(hasTitle ? title : Strings.Search_PeerFolder,
                     activate: () => _model.Host.Open(new SoulseekFolderRef(source.Hit)))
                 {
                     Name = "SoulseekFolderGroup",
@@ -372,7 +372,7 @@ public sealed partial class SearchView
             }
 
             foreach (var card in group)
-                yield return Keep(used, "track:" + card.ClusterId, TrackVersion(card), () => OnlineTrackRow(card));
+                yield return new("track:" + card.ClusterId, TrackVersion(card), () => OnlineTrackRow(card));
         }
     }
 
@@ -398,50 +398,41 @@ public sealed partial class SearchView
         _sourceStatus.Child = sources is null ? null : OnlineStatusRow(sources);
     }
 
-    // TalkBack announces completion once. A failed source opens its reason on tap.
+    // One line of signs: a sign with a magnifier still searches, with a crossed cloud did not answer; the number is what the source found.
+    // The names are spoken, and a touch tells them with the state in words. TalkBack announces completion once.
     private Control OnlineStatusRow(IReadOnlyList<SourceState> sources)
     {
         var row = new WrapPanel { Name = "OnlineSourceStatus" };
         row.Role(MarginProperty, "Search.StatusMargin");
         row.Role(WrapPanel.ItemSpacingProperty, "Space.12");
-        row.Role(WrapPanel.LineSpacingProperty, "Space.4");
         AutomationProperties.SetName(row, OnlineSearchTexts.SourcesStatusName);
         foreach (var source in sources)
         {
-            var glyph = source.Status switch
+            var failed = source.Status == SourceStatus.Failed;
+            var badge = source.Status == SourceStatus.Searching ? Icons.Search : failed ? Icons.CloudOff : null;
+            var face = new StackPanel { Orientation = Orientation.Horizontal, Spacing = badge is null ? 6 : 10 };
+            face.Children.Add(new SourceIcon(source.Id ?? source.Name, 20, badge) { Opacity = failed || source.Empty ? 0.5 : 1 });
+            if (!failed && (source.Found > 0 || source.Status == SourceStatus.Done))
             {
-                SourceStatus.Searching => Icons.Search,
-                SourceStatus.Failed => Icons.CloudOff,
-                _ when source.Empty => Icons.Search,
-                _ => Icons.CheckCircle,
-            };
-            var icon = new PmIcon { Text = glyph, FontSize = 16 };
-            icon.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-            var text = OnlineSearchTexts.StatusLine(source);
-            var item = new Grid { ColumnDefinitions = new("Auto,*") };
-            item.Role(ColumnSpacingProperty, "Space.4");
-            item.Place(icon, 0);
-            item.Place(Ui.Paragraph(text, "Subhead"), 1);
-            AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
-            if (source.Status != SourceStatus.Failed || source.Failure == SourceFailure.Disabled)
-            {
-                item.Name = "OnlineSourceItem";
-                AutomationProperties.SetName(item, text);
-                row.Children.Add(item);
-                continue;
+                var found = Ui.Text(Core.Text.TextFormat.Number(source.Found), "Subhead");
+                found.VerticalAlignment = VerticalAlignment.Center;
+                face.Children.Add(found);
             }
 
             var state = source;
             var press = new ItemSurface
             {
                 Name = "OnlineSourceItem",
-                Content = item,
-                Padding = new Thickness(4),
+                Content = face,
+                Padding = new Thickness(4, 0),
+                CornerRadius = new CornerRadius(8),
                 MinHeight = 48,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
+                MinWidth = 48,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
             };
-            AutomationProperties.SetName(press, text + ". " + OnlineSearchTexts.SourceReason(state));
+            var text = OnlineSearchTexts.StatusLine(source);
+            AutomationProperties.SetName(press, failed && source.Failure != SourceFailure.Disabled ? text + ". " + OnlineSearchTexts.SourceReason(state) : text);
             press.Click += (_, _) => ShowSourceState(state);
             row.Children.Add(press);
         }
@@ -456,11 +447,12 @@ public sealed partial class SearchView
             return;
         }
 
-        var text = Ui.Paragraph(OnlineSearchTexts.SourceReason(state), "Body");
+        var text = Ui.Paragraph(state.Status == SourceStatus.Failed ? OnlineSearchTexts.SourceReason(state) : OnlineSearchTexts.StatusLine(state), "Body");
         text.Name = "OnlineSourceReason";
         var body = new StackPanel { Spacing = 16, Children = { text } };
-        var heading = Ui.Text(state.Name, "Title2");
-        heading.Name = "OnlineSourceSheetTitle";
+        var title = Ui.Text(state.Name, "Title2");
+        title.Name = "OnlineSourceSheetTitle";
+        var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new SourceIcon(state.Id ?? state.Name, 24), title } };
         host.Show(new BottomSheet(heading, body));
     }
 
@@ -843,6 +835,34 @@ public sealed partial class SearchView
         return made;
     }
 
+    // The long lists of one kind, each with the rows of its section around the visible part.
+    private readonly Dictionary<string, WindowedRows> _onlineLists = [];
+
+    // A section of «Всё» holds a few rows as they are; the whole list of one kind (a search finds a thousand copies) builds only the rows
+    // around the visible part: all of them at once stopped the app until the system closed it.
+    private StackPanel OnlineSection(string title, IEnumerable<WindowedRow> rows, HashSet<string> used, bool few, SearchChip chip, bool more)
+    {
+        if (few)
+        {
+            return OnlineSection(title, rows.Select(row => Keep(used, row.Key, row.Version, row.Make)), chip, more);
+        }
+
+        if (!_onlineLists.TryGetValue(title, out var list))
+        {
+            list = _onlineLists[title] = new WindowedRows { Name = "OnlineRows" };
+            list.ShiftedAbove += shift =>
+            {
+                if (list.IsAttachedToVisualTree() && _scroll.Offset.Y >= 1)
+                {
+                    _scroll.Offset = _scroll.Offset.WithY(Math.Max(0, _scroll.Offset.Y + shift));
+                }
+            };
+        }
+
+        list.SetRows(rows.ToList());
+        return OnlineSection(title, [list], chip, more);
+    }
+
     // One panel per section, kept: its heading stays (it changes only when «Показать все» appears) and its rows are brought in line with the snapshot.
     private StackPanel OnlineSection(string title, IEnumerable<Control> rows, SearchChip chip, bool more)
     {
@@ -893,12 +913,18 @@ public sealed partial class SearchView
         }
     }
 
+    private static IEnumerable<Control> RowsOf(StackPanel section) =>
+        section.Children.Skip(1).SelectMany(child => child is WindowedRows list ? list.Children : Enumerable.Repeat(child, 1));
+
+    private string? KeyOfRow(Control row) => row.Parent is WindowedRows list ? list.KeyOf(row)
+        : _onlineRows.FirstOrDefault(r => ReferenceEquals(r.Value.Control, row)).Key;
+
     // The first visible row and its position on the screen, including the space above the scroller.
     private (Control Row, double Top)? OnlineAnchor()
     {
         foreach (var section in _content.Children.OfType<StackPanel>().Where(p => p.Name?.StartsWith("Section", StringComparison.Ordinal) == true))
         {
-            foreach (var row in section.Children.Skip(1))
+            foreach (var row in RowsOf(section))
             {
                 if (row.TranslatePoint(default, _scroll) is { } point && point.Y + row.Bounds.Height > 0 &&
                     row.TranslatePoint(default, this) is { } onScreen)
@@ -924,10 +950,16 @@ public sealed partial class SearchView
 
         var anchor = OnlineAnchor();
         // A card that changed (a new copy, «Есть копия лучше») is a new control under the same key: the anchor follows the key.
-        var anchorKey = anchor is { } a ? _onlineRows.FirstOrDefault(r => ReferenceEquals(r.Value.Control, a.Row)).Key : null;
+        var anchorKey = anchor is { } a ? KeyOfRow(a.Row) : null;
         BuildOnlineResults(_model.Shown!);
         if (anchor is not { } kept)
         {
+            return;
+        }
+
+        if (anchorKey is not null && _onlineLists.Values.FirstOrDefault(list => list.IsAttachedToVisualTree() && list.TopOf(anchorKey) is not null) is { } rows)
+        {
+            KeepInPlace(rows, anchorKey, kept.Top);
             return;
         }
 
@@ -936,6 +968,24 @@ public sealed partial class SearchView
         if (row.TranslatePoint(default, this) is { } now && Math.Abs(now.Y - kept.Top) > 0.5)
         {
             _scroll.Offset = new Vector(0, Math.Max(0, _scroll.Offset.Y + now.Y - kept.Top));
+        }
+    }
+
+    // The row may have gone far from the visible part, where it is no control: the page first goes to where the row is expected, and then
+    // corrects the place by the row itself.
+    private void KeepInPlace(WindowedRows rows, string key, double top)
+    {
+        for (var pass = 0; pass < 3; pass++)
+        {
+            _scroll.UpdateLayout();
+            var now = rows.ControlOf(key) is { } control && control.TranslatePoint(default, this) is { } shown ? shown.Y
+                : rows.TranslatePoint(new Point(0, rows.TopOf(key) ?? 0), this)?.Y;
+            if (now is not { } y || Math.Abs(y - top) <= 0.5)
+            {
+                return;
+            }
+
+            _scroll.Offset = new Vector(0, Math.Max(0, _scroll.Offset.Y + y - top));
         }
     }
 
@@ -989,6 +1039,9 @@ public sealed partial class SearchView
                 break;
             case NetworkPhase.Choice:
                 ShowChoice(card);
+                break;
+            case NetworkPhase.Held when state.JobId is { } held:
+                _model.Network?.AskMobile(held);
                 break;
             case NetworkPhase.Blocked:
                 _model.Network?.OpenDownloads();

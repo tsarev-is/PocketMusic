@@ -94,10 +94,13 @@ public sealed class NetworkTrackKeeper : IDisposable
     /// <param name="cancellationToken">
     /// Cancels before the job is queued.
     /// </param>
+    /// <param name="automatic">
+    /// Whether the app itself keeps the track, without a touch of the owner.
+    /// </param>
     /// <returns>
     /// The job, or <see langword="null"/> when the collection has the track or it is not known.
     /// </returns>
-    public async Task<long?> KeepAsync(long trackId, CancellationToken cancellationToken = default)
+    public async Task<long?> KeepAsync(long trackId, CancellationToken cancellationToken = default, bool automatic = false)
     {
         if ((await _tracks.ReadAsync([trackId], cancellationToken).ConfigureAwait(false)).FirstOrDefault() is not { OwnedTrackId: null } track)
         {
@@ -110,7 +113,7 @@ public sealed class NetworkTrackKeeper : IDisposable
         return await _downloads.EnqueueAsync(NetworkDownloads.Track(copy) with
         {
             Recommendation = exposure is { } shown ? new RecommendedDownload(shown, copy.Raw.Popularity) : null,
-        }).ConfigureAwait(false);
+        }, automatic).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -141,7 +144,7 @@ public sealed class NetworkTrackKeeper : IDisposable
             foreach (var track in here.Where(id => !known.ContainsKey(id)))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                kept += await KeepAsync(track, cancellationToken).ConfigureAwait(false) is null ? 0 : 1;
+                kept += await KeepAsync(track, cancellationToken, automatic: true).ConfigureAwait(false) is null ? 0 : 1;
             }
 
             return kept;

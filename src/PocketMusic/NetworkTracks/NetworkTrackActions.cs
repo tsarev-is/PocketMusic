@@ -35,6 +35,7 @@ public sealed class NetworkTrackActions : IDisposable
     private readonly RecommendationActions? _recommendations;
     private readonly IHaptics? _haptics;
     private readonly INetworkPlayback? _network;
+    private readonly Downloads.MobileDownloadPrompt? _mobile;
     private readonly Dictionary<long, int> _watched = [];
     private IReadOnlyDictionary<long, NetworkDownloadState> _states = new Dictionary<long, NetworkDownloadState>();
     private bool _reading, _again;
@@ -81,12 +82,15 @@ public sealed class NetworkTrackActions : IDisposable
     /// <param name="network">
     /// Asks for the address of a track the owner is about to start.
     /// </param>
+    /// <param name="mobile">
+    /// Asks about a download that waits for Wi-Fi.
+    /// </param>
     public NetworkTrackActions(NetworkTrackStore tracks, NetworkTrackKeeper keeper, DownloadJobStore jobs, INetworkTrackAccess access, IFavoritesService favorites,
         WishlistStore wishlist, INavigator navigator, SnackbarQueue messages, TimeProvider clock, ILogger<NetworkTrackActions> logger,
-        RecommendationActions? recommendations = null, IHaptics? haptics = null, INetworkPlayback? network = null)
+        RecommendationActions? recommendations = null, IHaptics? haptics = null, INetworkPlayback? network = null, Downloads.MobileDownloadPrompt? mobile = null)
     {
         (_tracks, _keeper, _jobs, _access, _favorites, _wishlist) = (tracks, keeper, jobs, access, favorites, wishlist);
-        (_navigator, _messages, _clock, _logger, _recommendations, _haptics, _network) = (navigator, messages, clock, logger, recommendations, haptics, network);
+        (_navigator, _messages, _clock, _logger, _recommendations, _haptics, _network, _mobile) = (navigator, messages, clock, logger, recommendations, haptics, network, mobile);
         _access.Changed += OnAccess;
         _favorites.Changed += OnFavorites;
         _jobs.Changed += OnJobs;
@@ -192,7 +196,13 @@ public sealed class NetworkTrackActions : IDisposable
     /// </summary>
     internal void Download(long trackId)
     {
-        if (StateOf(trackId).Phase is NetworkPhase.Choice or NetworkPhase.Blocked or NetworkPhase.Waiting or NetworkPhase.Downloading)
+        if (StateOf(trackId) is { Phase: NetworkPhase.Held, JobId: { } held } && _mobile is { } mobile)
+        {
+            Run(() => mobile.AskAsync(held));
+            return;
+        }
+
+        if (StateOf(trackId).Phase is NetworkPhase.Held or NetworkPhase.Choice or NetworkPhase.Blocked or NetworkPhase.Waiting or NetworkPhase.Downloading)
         {
             ((_navigator as ShellNavigator)?.Host as ShellViewModel)?.SelectTab(TabId.Downloads);
             return;

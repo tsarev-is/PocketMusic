@@ -165,16 +165,48 @@ public sealed class DownloadCoordinator
     /// <param name="request">
     /// The download.
     /// </param>
+    /// <param name="automatic">
+    /// Whether the app itself started the download: nobody is asked about the mobile network then.
+    /// </param>
     /// <returns>
     /// The root job; an unfinished job for the same item is returned instead of a second one.
     /// </returns>
-    public async Task<long> EnqueueAsync(DownloadRequest request)
+    public async Task<long> EnqueueAsync(DownloadRequest request, bool automatic = false)
     {
         var (id, _) = await _store.EnqueueAsync(await WithPreferencesAsync(request).ConfigureAwait(false)).ConfigureAwait(false);
         await _runner.StageCachedAsync(id).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
+        // An album or a discography was confirmed on a sheet that has its own switch of the Wi-Fi rule.
+        if (!automatic && request.Kind == DownloadKind.Track)
+            await ReportHeldAsync(id).ConfigureAwait(false);
         return id;
     }
+
+    /// <summary>
+    /// Raised when a download the owner has just asked for waits for Wi-Fi while the phone is on a mobile network.
+    /// </summary>
+    public event Action<long>? HeldForWifi;
+
+    private async Task ReportHeldAsync(long id)
+    {
+        if (await IsHeldForWifiAsync(id).ConfigureAwait(false))
+            HeldForWifi?.Invoke(id);
+    }
+
+    /// <summary>
+    /// Tells whether a download waits only because of «Только по Wi-Fi»: the mobile network could take it now.
+    /// </summary>
+    /// <param name="id">
+    /// The root job.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when <see cref="AllowMobileAsync"/> would start it.
+    /// </returns>
+    public async Task<bool> IsHeldForWifiAsync(long id) =>
+        await _store.GetAsync(id).ConfigureAwait(false) is { IsUpgrade: false, RunsAtNight: false, StagedFile: null } job
+        && job.Discography?.Subscription != true
+        && job.State is DownloadState.Queued or DownloadState.Resolving or DownloadState.WaitingForNetwork
+        && _runner.BlockerOf(job) == DownloadReason.WifiRequired;
 
     /// <summary>
     /// Queues a download of automatic work only when its condition still holds in the transaction that queues it.
@@ -436,8 +468,9 @@ public sealed class DownloadCoordinator
     public async Task<long?> ReceiveLinkAsync(DownloadLink link)
     {
         await WifiRuleAsync().ConfigureAwait(false);
-        var track = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled, SoundCloudEnabled) with { WifiOnly = WifiOnly }).ConfigureAwait(false);
+        var (id, track) = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled, SoundCloudEnabled) with { WifiOnly = WifiOnly }).ConfigureAwait(false);
         if (track is null) await ScheduleAsync().ConfigureAwait(false);
+        if (id is { } job) await ReportHeldAsync(job).ConfigureAwait(false);
         return track;
     }
 

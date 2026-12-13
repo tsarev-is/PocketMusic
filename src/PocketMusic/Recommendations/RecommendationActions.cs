@@ -110,6 +110,35 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         Say(reaction == TasteReaction.NotNow ? RecommendationTexts.NotNow : RecommendationTexts.Noted, receipt);
     }
 
+    /// <summary>
+    /// A thumb on «Сейчас играет». The same thumb again takes the answer back; the other one replaces it. Thumb down also starts the
+    /// next track: the app put this one on, and it does not fit.
+    /// </summary>
+    internal async Task ToggleAsync(QueueEntry entry, TasteReaction reaction, string surface)
+    {
+        var given = await reactions.GivenAsync(entry.TrackId);
+        if (given is not null)
+        {
+            await reactions.UndoAsync(given);
+            if (given.Reaction == reaction)
+            {
+                return;
+            }
+        }
+
+        if (await reactions.ReactAsync(entry.TrackId, reaction, surface) is not { } receipt)
+        {
+            return;
+        }
+
+        if (reaction == TasteReaction.LessLike && playback.State.Queue.Current?.EntryId == entry.EntryId && playback.State.Preview is null)
+        {
+            await playback.SkipForReaction(entry.EntryId);
+        }
+
+        Say(RecommendationTexts.Noted, receipt);
+    }
+
     internal async Task NeverAsync(NeverTarget target, string surface, long? trackId = null) =>
         Say(RecommendationTexts.Excluded(target.Type), await reactions.NeverAsync(target, surface, trackId));
 

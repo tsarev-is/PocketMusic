@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -72,7 +73,8 @@ public sealed class NowPlayingView : Grid
     private readonly TextBlock _artistText = Ui.Text(string.Empty, "Body");
     private readonly TextBlock _sourceText = Ui.Text(string.Empty, "Subhead", 1);
     private readonly Button _source = new() { Name = "SourceButton" };
-    private readonly Button _why;
+    private readonly StackPanel _thumbs = new() { Name = "ReactionButtons", Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, IsVisible = false };
+    private readonly Button _lessLike, _moreLike;
     private readonly Border _excluded = new() { Name = "SessionExcludedLabel", IsVisible = false, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 2), Margin = new Thickness(24, 0, 24, 8) };
     private readonly Button _favorite = new() { Name = "FavoriteToggle" };
     private readonly PmIcon _favoriteIcon = new() { Text = Icons.Favorite };
@@ -136,7 +138,7 @@ public sealed class NowPlayingView : Grid
         var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu);
         more.Name = "NowPlayingMenuButton";
         MenuButton = more;
-        _source.Classes.AddRange(["flat", "text"]);
+        _source.Classes.Add("link");
         _source.HorizontalAlignment = HorizontalAlignment.Center;
         _source.Click += (_, _) => model.OpenSource();
         var header = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Margin = new Thickness(4, 0, 4, SourceGap) };
@@ -177,10 +179,8 @@ public sealed class NowPlayingView : Grid
         };
 
         // Title with ♥, artist.
-        _titleButton.Classes.AddRange(["flat", "text"]);
-        _titleButton.Padding = new Thickness(0);
+        _titleButton.Classes.Add("link");
         _titleButton.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _titleButton.HorizontalContentAlignment = HorizontalAlignment.Left;
         _titleButton.Content = _title;
 
         // Both keep their 48 dp targets; the title sits at the bottom of its target and the artist at the top of its own, so the
@@ -203,22 +203,24 @@ public sealed class NowPlayingView : Grid
         titleRow.Place(_download, 2);
         titleRow.Place(_favorite, 3);
         _layout.Place(titleRow, 0, 2);
-        _artist.Classes.AddRange(["flat", "text"]);
-        _artist.Padding = new Thickness(0);
+        _artist.Classes.Add("link");
         _artist.HorizontalAlignment = HorizontalAlignment.Left;
         _artist.VerticalContentAlignment = VerticalAlignment.Top;
         _artist.Click += (_, _) => model.OpenArtist();
-        _why = Ui.Button(RecommendationTexts.Why, ShowWhy, "chip");
-        _why.Name = "WhyButton";
-        _why.IsVisible = false;
-        _why.VerticalAlignment = VerticalAlignment.Top;
+        // A track the app chose takes an answer right here: it fits, or it does not. Why it was chosen is told in the menu.
+        _lessLike = Ui.IconButton(Icons.ThumbDown, RecommendationTexts.LessLike, () => model.React(TasteReaction.LessLike));
+        _lessLike.Name = "LessLikeButton";
+        _moreLike = Ui.IconButton(Icons.ThumbUp, RecommendationTexts.MoreLike, () => model.React(TasteReaction.MoreLike));
+        _moreLike.Name = "MoreLikeButton";
+        _thumbs.Children.AddRange([_lessLike, _moreLike]);
         var excluded = Ui.Text(RecommendationTexts.SessionExcluded, "Caption", 2);
         _excluded.Child = excluded;
         _excluded.HorizontalAlignment = HorizontalAlignment.Left;
         _excluded.Role(Border.BackgroundProperty, "Surface2");
-        var artistRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(24, 0) };
+        // The thumbs end at the edge of the ♥ above them.
+        var artistRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(24, 0, 12, 0) };
         artistRow.Place(_artist, 0);
-        artistRow.Place(_why, 1);
+        artistRow.Place(_thumbs, 1);
         _layout.Place(new StackPanel { Children = { artistRow, _excluded } }, 0, 3);
 
         _seek.Margin = new Thickness(24, 4);
@@ -539,7 +541,13 @@ public sealed class NowPlayingView : Grid
 
         if (property is null or nameof(NowPlayingViewModel.Why))
         {
-            _why.IsVisible = _model.Why is not null && !_model.IsRadio && _model.Session.State.Episode is null;
+            _thumbs.IsVisible = _model.Why is not null && !_model.IsRadio && _model.Session.State.Episode is null;
+        }
+
+        if (property is null or nameof(NowPlayingViewModel.Reaction))
+        {
+            ShowReaction(_moreLike, RecommendationTexts.MoreLike, _model.Reaction == TasteReaction.MoreLike);
+            ShowReaction(_lessLike, RecommendationTexts.LessLike, _model.Reaction == TasteReaction.LessLike);
         }
 
         if (property is null or nameof(NowPlayingViewModel.IsSessionExcluded))
@@ -632,7 +640,7 @@ public sealed class NowPlayingView : Grid
         _queue.IsVisible = _format.IsVisible = !on;
         _radioWish.IsVisible = _model.CanAddRadioSong;
         if (on)
-            _why.IsVisible = _excluded.IsVisible = false;
+            _thumbs.IsVisible = _excluded.IsVisible = false;
         _previous.IsEnabled = radio?.CanSkip ?? true;
         _next.IsEnabled = _model.Session.CanSkipNext;
         if (radio is null)
@@ -957,8 +965,21 @@ public sealed class NowPlayingView : Grid
     {
         if (this.FindAncestorOfType<SheetHost>() is { } sheets)
         {
-            _model.ShowWhy(sheets, _why);
+            _model.ShowWhy(sheets, MenuButton);
         }
+    }
+
+    private static void ShowReaction(Button button, string label, bool given)
+    {
+        var icon = (PmIcon)button.Content!;
+        if (icon.IsFilled == given && AutomationProperties.GetName(button) is { Length: > 0 } spoken && spoken != label == given)
+        {
+            return;
+        }
+
+        icon.IsFilled = given;
+        icon.Role(TextBlock.ForegroundProperty, given ? "Accent" : "Text.Primary");
+        AutomationProperties.SetName(button, given ? string.Format(Strings.ActionState, label, Strings.Selected) : label);
     }
 
     internal Action? OpenCarMode { get; set; }
@@ -1009,6 +1030,7 @@ public sealed class NowPlayingView : Grid
         IEnumerable<IEnumerable<MenuAction>> actions = model.IsRadio || model.Session.State.Episode is not null ? [general] :
         [
             .. outside ?? [own],
+            .. model.Why is not null ? [[Go(RecommendationTexts.WhyTitle, Icons.Info, ShowWhy, true)]] : Array.Empty<IEnumerable<MenuAction>>(),
             [
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),

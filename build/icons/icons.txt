@@ -59,6 +59,8 @@ skip_next e044
 skip_previous e045
 sort e164
 speaker e32d
+thumb_down f578
+thumb_up f577
 timer e425
 tune e429
 undo e166

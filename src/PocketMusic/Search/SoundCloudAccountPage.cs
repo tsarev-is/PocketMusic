@@ -605,6 +605,9 @@ public sealed class SoundCloudAccountView : Grid
             case NetworkPhase.Done when state.TrackId is { } track:
                 _ = PlayAsync(track);
                 break;
+            case NetworkPhase.Held when state.JobId is { } held:
+                _actions?.AskMobile(held);
+                break;
             case NetworkPhase.Choice or NetworkPhase.Blocked:
                 _actions?.OpenDownloads();
                 break;

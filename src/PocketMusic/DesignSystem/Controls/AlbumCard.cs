@@ -50,6 +50,11 @@ public sealed class AlbumCard : MediaCard
         SetWide(false);
     }
 
+    /// <summary>
+    /// Puts another picture in the place of the cover: the mosaic of a playlist, the photo of an artist.
+    /// </summary>
+    internal void SetPicture(Control picture) => ((Grid)layout.Children[0]).Children[0] = picture;
+
     internal void AddBadge(string text) => ((StackPanel)layout.Children[1]).Children.Add(Ui.Badge(text));
 
     internal Control WithMenu(Action show)

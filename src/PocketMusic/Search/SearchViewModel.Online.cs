@@ -637,7 +637,11 @@ public sealed partial class SearchViewModel
 
                 _online = target?.Kind == MusicLinkKind.Track ? target.MarkTrack(snapshot) : snapshot;
                 NotifyOnline();
-                SaveSession();
+                // A source that answers in many parts would write the whole list each time.
+                if (snapshot.Searching)
+                    ScheduleSessionSave();
+                else
+                    SaveSession();
                 if (target?.Kind == MusicLinkKind.Album && opening is not null && _albumOpening == opening && Music is { } music)
                 {
                     NetworkAlbumRef? page;

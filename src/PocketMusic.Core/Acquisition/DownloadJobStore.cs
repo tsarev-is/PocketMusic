@@ -123,10 +123,10 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         return result.Id!.Value;
     }
 
-    internal async Task<long?> ReceiveLinkAsync(DownloadRequest request)
+    internal async Task<(long? Id, long? CollectedTrack)> ReceiveLinkAsync(DownloadRequest request)
     {
         var result = await EnqueueCoreAsync(request, true, default).ConfigureAwait(false);
-        return result.CollectedTrack;
+        return (result.Id, result.CollectedTrack);
     }
 
     /// <summary>

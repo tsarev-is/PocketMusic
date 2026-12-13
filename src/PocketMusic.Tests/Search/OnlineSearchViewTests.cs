@@ -71,6 +71,9 @@ public sealed class OnlineSearchViewTests
 
         public T? Find<T>(string name) where T : Control => View.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
 
+        public bool HasSource(string state) => View.GetVisualDescendants().OfType<Control>().Any(c => c.Name == "OnlineSourceItem" &&
+            AutomationProperties.GetName(c)?.StartsWith(state, StringComparison.Ordinal) == true);
+
         public bool HasText(string text) => View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == text);
 
         public ValueTask DisposeAsync() => Rig.Harness.DisposeAsync();
@@ -225,7 +228,7 @@ public sealed class OnlineSearchViewTests
         await using var s = new Setup(extra: soulseek);
         await s.TypeAsync("artist", SearchInput.Pasted);
         var searching = s.Model.SubmitAsync();
-        s.Until(() => s.HasText("Soulseek · Ищем ещё"));
+        s.Until(() => s.HasSource("Soulseek · Ищем ещё"));
         gate.SetResult();
         await searching;
         s.Rig.Harness.Pump();
@@ -487,7 +490,7 @@ public sealed class OnlineSearchViewTests
         {
             Assert.That(s.HasText(OnlineSearchTexts.SourcesDidNotRespond), Is.True);
             Assert.That(s.HasText(OnlineSearchTexts.Unreachable), Is.False);
-            Assert.That(s.HasText("Bandcamp · не ответил"), Is.True);
+            Assert.That(s.HasSource("Bandcamp · не ответил"), Is.True);
             Assert.That(status.Margin.Left, Is.EqualTo(16));
             Assert.That(detail.Margin.Left, Is.EqualTo(16));
         });

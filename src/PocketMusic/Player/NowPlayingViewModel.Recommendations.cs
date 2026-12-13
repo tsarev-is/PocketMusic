@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Recommendations;
@@ -9,7 +10,7 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Player;
 
 /// <summary>
-/// «Почему?» and «Сессия не учитывается» of «Сейчас играет».
+/// The thumbs, «Почему этот трек» and «Сессия не учитывается» of «Сейчас играет».
 /// </summary>
 public sealed partial class NowPlayingViewModel
 {
@@ -22,7 +23,46 @@ public sealed partial class NowPlayingViewModel
     [ObservableProperty]
     private Explanation? _why;
 
+    /// <summary>
+    /// The answer the owner gave to the current track: more or less like it, or <see langword="null"/>.
+    /// </summary>
+    [ObservableProperty]
+    private TasteReaction? _reaction;
+
     internal RecommendationActions? Recommendations { get; }
+
+    /// <summary>
+    /// A thumb of the current track: the answer is written, or taken back when it was given before.
+    /// </summary>
+    internal void React(TasteReaction reaction)
+    {
+        if (Why is not null && Session.Queue.Current is { } current && Recommendations is { } recommendations)
+        {
+            recommendations.Run(() => recommendations.ToggleAsync(current, reaction, _whySurface));
+        }
+    }
+
+    private void OnReactionsChanged() => ReadReaction();
+
+    private void ReadReaction()
+    {
+        if (Recommendations is not { } recommendations || _whyEntry is not { } key)
+        {
+            return;
+        }
+
+        recommendations.Run(async () =>
+        {
+            var given = await recommendations.Reactions.GivenAsync(key.Track);
+            UiThread.Run(() =>
+            {
+                if (_whyEntry == key)
+                {
+                    Reaction = given?.Reaction;
+                }
+            });
+        });
+    }
 
     /// <summary>
     /// Whether this session does not change the taste.
@@ -73,10 +113,13 @@ public sealed partial class NowPlayingViewModel
         // The button belongs to the track: the one of the previous track goes at once.
         _whyEntry = key;
         Why = null;
+        Reaction = null;
         if (entry is null)
         {
             return;
         }
+
+        ReadReaction();
 
         recommendations.Run(async () =>
         {

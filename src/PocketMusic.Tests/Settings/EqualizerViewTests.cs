@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Presentation.Color;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
 using PocketMusic.Tests.Import;
@@ -77,6 +78,23 @@ public sealed class EqualizerViewTests
                 Does.Contain(color));
             Assert.That(band.GetVisualDescendants().OfType<Border>().Where(part => !thumb.IsVisualAncestorOf(part))
                 .Select(part => (part.Background as ISolidColorBrush)?.Color), Does.Contain(color));
+        }
+    }
+
+    [AvaloniaTest]
+    public void TheChosenPresetAndProfileStayReadableWhileTheEqualizerIsOff()
+    {
+        using var fixture = new Fixture(enabled: false);
+        var chosen = fixture.View.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.Classes.Contains("selected") || button.Classes.Contains("segment") && button.Classes.Contains("primary")).ToList();
+        Assert.That(chosen, Has.Count.GreaterThanOrEqualTo(2));
+        foreach (var button in chosen)
+        {
+            Assert.That(button.IsEffectivelyEnabled, Is.False);
+            var label = button.GetVisualDescendants().OfType<TextBlock>().First(text => text is not PmIcon && text.IsEffectivelyVisible && !string.IsNullOrEmpty(text.Text));
+            var fill = ((ISolidColorBrush)button.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().First().Background!).Color;
+            var ink = ((ISolidColorBrush)label.Foreground!).Color;
+            Assert.That(Rgb.FromBytes(ink.R, ink.G, ink.B).Contrast(Rgb.FromBytes(fill.R, fill.G, fill.B)), Is.GreaterThan(7), label.Text);
         }
     }
 

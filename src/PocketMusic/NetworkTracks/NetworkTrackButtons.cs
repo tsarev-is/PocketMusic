@@ -63,7 +63,7 @@ internal sealed class NetworkTrackButtons : StackPanel
     /// </summary>
     internal static void Show(DownloadButton button, NetworkDownloadState state, string title) => button.Show(state.Phase switch
     {
-        NetworkPhase.Waiting or NetworkPhase.Blocked => DownloadButtonState.Waiting,
+        NetworkPhase.Waiting or NetworkPhase.Held or NetworkPhase.Blocked => DownloadButtonState.Waiting,
         NetworkPhase.Downloading => DownloadButtonState.Progress,
         NetworkPhase.Choice => DownloadButtonState.Choice,
         NetworkPhase.Done => DownloadButtonState.Done,

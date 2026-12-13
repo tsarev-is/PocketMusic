@@ -16,7 +16,6 @@ public static class RecommendationTexts
     /// <summary>
     /// The sheet «Почему этот трек» and the reactions.
     /// </summary>
-    internal static string Why => Strings.Recommendations_Why;
     internal static string WhyTitle => Strings.Recommendations_WhyTitle;
     internal static string MoreLike => Strings.Recommendations_MoreLike;
     internal static string LessLike => Strings.Recommendations_LessLike;

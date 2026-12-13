@@ -1181,7 +1181,6 @@
   <data name="Recommendations.WeekThu" xml:space="preserve"><value>чт</value></data>
   <data name="Recommendations.WeekTue" xml:space="preserve"><value>вт</value></data>
   <data name="Recommendations.WeekWed" xml:space="preserve"><value>ср</value></data>
-  <data name="Recommendations.Why" xml:space="preserve"><value>Почему?</value></data>
   <data name="Recommendations.WhyTitle" xml:space="preserve"><value>Почему этот трек</value></data>
   <data name="Recommendations.YearFrom" xml:space="preserve"><value>С года</value></data>
   <data name="Recommendations.YearTo" xml:space="preserve"><value>По год</value></data>
@@ -1847,7 +1846,7 @@
   <data name="Search.OnlineDownload" xml:space="preserve"><value>Скачать</value></data>
   <data name="Search.OnlineDownloadAlbum" xml:space="preserve"><value>Скачать альбом</value></data>
   <data name="Search.OnlineDownloadPlaylist" xml:space="preserve"><value>Скачать плейлист</value></data>
-  <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Загрузка началась</value></data>
+  <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Добавлено в загрузки</value></data>
   <data name="Search.OnlineDurationDiffers" xml:space="preserve"><value>длительность отличается</value></data>
   <data name="Search.OnlineDurationUnchecked" xml:space="preserve"><value>длительность не проверена</value></data>
   <data name="Search.OnlineExcludedReason" xml:space="preserve"><value>Сервер Soulseek не ищет по фразе из этого запроса. Измените запрос</value></data>
@@ -2526,6 +2525,11 @@
   <data name="Downloads.Unavailable" xml:space="preserve"><value>Недоступно</value></data>
   <data name="Downloads.VideoUpload" xml:space="preserve"><value>перезаливка или видео</value></data>
   <data name="Downloads.WaitingInLine" xml:space="preserve"><value>Ждёт очереди</value></data>
+  <data name="Downloads.MobileAlways" xml:space="preserve"><value>Всегда скачивать и по мобильной сети</value></data>
+  <data name="Downloads.MobileNow" xml:space="preserve"><value>Скачать сейчас</value></data>
+  <data name="Downloads.MobileText" xml:space="preserve"><value>Включено «Только по Wi-Fi», а телефон сейчас в мобильной сети. Загрузка ждёт Wi-Fi.</value></data>
+  <data name="Downloads.MobileTitle" xml:space="preserve"><value>Скачать по мобильной сети?</value></data>
+  <data name="Downloads.MobileWait" xml:space="preserve"><value>Подождать Wi-Fi</value></data>
   <data name="Downloads.WifiOnly" xml:space="preserve"><value>Только по Wi-Fi</value></data>
   <data name="Downloads.Wishlist" xml:space="preserve"><value>Желаемое</value></data>
   <data name="Downloads.WishlistEmptyText" xml:space="preserve"><value>Добавляйте сюда треки и альбомы, которых нет в библиотеке</value></data>

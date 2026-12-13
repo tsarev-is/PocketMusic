@@ -292,7 +292,7 @@ public sealed class SearchScreenFindingsTests
     }
 
     [AvaloniaTest]
-    public async Task ScrollingAwayCancelsAlbumArtworkWhileTheTrackRowStaysAttached()
+    public async Task ScrollingAwayCancelsAlbumArtworkAndTheReturnAsksAgain()
     {
         var source = Soulseek();
         var track = source.Results("").Single();
@@ -322,13 +322,13 @@ public sealed class SearchScreenFindingsTests
         var row = rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().Single(r => r.Card.Primary.Raw.Id == "peer-0");
         var initial = attempts[^1];
         scroll.Offset = new Vector(0, scroll.Extent.Height);
-        ShellHarness.RunUntil(() => row.TranslatePoint(default, scroll) is { } position && position.Y < -scroll.Viewport.Height - row.Bounds.Height);
         ShellHarness.RunUntil(() => initial.IsCancellationRequested);
-        Assert.That(row.IsAttachedToVisualTree(), Is.True);
+        Assert.That(row.IsAttachedToVisualTree(), Is.False, "a row far away is no control");
 
         scroll.Offset = default;
         ShellHarness.RunUntil(() => attempts.Count > 1 && !attempts[^1].IsCancellationRequested);
-        Assert.That(row.Cover.ShownFallback, Is.Not.Null);
+        var again = rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().Single(r => r.Card.Primary.Raw.Id == "peer-0");
+        Assert.That(again.Cover.ShownFallback, Is.Not.Null);
     }
 
     [AvaloniaTest]
@@ -391,7 +391,7 @@ public sealed class SearchScreenFindingsTests
     }
 
     [AvaloniaTest]
-    public async Task FourSourceStatusesWrapBetweenTheTypeChipsAndFiltersAt360Dp()
+    public async Task FourSourceStatusesFitInOneLineBetweenTheTypeChipsAndFiltersAt360Dp()
     {
         var rig = Start([
             new FakeSource { Id = "Bandcamp", DisplayName = "Bandcamp", Results = _ => [Raws.Album("bandcamp", "Bandcamp Album", Artist) with { Source = "Bandcamp" }] },
@@ -414,7 +414,8 @@ public sealed class SearchScreenFindingsTests
             Assert.That(rig.View.Bounds.Width, Is.EqualTo(360));
             Assert.That(status.Children.Select(AutomationProperties.GetName), Is.EquivalentTo(new[]
                 { "Bandcamp · 1", "Soulseek · 1", "SoundCloud · 1", "YouTube Music · 60" }));
-            Assert.That(items.Select(item => item.Top).Distinct().Count(), Is.GreaterThan(1));
+            Assert.That(items.Select(item => item.Top).Distinct().Count(), Is.EqualTo(1));
+            Assert.That(status.GetVisualDescendants().OfType<SourceIcon>().Count(), Is.EqualTo(4));
             foreach (var item in items)
             {
                 Assert.That(item.Width, Is.Positive);

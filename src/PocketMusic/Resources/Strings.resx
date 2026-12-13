@@ -1175,7 +1175,6 @@
   <data name="Recommendations.WeekThu" xml:space="preserve"><value>Thu</value></data>
   <data name="Recommendations.WeekTue" xml:space="preserve"><value>Tue</value></data>
   <data name="Recommendations.WeekWed" xml:space="preserve"><value>Wed</value></data>
-  <data name="Recommendations.Why" xml:space="preserve"><value>Why?</value></data>
   <data name="Recommendations.WhyTitle" xml:space="preserve"><value>Why this track</value></data>
   <data name="Recommendations.YearFrom" xml:space="preserve"><value>From year</value></data>
   <data name="Recommendations.YearTo" xml:space="preserve"><value>To year</value></data>
@@ -1836,7 +1835,7 @@
   <data name="Search.OnlineDownload" xml:space="preserve"><value>Download</value></data>
   <data name="Search.OnlineDownloadAlbum" xml:space="preserve"><value>Download album</value></data>
   <data name="Search.OnlineDownloadPlaylist" xml:space="preserve"><value>Download playlist</value></data>
-  <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Download started</value></data>
+  <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Added to downloads</value></data>
   <data name="Search.OnlineDurationDiffers" xml:space="preserve"><value>duration differs</value></data>
   <data name="Search.OnlineDurationUnchecked" xml:space="preserve"><value>duration not checked</value></data>
   <data name="Search.OnlineExcludedReason" xml:space="preserve"><value>The Soulseek server doesn't search for a phrase in this query. Change the query</value></data>
@@ -2500,6 +2499,11 @@
   <data name="Downloads.Unavailable" xml:space="preserve"><value>Unavailable</value></data>
   <data name="Downloads.VideoUpload" xml:space="preserve"><value>reupload or video</value></data>
   <data name="Downloads.WaitingInLine" xml:space="preserve"><value>Waiting in line</value></data>
+  <data name="Downloads.MobileAlways" xml:space="preserve"><value>Always allow mobile data</value></data>
+  <data name="Downloads.MobileNow" xml:space="preserve"><value>Download now</value></data>
+  <data name="Downloads.MobileText" xml:space="preserve"><value>“Wi-Fi only” is on and the phone is on a mobile network. The download waits for Wi-Fi.</value></data>
+  <data name="Downloads.MobileTitle" xml:space="preserve"><value>Download over mobile data?</value></data>
+  <data name="Downloads.MobileWait" xml:space="preserve"><value>Wait for Wi-Fi</value></data>
   <data name="Downloads.WifiOnly" xml:space="preserve"><value>Wi-Fi only</value></data>
   <data name="Downloads.Wishlist" xml:space="preserve"><value>Wishlist</value></data>
   <data name="Downloads.WishlistEmptyText" xml:space="preserve"><value>Add tracks and albums that aren't in your library</value></data>

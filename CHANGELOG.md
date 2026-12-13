@@ -11,13 +11,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A new track you have listened to twice is added to the collection without being downloaded again. «Добавлять в коллекцию, если переслушали» in «Рекомендации» turns this off.
 - «Запас новой музыки» (before «Кэш треков из сети») in «Музыка на телефоне» shows how many tracks are ready.
 
+- On a mobile network with «Только по Wi-Fi» on, a download asks at once: «Скачать сейчас», «Подождать Wi-Fi» or always over the mobile network. Before, it looked started and waited silently in «Загрузки». A touch on a waiting track asks again.
+- Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
+
 ### Changed
 
+- «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
+- The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
+- A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.
 - The search for new artists no longer waits for the next night when the phone had no Wi-Fi between three and six: it also runs by day while the app is closed.
 - The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
 
 ### Fixed
 
+- The app froze and was closed by the system when a search had found hundreds of copies and the list of tracks was open. Only the rows around the screen are built now, and the results are sorted and saved in the background.
+- The chosen preset and output of the equalizer can be read while the equalizer is off.
+- A touch on the artist, the title or the source in «Сейчас играет» and on the artist of an album is marked by a rectangle around the text instead of a large circle.
 - Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
 - A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
 

@@ -313,6 +313,16 @@ public static class Icons
     public const string Speaker = "\ue32d";
 
     /// <summary>
+    /// Material symbol thumb_down (U+F578).
+    /// </summary>
+    public const string ThumbDown = "\uf578";
+
+    /// <summary>
+    /// Material symbol thumb_up (U+F577).
+    /// </summary>
+    public const string ThumbUp = "\uf577";
+
+    /// <summary>
     /// Material symbol timer (U+E425).
     /// </summary>
     public const string Timer = "\ue425";

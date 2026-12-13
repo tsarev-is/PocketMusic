@@ -571,6 +571,17 @@ public sealed partial class LibraryScreen
             album.MenuRequested += gridCell ? () => SelectRows(row.Id) : Menu;
             return album;
         }
+        // On a shelf a playlist, a mix or an artist stands beside the albums: the same card, with its mosaic for a cover.
+        if (card && !gridCell)
+        {
+            var tile = new AlbumCard(row.Title, subtitle, DateTimeOffset.MinValue, actions.Time);
+            tile.Cover.Fallback = Fallback(row);
+            actions.Run(async () => tile.SetPicture(await ObjectArt(row, tile.Cover.Width)));
+            AutomationProperties.SetName(tile, row.Title + ", " + subtitle);
+            tile.Click += (_, _) => Open();
+            if (row.Id >= 0) tile.MenuRequested += Menu;
+            return tile;
+        }
         var size = row.Kind == Section.Artists ? 56 : 48;
         var art = new Border { Width = size, Height = size };
         actions.Run(async () => art.Child = await ObjectArt(row, size));

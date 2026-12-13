@@ -186,7 +186,7 @@ public sealed class OnlineRowViewTests
         scene.Until(() => scene.Row("161335611") is not null && scene.Row("1954602163") is not null);
 
         var row = scene.Row("161335611")!;
-        Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("SoundCloud").And.Contain("AAC 160"), "the quality is written as everywhere else: «AAC 160»");
+        Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("AAC 160"), "the quality is written as everywhere else: «AAC 160»");
         scene.OpenMenu("161335611");
 
         Assert.That(scene.MenuControls.OfType<TextBlock>().Any(t => t.IsEffectivelyVisible &&

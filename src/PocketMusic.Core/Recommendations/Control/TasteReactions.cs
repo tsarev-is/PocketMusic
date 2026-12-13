@@ -237,6 +237,30 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
     }
 
     /// <summary>
+    /// The latest «Больше такого» or «Меньше такого» given to a track.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The answer with what takes it back, or <see langword="null"/> when there is none.
+    /// </returns>
+    public async Task<ReactionReceipt?> GivenAsync(long trackId, CancellationToken cancellationToken = default)
+    {
+        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => c.Query(
+            """
+            SELECT kind, action_id FROM taste_signal WHERE context_track_id = @track AND kind IN ('more_like', 'less_like')
+            ORDER BY created_at_utc DESC, id DESC LIMIT 1
+            """,
+            r => new ReactionReceipt(r.GetString(0) == "more_like" ? TasteReaction.MoreLike : TasteReaction.LessLike, r.GetString(1)),
+            ("@track", trackId)).FirstOrDefault(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Excludes a track, an artist or a style from everything the app chooses itself.
     /// </summary>
     /// <param name="target">

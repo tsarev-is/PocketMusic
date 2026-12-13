@@ -178,6 +178,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         if (recommendations is not null)
         {
             recommendations.Session.Changed += OnExcludedChanged;
+            recommendations.Reactions.Changed += OnReactionsChanged;
         }
     }
 
@@ -752,6 +753,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         if (Recommendations is not null)
         {
             Recommendations.Session.Changed -= OnExcludedChanged;
+            Recommendations.Reactions.Changed -= OnReactionsChanged;
         }
 
         if (_facts is not null)

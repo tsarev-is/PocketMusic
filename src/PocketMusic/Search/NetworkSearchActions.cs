@@ -38,6 +38,11 @@ public enum NetworkPhase
     Choice,
 
     /// <summary>
+    /// The job waits for Wi-Fi while the phone is on a mobile network: a ring; a tap asks whether to download now.
+    /// </summary>
+    Held,
+
+    /// <summary>
     /// The job waits for something other than a choice (space, the network, an account): a ring; a tap opens «Загрузки».
     /// </summary>
     Blocked,
@@ -409,6 +414,20 @@ public sealed class NetworkSearchActions : IDisposable
     }
 
     /// <summary>
+    /// Asks about a download that waits for Wi-Fi on a mobile network.
+    /// </summary>
+    /// <param name="jobId">
+    /// The root job.
+    /// </param>
+    public void AskMobile(long jobId)
+    {
+        if (_services.GetService<MobileDownloadPrompt>() is { } prompt)
+            _ = prompt.AskAsync(jobId);
+        else
+            OpenDownloads();
+    }
+
+    /// <summary>
     /// Opens «Загрузки», where the reason of a wait is told.
     /// </summary>
     public void OpenDownloads() => _services.GetService<ShellViewModel>()?.SelectTab(TabId.Downloads);
@@ -440,6 +459,7 @@ public sealed class NetworkSearchActions : IDisposable
         DownloadState.Downloading => new NetworkDownloadState(NetworkPhase.Downloading,
             job.BytesTotal is > 0 ? Math.Clamp((double)job.BytesDone / job.BytesTotal.Value, 0, 1) : null, job.Id),
         DownloadState.Failed or DownloadState.Cancelled => NetworkDownloadState.Idle,
+        DownloadState.WaitingForNetwork when job.Reason == DownloadReason.WifiRequired => new NetworkDownloadState(NetworkPhase.Held, null, job.Id),
         _ => new NetworkDownloadState(NetworkPhase.Waiting, null, job.Id),
     };
 

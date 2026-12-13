@@ -22,8 +22,9 @@ internal static class AlbumHeading
         }
         else
         {
-            var link = Ui.Button(artist, openArtist);
-            link.Padding = new(0);
+            var link = Ui.Button(artist, openArtist, "link");
+            link.Name = "AlbumArtist";
+            link.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
             link.Role(Button.ForegroundProperty, "Accent");
             header.Children.Add(link);
         }

@@ -77,6 +77,40 @@
     <Style Selector="Button.icon /template/ Panel#PillFace, Button.flat /template/ Panel#PillFace">
         <Setter Property="Margin" Value="0" />
     </Style>
+    <!-- A text that opens a page (the artist, the album, the source): the whole target takes the touch, but the fill of the press
+         and the focus outline keep to the text. The face sticks out by its padding, so the text stays in line with its neighbors. -->
+    <Style Selector="Button.link">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent">
+                    <Panel Name="LinkFace" Margin="-4,0"
+                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                        <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
+                            CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}">
+                            <ContentPresenter.DataTemplates>
+                                <StaticResource ResourceKey="ButtonLabel" />
+                            </ContentPresenter.DataTemplates>
+                            <ContentPresenter.Transitions>
+                                <Transitions>
+                                    <BrushTransition Property="Background" Duration="{StaticResource Motion.Press}" />
+                                </Transitions>
+                            </ContentPresenter.Transitions>
+                        </ContentPresenter>
+                        <Border Name="FocusOutline" IsHitTestVisible="False" BorderThickness="2"
+                                BorderBrush="Transparent"
+                                CornerRadius="{Binding #PART_ContentPresenter.CornerRadius}" />
+                    </Panel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
     <Style Selector="Button.chip /template/ Panel#PillFace">
         <Setter Property="MinHeight" Value="{StaticResource Size.Chip}" />
         <Setter Property="Margin" Value="0,8" />
@@ -242,6 +276,18 @@
     </Style>
     <Style Selector="Button:disabled">
         <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <!-- The base theme gives every disabled button one grey fill, where the light label of an accent button cannot be read.
+         The label takes the ordinary text color; a chosen option keeps an accent outline, so the choice stays visible. -->
+    <Style Selector="Button.primary:disabled, Button.selected:disabled">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    </Style>
+    <Style Selector="Button.primary:disabled /template/ ContentPresenter#PART_ContentPresenter, Button.selected:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    </Style>
+    <Style Selector="Button.selected:disabled /template/ Border#FocusOutline, Button.segment.primary:disabled /template/ Border#FocusOutline">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     </Style>
     <Style Selector="Button.muted-disabled:disabled">
         <Setter Property="Opacity" Value="1" />

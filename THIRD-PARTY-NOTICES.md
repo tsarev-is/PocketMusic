@@ -1,5 +1,9 @@
 The outlined and filled icon fonts in PocketMusic are static subsets of Material Symbols Rounded by Google. The subsets use weight 400 and optical size 24. The upstream font and the subsets are distributed under the [Apache License 2.0](build/icons/LICENSE).
 
+## Source signs
+
+The one-color signs of YouTube, YouTube Music, SoundCloud and Bandcamp in `src/PocketMusic/DesignSystem/Controls/SourceIcon.cs` are taken from [Simple Icons](https://simpleicons.org/) (CC0 1.0). The signs are trademarks of their owners; they only name the source of a result.
+
 ## Snowball stemmers
 
 The Russian and English (Porter) word-form stemmers in `src/PocketMusic.Core/Search/Stemming` are ports of the Snowball algorithms `russian.sbl` and `porter.sbl` from the [Snowball project](https://snowballstem.org/). Snowball is distributed under the BSD 3-Clause licence:

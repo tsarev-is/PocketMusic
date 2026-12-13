@@ -173,7 +173,8 @@ public sealed class FederatedSearchViewTests
         var submit = s.Model.SubmitAsyncWith("radiohead");
         s.Until(() => s.Rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().Count() >= 5);
         await s.Model.SelectChipAsync(SearchChip.Tracks);
-        s.Until(() => s.Rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().Count() == tracks.Count);
+        s.Until(() => s.Rig.View.GetVisualDescendants().OfType<WindowedRows>().SingleOrDefault()?.Rows.Count == tracks.Count);
+        s.Rig.Harness.Pump();
         s.Rig.View.Scroller.Offset = new Vector(0, 900);
         s.Rig.Harness.Pump();
         var anchor = s.Rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().First(r => r.TranslatePoint(default, s.Rig.View.Scroller) is { Y: >= 0 });
@@ -260,10 +261,12 @@ public sealed class FederatedSearchViewTests
 
         foreach (var row in s.Rig.View.GetVisualDescendants().OfType<NetworkTrackRow>())
         {
-            var source = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "NetworkTrackSource");
-            Assert.That(source.Text, Does.EndWith(row.Card.Primary.Raw.Source == SourceIds.Bandcamp ? "Bandcamp" : "YouTube Music"));
-            Assert.That(source.DesiredSize.Width, Is.LessThanOrEqualTo(source.Bounds.Width + 0.5), "the source is never cut");
+            var source = row.GetVisualDescendants().OfType<SourceIcon>().Single(t => t.Name == "NetworkTrackSource");
+            Assert.That(source.Source, Is.EqualTo(row.Card.Primary.Raw.Source));
+            Assert.That(source.Bounds.Width, Is.EqualTo(16), "the source is never cut");
             var open = row.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NetworkTrackOpen");
+            Assert.That(AutomationProperties.GetName(open), Does.Contain(row.Card.Primary.Raw.Source == SourceIds.Bandcamp ? "Bandcamp" : "YouTube Music"),
+                "the sign is spoken by its name");
             Assert.That(open.Classes, Does.Contain("row"));
             Assert.That(open.Bounds.Width, Is.EqualTo(row.Bounds.Width).Within(0.5), "the pressed row reaches under the download button");
             Assert.That(row.Bounds.Width, Is.EqualTo(s.Rig.View.Scroller.Viewport.Width).Within(0.5), "edge to edge");
@@ -293,7 +296,7 @@ public sealed class FederatedSearchViewTests
         await s.Model.SubmitAsyncWith("creep");
         s.Until(() => s.Model.Online?.Searching == false);
 
-        s.Rig.Harness.Click(s.All<Button>("OnlineSourceItem").Single());
+        s.Rig.Harness.Click(s.All<Button>("OnlineSourceItem").Single(b => AutomationProperties.GetName(b)!.StartsWith("Bandcamp", StringComparison.Ordinal)));
         s.Until(() => s.Find<TextBlock>("OnlineSourceReason") is not null);
 
         Assert.That(s.Find<TextBlock>("OnlineSourceReason")!.Text, Is.EqualTo("Bandcamp не ответил. Попробуйте позже или выберите другой источник"));

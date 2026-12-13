@@ -142,6 +142,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         PocketMusic.Upgrades.UpgradePages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Health.HealthPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         Services.GetRequiredService<PocketMusic.Health.BetterCopyFlow>();
+        Services.GetRequiredService<PocketMusic.Downloads.MobileDownloadPrompt>();
         PocketMusic.Imports.AccountTransferPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Imports.HistoryImportPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Search.NetworkPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
@@ -828,6 +829,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetService<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>()));
         services.AddSingleton<PocketMusic.Health.IHealthNavigation, PocketMusic.Health.HealthNavigation>();
         services.AddSingleton<PocketMusic.Shell.SheetPresenter>();
+        services.AddSingleton<PocketMusic.Downloads.MobileDownloadPrompt>();
         services.AddSingleton<PocketMusic.Health.BetterCopyFlow>();
         services.AddSingleton<PocketMusic.Player.IAlbumFileActions, PocketMusic.Health.HealthAlbumFileActions>();
         services.AddSingleton<PocketMusic.Health.IAnalysisWait, PocketMusic.Health.AnalysisWaitReason>();

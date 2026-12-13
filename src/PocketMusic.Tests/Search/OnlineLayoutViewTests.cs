@@ -66,6 +66,10 @@ public sealed class OnlineLayoutViewTests
 
         public StackPanel? Section(string title) => All<StackPanel>().FirstOrDefault(p => p.Name == "Section" + title);
 
+        public WindowedRows? List(string title) => Section(title)?.Children.OfType<WindowedRows>().SingleOrDefault();
+
+        public IEnumerable<string?> SourceNames() => All<Control>().Where(c => c.Name == "OnlineSourceItem").Select(AutomationProperties.GetName);
+
         public bool HasText(string text) => All<TextBlock>().Any(t => t.Text == text);
 
         public ValueTask DisposeAsync() => Rig.Harness.DisposeAsync();
@@ -105,9 +109,30 @@ public sealed class OnlineLayoutViewTests
         var button = s.Section(OnlineSearchTexts.Tracks)!.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == SearchTexts.ShowAll);
         s.Rig.Harness.Click(button);
         s.Until(() => s.Model.Chip == SearchChip.Tracks);
-        s.Until(() => s.Section(OnlineSearchTexts.Tracks)!.Children.OfType<NetworkTrackRow>().Count() == Titles.Length);
+        s.Until(() => s.List(OnlineSearchTexts.Tracks)?.Rows.Count == Titles.Length);
 
         Assert.That(s.Section(OnlineSearchTexts.Artists), Is.Null, "one kind on the screen");
+    }
+
+    [AvaloniaTest]
+    public async Task AThousandCopiesBuildOnlyTheRowsAroundTheScreenAndTheLastOneIsReached()
+    {
+        var tracks = Enumerable.Range(1, 1000).Select(i => Raws.Track($"vid{i:D8}", "Song " + i, "Radiohead", durationMs: 100_000 + i * 10_000)).ToList();
+        await using var s = new Scene(src => src.Results = _ => tracks);
+        await s.SearchAsync();
+        await s.Model.SelectChipAsync(SearchChip.Tracks);
+        s.Until(() => s.List(OnlineSearchTexts.Tracks)?.Rows.Count == tracks.Count && s.All<NetworkTrackRow>().Any());
+        s.Rig.Harness.Pump();
+        Assert.That(s.All<NetworkTrackRow>().Count(), Is.InRange(5, 40));
+
+        for (var step = 0; step < 5; step++)
+        {
+            s.View.Scroller.Offset = new Vector(0, s.View.Scroller.Extent.Height);
+            s.Rig.Harness.Pump();
+        }
+
+        s.Until(() => s.All<NetworkTrackRow>().Any(row => row.Card.Primary.Title == "Song 1000"));
+        Assert.That(s.All<NetworkTrackRow>().Count(), Is.InRange(5, 40));
     }
 
     [AvaloniaTest]
@@ -117,7 +142,7 @@ public sealed class OnlineLayoutViewTests
         await using var s = new Scene(src => src.Results = _ => tracks);
         await s.SearchAsync();
         await s.Model.SelectChipAsync(SearchChip.Tracks);
-        s.Until(() => s.Section(OnlineSearchTexts.Tracks)!.Children.OfType<NetworkTrackRow>().Count() == tracks.Count);
+        s.Until(() => s.List(OnlineSearchTexts.Tracks)?.Rows.Count == tracks.Count);
         ShellHarness.Wait(TimeSpan.FromMilliseconds(50));
         s.Rig.Harness.Pump();
 
@@ -145,7 +170,9 @@ public sealed class OnlineLayoutViewTests
 
         await s.Model.SelectChipAsync(SearchChip.Albums);
         s.Until(() => s.All<ScrollViewer>().All(v => v.Name != "AlbumShelf"));
-        Assert.That(s.Section(OnlineSearchTexts.Albums)!.Children.OfType<ItemRow>().Count(), Is.EqualTo(12), "the whole list in rows");
+        var list = s.Section(OnlineSearchTexts.Albums)!.Children.OfType<WindowedRows>().Single();
+        Assert.That(list.Rows, Has.Count.EqualTo(12), "the whole list in rows");
+        s.Until(() => list.Children.OfType<ItemRow>().Any());
     }
 
     [AvaloniaTest]
@@ -180,7 +207,7 @@ public sealed class OnlineLayoutViewTests
         {
             Assert.That(found, Is.GreaterThan(0));
             Assert.That(s.All<WrapPanel>().Any(p => p.Name == "OnlineSourceStatus"), Is.True);
-            Assert.That(s.HasText($"YouTube Music · {found}"), Is.True);
+            Assert.That(s.SourceNames(), Does.Contain($"YouTube Music · {found}"));
         });
     }
 
@@ -195,7 +222,7 @@ public sealed class OnlineLayoutViewTests
 
         await s.Model.SetQueryAsync("portishead", SearchInput.Pasted);
         await s.Model.SubmitAsync();
-        s.Until(() => s.HasText("YouTube Music · недоступен"));
+        s.Until(() => s.SourceNames().Any(name => name!.StartsWith("YouTube Music · недоступен", StringComparison.Ordinal)));
     }
 
     [AvaloniaTest]

@@ -1534,6 +1534,29 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task APlaylistAmongTheRecentlyPlayedAlbumsIsACardOfTheSameSize()
+    {
+        await using var h = Start(journal: true, height: 1500, arrange: shell =>
+        {
+            var playlist = Task.Run(() => actions.Playlists.CreateAsync("Вечер", [2])).GetAwaiter().GetResult();
+            shell.Library.Writer.ExecuteAsync(c => c.Execute("""
+                INSERT INTO play_event(track_id,recording_id,session_id,started_at_utc,tz_offset_min,surface_type,surface_id,initiated_by,route,counted,ended_at_utc,last_checkpoint_at_utc)
+                VALUES(1,1,'a',1,0,'album','1','user','speaker',1,2,2),(2,2,'b',3,0,'playlist',@playlist,'user','speaker',1,4,4)
+                """, ("@playlist", playlist.ToString()))).GetAwaiter().GetResult();
+        });
+        Rendered(h, "Недавно игравшее");
+        var shelf = Find<Shelf>(Screen(h), s => VisibleTexts(s).Contains("Недавно игравшее"))!;
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        var cards = shelf.GetVisualDescendants().OfType<AlbumCard>().ToList();
+        Assert.That(cards, Has.Count.EqualTo(2));
+        Assert.That(cards.Select(card => card.Bounds.Width).Distinct().Count(), Is.EqualTo(1));
+        var pictures = cards.Select(card => card.GetVisualDescendants().OfType<Artwork>().First().Bounds.Size).ToList();
+        Assert.That(pictures[0], Is.EqualTo(pictures[1]).And.EqualTo(new Size(144, 144)));
+        h.Click(cards.Single(card => VisibleTexts(card).Contains("Вечер")));
+        ShellHarness.RunUntil(() => Screen(h).Model.Target is PlaylistRef);
+    }
+
+    [AvaloniaTest]
     public async Task OverviewKeepsShelfOrderAndAllDoesNotChangeAlbumSort()
     {
         await using var h = Start(journal: true, height: 1800);

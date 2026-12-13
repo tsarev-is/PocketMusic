@@ -81,20 +81,18 @@ public sealed class NetworkTrackRow : Grid
         var artist = card.Primary.Artists.Count > 0 ? string.Join(", ", card.Primary.Artists) : "";
         var line = string.Join(" · ", new[] { artist, card.Primary.Raw.Album ?? "" }.Where(p => p.Length > 0));
 
-        // The officiality is a compact label at the head of the second line: on a narrow screen it would take the place of the title.
-        var sourceLine = new Grid { ColumnDefinitions = new("Auto,*") };
-        sourceLine.Place(Ui.Badge(OnlineSearchTexts.OfficialityLabel(card.Primary.Raw.Officiality)), 0);
+        // The sign of the source and the officiality are compact labels at the head of the second line: on a narrow screen they would take
+        // the place of the title.
+        var sourceLine = new Grid { ColumnDefinitions = new("Auto,Auto,*"), ColumnSpacing = 6 };
+        sourceLine.Place(new SourceIcon(raw.Source, 16) { Name = "NetworkTrackSource" }, 0);
+        sourceLine.Place(Ui.Badge(OnlineSearchTexts.OfficialityLabel(card.Primary.Raw.Officiality)), 1);
         var subtitle = Ui.Text(line, "Subhead", 1);
-        subtitle.Margin = new Thickness(6, 0, 0, 0);
-        sourceLine.Place(subtitle, 1);
+        sourceLine.Place(subtitle, 2);
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { titleLine, sourceLine } };
         var duration = card.Primary.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : "";
 
-        // The source comes first. The remaining marks can wrap when the row is narrow.
+        // The marks can wrap when the row is narrow.
         var marks = new WrapPanel { ItemSpacing = 8, ClipToBounds = true };
-        var source = Ui.Text(OnlineSearchTexts.SourceNameOf(card.Primary.Raw.Source), "Caption");
-        source.Name = "NetworkTrackSource";
-        marks.Children.Add(source);
         if (OnlineSearchTexts.CopyOriginLabel(raw) is { } origin)
             marks.Children.Add(Ui.Text(origin, "Caption"));
         // A file of a peer also tells its format, size and peer, and whether its size or its tags are doubtful.
@@ -120,6 +118,7 @@ public sealed class NetworkTrackRow : Grid
             better.Name = "BetterCopy";
             marks.Children.Add(better);
         }
+        marks.IsVisible = marks.Children.Count > 0;
         texts.Children.Add(marks);
         if (card.Primary.MatchesMusicLink)
             texts.Children.Add(Ui.Paragraph(MusicLinkTexts.Match, "Caption"));
@@ -210,7 +209,7 @@ public sealed class NetworkTrackRow : Grid
         var title = _card.Primary.Title;
         _button.Show(state.Phase switch
         {
-            NetworkPhase.Waiting or NetworkPhase.Blocked => DownloadButtonState.Waiting,
+            NetworkPhase.Waiting or NetworkPhase.Held or NetworkPhase.Blocked => DownloadButtonState.Waiting,
             NetworkPhase.Downloading => DownloadButtonState.Progress,
             NetworkPhase.Choice => DownloadButtonState.Choice,
             NetworkPhase.Done when state.TrackId is not null => DownloadButtonState.Play,

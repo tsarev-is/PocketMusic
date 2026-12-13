@@ -279,6 +279,8 @@ public sealed class OnlineSearch(
         var shown = false;
         while (running > 0)
         {
+            // The caller asks for the next snapshot from the interface thread. Matching and ordering hundreds of copies belongs elsewhere.
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             pending ??= channel.Reader.ReadAsync(token).AsTask();
             if (holdUntil is { } until)
             {

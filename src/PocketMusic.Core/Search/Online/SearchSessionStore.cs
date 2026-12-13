@@ -49,6 +49,9 @@ internal sealed partial class OnlineJson : JsonSerializerContext;
 /// </param>
 public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time)
 {
+    private long _order;
+    private long _saved;
+
     /// <summary>
     /// Reads the saved state.
     /// </summary>
@@ -112,15 +115,24 @@ public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time
     /// </returns>
     public async Task SaveAsync(SearchSession session)
     {
-        var json = session.Music is { } music
+        // A thousand copies take a while to write down, and the interface thread asks for the save.
+        var order = Interlocked.Increment(ref _order);
+        var json = await Task.Run(() => session.Music is { } music
             ? JsonSerializer.Serialize(new MusicSession(music, session.Results), OnlineJson.Default.MusicSession)
-            : session.Results is { } results ? JsonSerializer.Serialize(results, OnlineJson.Default.OnlineResults) : null;
+            : session.Results is { } results ? JsonSerializer.Serialize(results, OnlineJson.Default.OnlineResults) : null).ConfigureAwait(false);
         var now = time.GetUtcNow().ToUnixTimeMilliseconds();
-        await writer.ExecuteAsync(c => c.Execute(
-            """
-            INSERT INTO search_session (id, query, chip, scroll, results_json, updated_at) VALUES (1, @query, @chip, @scroll, @json, @now)
-            ON CONFLICT (id) DO UPDATE SET query = @query, chip = @chip, scroll = @scroll, results_json = @json, updated_at = @now
-            """,
-            ("@query", session.Query), ("@chip", session.Chip), ("@scroll", session.Scroll), ("@json", json), ("@now", now))).ConfigureAwait(false);
+        await writer.ExecuteAsync(c =>
+        {
+            // A later state with fewer results may have been written down first.
+            if (order < _saved)
+                return;
+            _saved = order;
+            c.Execute(
+                """
+                INSERT INTO search_session (id, query, chip, scroll, results_json, updated_at) VALUES (1, @query, @chip, @scroll, @json, @now)
+                ON CONFLICT (id) DO UPDATE SET query = @query, chip = @chip, scroll = @scroll, results_json = @json, updated_at = @now
+                """,
+                ("@query", session.Query), ("@chip", session.Chip), ("@scroll", session.Scroll), ("@json", json), ("@now", now));
+        }).ConfigureAwait(false);
     }
 }
