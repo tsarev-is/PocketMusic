@@ -1627,6 +1627,35 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    public void TheAlbumRowKeepsTheTimeAndTheMenuOnTheLineOfItsTitle([Values] bool owned)
+    {
+        var row = new TrackRow(showCollectionMark: true)
+        {
+            Model = new TrackRowModel("Title", "", "", TimeSpan.FromSeconds(191)) { Variant = RowVariant.Album, Number = 1, Badges = ["missing"] },
+        };
+        row.SetOwned(owned);
+        var window = DesignTestApp.Show(row, width: 400);
+        try
+        {
+            double Middle(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height / 2), row)!.Value.Y;
+            var title = Middle(ShellHarness.Find<TextBlock>(row, "AlbumTrackTitle")!);
+            var badge = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "missing");
+            var menu = row.GetVisualDescendants().OfType<Button>().Last(b => b.IsVisible);
+            Assert.Multiple(() =>
+            {
+                Assert.That(title, Is.EqualTo(row.Bounds.Height / 2).Within(1));
+                Assert.That(Middle(badge), Is.EqualTo(title).Within(1.5), "the state");
+                Assert.That(Middle(ShellHarness.Find<TextBlock>(row, "TrackDuration")!), Is.EqualTo(title).Within(1.5), "the time");
+                Assert.That(Middle(menu), Is.EqualTo(title).Within(1.5), "the menu");
+            });
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task CompletionRowKeepsItsTitleAndMetadataClearOfTheDownloadButtonAtDoubleScale()
     {
         await using var rig = await DiscographyRig.CreateAsync();

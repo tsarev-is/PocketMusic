@@ -223,8 +223,8 @@ public sealed class TrackRow : TemplatedControl
         }
         layout.Place(timing, showCollectionMark ? 5 : 4);
         layout.Place(more, 6);
-        Grid.SetRowSpan(timing, 4);
-        Grid.SetRowSpan(more, 4);
+        Grid.SetRowSpan(timing, layout.RowDefinitions.Count);
+        Grid.SetRowSpan(more, layout.RowDefinitions.Count);
         foreach (var visual in new Control[] { title, subtitle, badges, time, number, equalizer, artwork })
         {
             visual.IsHitTestVisible = false;
@@ -386,7 +386,7 @@ public sealed class TrackRow : TemplatedControl
             handle = Ui.IconButton(Icons.DragHandle, Strings.QueueHandle, () => ReorderRequested?.Invoke());
             handle.RenderTransform = translate;
             layout.Place(handle, collectionMark is null ? 5 : 4);
-            Grid.SetRowSpan(handle, 4);
+            Grid.SetRowSpan(handle, layout.RowDefinitions.Count);
         }
         if (handle != null) handle.IsVisible = model.Variant == RowVariant.Queue;
         (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
