@@ -259,6 +259,7 @@ public sealed partial class HomeView : Grid
         }
         if (!_recentInteraction.IsActive)
             _recent.IsVisible = ShowRecent();
+        PrepareShelves();
     }
 
     private void UpdateRecent(HomeSnapshot snapshot)

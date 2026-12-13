@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.DesignSystem.Controls;
@@ -86,6 +87,58 @@ public sealed partial class HomeView
     // Only the fixed-height hosts are measured ahead of time. Keep a materialized shelf and its horizontal offset.
     private static bool Near(Control control, Rect viewport) =>
         viewport.Bottom >= -180 && viewport.Top <= control.Bounds.Height + 180;
+
+    /// <summary>
+    /// How long the screen stands still before the next shelf below the fold is built.
+    /// </summary>
+    internal static readonly TimeSpan PrepareDelay = TimeSpan.FromMilliseconds(250);
+
+    private bool _preparing;
+    private double _preparedAt;
+
+    // A shelf takes several frames to build. Built one by one while nothing moves, they do not hold up the first scroll.
+    private void PrepareShelves()
+    {
+        if (_preparing || !_model.IsLoaded || !_model.HasSurfaces || _recentNear && _near.Count == _places.Count)
+        {
+            return;
+        }
+
+        _preparing = true;
+        DispatcherTimer.RunOnce(() =>
+        {
+            _preparing = false;
+            if (!IsEffectivelyVisible)
+            {
+                // The next change of the model or the next visit goes on.
+                return;
+            }
+
+            var still = _preparedAt == _scroll.Offset.Y && !_recentInteraction.IsActive && _places.Values.All(place => !place.Interaction.IsActive);
+            _preparedAt = _scroll.Offset.Y;
+            if (still)
+            {
+                PrepareNext();
+            }
+
+            PrepareShelves();
+        }, PrepareDelay);
+    }
+
+    private void PrepareNext()
+    {
+        foreach (var section in _places.Keys)
+        {
+            if (_near.Add(section))
+            {
+                RefreshPlace(section);
+                return;
+            }
+        }
+
+        _recentNear = true;
+        UpdateRecent(_model.Snapshot);
+    }
 
     private void RefreshPlace(HomeSection section)
     {

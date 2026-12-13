@@ -175,6 +175,13 @@ public class MainActivity : AvaloniaMainActivity
         _framePresented = true;
         _startupSplash?.Remove();
         _startupSplash = null;
+
+        // A slow first start can set the bars before the window is ready, which then keeps the icons of the other theme.
+        if (Window is { } window)
+        {
+            SystemBars.Apply(window);
+        }
+
         (Application as MainApplication)?.RequestLibraryStart();
     }
 

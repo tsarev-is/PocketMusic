@@ -89,6 +89,29 @@ public sealed class HomeSurfaceTests
     }
 
     [AvaloniaTest]
+    public async Task ShelvesBelowTheFoldAreBuiltWhileTheScreenStandsStill()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await SeedAsync(library);
+        using var model = Model(library, library.Writer);
+        var view = new HomeView(model);
+        var window = DesignTestApp.Show(view);
+        window.Height = 300;
+        try
+        {
+            ShellHarness.PumpUntil(() => model.IsLoaded);
+            var last = ShellHarness.Find<Border>(view, "HomeForgotten")!;
+            Assert.That(last.Child, Is.Null, "not all at once at the start");
+            ShellHarness.RunUntil(() => last.Child is Shelf);
+            Assert.That(view.Scroller.Offset.Y, Is.Zero, "nothing was scrolled");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task SlowReadReservesTheSlotsBeforeTheDelayAndReducedMotionDisablesShimmer()
     {
         await using var library = await TempLibrary.CreateAsync();
