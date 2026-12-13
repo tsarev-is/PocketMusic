@@ -5,15 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-14
+
 ### Added
 
 - New tracks for the mixes and the radio are downloaded ahead and start at once, also without a network. This happens over unmetered Wi-Fi, on the charger or while the phone is idle, only when the app is not on the screen and no music plays; opening the app stops it immediately.
 - A new track you have listened to twice is added to the collection without being downloaded again. «Добавлять в коллекцию, если переслушали» in «Рекомендации» turns this off.
 - «Запас новой музыки» (before «Кэш треков из сети») in «Музыка на телефоне» shows how many tracks are ready.
-
 - The page of an artist has «Ещё треки»: tracks the catalogs do not list, found on the channels the downloaded ones came from, on the artist's own channels and in YouTube Music, SoundCloud and Bandcamp. From a channel that uploads all kinds of music only the tracks credited to the artist are taken, and those of a possible namesake stand apart. The search starts by itself when little is known about the artist, otherwise with «Найти другие треки».
 - On a mobile network with «Только по Wi-Fi» on, a download asks at once: «Скачать сейчас», «Подождать Wi-Fi» or always over the mobile network. Before, it looked started and waited silently in «Загрузки». A touch on a waiting track asks again.
-- «Поделиться» in «Сейчас играет» and in the track menus sends a song to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
+- «Поделиться» in «Сейчас играет» and in the track menus sends a track to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
 - Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
 
 ### Changed
