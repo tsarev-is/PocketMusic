@@ -403,12 +403,13 @@ public sealed partial class HomeView : Grid
             ResumeObjectType.Queue => Strings.Home_TypeQueue,
             _ => Strings.Home_TypeRadio,
         };
-        AutomationProperties.SetName(tile, type == item.Title ? Loc.Format(Strings.Home_ContinueType, type) : Loc.Format(Strings.Home_ContinueItem, type, item.Title));
+        AutomationProperties.SetName(tile, type == item.Title ? Loc.Format(Strings.Home_ContinueType, type)
+            : Loc.Format(_model.PageOf(item) is null ? Strings.Home_ContinueItem : Strings.Home_OpenItem, type, item.Title));
 
         // Every tile fills its cell: the two of a row are equally wide.
         tile.HorizontalAlignment = HorizontalAlignment.Stretch;
-        // Resuming needs the object alone: the saved position is read at that moment.
-        tile.Click += (_, _) => _ = _model.ResumeAsync(item);
+        // Both need the object alone: the saved position is read when it resumes.
+        tile.Click += (_, _) => _ = _model.OpenContinueAsync(item);
         return tile;
     }
 

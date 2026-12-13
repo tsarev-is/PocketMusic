@@ -2734,6 +2734,7 @@
   <data name="Home.ForgottenHint" xml:space="preserve"><value>Появится, когда накопится история за несколько месяцев</value></data>
   <data name="Home.MixFailed" xml:space="preserve"><value>Не удалось открыть подборку</value></data>
   <data name="Home.New" xml:space="preserve"><value>новый</value></data>
+  <data name="Home.OpenItem" xml:space="preserve"><value>{0} „{1}“, открыть</value></data>
   <data name="Home.OpenArtist" xml:space="preserve"><value>Открыть исполнителя</value></data>
   <data name="Home.PlayRadio" xml:space="preserve"><value>Играть радио</value></data>
   <data name="Home.Radar" xml:space="preserve"><value>Радар релизов · пт</value></data>

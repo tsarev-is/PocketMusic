@@ -2705,6 +2705,7 @@
   <data name="Home.ForgottenHint" xml:space="preserve"><value>Appears once you have a few months of history</value></data>
   <data name="Home.MixFailed" xml:space="preserve"><value>Couldn't open the mix</value></data>
   <data name="Home.New" xml:space="preserve"><value>new</value></data>
+  <data name="Home.OpenItem" xml:space="preserve"><value>{0} “{1}”, open</value></data>
   <data name="Home.OpenArtist" xml:space="preserve"><value>Open artist</value></data>
   <data name="Home.PlayRadio" xml:space="preserve"><value>Play radio</value></data>
   <data name="Home.Radar" xml:space="preserve"><value>New Releases · Fri</value></data>

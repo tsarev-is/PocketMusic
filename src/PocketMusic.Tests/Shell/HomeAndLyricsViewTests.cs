@@ -15,7 +15,9 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation.Color;
+using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Editions;
 using PocketMusic.Home;
 using PocketMusic.Player;
 using PocketMusic.Shell;
@@ -282,15 +284,46 @@ public sealed class HomeAndLyricsViewTests
         shell.Pump();
         var tiles = shell.Get<UniformGrid>("ContinueTiles").Children.OfType<ContinueTile>().ToArray();
         Assert.That(tiles.Select(AutomationProperties.GetName), Is.EqualTo(new[] { "Очередь, продолжить" }
-            .Concat(titles.Skip(1).Select(title => $"Радио „{title}“, продолжить"))));
+            .Concat(titles.Skip(1).Zip(new[] { "открыть", "открыть", "открыть", "открыть", "продолжить" }, (title, verb) => $"Радио „{title}“, {verb}"))));
+    }
+
+    private static readonly EditionList Repeat = EditionCatalog.OnRepeat;
+
+    private static IEnumerable<TestCaseData> ContinuePages()
+    {
+        yield return new(FakeHomeSource.Item(7, "Альбом"), new AlbumRef(7));
+        yield return new(FakeHomeSource.Item(7, "Плейлист") with { ObjectType = ResumeObjectType.Playlist }, new PlaylistRef(7));
+        yield return new(FakeHomeSource.Item(7, "") with { ObjectType = ResumeObjectType.Edition, GeneratedList = Repeat }, new EditionRef(Repeat.Generator, 0, 7));
+        yield return new(FakeHomeSource.Item(0, "") with { ObjectType = ResumeObjectType.MyRadio }, new MyRadioRef());
+        yield return new(FakeHomeSource.Item(7, "Радио · Группа") with { ObjectType = ResumeObjectType.ArtistRadio }, new ArtistRef(7));
+        yield return new(FakeHomeSource.Item(7, "Радио · Альбом") with { ObjectType = ResumeObjectType.AlbumRadio }, new AlbumRef(7));
+        yield return new(FakeHomeSource.Item(7, "Радио · Дорога") with { ObjectType = ResumeObjectType.PlaylistRadio }, new PlaylistRef(7));
     }
 
     [AvaloniaTest]
-    public async Task ContinueTile_ResumesItsObject_AndARemovedObjectLeavesTheSection()
+    [TestCaseSource(nameof(ContinuePages))]
+    public async Task ContinueTile_OpensThePageOfItsObject_AndPlaysNothing(object item, object page)
     {
         await using var shell = ShellHarness.Create();
-        var kept = FakeHomeSource.Item(1, "Альбом А");
-        var removed = FakeHomeSource.Item(2, "Альбом Б");
+        var shown = (ContinueItem)item;
+        shell.HomeSource.Snapshot = new(10, [shown], [], 0);
+        await shell.Home.RefreshAsync();
+        shell.Pump();
+
+        shell.Click("ContinueTile" + shown.ObjectId);
+        shell.View.FinishTransitions();
+
+        Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(page));
+        Assert.That(shell.HomeSource.Resumed, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task ContinueTile_WithoutAPageResumesItsObject_AndARemovedObjectLeavesTheSection()
+    {
+        await using var shell = ShellHarness.Create();
+        var kept = FakeHomeSource.Item(1, "Радио · Песня") with { ObjectType = ResumeObjectType.TrackRadio };
+        var removed = FakeHomeSource.Item(2, "Очередь") with { ObjectType = ResumeObjectType.Queue };
         shell.HomeSource.Snapshot = new HomeSnapshot(10, [kept, removed], [], 0);
         shell.HomeSource.Missing.Add(removed.Target);
         await shell.Home.RefreshAsync();

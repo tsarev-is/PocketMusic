@@ -222,7 +222,7 @@ public sealed partial class HomeView
 
     private RadioCard Radio(IReadOnlyList<RadioArtist> artists, long[] covers)
     {
-        var target = new MyRadioRef(artists.ElementAtOrDefault(0)?.Name, artists.ElementAtOrDefault(1)?.Name);
+        var target = HomeViewModel.RadioPage(artists);
         var card = new RadioCard(target.Subtitle, () => _model.OpenRadio(target), _model.StartRadio);
         if (_model.Artwork is { } art)
             HomeArtwork.Bind(card, () => art.LoadAsync(covers, Color.Parse("#344574")),

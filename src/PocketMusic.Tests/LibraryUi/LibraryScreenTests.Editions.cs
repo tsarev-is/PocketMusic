@@ -284,6 +284,27 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task AnEditionThatStoppedInTheMiddleContinuesFromItsPage()
+    {
+        await using var h = StartEditions();
+        await PublishAsync(EditionCatalog.ReleaseRadar, Day(27, 2), 5, 6);
+        var issue = Rows(h, "SELECT id FROM generated_issue");
+        var target = new EditionRef(EditionCatalog.ReleaseRadar.Generator, 0, issue);
+
+        var fresh = Open(h, target);
+        bool Offered(Control page) => Find<Button>(page, b => b.Name == "EditionContinue" && b.IsVisible) is not null;
+        Named(fresh, "EditionSave");
+        Assert.That(Offered(fresh), Is.False);
+        h.Shell.SelectedTab.Stack.PopToRoot();
+
+        resume.Items = [new(ResumeObjectType.Edition, issue, "", null, null, 6, 80_000, false, 0)];
+        var page = Open(h, target);
+        ShellHarness.PumpUntil(() => Offered(page));
+        h.Click(Named(page, "EditionContinue"));
+        Assert.That(resume.Resumed, Is.EqualTo(new[] { new ContinueObjectRef(ResumeObjectType.Edition, issue) }));
+    }
+
+    [AvaloniaTest]
     public async Task AMissingFileStaysGreyWithFindACopyAndIsSkipped()
     {
         await using var h = StartEditions();

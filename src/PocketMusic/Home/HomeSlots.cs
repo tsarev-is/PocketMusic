@@ -1,6 +1,7 @@
 using PocketMusic.Core.Analysis.Sound;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Taste;
@@ -192,6 +193,38 @@ public sealed partial class HomeViewModel
     internal void OpenEdition(EditionState card) =>
         _navigator.Open(new EditionRef(card.List.Generator, card.Slot, card.IssueId) { FromHome = true });
     internal void OpenRadio(MyRadioRef target) => _navigator.Open(target);
+
+    /// <summary>
+    /// The page of «Моё радио», named after the artists it starts from.
+    /// </summary>
+    internal static MyRadioRef RadioPage(IReadOnlyList<RadioArtist> artists) =>
+        new(artists.ElementAtOrDefault(0)?.Name, artists.ElementAtOrDefault(1)?.Name);
+
+    /// <summary>
+    /// The page a tile of «Продолжить» opens; <see langword="null"/> when its object has none: the queue and the radio of a track only play.
+    /// </summary>
+    internal NavRef? PageOf(ContinueItem item)
+    {
+        NavRef? page = item.ObjectType switch
+        {
+            ResumeObjectType.Album or ResumeObjectType.AlbumRadio => new AlbumRef(item.ObjectId),
+            ResumeObjectType.Playlist or ResumeObjectType.PlaylistRadio => new PlaylistRef(item.ObjectId),
+            // The very issue that played, also when a newer one is out.
+            ResumeObjectType.Edition when item.GeneratedList is { } list => new EditionRef(list.Generator, item.GeneratedSlot, item.ObjectId),
+            ResumeObjectType.ArtistRadio => new ArtistRef(item.ObjectId),
+            ResumeObjectType.MyRadio => RadioPage(Slot(HomeSection.Radio).Artists),
+            _ => null,
+        };
+        return page is not null && _navigator.CanOpen(page) ? page : null;
+    }
+
+    internal Task OpenContinueAsync(ContinueItem item)
+    {
+        if (PageOf(item) is not { } page) return ResumeAsync(item);
+        _navigator.Open(page);
+        return Task.CompletedTask;
+    }
+
     internal void StartRadio() => _library?.Radio?.StartMine();
     internal void OpenArtist(RadioArtist artist) => _navigator.Open(new ArtistRef(artist.Id));
     internal void PlayArtist(RadioArtist artist)

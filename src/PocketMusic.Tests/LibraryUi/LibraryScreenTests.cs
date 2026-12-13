@@ -36,11 +36,16 @@ public sealed partial class LibraryScreenTests
 {
     private sealed class Continue : IContinueProvider
     {
-        public IReadOnlyList<ContinueItem> Items => [];
+        public IReadOnlyList<ContinueItem> Items { get; set; } = [];
+        public List<ContinueObjectRef> Resumed { get; } = [];
         public event EventHandler<IReadOnlyList<ContinueItem>>? Changed { add { } remove { } }
         public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<ContinueItem>>([]);
-        public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult(false);
+            => Task.FromResult(Items);
+        public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default)
+        {
+            Resumed.Add(target);
+            return Task.FromResult(true);
+        }
     }
     private sealed class Picker : IImagePicker
     {
@@ -48,6 +53,7 @@ public sealed partial class LibraryScreenTests
     }
 
     private LibraryActions actions = null!;
+    private Continue resume = null!;
     private ServiceProvider services = null!;
     internal ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false,
         bool player = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null,
@@ -61,7 +67,7 @@ public sealed partial class LibraryScreenTests
             var playlists = new PlaylistService(lib.Writer, lib.Time);
             actions = new(new(lib.Database, lib.Time), new(lib.Writer), new(lib.Writer), playlists,
                 new(lib.Writer, lib.Time, playlists, lib.Events, h.Favorites), h.Navigator, lib.Commands, journal ? new PocketMusic.Core.Library.Favorites.FavoritesService(lib.Writer, new(new(lib.Writer), lib.Time), lib.Events) : h.Favorites,
-                h.Playback, new Continue(), artwork ?? h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
+                h.Playback, resume = new Continue(), artwork ?? h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
                 new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, h.Announcer, readiness, files: files, scrollProbe: scrollProbe, recommendations: h.Recommendations, radio: radio?.Invoke(h), network: h.Network?.Actions);
             arrange?.Invoke(h);
             var collection = new ServiceCollection().AddSingleton(actions);

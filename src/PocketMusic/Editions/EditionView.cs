@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
+using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.DesignSystem.Controls;
@@ -32,6 +33,7 @@ public sealed class EditionView : UserControl
     private readonly RowWatcher _watcher;
     private readonly RowListBox _list;
     private readonly Control _error;
+    private bool _canResume;
 
     /// <summary>
     /// Creates the page.
@@ -115,8 +117,21 @@ public sealed class EditionView : UserControl
         var previous = Ui.Button(EditionTexts.Previous, OpenPrevious);
         previous.Name = "EditionPrevious";
         previous.IsVisible = item.HasPrevious;
-        header.Children.Add(new WrapPanel { Children = { save, previous } });
+        var resume = Ui.Button(Strings.LibContinue, Resume);
+        resume.Name = "EditionContinue";
+        resume.IsVisible = _canResume;
+        if (_model.Edition is { } edition) _actions.Run(async () => resume.IsVisible = _canResume = await CanResumeAsync(edition.Id));
+        header.Children.Add(new WrapPanel { Children = { resume, save, previous } });
         return header;
+    }
+
+    // As on the page of an album: «Играть» starts from the first track, «Продолжить» from where this issue stopped.
+    private async Task<bool> CanResumeAsync(long issue) =>
+        (await _actions.Resume.GetRecentAsync()).Any(item => item.ObjectType == ResumeObjectType.Edition && item.ObjectId == issue && !item.Finished);
+
+    private void Resume()
+    {
+        if (_model.Edition is { } edition) _actions.Run(() => _actions.Resume.ResumeAsync(new(ResumeObjectType.Edition, edition.Id)));
     }
 
     private TrackRow Track(EditionRow row)

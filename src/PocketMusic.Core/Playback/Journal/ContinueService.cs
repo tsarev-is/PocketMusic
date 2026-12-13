@@ -90,8 +90,16 @@ public sealed record ContinueItem(
         init => _title = value;
     }
 
-    internal EditionList? GeneratedList { get; init; }
-    internal int GeneratedSlot { get; init; }
+    /// <summary>
+    /// The generated list of an issue (<see cref="ResumeObjectType.Edition"/>), <see langword="null"/> for every other object.
+    /// </summary>
+    public EditionList? GeneratedList { get; init; }
+
+    /// <summary>
+    /// The number of the issue's mix within <see cref="GeneratedList"/>.
+    /// </summary>
+    public int GeneratedSlot { get; init; }
+
     internal string? GeneratedSubtitle { get; init; }
 }
 

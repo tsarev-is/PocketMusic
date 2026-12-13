@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+
+- A tile of «Продолжить» opens its album, playlist, generated list or radio page instead of playing at once. «Продолжить» on the page resumes from where it stopped, now for a generated list too. The queue and the radio of a track have no page and still play.
+
 ### Fixed
 
 - The covers in «Продолжить» no longer blink every few seconds of playback: Home keeps its tiles when only the saved position changes, or their order.
