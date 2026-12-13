@@ -43,7 +43,7 @@ public static class FileSwapTexts
     /// The copy.
     /// </param>
     /// <returns>
-    /// «Прежняя копия: исполнитель - название», or «Повреждённая копия: …» for a copy a repair replaced.
+    /// «Прежняя копия: исполнитель - название», or «Повреждённая копия: ...» for a copy a repair replaced.
     /// </returns>
     internal static string CopyTitle(TrashedFileCopy copy)
     {

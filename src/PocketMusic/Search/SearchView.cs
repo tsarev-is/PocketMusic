@@ -326,7 +326,7 @@ public sealed partial class SearchView : Grid
         }, DispatcherPriority.Loaded);
     }
 
-    // «Найти „…“ в сети» under an empty result of the collection: the owner's explicit step to the network.
+    // «Найти "..." в сети» under an empty result of the collection: the owner's explicit step to the network.
     private Control WithNetworkButton(Control state)
     {
         var query = (_model.Results?.Query ?? _model.Query).Trim();

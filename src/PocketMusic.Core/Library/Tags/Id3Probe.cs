@@ -50,7 +50,7 @@ public sealed class Id3Info
     /// Whether the field stored in <paramref name="frameId"/> was written in a single-byte encoding (ISO-8859-1 or ID3v1).
     /// </summary>
     /// <param name="frameId">
-    /// ID3v2.3 frame ID (<c>TIT2</c>, <c>TPE1</c>…).
+    /// ID3v2.3 frame ID (<c>TIT2</c>, <c>TPE1</c>...).
     /// </param>
     /// <param name="inV1">
     /// Whether ID3v1 has this field, so that the value may come from it.

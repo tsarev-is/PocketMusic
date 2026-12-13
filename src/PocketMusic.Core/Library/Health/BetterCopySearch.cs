@@ -496,7 +496,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
     }
 
     /// <summary>
-    /// The name of the version of a recording that tells another recording: «original», «live», «remix»…
+    /// The name of the version of a recording that tells another recording: «original», «live», «remix»...
     /// </summary>
     /// <param name="version">
     /// The flags.

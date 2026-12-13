@@ -11,7 +11,7 @@ namespace PocketMusic.Core.Search.Online;
 /// The ID of the chosen source, or <see langword="null"/>.
 /// </param>
 /// <param name="Format">
-/// The chosen format family («MP3», «AAC», «Opus», «FLAC»…), or <see langword="null"/>.
+/// The chosen format family («MP3», «AAC», «Opus», «FLAC»...), or <see langword="null"/>.
 /// </param>
 /// <param name="FullAlbumOnly">
 /// Whether only albums that a source has in full stay.

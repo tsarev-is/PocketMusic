@@ -18,7 +18,7 @@ using PocketMusic.Views;
 namespace PocketMusic.Tests.LibraryViews;
 
 /// <summary>
-/// Scenarios «Полоска „Сканирование“»: visible only while reading, no layout shift, two announcements per scan.
+/// Scenarios «Полоска "Сканирование"»: visible only while reading, no layout shift, two announcements per scan.
 /// </summary>
 public sealed class ScanStatusStripViewTests
 {

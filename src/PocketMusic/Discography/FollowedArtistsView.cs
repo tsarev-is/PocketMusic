@@ -21,7 +21,7 @@ using PocketMusic.Texts;
 namespace PocketMusic.Discography;
 
 /// <summary>
-/// «Подписки»: the list of the subscriptions, opened from «Библиотека → Исполнители» and from the notification of new releases.
+/// «Подписки»: the list of the subscriptions, opened from «Библиотека > Исполнители» and from the notification of new releases.
 /// </summary>
 public sealed record FollowedArtistsRef : NavRef;
 

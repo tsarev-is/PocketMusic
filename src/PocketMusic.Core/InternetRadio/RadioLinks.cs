@@ -76,7 +76,7 @@ public static class RadioLinks
     }
 
     /// <summary>
-    /// The first stream of a playlist <c>.pls</c> (<c>File1=…</c>).
+    /// The first stream of a playlist <c>.pls</c> (<c>File1=...</c>).
     /// </summary>
     /// <param name="text">
     /// The playlist.

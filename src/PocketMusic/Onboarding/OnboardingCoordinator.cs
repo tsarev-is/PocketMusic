@@ -84,7 +84,7 @@ public enum OnboardingBack
 }
 
 /// <summary>
-/// The automaton of the first run «Ваша музыка» → «Восстановить?» → «Где музыка» → library. Each step is shown once and in order;
+/// The automaton of the first run «Ваша музыка» -> «Восстановить?» -> «Где музыка» -> library. Each step is shown once and in order;
 /// the reached step is saved (<c>onboarding.step</c>), so an interrupted first run goes on from the unfinished step.
 /// </summary>
 public sealed class OnboardingCoordinator

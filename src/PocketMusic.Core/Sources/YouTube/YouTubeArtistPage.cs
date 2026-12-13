@@ -10,7 +10,7 @@ namespace PocketMusic.Core.Sources.YouTube;
 /// An album or a single of an artist.
 /// </summary>
 /// <param name="BrowseId">
-/// The ID of its page (<c>MPREb_…</c>).
+/// The ID of its page (<c>MPREb_...</c>).
 /// </param>
 /// <param name="Title">
 /// The title.
@@ -69,7 +69,7 @@ public sealed class YouTubeArtistPage(YouTubeMusicClient client, ILogger<YouTube
     /// Reads the page of an artist.
     /// </summary>
     /// <param name="browseId">
-    /// The ID of the artist (<c>UC…</c>).
+    /// The ID of the artist (<c>UC...</c>).
     /// </param>
     /// <param name="token">
     /// Cancels the request.

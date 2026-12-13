@@ -92,7 +92,7 @@ public sealed record DownloadLink(string Url, string Source, LinkType Type, stri
     public string InitialTitle =>
         Source == "SoundCloud" && SoundCloudTitle(Url) is { } named ? named : Source == "YouTubeMusic" ? "YouTube Music" : Source;
 
-    // The address of a SoundCloud track or set names it (soundcloud.com/<account>/<name>, …/sets/<name>): until SoundCloud is asked,
+    // The address of a SoundCloud track or set names it (soundcloud.com/<account>/<name>, .../sets/<name>): until SoundCloud is asked,
     // or when it is switched off, the job shows that name rather than the name of the source.
     private static string? SoundCloudTitle(string url)
     {

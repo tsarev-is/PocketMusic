@@ -50,7 +50,7 @@ public sealed class EqualizerCurveTests
     [Test]
     public void NoBandAddsLevelAboveTheSource()
     {
-        // A 0 dBFS peak in any band leaves the equalizer at or below 0 dBFS before the limiter (−1 dBFS) takes the rest.
+        // A 0 dBFS peak in any band leaves the equalizer at or below 0 dBFS before the limiter (-1 dBFS) takes the rest.
         var random = new Random(76);
         var curves = EqualizerCurve.Named.Select(EqualizerCurve.Of).ToList();
         for (var i = 0; i < 500; i++)
@@ -74,7 +74,7 @@ public sealed class EqualizerCurveTests
     [Test]
     public void TheSourceCeilingKeepsTheEqualizedPeakBelowTheLimiter()
     {
-        // The bands never add level after the headroom, so a source held at its ceiling stays below −1 dBFS after the bands too.
+        // The bands never add level after the headroom, so a source held at its ceiling stays below -1 dBFS after the bands too.
         Assert.That(EqualizerTuning.SourceCeilingDb, Is.LessThan(EqualizerLimiter.ThresholdDb));
         foreach (var curve in EqualizerCurve.Named.Select(EqualizerCurve.Of)
             .Append(EqualizerCurve.FromBands(Enumerable.Repeat(EqualizerCurve.Limit, EqualizerCurve.BandCount)))

@@ -35,7 +35,7 @@ public enum CreditGroup
 /// The group it is shown in.
 /// </param>
 /// <param name="Role">
-/// The relationship type of MusicBrainz: <c>composer</c>, <c>instrument</c>, <c>mix</c>…
+/// The relationship type of MusicBrainz: <c>composer</c>, <c>instrument</c>, <c>mix</c>...
 /// </param>
 /// <param name="Name">
 /// The name of the person or group.

@@ -82,7 +82,7 @@ public sealed record TrackCandidate(long TrackId, long RecordingId, IReadOnlyLis
     public long? HeldUntilUtc { get; init; }
 
     /// <summary>
-    /// How tired of it the owner is: the sum of exp(−Δt/2 days) over the listens.
+    /// How tired of it the owner is: the sum of exp(-Δt/2 days) over the listens.
     /// </summary>
     public double Fatigue { get; init; }
 

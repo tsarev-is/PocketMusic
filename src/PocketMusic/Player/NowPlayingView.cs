@@ -49,7 +49,7 @@ public sealed class NowPlayingView : Grid
     private const double PlaySize = 72;
 
     /// <summary>
-    /// The room between «Играет из …» and the cover.
+    /// The room between «Играет из ...» and the cover.
     /// </summary>
     internal const double SourceGap = 10;
 
@@ -128,7 +128,7 @@ public sealed class NowPlayingView : Grid
         Children.Add(_backgroundCurrent);
         Children.Add(_layout);
 
-        // Header: «⌄», «Играет из …», «⋮».
+        // Header: «⌄», «Играет из ...», «⋮».
         var collapse = Ui.IconButton(Icons.KeyboardArrowDown, ShellTexts.Collapse, model.Close);
         collapse.Name = "CollapseButton";
         ActionMarker.Set(collapse, ShellTexts.Collapse);
@@ -725,7 +725,7 @@ public sealed class NowPlayingView : Grid
         AutomationProperties.SetName(_favorite, favorite.ActionText);
         if (Ui.Animations && IsEffectivelyVisible)
         {
-            // 1 → 1.25 → 1 over 220 ms around the centre of the icon.
+            // 1 -> 1.25 -> 1 over 220 ms around the centre of the icon.
             const double peak = 1.25;
             LastFavoritePulse = (MotionTimes.Favorite, peak);
             Pulse(_favoriteIcon, MotionTimes.Favorite, 1, peak, 1);

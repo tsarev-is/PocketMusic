@@ -13,7 +13,7 @@ public static class FormatLabel
     /// Formats the codec and bitrate of a file.
     /// </summary>
     /// <param name="codec">
-    /// Codec name as the catalogue stores it (<c>MP3</c>, <c>AAC</c>, <c>Opus</c>, <c>Vorbis</c>, <c>FLAC</c>…).
+    /// Codec name as the catalogue stores it (<c>MP3</c>, <c>AAC</c>, <c>Opus</c>, <c>Vorbis</c>, <c>FLAC</c>...).
     /// </param>
     /// <param name="bitrateKbps">
     /// Average bitrate in kbit/s, or <see langword="null"/> when unknown.

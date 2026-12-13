@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
-## [0.7.0] — 2026-12-13
+## [0.7.0] - 2026-12-13
 
 ### Added
 
@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - «Подкасты» in «Библиотека» with RSS and OPML subscriptions, optional iTunes search, streaming, resumable downloads and per-show playback speed. Night refresh has its own opt-in. Episode progress stays separate from music history and goes only into encrypted backups.
 - «Плавные переходы» in playback settings, off by default. The player can skip silence and choose the overlap from tempo and key. Ordered albums stay gapless. «О треке» shows the known tempo and key.
-- Internet radio in «Библиотека → Радио»: stations from Radio Browser, favourites, recent stations, adding by link, and «В желаемое» for the song on air.
+- Internet radio in «Библиотека > Радио»: stations from Radio Browser, favourites, recent stations, adding by link, and «В желаемое» for the song on air.
 - «Анализ звучания» under «Рекомендации»: models downloaded by a press describe every recording on the phone with its tempo, mood, voice, styles and a vector for similar sound. «О треке» shows the result, and the tempo rules of smart playlists use it. The results stay on the phone and in the encrypted part of a backup. The download is switched off in this build until the licence of the models is confirmed.
 - Recommendations by the sound, for the tracks «Анализ звучания» has described; the others, and a phone without the models, go on by the earlier rules:
   - the taste is divided at night into 4 to 24 facets of liked tracks that sound alike, with one or two styles as a name and a weight for the time, the kind of day and the output;
@@ -25,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   - «Почему?» names the loved track the recommended one sounds like and opens it.
 - Chips «Спокойное», «Энергичное», «Грустное», «Танцевальное», «Для работы» and «Бег» on Home and in «Моё радио» start the radio with fitting tracks only; a second touch takes the mood off without stopping the music.
 - «Вокал» in the settings «Рекомендации»: any tracks, only with a voice or only instrumental.
-- «Открытия недели» by sound: with a sound model on the phone, tracks of the collection that sound like the last 28 days come first, also by artists without connections. «Можно скачать» compares up to 100 candidates by a fragment of up to 45 s of each, at night on Wi-Fi, at most 300 searches a week, under the same switch «Кандидаты „Открытий“». Fragments are never kept. Without a model both work as before.
+- «Открытия недели» by sound: with a sound model on the phone, tracks of the collection that sound like the last 28 days come first, also by artists without connections. «Можно скачать» compares up to 100 candidates by a fragment of up to 45 s of each, at night on Wi-Fi, at most 300 searches a week, under the same switch «Кандидаты "Открытий"». Fragments are never kept. Without a model both work as before.
 - «Настроение недели» on Mondays: 25 tracks of the mood that prevailed in the week, with a name such as «Медленные вечера · пост-рок».
 - «Сейчас подходит» every four hours: 30 tracks you usually listen to at this time of workdays or weekends.
 - Mixes and the other generated lists go from track to track with small changes of energy and tempo once the sound is analyzed.
@@ -39,7 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Итоги» on Home and in «Статистика»: on the first of a month the month before with minutes, top artists, albums and tracks, «Впервые услышал» and a playlist of 25 tracks, and from 1 December «Мой <год>» with ten cards and a playlist of 100 tracks, renewed every day until the new year. Everything is counted on the phone; recaps go only into the encrypted part of a backup.
 - «Поделиться картинкой» draws a card of «Итоги» as a picture and opens the system share sheet, only by a press.
 - Tracks from the network in «Моё радио», in the radios by a track, an artist, an album or a playlist, and in «Миксы». They play by a stream from YouTube Music:
-  - at least half of the new tracks by the slider «Знакомое и новое» come from outside the collection; at 0 % there are none. At night, on Wi-Fi, «Кандидаты „Открытий“» looks for them by the names of artists outside the collection, at most 100 searches a night. Starting a radio sends nothing;
+  - at least half of the new tracks by the slider «Знакомое и новое» come from outside the collection; at 0 % there are none. At night, on Wi-Fi, «Кандидаты "Открытий"» looks for them by the names of artists outside the collection, at most 100 searches a night. Starting a radio sends nothing;
   - such a track has a cloud, ♥ and «Скачать» in mixes, in the queue and in «Сейчас играет». ♥ keeps it: a track played whole comes into the collection without another download, with its listens and reactions;
   - without a network the music goes on with the collection, and the rows say «Нужна сеть»;
   - «Новое из сети» in «Рекомендации» and «Внешние сервисы»: Wi-Fi and mobile, only Wi-Fi or off;
@@ -70,7 +70,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Другой источник» of a track from a link searches under «Треки».
 - The first start no longer fails reading the search history before the database is ready.
 
-## [0.5.0] — 2026-12-12
+## [0.5.0] - 2026-12-12
 
 ### Added
 
@@ -88,12 +88,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Shared and pasted music links from Spotify, Apple Music, Deezer, Yandex Music and Shazam open track search, an online album or an artist discography. The outbound journal lists each public lookup. YouTube Music artist links open the discography.
 - Recording matching recognizes more derivative versions, including tributes, demos and piano versions. Soulseek and music link queries omit edition suffixes.
 - «Статистика» on Home shows listening totals, top tens and recommendation metrics.
-- «Подборки» in the library: daily «Микс 1–6» and «На повторе», «Любимое, микс» on Wednesdays, «Радар релизов» on Fridays, «Забытое любимое» on Sundays and «Открытия недели» on Mondays, made on the phone at night by its own time zone. Each track has its reason; an edition does not change until the next one, can be saved as a playlist, and the previous one stays open to look at.
+- «Подборки» in the library: daily «Микс 1-6» and «На повторе», «Любимое, микс» on Wednesdays, «Радар релизов» on Fridays, «Забытое любимое» on Sundays and «Открытия недели» on Mondays, made on the phone at night by its own time zone. Each track has its reason; an edition does not change until the next one, can be saved as a playlist, and the previous one stays open to look at.
 - «Радар релизов» shows new releases of followed and loved artists and of those close to them, also before they are downloaded: «Скачать релиз» takes the original edition, «Послушать фрагмент» looks for a copy on the touch. The common feed of new releases of ListenBrainz is the same request for everybody and is filtered on the phone.
-- «Можно скачать» under «Открытия недели»: up to ten artists and releases outside the collection with a copy found at night on Wi-Fi in YouTube Music, Bandcamp or SoundCloud, at most 30 requests a week, under the new switch «Кандидаты „Открытий“».
+- «Можно скачать» under «Открытия недели»: up to ten artists and releases outside the collection with a copy found at night on Wi-Fi in YouTube Music, Bandcamp or SoundCloud, at most 30 requests a week, under the new switch «Кандидаты "Открытий"».
 - «Моё радио», a radio of a track, an artist, an album or a playlist, and «Умное перемешивание», which puts fitting tracks of the collection between those of a list and marks them. They need no network.
 - «Автопродолжение» in the queue goes on with similar tracks after its end; «Выше» or a drag keeps one of them. Settings have a default for new queues, off at first.
-- «Проба улучшений» under «Хранилище и место → Улучшения»: after a separate consent the app looks for better copies of a confirmed list of downloaded tracks in YouTube Music, only while charging on an unmetered network, at most 5 tracks and 50 MB a day, gives way to the owner's downloads, and reports the gain, the traffic, the download speed and the decision about each route. It becomes available once the copy check is calibrated.
+- «Проба улучшений» under «Хранилище и место > Улучшения»: after a separate consent the app looks for better copies of a confirmed list of downloaded tracks in YouTube Music, only while charging on an unmetered network, at most 5 tracks and 50 MB a day, gives way to the owner's downloads, and reports the gain, the traffic, the download speed and the decision about each route. It becomes available once the copy check is calibrated.
 - «Искать лучше в Soulseek» in «О треке» and «Отметки Soulseek»: marked tracks are searched while the Soulseek client is connected for another reason, found copies wait in «Нужна проверка» and are downloaded only by a press; the searches switch off when they find almost nothing.
 - The outbound journal names «Улучшение копий» and «Список желаний Soulseek», each with its own consent.
 - «Перепроверять ночью» in «Желаемое»: after a separate consent the app searches copies for the wishlist at night, only while charging on an unmetered network without music, within a daily limit (5 items and 50 MB, or 20 items and 250 MB). Sure copies are downloaded with the label «Перепроверка», the others wait for your choice.
@@ -114,7 +114,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Playback stays paused when browsing the library and opening an album.
 - Album pages stop redrawing after scrolling stops with playback paused.
 
-## [0.4.0] — 2026-12-12
+## [0.4.0] - 2026-12-12
 
 ### Added
 
@@ -134,7 +134,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Discography of artists without MusicBrainz from several catalogs, album candidates from every source, and «Приоритет источников для альбомов» in «Источники».
 - Placeholder pictures for albums without a cover, artists without a picture and playlists without a cover, also in Now Playing and on the lock screen. Artists without a photo get one of six colors based on their identity.
 - Replacing a track's file with another copy keeps the track, its history and ♥; a whole album switches at once or not at all, copies waiting for a decision appear under «Нужна проверка», and the previous copy stays in the trash for 30 days with «Вернуть прежний».
-- A download can fetch a better copy for a track already in the library: the row reads «Копия лучше для: …», the copy replaces the track's file through the replacement journal instead of adding a track, ends «Уже эта копия» when the bytes are the same, stops without contacting the source when the track's file changed or the track was removed, and continues after a restart from the checked file.
+- A download can fetch a better copy for a track already in the library: the row reads «Копия лучше для: ...», the copy replaces the track's file through the replacement journal instead of adding a track, ends «Уже эта копия» when the bytes are the same, stops without contacting the source when the track's file changed or the track was removed, and continues after a restart from the checked file.
 - «Здоровье библиотеки» under storage settings: counts of tracks without tags, albums without covers, possible duplicates, broken files, suspected upscales, files below the quality target, unsupported formats and missing lyrics, with fixes, batch cover and lyrics searches, and «Отменить» for every destructive action.
 - «Найти копию лучше» for tracks and albums with its own sheet, checked replacement and reasons in «Нужна проверка» with «Послушать новую».
 - Shared files that improve tracks already in the library wait for «Заменить копиями лучше» or «Добавить как новые».
@@ -155,7 +155,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A downloaded better copy that the copy check sends to «Нужна проверка» no longer looks failed or stays «Заменяем файл»: the row reads «Ждёт проверки» with the reason and opens the review, a copy of another recording ends «Другая запись, замены нет» and leaves staging, and the owner's «Заменить» or «Оставить как есть» shows on the row as «Заменено» or «Оставлен прежний файл».
 - Keep the saved queue position when a damaged WebM cannot play, and retain source album years for new WebM downloads.
 - Swipe down to collapse Now Playing or dismiss a player sheet whose content is at the top.
-- Fixed a backward jump when scrolling through an artist’s albums.
+- Fixed a backward jump when scrolling through an artist's albums.
 - Made list rows and cards respond across their full bounds, with context menus on recent album cards and search album shelves.
 - Kept album metadata when rescanning repaired WebM downloads and restored editions split by the previous repair.
 - Showed Home placeholders during startup and kept recently added cards in place while a touch is in progress.
@@ -163,7 +163,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Reworked interface punctuation and used a design-system icon for selected chips.
 - Home and Library use the same recently added album list rules, including albums whose files are temporarily missing.
 
-## [0.3.0] — 2026-12-10
+## [0.3.0] - 2026-12-10
 
 ### Added
 
@@ -188,7 +188,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The queue summary has room above its actions.
 - Favorites puts the selection action in its page menu.
 
-## [0.2.0] — 2026-12-10
+## [0.2.0] - 2026-12-10
 
 ### Added
 
@@ -211,7 +211,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Pocket Music requires Android 14 or newer (was 12).
 - App data is excluded from cloud backup and device transfer.
 
-## [0.1.0] — 2026-12-09
+## [0.1.0] - 2026-12-09
 
 ### Added
 

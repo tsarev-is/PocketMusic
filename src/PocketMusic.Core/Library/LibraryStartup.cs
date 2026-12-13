@@ -25,7 +25,7 @@ public enum CollectionStatus
     WaitingForAccess,
 
     /// <summary>
-    /// The collection folders could not be created: «Не удалось создать папку…» with «Повторить».
+    /// The collection folders could not be created: «Не удалось создать папку...» with «Повторить».
     /// </summary>
     FolderError,
 
@@ -118,7 +118,7 @@ public interface IRestoreOffers
 }
 
 /// <summary>
-/// The library's start sequence: migrations → reconciliation of publications → first-run steps → scan → trash purge, and
+/// The library's start sequence: migrations -> reconciliation of publications -> first-run steps -> scan -> trash purge, and
 /// the same tail again whenever access comes back.
 /// </summary>
 public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, IRestoreOffers, IDisposable

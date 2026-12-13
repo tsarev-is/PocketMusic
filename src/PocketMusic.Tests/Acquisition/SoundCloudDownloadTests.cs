@@ -508,14 +508,14 @@ public sealed class SoundCloudDownloadTests
         var run = _h.Runner.RunAsync();
         await transferring.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-        // Wi-Fi → mobile data: one transport for the transfer that runs and for the outbound boundary.
+        // Wi-Fi -> mobile data: one transport for the transfer that runs and for the outbound boundary.
         _h.Network.IsUnmetered = false;
         _sc.HasWifi = false;
         _h.Network.Raise();
         await _h.WaitForStateAsync(id, DownloadState.WaitingForNetwork);
         var waiting = await _h.JobAsync(id);
 
-        // Mobile data → Wi-Fi: the same job continues.
+        // Mobile data -> Wi-Fi: the same job continues.
         _h.Network.IsUnmetered = true;
         _sc.HasWifi = true;
         _h.Network.Raise();

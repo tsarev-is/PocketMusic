@@ -15,7 +15,7 @@ namespace PocketMusic.Tests.Journal;
 
 /// <summary>
 /// Unit tests for <see cref="FavoritesService"/>, <see cref="ReactionSignalService"/>, scanner file-change preservation,
-/// Russian resource strings, and <see cref="FavoriteStateViewModel"/> across Tasks 5.1–5.4.
+/// Russian resource strings, and <see cref="FavoriteStateViewModel"/>.
 /// </summary>
 public sealed class FavoritesTests
 {

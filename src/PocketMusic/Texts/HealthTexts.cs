@@ -196,7 +196,7 @@ public static class HealthTexts
     /// The category.
     /// </param>
     /// <returns>
-    /// «Нет названия или исполнителя»…
+    /// «Нет названия или исполнителя»...
     /// </returns>
     internal static string Hint(HealthCategory category) => category switch
     {
@@ -218,7 +218,7 @@ public static class HealthTexts
     /// The category.
     /// </param>
     /// <returns>
-    /// «Без тегов», «Без обложки»…
+    /// «Без тегов», «Без обложки»...
     /// </returns>
     internal static string Name(HealthCategory category) => category switch
     {
@@ -483,7 +483,7 @@ public static class HealthTexts
     /// <c>provenance.source</c>.
     /// </param>
     /// <returns>
-    /// «Загрузка», «Поделиться»…
+    /// «Загрузка», «Поделиться»...
     /// </returns>
     internal static string Source(string source) => source switch
     {

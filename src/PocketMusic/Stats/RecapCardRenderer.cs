@@ -11,14 +11,14 @@ using PocketMusic.DesignSystem.Controls;
 namespace PocketMusic.Stats;
 
 /// <summary>
-/// Draws a card as a picture of 1080×1920 on the phone. The picture looks the same whatever the theme and the font size of the phone are, so
+/// Draws a card as a picture of 1080x1920 on the phone. The picture looks the same whatever the theme and the font size of the phone are, so
 /// its sizes stand here and not in the styles.
 /// </summary>
 internal static class RecapCardRenderer
 {
     internal static readonly PixelSize Size = new(1080, 1920);
 
-    // The card is laid out as a page of 360×640 and drawn three times as large.
+    // The card is laid out as a page of 360x640 and drawn three times as large.
     private const double Scale = 3;
     private const double Margin = 28;
 

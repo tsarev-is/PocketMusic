@@ -72,7 +72,7 @@ public static class SearchTuning
     public const int TypoMinLength = 4;
 
     /// <summary>
-    /// Jaro–Winkler similarity at which a name counts as a typo of the query.
+    /// Jaro-Winkler similarity at which a name counts as a typo of the query.
     /// </summary>
     public const double TypoThreshold = 0.90;
 

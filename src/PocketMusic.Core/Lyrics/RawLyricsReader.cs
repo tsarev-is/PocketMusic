@@ -165,7 +165,7 @@ public static class RawLyricsReader
         return null;
     }
 
-    // MP4: moov → udta → meta → ilst → ©lyr → data; «meta» has four bytes of version and flags before its children.
+    // MP4: moov -> udta -> meta -> ilst -> ©lyr -> data; «meta» has four bytes of version and flags before its children.
     private static string? ReadMp4(Stream stream, long start, long end, int depth)
     {
         string[] path = ["moov", "udta", "meta", "ilst", "©lyr", "data"];

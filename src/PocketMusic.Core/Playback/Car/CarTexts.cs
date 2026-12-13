@@ -109,7 +109,7 @@ public static class CarTexts
     /// The number of the last item.
     /// </param>
     /// <returns>
-    /// «101…200».
+    /// «101...200».
     /// </returns>
     public static string Range(int first, int last) => TextFormat.Number(first) + "…" + TextFormat.Number(last);
 
@@ -123,7 +123,7 @@ public static class CarTexts
     /// The letter of the last item.
     /// </param>
     /// <returns>
-    /// «А…Г», or «А» when the part has one letter.
+    /// «А...Г», or «А» when the part has one letter.
     /// </returns>
     public static string Letters(string first, string last) => first == last ? first : first + "…" + last;
 }

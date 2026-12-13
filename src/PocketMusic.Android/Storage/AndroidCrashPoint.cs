@@ -6,7 +6,7 @@ namespace PocketMusic.Android.Storage;
 
 /// <summary>
 /// Debug builds only: kills the process when the system property <c>debug.pocketmusic.crash_at</c> names the step that is
-/// being reached (<c>copying</c>, <c>copied</c>, <c>renamed</c>, <c>published</c>, <c>backup.tmp</c>, …). Used by the device
+/// being reached (<c>copying</c>, <c>copied</c>, <c>renamed</c>, <c>published</c>, <c>backup.tmp</c>, ...). Used by the device
 /// checks of the publication protocol: <c>adb shell setprop debug.pocketmusic.crash_at copied</c>.
 /// </summary>
 internal sealed class AndroidCrashPoint : ICrashPoint

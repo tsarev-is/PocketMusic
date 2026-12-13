@@ -6,7 +6,7 @@ namespace PocketMusic.Core.Search.Online;
 
 /// <summary>
 /// Gives every source its own variants of the owner's query: Soulseek gets key words only; a Cyrillic query
-/// also goes as its Latin spelling and with the Latin name of its artist the phone knows (Сплин → Splean). The text of the field does not
+/// also goes as its Latin spelling and with the Latin name of its artist the phone knows (Сплин -> Splean). The text of the field does not
 /// change; the results of the variants meet in one list, without doubles.
 /// </summary>
 public static class SourceQueryPlanner
@@ -58,7 +58,7 @@ public static class SourceQueryPlanner
     }
 
     /// <summary>
-    /// Makes a key-word query: punctuation inside a word joins it (AC/DC → ACDC), other punctuation separates words; words shorter than
+    /// Makes a key-word query: punctuation inside a word joins it (AC/DC -> ACDC), other punctuation separates words; words shorter than
     /// three letters and stop words go, numbers stay.
     /// </summary>
     /// <param name="query">

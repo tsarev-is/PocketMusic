@@ -43,7 +43,7 @@ public final class NetworkSources {
     /** Finds addresses and decides which requests may leave. Called on loader threads. */
     public interface Streams extends StreamPolicy {
         /**
-         * The address of a track and the headers it needs (address, name, value, name, value…), or null when there is none. Waits for
+         * The address of a track and the headers it needs (address, name, value, name, value...), or null when there is none. Waits for
          * {@code patienceMs} at most. {@code refused} is the address the source did not serve any more, or null.
          */
         String[] find(String id, String refused, long patienceMs);

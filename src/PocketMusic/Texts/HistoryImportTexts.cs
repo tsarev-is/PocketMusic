@@ -285,7 +285,7 @@ public static class HistoryImportTexts
     /// Artist and title as the export wrote them.
     /// </param>
     /// <returns>
-    /// «В выгрузке: …».
+    /// «В выгрузке: ...».
     /// </returns>
     public static string InExport(string label) => Loc.Format(Strings.HistoryImport_InExport, label);
 
@@ -302,7 +302,7 @@ public static class HistoryImportTexts
     /// The collection duration, when it is known.
     /// </param>
     /// <returns>
-    /// «В коллекции: … · альбом · длительность».
+    /// «В коллекции: ... · альбом · длительность».
     /// </returns>
     public static string InCollection(string candidate, string album, long? durationMs)
     {

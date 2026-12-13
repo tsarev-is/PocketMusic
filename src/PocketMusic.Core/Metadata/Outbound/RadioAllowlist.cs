@@ -141,8 +141,8 @@ public sealed class RadioAllowlist
     }
 
     /// <summary>
-    /// Tells whether an address is on a server of Radio Browser. Its addresses that count clicks and votes (<c>/json/url/…</c>,
-    /// <c>/m3u/url/…</c>, <c>/json/vote/…</c>) would tell the catalog which station plays, so no logo and no stream may lead there, whatever
+    /// Tells whether an address is on a server of Radio Browser. Its addresses that count clicks and votes (<c>/json/url/...</c>,
+    /// <c>/m3u/url/...</c>, <c>/json/vote/...</c>) would tell the catalog which station plays, so no logo and no stream may lead there, whatever
     /// the catalog or a station gives.
     /// </summary>
     /// <param name="uri">

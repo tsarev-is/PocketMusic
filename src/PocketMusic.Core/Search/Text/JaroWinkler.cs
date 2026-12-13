@@ -1,7 +1,7 @@
 namespace PocketMusic.Core.Search.Text;
 
 /// <summary>
-/// Jaro–Winkler similarity for typo-tolerant name matching.
+/// Jaro-Winkler similarity for typo-tolerant name matching.
 /// </summary>
 public static class JaroWinkler
 {

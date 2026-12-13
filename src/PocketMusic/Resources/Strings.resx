@@ -591,7 +591,7 @@
   <data name="AnalysisBand" xml:space="preserve"><value>Frequency range</value></data>
   <data name="AnalysisBandCut" xml:space="preserve"><value>Cutoff at {0:0.#} kHz</value></data>
   <data name="AnalysisBandLow" xml:space="preserve"><value>. Possibly from 128 kbps</value></data>
-  <data name="AnalysisBandMedium" xml:space="preserve"><value>. Possibly from 192–256 kbps</value></data>
+  <data name="AnalysisBandMedium" xml:space="preserve"><value>. Possibly from 192-256 kbps</value></data>
   <data name="VerificationConfirmed" xml:space="preserve"><value>Verified by AcoustID</value></data>
   <data name="VerificationUnknown" xml:space="preserve"><value>Not recognized</value></data>
   <data name="VerificationMismatch" xml:space="preserve"><value>Possibly a different recording</value></data>

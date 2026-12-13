@@ -657,7 +657,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     }
 
     /// <summary>
-    /// «Найти „…“ в сети» of the empty chip «Тексты».
+    /// «Найти "..." в сети» of the empty chip «Тексты».
     /// </summary>
     /// <returns>
     /// <see langword="true"/> when the search of the sources was opened.

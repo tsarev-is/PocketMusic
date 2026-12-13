@@ -63,7 +63,7 @@ public sealed class PlannedPair
     /// The duration of that track.
     /// </param>
     /// <param name="candidate">
-    /// How the candidate is shown («Исполнитель — Название»).
+    /// How the candidate is shown («Исполнитель - Название»).
     /// </param>
     /// <param name="collectionAlbum">
     /// The album of the collection track, when there is a candidate.

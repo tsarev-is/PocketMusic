@@ -380,7 +380,7 @@ public static class OnlineSearchTexts
     public static string Tracks => Strings.Search_OnlineTracks;
 
     /// <summary>
-    /// The text for a search with the button «Найти „…“ в сети».
+    /// The text for a search with the button «Найти "..." в сети».
     /// </summary>
     /// <param name="query">
     /// The query.
@@ -588,7 +588,7 @@ public static class OnlineSearchTexts
     /// The failed source.
     /// </param>
     /// <returns>
-    /// «SoundCloud недоступен из текущей сети», «YouTube Music выключен в настройках»…
+    /// «SoundCloud недоступен из текущей сети», «YouTube Music выключен в настройках»...
     /// </returns>
     public static string FailureTitle(SourceState state) => state.Failure switch
     {

@@ -8,7 +8,7 @@ namespace PocketMusic.Core.Search.Text;
 /// Normal form of text for search, shared by the index, the query and the list filters.
 /// </summary>
 /// <remarks>
-/// Builds on <see cref="NameNormalizer"/> (NFKC, lower case, «ё» → «е», one dash and one kind of quotes) and adds the rules that
+/// Builds on <see cref="NameNormalizer"/> (NFKC, lower case, «ё» -> «е», one dash and one kind of quotes) and adds the rules that
 /// only matter for matching: diacritics are removed from Latin letters only (the Cyrillic «й» stays «й»), quotes and apostrophes
 /// inside words disappear, and all other punctuation becomes a space.
 /// </remarks>
@@ -43,7 +43,7 @@ public static class TextNormalizer
 
             if (c == '\'')
             {
-                // An apostrophe between two letters joins them ("don't" → "dont"); elsewhere it is punctuation.
+                // An apostrophe between two letters joins them ("don't" -> "dont"); elsewhere it is punctuation.
                 if (builder.Length > 0 && !pendingSpace && char.IsLetterOrDigit(builder[^1]) && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]))
                 {
                     continue;
@@ -105,7 +105,7 @@ public static class TextNormalizer
         return category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark;
     }
 
-    // «é» → «e» but «й» stays: only decompositions whose base is an ASCII letter lose their marks.
+    // «é» -> «e» but «й» stays: only decompositions whose base is an ASCII letter lose their marks.
     private static bool TryStripLatinDiacritic(char c, out char plain)
     {
         plain = c;

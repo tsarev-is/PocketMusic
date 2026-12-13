@@ -369,7 +369,7 @@ public sealed partial class SearchViewModel
     }
 
     /// <summary>
-    /// «Найти „…“ в сети» of an empty collection search: switches to the network search and sends one request.
+    /// «Найти "..." в сети» of an empty collection search: switches to the network search and sends one request.
     /// </summary>
     /// <returns>
     /// A task that completes when the results were applied or dropped.

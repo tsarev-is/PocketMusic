@@ -313,7 +313,7 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
     public IEnumerable<TrackInfoLine> All => File.Concat(Format).Concat(Loudness);
 
     /// <summary>
-    /// The folder as the owner knows it, from the root of the phone's storage: «Music/PocketMusic/Library/…».
+    /// The folder as the owner knows it, from the root of the phone's storage: «Music/PocketMusic/Library/...».
     /// </summary>
     /// <param name="folder">
     /// The absolute folder.

@@ -8,7 +8,7 @@ using PocketMusic.Core.Library.Data;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// Debug builds and builds with <c>-p:SoundMeasure=true</c> only: <c>adb shell am start -n com.pocketmusic/… --ei pm.sound-measure 200</c> times the
+/// Debug builds and builds with <c>-p:SoundMeasure=true</c> only: <c>adb shell am start -n com.pocketmusic/... --ei pm.sound-measure 200</c> times the
 /// sound analysis on that many tracks of the collection and writes the stages to the log, for all tracks and for each format.
 /// <c>--es pm.sound-mode whole</c> times the first analysis of a track, which decodes the whole file; <c>compare</c> also compares the vector of
 /// the windows with the one of the whole file.

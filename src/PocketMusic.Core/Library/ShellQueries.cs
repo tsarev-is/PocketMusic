@@ -39,7 +39,7 @@ public sealed record RecentAlbum(long Id, string Title, string AlbumArtist, long
 /// When the track was added, Unix milliseconds.
 /// </param>
 /// <param name="Provenance">
-/// Where the file came from (<c>local_scan</c>, <c>share</c>, <c>picker</c>…), or <see langword="null"/>.
+/// Where the file came from (<c>local_scan</c>, <c>share</c>, <c>picker</c>...), or <see langword="null"/>.
 /// </param>
 /// <param name="Container">
 /// Container name.

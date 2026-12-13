@@ -3,7 +3,7 @@ using PocketMusic.Core.Library.Data;
 namespace PocketMusic.Core.Sources.SoundCloud;
 
 /// <summary>
-/// The state of SoundCloud for the row of «Настройки → Источники».
+/// The state of SoundCloud for the row of «Настройки > Источники».
 /// </summary>
 public enum SoundCloudStatus
 {

@@ -238,7 +238,7 @@ public sealed class SearchField : Border
     }
 
     /// <summary>
-    /// Shows «Слушаю…» in the empty field.
+    /// Shows «Слушаю...» in the empty field.
     /// </summary>
     /// <param name="listening">
     /// <see langword="true"/> while the phone listens.

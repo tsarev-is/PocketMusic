@@ -17,7 +17,7 @@ public static class LegacyCyrillicDecoder
     }
 
     /// <summary>
-    /// Whether a field read as Latin-1 is cp1251 mojibake: at least half of its letters are in U+00C0–U+00FF, and decoding
+    /// Whether a field read as Latin-1 is cp1251 mojibake: at least half of its letters are in U+00C0-U+00FF, and decoding
     /// its bytes as cp1251 turns every such letter into Cyrillic without undefined characters.
     /// «Café del Mar» and «Motörhead» (one high letter among many) are not.
     /// </summary>
@@ -70,7 +70,7 @@ public static class LegacyCyrillicDecoder
     }
 
     /// <summary>
-    /// Decodes a Latin-1 field as cp1251: «Êèíî» → «Кино».
+    /// Decodes a Latin-1 field as cp1251: «Êèíî» -> «Кино».
     /// </summary>
     /// <param name="value">
     /// The field as the tag reader decoded it.

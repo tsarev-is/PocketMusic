@@ -55,7 +55,7 @@ internal static class PlayerSheets
     }
 
     /// <summary>
-    /// The sleep timer: «15 мин» … «До конца трека», and «Выключить таймер» while it runs.
+    /// The sleep timer: «15 мин» ... «До конца трека», and «Выключить таймер» while it runs.
     /// </summary>
     /// <param name="model">
     /// «Сейчас играет».

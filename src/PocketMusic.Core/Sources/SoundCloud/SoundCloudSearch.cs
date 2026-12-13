@@ -47,7 +47,7 @@ public sealed class SoundCloudSearch(SoundCloudClient client, ExternalServices s
     public OutboundProvider Provider => OutboundProvider.SoundCloud;
 
     /// <summary>
-    /// The switch of SoundCloud in «Настройки → Источники».
+    /// The switch of SoundCloud in «Настройки > Источники».
     /// </summary>
     public bool IsEnabled => services.IsEnabled(OutboundProvider.SoundCloud);
 

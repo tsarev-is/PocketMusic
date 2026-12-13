@@ -182,7 +182,7 @@ public enum DownloadSection
 }
 
 /// <summary>
-/// The table «причина → действие»: every wait and every error has its action.
+/// The table «причина > действие»: every wait and every error has its action.
 /// </summary>
 public static class DownloadActions
 {

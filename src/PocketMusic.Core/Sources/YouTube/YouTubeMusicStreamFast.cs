@@ -32,7 +32,7 @@ internal sealed record PlayerFormat(string Format, string Codec, int Bitrate, lo
 internal static class StartFormat
 {
     /// <summary>
-    /// The lowest bitrate of an allowed format; YouTube gives its Opus about 130–160 kbps and its AAC about 128 kbps.
+    /// The lowest bitrate of an allowed format; YouTube gives its Opus about 130-160 kbps and its AAC about 128 kbps.
     /// </summary>
     internal const int MinimumBitrate = 120_000;
 

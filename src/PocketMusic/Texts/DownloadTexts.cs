@@ -55,7 +55,7 @@ public static class DownloadTexts
     public static string SoundCloudRemoved => Strings.Downloads_SoundCloudRemoved;
 
     /// <summary>
-    /// The state of SoundCloud in «Настройки → Источники»: the state of the last operation (the words of the spec), the share of the
+    /// The state of SoundCloud in «Настройки > Источники»: the state of the last operation (the words of the spec), the share of the
     /// operations of the day that worked, as the row of YouTube says it, and the time of the last attempt; «Выключен» when it is off.
     /// </summary>
     /// <param name="state">
@@ -68,7 +68,7 @@ public static class DownloadTexts
     /// The time zone of the phone, or the local one.
     /// </param>
     /// <returns>
-    /// «Работает · 100 % успешных за сутки · последняя попытка в 18:05», «Недоступен из текущей сети · …», «Выключен», or that nothing
+    /// «Работает · 100 % успешных за сутки · последняя попытка в 18:05», «Недоступен из текущей сети · ...», «Выключен», or that nothing
     /// was asked.
     /// </returns>
     public static string SoundCloudStatus(Core.Sources.SoundCloud.SoundCloudState state, bool enabled = true, TimeZoneInfo? zone = null)
@@ -466,7 +466,7 @@ public static class DownloadTexts
     /// The reason.
     /// </param>
     /// <param name="source">
-    /// The provider name, for «… недоступен из текущей сети».
+    /// The provider name, for «... недоступен из текущей сети».
     /// </param>
     /// <returns>
     /// The text.
@@ -689,7 +689,7 @@ public static class DownloadTexts
 
     /// <summary>
     /// The text of the notification of the executor: «Дискография Radiohead: 6/9 альбомов · 71/112 треков» or
-    /// «Скачивается „…“ · 45 %».
+    /// «Скачивается "..." · 45 %».
     /// </summary>
     /// <param name="jobs">
     /// Every job.

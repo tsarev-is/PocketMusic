@@ -69,7 +69,7 @@ internal static class Sql
     }
 
     /// <summary>
-    /// <c>(@p0, @p1, …)</c> for an <c>IN</c> list, with the matching parameters.
+    /// <c>(@p0, @p1, ...)</c> for an <c>IN</c> list, with the matching parameters.
     /// </summary>
     public static (string List, (string Name, object? Value)[] Parameters) InList<T>(IReadOnlyList<T> values, string prefix = "p")
     {

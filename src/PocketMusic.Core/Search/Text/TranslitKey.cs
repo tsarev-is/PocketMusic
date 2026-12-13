@@ -77,7 +77,7 @@ public static class TranslitKey
     }
 
     /// <summary>
-    /// Spells Cyrillic letters in Latin, keeping the case and everything else, for a query a source understands («Сплин» → «Splin»).
+    /// Spells Cyrillic letters in Latin, keeping the case and everything else, for a query a source understands («Сплин» -> «Splin»).
     /// </summary>
     /// <param name="text">
     /// The text.

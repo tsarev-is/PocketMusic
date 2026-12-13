@@ -406,7 +406,7 @@ public sealed class HealthDataTests
     [TestCase(127.60, false, TestName = "AnOpusMeasuredAt127_6ReachesTheTarget")]
     public async Task TheTargetIsCheckedOnTheMeasuredBitrateAsItIsStored(double measuredKbps, bool below)
     {
-        // 128 × 0,98 = 125,44 kbit/s; the measurement is stored rounded to whole kbit/s (125,4 → 125, 125,6 → 126).
+        // 128 x 0,98 = 125,44 kbit/s; the measurement is stored rounded to whole kbit/s (125,4 -> 125, 125,6 -> 126).
         var track = await _library.TrackAsync("Opus");
         await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET codec = 'opus' WHERE id = @f", ("@f", track.File)));
         var analysis = new AnalysisStore(_library.Writer, _library.Time, _library.Events);

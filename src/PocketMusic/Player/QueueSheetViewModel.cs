@@ -46,7 +46,7 @@ public enum QueueRowKind
     Manual,
 
     /// <summary>
-    /// The subheading «Из альбома „…“».
+    /// The subheading «Из альбома "..."».
     /// </summary>
     SourceHeader,
 

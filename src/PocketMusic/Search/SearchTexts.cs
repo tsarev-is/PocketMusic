@@ -78,7 +78,7 @@ public static class SearchTexts
     public static string NoLyricsFound => Strings.Search_NoLyricsFound;
 
     /// <summary>
-    /// The button of the empty chip «Тексты»: «Найти „группа крови“ в сети».
+    /// The button of the empty chip «Тексты»: «Найти "группа крови" в сети».
     /// </summary>
     /// <param name="query">
     /// The query.
@@ -89,7 +89,7 @@ public static class SearchTexts
     public static string FindInNetwork(string query) => Loc.Format(Strings.Search_FindInNetwork, query);
 
     /// <summary>
-    /// What TalkBack reads for a result of «В текстах»: «Трек „Группа крови“, Кино, в тексте: „Группа крови на рукаве“».
+    /// What TalkBack reads for a result of «В текстах»: «Трек "Группа крови", Кино, в тексте: "Группа крови на рукаве"».
     /// </summary>
     /// <param name="title">
     /// The title of the track.
@@ -251,7 +251,7 @@ public static class SearchTexts
     public static string NothingHeard => Strings.Search_NothingHeard;
 
     /// <summary>
-    /// Title of a search state, for example «Ничего не найдено по „qwzx“».
+    /// Title of a search state, for example «Ничего не найдено по "qwzx"».
     /// </summary>
     /// <param name="query">
     /// The query.
@@ -262,7 +262,7 @@ public static class SearchTexts
     public static string NothingFound(string query) => Loc.Format(Strings.Search_NothingFound, query);
 
     /// <summary>
-    /// Name of the source of a queue started from the results, for «Играет из …».
+    /// Name of the source of a queue started from the results, for «Играет из ...».
     /// </summary>
     /// <param name="query">
     /// The query.

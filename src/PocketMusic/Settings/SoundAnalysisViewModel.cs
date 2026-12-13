@@ -9,7 +9,7 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Settings;
 
 /// <summary>
-/// The page «Настройки → Рекомендации → Анализ звучания»: the model and how much of the collection it has heard.
+/// The page «Настройки > Рекомендации > Анализ звучания»: the model and how much of the collection it has heard.
 /// </summary>
 /// <param name="installer">
 /// The model on the phone.

@@ -3,7 +3,7 @@ using System.Text;
 namespace PocketMusic.Core.Text;
 
 /// <summary>
-/// Normal form of names for matching (album assembly, search): NFKC, lower case, «ё» → «е», one dash, one kind of quotes,
+/// Normal form of names for matching (album assembly, search): NFKC, lower case, «ё» -> «е», one dash, one kind of quotes,
 /// single spaces.
 /// </summary>
 public static class NameNormalizer

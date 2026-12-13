@@ -10,7 +10,7 @@ namespace PocketMusic.Core.Playback.Car;
 /// </summary>
 /// <remarks>
 /// Android Auto asks for a whole list at once (the old browser protocol without pages), so a list that does not fit into one page is
-/// answered with folders, one for each hundred: «А…Г», «Г…К». A controller that asks for pages gets the list itself page by page.
+/// answered with folders, one for each hundred: «А...Г», «Г...К». A controller that asks for pages gets the list itself page by page.
 /// </remarks>
 /// <param name="catalogue">
 /// The library as the car may see it.

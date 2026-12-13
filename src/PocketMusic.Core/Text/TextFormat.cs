@@ -73,7 +73,7 @@ public static class TextFormat
         : FormattableString.Invariant($"{time.Minutes}:{time.Seconds:D2}");
 
     /// <summary>
-    /// The time left with a minus sign: «−2:33».
+    /// The time left with a minus sign: «-2:33».
     /// </summary>
     /// <param name="time">
     /// The time left.

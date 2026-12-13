@@ -46,7 +46,7 @@ public interface ISearchHost
     /// The object.
     /// </param>
     /// <param name="title">
-    /// Name of the object for «Играет из …».
+    /// Name of the object for «Играет из ...».
     /// </param>
     /// <returns>
     /// A task that completes when playback was asked to start.
@@ -170,7 +170,7 @@ public interface ISearchHost
     bool AddFiles();
 
     /// <summary>
-    /// «Найти „…“ в сети»: goes over to the search of the sources with the query in the field; nothing is sent by the switch itself.
+    /// «Найти "..." в сети»: goes over to the search of the sources with the query in the field; nothing is sent by the switch itself.
     /// </summary>
     /// <returns>
     /// <see langword="false"/> when the host has no such mode.

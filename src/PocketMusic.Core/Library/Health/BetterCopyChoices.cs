@@ -105,7 +105,7 @@ public sealed record BetterCopyChoices(BetterCopyState State, IReadOnlyList<Copy
     /// The quality of the current primary file.
     /// </param>
     /// <param name="currentVersion">
-    /// The version of the recording of the track («original», «live»…), or <see langword="null"/> when unknown.
+    /// The version of the recording of the track («original», «live»...), or <see langword="null"/> when unknown.
     /// </param>
     /// <param name="candidates">
     /// The candidates in the order the sources answered; that order is kept among equal outcomes, so that a late answer never moves

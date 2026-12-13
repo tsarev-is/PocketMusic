@@ -480,7 +480,7 @@ public sealed class TagReader
     }
 
     /// <summary>
-    /// R128 gain (Q7.8 dB relative to −23 LUFS) to ReplayGain (relative to −18 LUFS): value / 256 + 5 dB.
+    /// R128 gain (Q7.8 dB relative to -23 LUFS) to ReplayGain (relative to -18 LUFS): value / 256 + 5 dB.
     /// </summary>
     private static double? R128ToReplayGain(string? value)
     {

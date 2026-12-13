@@ -80,7 +80,7 @@ public enum TasteSignalKind
 /// How one kind of signal counts.
 /// </summary>
 /// <param name="Reward">
-/// From −1 (does not like) to +1 (likes).
+/// From -1 (does not like) to +1 (likes).
 /// </param>
 /// <param name="Weight">
 /// How many observations it is worth.

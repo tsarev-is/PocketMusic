@@ -591,7 +591,7 @@
     <data name="AnalysisBand" xml:space="preserve"><value>Полоса частот</value></data>
     <data name="AnalysisBandCut" xml:space="preserve"><value>Срез на {0:0.#} кГц</value></data>
     <data name="AnalysisBandLow" xml:space="preserve"><value>. Возможно, из 128 кбит/с</value></data>
-    <data name="AnalysisBandMedium" xml:space="preserve"><value>. Возможно, из 192–256 кбит/с</value></data>
+    <data name="AnalysisBandMedium" xml:space="preserve"><value>. Возможно, из 192-256 кбит/с</value></data>
     <data name="VerificationConfirmed" xml:space="preserve"><value>Проверено AcoustID</value></data>
     <data name="VerificationUnknown" xml:space="preserve"><value>Не распознано</value></data>
     <data name="VerificationMismatch" xml:space="preserve"><value>Возможно, другая запись</value></data>

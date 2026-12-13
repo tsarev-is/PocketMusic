@@ -231,7 +231,7 @@ public sealed partial class ExternalServicesViewModel(ExternalServices services,
     }
 
     /// <summary>
-    /// «Кандидаты „Открытий“»: the weekly night search for artists and releases outside the collection.
+    /// «Кандидаты "Открытий"»: the weekly night search for artists and releases outside the collection.
     /// </summary>
     public bool DiscoveryCandidatesEnabled
     {

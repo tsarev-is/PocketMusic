@@ -79,7 +79,7 @@ internal static class EditionScheduler
 
     /// <summary>
     /// Schedules the jobs. The one that asks the network exists only while the owner allows «Похожесть и новые релизы» or
-    /// «Кандидаты „Открытий“».
+    /// «Кандидаты "Открытий"».
     /// </summary>
     /// <param name="context">
     /// The context.

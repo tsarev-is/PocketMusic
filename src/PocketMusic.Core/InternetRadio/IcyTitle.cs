@@ -31,7 +31,7 @@ public sealed record IcyTitle(string? Artist, string Title)
     public string Display => Artist is null ? Title : Artist + Separator + Title;
 
     /// <summary>
-    /// Reads the title of a metadata block of the stream (<c>StreamTitle='…';StreamUrl='…';</c>). The text is UTF-8, or a single-byte
+    /// Reads the title of a metadata block of the stream (<c>StreamTitle='...';StreamUrl='...';</c>). The text is UTF-8, or a single-byte
     /// encoding that old servers use (cp1251 for Cyrillic, Latin-1 otherwise).
     /// </summary>
     /// <param name="block">
@@ -132,7 +132,7 @@ public sealed record IcyTitle(string? Artist, string Title)
         if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
             value.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
             return true;
-        // Advertising inserts of stream servers («adw_ad='true'», «adContext=…»).
+        // Advertising inserts of stream servers («adw_ad='true'», «adContext=...»).
         if (value.StartsWith("adw_", StringComparison.OrdinalIgnoreCase) || value.Contains("adContext", StringComparison.OrdinalIgnoreCase))
             return true;
         return !value.Any(char.IsLetterOrDigit);

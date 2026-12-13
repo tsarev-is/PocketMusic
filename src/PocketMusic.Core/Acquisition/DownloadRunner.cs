@@ -1015,8 +1015,8 @@ public sealed partial class DownloadRunner
                             Kind = DownloadKind.Track,
                             SourceId = started.SourceId ?? j.SourceId,
                             // A discography job and a copy that the app matched keep their known title, artist and album:
-                            // the title of the video («… (Official Video) [4K Remaster]») never reaches the tags or the file name.
-                            // A replacement candidate keeps the names of the track it is for («Копия лучше для: …»).
+                            // the title of the video («... (Official Video) [4K Remaster]») never reaches the tags or the file name.
+                            // A replacement candidate keeps the names of the track it is for («Копия лучше для: ...»).
                             Title = j.Discography is not null || j.IsReplacement || j.Link is { Matched: true } ? j.Title : started.Title ?? j.Title,
                             Artist = j.Discography is not null || j.IsReplacement ? j.Artist
                                 : j.Link is { Matched: true } ? j.Artist ?? started.Artist : started.Artist ?? j.Artist,

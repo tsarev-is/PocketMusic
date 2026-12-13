@@ -6,7 +6,7 @@ using PocketMusic.Core.Playback;
 namespace PocketMusic.Core.InternetRadio;
 
 /// <summary>
-/// «Поток радиостанции» around the player (privacy delta: «Операция „Поток радиостанции“»). Opening a station takes the consent
+/// «Поток радиостанции» around the player. Opening a station takes the consent
 /// «Интернет-радио» known now and allows the server of that station only. Each stream given to the player gets a ticket of its own
 /// (<see cref="Ticket"/>), and the player asks it before every request of the stream and every redirect, so a request leaves only for the
 /// chosen station, only while that stream is open, and only while the consent has the same number. A start of a station is one row of the

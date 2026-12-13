@@ -25,7 +25,7 @@ public enum TableClass
 }
 
 /// <summary>
-/// The rows of an open table that stay in the backup: <c>DELETE … WHERE NOT (KeepWhere)</c> removes the others.
+/// The rows of an open table that stay in the backup: <c>DELETE ... WHERE NOT (KeepWhere)</c> removes the others.
 /// </summary>
 /// <param name="Table">
 /// Table name.

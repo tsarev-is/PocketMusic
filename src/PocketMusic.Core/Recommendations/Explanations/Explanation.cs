@@ -14,7 +14,7 @@ public enum ExplanationKind
     Exploring,
 
     /// <summary>
-    /// «Похоже на …»: the subject is the artist or track of the seed or a loved artist, the detail the style they share.
+    /// «Похоже на ...»: the subject is the artist or track of the seed or a loved artist, the detail the style they share.
     /// </summary>
     SimilarTo,
 
@@ -128,12 +128,12 @@ public enum ExplanationKind
     /// </summary>
     UsualNow,
 
-    /// «Похоже по звучанию на …»: the subject is a track the owner loves or the seed of a radio, the detail the artist of that track.
+    /// «Похоже по звучанию на ...»: the subject is a track the owner loves or the seed of a radio, the detail the artist of that track.
     /// </summary>
     SoundsLike,
 
     /// <summary>
-    /// «Ваш вкус: …»: the subject is the label of a facet of the taste.
+    /// «Ваш вкус: ...»: the subject is the label of a facet of the taste.
     /// </summary>
     TasteFacet,
 }

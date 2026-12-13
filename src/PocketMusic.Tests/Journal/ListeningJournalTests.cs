@@ -13,7 +13,7 @@ namespace PocketMusic.Tests.Journal;
 
 /// <summary>
 /// Unit tests for <see cref="PlayedIntervals"/>, <see cref="QueueOrigin"/>, and <see cref="ListeningJournal"/>
-/// across all scenarios of Tasks 2.1–2.8.
+/// across all scenarios.
 /// </summary>
 public sealed class ListeningJournalTests
 {

@@ -1,6 +1,6 @@
 -- The report «Здоровье библиотеки» and its fixes. Times are Unix milliseconds (UTC).
 
--- Files in Library/ and Inbox/ whose container the library does not take (WMA, APE, WAV…). Only the scanner of the collection
+-- Files in Library/ and Inbox/ whose container the library does not take (WMA, APE, WAV...). Only the scanner of the collection
 -- writes them; a file offered through «Поделиться» or «Добавить файлы» is skipped by the import and never lands here.
 CREATE TABLE unsupported_file (
     path TEXT PRIMARY KEY,
@@ -22,7 +22,7 @@ CREATE TABLE health_dismissal (
 );
 
 -- A candidate refused for one version of the primary file of a track (by the owner or by the check on the phone).
--- candidate_key: «source:id», «soulseek:peer:path» or «sha256:…» of a file the owner sent. The refusal is lifted only by another
+-- candidate_key: «source:id», «soulseek:peer:path» or «sha256:...» of a file the owner sent. The refusal is lifted only by another
 -- primary file, another size or format at the source, or a newer verifier for a refusal of the check.
 CREATE TABLE replacement_rejection (
     id INTEGER PRIMARY KEY,

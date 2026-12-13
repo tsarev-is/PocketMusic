@@ -146,7 +146,7 @@ internal sealed class SoundTaste
     internal long Example(float[] vector) => _accepted.MaxBy(a => SoundMath.Dot(vector, a.Vector)).Recording;
 
     /// <summary>
-    /// «Похоже по звучанию на …».
+    /// «Похоже по звучанию на ...».
     /// </summary>
     /// <param name="connection">
     /// The library.

@@ -49,7 +49,7 @@ public sealed record ApplyResult(long Id, bool Already, bool Interrupted, int Pl
 /// The row.
 /// </param>
 /// <param name="Source">
-/// The stored source (<c>spotify</c>, <c>youtube_music</c>, …).
+/// The stored source (<c>spotify</c>, <c>youtube_music</c>, ...).
 /// </param>
 /// <param name="CreatedAt">
 /// When it was started, Unix milliseconds.

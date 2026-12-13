@@ -15,7 +15,7 @@ namespace PocketMusic.Tests.Journal;
 
 /// <summary>
 /// End-to-end unit tests for <see cref="ResumePointStore"/>, <see cref="ContinueService"/>, and
-/// <see cref="PlaybackCoordinator"/> integration across Tasks 4.1–4.3 and coordinator-driven journal events.
+/// <see cref="PlaybackCoordinator"/> integration and coordinator-driven journal events.
 /// </summary>
 public sealed class ContinueTests
 {

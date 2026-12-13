@@ -5,7 +5,7 @@ using PocketMusic.Core.Sources;
 namespace PocketMusic.Core.Acquisition.Discography;
 
 /// <summary>
-/// «Приоритет источников для альбомов» in «Настройки → Источники».
+/// «Приоритет источников для альбомов» in «Настройки > Источники».
 /// </summary>
 public enum AlbumSourcePriority
 {

@@ -342,7 +342,7 @@ public sealed record BandObservation(int? CutoffHz, TranscodeConfidence Confiden
 /// The signed candidate offset in milliseconds.
 /// </param>
 /// <param name="Coverage">
-/// The fraction of the shorter copy’s active audio that matches.
+/// The fraction of the shorter copy's active audio that matches.
 /// </param>
 /// <param name="LongestGapSeconds">
 /// The longest internal mismatch in seconds.

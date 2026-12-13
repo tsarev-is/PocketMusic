@@ -304,7 +304,7 @@ public static partial class RecordingMatcher
     }
 
     /// <summary>
-    /// Compares two names: token-set Jaro–Winkler over the normal form and over the transliterated key, the better of the two.
+    /// Compares two names: token-set Jaro-Winkler over the normal form and over the transliterated key, the better of the two.
     /// </summary>
     /// <param name="a">
     /// A name.

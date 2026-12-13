@@ -206,7 +206,7 @@ public sealed partial class SoundCloudClient
     /// while the time of the operation allows.
     /// </summary>
     /// <param name="pathAndQuery">
-    /// The path and the query without the key (<c>search/tracks?q=…</c>), or the absolute <c>next_href</c> of a page.
+    /// The path and the query without the key (<c>search/tracks?q=...</c>), or the absolute <c>next_href</c> of a page.
     /// </param>
     /// <param name="intent">
     /// The label of the owner's action.

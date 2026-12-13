@@ -161,7 +161,7 @@ impl Transition {
     }
 }
 
-// Normalised, mean-centred dot product with each rotation of the Krumhansl–Kessler profiles.
+// Normalised, mean-centred dot product with each rotation of the Krumhansl-Kessler profiles.
 fn key(mut chroma: [f64; 12]) -> (i32, i32, f64) {
     let mean = chroma.iter().sum::<f64>() / 12.;
     for x in &mut chroma {

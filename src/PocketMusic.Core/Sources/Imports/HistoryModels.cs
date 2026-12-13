@@ -31,7 +31,7 @@ public enum ExportKind
     Csv,
 
     /// <summary>
-    /// Lines of «Исполнитель — Название».
+    /// Lines of «Исполнитель - Название».
     /// </summary>
     Text,
 

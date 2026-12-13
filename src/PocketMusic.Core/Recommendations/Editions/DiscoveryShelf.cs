@@ -24,7 +24,7 @@ namespace PocketMusic.Core.Recommendations.Editions;
 public enum ShelfState
 {
     /// <summary>
-    /// «Кандидаты „Открытий“» is switched off in «Приватность».
+    /// «Кандидаты "Открытий"» is switched off in «Приватность».
     /// </summary>
     Off,
 
@@ -56,7 +56,7 @@ public sealed record ShelfView(ShelfState State, DateOnly Week, IReadOnlyList<Re
 /// <summary>
 /// The shelf «Можно скачать» of «Открытия недели»: artists close to the loved ones and new releases of the main styles, all outside the
 /// collection, each with a copy whose fragment can be played. Searched once a week, at night on Wi-Fi, with at most three searches for a
-/// candidate and thirty in all (operation «Кандидаты „Открытий“»). What counts is every search that goes out, also one a source repeats
+/// candidate and thirty in all (operation «Кандидаты "Открытий"»). What counts is every search that goes out, also one a source repeats
 /// after an error; each is written down before it is sent. With a sound model the candidates are up to a hundred and are compared with the
 /// taste by a fragment of each (<c>DiscoveryShelf.Sound.cs</c>).
 /// </summary>

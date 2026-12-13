@@ -15,7 +15,7 @@ using PocketMusic.Views;
 namespace PocketMusic.Tests.Metadata;
 
 /// <summary>
-/// The switches of MusicBrainz and Cover Art Archive in «Приватность → Внешние сервисы» and what switching them on does to the queue.
+/// The switches of MusicBrainz and Cover Art Archive in «Приватность > Внешние сервисы» and what switching them on does to the queue.
 /// </summary>
 public sealed class MetadataSwitchesViewTests
 {

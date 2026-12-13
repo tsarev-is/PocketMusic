@@ -119,7 +119,7 @@ public sealed record RawResult(
     public string? ThumbnailUrl { get; init; }
 
     /// <summary>
-    /// The page of the result on the site of the source, for «Открыть в …»; <see langword="null"/> when the source has none to give.
+    /// The page of the result on the site of the source, for «Открыть в ...»; <see langword="null"/> when the source has none to give.
     /// </summary>
     public string? PageUrl { get; init; }
 

@@ -47,7 +47,7 @@ public sealed record LayoutRequest(
 /// <summary>
 /// Paths of files the app places into <c>Library/</c>:
 /// <c>&lt;Album artist&gt;/&lt;Year&gt; - &lt;Album&gt;/&lt;NN&gt; - &lt;Title&gt;.&lt;ext&gt;</c>, without a year
-/// <c>&lt;Album artist&gt;/&lt;Album&gt;/…</c>, without an album <c>&lt;Artist&gt;/Singles/&lt;Title&gt;.&lt;ext&gt;</c>.
+/// <c>&lt;Album artist&gt;/&lt;Album&gt;/...</c>, without an album <c>&lt;Artist&gt;/Singles/&lt;Title&gt;.&lt;ext&gt;</c>.
 /// </summary>
 public static class LibraryLayout
 {
@@ -116,7 +116,7 @@ public static class LibraryLayout
     }
 
     /// <summary>
-    /// The first free variant of <paramref name="path"/>: the path itself, then <c>name (2).ext</c>, <c>name (3).ext</c>…
+    /// The first free variant of <paramref name="path"/>: the path itself, then <c>name (2).ext</c>, <c>name (3).ext</c>...
     /// The existing file is never overwritten.
     /// </summary>
     /// <param name="path">

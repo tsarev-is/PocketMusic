@@ -115,7 +115,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// Tactile feedback.
     /// </param>
     /// <param name="menu">
-    /// The track menu, for «В плейлист…».
+    /// The track menu, for «В плейлист...».
     /// </param>
     /// <param name="announcer">
     /// TalkBack announcements.
@@ -224,7 +224,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     public LyricsViewModel? Lyrics { get; set; }
 
     /// <summary>
-    /// Gets «Играет из альбома „…“».
+    /// Gets «Играет из альбома "..."».
     /// </summary>
     public string PlayingFrom => ShellTexts.PlayingFrom(Session.Queue.Source);
 
@@ -244,7 +244,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     public bool CanOpenArtist => NetworkTrack is not null ? Network is not null : !IsRadio && Session.State.Episode is null && ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
 
     /// <summary>
-    /// Gets whether «В плейлист…» can open.
+    /// Gets whether «В плейлист...» can open.
     /// </summary>
     public bool CanAddToPlaylist => NetworkTrack is null && !IsRadio && Session.State.Episode is null && _menu is not null;
 
@@ -421,7 +421,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
-    /// Cycles the repeat mode «выкл → все → один».
+    /// Cycles the repeat mode «выкл > все > один».
     /// </summary>
     public void CycleRepeat()
     {
@@ -494,7 +494,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
-    /// A touch on «Играет из …».
+    /// A touch on «Играет из ...».
     /// </summary>
     public void OpenSource()
     {
@@ -505,7 +505,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
-    /// «В плейлист…»: the track menu of the library screens.
+    /// «В плейлист...»: the track menu of the library screens.
     /// </summary>
     public void AddToPlaylist()
     {
@@ -738,7 +738,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
 
     /// <summary>
     /// Gets what the sheet «О треке» can do: open a playlist or an artist in the stack of the current tab (the navigation closes
-    /// «Сейчас играет»), «В плейлист…», and the file actions when something provides them.
+    /// «Сейчас играет»), «В плейлист...», and the file actions when something provides them.
     /// </summary>
     public TrackSheetActions SheetActions => new(
         target => _navigator.Open(target),

@@ -6,7 +6,7 @@ namespace PocketMusic.Core.Library;
 public static class LibraryCodes
 {
     /// <summary>
-    /// The file's format is recognised but not supported (WAV, WMA, ALAC, Ogg FLAC…).
+    /// The file's format is recognised but not supported (WAV, WMA, ALAC, Ogg FLAC...).
     /// </summary>
     public const string Unsupported = "LIB-UNSUPPORTED";
 

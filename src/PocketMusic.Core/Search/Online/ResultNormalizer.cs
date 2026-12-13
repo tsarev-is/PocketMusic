@@ -244,7 +244,7 @@ public static partial class ResultNormalizer
         string.Equals(title.Trim(), fileName.Trim(), StringComparison.OrdinalIgnoreCase) ||
         string.Equals(title.Trim(), Extension().Replace(fileName, "").Trim(), StringComparison.OrdinalIgnoreCase);
 
-    // The name of a file without its extension and its number: «06 - Reckoner.flac» → «Reckoner».
+    // The name of a file without its extension and its number: «06 - Reckoner.flac» -> «Reckoner».
     private static string StripFile(string name)
     {
         var text = Extension().Replace(name.Trim(), "");

@@ -139,7 +139,7 @@ public static class RadioTexts
     /// Whether it plays now.
     /// </param>
     /// <returns>
-    /// «Станция „Radio Jazz“, jazz, MP3 128, играет сейчас».
+    /// «Станция "Radio Jazz", jazz, MP3 128, играет сейчас».
     /// </returns>
     public static string Speech(RadioStation station, bool playing)
     {

@@ -80,7 +80,7 @@ public static class AnalysisTuning
     /// </summary>
     public const double TargetLufs = -18;
     /// <summary>
-    /// Number of 0.1 LU histogram bins starting at −70 LUFS.
+    /// Number of 0.1 LU histogram bins starting at -70 LUFS.
     /// </summary>
     public const int HistogramBins = 1000;
     /// <summary>

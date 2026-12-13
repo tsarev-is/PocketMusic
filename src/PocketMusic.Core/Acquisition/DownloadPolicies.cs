@@ -115,7 +115,7 @@ public static class SpacePolicy
     /// The track job.
     /// </param>
     /// <returns>
-    /// The announced size, or bitrate × duration, or a default.
+    /// The announced size, or bitrate x duration, or a default.
     /// </returns>
     public static long ExpectedSize(DownloadJob job)
     {

@@ -332,7 +332,7 @@ public static class RecommendationTexts
     /// The last year, or <see langword="null"/>.
     /// </param>
     /// <returns>
-    /// «1990–2005», «с 1990», «по 2005» or «Любые».
+    /// «1990-2005», «с 1990», «по 2005» or «Любые».
     /// </returns>
     public static string YearRange(int? from, int? to) => (from, to) switch
     {

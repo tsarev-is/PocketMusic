@@ -112,7 +112,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     public string Title => ImportTexts.FoldersTitle;
 
     /// <summary>
-    /// «Ищем музыку на телефоне…».
+    /// «Ищем музыку на телефоне...».
     /// </summary>
     public string SearchingText => ImportTexts.Searching;
 

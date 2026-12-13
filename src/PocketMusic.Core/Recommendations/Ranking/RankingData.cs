@@ -256,7 +256,7 @@ internal sealed class RankingData
         // A skip is forgotten once the track is liked more than it was skipped.
         var refused = Refused.Prepend((Recording: skipped ?? 0, Rejected: false)).Where(r => r.Rejected || profile.Evidence(r.Recording) is { Weight: > 0, Reward: < 0 })
             .Select(r => r.Recording).Distinct();
-        // The loved artists of each style stand beside it in «Похоже на …».
+        // The loved artists of each style stand beside it in «Похоже на ...».
         var loved = profile.Artists.Select(id => (Id: id, Affinity: profile.Artist(id))).Where(a => a.Affinity.Value > 0.5)
             .ToDictionary(a => a.Id, a => (a.Affinity.Value - 0.5) * a.Affinity.Weight);
         var styleArtists = Pool.Where(t => t.ArtistIds.Count > 0 && loved.ContainsKey(t.ArtistIds[0]))

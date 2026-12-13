@@ -68,7 +68,7 @@ public static class FollowTexts
     internal static string Followed(string artist) => Loc.Format(Strings.Follow_Followed, artist);
 
     /// <summary>
-    /// The entry of «Библиотека → Исполнители»: «Подписки (12)».
+    /// The entry of «Библиотека > Исполнители»: «Подписки (12)».
     /// </summary>
     /// <param name="count">
     /// The number of subscriptions.

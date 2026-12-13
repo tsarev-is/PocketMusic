@@ -91,7 +91,7 @@ public static class SoundCloudParser
     /// Reads the address of a stream from the answer of a transcoding URL.
     /// </summary>
     /// <param name="json">
-    /// The answer: <c>{"url": "…"}</c>.
+    /// The answer: <c>{"url": "..."}</c>.
     /// </param>
     /// <returns>
     /// The address.

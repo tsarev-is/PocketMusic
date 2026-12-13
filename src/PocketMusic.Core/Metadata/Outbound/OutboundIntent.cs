@@ -234,7 +234,7 @@ public sealed class OutboundIntent
     internal static OutboundIntent ResolveMusicLink => new(OutboundOperation.MusicLinkResolve);
 
     /// <summary>
-    /// Opening or retrying the selected artist’s discography.
+    /// Opening or retrying the selected artist's discography.
     /// </summary>
     public static OutboundIntent ArtistDiscography => CurrentAutomatic?.Intent ?? s_searchReads.Value?.ForSearchRead() ?? new(OutboundOperation.ArtistCatalog);
 

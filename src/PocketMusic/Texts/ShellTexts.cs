@@ -198,7 +198,7 @@ public static class ShellTexts
     public static string EnterName => Strings.Shell_EnterName;
 
     /// <summary>
-    /// The action of the «Сохранено в …» snackbar.
+    /// The action of the «Сохранено в ...» snackbar.
     /// </summary>
     public static string Open => Strings.Shell_Open;
 
@@ -475,20 +475,20 @@ public static class ShellTexts
     /// Whether the track plays.
     /// </param>
     /// <returns>
-    /// «Сейчас играет: „Karma Police“, Radiohead».
+    /// «Сейчас играет: "Karma Police", Radiohead».
     /// </returns>
     public static string MiniPlayerName(string title, string? artist, bool playing) =>
         Loc.Format(Strings.Shell_MiniPlayerName, title) + (string.IsNullOrWhiteSpace(artist) ? string.Empty : ", " + artist)
         + (playing ? string.Empty : ", " + Strings.Shell_Paused);
 
     /// <summary>
-    /// The line «Играет из …» of the «Сейчас играет» header.
+    /// The line «Играет из ...» of the «Сейчас играет» header.
     /// </summary>
     /// <param name="source">
     /// The source of the queue.
     /// </param>
     /// <returns>
-    /// «Играет из альбома „…“», «Играет из плейлиста „…“», «Играет из очереди».
+    /// «Играет из альбома "..."», «Играет из плейлиста "..."», «Играет из очереди».
     /// </returns>
     public static string PlayingFrom(QueueSource? source)
     {
@@ -514,7 +514,7 @@ public static class ShellTexts
     /// The source of the queue.
     /// </param>
     /// <returns>
-    /// «Из альбома „…“», «Из плейлиста „…“».
+    /// «Из альбома "..."», «Из плейлиста "..."».
     /// </returns>
     public static string FromSource(QueueSource? source)
     {
@@ -568,7 +568,7 @@ public static class ShellTexts
     /// Playlist name.
     /// </param>
     /// <returns>
-    /// «Сохранено в „Дорога“».
+    /// «Сохранено в "Дорога"».
     /// </returns>
     public static string SavedTo(string name) => Loc.Format(Strings.Shell_SavedTo, name);
 
@@ -608,7 +608,7 @@ public static class ShellTexts
     /// What the player applies.
     /// </param>
     /// <returns>
-    /// «По альбому, применено −7,2 дБ», «Нет данных, усиление не применяется», «Выравнивание громкости недоступно».
+    /// «По альбому, применено -7,2 дБ», «Нет данных, усиление не применяется», «Выравнивание громкости недоступно».
     /// </returns>
     public static string Loudness(LoudnessInfo info) => info.Basis switch
     {
@@ -646,7 +646,7 @@ public static class ShellTexts
     /// Gain in dB.
     /// </param>
     /// <returns>
-    /// «−7,2 дБ».
+    /// «-7,2 дБ».
     /// </returns>
     public static string Decibels(double db) => Loc.Format(Strings.Shell_Decibels,
         Math.Round(db, 1, MidpointRounding.AwayFromZero).ToString("+0.0;-0.0;0.0", TextFormat.Current.Culture).Replace('-', '−'));

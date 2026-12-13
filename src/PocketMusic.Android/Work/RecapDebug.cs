@@ -7,7 +7,7 @@ using PocketMusic.Core.Recommendations.Recaps;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// Debug builds only: <c>adb shell am start -n com.pocketmusic/… --ez pm.recap-measure true</c> counts this year until today without saving it
+/// Debug builds only: <c>adb shell am start -n com.pocketmusic/... --ez pm.recap-measure true</c> counts this year until today without saving it
 /// and writes the time to the log.
 /// </summary>
 internal static class RecapDebug

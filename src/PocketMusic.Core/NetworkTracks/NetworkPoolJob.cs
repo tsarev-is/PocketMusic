@@ -20,7 +20,7 @@ using PocketMusic.Core.Sources;
 namespace PocketMusic.Core.NetworkTracks;
 
 /// <summary>
-/// Fills the pool of network tracks at night on Wi-Fi, in the operation «Кандидаты „Открытий“»: the tracks of artists that are connected in the
+/// Fills the pool of network tracks at night on Wi-Fi, in the operation «Кандидаты "Открытий"»: the tracks of artists that are connected in the
 /// graph with the artists of the collection but are not in it. Only the names of these artists go out, in the order of the age of their last
 /// answer, so that the order of the searches does not tell whom the owner likes most.
 /// </summary>

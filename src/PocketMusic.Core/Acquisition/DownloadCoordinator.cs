@@ -702,7 +702,7 @@ public sealed class DownloadCoordinator
     }
 
     /// <summary>
-    /// The own «Только по Wi-Fi» of SoundCloud in «Настройки → Источники»; without it the downloads of SoundCloud follow the setting of
+    /// The own «Только по Wi-Fi» of SoundCloud in «Настройки > Источники»; without it the downloads of SoundCloud follow the setting of
     /// «Загрузки».
     /// </summary>
     public const string SoundCloudWifiKey = "source.soundcloud.wifi-only";

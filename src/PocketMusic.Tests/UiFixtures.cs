@@ -16,7 +16,7 @@ namespace PocketMusic.Tests;
 /// The headless application, its dispatcher and <c>App.Services</c> are process-wide, and view models post their updates to
 /// <c>Application.Current</c>: a fixture that ran beside a UI test would see that test's application. One process has one
 /// headless UI thread, so a sharded run takes the UI fixtures in <see cref="ShardsVariable" /> processes
-/// of their own (category <c>UI0</c>, <c>UI1</c>, …) and everything else in one parallel process.
+/// of their own (category <c>UI0</c>, <c>UI1</c>, ...) and everything else in one parallel process.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class UiFixturesAttribute : NUnitAttribute, IApplyToTest

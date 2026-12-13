@@ -52,7 +52,7 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
     // «Поток радиостанции · <хост>»: the row of a station stream keeps the name of its server.
     private const string StationPrefix = "RadioStation:";
 
-    // «Поток трека из сети · YouTube Music» keeps the ID of the track, «Кандидаты „Открытий“ · YouTube Music» the name of the artist.
+    // «Поток трека из сети · YouTube Music» keeps the ID of the track, «Кандидаты "Открытий" · YouTube Music» the name of the artist.
     private const string SubjectPrefix = "YouTubeMusic:";
 
     private static string ProviderName(OutboundIntent? intent, OutboundProvider? provider) =>

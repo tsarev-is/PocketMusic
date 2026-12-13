@@ -47,7 +47,7 @@ public enum SniffStatus
     Supported,
 
     /// <summary>
-    /// A recognised audio format the library does not accept (WAV, WMA, ALAC, Ogg FLAC…).
+    /// A recognised audio format the library does not accept (WAV, WMA, ALAC, Ogg FLAC...).
     /// </summary>
     Unsupported,
 

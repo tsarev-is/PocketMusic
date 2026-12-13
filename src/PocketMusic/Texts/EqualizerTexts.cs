@@ -85,7 +85,7 @@ public static class EqualizerTexts
     public static string SpokenFrequency(int hertz) => hertz < 1000 ? Loc.Count("Equalizer.Hertz", hertz) : Loc.Count("Equalizer.Kilohertz", hertz / 1000);
 
     /// <summary>
-    /// The gain above a slider: «+3 дБ», «−0,5 дБ», «0 дБ».
+    /// The gain above a slider: «+3 дБ», «-0,5 дБ», «0 дБ».
     /// </summary>
     /// <param name="gain">
     /// The gain, dB.

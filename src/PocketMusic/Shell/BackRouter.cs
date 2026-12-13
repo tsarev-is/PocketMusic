@@ -15,8 +15,8 @@ namespace PocketMusic.Shell;
 public sealed record BackLayer(string Name, Func<bool> CanHandle, Action Handle);
 
 /// <summary>
-/// The route of «назад»: keyboard → modal layer → mode → «Сейчас играет» → tab stack → root of a tab
-/// other than «Главная» → exit. Each event is handled by exactly one layer, the first that can.
+/// The route of «назад»: keyboard -> modal layer -> mode -> «Сейчас играет» -> tab stack -> root of a tab
+/// other than «Главная» -> exit. Each event is handled by exactly one layer, the first that can.
 /// </summary>
 public sealed class BackRouter
 {

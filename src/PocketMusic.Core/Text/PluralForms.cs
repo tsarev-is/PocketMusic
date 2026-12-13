@@ -11,10 +11,10 @@ namespace PocketMusic.Core.Text;
 /// The English form for every other count («tracks»).
 /// </param>
 /// <param name="Few">
-/// The Russian form for 2–4 («трека»).
+/// The Russian form for 2-4 («трека»).
 /// </param>
 /// <param name="Many">
-/// The Russian form for 5–20 and zero («треков»).
+/// The Russian form for 5-20 and zero («треков»).
 /// </param>
 public readonly record struct PluralForms(string One, string Other, string? Few = null, string? Many = null)
 {

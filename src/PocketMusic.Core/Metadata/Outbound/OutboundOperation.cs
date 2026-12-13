@@ -11,7 +11,7 @@ public enum OutboundOperation
     SourceSearch = 1,
 
     /// <summary>
-    /// Load the selected artist’s discography.
+    /// Load the selected artist's discography.
     /// </summary>
     ArtistCatalog,
 
@@ -100,7 +100,7 @@ public enum OutboundOperation
     ArtistSimilarity,
 
     /// <summary>
-    /// «Кандидаты „Открытий“»: the names of artists and releases outside the collection, the name of a style and the IDs of the copies whose
+    /// «Кандидаты "Открытий"»: the names of artists and releases outside the collection, the name of a style and the IDs of the copies whose
     /// fragments are compared on the phone, at night on Wi-Fi; the owner can switch it off.
     /// </summary>
     DiscoveryCandidates,

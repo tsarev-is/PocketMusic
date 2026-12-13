@@ -199,13 +199,13 @@ public interface IAlbumFileActions
 }
 
 /// <summary>
-/// What the sheet «О треке» can do beyond showing: open a page of the library, start «В плейлист…», and the file actions.
+/// What the sheet «О треке» can do beyond showing: open a page of the library, start «В плейлист...», and the file actions.
 /// </summary>
 /// <param name="Open">
 /// Opens a page in the stack of the current tab; the caller closes the sheet and «Сейчас играет».
 /// </param>
 /// <param name="AddToPlaylist">
-/// «В плейлист…» for the track of the sheet.
+/// «В плейлист...» for the track of the sheet.
 /// </param>
 /// <param name="FileActions">
 /// «Найти копию лучше» and «Изменить теги», when something provides them.

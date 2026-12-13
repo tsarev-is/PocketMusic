@@ -13,7 +13,7 @@ namespace PocketMusic.Core.DataSafety.Publishing;
 
 /// <summary>
 /// The publication protocol: every audio file reaches <c>Library/</c> through the journal as
-/// <c>copying → copied → renamed → published</c>, and the track appears in the library only in the last transaction.
+/// <c>copying -> copied -> renamed -> published</c>, and the track appears in the library only in the last transaction.
 /// </summary>
 public sealed class Publisher
 {

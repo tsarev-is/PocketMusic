@@ -45,7 +45,7 @@ public static class Officiality
 }
 
 /// <summary>
-/// How available a copy is: for Soulseek <c>+0.1·[free slot] − 0.05·ln(1+queue) + 0.05·ln(speed/100 KB/s)</c>;
+/// How available a copy is: for Soulseek <c>+0.1·[free slot] - 0.05·ln(1+queue) + 0.05·ln(speed/100 KB/s)</c>;
 /// for the other sources 1 when the copy can be had from the current network, otherwise 0.
 /// </summary>
 public static class CopyAvailability

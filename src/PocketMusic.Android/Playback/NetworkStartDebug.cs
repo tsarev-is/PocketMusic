@@ -6,7 +6,7 @@ using PocketMusic.Core.NetworkTracks;
 namespace PocketMusic.Android.Playback;
 
 /// <summary>
-/// <c>adb shell am start -n com.pocketmusic/… --es pm.net-start report</c> writes the p50 and p95 of each stage of the last starts of tracks
+/// <c>adb shell am start -n com.pocketmusic/... --es pm.net-start report</c> writes the p50 and p95 of each stage of the last starts of tracks
 /// from the network to the log (<c>PLAY-NET-START</c>); <c>reset</c> forgets the starts, so that a series is measured alone. The report
 /// holds durations only, so the command is there in every build: the check on the phone of the owner runs on a release build.
 /// </summary>

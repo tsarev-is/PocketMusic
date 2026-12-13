@@ -129,7 +129,7 @@ public sealed class EditionJobs(IEditionJobTable table, IReadOnlyDictionary<Edit
     /// Whether the owner allows a request the network job makes; without one the job does not exist.
     /// </param>
     /// <param name="shelf">
-    /// Whether the owner allows «Кандидаты „Открытий“».
+    /// Whether the owner allows «Кандидаты "Открытий"».
     /// </param>
     public void Arm(bool network, bool shelf = false) => Arm(network, shelf, null);
 
@@ -146,7 +146,7 @@ public sealed class EditionJobs(IEditionJobTable table, IReadOnlyDictionary<Edit
     /// Whether the owner allows a request the network job makes.
     /// </param>
     /// <param name="shelf">
-    /// Whether the owner allows «Кандидаты „Открытий“».
+    /// Whether the owner allows «Кандидаты "Открытий"».
     /// </param>
     public void Ended(int jobId, bool made, bool network, bool shelf = false)
     {

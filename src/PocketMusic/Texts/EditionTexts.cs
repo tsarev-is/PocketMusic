@@ -331,7 +331,7 @@ public static class EditionTexts
     /// The source.
     /// </param>
     /// <returns>
-    /// «Моё радио», «подборки „Микс 2“», or <see langword="null"/> for a source of the owner.
+    /// «Моё радио», «подборки "Микс 2"», or <see langword="null"/> for a source of the owner.
     /// </returns>
     internal static string? Source(QueueSource? source) => source switch
     {

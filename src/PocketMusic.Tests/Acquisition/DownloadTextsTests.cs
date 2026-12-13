@@ -5,7 +5,7 @@ using PocketMusic.Texts;
 namespace PocketMusic.Tests.Acquisition;
 
 /// <summary>
-/// The table «причина → действие», the sections of the list and the texts of rows, the notification and TalkBack.
+/// The table «причина > действие», the sections of the list and the texts of rows, the notification and TalkBack.
 /// </summary>
 public sealed class DownloadTextsTests
 {

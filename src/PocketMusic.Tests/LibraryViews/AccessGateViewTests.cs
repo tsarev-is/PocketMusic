@@ -22,7 +22,7 @@ using PocketMusic.Views;
 namespace PocketMusic.Tests.LibraryViews;
 
 /// <summary>
-/// Scenarios «Шаг первого запуска „Ваша музыка“», «Экран „Дайте доступ“» and «Папку не удалось создать».
+/// Scenarios «Шаг первого запуска "Ваша музыка"», «Экран "Дайте доступ"» and «Папку не удалось создать».
 /// </summary>
 public sealed class AccessGateViewTests
 {

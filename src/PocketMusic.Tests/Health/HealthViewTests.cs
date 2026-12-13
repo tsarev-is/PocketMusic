@@ -407,7 +407,7 @@ public sealed class HealthViewTests
     [TestCase("/tmp/root/Library/song.ape", "/tmp/root/Library")]
     public void AFileWithoutATrackShowsItsFolderFromTheCollection(string path, string folder)
     {
-        // On the emulator the rows showed «/storage/emulated/0/Music/PocketMusic/Inbox/…/pcm 10.wav» under the name «pcm 10.wav».
+        // On the emulator the rows showed «/storage/emulated/0/Music/PocketMusic/Inbox/.../pcm 10.wav» under the name «pcm 10.wav».
         Assert.That(HealthCategoryView.Folder(path), Is.EqualTo(folder));
     }
 
@@ -415,7 +415,7 @@ public sealed class HealthViewTests
     [TestCase("/storage/emulated/0/Download/song.mp3", "/storage/emulated/0/Download/song.mp3")]
     public void ACopyOfADuplicateShowsItsPathFromTheCollection(string path, string shown)
     {
-        // On the emulator «Возможно, это одно и то же» showed «/storage/emulated/0/Music/PocketMusic/…» under each copy.
+        // On the emulator «Возможно, это одно и то же» showed «/storage/emulated/0/Music/PocketMusic/...» under each copy.
         Assert.That(HealthCategoryView.InCollection(path), Is.EqualTo(shown));
     }
 
