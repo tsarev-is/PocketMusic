@@ -8,6 +8,8 @@
         <!-- Python 3.12, its standard library and QuickJS 2025-04-26 as lib*.so files (GPL-3.0, github.com/yausername/youtubedl-android). -->
         <ExtractorAarVersion>0.18.1</ExtractorAarVersion>
         <ExtractorAarUrl>https://repo1.maven.org/maven2/io/github/junkfood02/youtubedl-android/library/0.18.1/library-0.18.1.aar</ExtractorAarUrl>
+        <!-- The same file on the Google mirror of Maven Central, for when the main address fails. -->
+        <ExtractorAarMirrorUrl>https://maven-central.storage-download.googleapis.com/maven2/io/github/junkfood02/youtubedl-android/library/0.18.1/library-0.18.1.aar</ExtractorAarMirrorUrl>
         <ExtractorAarSha256>579b5fb480892b1abc2b218c2089699d52759cc8d7ba256bf876453f0365faef</ExtractorAarSha256>
 
         <!-- The yt-dlp zipapp shipped inside the APK (Unlicense, github.com/yt-dlp/yt-dlp); the hash is the line of the signed SHA2-256SUMS. -->

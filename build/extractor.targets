@@ -39,7 +39,8 @@
     </ItemGroup>
 
     <Target Name="ExtractorFetch" BeforeTargets="BeforeBuild">
-        <DownloadFile SourceUrl="$(ExtractorAarUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="youtubedl-android-$(ExtractorAarVersion).aar" Condition="!Exists('$(ExtractorAarFile)')" Retries="2" />
+        <DownloadFile SourceUrl="$(ExtractorAarUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="youtubedl-android-$(ExtractorAarVersion).aar" Condition="!Exists('$(ExtractorAarFile)')" Retries="2" ContinueOnError="true" />
+        <DownloadFile SourceUrl="$(ExtractorAarMirrorUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="youtubedl-android-$(ExtractorAarVersion).aar" Condition="!Exists('$(ExtractorAarFile)')" Retries="2" />
         <DownloadFile SourceUrl="$(ExtractorYtDlpUrl)" DestinationFolder="$(ExtractorWorkDir)" DestinationFileName="yt-dlp-$(ExtractorYtDlpVersion)" Condition="!Exists('$(ExtractorYtDlpFile)')" Retries="2" />
 
         <GetFileHash Files="$(ExtractorAarFile)" Algorithm="SHA256" HashEncoding="hex">
