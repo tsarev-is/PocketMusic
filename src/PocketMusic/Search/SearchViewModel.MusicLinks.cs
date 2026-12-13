@@ -53,6 +53,22 @@ public sealed partial class SearchViewModel
         await ReadMusicLinkAsync(open: true);
     }
 
+    /// <summary>
+    /// Shows the card of a link that another app has opened: the text waits in the field and nothing is sent or downloaded.
+    /// </summary>
+    internal async Task ShowLinkAsync(string text)
+    {
+        _ownerTyped = true;
+        ClearMusicLink();
+        await SelectModeAsync(SearchMode.FindAndDownload);
+        ReplaceQuery(text);
+        ScrollOffset = 0;
+        if (InOnline)
+            UnsentOnline();
+        else
+            await SearchAsync();
+    }
+
     private void BeginMusicLink(MusicLink link)
     {
         _searchIntent = null;

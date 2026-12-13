@@ -21,5 +21,8 @@ namespace PocketMusic.DesignSystem.Controls;
 /// <param name="State">
 /// The state of a command that switches something, spoken after its label.
 /// </param>
+/// <param name="IsMuted">
+/// Whether the row looks unavailable and yet can be pressed: the press tells why, and <paramref name="State"/> says it to TalkBack.
+/// </param>
 public sealed record MenuAction(string Label, string Glyph, Func<SnackbarMessage?> Execute,
-    bool IsApplicable = true, bool IsDestructive = false, string? State = null);
+    bool IsApplicable = true, bool IsDestructive = false, string? State = null, bool IsMuted = false);

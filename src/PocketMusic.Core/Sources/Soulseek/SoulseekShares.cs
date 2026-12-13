@@ -15,6 +15,7 @@ internal sealed record SoulseekShareFile(string VirtualPath, string LocalPath, l
 internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess storage, IPublishFileSystem files,
     INetworkStatus network, ILogger<SoulseekShares> logger)
 {
+    private const string Root = "Library\\";
     private readonly object _sync = new();
     private readonly List<Upload> _uploads = [];
     private TaskCompletionSource _slotsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -45,14 +46,44 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
         foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
-            if (!CollectionPaths.IsInLibrary(row.Path, root, checkLinks: true) || !files.FileExists(row.Path)
-                || new FileInfo(row.Path).LinkTarget is not null)
-                continue;
-            var path = "Library\\" + Path.GetRelativePath(root, row.Path).Replace(Path.DirectorySeparatorChar, '\\');
-            var localPath = row.Path;
-            index.Add(new(path, localPath, row.Size, () => files.OpenRead(localPath)));
+            if (Entry(row, root) is { } file)
+                index.Add(file);
         }
         return index;
+    }
+
+    /// <summary>
+    /// The file of one track as the peers see it, or <see langword="null"/> when it is not a part of the shared collection.
+    /// </summary>
+    internal async Task<SoulseekShareFile?> FindAsync(long trackId, CancellationToken token)
+    {
+        if (!storage.HasCollectionAccess || !storage.IsMounted)
+            return null;
+        await writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        return await new SharingIndex(writer.Database).FindAsync(trackId, token).ConfigureAwait(false) is { } row
+            ? Entry(row, CollectionPaths.Library(storage.CollectionRoot)) : null;
+    }
+
+    /// <summary>
+    /// The track a path of the own shared collection stands for.
+    /// </summary>
+    internal async Task<long?> TrackAtAsync(string virtualPath, CancellationToken token)
+    {
+        if (!virtualPath.StartsWith(Root, StringComparison.Ordinal))
+            return null;
+        await writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        var path = Path.Combine(CollectionPaths.Library(storage.CollectionRoot), virtualPath[Root.Length..].Replace('\\', Path.DirectorySeparatorChar));
+        return await new SharingIndex(writer.Database).TrackAtAsync(path, token).ConfigureAwait(false);
+    }
+
+    private SoulseekShareFile? Entry(ShareableFile row, string root)
+    {
+        if (!CollectionPaths.IsInLibrary(row.Path, root, checkLinks: true) || !files.FileExists(row.Path)
+            || new FileInfo(row.Path).LinkTarget is not null)
+            return null;
+        var localPath = row.Path;
+        return new(Root + Path.GetRelativePath(root, row.Path).Replace(Path.DirectorySeparatorChar, '\\'), localPath, row.Size,
+            () => files.OpenRead(localPath));
     }
 
     internal void UpdateIndex(IReadOnlyList<SoulseekShareFile> index)

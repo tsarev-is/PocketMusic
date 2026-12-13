@@ -503,6 +503,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<ILogger<NetworkTrackKeeper>>(), sp.GetRequiredService<FavoritesService>(),
             sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>(), sp.GetRequiredService<PlayEventRepository>(), sp.GetRequiredService<ISettingsStore>(),
             sp.GetRequiredService<INetworkTrackCache>()));
+        services.AddSingleton<PocketMusic.Core.Sharing.TrackSharing>();
+        services.AddSingleton<PocketMusic.Sharing.TrackShareActions>();
         services.AddSingleton<PocketMusic.NetworkTracks.NetworkTrackActions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReactions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReset>();

@@ -99,6 +99,11 @@ internal static class Ui
     internal static IDisposable? SuspendFillTransition(Button button, bool selectionChanged) =>
         selectionChanged ? button.Presenter?.SetValue(Animatable.TransitionsProperty, null, BindingPriority.Animation) : null;
 
+    /// <summary>
+    /// The paleness of a control that is off, as the style of a disabled button has it.
+    /// </summary>
+    internal const double MutedOpacity = .38;
+
     internal static Button IconButton(string glyph, string name, Action click)
     {
         var button = Button("", click, "icon");

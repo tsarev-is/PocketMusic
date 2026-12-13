@@ -144,8 +144,10 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         Settings.EqualizerViewModel? equalizer = null,
         InternetRadio.RadioActions? radio = null,
         ITrackSoundSource? sound = null,
-        NetworkTracks.NetworkTrackActions? network = null)
+        NetworkTracks.NetworkTrackActions? network = null,
+        Sharing.TrackShareActions? share = null)
     {
+        _share = share;
         Network = network;
         _radio = radio;
         _sound = sound;
@@ -171,6 +173,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         if (_facts is not null)
         {
             _facts.LyricsChanged += OnLyricsChanged;
+        }
+
+        if (share is not null)
+        {
+            share.Changed += BindShare;
         }
 
         Bind();
@@ -749,6 +756,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     public void Dispose()
     {
         Session.PropertyChanged -= OnSessionChanged;
+        if (_share is not null)
+        {
+            _share.Changed -= BindShare;
+        }
+
         if (Recommendations is not null)
         {
             Recommendations.Session.Changed -= OnExcludedChanged;
@@ -828,6 +840,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     {
         var trackId = Session.Queue.Current?.TrackId;
         Favorite.BindTrack(trackId);
+        BindShare();
         var generation = Interlocked.Increment(ref _factsGeneration);
         if (trackId != _boundTrack)
         {

@@ -70,6 +70,26 @@ public interface IShareText
     /// <see langword="false"/> when the sheet could not open.
     /// </returns>
     bool Share(string text);
+
+    /// <summary>
+    /// Opens the share sheet and runs an action when the app is in front again: a message shown earlier would pass behind the sheet.
+    /// </summary>
+    /// <param name="text">
+    /// The text.
+    /// </param>
+    /// <param name="returned">
+    /// The action.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when the sheet could not open.
+    /// </returns>
+    bool Share(string text, Action returned)
+    {
+        if (!Share(text))
+            return false;
+        returned();
+        return true;
+    }
 }
 
 /// <summary>

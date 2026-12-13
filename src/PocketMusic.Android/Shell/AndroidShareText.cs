@@ -13,6 +13,18 @@ namespace PocketMusic.Android.Shell;
 public sealed class AndroidShareText(ILogger<AndroidShareText> logger) : IShareText
 {
     /// <inheritdoc />
+    public bool Share(string text, Action returned)
+    {
+        if (!Share(text))
+        {
+            return false;
+        }
+
+        MainActivity.OnNextResume(returned);
+        return true;
+    }
+
+    /// <inheritdoc />
     public bool Share(string text)
     {
         if (MainActivity.Current is not { } activity)

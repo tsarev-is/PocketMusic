@@ -20,7 +20,8 @@ namespace PocketMusic.Tests.NetworkTracks;
 /// </summary>
 internal sealed class NetworkUi
 {
-    internal NetworkUi(TempLibrary library, INavigator navigator, SnackbarQueue messages, RecommendationActions? recommendations, IFavoritesService favorites)
+    internal NetworkUi(TempLibrary library, INavigator navigator, SnackbarQueue messages, RecommendationActions? recommendations, IFavoritesService favorites,
+        PocketMusic.Sharing.TrackShareActions? sharing = null)
     {
         Library = library;
         Jobs = new DownloadJobStore(library.Writer, library.Time, library.Log.For<DownloadJobStore>());
@@ -34,7 +35,7 @@ internal sealed class NetworkUi
         Playback = new FakeNetworkPlayback(Access);
         Actions = new NetworkTrackActions(tracks, new NetworkTrackKeeper(tracks, downloads, library.Writer, NullLogger<NetworkTrackKeeper>.Instance), Jobs, Access, favorites,
             new WishlistStore(library.Writer, library.Time), navigator, messages, library.Time, NullLogger<NetworkTrackActions>.Instance, recommendations,
-            network: Playback);
+            network: Playback, share: sharing);
     }
 
     /// <summary>

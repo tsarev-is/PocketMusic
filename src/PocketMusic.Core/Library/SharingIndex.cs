@@ -31,4 +31,24 @@ public sealed class SharingIndex(LibraryDatabase database)
               """
             : "SELECT id,path,size FROM v_shareable_file ORDER BY path",
             r => new ShareableFile(r.GetInt64(0), r.GetString(1), r.GetInt64(2))), token);
+
+    /// <summary>
+    /// Finds the shared file of one track.
+    /// </summary>
+    internal Task<ShareableFile?> FindAsync(long trackId, CancellationToken token) =>
+        database.ReadAsync(c => c.Query("""
+              SELECT f.id, f.path, f.size FROM track_file tf
+              JOIN file f ON f.id=tf.file_id JOIN track t ON t.id=tf.track_id
+              WHERE t.id=@track AND tf.is_primary=1 AND f.publish_state='published' AND t.state='active'
+              """, r => new ShareableFile(r.GetInt64(0), r.GetString(1), r.GetInt64(2)), ("@track", trackId)).FirstOrDefault(), token);
+
+    /// <summary>
+    /// Finds the track of a shared file. The path is only compared with the catalogue, no file is opened by it.
+    /// </summary>
+    internal Task<long?> TrackAtAsync(string path, CancellationToken token) =>
+        database.ReadAsync(c => c.Scalar<long?>("""
+              SELECT t.id FROM track_file tf
+              JOIN file f ON f.id=tf.file_id JOIN track t ON t.id=tf.track_id
+              WHERE f.path=@path AND tf.is_primary=1 AND f.publish_state='published' AND t.state='active' LIMIT 1
+              """, ("@path", path)), token);
 }

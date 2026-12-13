@@ -435,9 +435,16 @@ public sealed class DownloadCoordinator
     /// </summary>
     public async Task<long?> ReceiveLinkAsync(DownloadLink link)
     {
+        // A link this phone sent itself: the file is here.
+        if (link.Soulseek is { } file && _soulseek is not null && await _soulseek.OwnTrackAsync(file).ConfigureAwait(false) is { } own)
+            return own;
         await WifiRuleAsync().ConfigureAwait(false);
         var track = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled, SoundCloudEnabled) with { WifiOnly = WifiOnly }).ConfigureAwait(false);
-        if (track is null) await ScheduleAsync().ConfigureAwait(false);
+        if (track is null && link.Soulseek is not null && _soulseek?.CanUse == false)
+            // The job says what it waits for and goes on after «Soulseek» is on and signed in.
+            await RefreshSoulseekJobsAsync().ConfigureAwait(false);
+        else if (track is null)
+            await ScheduleAsync().ConfigureAwait(false);
         return track;
     }
 

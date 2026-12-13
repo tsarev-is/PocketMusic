@@ -35,6 +35,7 @@ public sealed class NetworkTrackActions : IDisposable
     private readonly RecommendationActions? _recommendations;
     private readonly IHaptics? _haptics;
     private readonly INetworkPlayback? _network;
+    private readonly Sharing.TrackShareActions? _share;
     private readonly Dictionary<long, int> _watched = [];
     private IReadOnlyDictionary<long, NetworkDownloadState> _states = new Dictionary<long, NetworkDownloadState>();
     private bool _reading, _again;
@@ -81,10 +82,15 @@ public sealed class NetworkTrackActions : IDisposable
     /// <param name="network">
     /// Asks for the address of a track the owner is about to start.
     /// </param>
+    /// <param name="share">
+    /// «Поделиться» of the menu.
+    /// </param>
     public NetworkTrackActions(NetworkTrackStore tracks, NetworkTrackKeeper keeper, DownloadJobStore jobs, INetworkTrackAccess access, IFavoritesService favorites,
         WishlistStore wishlist, INavigator navigator, SnackbarQueue messages, TimeProvider clock, ILogger<NetworkTrackActions> logger,
-        RecommendationActions? recommendations = null, IHaptics? haptics = null, INetworkPlayback? network = null)
+        RecommendationActions? recommendations = null, IHaptics? haptics = null, INetworkPlayback? network = null,
+        Sharing.TrackShareActions? share = null)
     {
+        _share = share;
         (_tracks, _keeper, _jobs, _access, _favorites, _wishlist) = (tracks, keeper, jobs, access, favorites, wishlist);
         (_navigator, _messages, _clock, _logger, _recommendations, _haptics, _network) = (navigator, messages, clock, logger, recommendations, haptics, network);
         _access.Changed += OnAccess;
@@ -263,6 +269,7 @@ public sealed class NetworkTrackActions : IDisposable
                 Item(NetworkTrackTexts.Download, Icons.Download, () => Download(trackId)),
                 Item(NetworkTrackTexts.Wish, Icons.Add, () => Run(() => WishAsync(track))),
                 Item(ShellTexts.ToArtist, Icons.Person, () => OpenArtist(track)),
+                .. _share is { } share ? [await share.ItemAsync(trackId)] : Array.Empty<MenuAction>(),
             ],
         ];
         if (_recommendations is { } recommendations)
