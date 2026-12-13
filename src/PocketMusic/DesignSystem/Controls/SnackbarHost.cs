@@ -1,0 +1,84 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using PocketMusic.Resources;
+
+namespace PocketMusic.DesignSystem.Controls;
+
+/// <summary>
+/// Presents the active message above the navigation and playback surfaces.
+/// </summary>
+public sealed class SnackbarHost : Border
+{
+    private readonly SnackbarQueue queue;
+    private readonly TextBlock message = Ui.Text("");
+    private readonly Button action;
+    private SnackbarMessage? shown;
+    private Point? start;
+
+    /// <summary>
+    /// Connects the host to the message queue while attached to the visual tree.
+    /// </summary>
+    public SnackbarHost(SnackbarQueue queue)
+    {
+        this.queue = queue;
+        SetSlot(0);
+        VerticalAlignment = VerticalAlignment.Bottom;
+        CornerRadius = new(12);
+        Padding = new(16, 0, 8, 0);
+        MinHeight = 48;
+        this.Role(BackgroundProperty, "Surface2");
+        // The inverse surface sets it apart by tone (the design system keeps shadows for the cover and the sheets): legible over a
+        // page, the mini player and a sheet alike.
+        this.Role(BackgroundProperty, "Surface.Inverse");
+        message.Role(TextBlock.ForegroundProperty, "Text.Inverse");
+        message.VerticalAlignment = VerticalAlignment.Center;
+        // At a large font the message takes a second line rather than an ellipsis.
+        message.MaxLines = 2;
+        message.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        message.Margin = new(0, 8);
+        AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Polite);
+        action = Ui.Button("", () => { if (shown != null) queue.Activate(shown); });
+        var grid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+        grid.Place(message, 0); grid.Place(action, 1);
+        action.Classes.Add("text");
+        action.Role(Button.ForegroundProperty, "Accent.Inverse");
+        action.Name = "SnackbarAction";
+        Child = grid;
+        AttachedToVisualTree += (_, _) => { queue.Changed += Changed; Changed(); };
+        DetachedFromVisualTree += (_, _) => queue.Changed -= Changed;
+        AddHandler(PointerPressedEvent, (_, e) => start = e.GetPosition(this), RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (shown != null && start is { } origin && Math.Abs(e.GetPosition(this).X - origin.X) >= 48)
+            { e.Handled = true; queue.Dismiss(shown); }
+            start = null;
+        }, RoutingStrategies.Tunnel);
+        Changed();
+    }
+
+    /// <summary>
+    /// Positions the message above the supplied bottom surfaces and system inset.
+    /// </summary>
+    public void SetSlot(double bottomPanelHeight, double miniPlayerHeight = 0, double systemInset = 0) =>
+        Margin = new Thickness(8, 0, 8, 8 + systemInset + bottomPanelHeight + miniPlayerHeight);
+
+    private void Changed()
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(Changed); return; }
+        shown = queue.Current;
+        IsVisible = shown != null;
+        if (shown == null) return;
+        message.Text = shown.Text;
+        action.Content = shown.Operation != null ? Strings.Undo : shown.ActionLabel;
+        action.IsVisible = shown.Operation != null || shown.Action != null;
+        AutomationProperties.SetName(this, shown.Text + (action.IsVisible ? ", " + action.Content : ""));
+        UpdateLayout();
+        var duration = Ui.Animations ? Motion.Motion.Short : Motion.Motion.Reduced;
+        Motion.Motion.Animate(this, "Opacity", duration, 0, 1);
+        if (Ui.Animations) Motion.Motion.SlideY(this, duration, 16, 0);
+    }
+}

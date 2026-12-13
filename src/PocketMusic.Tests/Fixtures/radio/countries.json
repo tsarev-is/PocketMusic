@@ -1,0 +1,22 @@
+[
+ {
+  "name": "The Russian Federation",
+  "iso_3166_1": "RU",
+  "stationcount": 2410
+ },
+ {
+  "name": "Germany",
+  "iso_3166_1": "DE",
+  "stationcount": 5321
+ },
+ {
+  "name": "Nowhere",
+  "iso_3166_1": "",
+  "stationcount": 5
+ },
+ {
+  "name": "Empty",
+  "iso_3166_1": "XX",
+  "stationcount": 0
+ }
+]

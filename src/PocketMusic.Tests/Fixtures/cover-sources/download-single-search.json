@@ -1,0 +1,45 @@
+{
+  "tabbedSearchResultsRenderer": {
+    "musicResponsiveListItemRenderer": {
+      "playlistItemData": {
+        "videoId": "TestVideo01"
+      },
+      "watchEndpointMusicSupportedConfigs": {
+        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+      },
+      "flexColumns": [
+        {
+          "text": {
+            "runs": [
+              {
+                "text": "First Single"
+              }
+            ]
+          }
+        },
+        {
+          "text": {
+            "runs": [
+              {
+                "text": "Fixture Artist"
+              }
+            ]
+          }
+        }
+      ],
+      "thumbnail": {
+        "musicThumbnailRenderer": {
+          "thumbnail": {
+            "thumbnails": [
+              {
+                "url": "https://i.ytimg.com/vi/TestVideo01/hqdefault.jpg",
+                "width": 480,
+                "height": 360
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

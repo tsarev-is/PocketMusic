@@ -1,0 +1,17 @@
+{
+  "id": 3135556,
+  "title": "Harder, Better, Faster, Stronger",
+  "isrc": "GBDUW0000059",
+  "duration": 226,
+  "artist": {
+    "id": 27,
+    "name": "Daft Punk",
+    "type": "artist"
+  },
+  "album": {
+    "id": 302127,
+    "title": "Discovery",
+    "type": "album"
+  },
+  "type": "track"
+}

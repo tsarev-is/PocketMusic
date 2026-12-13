@@ -1,0 +1,184 @@
+{
+  "responseContext": {
+    "visitorData": "redacted"
+  },
+  "playabilityStatus": {
+    "status": "OK",
+    "playableInEmbed": true,
+    "audioOnlyPlayability": {
+      "audioOnlyPlayabilityRenderer": {
+        "audioOnlyAvailability": "FEATURE_AVAILABILITY_ALLOWED"
+      }
+    }
+  },
+  "streamingData": {
+    "expiresInSeconds": "21540",
+    "formats": [
+      {
+        "itag": 18,
+        "url": "https://rr3---sn-4g5e6nzz.googlevideo.com/videoplayback?expire=1765600000&id=o-AFixture&itag=18&source=youtube&mime=video%2Fmp4&dur=239.0&lmt=1700000000000000",
+        "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+        "bitrate": 395000
+      }
+    ],
+    "adaptiveFormats": [
+      {
+        "itag": 137,
+        "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+        "bitrate": 4013000,
+        "initRange": {
+          "start": "0",
+          "end": "740"
+        },
+        "indexRange": {
+          "start": "741",
+          "end": "1219"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=137&source=youtube&mime=video%2Fmp4&dur=239.0&lmt=1700000000000000"
+      },
+      {
+        "itag": 248,
+        "mimeType": "video/webm; codecs=\"vp9\"",
+        "bitrate": 2617000,
+        "initRange": {
+          "start": "0",
+          "end": "219"
+        },
+        "indexRange": {
+          "start": "220",
+          "end": "1500"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=248&source=youtube&mime=audio%2Fwebm&dur=239.0&lmt=1700000000000000"
+      },
+      {
+        "itag": 139,
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+        "bitrate": 50131,
+        "initRange": {
+          "start": "0",
+          "end": "640"
+        },
+        "indexRange": {
+          "start": "641",
+          "end": "999"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=139&source=youtube&mime=audio%2Fmp4&dur=239.0&lmt=1700000000000000"
+      },
+      {
+        "itag": 140,
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+        "bitrate": 130458,
+        "averageBitrate": 129482,
+        "initRange": {
+          "start": "0",
+          "end": "631"
+        },
+        "indexRange": {
+          "start": "632",
+          "end": "1030"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=140&source=youtube&mime=audio%2Fmp4&dur=239.0&lmt=1700000000000000"
+      },
+      {
+        "itag": 140,
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+        "bitrate": 130458,
+        "averageBitrate": 129482,
+        "initRange": {
+          "start": "0",
+          "end": "631"
+        },
+        "indexRange": {
+          "start": "632",
+          "end": "1030"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "isDrc": true,
+        "xtags": "CgcKAnh0EgVkcmMxMg",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=140&source=youtube&mime=audio%2Fmp4&dur=239.0&lmt=1700000000000000&xtags=drc"
+      },
+      {
+        "itag": 249,
+        "mimeType": "audio/webm; codecs=\"opus\"",
+        "bitrate": 56482,
+        "initRange": {
+          "start": "0",
+          "end": "265"
+        },
+        "indexRange": {
+          "start": "266",
+          "end": "690"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=249&source=youtube&mime=audio%2Fwebm&dur=239.0&lmt=1700000000000000"
+      },
+      {
+        "itag": 250,
+        "mimeType": "audio/webm; codecs=\"opus\"",
+        "bitrate": 71840,
+        "initRange": {
+          "start": "0",
+          "end": "265"
+        },
+        "indexRange": {
+          "start": "266",
+          "end": "690"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=250&source=youtube&mime=audio%2Fwebm&dur=239.0&lmt=1700000000000000"
+      },
+      {
+        "itag": 251,
+        "mimeType": "audio/webm; codecs=\"opus\"",
+        "bitrate": 160742,
+        "averageBitrate": 134396,
+        "initRange": {
+          "start": "0",
+          "end": "265"
+        },
+        "indexRange": {
+          "start": "266",
+          "end": "1460"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=251&source=youtube&mime=audio%2Fwebm&dur=239.0&lmt=1700000000000000"
+      },
+      {
+        "itag": 251,
+        "mimeType": "audio/webm; codecs=\"opus\"",
+        "bitrate": 160742,
+        "averageBitrate": 134396,
+        "initRange": {
+          "start": "0",
+          "end": "265"
+        },
+        "indexRange": {
+          "start": "266",
+          "end": "1460"
+        },
+        "contentLength": "3871234",
+        "approxDurationMs": "239000",
+        "isDrc": true,
+        "xtags": "CgcKAnh0EgVkcmMxMg",
+        "url": "https://rr3---sn-4g5e6nzz.example.net/videoplayback?expire=1765600000&id=o-AFixture&itag=251&source=youtube&mime=audio%2Fwebm&dur=239.0&lmt=1700000000000000&xtags=drc"
+      }
+    ]
+  },
+  "videoDetails": {
+    "videoId": "9RfVp-GhKfs",
+    "lengthSeconds": "239",
+    "isLiveContent": false
+  }
+}

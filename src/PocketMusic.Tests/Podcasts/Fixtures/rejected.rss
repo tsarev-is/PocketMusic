@@ -1,0 +1,2 @@
+<!DOCTYPE rss [<!ENTITY a "boom"><!ENTITY b "&a;&a;&a;"><!ENTITY c "&b;&b;&b;">]>
+<rss><channel><title>&c;</title></channel></rss>

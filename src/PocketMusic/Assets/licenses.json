@@ -1,0 +1,530 @@
+[
+  {
+    "name": "Avalonia",
+    "version": "12.2.1",
+    "spdx": "MIT",
+    "resource": "Licenses/Avalonia.txt"
+  },
+  {
+    "name": "Avalonia.Android",
+    "version": "12.2.1",
+    "spdx": "MIT",
+    "resource": "Licenses/Avalonia.txt"
+  },
+  {
+    "name": "Avalonia.Fonts.Inter",
+    "version": "12.2.1",
+    "spdx": "MIT",
+    "resource": "Licenses/Avalonia.txt"
+  },
+  {
+    "name": "Avalonia.Labs.Controls",
+    "version": "12.2.0",
+    "spdx": "MIT",
+    "resource": "Licenses/Avalonia.Labs.txt"
+  },
+  {
+    "name": "Avalonia.Labs.Panels",
+    "version": "12.2.0",
+    "spdx": "MIT",
+    "resource": "Licenses/Avalonia.Labs.txt"
+  },
+  {
+    "name": "Avalonia.Skia",
+    "version": "12.2.1",
+    "spdx": "MIT",
+    "resource": "Licenses/Avalonia.txt"
+  },
+  {
+    "name": "Avalonia.Themes.Fluent",
+    "version": "12.2.1",
+    "spdx": "MIT",
+    "resource": "Licenses/Avalonia.txt"
+  },
+  {
+    "name": "BouncyCastle.Cryptography",
+    "version": "2.7.0",
+    "spdx": "MIT",
+    "resource": "Licenses/BouncyCastle.txt"
+  },
+  {
+    "name": "CommunityToolkit.Mvvm",
+    "version": "8.4.2",
+    "spdx": "MIT",
+    "resource": "Licenses/CommunityToolkit.txt"
+  },
+  {
+    "name": "Inter",
+    "version": "3.019",
+    "spdx": "OFL-1.1",
+    "resource": "Licenses/Inter.txt"
+  },
+  {
+    "name": "Material Symbols Rounded",
+    "version": "400 / 24",
+    "spdx": "Apache-2.0",
+    "resource": "Licenses/Apache-2.0.txt"
+  },
+  {
+    "name": "Microsoft.Data.Sqlite",
+    "version": "11.0.1",
+    "spdx": "MIT",
+    "resource": "Licenses/DotNet.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.DependencyInjection",
+    "version": "10.0.11",
+    "spdx": "MIT",
+    "resource": "Licenses/DotNet.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.DependencyInjection.Abstractions",
+    "version": "10.0.11",
+    "spdx": "MIT",
+    "resource": "Licenses/DotNet.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.Logging",
+    "version": "10.0.11",
+    "spdx": "MIT",
+    "resource": "Licenses/DotNet.txt"
+  },
+  {
+    "name": "Microsoft.Extensions.Logging.Abstractions",
+    "version": "10.0.11",
+    "spdx": "MIT",
+    "resource": "Licenses/DotNet.txt"
+  },
+  {
+    "name": "Microsoft.ML.OnnxRuntime",
+    "version": "1.32.0",
+    "spdx": "MIT",
+    "resource": "Licenses/OnnxRuntime.txt"
+  },
+  {
+    "name": "SkiaSharp",
+    "version": "3.119.4",
+    "spdx": "MIT",
+    "resource": "Licenses/SkiaSharp.txt"
+  },
+  {
+    "name": "SQLite",
+    "version": "3.53.4",
+    "spdx": "Public Domain",
+    "resource": "Licenses/SQLite.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Annotation",
+    "version": "1.11.0",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Annotation.Experimental",
+    "version": "1.6.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Annotation.Jvm",
+    "version": "1.11.0",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Arch.Core.Common",
+    "version": "2.2.0.21",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Arch.Core.Runtime",
+    "version": "2.2.0.21",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Collection",
+    "version": "1.7.0",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Collection.Jvm",
+    "version": "1.7.0",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Concurrent.Futures",
+    "version": "1.3.0.4",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Core",
+    "version": "1.19.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Core.ViewTree",
+    "version": "1.0.0.6",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.ExifInterface",
+    "version": "1.4.2.3",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Interpolator",
+    "version": "1.0.0.37",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Lifecycle.Common",
+    "version": "2.11.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Lifecycle.Common.Jvm",
+    "version": "2.11.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Lifecycle.LiveData.Core",
+    "version": "2.11.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Lifecycle.Process",
+    "version": "2.11.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Lifecycle.Runtime",
+    "version": "2.11.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Lifecycle.Runtime.Android",
+    "version": "2.11.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Lifecycle.Service",
+    "version": "2.11.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Lifecycle.ViewModelSavedState",
+    "version": "2.11.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media",
+    "version": "1.8.0.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.Common",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.Container",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.Database",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.DataSource",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.Decoder",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.ExoPlayer",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.Extractor",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.ExoPlayer.Hls",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Media3.Session",
+    "version": "1.11.1",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Palette",
+    "version": "1.1.0",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller",
+    "version": "1.4.1.8",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Startup.StartupRuntime",
+    "version": "1.2.0.8",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Tracing.Tracing",
+    "version": "2.0.3",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.Tracing.Tracing.Android",
+    "version": "2.0.3",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.AndroidX.VersionedParcelable",
+    "version": "1.2.1.6",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "Xamarin.Kotlin.StdLib",
+    "version": "2.4.21",
+    "spdx": "MIT AND Apache-2.0",
+    "resource": "Licenses/AndroidBindings.txt"
+  },
+  {
+    "name": "z440.atl.core",
+    "version": "7.23.0",
+    "spdx": "MIT",
+    "resource": "Licenses/ATL.txt"
+  },
+  {
+    "name": "youtubedl-android",
+    "version": "0.18.1",
+    "spdx": "GPL-3.0-only",
+    "resource": "Licenses/GPL-3.0.txt"
+  },
+  {
+    "name": "Python",
+    "version": "3.12.11",
+    "spdx": "PSF-2.0",
+    "resource": "Licenses/Python.txt"
+  },
+  {
+    "name": "QuickJS",
+    "version": "2025-04-26",
+    "spdx": "MIT",
+    "resource": "Licenses/QuickJS.txt"
+  },
+  {
+    "name": "OpenSSL",
+    "version": "3.5.2",
+    "spdx": "Apache-2.0",
+    "resource": "Licenses/OpenSSL.txt"
+  },
+  {
+    "name": "PyCryptodome (pycryptodomex)",
+    "version": "3.23.0",
+    "spdx": "BSD-2-Clause AND LicenseRef-Public-Domain",
+    "resource": "Licenses/PyCryptodomex.txt"
+  },
+  {
+    "name": "Mutagen",
+    "version": "1.47.0",
+    "spdx": "GPL-2.0-or-later",
+    "resource": "Licenses/Mutagen.txt"
+  },
+  {
+    "name": "libffi",
+    "version": "0.18.1 (AAR)",
+    "spdx": "MIT",
+    "resource": "Licenses/libffi.txt"
+  },
+  {
+    "name": "Expat",
+    "version": "2.7.3",
+    "spdx": "MIT",
+    "resource": "Licenses/Expat.txt"
+  },
+  {
+    "name": "liblzma",
+    "version": "5.8.1",
+    "spdx": "0BSD",
+    "resource": "Licenses/liblzma.txt"
+  },
+  {
+    "name": "libandroid-support",
+    "version": "0.18.1 (AAR)",
+    "spdx": "Apache-2.0 AND MIT",
+    "resource": "Licenses/AndroidSupport.txt"
+  },
+  {
+    "name": "wcwidth",
+    "version": "0.18.1 (AAR)",
+    "spdx": "MIT",
+    "resource": "Licenses/wcwidth.txt"
+  },
+  {
+    "name": "libandroid-posix-semaphore",
+    "version": "0.18.1 (AAR)",
+    "spdx": "MIT",
+    "resource": "Licenses/AndroidSemaphore.txt"
+  },
+  {
+    "name": "libcrypt",
+    "version": "0.18.1 (AAR)",
+    "spdx": "BSD-2-Clause",
+    "resource": "Licenses/libcrypt.txt"
+  },
+  {
+    "name": "zlib",
+    "version": "1.3.1",
+    "spdx": "Zlib",
+    "resource": "Licenses/zlib.txt"
+  },
+  {
+    "name": "bzip2",
+    "version": "1.0.8",
+    "spdx": "bzip2-1.0.6",
+    "resource": "Licenses/bzip2.txt"
+  },
+  {
+    "name": "SQLite (extractor)",
+    "version": "3.50.4",
+    "spdx": "Public Domain",
+    "resource": "Licenses/SQLiteExtractor.txt"
+  },
+  {
+    "name": "ncurses",
+    "version": "6.5.20240831",
+    "spdx": "MIT",
+    "resource": "Licenses/ncurses.txt"
+  },
+  {
+    "name": "GNU Readline",
+    "version": "8.3",
+    "spdx": "GPL-3.0-or-later",
+    "resource": "Licenses/GPL-3.0.txt"
+  },
+  {
+    "name": "GNU dbm",
+    "version": "1.26",
+    "spdx": "GPL-3.0-or-later",
+    "resource": "Licenses/GPL-3.0.txt"
+  },
+  {
+    "name": "LLVM libc++",
+    "version": "0.18.1 (AAR)",
+    "spdx": "Apache-2.0 WITH LLVM-exception",
+    "resource": "Licenses/libcxx.txt"
+  },
+  {
+    "name": "Mozilla CA certificates",
+    "version": "2025-09-09",
+    "spdx": "MPL-2.0",
+    "resource": "Licenses/MPL-2.0.txt"
+  },
+  {
+    "name": "HACL-star",
+    "version": "3.12.11 (CPython)",
+    "spdx": "MIT",
+    "resource": "Licenses/HACL.txt"
+  },
+  {
+    "name": "libmpdec",
+    "version": "2.5.1",
+    "spdx": "BSD-2-Clause",
+    "resource": "Licenses/libmpdec.txt"
+  },
+  {
+    "name": "BLAKE2",
+    "version": "3.12.11 (CPython)",
+    "spdx": "CC0-1.0",
+    "resource": "Licenses/BLAKE2.txt"
+  },
+  {
+    "name": "yt-dlp",
+    "version": "2026.11.23",
+    "spdx": "Unlicense",
+    "resource": "Licenses/Unlicense.txt"
+  },
+  {
+    "name": "yt-dlp-ejs",
+    "version": "0.8.0",
+    "spdx": "Unlicense",
+    "resource": "Licenses/Unlicense.txt"
+  },
+  {
+    "name": "Meriyah",
+    "version": "6.1.4",
+    "spdx": "ISC",
+    "resource": "Licenses/Meriyah.txt"
+  },
+  {
+    "name": "Astring",
+    "version": "1.9.0",
+    "spdx": "MIT",
+    "resource": "Licenses/Astring.txt"
+  },
+  {
+    "name": "Soulseek",
+    "version": "10.0.2",
+    "spdx": "GPL-3.0-only + Additional Terms",
+    "resource": "Licenses/Soulseek.txt"
+  },
+  {
+    "name": "Discogs-EffNet, MusiCNN (Essentia models)",
+    "version": "1",
+    "spdx": "CC-BY-NC-SA-4.0",
+    "resource": "Licenses/EssentiaModels.txt"
+  },
+  {
+    "name": "Beat This!",
+    "version": "small0",
+    "spdx": "MIT",
+    "resource": "Licenses/BeatThis.txt"
+  }
+]

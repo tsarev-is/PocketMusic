@@ -1,0 +1,55 @@
+{
+  "created": "2026-12-01T10:00:00.000Z",
+  "count": 2,
+  "offset": 0,
+  "recordings": [
+    {
+      "id": "0a9ec1b1-3a7e-4cde-9e0c-5d4ad8e17d11",
+      "score": 100,
+      "title": "Karma Police",
+      "length": 261000,
+      "artist-credit": [
+        { "name": "Radiohead", "joinphrase": "", "artist": { "id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "sort-name": "Radiohead" } }
+      ],
+      "releases": [
+        {
+          "id": "9c0b0a52-7f6b-4c5e-8d1c-0d3a3b6d1a02",
+          "title": "OK Computer OKNOTOK 1997 2017",
+          "status": "Official",
+          "date": "2017-06-23",
+          "country": "XW",
+          "release-group": { "id": "7f7ad7a5-4d3b-4d9c-9e06-0a1ba2b94f03", "title": "OK Computer OKNOTOK 1997 2017", "primary-type": "Album", "secondary-types": ["Compilation"] },
+          "media": [ { "position": 2, "track-count": 8, "track": [ { "id": "f1c3a6a8-0f8a-4f0e-b3c7-1c8a6f4d2b04", "number": "3", "title": "Karma Police", "length": 261000 } ] } ]
+        },
+        {
+          "id": "3e5a8f0c-1b6c-4b6e-9b0e-6a2f7c1d9e01",
+          "title": "OK Computer",
+          "status": "Official",
+          "date": "1997-05-21",
+          "country": "GB",
+          "release-group": { "id": "b1392450-e666-3926-a536-22c65f834433", "title": "OK Computer", "primary-type": "Album", "secondary-types": [] },
+          "media": [ { "position": 1, "track-count": 12, "track": [ { "id": "b2d4c7b9-1a9b-4a1f-84d8-2d9b7a5e3c05", "number": "6", "title": "Karma Police", "length": 261000 } ] } ]
+        }
+      ]
+    },
+    {
+      "id": "5c1d0b7e-6a2f-4b9d-8e3a-7b4c9d2f1a06",
+      "score": 82,
+      "title": "Karma Police",
+      "disambiguation": "live",
+      "length": 270000,
+      "artist-credit": [
+        { "name": "Radiohead", "joinphrase": "", "artist": { "id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "sort-name": "Radiohead" } }
+      ],
+      "releases": [
+        {
+          "id": "8d2e9a41-5b7c-4d3e-9f1a-2c6b8e0d4a07",
+          "title": "I Might Be Wrong: Live Recordings",
+          "status": "Official",
+          "date": "2001-11-12",
+          "release-group": { "id": "6e3f1b92-7c8d-4e4f-a02b-3d7c9f1e5b08", "title": "I Might Be Wrong: Live Recordings", "primary-type": "Album", "secondary-types": ["Live"] }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             x:Class="PocketMusic.Views.RestoreView"
+             x:DataType="vm:RestoreViewModel"
+             IsVisible="{Binding IsOpen}">
+    <Grid x:Name="Page" Background="{DynamicResource Bg.Base}">
+        <ScrollViewer>
+            <!-- Reading order equals the visual order: heading, snapshots, preview, warnings, progress or error, actions. -->
+            <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.12}">
+                <TextBlock x:Name="TitleText"
+                           Classes="TextTitle1"
+                           TextWrapping="Wrap"
+                           AutomationProperties.HeadingLevel="1"
+                           Focusable="True" />
+                <TextBlock x:Name="SnapshotsHeading" Classes="TextHeadline" AutomationProperties.HeadingLevel="2" />
+                <ListBox x:Name="SnapshotList" ItemsSource="{Binding Snapshots}" SelectedItem="{Binding Selected, Mode=TwoWay}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SnapshotItem">
+                            <TextBlock Text="{Binding Label}" Classes="TextBody" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel x:Name="PreviewPanel" Spacing="{StaticResource Space.4}" IsVisible="{Binding HasSelection}">
+                    <TextBlock x:Name="DateText" Text="{Binding DateText}" Classes="TextHeadline" />
+                    <TextBlock x:Name="TracksText" Text="{Binding TracksText}" Classes="TextBody" />
+                    <TextBlock x:Name="PlaylistsText" Text="{Binding PlaylistsText}" Classes="TextBody" />
+                    <TextBlock x:Name="FoundText" Text="{Binding FoundText}" Classes="TextBody" />
+                    <TextBlock x:Name="PrivateText" Text="{Binding PrivateText}" Classes="TextBody" />
+                </StackPanel>
+                <ItemsControl x:Name="WarningsList" ItemsSource="{Binding Warnings}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" Classes="TextSubhead" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="ErrorText"
+                           Text="{Binding ErrorText}"
+                           IsVisible="{Binding HasError}"
+                           Classes="TextBody"
+                           TextWrapping="Wrap" />
+                <StackPanel x:Name="ProgressPanel" IsVisible="{Binding IsBusy}" Spacing="{StaticResource Space.8}">
+                    <ProgressBar IsIndeterminate="True" />
+                    <TextBlock x:Name="ProgressText" Text="{Binding ProgressText}" Classes="TextSubhead" />
+                </StackPanel>
+                <Button x:Name="RestoreButton"
+                        Command="{Binding RestoreCommand}"
+                        IsEnabled="{Binding CanRestore}"
+                        Classes="primary"
+                        HorizontalAlignment="Stretch" />
+                <Button x:Name="CloseButton"
+                        Command="{Binding CloseCommand}"
+                        IsEnabled="{Binding !IsBusy}"
+                        Classes="secondary"
+                        HorizontalAlignment="Stretch" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

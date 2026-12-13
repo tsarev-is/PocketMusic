@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+    <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+    <resheader name="version"><value>2.0</value></resheader>
+  <data name="Car.FromNetwork" xml:space="preserve"><value>Из сети</value></data>
+  <data name="Car.Home" xml:space="preserve"><value>Главная</value></data>
+  <data name="Car.Playlists" xml:space="preserve"><value>Плейлисты</value></data>
+  <data name="Car.Library" xml:space="preserve"><value>Библиотека</value></data>
+  <data name="Car.Continue" xml:space="preserve"><value>Продолжить</value></data>
+  <data name="Car.MyRadio" xml:space="preserve"><value>Моё радио</value></data>
+  <data name="Car.Liked" xml:space="preserve"><value>Любимое</value></data>
+  <data name="Car.Recent" xml:space="preserve"><value>Недавно добавлено</value></data>
+  <data name="Car.Artists" xml:space="preserve"><value>Исполнители</value></data>
+  <data name="Car.Albums" xml:space="preserve"><value>Альбомы</value></data>
+  <data name="Car.Tracks" xml:space="preserve"><value>Треки</value></data>
+  <data name="Car.Play" xml:space="preserve"><value>Играть</value></data>
+  <data name="Car.Shuffle" xml:space="preserve"><value>Перемешать</value></data>
+  <data name="Car.NewEdition" xml:space="preserve"><value>Новый выпуск</value></data>
+  <data name="Car.Like" xml:space="preserve"><value>В любимое</value></data>
+  <data name="Car.Unlike" xml:space="preserve"><value>Убрать из любимого</value></data>
+  <data name="Car.ShuffleOn" xml:space="preserve"><value>Включить перемешивание</value></data>
+  <data name="Car.ShuffleOff" xml:space="preserve"><value>Выключить перемешивание</value></data>
+  <data name="Car.RepeatAll" xml:space="preserve"><value>Повторять очередь</value></data>
+  <data name="Car.RepeatOne" xml:space="preserve"><value>Повторять трек</value></data>
+  <data name="Car.RepeatOff" xml:space="preserve"><value>Выключить повтор</value></data>
+  <data name="Car.Unavailable" xml:space="preserve"><value>Музыка сейчас недоступна</value></data>
+  <data name="Car.NotFound" xml:space="preserve"><value>В коллекции не нашлось: {0}</value></data>
+  <data name="Car.SearchSource" xml:space="preserve"><value>поиска „{0}“</value></data>
+  <data name="Speech.Track" xml:space="preserve"><value>Трек „{0}“, исполнитель {1}, {2}</value></data>
+  <data name="Speech.Playing" xml:space="preserve"><value>играет сейчас</value></data>
+  <data name="Speech.Paused" xml:space="preserve"><value>на паузе</value></data>
+  <data name="Speech.FromNetwork" xml:space="preserve"><value>из сети</value></data>
+  <data name="Tracks.Untitled" xml:space="preserve"><value>Трек {0}</value></data>
+  <data name="Tracks.YouTubeVideo" xml:space="preserve"><value>Видео YouTube · {0}</value></data>
+  <data name="Tracks.NotInCollection" xml:space="preserve"><value>Нет в коллекции</value></data>
+  <data name="Library.UnknownArtist" xml:space="preserve"><value>Неизвестный исполнитель</value></data>
+  <data name="Library.Folders.One" xml:space="preserve"><value>папка</value></data>
+  <data name="Queue.Title" xml:space="preserve"><value>Очередь</value></data>
+  <data name="Replacement.QualityHigher" xml:space="preserve"><value>качество выше</value></data>
+  <data name="Replacement.BelowTarget" xml:space="preserve"><value>лучше, но ниже цели</value></data>
+  <data name="Replacement.MoreSpace" xml:space="preserve"><value>больше места</value></data>
+  <data name="Replacement.AlbumInsteadOfClip" xml:space="preserve"><value>альбомная версия вместо звука из клипа</value></data>
+  <data name="Replacement.NotConfirmed" xml:space="preserve"><value>Качество не подтвердилось</value></data>
+  <data name="Replacement.Gain" xml:space="preserve"><value>{0}: {1} вместо {2}</value></data>
+  <data name="Sniff.Unreadable" xml:space="preserve"><value>файл не читается: {0}</value></data>
+  <data name="Sniff.Unsupported" xml:space="preserve"><value>формат не поддерживается: {0}</value></data>
+  <data name="Sniff.TooShort" xml:space="preserve"><value>слишком короткий</value></data>
+  <data name="Sniff.UnknownFormat" xml:space="preserve"><value>неизвестный формат</value></data>
+  <data name="Sniff.Id3HeaderCut" xml:space="preserve"><value>обрезан заголовок ID3</value></data>
+  <data name="Sniff.CutInsideTags" xml:space="preserve"><value>файл обрезан внутри тегов</value></data>
+  <data name="Sniff.NoAudioAfterTags" xml:space="preserve"><value>после тегов нет звука</value></data>
+  <data name="Sniff.OggPageCut" xml:space="preserve"><value>обрезана страница Ogg</value></data>
+  <data name="Sniff.Mp4NoAudio" xml:space="preserve"><value>в MP4 нет звуковой дорожки</value></data>
+  <data name="Sniff.Mp4NotAac" xml:space="preserve"><value>MP4 mp4a не AAC</value></data>
+  <data name="Sniff.EbmlHeaderCut" xml:space="preserve"><value>обрезан заголовок EBML</value></data>
+  <data name="Sniff.NoMatroskaSegment" xml:space="preserve"><value>нет сегмента Matroska</value></data>
+  <data name="Sniff.MatroskaNoAudio" xml:space="preserve"><value>в Matroska нет звуковой дорожки</value></data>
+  <data name="Editions.ArtistsAnd" xml:space="preserve"><value>{0} и {1}</value></data>
+  <data name="Editions.Mix" xml:space="preserve"><value>Микс</value></data>
+  <data name="Editions.OnRepeat" xml:space="preserve"><value>На повторе</value></data>
+  <data name="Editions.FavoritesMix" xml:space="preserve"><value>Любимое, микс</value></data>
+  <data name="Editions.ReleaseRadar" xml:space="preserve"><value>Радар релизов</value></data>
+  <data name="Editions.Discoveries" xml:space="preserve"><value>Открытия недели</value></data>
+  <data name="Editions.ForgottenFavorites" xml:space="preserve"><value>Забытое любимое</value></data>
+  <data name="Editions.WeeklyMood" xml:space="preserve"><value>Настроение недели</value></data>
+  <data name="Editions.RightNow" xml:space="preserve"><value>Сейчас подходит</value></data>
+  <data name="Mood.DarkEvenings" xml:space="preserve"><value>Тёмные вечера</value></data>
+  <data name="Mood.HeavySound" xml:space="preserve"><value>Тяжёлый звук</value></data>
+  <data name="Mood.FullPower" xml:space="preserve"><value>Полная мощность</value></data>
+  <data name="Mood.WarmEvenings" xml:space="preserve"><value>Тёплые вечера</value></data>
+  <data name="Mood.GoodMood" xml:space="preserve"><value>Хорошее настроение</value></data>
+  <data name="Mood.BrightMorning" xml:space="preserve"><value>Бодрое утро</value></data>
+  <data name="Mood.BeforeTheParty" xml:space="preserve"><value>Перед вечеринкой</value></data>
+  <data name="Mood.EveningWithFriends" xml:space="preserve"><value>Вечер с друзьями</value></data>
+  <data name="Mood.DancingTillDawn" xml:space="preserve"><value>Танцы до утра</value></data>
+  <data name="Mood.SlowEvenings" xml:space="preserve"><value>Медленные вечера</value></data>
+  <data name="Mood.CalmDays" xml:space="preserve"><value>Спокойные дни</value></data>
+  <data name="Mood.GentleLift" xml:space="preserve"><value>Лёгкий подъём</value></data>
+  <data name="Mood.QuietSadness" xml:space="preserve"><value>Тихая грусть</value></data>
+  <data name="Mood.ThoughtfulDays" xml:space="preserve"><value>Задумчивые дни</value></data>
+  <data name="Mood.BrightSadness" xml:space="preserve"><value>Светлая грусть</value></data>
+  <data name="Facets.MixedStyles" xml:space="preserve"><value>Разные стили</value></data>
+  <data name="Recaps.MonthTitle" xml:space="preserve"><value>Итоги {0}</value></data>
+  <data name="Recaps.YearTitle" xml:space="preserve"><value>Мой {0}</value></data>
+  <data name="Imports.TransferFrom" xml:space="preserve"><value>Перенос из {0}</value></data>
+  <data name="Imports.DefaultName" xml:space="preserve"><value>Импорт</value></data>
+  <data name="Imports.FromYouTubeMusic" xml:space="preserve"><value>Из YouTube Music</value></data>
+  <data name="Imports.FromM3u" xml:space="preserve"><value>Из M3U</value></data>
+  <data name="Imports.FromCsv" xml:space="preserve"><value>Из CSV</value></data>
+  <data name="Imports.FromText" xml:space="preserve"><value>Из текста</value></data>
+  <data name="Imports.FromSpotify" xml:space="preserve"><value>Из Spotify</value></data>
+  <data name="Imports.WishlistYouTubeMusic" xml:space="preserve"><value>Импорт из YouTube Music</value></data>
+  <data name="Imports.WishlistSpotify" xml:space="preserve"><value>Импорт из Spotify</value></data>
+  <data name="Imports.WishlistList" xml:space="preserve"><value>Импорт списка</value></data>
+  <data name="Library.Folders.Few" xml:space="preserve"><value>папки</value></data>
+  <data name="Library.Folders.Many" xml:space="preserve"><value>папок</value></data>
+  <data name="Car.Back15" xml:space="preserve"><value>Назад 15 с</value></data>
+  <data name="Car.Forward30" xml:space="preserve"><value>Вперёд 30 с</value></data>
+  <data name="Radio.MoodCalm" xml:space="preserve"><value>Спокойное</value></data>
+  <data name="Radio.MoodDance" xml:space="preserve"><value>Танцевальное</value></data>
+  <data name="Radio.MoodEnergetic" xml:space="preserve"><value>Энергичное</value></data>
+  <data name="Radio.MoodFocus" xml:space="preserve"><value>Для работы</value></data>
+  <data name="Radio.MoodRun" xml:space="preserve"><value>Бег</value></data>
+  <data name="Radio.MoodSad" xml:space="preserve"><value>Грустное</value></data>
+  <data name="Radio.Seed" xml:space="preserve"><value>Радио</value></data>
+</root>

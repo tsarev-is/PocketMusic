@@ -1,0 +1,12 @@
+ALTER TABLE download_job ADD COLUMN link_json TEXT;
+ALTER TABLE playlist ADD COLUMN source TEXT;
+CREATE UNIQUE INDEX ux_playlist_source ON playlist(source) WHERE source IS NOT NULL;
+ALTER TABLE provenance ADD COLUMN original_format TEXT;
+ALTER TABLE provenance ADD COLUMN original_bitrate REAL;
+ALTER TABLE provenance ADD COLUMN original_codec TEXT;
+ALTER TABLE provenance ADD COLUMN officiality TEXT;
+ALTER TABLE provenance ADD COLUMN engine_version TEXT;
+ALTER TABLE publish_job ADD COLUMN hint_year INTEGER;
+ALTER TABLE publish_job ADD COLUMN hint_album_artist TEXT;
+CREATE TABLE source_health (source TEXT NOT NULL, time INTEGER NOT NULL, outcome TEXT NOT NULL);
+CREATE INDEX ix_source_health_time ON source_health(time);

@@ -1,0 +1,29 @@
+{
+  "id": 11,
+  "name": "Atlas Field",
+  "bandcamp_url": "https://artist-11.bandcamp.com",
+  "discography": [
+    {
+      "item_type": "album",
+      "release_date": "29 May 2026 00:00:00 GMT",
+      "is_purchasable": true,
+      "item_id": 101,
+      "band_id": 11,
+      "artist_name": null,
+      "band_name": "Atlas Field",
+      "title": "Signal Atlas",
+      "art_id": 2101
+    },
+    {
+      "item_type": "album",
+      "release_date": "29 May 2006 00:00:00 GMT",
+      "is_purchasable": true,
+      "item_id": 102,
+      "band_id": 11,
+      "artist_name": null,
+      "band_name": "Atlas Field",
+      "title": "Second Signal",
+      "art_id": 2102
+    }
+  ]
+}

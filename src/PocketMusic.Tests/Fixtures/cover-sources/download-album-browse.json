@@ -1,0 +1,14 @@
+{
+  "musicResponsiveHeaderRenderer": {
+    "title":{"runs":[{"text":"Fixture Album"}]},
+    "subtitle":{"runs":[{"text":"Fixture Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCfixture"}}}]},
+    "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://yt3.googleusercontent.com/fixture-album=w544-h544"}]}}},
+    "straplineThumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://yt3.googleusercontent.com/artist-avatar=w544-h544"}]}}}
+  },
+  "musicShelfRenderer": {
+    "contents": [
+      {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"TestVideo01"},"flexColumns":[{"text":{"runs":[{"text":"First Single"}]}}]}},
+      {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"TestVideo02"},"flexColumns":[{"text":{"runs":[{"text":"Second Song"}]}}]}}
+    ]
+  }
+}

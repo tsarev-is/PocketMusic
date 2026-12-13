@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>Library</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <IsTrimmable>true</IsTrimmable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <!-- CoreStrings.resx holds English, the satellite CoreStrings.ru.resx Russian. -->
+        <NeutralLanguage>en</NeutralLanguage>
+        <!-- The contact in the User-Agent of the requests to MusicBrainz: the address of the project, not a person. -->
+        <RepositoryUrl>https://github.com/tsarev-is/PocketMusic</RepositoryUrl>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+            <_Parameter1>RepositoryUrl</_Parameter1>
+            <_Parameter2>$(RepositoryUrl)</_Parameter2>
+        </AssemblyAttribute>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="SkiaSharp" />
+        <PackageReference Include="Microsoft.Data.Sqlite" />
+        <PackageReference Include="z440.atl.core" />
+        <PackageReference Include="Soulseek" />
+        <PackageReference Include="BouncyCastle.Cryptography" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- Schema migrations NNNN_<name>.sql, applied in order by MigrationRunner. -->
+        <EmbeddedResource Include="Library\Migrations\*.sql" LogicalName="PocketMusic.Core.Library.Migrations.%(Filename)%(Extension)" />
+        <!-- The names of the styles in the order of the outputs of Discogs-EffNet. -->
+        <EmbeddedResource Include="Analysis\Sound\discogs-styles.txt" LogicalName="PocketMusic.Core.Analysis.Sound.discogs-styles.txt" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The interface texts the core composes: Android Auto, TalkBack phrases of rows, names of the lists it makes. -->
+        <EmbeddedResource Update="Resources/CoreStrings.resx" StronglyTypedLanguage="CSharp" StronglyTypedNamespace="PocketMusic.Core.Resources" StronglyTypedClassName="CoreStrings" CompileDesignTime="true" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="PocketMusic.Tests" />
+        <InternalsVisibleTo Include="PocketMusic.Android" />
+    </ItemGroup>
+</Project>

@@ -1,0 +1,69 @@
+{
+ "id": 386265671,
+ "kind": "track",
+ "title": "God's Plan",
+ "duration": 30000,
+ "full_duration": 199001,
+ "genre": "Rap",
+ "created_at": "2018-01-20T01:21:33Z",
+ "display_date": "2018-06-29T00:00:00Z",
+ "release_date": "2018-06-29T00:00:00Z",
+ "downloadable": false,
+ "has_downloads_left": false,
+ "playback_count": 16233226,
+ "policy": "SNIP",
+ "monetization_model": "SUB_HIGH_TIER",
+ "streamable": true,
+ "public": true,
+ "sharing": "public",
+ "permalink_url": "https://soundcloud.com/octobersveryown/drake-gods-plan",
+ "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+ "publisher_metadata": {
+  "id": 386265671,
+  "artist": "Drake",
+  "album_title": "Scorpion",
+  "release_title": "God's Plan",
+  "contains_music": true
+ },
+ "media": {
+  "transcodings": [
+   {
+    "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:386265671/206090b5-63db-4d38-9f9b-b8b8fe73e1b2/preview/hls",
+    "preset": "mp3_0_1",
+    "duration": 30000,
+    "snipped": true,
+    "format": {
+     "protocol": "hls",
+     "mime_type": "audio/mpeg"
+    },
+    "quality": "sq"
+   },
+   {
+    "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:386265671/206090b5-63db-4d38-9f9b-b8b8fe73e1b2/preview/progressive",
+    "preset": "mp3_0_1",
+    "duration": 30000,
+    "snipped": true,
+    "format": {
+     "protocol": "progressive",
+     "mime_type": "audio/mpeg"
+    },
+    "quality": "sq"
+   }
+  ]
+ },
+ "track_authorization": "redacted",
+ "user_id": 1078461,
+ "user": {
+  "id": 1078461,
+  "kind": "user",
+  "username": "octobersveryown",
+  "full_name": "",
+  "verified": true,
+  "permalink": "octobersveryown",
+  "permalink_url": "https://soundcloud.com/octobersveryown",
+  "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+  "track_count": null,
+  "playlist_count": null,
+  "followers_count": 5024371
+ }
+}

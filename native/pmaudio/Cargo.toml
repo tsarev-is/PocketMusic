@@ -1,0 +1,13 @@
+[package]
+name = "pmaudio"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+ebur128 = "=0.1.11"
+rusty-chromaprint = "=0.3.0"
+rustfft = "=6.4.1"
+[profile.release]
+panic = "unwind"
+strip = "symbols"

@@ -1,0 +1,14 @@
+<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:ns1="http://www.google.com/schemas/play-podcasts/1.0" version="2.0">
+  <channel>
+    <title>SWR2 Impuls - Wissen aktuell</title>
+    <itunes:image href="https://www.swr.de/swr2/programm/Podcastbild-SWR2-Impuls,1564741489275,swr2-impuls-podcast-104~_v-1x1@2dXL_-1f32c27c4978132dd0854e53b5ed30e10facc189.jpg" />
+    <ns1:image href="https://www.swr.de/swr2/programm/Podcastbild-SWR2-Impuls,1564741489275,swr2-impuls-podcast-104~_v-1x1@2dXL_-1f32c27c4978132dd0854e53b5ed30e10facc189.jpg" />
+    <item>
+      <title>Ostafrika stellt sich auf die nächste Heuschreckenplage ein</title>
+      <pubDate>Tue, 10 Mar 2020 16:05:00 +0100</pubDate>
+      <guid isPermaLink="false">c88fbba9-c228-4724-bf41-8c193b72491c</guid>
+      <enclosure length="4668354" type="audio/mpeg" url="https://avdlswr-a.akamaihd.net/swr/swr2/wissen/impuls/beitraege/2020/03/ostafrika-droht-die-naechste-heuschreckenplage.m.mp3" />
+      <itunes:duration>05:09</itunes:duration>
+    </item>
+  </channel>
+</rss>

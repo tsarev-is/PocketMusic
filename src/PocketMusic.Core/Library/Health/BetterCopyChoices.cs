@@ -1,0 +1,154 @@
+using PocketMusic.Core.Search.Matching;
+
+namespace PocketMusic.Core.Library.Health;
+
+/// <summary>
+/// A copy a source offers for «Найти копию лучше».
+/// </summary>
+/// <param name="Ref">
+/// What tells the candidate (for the refusals).
+/// </param>
+/// <param name="Source">
+/// The label of the source («Soulseek», «YouTube Music»).
+/// </param>
+/// <param name="Quality">
+/// What the source declares about the quality.
+/// </param>
+/// <param name="Version">
+/// The version of the recording the source names («live», «remix»), or <see langword="null"/> when it names none.
+/// </param>
+public sealed record CopyCandidate(CandidateRef Ref, string Source, QualityFacts Quality, string? Version = null)
+{
+    /// <summary>
+    /// The tracks of an album the copy has, «12/12», or <see langword="null"/> for the copy of one track.
+    /// </summary>
+    public string? Coverage { get; init; }
+
+    /// <summary>
+    /// The MusicBrainz recording the source names for the copy, passed to the copy check as a fact of the source.
+    /// </summary>
+    public string? RecordingMbid { get; init; }
+
+    /// <summary>
+    /// The title of the copy as the source shows it, with the version it names («(Remastered 2011)»), for the copy check.
+    /// </summary>
+    public string? SourceTitle { get; init; }
+
+    /// <summary>
+    /// The album of the copy as the source shows it, for the copy check.
+    /// </summary>
+    public string? SourceAlbum { get; init; }
+}
+
+/// <summary>
+/// One row of the sheet.
+/// </summary>
+/// <param name="Candidate">
+/// The copy.
+/// </param>
+/// <param name="Decision">
+/// «Решение о замене» for the pair «candidate / current file».
+/// </param>
+public sealed record CopyChoice(CopyCandidate Candidate, ReplacementDecision Decision)
+{
+    /// <summary>
+    /// Whether the row carries «лучше, но ниже цели».
+    /// </summary>
+    public bool BelowTarget => Decision is { Outcome: ReplacementOutcome.ManualOnly } decision && decision.Reason == Replacement.BelowTarget;
+}
+
+/// <summary>
+/// What the sheet «Найти копию лучше» says above its rows.
+/// </summary>
+public enum BetterCopyState
+{
+    /// <summary>
+    /// Copies with a gain, a fix of the source or «только вручную» are offered.
+    /// </summary>
+    Offered,
+
+    /// <summary>
+    /// «Эта копия уже звучит хорошо»: the other copies are folded under «Показать другие копии», without «лучше».
+    /// </summary>
+    AlreadyGood,
+
+    /// <summary>
+    /// «Лучшей копии не найдено» with «В желаемое».
+    /// </summary>
+    NoneBetter,
+}
+
+/// <summary>
+/// The rows of «Найти копию лучше»: the candidates are weighed by «Решение о замене»,
+/// a candidate of another version of the recording is dropped, and a refused candidate is folded under
+/// «Отклонённые (N)» and chosen only explicitly.
+/// </summary>
+/// <param name="State">
+/// What the sheet says.
+/// </param>
+/// <param name="Offered">
+/// The candidates with «выигрыш», «исправление источника» or «только вручную», the best first.
+/// </param>
+/// <param name="Others">
+/// The other candidates of the same recording (folded).
+/// </param>
+/// <param name="Rejected">
+/// The refused candidates (folded, «Вы отклонили»).
+/// </param>
+public sealed record BetterCopyChoices(BetterCopyState State, IReadOnlyList<CopyChoice> Offered, IReadOnlyList<CopyChoice> Others,
+    IReadOnlyList<CopyChoice> Rejected)
+{
+    /// <summary>
+    /// Weighs the candidates of one track.
+    /// </summary>
+    /// <param name="current">
+    /// The quality of the current primary file.
+    /// </param>
+    /// <param name="currentVersion">
+    /// The version of the recording of the track («original», «live»...), or <see langword="null"/> when unknown.
+    /// </param>
+    /// <param name="candidates">
+    /// The candidates in the order the sources answered; that order is kept among equal outcomes, so that a late answer never moves
+    /// the visible rows.
+    /// </param>
+    /// <param name="rejected">
+    /// The keys of the refused candidates (<see cref="ReplacementRejections.RejectedAsync"/>).
+    /// </param>
+    /// <returns>
+    /// The rows.
+    /// </returns>
+    public static BetterCopyChoices Choose(QualityFacts current, string? currentVersion, IEnumerable<CopyCandidate> candidates, IReadOnlySet<string> rejected)
+    {
+        var same = candidates.Where(candidate => SameVersion(currentVersion, candidate.Version)).ToList();
+        var weighed = same.Select(candidate => new CopyChoice(candidate, Replacement.Decide(current, candidate.Quality))).ToList();
+        var refused = weighed.Where(choice => rejected.Contains(choice.Candidate.Ref.Key)).ToList();
+        var open = weighed.Where(choice => !rejected.Contains(choice.Candidate.Ref.Key)).ToList();
+        var offered = open.Where(choice => choice.Decision.Outcome is ReplacementOutcome.Gain or ReplacementOutcome.SourceFix or ReplacementOutcome.ManualOnly)
+            .ToList();
+        var others = open.Except(offered).ToList();
+        var reached = QualityTarget.Of(current) == TargetState.Reached;
+        if (reached && !offered.Any(choice => choice.Decision.Automatic))
+        {
+            return new BetterCopyChoices(BetterCopyState.AlreadyGood, [], [.. offered, .. others], refused);
+        }
+
+        return offered.Count == 0
+            ? new BetterCopyChoices(BetterCopyState.NoneBetter, [], others, refused)
+            : new BetterCopyChoices(BetterCopyState.Offered, offered, others, refused);
+    }
+
+    /// <summary>
+    /// Whether a candidate can be the recording of the track: a live, a remix or another version of the song never is.
+    /// </summary>
+    /// <param name="current">
+    /// The version of the track.
+    /// </param>
+    /// <param name="candidate">
+    /// The version of the candidate.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when the versions are known and differ.
+    /// </returns>
+    internal static bool SameVersion(string? current, string? candidate) =>
+        current is null or "unknown" || candidate is null or "unknown" || string.Equals(current, candidate, StringComparison.OrdinalIgnoreCase);
+}

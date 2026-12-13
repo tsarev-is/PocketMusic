@@ -1,0 +1,309 @@
+using System.Collections.Concurrent;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.NUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
+using PocketMusic.Library;
+using PocketMusic.Player;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Shell;
+using PocketMusic.Texts;
+using TrackRow = PocketMusic.DesignSystem.Controls.TrackRow;
+
+namespace PocketMusic.Tests.LibraryUi;
+
+public sealed partial class LibraryScreenTests
+{
+    private sealed class CoverReads(Func<string?, Task<Bitmap?>>? read = null) : ITrackInfoSource
+    {
+        public ConcurrentQueue<(string? Hash, bool OnUi)> Calls { get; } = new();
+
+        public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds)
+            => throw new NotSupportedException();
+
+        public Task<Bitmap?> LoadCoverAsync(string? artworkHash, int size)
+        {
+            Calls.Enqueue((artworkHash, Dispatcher.UIThread.CheckAccess()));
+            return read?.Invoke(artworkHash) ?? Task.FromResult<Bitmap?>(null);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ColdTrackPageReadsSqliteAndThumbnailsOffTheUiThread()
+    {
+        var covers = new CoverReads();
+        await using var h = Start(450, artwork: covers, arrange: host => host.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime) VALUES (1,'page-two','embedded','test.mp3','image/jpeg');
+            UPDATE file SET artwork_id=1 WHERE id > 200;
+            """)).GetAwaiter().GetResult());
+        h.Click(Button(Screen(h), "Треки"));
+        Rendered(h, "Song 000001");
+        var list = Find<ListBox>(Screen(h), _ => true)!;
+        var queries = new ConcurrentQueue<bool>();
+        // Install the trace on the idle pooled reader that the next page will borrow.
+        using (var reader = h.Library.Database.OpenConnection())
+        {
+            SQLitePCL.raw.sqlite3_trace(reader.Handle, (object _, string sql) =>
+            {
+                if (sql.Contains("OFFSET", StringComparison.OrdinalIgnoreCase))
+                    queries.Enqueue(Dispatcher.UIThread.CheckAccess());
+            }, null);
+        }
+
+        list.ScrollIntoView(260);
+        Rendered(h, "Song 000261");
+        ShellHarness.PumpUntil(() => covers.Calls.Any(c => c.Hash == "page-two"));
+        Assert.That(queries, Is.Not.Empty);
+        Assert.That(queries, Has.All.False);
+        Assert.That(covers.Calls.Any(c => c.Hash == "page-two"), Is.True);
+        Assert.That(covers.Calls.Any(c => c.OnUi), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task AlbumFlingReusesNumberedRowsAndStopsWithoutMovingThemBackwards()
+    {
+        var covers = new CoverReads();
+        await using var h = Start(63, height: 640, artwork: covers, arrange: host => host.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime) VALUES (1,'numbered-track','embedded','test.mp3','image/jpeg');
+            UPDATE file SET artwork_id=1;
+            UPDATE track SET disc_no=1;
+            """)).GetAwaiter().GetResult());
+        h.Navigator.Open(new AlbumRef(1));
+        Rendered(h, "Album 1");
+        var list = Find<ListBox>(Screen(h), _ => true)!;
+        var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        list.ScrollIntoView(5);
+        h.Pump();
+        var rowsSeen = new Dictionary<TrackRow, long>();
+        int rebindings = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            int direction = pass == 0 ? 1 : -1;
+            foreach (int step in Enumerable.Repeat(56, 22).Concat([48, 32, 16, 8, 4, 2, 1, 0]))
+            {
+                var before = list.GetVisualDescendants().OfType<TrackRow>().Where(r => r.Tag is ListRow)
+                    .ToDictionary(r => ((ListRow)r.Tag!).Id, r => h.BoundsInWindow(r).Y);
+                scroll.Offset = new(0, scroll.Offset.Y + direction * step);
+                h.Pump();
+                foreach (var row in list.GetVisualDescendants().OfType<TrackRow>().Where(r => r.IsEffectivelyVisible && r.Tag is ListRow))
+                {
+                    var id = ((ListRow)row.Tag!).Id;
+                    if (before.TryGetValue(id, out var previous))
+                    {
+                        var moved = (previous - h.BoundsInWindow(row).Y) * direction;
+                        Assert.That(moved, Is.InRange(-1d, step + 1d), $"Track {id}, step {step}");
+                    }
+                    if (rowsSeen.TryGetValue(row, out var old) && old != id) rebindings++;
+                    rowsSeen[row] = id;
+                }
+            }
+        }
+        TestContext.Out.WriteLine($"Track controls observed: {rowsSeen.Count}, rebindings: {rebindings}.");
+        Assert.That(rebindings, Is.Positive);
+        Assert.That(covers.Calls.Any(c => c.Hash == "numbered-track"), Is.False);
+    }
+
+    private sealed class CoverFiles : LocalFileSystem
+    {
+        public ConcurrentQueue<bool> Reads { get; } = new();
+
+        public override bool FileExists(string path)
+        {
+            Reads.Enqueue(Dispatcher.UIThread.CheckAccess());
+            return base.FileExists(path);
+        }
+    }
+
+    private static void Fling(Window window, Point point)
+    {
+        // The headless touch helpers render between samples. Capture their native input packets
+        // and deliver one 80 ms swipe to the window so host render time does not set finger velocity.
+        // Avalonia exposes the platform input hook and raw timestamp only in its runtime assembly.
+        var platform = window.PlatformImpl!;
+        var hook = typeof(Avalonia.Platform.ITopLevelImpl).GetProperty("Input")!;
+        var input = (Action<RawInputEventArgs>)hook.GetValue(platform)!;
+        var setTime = typeof(RawInputEventArgs).GetProperty("Timestamp")!.SetMethod!
+            .CreateDelegate<Action<RawInputEventArgs, ulong>>();
+        var touches = new List<RawInputEventArgs>();
+        void Capture(RawInputEventArgs packet)
+        {
+            if (packet is RawTouchEventArgs) touches.Add(packet);
+            else input(packet);
+        }
+        hook.SetValue(platform, (Action<RawInputEventArgs>)Capture);
+        try
+        {
+            using var contact = window.TouchBegin(point);
+            for (int move = 0; move < 5; move++)
+            {
+                point = point.WithY(point.Y - 16);
+                window.TouchMove(contact, point);
+            }
+            window.TouchEnd(contact, point);
+        }
+        finally { hook.SetValue(platform, input); }
+
+        Assert.That(touches, Has.Count.EqualTo(7));
+        ulong start = (ulong)(Environment.TickCount64 - 80);
+        for (int packet = 0; packet < touches.Count; packet++)
+        {
+            setTime(touches[packet], start + (ulong)Math.Min(packet * 16, 80));
+            input(touches[packet]);
+        }
+    }
+
+    [AvaloniaTest]
+    [TestCase(Section.Albums)]
+    [TestCase(Section.Artists)]
+    [TestCase(Section.Playlists)]
+    public async Task DetailPageTouchInertiaLeavesPlaybackRunning(Section section)
+    {
+        var files = new CoverFiles();
+        var covers = new CoverReads();
+        await using var h = Start(0, height: 640, files: files, artwork: covers, scrollProbe: new(() => true));
+        // A detail header takes much of the first viewport. Leave enough tracks beyond it to exercise inertia away from the boundary.
+        await UiCollection.Seed(h.Library, section == Section.Albums ? 210 : 105, 5);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE release SET album_artist_id=1;
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime)
+            SELECT id,'cover-'||id,'embedded','song','image/jpeg' FROM release;
+            UPDATE release SET artwork_id=id;
+            """));
+        h.StartAlbum();
+        var playlist = await actions.Playlists.CreateAsync("Вечер", Enumerable.Range(1, 21).Select(i => (long)i).ToArray());
+        await actions.Playlists.EditAsync(playlist, "Вечер", "", Path.Combine(h.Library.Root, "removed-cover.jpg"));
+        h.Navigator.Open(section switch
+        {
+            Section.Albums => new AlbumRef(1),
+            Section.Artists => new ArtistRef(1),
+            Section.Playlists => new PlaylistRef(playlist),
+            _ => throw new ArgumentOutOfRangeException(nameof(section)),
+        });
+        var list = Find<ListBox>(Screen(h), _ => true)!;
+        ShellHarness.PumpUntil(() => list.Items.OfType<ListSlot>().Any(slot => slot.Spec?.Section == Section.Tracks));
+        h.View.FinishTransitions();
+        h.Pump();
+        var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var playbackCalls = h.Playback.Calls.ToArray();
+        bool inertia = false, ended = false;
+        list.AddHandler(InputElement.ScrollGestureInertiaStartingEvent, (_, _) => inertia = true, handledEventsToo: true);
+        list.AddHandler(InputElement.ScrollGestureEndedEvent, (_, _) => ended = inertia, handledEventsToo: true);
+        var bounds = h.BoundsInWindow(scroll);
+        var point = bounds.Center;
+        if (section == Section.Albums)
+        {
+            // Begin on a numbered track, below the album header's playback buttons.
+            scroll.Offset = new Vector(0, scroll.Viewport.Height);
+            TrackRow? target = null;
+            ShellHarness.RunUntil(() =>
+            {
+                target = list.GetVisualDescendants().OfType<TrackRow>().FirstOrDefault(row => row.IsEffectivelyVisible &&
+                    row.Tag is ListRow && h.BoundsInWindow(row).Center.Y > bounds.Center.Y && h.BoundsInWindow(row).Center.Y < bounds.Bottom);
+                return target is not null;
+            });
+            point = h.BoundsInWindow(target!).Center;
+            var hit = h.Window.GetVisualsAt(point, v => v is InputElement { IsHitTestVisible: true }).FirstOrDefault();
+            Assert.That(hit is not null && (hit == target || target!.IsVisualAncestorOf(hit)), Is.True, "The swipe starts on a numbered track.");
+            Assert.That(scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y, Is.GreaterThan(scroll.Viewport.Height));
+        }
+        Fling(h.Window, point);
+        var release = scroll.Offset.Y;
+        var positions = new List<double>();
+        scroll.ScrollChanged += (_, e) => { if (e.Source == scroll) positions.Add(scroll.Offset.Y); };
+        for (var turn = 0; !ended && turn < 60; turn++)
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
+        Assert.That(inertia, Is.True, $"Inertia did not start after release at offset {release}.");
+        Assert.That(ended, Is.True, "Inertia did not end.");
+        var messages = h.Library.Log.Entries.Select(e => e.Message).ToList();
+        var window = messages.Single(m => m.StartsWith("PMScroll window ", StringComparison.Ordinal));
+        Assert.That(window, Does.Match(@"^PMScroll window \d+ \d+ \d+$"));
+        TestContext.Out.WriteLine(window);
+#if DEBUG
+        TestContext.Out.WriteLine(messages.Single(m => m.StartsWith("Library inertia:", StringComparison.Ordinal)));
+#endif
+        Assert.That(scroll.Offset.Y, Is.GreaterThan(release));
+        Assert.That(positions, Is.Ordered);
+        var rest = scroll.Offset;
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(120));
+        Assert.That(scroll.Offset, Is.EqualTo(rest));
+        Assert.That(h.Playback.State.IsPlaying, Is.True);
+        Assert.That(h.Playback.Calls, Is.EqualTo(playbackCalls));
+        if (section == Section.Playlists) Assert.That(files.Reads, Is.Not.Empty);
+        Assert.That(files.Reads, Has.All.False);
+        Assert.That(covers.Calls.Any(c => c.OnUi), Is.False);
+    }
+
+    private sealed class RowBitmap() : WriteableBitmap(new PixelSize(4, 4), new Vector(96, 96),
+        Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul)
+    {
+        public bool Released { get; private set; }
+
+        public override void Dispose()
+        {
+            Released = true;
+            base.Dispose();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ImportedPlaylistEntryOpensFindAndDownloadWithoutPlaying()
+    {
+        await using var h = Start(1, height: 1400);
+        var playlist = await actions.Playlists.CreateAsync("Импорт", [1]);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO playlist_item(playlist_id, pos, artist, title, video_id)
+            VALUES(@playlist, 2, 'Nobody', 'Never Go Back', 'abcdefghijk')
+            """, ("@playlist", playlist)));
+        h.Navigator.Open(new PlaylistRef(playlist));
+        Rendered(h, "Never Go Back");
+        var screen = Screen(h);
+        h.View.FinishTransitions();
+        var track = Find<TrackRow>(screen, r => r.Model.Title == "Never Go Back")!;
+        Assert.That(track.Model.UnavailableReason, Is.EqualTo(HistoryImportTexts.NotInCollection));
+        var calls = h.Playback.Calls.ToArray();
+        h.Click(track.GetVisualDescendants().OfType<Button>().First());
+        Assert.That(Button(h.View.Sheets, HistoryImportTexts.FindOne), Is.Not.Null);
+        Assert.That(h.Playback.Calls, Is.EqualTo(calls));
+    }
+
+    [AvaloniaTest]
+    public async Task RebindingARowDropsThePreviousCoverEvenWhenItArrivesLast()
+    {
+        var oldRead = new TaskCompletionSource<Bitmap?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newRead = new TaskCompletionSource<Bitmap?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var covers = new CoverReads(hash => hash == "old" ? oldRead.Task : newRead.Task);
+        await using var h = Start(0, artwork: covers);
+        var cell = new LibraryScreen.LibraryTrackCell(Screen(h));
+        var spec = new ListSpec(Section.Tracks, new(ListSort.Name));
+        cell.Show(new(1, "First", "", Section.Tracks, Cover: "old"), spec);
+        var window = DesignTestApp.Show(cell);
+        try
+        {
+            ShellHarness.PumpUntil(() => covers.Calls.Any(call => call.Hash == "old"));
+            cell.Show(new(2, "Second", "", Section.Tracks, Cover: "new"), spec);
+            var row = cell.Children.OfType<TrackRow>().Single();
+            var latest = new RowBitmap();
+            newRead.SetResult(latest);
+            ShellHarness.PumpUntil(() => row.ArtworkSource != null);
+            var late = new RowBitmap();
+            oldRead.SetResult(late);
+            ShellHarness.PumpUntil(() => late.Released);
+            Assert.That(late.Released, Is.True);
+            Assert.That((row.ArtworkSource as CoverImage)?.Bitmap, Is.SameAs(latest));
+            Assert.That(((ListRow)row.Tag!).Id, Is.EqualTo(2));
+            window.Content = null;
+            Assert.That(latest.Released, Is.True);
+        }
+        finally { window.Close(); }
+    }
+}

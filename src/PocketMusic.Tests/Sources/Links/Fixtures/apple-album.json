@@ -1,0 +1,14 @@
+{
+  "resultCount": 1,
+  "results": [
+    {
+      "wrapperType": "collection",
+      "collectionType": "Album",
+      "artistId": 657515,
+      "collectionId": 1097861387,
+      "artistName": "Radiohead",
+      "collectionName": "OK Computer",
+      "trackCount": 12
+    }
+  ]
+}

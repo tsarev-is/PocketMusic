@@ -1,0 +1,1 @@
+ALTER TABLE outbound_log ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0;

@@ -1,0 +1,43 @@
+using System.Collections.Immutable;
+
+namespace PocketMusic.Core.Playback;
+
+/// <summary>
+/// The state shared by app screens and the media session.
+/// </summary>
+public sealed record PlaybackState(
+    PlaybackQueue Queue, bool IsPlaying, long PositionMs, bool QueueFilesMissing,
+    ImmutableDictionary<long, PlaybackIssue> Unavailable, SleepState Sleep,
+    LoudnessMode LoudnessMode, LoudnessInfo Loudness, OutputDevice Output, Guid? UndoToken)
+{
+    public static PlaybackState Empty { get; } = new(PlaybackQueue.Empty, false, 0, false,
+        ImmutableDictionary<long, PlaybackIssue>.Empty, SleepState.Off, LoudnessMode.Auto,
+        new(LoudnessBasis.NoData), new(OutputKind.Speaker), null);
+
+    /// <summary>
+    /// The preview that plays in place of the queue, or <see langword="null"/>. While it is set, <see cref="Queue"/> is the queue to restore.
+    /// </summary>
+    public PreviewInfo? Preview { get; init; }
+
+    /// <summary>
+    /// Gets the station that plays instead of the queue, or <see langword="null"/>.
+    /// </summary>
+    public RadioInfo? Radio { get; init; }
+    public Podcasts.Episode? Episode { get; init; }
+
+    /// <summary>
+    /// How many tracks the owner has left by hand since the start of the process: a radio builds what follows again after each.
+    /// </summary>
+    public long Skips { get; init; }
+
+    /// <summary>
+    /// The signed lyric offset of the file currently held by the player.
+    /// </summary>
+    public long LyricsOffsetMs { get; init; }
+
+    /// <summary>
+    /// Whether the owner wants a track outside the collection or a preview to sound and its stream is still being opened: the mini player and
+    /// «Сейчас играет» say «Загружается» from the press to the first sound.
+    /// </summary>
+    public bool IsLoading { get; init; }
+}

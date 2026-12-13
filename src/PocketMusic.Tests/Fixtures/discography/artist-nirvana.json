@@ -1,0 +1,7 @@
+{
+  "count": 2,
+  "artists": [
+    {"id":"5b11f4ce-a62d-471e-81fc-a69a8278c7da","name":"Nirvana","type":"Group","country":"US","disambiguation":"Seattle grunge band","life-span":{"begin":"1987","end":"1994"},"score":100},
+    {"id":"9282b214-0dd8-4c8c-aeab-88dbdf285f3a","name":"Nirvana","type":"Group","country":"GB","disambiguation":"British psychedelic band","life-span":{"begin":"1965","end":"1971"},"score":100}
+  ]
+}

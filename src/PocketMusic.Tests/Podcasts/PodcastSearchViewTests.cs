@@ -1,0 +1,86 @@
+using System.Net;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Podcasts;
+using static PocketMusic.Tests.Podcasts.PodcastRig;
+
+namespace PocketMusic.Tests.Podcasts;
+
+public sealed class PodcastSearchViewTests
+{
+    [AvaloniaTest]
+    public async Task NoSearchWithoutPressAndNoArtworkUntilSubscription()
+    {
+        await using var rig = await CreateAsync(search: true);
+        using var scene = new PodcastScene(rig, new PodcastSearchRef(), large: true);
+        var query = scene.Get<TextBox>("PodcastQuery");
+        query.Text = "космос";
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(2));
+        scene.Pump();
+        Assert.That(rig.Http.Calls, Is.Empty);
+        scene.Click(scene.Get<Button>("PodcastFind"));
+        scene.Wait(() => !rig.Model.Busy);
+        var row = scene.Get<ItemRow>("PodcastResult");
+        Assert.That(AutomationProperties.GetName(row.Surface), Is.EqualTo("Nerdcast, Nerdcast, feeds.soundcloud.com, Подписаться"));
+        Assert.That(row.Bounds.Width, Is.LessThanOrEqualTo(scene.Window.Width));
+        Assert.That(row.Bounds.Height, Is.GreaterThanOrEqualTo(56));
+        Assert.That(rig.Http.Calls.Single().Host, Is.EqualTo("itunes.apple.com"));
+        rig.Http.Cover = true;
+        scene.Click(row.Surface);
+        scene.Wait(() => !rig.Model.Busy);
+        Assert.That(AutomationProperties.GetName(scene.Get<ItemRow>("PodcastResult").Surface), Does.Contain("Вы подписаны"));
+        Assert.That(rig.Http.Calls.Select(u => u.Host), Is.EqualTo(new[] { "itunes.apple.com", "feeds.soundcloud.com", "cover.example" }));
+        Assert.That((await rig.Journal.ReadAsync()).Select(e => e.Operation),
+            Is.EquivalentTo(new[] { OutboundOperation.PodcastFeed, OutboundOperation.PodcastSearch }));
+        scene.Host.Page = new StackPanel(); scene.Pump();
+        Assert.That(query.Text, Is.Empty);
+        Assert.That(query.CanUndo, Is.False);
+        Assert.That(rig.Model.Results, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task ConsentBeforeFieldAndWithdrawalClearsIt()
+    {
+        await using var rig = await CreateAsync();
+        using var scene = new PodcastScene(rig, new PodcastSearchRef());
+        Assert.That(scene.All<TextBox>(), Is.Empty);
+        scene.Click(scene.All<Button>().Single(b => AutomationProperties.GetName(b) == "Найти подкаст"));
+        Assert.That(scene.Get<TextBlock>("PodcastSearchConsentSheet").Text,
+            Does.Contain("Текст").And.Contains("Apple").And.Contains("адресом телефона").And.Contains("подписки и коллекция не отправляются"));
+        Assert.That(scene.All<TextBox>(), Is.Empty);
+        scene.Click(scene.Get<Button>("PodcastSearchConsentAccept"));
+        scene.Wait(() => scene.All<TextBox>().Any());
+        Assert.That(rig.Http.Calls, Is.Empty);
+        var field = scene.Get<TextBox>("PodcastQuery");
+        field.Text = "космос";
+        scene.Click(scene.Get<Button>("PodcastFind"));
+        scene.Wait(() => !rig.Model.Busy);
+        Assert.That(rig.Model.Results, Has.Count.EqualTo(1));
+        await rig.Services.PodcastSearch.SetAsync(false);
+        scene.Wait(() => !scene.All<TextBox>().Any());
+        Assert.That(rig.Model.Results, Is.Empty);
+        Assert.That(field.Text, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task EmptyOfflineAndUnavailableNeedAnotherPress()
+    {
+        await using var rig = await CreateAsync(search: true);
+        using var scene = new PodcastScene(rig, new PodcastSearchRef());
+        rig.Http.Results = "empty";
+        await rig.Model.FindAsync("космос");
+        Assert.That(rig.Model.Message, Is.EqualTo("Ничего не нашлось"));
+        rig.Http.Handler = (_, _) => throw new HttpRequestException();
+        await rig.Model.FindAsync("космос");
+        Assert.That(rig.Model.Message, Is.EqualTo("Не удалось найти, проверьте сеть"));
+        rig.Http.Handler = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        await rig.Model.FindAsync("космос");
+        Assert.That(rig.Model.Message, Is.EqualTo("Поиск iTunes сейчас недоступен, можно добавить по ссылке"));
+        rig.Library.Time.Advance(TimeSpan.FromHours(2));
+        scene.Pump();
+        Assert.That(rig.Http.Calls.Count, Is.EqualTo(3));
+    }
+}

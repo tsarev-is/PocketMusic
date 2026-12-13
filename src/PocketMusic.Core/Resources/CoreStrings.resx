@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+    <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+    <resheader name="version"><value>2.0</value></resheader>
+  <data name="Car.FromNetwork" xml:space="preserve"><value>Online</value></data>
+  <data name="Car.Home" xml:space="preserve"><value>Home</value></data>
+  <data name="Car.Playlists" xml:space="preserve"><value>Playlists</value></data>
+  <data name="Car.Library" xml:space="preserve"><value>Library</value></data>
+  <data name="Car.Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Car.MyRadio" xml:space="preserve"><value>My Radio</value></data>
+  <data name="Car.Liked" xml:space="preserve"><value>Liked</value></data>
+  <data name="Car.Recent" xml:space="preserve"><value>Recently added</value></data>
+  <data name="Car.Artists" xml:space="preserve"><value>Artists</value></data>
+  <data name="Car.Albums" xml:space="preserve"><value>Albums</value></data>
+  <data name="Car.Tracks" xml:space="preserve"><value>Tracks</value></data>
+  <data name="Car.Play" xml:space="preserve"><value>Play</value></data>
+  <data name="Car.Shuffle" xml:space="preserve"><value>Shuffle</value></data>
+  <data name="Car.NewEdition" xml:space="preserve"><value>New edition</value></data>
+  <data name="Car.Like" xml:space="preserve"><value>Add to Liked</value></data>
+  <data name="Car.Unlike" xml:space="preserve"><value>Remove from Liked</value></data>
+  <data name="Car.ShuffleOn" xml:space="preserve"><value>Turn on shuffle</value></data>
+  <data name="Car.ShuffleOff" xml:space="preserve"><value>Turn off shuffle</value></data>
+  <data name="Car.RepeatAll" xml:space="preserve"><value>Repeat queue</value></data>
+  <data name="Car.RepeatOne" xml:space="preserve"><value>Repeat track</value></data>
+  <data name="Car.RepeatOff" xml:space="preserve"><value>Turn off repeat</value></data>
+  <data name="Car.Unavailable" xml:space="preserve"><value>Music is unavailable right now</value></data>
+  <data name="Car.NotFound" xml:space="preserve"><value>Not found in your collection: {0}</value></data>
+  <data name="Car.SearchSource" xml:space="preserve"><value>search “{0}”</value></data>
+  <data name="Speech.Track" xml:space="preserve"><value>Track “{0}”, artist {1}, {2}</value></data>
+  <data name="Speech.Playing" xml:space="preserve"><value>playing now</value></data>
+  <data name="Speech.Paused" xml:space="preserve"><value>paused</value></data>
+  <data name="Speech.FromNetwork" xml:space="preserve"><value>online</value></data>
+  <data name="Tracks.Untitled" xml:space="preserve"><value>Track {0}</value></data>
+  <data name="Tracks.YouTubeVideo" xml:space="preserve"><value>YouTube video · {0}</value></data>
+  <data name="Tracks.NotInCollection" xml:space="preserve"><value>Not in your collection</value></data>
+  <data name="Library.UnknownArtist" xml:space="preserve"><value>Unknown artist</value></data>
+  <data name="Library.Folders.One" xml:space="preserve"><value>folder</value></data>
+  <data name="Queue.Title" xml:space="preserve"><value>Queue</value></data>
+  <data name="Replacement.QualityHigher" xml:space="preserve"><value>higher quality</value></data>
+  <data name="Replacement.BelowTarget" xml:space="preserve"><value>better, but below the target</value></data>
+  <data name="Replacement.MoreSpace" xml:space="preserve"><value>more space</value></data>
+  <data name="Replacement.AlbumInsteadOfClip" xml:space="preserve"><value>album version instead of the video's audio</value></data>
+  <data name="Replacement.NotConfirmed" xml:space="preserve"><value>Quality not confirmed</value></data>
+  <data name="Replacement.Gain" xml:space="preserve"><value>{0}: {1} instead of {2}</value></data>
+  <data name="Sniff.Unreadable" xml:space="preserve"><value>can't read the file: {0}</value></data>
+  <data name="Sniff.Unsupported" xml:space="preserve"><value>format not supported: {0}</value></data>
+  <data name="Sniff.TooShort" xml:space="preserve"><value>too short</value></data>
+  <data name="Sniff.UnknownFormat" xml:space="preserve"><value>unknown format</value></data>
+  <data name="Sniff.Id3HeaderCut" xml:space="preserve"><value>ID3 header is cut off</value></data>
+  <data name="Sniff.CutInsideTags" xml:space="preserve"><value>file is cut off inside the tags</value></data>
+  <data name="Sniff.NoAudioAfterTags" xml:space="preserve"><value>no audio after the tags</value></data>
+  <data name="Sniff.OggPageCut" xml:space="preserve"><value>Ogg page is cut off</value></data>
+  <data name="Sniff.Mp4NoAudio" xml:space="preserve"><value>MP4 has no audio track</value></data>
+  <data name="Sniff.Mp4NotAac" xml:space="preserve"><value>MP4 mp4a is not AAC</value></data>
+  <data name="Sniff.EbmlHeaderCut" xml:space="preserve"><value>EBML header is cut off</value></data>
+  <data name="Sniff.NoMatroskaSegment" xml:space="preserve"><value>no Matroska segment</value></data>
+  <data name="Sniff.MatroskaNoAudio" xml:space="preserve"><value>Matroska has no audio track</value></data>
+  <data name="Editions.ArtistsAnd" xml:space="preserve"><value>{0} and {1}</value></data>
+  <data name="Editions.Mix" xml:space="preserve"><value>Mix</value></data>
+  <data name="Editions.OnRepeat" xml:space="preserve"><value>On Repeat</value></data>
+  <data name="Editions.FavoritesMix" xml:space="preserve"><value>Liked mix</value></data>
+  <data name="Editions.ReleaseRadar" xml:space="preserve"><value>New Releases</value></data>
+  <data name="Editions.Discoveries" xml:space="preserve"><value>Weekly Discoveries</value></data>
+  <data name="Editions.ForgottenFavorites" xml:space="preserve"><value>Forgotten favorites</value></data>
+  <data name="Editions.WeeklyMood" xml:space="preserve"><value>Mood of the week</value></data>
+  <data name="Editions.RightNow" xml:space="preserve"><value>Right now</value></data>
+  <data name="Mood.DarkEvenings" xml:space="preserve"><value>Dark evenings</value></data>
+  <data name="Mood.HeavySound" xml:space="preserve"><value>Heavy sound</value></data>
+  <data name="Mood.FullPower" xml:space="preserve"><value>Full power</value></data>
+  <data name="Mood.WarmEvenings" xml:space="preserve"><value>Warm evenings</value></data>
+  <data name="Mood.GoodMood" xml:space="preserve"><value>Good mood</value></data>
+  <data name="Mood.BrightMorning" xml:space="preserve"><value>Bright morning</value></data>
+  <data name="Mood.BeforeTheParty" xml:space="preserve"><value>Before the party</value></data>
+  <data name="Mood.EveningWithFriends" xml:space="preserve"><value>Evening with friends</value></data>
+  <data name="Mood.DancingTillDawn" xml:space="preserve"><value>Dancing till dawn</value></data>
+  <data name="Mood.SlowEvenings" xml:space="preserve"><value>Slow evenings</value></data>
+  <data name="Mood.CalmDays" xml:space="preserve"><value>Calm days</value></data>
+  <data name="Mood.GentleLift" xml:space="preserve"><value>Gentle lift</value></data>
+  <data name="Mood.QuietSadness" xml:space="preserve"><value>Quiet sadness</value></data>
+  <data name="Mood.ThoughtfulDays" xml:space="preserve"><value>Thoughtful days</value></data>
+  <data name="Mood.BrightSadness" xml:space="preserve"><value>Bright sadness</value></data>
+  <data name="Facets.MixedStyles" xml:space="preserve"><value>Mixed styles</value></data>
+  <data name="Recaps.MonthTitle" xml:space="preserve"><value>{0} in review</value></data>
+  <data name="Recaps.YearTitle" xml:space="preserve"><value>My {0}</value></data>
+  <data name="Imports.TransferFrom" xml:space="preserve"><value>Transfer from {0}</value></data>
+  <data name="Imports.DefaultName" xml:space="preserve"><value>Import</value></data>
+  <data name="Imports.FromYouTubeMusic" xml:space="preserve"><value>From YouTube Music</value></data>
+  <data name="Imports.FromM3u" xml:space="preserve"><value>From M3U</value></data>
+  <data name="Imports.FromCsv" xml:space="preserve"><value>From CSV</value></data>
+  <data name="Imports.FromText" xml:space="preserve"><value>From text</value></data>
+  <data name="Imports.FromSpotify" xml:space="preserve"><value>From Spotify</value></data>
+  <data name="Imports.WishlistYouTubeMusic" xml:space="preserve"><value>Imported from YouTube Music</value></data>
+  <data name="Imports.WishlistSpotify" xml:space="preserve"><value>Imported from Spotify</value></data>
+  <data name="Imports.WishlistList" xml:space="preserve"><value>Imported list</value></data>
+  <data name="Library.Folders.Other" xml:space="preserve"><value>folders</value></data>
+  <data name="Car.Back15" xml:space="preserve"><value>Back 15 s</value></data>
+  <data name="Car.Forward30" xml:space="preserve"><value>Forward 30 s</value></data>
+  <data name="Radio.MoodCalm" xml:space="preserve"><value>Calm</value></data>
+  <data name="Radio.MoodDance" xml:space="preserve"><value>Dance</value></data>
+  <data name="Radio.MoodEnergetic" xml:space="preserve"><value>Energetic</value></data>
+  <data name="Radio.MoodFocus" xml:space="preserve"><value>Focus</value></data>
+  <data name="Radio.MoodRun" xml:space="preserve"><value>Running</value></data>
+  <data name="Radio.MoodSad" xml:space="preserve"><value>Sad</value></data>
+  <data name="Radio.Seed" xml:space="preserve"><value>Radio</value></data>
+</root>

@@ -1,0 +1,48 @@
+{
+  "id": "noAudioVid4",
+  "live_status": "not_live",
+  "formats": [
+    {
+      "format_id": "sb2",
+      "acodec": "none",
+      "vcodec": "none",
+      "abr": null,
+      "ext": "mhtml"
+    },
+    {
+      "format_id": "sb1",
+      "acodec": "none",
+      "vcodec": "none",
+      "abr": null,
+      "ext": "mhtml"
+    },
+    {
+      "format_id": "160",
+      "acodec": "none",
+      "vcodec": "avc1.4d400c",
+      "abr": null,
+      "ext": "mp4"
+    },
+    {
+      "format_id": "278",
+      "acodec": "none",
+      "vcodec": "vp9",
+      "abr": null,
+      "ext": "webm"
+    },
+    {
+      "format_id": "137",
+      "acodec": "none",
+      "vcodec": "avc1.640028",
+      "abr": null,
+      "ext": "mp4"
+    },
+    {
+      "format_id": "248",
+      "acodec": "none",
+      "vcodec": "vp9",
+      "abr": null,
+      "ext": "webm"
+    }
+  ]
+}

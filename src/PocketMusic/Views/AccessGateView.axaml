@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             x:Class="PocketMusic.Views.AccessGateView"
+             x:DataType="vm:AccessGateViewModel"
+             IsVisible="{Binding IsVisible}"
+             Background="{DynamicResource Bg.Base}">
+    <!-- Reading order equals the visual order: heading, explanation, optional pending-files line, button. -->
+    <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.16}" VerticalAlignment="Center">
+        <TextBlock x:Name="TitleText"
+                   Classes="TextTitle1"
+                   Text="{Binding Title}"
+                   TextWrapping="Wrap"
+                   AutomationProperties.HeadingLevel="1"
+                   Focusable="True" />
+        <TextBlock x:Name="ExplanationText" Classes="TextBody" Text="{Binding Explanation}" TextWrapping="Wrap" />
+        <TextBlock x:Name="PendingFilesText"
+                   Classes="TextBody"
+                   Foreground="{DynamicResource Text.Secondary}"
+                   Text="{Binding PendingFilesText}"
+                   IsVisible="{Binding HasPendingFiles}"
+                   TextWrapping="Wrap" />
+        <Button x:Name="GrantAccessButton"
+                Classes="primary"
+                Content="{Binding GrantAccessText}"
+                Command="{Binding RequestAccessCommand}"
+                IsVisible="{Binding CanRequestAccess}"
+                HorizontalAlignment="Stretch" />
+        <Button x:Name="RetryButton"
+                Classes="primary"
+                Content="{Binding RetryText}"
+                Command="{Binding RetryCommand}"
+                IsVisible="{Binding CanRetry}"
+                HorizontalAlignment="Stretch" />
+    </StackPanel>
+</UserControl>

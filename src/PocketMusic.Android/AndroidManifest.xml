@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- The target level is explicit: it must not follow the SDK installed on the build machine. minSdkVersion must equal SupportedOSPlatformVersion. -->
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="36" />
+    <!-- Each permission is added together with the feature that needs it. -->
+    <!-- Only phone-wide music discovery needs an audio permission. The collection uses a SAF tree. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- The nightly snapshot job (backup.daily) is persisted across reboots. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Requested only when enabling automatic car mode. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Voice input of the search; asked at the first touch of the microphone, never at start. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Downloads: one user-initiated data transfer job and its notification. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The update of the app from its own releases: the owner confirms every installation in the system dialog. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application android:label="Pocket Music" android:localeConfig="@xml/locales_config" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:networkSecurityConfig="@xml/network_security_config" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon">
+        <!-- Android Auto lists the app among the players and takes its tree from PlaybackService. -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <service android:name="com.pocketmusic.playback.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <receiver android:name="com.pocketmusic.widget.PlaybackWidgetProvider" android:exported="true" android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/playback_widget_info" />
+        </receiver>
+        <receiver android:name="androidx.media3.session.MediaButtonReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+        <!-- Covers for Android Auto. Nobody can read an address until PlaybackService grants it. -->
+        <provider android:name="com.pocketmusic.playback.ArtworkProvider"
+                  android:authorities="com.pocketmusic.artwork"
+                  android:exported="false"
+                  android:grantUriPermissions="true" />
+        <!-- ONNX Runtime starts the uploader of its usage events from this provider. The app sends none: the provider is removed, and
+             OnnxRuntimeHost switches the rest off before the library loads. -->
+        <provider android:name="ai.onnxruntime.TelemetryInitializer"
+                  android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+                  tools:node="remove" />
+        <provider android:name="androidx.core.content.FileProvider"
+                  android:authorities="${applicationId}.diagnostics"
+                  android:exported="false"
+                  android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/diagnostics_paths" />
+        </provider>
+    </application>
+</manifest>

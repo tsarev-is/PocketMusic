@@ -1,0 +1,278 @@
+using System.Net;
+using System.Security.Cryptography;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Networking;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Updates;
+using PocketMusic.DesignSystem;
+using PocketMusic.Settings;
+using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Settings;
+using PocketMusic.Tests.Shell;
+
+namespace PocketMusic.Tests.Updates;
+
+/// <summary>
+/// The update of the app from its releases on GitHub: what is asked, what is accepted and what stays on the phone.
+/// </summary>
+[Category("Smoke")]
+public sealed class AppUpdaterTests
+{
+    private static readonly byte[] Package = [.. Enumerable.Range(0, 300_000).Select(i => (byte)(i * 7))];
+
+    private TempLibrary _library = null!;
+    private OutboundJournal _journal = null!;
+    private ExternalServices _services = null!;
+    private GitHub _gitHub = null!;
+    private HttpClient _http = null!;
+    private FakeNetwork _network = null!;
+    private string _folder = null!;
+    private bool _wifi;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _library = await TempLibrary.CreateAsync();
+        _services = new ExternalServices(new MemorySettings(), _library.Writer);
+        _journal = new OutboundJournal(_library.Writer, _library.Time);
+        _gitHub = new GitHub();
+        _wifi = true;
+        _http = new OutboundHttpClientFactory(new OutboundBoundary(_journal, _services, () => _wifi, _library.Log.For<OutboundBoundary>()))
+            .CreateClient(_gitHub);
+        _network = new FakeNetwork();
+        _folder = Path.Combine(Path.GetTempPath(), "pm-updates-" + Guid.NewGuid().ToString("N"));
+    }
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        _http.Dispose();
+        _gitHub.Dispose();
+        await _library.DisposeAsync();
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
+    }
+
+    private AppUpdater Updater(string installed = "0.8.0") =>
+        new(_http, _folder, installed, _network, _services, _library.Time, _library.Log.For<AppUpdater>());
+
+    private string[] Files() => Directory.Exists(_folder) ? [.. Directory.GetFiles(_folder).Select(f => Path.GetFileName(f)!)] : [];
+
+    [Test]
+    public async Task ACheckOffersTheNewVersionAndADownloadMakesItReady()
+    {
+        var updater = Updater();
+        Assert.That(updater.State, Is.EqualTo(AppUpdateState.Unknown));
+
+        await updater.CheckAsync();
+        Assert.That((updater.State, updater.Version, updater.Size), Is.EqualTo((AppUpdateState.Available, "0.9.0", (long)Package.Length)));
+        Assert.That(_gitHub.Requests, Is.EqualTo(new[] { "https://api.github.com/repos/tsarev-is/PocketMusic/releases/latest" }), "nothing is downloaded yet");
+
+        await updater.DownloadAsync();
+        Assert.That(updater.State, Is.EqualTo(AppUpdateState.Ready));
+        Assert.That(await File.ReadAllBytesAsync(updater.Package!), Is.EqualTo(Package));
+        Assert.That(Files(), Is.EqualTo(new[] { "PocketMusic-0.9.0.apk" }), "no part is left");
+        var entries = await _journal.ReadAsync();
+        Assert.That(entries.Select(e => (e.Operation, e.Provider, e.Ok)), Is.All.EqualTo(((OutboundOperation?)OutboundOperation.AppUpdate, (OutboundProvider?)OutboundProvider.GitHub, true)));
+    }
+
+    [TestCase("0.9.0")]
+    [TestCase("0.10.0")]
+    [TestCase("1.0.0")]
+    public async Task TheSameOrANewerInstalledVersionIsCurrent(string installed)
+    {
+        var updater = Updater(installed);
+        await updater.CheckAsync();
+        Assert.That((updater.State, updater.Version), Is.EqualTo((AppUpdateState.Current, (string?)null)));
+    }
+
+    [Test]
+    public async Task VersionsAreComparedAsNumbers()
+    {
+        _gitHub.Version = "0.10.0";
+        var updater = Updater("0.9.0");
+        await updater.CheckAsync();
+        Assert.That((updater.State, updater.Version), Is.EqualTo((AppUpdateState.Available, "0.10.0")));
+    }
+
+    [Test]
+    public async Task APackageWithAnotherHashIsDeleted()
+    {
+        _gitHub.Digest = new string('0', 64);
+        var updater = Updater();
+        await updater.CheckAsync();
+        await updater.DownloadAsync();
+        Assert.That((updater.State, updater.Package), Is.EqualTo((AppUpdateState.Failed, (string?)null)));
+        Assert.That(Files(), Is.Empty);
+    }
+
+    [TestCase("wrong address")]
+    [TestCase("no digest")]
+    [TestCase("no package")]
+    [TestCase("no version")]
+    public async Task AReleaseDescribedInAnotherWayIsRefusedWithoutADownload(string change)
+    {
+        _gitHub.Change = change;
+        var updater = Updater();
+        await updater.CheckAsync();
+        await updater.DownloadAsync();
+        Assert.That(updater.State, Is.EqualTo(AppUpdateState.Failed));
+        Assert.That(_gitHub.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AMissingReleaseAndAMissingNetworkAreToldApart()
+    {
+        _gitHub.Status = HttpStatusCode.NotFound;
+        var updater = Updater();
+        await updater.CheckAsync();
+        Assert.That(updater.State, Is.EqualTo(AppUpdateState.NotFound));
+
+        _network.IsConnected = false;
+        await updater.CheckAsync();
+        Assert.That(updater.State, Is.EqualTo(AppUpdateState.NoNetwork));
+        Assert.That(_gitHub.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ADownloadedPackageIsReadyAfterARestartAndGoesAfterTheInstallation()
+    {
+        var first = Updater();
+        await first.CheckAsync();
+        await first.DownloadAsync();
+
+        var restarted = Updater();
+        Assert.That((restarted.State, restarted.Version), Is.EqualTo((AppUpdateState.Ready, "0.9.0")));
+        _network.IsConnected = false;
+        await restarted.CheckAsync();
+        Assert.That(restarted.State, Is.EqualTo(AppUpdateState.Ready), "a failed check does not take the package away");
+
+        var installed = Updater("0.9.0");
+        Assert.That((installed.State, installed.Package), Is.EqualTo((AppUpdateState.Unknown, (string?)null)));
+        Assert.That(Files(), Is.Empty);
+    }
+
+    [Test]
+    public async Task TheDailyWorkDownloadsOnceOverWiFiAndFollowsItsSwitch()
+    {
+        var updater = Updater();
+        updater.Automatic = false;
+        Assert.That(await updater.RunAutomaticallyAsync(default), Is.False);
+        Assert.That(_gitHub.Requests, Is.Empty);
+
+        updater.Automatic = true;
+        _wifi = false;
+        Assert.That(await updater.RunAutomaticallyAsync(default), Is.False);
+        Assert.That(_gitHub.Requests, Is.Empty, "never over mobile data");
+
+        _wifi = true;
+        Assert.That(await updater.RunAutomaticallyAsync(default), Is.True);
+        Assert.That(updater.State, Is.EqualTo(AppUpdateState.Ready));
+        Assert.That(await updater.RunAutomaticallyAsync(default), Is.False, "the owner has heard of this version");
+        Assert.That(_gitHub.Requests.Count(r => r.EndsWith(".apk", StringComparison.Ordinal)), Is.EqualTo(1));
+    }
+
+    [TestCase("https://api.github.com/repos/tsarev-is/PocketMusic/releases/latest", true)]
+    [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/v0.9.0/PocketMusic-0.9.0.apk", true)]
+    [TestCase("https://api.github.com/repos/tsarev-is/PocketMusic/releases/latest?phone=1", false)]
+    [TestCase("https://api.github.com/repos/other/PocketMusic/releases/latest", false)]
+    [TestCase("https://github.com/other/PocketMusic/releases/download/v0.9.0/PocketMusic-0.9.0.apk", false)]
+    [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/v0.9.0/PocketMusic-0.9.1.apk", false)]
+    [TestCase("https://release-assets.githubusercontent.com/file", false)]
+    public void OnlyTheReleasesOfTheAppCanBeAsked(string address, bool allowed) =>
+        Assert.That(OutboundRegistry.HttpProvider(OutboundOperation.AppUpdate, new Uri(address), HttpMethod.Get, redirect: false),
+            Is.EqualTo(allowed ? OutboundProvider.GitHub : (OutboundProvider?)null));
+
+    [Test]
+    public async Task TheRowChecksDownloadsAndInstalls()
+    {
+        using var messages = new SnackbarQueue(_library.Time, new DesignBehaviorTests.Timeout());
+        var installer = new FakeInstaller();
+        var model = new AppUpdateViewModel(Updater(), installer, messages);
+        Assert.That((model.Status, model.Action), Is.EqualTo(("Ещё не проверялось", "Проверить")));
+        await model.RunAsync();
+        Assert.That(model.Status, Does.StartWith("Доступна версия 0.9.0"));
+        Assert.That(model.Action, Is.EqualTo("Скачать"));
+        await model.RunAsync();
+        Assert.That((model.Status, model.Action), Is.EqualTo(("Версия 0.9.0 скачана", "Установить")));
+        await model.RunAsync();
+        Assert.That(installer.Package, Does.EndWith("PocketMusic-0.9.0.apk"));
+    }
+
+    [AvaloniaTest]
+    public async Task TheRowsOfTheSettingsFollowTheUpdate()
+    {
+        using var messages = new SnackbarQueue(_library.Time, new DesignBehaviorTests.Timeout());
+        var updater = Updater();
+        await using var shell = ShellHarness.Create();
+        using var settings = new SettingsViewFixture(shell.Navigator, updates: new AppUpdateViewModel(updater, new FakeInstaller(), messages));
+        using var services = SettingsViewTests.Register(shell, settings, new RecordingLibraryCommands());
+        shell.Click("SettingsButton");
+        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var row = SettingsViewTests.Row(page, "Обновление приложения");
+        Assert.That(row.Value, Is.EqualTo("Ещё не проверялось"));
+
+        var button = (Button)row.FocusTarget;
+        button.BringIntoView();
+        shell.Pump();
+        shell.Click(button);
+        ShellHarness.PumpUntil(() => row.Value!.StartsWith("Доступна версия 0.9.0", StringComparison.Ordinal));
+
+        var automatic = SettingsViewTests.Row(page, "Скачивать обновления автоматически");
+        Assert.That(automatic.IsOn, Is.True);
+        button = (Button)automatic.FocusTarget;
+        button.BringIntoView();
+        shell.Pump();
+        shell.Click(button);
+        ShellHarness.PumpUntil(() => !automatic.IsOn);
+        Assert.That(updater.Automatic, Is.False);
+    }
+
+    private sealed class FakeInstaller : IAppInstaller
+    {
+        public string? Package { get; private set; }
+
+        public bool Install(string package)
+        {
+            Package = package;
+            return true;
+        }
+    }
+
+    private sealed class GitHub : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+        public string Version { get; set; } = "0.9.0";
+        public string Digest { get; set; } = Convert.ToHexStringLower(SHA256.HashData(Package));
+        public string? Change { get; set; }
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var address = request.RequestUri!;
+            Requests.Add(address.AbsoluteUri);
+            if (address.Host == "github.com")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://release-assets.githubusercontent.com/file");
+                return Task.FromResult(redirect);
+            }
+            if (address.Host == "release-assets.githubusercontent.com")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Package) });
+
+            var owner = Change == "wrong address" ? "other" : "tsarev-is";
+            var name = Change == "no package" ? "notes.txt" : $"PocketMusic-{Version}.apk";
+            var digest = Change == "no digest" ? "null" : $"\"sha256:{Digest}\"";
+            var tag = Change == "no version" ? "nightly" : "v" + Version;
+            return Task.FromResult(new HttpResponseMessage(Status)
+            {
+                Content = new StringContent($$"""
+                    {"tag_name":"{{tag}}","assets":[{"name":"{{name}}","size":{{Package.Length}},"digest":{{digest}},
+                     "browser_download_url":"https://github.com/{{owner}}/PocketMusic/releases/download/{{tag}}/{{name}}"}]}
+                    """),
+            });
+        }
+    }
+}

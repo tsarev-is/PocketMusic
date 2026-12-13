@@ -1,0 +1,50 @@
+<!--
+  Pinned artifacts of the downloader runtime. Read by build/extractor.targets.
+  Changing a version means changing its URL and SHA-256 together; the build fails on any mismatch.
+  The "common" AAR of youtubedl-android 0.18.1 carries no native files or resources, so it is not downloaded.
+-->
+<Project>
+    <PropertyGroup>
+        <!-- Python 3.12, its standard library and QuickJS 2025-04-26 as lib*.so files (GPL-3.0, github.com/yausername/youtubedl-android). -->
+        <ExtractorAarVersion>0.18.1</ExtractorAarVersion>
+        <ExtractorAarUrl>https://repo1.maven.org/maven2/io/github/junkfood02/youtubedl-android/library/0.18.1/library-0.18.1.aar</ExtractorAarUrl>
+        <ExtractorAarSha256>579b5fb480892b1abc2b218c2089699d52759cc8d7ba256bf876453f0365faef</ExtractorAarSha256>
+
+        <!-- The yt-dlp zipapp shipped inside the APK (Unlicense, github.com/yt-dlp/yt-dlp); the hash is the line of the signed SHA2-256SUMS. -->
+        <ExtractorYtDlpVersion>2026.11.23</ExtractorYtDlpVersion>
+        <ExtractorYtDlpUrl>https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp</ExtractorYtDlpUrl>
+        <ExtractorYtDlpSha256>e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256</ExtractorYtDlpSha256>
+    </PropertyGroup>
+
+    <!-- The components of the pinned archives and their in-app license entries. Review this list when either artifact changes. -->
+    <ItemGroup>
+        <ExtractorLicense Include="youtubedl-android" Archive="AAR" Version="$(ExtractorAarVersion)" Spdx="GPL-3.0-only" />
+        <ExtractorLicense Include="Python" Archive="AAR" Version="3.12.11" Spdx="PSF-2.0" />
+        <ExtractorLicense Include="QuickJS" Archive="AAR" Version="2025-04-26" Spdx="MIT" />
+        <ExtractorLicense Include="OpenSSL" Archive="AAR" Version="3.5.2" Spdx="Apache-2.0" />
+        <ExtractorLicense Include="PyCryptodome (pycryptodomex)" Archive="AAR" Version="3.23.0" Spdx="BSD-2-Clause AND LicenseRef-Public-Domain" />
+        <ExtractorLicense Include="Mutagen" Archive="AAR" Version="1.47.0" Spdx="GPL-2.0-or-later" />
+        <ExtractorLicense Include="libffi" Archive="AAR" Version="$(ExtractorAarVersion) (AAR)" Spdx="MIT" />
+        <ExtractorLicense Include="Expat" Archive="AAR" Version="2.7.3" Spdx="MIT" />
+        <ExtractorLicense Include="liblzma" Archive="AAR" Version="5.8.1" Spdx="0BSD" />
+        <ExtractorLicense Include="libandroid-support" Archive="AAR" Version="$(ExtractorAarVersion) (AAR)" Spdx="Apache-2.0 AND MIT" />
+        <ExtractorLicense Include="wcwidth" Archive="AAR" Version="$(ExtractorAarVersion) (AAR)" Spdx="MIT" />
+        <ExtractorLicense Include="libandroid-posix-semaphore" Archive="AAR" Version="$(ExtractorAarVersion) (AAR)" Spdx="MIT" />
+        <ExtractorLicense Include="libcrypt" Archive="AAR" Version="$(ExtractorAarVersion) (AAR)" Spdx="BSD-2-Clause" />
+        <ExtractorLicense Include="zlib" Archive="AAR" Version="1.3.1" Spdx="Zlib" />
+        <ExtractorLicense Include="bzip2" Archive="AAR" Version="1.0.8" Spdx="bzip2-1.0.6" />
+        <ExtractorLicense Include="SQLite (extractor)" Archive="AAR" Version="3.50.4" Spdx="Public Domain" />
+        <ExtractorLicense Include="ncurses" Archive="AAR" Version="6.5.20240831" Spdx="MIT" />
+        <ExtractorLicense Include="GNU Readline" Archive="AAR" Version="8.3" Spdx="GPL-3.0-or-later" />
+        <ExtractorLicense Include="GNU dbm" Archive="AAR" Version="1.26" Spdx="GPL-3.0-or-later" />
+        <ExtractorLicense Include="LLVM libc++" Archive="AAR" Version="$(ExtractorAarVersion) (AAR)" Spdx="Apache-2.0 WITH LLVM-exception" />
+        <ExtractorLicense Include="Mozilla CA certificates" Archive="AAR" Version="2025-09-09" Spdx="MPL-2.0" />
+        <ExtractorLicense Include="HACL-star" Archive="AAR" Version="3.12.11 (CPython)" Spdx="MIT" />
+        <ExtractorLicense Include="libmpdec" Archive="AAR" Version="2.5.1" Spdx="BSD-2-Clause" />
+        <ExtractorLicense Include="BLAKE2" Archive="AAR" Version="3.12.11 (CPython)" Spdx="CC0-1.0" />
+        <ExtractorLicense Include="yt-dlp" Archive="Zipapp" Version="$(ExtractorYtDlpVersion)" Spdx="Unlicense" />
+        <ExtractorLicense Include="yt-dlp-ejs" Archive="Zipapp" Version="0.8.0" Spdx="Unlicense" />
+        <ExtractorLicense Include="Meriyah" Archive="Zipapp" Version="6.1.4" Spdx="ISC" />
+        <ExtractorLicense Include="Astring" Archive="Zipapp" Version="1.9.0" Spdx="MIT" />
+    </ItemGroup>
+</Project>

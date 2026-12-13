@@ -1,0 +1,9 @@
+{
+  "single": {"status":"ok","results":[{"score":0.92,"recordings":[{"id":"d5d9c2c0-637a-4055-a07e-b6704fe9b51b","duration":232}]},{"score":0.9,"recordings":[{"id":"d5d9c2c0-637a-4055-a07e-b6704fe9b51b","duration":232}]}]},
+  "tie": {"status":"ok","results":[{"score":0.91,"recordings":[{"id":"d5d9c2c0-637a-4055-a07e-b6704fe9b51b","duration":225},{"id":"06e0dea5-2521-4796-977c-d588501c658c","duration":225}]}]},
+  "weak": {"status":"ok","results":[{"score":0.799,"recordings":[{"id":"d5d9c2c0-637a-4055-a07e-b6704fe9b51b","duration":225}]}]},
+  "weak_target": {"status":"ok","results":[{"score":0.45,"recordings":[{"id":"d5d9c2c0-637a-4055-a07e-b6704fe9b51b"}]},{"score":0.96,"recordings":[{"id":"06e0dea5-2521-4796-977c-d588501c658c"}]}]},
+  "empty": {"status":"ok","results":[]},
+  "required": {"status":"error","error":{"code":21,"type":"user_key_required"}},
+  "rejected": {"status":"error","error":{"code":6,"type":"invalid_user_apikey"}}
+}

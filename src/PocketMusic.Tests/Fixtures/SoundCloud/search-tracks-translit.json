@@ -1,0 +1,362 @@
+{
+ "collection": [
+  {
+   "id": 2117429808,
+   "kind": "track",
+   "title": "Splin_-_Skoro_Rassvet_Vykhoda_Net_64477558.mp3",
+   "duration": 227699,
+   "full_duration": 227683,
+   "genre": null,
+   "created_at": "2025-06-22T01:15:10Z",
+   "display_date": "2025-06-22T01:15:10Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 84,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-38/splin",
+   "artwork_url": null,
+   "publisher_metadata": null,
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2117429808/7cc9f236-0541-40fb-aa37-93641ca3023d/stream/hls",
+      "preset": "aac_160k",
+      "duration": 227699,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2117429808/50e98a04-9da2-4485-9e8f-3964ada2bd2c/stream/hls",
+      "preset": "aac_96k",
+      "duration": 227699,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2117429808/e467a300-04e4-4f66-9021-c0444d6292b0/stream/hls",
+      "preset": "abr_sq",
+      "duration": 227699,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1477735615,
+   "user": {
+    "id": 1477735615,
+    "kind": "user",
+    "username": "uploader 38",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-38",
+    "permalink_url": "https://soundcloud.com/uploader-38",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 3,
+    "playlist_count": 0,
+    "followers_count": 0
+   }
+  },
+  {
+   "id": 2427033243,
+   "kind": "track",
+   "title": "Splin_-_Vykhoda_net_(musmore.org)",
+   "duration": 227729,
+   "full_duration": 227683,
+   "genre": "",
+   "created_at": "2026-10-27T17:18:04Z",
+   "display_date": "2026-10-27T17:18:04Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 0,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-39/splin-vykhoda_net-musmore-org",
+   "artwork_url": null,
+   "publisher_metadata": {
+    "id": 2427033243,
+    "artist": "Pavlov Vlad"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2427033243/70ae1cdf-c8e8-4ad6-876d-845be39fdab4/stream/hls",
+      "preset": "aac_160k",
+      "duration": 227729,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2427033243/db599fbd-33f3-4f6c-a0d7-71054ff0fcc2/stream/hls",
+      "preset": "aac_96k",
+      "duration": 227729,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2427033243/2168a0d0-ff94-43bb-9689-39e029dc03b9/stream/hls",
+      "preset": "abr_sq",
+      "duration": 227729,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1428325854,
+   "user": {
+    "id": 1428325854,
+    "kind": "user",
+    "username": "uploader 39",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-39",
+    "permalink_url": "https://soundcloud.com/uploader-39",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 1,
+    "playlist_count": 0,
+    "followers_count": 0
+   }
+  },
+  {
+   "id": 1836867978,
+   "kind": "track",
+   "title": "Splin Vihoda Net",
+   "duration": 229355,
+   "full_duration": 229355,
+   "genre": "",
+   "created_at": "2024-06-03T20:51:28Z",
+   "display_date": "2024-06-03T20:51:28Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 305,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-40/splin-vihoda-net",
+   "artwork_url": null,
+   "publisher_metadata": {
+    "id": 1836867978,
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1836867978/12d7e1de-04f3-4f72-a1d1-9c7f6265ba60/stream/hls",
+      "preset": "mp3_1_0",
+      "duration": 229355,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpeg"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1836867978/12d7e1de-04f3-4f72-a1d1-9c7f6265ba60/stream/progressive",
+      "preset": "mp3_1_0",
+      "duration": 229355,
+      "snipped": false,
+      "format": {
+       "protocol": "progressive",
+       "mime_type": "audio/mpeg"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1237525525,
+   "user": {
+    "id": 1237525525,
+    "kind": "user",
+    "username": "uploader 40",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-40",
+    "permalink_url": "https://soundcloud.com/uploader-40",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 29,
+    "playlist_count": 1,
+    "followers_count": 2
+   }
+  },
+  {
+   "id": 77683445,
+   "kind": "track",
+   "title": "Zapret - Vyhoda net",
+   "duration": 183630,
+   "full_duration": 183630,
+   "genre": "",
+   "created_at": "2013-02-03T18:03:41Z",
+   "display_date": "2013-02-03T18:03:41Z",
+   "release_date": null,
+   "downloadable": true,
+   "has_downloads_left": true,
+   "playback_count": 132,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-41/zapret-vyhoda-net",
+   "artwork_url": null,
+   "publisher_metadata": null,
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:77683445/db19096f-539a-4502-907b-5a412c89c6d4/stream/hls",
+      "preset": "mp3_0_0",
+      "duration": 183630,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpeg"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:77683445/db19096f-539a-4502-907b-5a412c89c6d4/stream/progressive",
+      "preset": "mp3_0_0",
+      "duration": 183630,
+      "snipped": false,
+      "format": {
+       "protocol": "progressive",
+       "mime_type": "audio/mpeg"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 34896269,
+   "user": {
+    "id": 34896269,
+    "kind": "user",
+    "username": "uploader 41",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-41",
+    "permalink_url": "https://soundcloud.com/uploader-41",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 12,
+    "playlist_count": 3,
+    "followers_count": 0
+   }
+  },
+  {
+   "id": 2353533236,
+   "kind": "track",
+   "title": "Blesswhite_-_Net_vyhoda",
+   "duration": 160687,
+   "full_duration": 160641,
+   "genre": null,
+   "created_at": "2026-07-05T17:21:11Z",
+   "display_date": "2026-07-05T17:21:11Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 0,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-42/blesswhite-net_vyhoda-mp3-mn",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 2353533236
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2353533236/365152f8-7cf6-4067-93fe-fa8069e12c94/stream/hls",
+      "preset": "aac_160k",
+      "duration": 160687,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2353533236/11df52d5-4999-442f-8dcb-832303027ca3/stream/hls",
+      "preset": "aac_96k",
+      "duration": 160687,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2353533236/a0b260c4-166c-4cdd-bd6a-c9ffc3d785aa/stream/hls",
+      "preset": "abr_sq",
+      "duration": 160687,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 579871710,
+   "user": {
+    "id": 579871710,
+    "kind": "user",
+    "username": "uploader 42",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-42",
+    "permalink_url": "https://soundcloud.com/uploader-42",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 2,
+    "playlist_count": 0,
+    "followers_count": 0
+   }
+  }
+ ],
+ "total_results": 5,
+ "query_urn": "soundcloud:search:fixture"
+}

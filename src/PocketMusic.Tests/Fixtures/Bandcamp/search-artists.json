@@ -1,0 +1,22 @@
+{
+  "auto": {
+    "results": [
+      {
+        "type": "b",
+        "is_label": false,
+        "id": 11,
+        "name": "Atlas Field",
+        "item_url_root": "https://artist-11.bandcamp.com",
+        "img": "https://f4.bcbits.com/img/11_3.jpg"
+      },
+      {
+        "type": "b",
+        "is_label": true,
+        "id": 15,
+        "name": "Example Label",
+        "item_url_root": "https://label-15.bandcamp.com",
+        "img": "https://f4.bcbits.com/img/15_3.jpg"
+      }
+    ]
+  }
+}

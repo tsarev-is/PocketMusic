@@ -1,0 +1,9 @@
+<linker>
+    <assembly fullname="System.Private.CoreLib">
+        <!-- Soulseek.Waiter calls these generic completion methods through the dynamic binder. -->
+        <type fullname="System.Threading.Tasks.TaskCompletionSource`1">
+            <method name="TrySetCanceled" />
+            <method name="TrySetException" />
+        </type>
+    </assembly>
+</linker>

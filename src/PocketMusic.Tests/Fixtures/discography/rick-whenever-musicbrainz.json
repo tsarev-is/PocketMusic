@@ -1,0 +1,109 @@
+{
+  "releases": [
+    {
+      "id": "16147b23-cced-477a-95ff-4ce9876a3812",
+      "title": "Whenever You Need Somebody",
+      "date": "1987",
+      "country": "AU",
+      "status": "Official",
+      "media": [
+        {
+          "position": 1,
+          "track-count": 10,
+          "tracks": [
+            {
+              "position": 1,
+              "title": "Never Gonna Give You Up",
+              "length": 215560,
+              "recording": {
+                "id": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae",
+                "length": 212946
+              }
+            },
+            {
+              "position": 2,
+              "title": "Whenever You Need Somebody",
+              "length": 236840,
+              "recording": {
+                "id": "8c974b99-03b5-49b8-ba20-6598b9ef54ff",
+                "length": 234000
+              }
+            },
+            {
+              "position": 3,
+              "title": "Together Forever",
+              "length": 209160,
+              "recording": {
+                "id": "e72ea36b-b216-4769-95d3-91dda4ac37e1",
+                "length": 205000
+              }
+            },
+            {
+              "position": 4,
+              "title": "It Would Take a Strong Strong Man",
+              "length": 224573,
+              "recording": {
+                "id": "f45d2579-6481-4236-9a46-a59f5ede6c2a",
+                "length": 220827
+              }
+            },
+            {
+              "position": 5,
+              "title": "The Love Has Gone",
+              "length": 262626,
+              "recording": {
+                "id": "07b4d98d-0c3b-420a-9ce6-f0ce5adb7a38",
+                "length": 260000
+              }
+            },
+            {
+              "position": 6,
+              "title": "Don’t Say Goodbye",
+              "length": 251733,
+              "recording": {
+                "id": "8fcc6e4b-95aa-4ea1-88a8-861328c7e60b",
+                "length": 250786
+              }
+            },
+            {
+              "position": 7,
+              "title": "Slipping Away",
+              "length": 235840,
+              "recording": {
+                "id": "114ed521-2f83-4c19-844e-ed8f8d4e1258",
+                "length": 235840
+              }
+            },
+            {
+              "position": 8,
+              "title": "No More Looking for Love",
+              "length": 196200,
+              "recording": {
+                "id": "a82e0ac8-b99e-40ea-a479-a9d64364f78c",
+                "length": 195733
+              }
+            },
+            {
+              "position": 9,
+              "title": "You Move Me",
+              "length": 225493,
+              "recording": {
+                "id": "d5e756cb-6df7-4e4e-bf4b-5ad94b3a46fe",
+                "length": 225240
+              }
+            },
+            {
+              "position": 10,
+              "title": "When I Fall in Love",
+              "length": 183973,
+              "recording": {
+                "id": "8a43a639-5d44-4681-bf00-920695e7fc9c",
+                "length": 183066
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

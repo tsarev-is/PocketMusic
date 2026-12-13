@@ -1,0 +1,184 @@
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
+using Avalonia.Controls;
+using Avalonia.Headless.NUnit;
+using Avalonia.VisualTree;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Evaluation;
+using PocketMusic.Core.Recommendations.Explanations;
+using PocketMusic.Tests.LibraryUi;
+
+namespace PocketMusic.Tests.Shell;
+
+/// <summary>
+/// The recommendations on «Сейчас играет» and in the menu of «Главная».
+/// </summary>
+public sealed class RecommendationViewTests
+{
+    private static readonly Explanation Reason = new(ExplanationKind.ListenersAlsoPlay, "Земфира", "Pearl Jam");
+
+    private static T? Sheet<T>(ShellHarness h, Func<T, bool> match) where T : Control => h.View.Sheets.Children.Skip(1).Where(layer => layer.IsEnabled)
+        .SelectMany(layer => layer.GetVisualDescendants()).OfType<T>().FirstOrDefault(match);
+
+    private static Button Row(ShellHarness h, string name)
+    {
+        Button? row = null;
+        ShellHarness.PumpUntil(() => (row = Sheet<Button>(h, b => AutomationProperties.GetName(b) == name)) is not null);
+        return row ?? throw new AssertionException($"No row «{name}»");
+    }
+
+    private static async Task<ShellHarness> RadioAsync()
+    {
+        var h = ShellHarness.Create(tracks: 24, recommendations: true);
+        await UiCollection.Seed(h.Library);
+        var ids = await h.Recommendations!.Exposures.QueuedAsync("radio", RecommendationSurfaces.MyRadio, 0,
+            [.. new long[] { 1, 2, 3 }.Select(track => new ExposureEntry("library", 1, null, Reason, track))]);
+        h.Playback.Engine.PlayContext(new QueueContext(new QueueSource(RecommendationSurfaces.MyRadio, Title: "Моё радио"), [1, 2, 3], ExposureIds: ids));
+        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1 && h.NowPlaying.Why is not null);
+        h.OpenNowPlaying();
+        return h;
+    }
+
+    [AvaloniaTest]
+    public async Task ATrackOfTheRadioHasWhyAndNotNowStartsTheNextOne()
+    {
+        await using var h = await RadioAsync();
+        var why = h.Get<Button>("WhyButton");
+        Assert.That(why.IsEffectivelyVisible, Is.True);
+
+        h.Click(why);
+        ShellHarness.PumpUntil(() => Sheet<TextBlock>(h, t => t.Name == "WhyReason") is not null);
+        Assert.That(Sheet<TextBlock>(h, t => t.Name == "WhyReason")!.Text, Is.EqualTo("Слушатели Земфира часто слушают и Pearl Jam (ListenBrainz)"));
+
+        h.Click(Row(h, "Не сейчас"));
+        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
+        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Не сейчас"));
+        Assert.That(h.Playback.State.Queue.Current!.TrackId, Is.EqualTo(2));
+
+        h.Snackbars.Current.Operation!.Undo();
+        ShellHarness.PumpUntil(() => h.Library.Count("SELECT count(*) FROM taste_signal") == 0);
+        Assert.That(h.Library.Count("SELECT count(*) FROM taste_signal"), Is.Zero);
+    }
+
+    [AvaloniaTest]
+    public async Task LessLikeThisDoesNotStopTheTrackAndNeverAsksWhat()
+    {
+        await using var h = await RadioAsync();
+        h.Click("WhyButton");
+        h.Click(Row(h, "Меньше такого"));
+        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
+        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Учтём"));
+        Assert.That(h.Playback.State.Queue.Current!.TrackId, Is.EqualTo(1));
+
+        h.Click("WhyButton");
+        h.Click(Row(h, "Никогда"));
+        h.Click(Row(h, "Не играть никогда исполнителя Pearl Jam"));
+        ShellHarness.PumpUntil(() => h.Library.Count("SELECT count(*) FROM feedback WHERE kind = 'never'") == 1);
+        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Исполнитель исключён"));
+    }
+
+    [AvaloniaTest]
+    public async Task ATrackTheOwnerChoseHasNoWhyAndNotNowDoesNotSkipIt()
+    {
+        await using var h = await RadioAsync();
+        h.Playback.StartAlbum(4);
+        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 5);
+        Assert.That(h.NowPlaying.Why, Is.Null);
+        Assert.That(h.Get<Button>("WhyButton").IsEffectivelyVisible, Is.False);
+
+        await h.Recommendations!.ReactAsync(5, TasteReaction.NotNow, "test");
+        Assert.That(h.Playback.State.Queue.Current!.TrackId, Is.EqualTo(5));
+    }
+
+    [AvaloniaTest]
+    public async Task TheSessionIsSwitchedInTheMenuAndMarkedOnTheScreen()
+    {
+        await using var h = await RadioAsync();
+        var label = h.Get<Border>("SessionExcludedLabel");
+        Assert.That(label.IsVisible, Is.False);
+
+        h.Click("NowPlayingMenuButton");
+        h.Click(Row(h, "Не учитывать эту сессию"));
+        Assert.That(label.IsVisible, Is.True);
+        Assert.That(((TextBlock)label.Child!).Text, Is.EqualTo("Сессия не учитывается"));
+
+        h.Click("NowPlayingMenuButton");
+        h.Click(Row(h, "Не учитывать эту сессию, включено"));
+        Assert.That(label.IsVisible, Is.False);
+
+        h.Recommendations!.Session.Set(true);
+        h.Pump();
+        Assert.That(label.IsVisible, Is.True);
+        h.Playback.Clock.Advance(TimeSpan.FromHours(2.1));
+        ShellHarness.PumpUntil(() => !label.IsVisible);
+        Assert.That(label.IsVisible, Is.False, "two hours without music end the mode");
+    }
+
+    [AvaloniaTest]
+    public async Task TheMenuOfHomeHasTheSliderAndTheSession()
+    {
+        await using var h = ShellHarness.Create(recommendations: true);
+        h.Click("HomeMenuButton");
+        Slider? slider = null;
+        ShellHarness.PumpUntil(() => (slider = Sheet<Slider>(h, _ => true)) is not null);
+
+        Assert.That(AutomationProperties.GetName(slider!), Is.EqualTo("Знакомое\u00a070\u00a0%, новое\u00a030\u00a0%"));
+        var range = (IRangeValueProvider)ControlAutomationPeer.CreatePeerForElement(slider!);
+        Assert.That((range.Minimum, range.Maximum, range.SmallChange, range.Value), Is.EqualTo((0.0, 100.0, 10.0, 30.0)));
+        range.SetValue(range.Value + range.SmallChange);
+        Assert.That(AutomationProperties.GetName(slider!), Is.EqualTo("Знакомое\u00a060\u00a0%, новое\u00a040\u00a0%"));
+        Assert.That(h.Recommendations!.Settings.Get(RecommendationSettings.Novelty), Is.EqualTo(40));
+
+        h.Click(Row(h, "Больше нового"));
+        Assert.That(Sheet<TextBlock>(h, t => t.Name == "NoveltyValue")!.Text, Is.EqualTo("Знакомое\u00a050\u00a0%, новое\u00a050\u00a0%"));
+        slider!.Value = 100;
+        Assert.That(Row(h, "Больше нового").IsEnabled, Is.False);
+
+        h.Click(Row(h, "Не учитывать эту сессию"));
+        Assert.That(h.Recommendations.Session.IsActive, Is.True);
+        Assert.That(h.View.Sheets.IsOpen, Is.False);
+        Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Сессия не учитывается"));
+        h.Click("HomeMenuButton");
+        Assert.That(Row(h, "Не учитывать эту сессию, включено"), Is.Not.Null);
+        h.Shell.HandleBack();
+        h.Pump();
+        Assert.That(h.View.Sheets.IsOpen, Is.False);
+        Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(h.Shell.SelectedTab.Stack.Root));
+        h.Snackbars.Activate(h.Snackbars.Current!);
+        Assert.That(h.Recommendations.Session.IsActive, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task HomeMenuDismissesOnShadeAndDownwardSwipeWithoutChangingTabs()
+    {
+        await using var h = ShellHarness.Create(recommendations: true);
+        h.Click("HomeMenuButton");
+        using (var tap = h.Window.TouchBegin(new Point(120, 120)))
+            h.Window.TouchEnd(tap, new Point(120, 120));
+        Assert.That(h.View.Sheets.IsOpen, Is.False);
+        h.Click("HomeMenuButton");
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(320));
+        h.Pump();
+        var sheet = h.View.Sheets.Current!;
+        var start = new Point(180, h.BoundsInWindow(sheet).Top + 9);
+        var end = start + new Vector(0, sheet.Bounds.Height * .45);
+        using var finger = h.Window.TouchBegin(start);
+        h.Window.TouchMove(finger, start + new Vector(0, 8));
+        h.Window.TouchMove(finger, end);
+        h.Window.TouchEnd(finger, end);
+        Assert.That(h.View.Sheets.IsOpen, Is.False);
+        Assert.That(h.Shell.SelectedTab.Id, Is.EqualTo(PocketMusic.Shell.TabId.Home));
+    }
+
+    [AvaloniaTest]
+    public async Task WithoutRecommendationsTheHomeHasNoMenu()
+    {
+        await using var h = ShellHarness.Create();
+        Assert.That(h.Get<Button>("HomeMenuButton").IsVisible, Is.False);
+    }
+}

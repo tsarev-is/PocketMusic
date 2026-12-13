@@ -1,0 +1,197 @@
+using PocketMusic.Core.Networking;
+using System.Net;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+
+namespace PocketMusic.Core.Metadata.MusicBrainz;
+
+/// <summary>
+/// The one queue of the requests to MusicBrainz for every feature of the app (enrichment, discography, artist search): one request
+/// at a time in the order they came, and a 503 or 429 is repeated after a growing pause while the other requests wait. The interval
+/// between two requests is kept by <see cref="HostRequestSpacing"/> at the transport, where every request and redirect passes.
+/// </summary>
+public sealed class MusicBrainzQueue : IAsyncDisposable
+{
+    private readonly MetadataTuning _tuning;
+    private readonly TimeProvider _time;
+    private readonly ILogger<MusicBrainzQueue> _logger;
+    private readonly Channel<Item> _items = Channel.CreateUnbounded<Item>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Lock _gate = new();
+    private Task? _consumer;
+
+    // Until when MusicBrainz asked to slow down (a 503 or 429): no request of any feature is sent before. Only the consumer touches it.
+    private DateTimeOffset _cooldownUntil;
+
+    /// <summary>
+    /// Creates the queue.
+    /// </summary>
+    /// <param name="tuning">
+    /// The pauses and the time-out.
+    /// </param>
+    /// <param name="time">
+    /// The clock.
+    /// </param>
+    /// <param name="logger">
+    /// Log.
+    /// </param>
+    public MusicBrainzQueue(MetadataTuning tuning, TimeProvider time, ILogger<MusicBrainzQueue> logger)
+    {
+        _tuning = tuning;
+        _time = time;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Sends a request in its turn.
+    /// </summary>
+    /// <param name="send">
+    /// Makes and sends the request; called again for every repeat.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up the request.
+    /// </param>
+    /// <param name="repeat">
+    /// Whether a 503 or 429 is repeated in place after its pause. An automatic request passes <see langword="false"/>: it fails at
+    /// once and frees the queue, so the work behind it is not held for the pause; the pause still holds every later request.
+    /// </param>
+    /// <returns>
+    /// The answer with any status except 503 and 429; the caller disposes it.
+    /// </returns>
+    /// <exception cref="MetadataUnavailableException">
+    /// There was no answer: no network, a time-out, a 503 of a request that is not repeated, or the repeats ran out.
+    /// </exception>
+    public Task<HttpResponseMessage> SendAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken cancellationToken = default, bool repeat = true)
+    {
+        var item = new Item(send, cancellationToken, repeat, Outbound.OutboundIntent.CurrentAutomatic);
+        StartConsumer();
+        _items.Writer.TryWrite(item);
+        return item.Result.Task;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync().ConfigureAwait(false);
+        _items.Writer.TryComplete();
+        if (_consumer is not null)
+        {
+            try
+            {
+                await _consumer.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The queue is stopping.
+            }
+        }
+
+        _stop.Dispose();
+    }
+
+    private void StartConsumer()
+    {
+        lock (_gate)
+        {
+            _consumer ??= Task.Run(ConsumeAsync);
+        }
+    }
+
+    private async Task ConsumeAsync()
+    {
+        try
+        {
+            await foreach (var item in _items.Reader.ReadAllAsync(_stop.Token).ConfigureAwait(false))
+            {
+                try
+                {
+                    item.Result.TrySetResult(await RunAsync(item).ConfigureAwait(false));
+                }
+                catch (OperationCanceledException exception)
+                {
+                    item.Result.TrySetCanceled(exception.CancellationToken);
+                }
+                catch (Exception exception)
+                {
+                    item.Result.TrySetException(exception);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The queue is stopping: the requests still waiting are cancelled below.
+        }
+
+        while (_items.Reader.TryRead(out var rest))
+        {
+            rest.Result.TrySetCanceled();
+        }
+    }
+
+    private async Task<HttpResponseMessage> RunAsync(Item item)
+    {
+        // The consumer runs in the flow of whoever started it: each request runs as the work that asked it does.
+        Outbound.OutboundIntent.CurrentAutomatic = item.Automatic;
+        for (var attempt = 0; ; attempt++)
+        {
+            item.Token.ThrowIfCancellationRequested();
+
+            // The pause MusicBrainz asked for holds every request, of whatever feature, until it is over.
+            var cooldown = _cooldownUntil - _time.GetUtcNow();
+            if (cooldown > TimeSpan.Zero)
+            {
+                await Task.Delay(cooldown, _time, item.Token).ConfigureAwait(false);
+            }
+
+            HttpResponseMessage response;
+            try
+            {
+                using var expiry = new CancellationTokenSource(_tuning.RequestTimeout, _time);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(item.Token, _stop.Token, expiry.Token);
+                response = await item.Send(linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!item.Token.IsCancellationRequested && !_stop.IsCancellationRequested)
+            {
+                throw new MetadataUnavailableException("MusicBrainz did not answer in time.");
+            }
+            catch (HttpRequestException exception)
+            {
+                throw new MetadataUnavailableException("MusicBrainz could not be reached.", exception);
+            }
+
+            if (response.StatusCode is not (HttpStatusCode.ServiceUnavailable or HttpStatusCode.TooManyRequests))
+            {
+                return response;
+            }
+
+            response.Dispose();
+            var pause = _tuning.RetryPauses.Count == 0 ? TimeSpan.Zero : _tuning.RetryPauses[Math.Min(attempt, _tuning.RetryPauses.Count - 1)];
+            _cooldownUntil = _time.GetUtcNow() + pause;
+            if (!item.Repeat)
+            {
+                _logger.LogInformation("MusicBrainz answered {Status}; the automatic request waits for a later portion.", (int)response.StatusCode);
+                throw new MetadataUnavailableException("MusicBrainz answered " + (int)response.StatusCode + ".");
+            }
+
+            if (attempt >= _tuning.RetryPauses.Count)
+            {
+                throw new MetadataUnavailableException("MusicBrainz kept answering " + (int)response.StatusCode + ".");
+            }
+
+            _logger.LogInformation("MusicBrainz answered {Status}; the request is repeated after {Pause}.", (int)response.StatusCode, pause);
+        }
+    }
+
+    private sealed class Item(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken token, bool repeat, Outbound.AutomaticWork? automatic)
+    {
+        public Outbound.AutomaticWork? Automatic { get; } = automatic;
+
+        public bool Repeat { get; } = repeat;
+
+        public Func<CancellationToken, Task<HttpResponseMessage>> Send { get; } = send;
+
+        public CancellationToken Token { get; } = token;
+
+        public TaskCompletionSource<HttpResponseMessage> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+}

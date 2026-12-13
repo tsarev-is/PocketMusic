@@ -1,0 +1,196 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Fragments;
+using PocketMusic.Core.Recommendations.Graph;
+using PocketMusic.Core.Recommendations.Taste;
+using PocketMusic.Core.Settings;
+
+namespace PocketMusic.Core.Recommendations.Editions;
+
+/// <summary>
+/// Makes the editions that are due: at night for the morning, and after a night without the charger at the first start of the app. Works on
+/// saved data only, on a thread of the lowest priority, so that neither the sound nor the scrolling waits for it.
+/// </summary>
+/// <param name="writer">
+/// The writer of the library.
+/// </param>
+/// <param name="store">
+/// The editions.
+/// </param>
+/// <param name="affinities">
+/// The taste.
+/// </param>
+/// <param name="graph">
+/// The graph of artists.
+/// </param>
+/// <param name="settings">
+/// The settings «Рекомендации».
+/// </param>
+/// <param name="clock">
+/// The clock with the time zone of the phone.
+/// </param>
+/// <param name="logger">
+/// The log.
+/// </param>
+/// <param name="services">
+/// The switches of «Приватность»: whether the feed of new releases is waited for.
+/// </param>
+/// <param name="sound">
+/// Tells whether a sound model is on the phone; without it «Открытия недели», «Настроение недели», «Сейчас подходит» and the order of the tracks do not follow the sound.
+/// </param>
+/// <param name="facets">
+/// The facets of the taste, found again before the mixes are made of them.
+/// </param>
+/// <param name="streams">
+/// Whether «Новое из сети» lets the mixes take tracks from outside the collection; the network itself matters only when they play.
+/// </param>
+public sealed class EditionService(LibraryDbWriter writer, EditionStore store, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
+    ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null, Facets.FacetStore? facets = null,
+    NetworkTracks.INetworkTrackAccess? streams = null)
+{
+    private readonly SemaphoreSlim _turn = new(1, 1);
+
+    /// <summary>
+    /// Makes every edition that is missing by the schedule. Runs one after another: whoever comes second finds nothing to do.
+    /// </summary>
+    /// <param name="ahead">
+    /// Whether to make the editions of the coming morning too: the work of the night jobs. Without it only those whose hour has passed are made.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops the work; the editions written so far stay, the one in progress leaves nothing.
+    /// </param>
+    /// <returns>
+    /// How many lists got an edition.
+    /// </returns>
+    public Task<int> RunDueAsync(bool ahead, CancellationToken cancellationToken = default) => RunAsync(() => store.MissingAsync(ahead, cancellationToken), cancellationToken);
+
+    /// <summary>
+    /// Makes «Сейчас подходит» for the coming hours. The lists of the night are left to the charger and the rest of the phone.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the work.
+    /// </param>
+    /// <returns>
+    /// Whether an edition was made.
+    /// </returns>
+    public async Task<bool> RunSlotAsync(CancellationToken cancellationToken = default) => await RunAsync(async () =>
+        [.. (await store.MissingAsync(ahead: true, cancellationToken).ConfigureAwait(false)).Where(missing => missing.List.Every is not null)], cancellationToken).ConfigureAwait(false) > 0;
+
+    /// <summary>
+    /// Makes «Радар релизов» again when the feed of its day has come after it was made and before it is out.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the work.
+    /// </param>
+    /// <returns>
+    /// Whether the edition was replaced.
+    /// </returns>
+    public async Task<bool> RefreshProvisionalAsync(CancellationToken cancellationToken = default) => await RunAsync(async () =>
+        await store.ProvisionalAsync(EditionCatalog.ReleaseRadar, cancellationToken).ConfigureAwait(false) is { } at &&
+            await writer.Database.ReadAsync(c => HasFeed(c, DateOnly.FromDateTime(at)), cancellationToken).ConfigureAwait(false) ? [(EditionCatalog.ReleaseRadar, at)] : [], cancellationToken).ConfigureAwait(false) > 0;
+
+    private async Task<int> RunAsync(Func<Task<IReadOnlyList<(EditionList List, DateTime At)>>> choose, CancellationToken cancellationToken)
+    {
+        await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var missing = await choose().ConfigureAwait(false);
+            if (missing.Count == 0 || !await HasTracksAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return 0;
+            }
+
+            var started = clock.GetTimestamp();
+            var profile = await affinities.LoadAsync(cancellationToken).ConfigureAwait(false);
+            await graph.EnsureFreshAsync(cancellationToken).ConfigureAwait(false);
+            if (facets is not null && missing.Any(m => m.List == EditionCatalog.Mix))
+            {
+                try
+                {
+                    await facets.EnsureFreshAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+                {
+                    // The lists come out on the facets of yesterday, or without any by the rules of v1.
+                    logger.LogError(exception, "The facets of the taste could not be found.");
+                }
+            }
+
+            var (network, preferences) = (graph.NetworkAllowed, RecommendationSettings.Read(settings));
+            var now = clock.GetUtcNow();
+            var offset = clock.LocalTimeZone.GetUtcOffset(now);
+            var hasModel = sound is { IsReady: true };
+
+            // Asked before the releases are read: a feed that comes in between makes the radar again.
+            var radar = missing.Where(m => m.List == EditionCatalog.ReleaseRadar).Select(m => (DateOnly?)DateOnly.FromDateTime(m.At)).FirstOrDefault();
+            var waitsForFeed = radar is { } friday && !await writer.Database.ReadAsync(c => HasFeed(c, friday), cancellationToken).ConfigureAwait(false);
+            var data = await QuietlyAsync(() => writer.Database.Read(c =>
+                EditionData.Read(c, now.ToUnixTimeMilliseconds(), offset, profile, ArtistGraphStore.Load(c, network), preferences, hasModel,
+                    streams is not null && streams.Refusal != NetworkTracks.NetworkTrackRefusal.Off))).ConfigureAwait(false);
+            var made = 0;
+            foreach (var (list, at) in missing)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var drafts = await QuietlyAsync(() => writer.Database.Read(c =>
+                    {
+                        var drafts = EditionGenerators.Make(c, data, list, at, cancellationToken);
+                        return list == EditionCatalog.ReleaseRadar && waitsForFeed ? drafts.Select(draft => draft with { Provisional = true }).ToArray() : drafts;
+                    })).ConfigureAwait(false);
+                    made += await store.PublishAsync(drafts, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+                }
+                catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+                {
+                    // One list that cannot be made does not hold back the others; it is tried again at the next occasion.
+                    logger.LogError(exception, "The edition of {List} could not be made.", list.Generator);
+                }
+            }
+
+            logger.LogInformation("Editions: {Made} of {Missing} lists in {Milliseconds:F0} ms.", made, missing.Count, clock.GetElapsedTime(started).TotalMilliseconds);
+            return made;
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    // An empty library has no editions: the first ones are made when there is something to choose from, not a day later.
+    private Task<bool> HasTracksAsync(CancellationToken cancellationToken) =>
+        writer.Database.ReadAsync(c => c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM v_track_visible t JOIN v_track_playable_file f ON f.track_id = t.id)") != 0, cancellationToken);
+
+    // Whether the common feed of the day is here, or the owner does not let the app ask for it.
+    private bool HasFeed(SqliteConnection connection, DateOnly day) =>
+        services?.IsOperationEnabled(OutboundOperation.NewReleases) != true || FreshReleases.ArrivedSince(connection, EditionSchedule.ToUtc(day.ToDateTime(TimeOnly.MinValue), clock.LocalTimeZone));
+
+    internal static Task<T> QuietlyAsync<T>(Func<T> work)
+    {
+        var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                result.SetResult(work());
+            }
+            catch (OperationCanceledException exception)
+            {
+                result.SetCanceled(exception.CancellationToken);
+            }
+            catch (Exception exception)
+            {
+                result.SetException(exception);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Editions",
+            Priority = ThreadPriority.Lowest,
+        };
+        thread.Start();
+        return result.Task;
+    }
+}

@@ -1,0 +1,125 @@
+{
+  "id": "mixedVid002",
+  "live_status": "not_live",
+  "formats": [
+    {
+      "format_id": "sb2",
+      "acodec": "none",
+      "vcodec": "none",
+      "abr": null,
+      "ext": "mhtml"
+    },
+    {
+      "format_id": "sb1",
+      "acodec": "none",
+      "vcodec": "none",
+      "abr": null,
+      "ext": "mhtml"
+    },
+    {
+      "format_id": "139-drc",
+      "acodec": "mp4a.40.5",
+      "vcodec": "none",
+      "abr": 48.8,
+      "ext": "m4a"
+    },
+    {
+      "format_id": "139",
+      "acodec": "mp4a.40.5",
+      "vcodec": "none",
+      "abr": 48.8,
+      "ext": "m4a"
+    },
+    {
+      "format_id": "249-drc",
+      "acodec": "opus",
+      "vcodec": "none",
+      "abr": 51.2,
+      "ext": "webm"
+    },
+    {
+      "format_id": "249",
+      "acodec": "opus",
+      "vcodec": "none",
+      "abr": 51.2,
+      "ext": "webm"
+    },
+    {
+      "format_id": "250-drc",
+      "acodec": "opus",
+      "vcodec": "none",
+      "abr": 66.9,
+      "ext": "webm"
+    },
+    {
+      "format_id": "250",
+      "acodec": "opus",
+      "vcodec": "none",
+      "abr": 66.9,
+      "ext": "webm"
+    },
+    {
+      "format_id": "140-drc",
+      "acodec": "mp4a.40.2",
+      "vcodec": "none",
+      "abr": 129.5,
+      "ext": "m4a"
+    },
+    {
+      "format_id": "140",
+      "acodec": "mp4a.40.2",
+      "vcodec": "none",
+      "abr": 129.5,
+      "ext": "m4a"
+    },
+    {
+      "format_id": "251-drc",
+      "acodec": "opus",
+      "vcodec": "none",
+      "abr": 134.4,
+      "ext": "webm"
+    },
+    {
+      "format_id": "251",
+      "acodec": "opus",
+      "vcodec": "none",
+      "abr": 134.4,
+      "ext": "webm"
+    },
+    {
+      "format_id": "160",
+      "acodec": "none",
+      "vcodec": "avc1.4d400c",
+      "abr": null,
+      "ext": "mp4"
+    },
+    {
+      "format_id": "278",
+      "acodec": "none",
+      "vcodec": "vp9",
+      "abr": null,
+      "ext": "webm"
+    },
+    {
+      "format_id": "137",
+      "acodec": "none",
+      "vcodec": "avc1.640028",
+      "abr": null,
+      "ext": "mp4"
+    },
+    {
+      "format_id": "248",
+      "acodec": "none",
+      "vcodec": "vp9",
+      "abr": null,
+      "ext": "webm"
+    },
+    {
+      "format_id": "18",
+      "acodec": "mp4a.40.2",
+      "vcodec": "avc1.42001E",
+      "abr": null,
+      "ext": "mp4"
+    }
+  ]
+}

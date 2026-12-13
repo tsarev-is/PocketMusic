@@ -1,0 +1,452 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Tags;
+using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Tests.DataSafety;
+using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
+
+namespace PocketMusic.Tests.Health;
+
+/// <summary>
+/// «Изменить теги»: the library at once, the file through the safe rewrite of the enrichment, the folder template and «Отменить».
+/// </summary>
+public sealed class OwnerTagEditorTests
+{
+    private MetadataRig _rig = null!;
+
+    [SetUp]
+    public async Task SetUp() => _rig = await MetadataRig.CreateAsync();
+
+    [TearDown]
+    public async Task TearDown() => await _rig.DisposeAsync();
+
+    private OwnerTagEditor Editor() => new(_rig.Library.Writer, _rig.Rewriter, _rig.Library.Tags, _rig.Files, _rig.Library.Storage,
+        Path.Combine(_rig.Library.Root, "covers"), _rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+
+    [Test]
+    public async Task ANewArtistReachesTheFileAndTheLibraryAndUndoPutsBackTheTagsAndThePlace()
+    {
+        var (fileId, trackId, path) = await _rig.ImportAsync("Song", "Old Artist", album: "Album", year: 2001, trackNo: 1);
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        Assert.That(form.Tags, Is.EqualTo(new OwnerTags("Song", "Old Artist", "Album", "Old Artist", 2001, 1, null, null)), "the album artist the library shows");
+
+        var outcome = await editor.SaveTrackAsync(trackId, form.Tags with { Artist = "New Artist" }, form.Tags);
+
+        var moved = PathOf(fileId);
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Result, Is.EqualTo(OwnerTagResult.Saved));
+            Assert.That(ArtistOf(trackId), Is.EqualTo("New Artist"));
+            Assert.That(_rig.TagsOf(moved).Artists, Is.EqualTo(new[] { "New Artist" }));
+            Assert.That(moved, Is.EqualTo(_rig.Library.Lib("New Artist", "2001 - Album", "01 - Song.mp3")), "the folder template places the file");
+            Assert.That(File.Exists(path), Is.False);
+            Assert.That(_rig.Library.Count("SELECT count(*) FROM track"), Is.EqualTo(1), "the same track, no second one");
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+            Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT sha256 FROM file WHERE id = @f", ("@f", fileId))), Is.EqualTo(Sha(moved)),
+                "the hash follows the new bytes");
+        });
+
+        await outcome.Undo.UndoAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ArtistOf(trackId), Is.EqualTo("Old Artist"));
+            Assert.That(PathOf(fileId), Is.EqualTo(path), "back on the previous path");
+            Assert.That(_rig.TagsOf(path).Artists, Is.EqualTo(new[] { "Old Artist" }));
+            Assert.That(Directory.Exists(Path.GetDirectoryName(moved)), Is.False, "the emptied folder is gone");
+        });
+    }
+
+    [Test]
+    public async Task ThePlayingTrackShowsTheTagsAtOnceAndItsFileIsRewrittenAfterTheTrackChanges()
+    {
+        var (fileId, trackId, path) = await _rig.ImportAsync("Song", "Artist", album: "Album");
+        var before = File.ReadAllBytes(path);
+        _rig.Playing.Play(trackId);
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+
+        var outcome = await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Better Title" }, form.Tags);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Result, Is.EqualTo(OwnerTagResult.Saved));
+            Assert.That(TitleOf(trackId), Is.EqualTo("Better Title"));
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(before), "the file under the player is not touched");
+        });
+
+        _rig.Playing.Release();
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        Assert.That(_rig.TagsOf(PathOf(fileId)).Title, Is.EqualTo("Better Title"));
+    }
+
+    [Test]
+    public async Task WithoutAccessTheEditWaitsAndAMissingFileChangesNothing()
+    {
+        var (fileId, trackId, path) = await _rig.ImportAsync("Song", "Artist");
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        _rig.Library.Storage.HasCollectionAccess = false;
+
+        var waiting = await editor.SaveTrackAsync(trackId, form.Tags with { Genre = "Rock" }, form.Tags);
+        Assert.That(waiting.Result, Is.EqualTo(OwnerTagResult.WaitingAccess));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT write_state FROM enrichment_item WHERE file_id = @f", ("@f", fileId))), Is.EqualTo("pending"));
+
+        _rig.Library.Storage.HasCollectionAccess = true;
+        await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.That(_rig.TagsOf(PathOf(fileId)).Genres, Is.EqualTo(new[] { "Rock" }));
+
+        File.Delete(PathOf(fileId));
+        var missing = await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Gone" }, form.Tags);
+        Assert.Multiple(() =>
+        {
+            Assert.That(missing.Result, Is.EqualTo(OwnerTagResult.FileMissing));
+            Assert.That(TitleOf(trackId), Is.EqualTo("Song"), "the library does not change");
+        });
+        _ = path;
+    }
+
+    [TestCase(FileRewriter.CrashPlanned)]
+    [TestCase(FileRewriter.CrashCopied)]
+    [TestCase(FileRewriter.CrashSwapped)]
+    [TestCase(FileRewriter.CrashRenamed)]
+    [TestCase(FileRewriter.CrashIndexed)]
+    public async Task AKillAtAnyStepLeavesOneWholeFileAndOneTrack(string step)
+    {
+        var (fileId, trackId, _) = await _rig.ImportAsync("Song", "Artist", album: "Album", year: 1999, trackNo: 2);
+        var form = (await Editor().ReadAsync(trackId))!;
+        _rig.Build(new ThrowingCrashPoint(step));
+
+        Assert.ThrowsAsync<SimulatedCrash>(() => Editor().SaveTrackAsync(trackId, form.Tags with { AlbumArtist = "Кино" }, form.Tags));
+
+        _rig.Build(null);
+        await _rig.Rewriter.RecoverAsync(default);
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        var path = PathOf(fileId);
+        var audio = Directory.EnumerateFiles(_rig.Library.LibraryRoot, "*", SearchOption.AllDirectories).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(audio, Is.EqualTo(new[] { path }), "the file exists in exactly one place, no part is left");
+            Assert.That(_rig.TagsOf(path).ProblemCode, Is.Null);
+            Assert.That(_rig.TagsOf(path).AlbumArtist, Is.EqualTo("Кино"), "the restart finishes the write");
+            Assert.That(_rig.Library.Count("SELECT count(*) FROM track"), Is.EqualTo(1));
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+        });
+    }
+
+    [TestCase("plain.mp3")]
+    [TestCase("plain.m4a")]
+    [TestCase("plain.flac")]
+    [TestCase("plain.ogg")]
+    [TestCase("plain.opus")]
+    public async Task EveryWritableContainerTakesTheOwnersTags(string fixture)
+    {
+        var path = AudioFiles.Copy(fixture, _rig.Library.Lib("Loose", "file" + Path.GetExtension(fixture)));
+        await _rig.Library.ScanAsync();
+        var (trackId, fileId) = _rig.Library.Read(c => c.Query("SELECT track_id, file_id FROM track_file", r => (r.GetInt64(0), r.GetInt64(1))).Single());
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        Assert.That(form.Writable, Is.True);
+
+        var outcome = await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Звезда", Artist = "Кино", Genre = "Rock" }, form.Tags);
+
+        var tags = _rig.TagsOf(PathOf(fileId));
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Result, Is.EqualTo(OwnerTagResult.Saved));
+            Assert.That((tags.Title, tags.Artists.Single(), tags.Genres.Single()), Is.EqualTo(("Звезда", "Кино", "Rock")));
+            Assert.That(tags.DurationMs, Is.GreaterThan(0), "the audio is still there");
+            Assert.That(_rig.Library.Count("SELECT count(*) FROM track"), Is.EqualTo(1));
+        });
+        _ = path;
+    }
+
+    [Test]
+    public async Task AWebmFileKeepsItsBytesAndTheLibraryTakesTheTags()
+    {
+        var path = AudioFiles.Copy("webm-opus.webm", _rig.Library.Lib("Clip", "song.webm"));
+        await _rig.Library.ScanAsync();
+        var (trackId, fileId) = _rig.Library.Read(c => c.Query("SELECT track_id, file_id FROM track_file", r => (r.GetInt64(0), r.GetInt64(1))).Single());
+        var before = File.ReadAllBytes(path);
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        Assert.That(form.Writable, Is.False, "the editor says so before the edit");
+
+        var outcome = await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Named" }, form.Tags);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Result, Is.EqualTo(OwnerTagResult.LibraryOnly));
+            Assert.That(TitleOf(trackId), Is.EqualTo("Named"));
+            Assert.That(File.ReadAllBytes(PathOf(fileId)), Is.EqualTo(before));
+        });
+    }
+
+    [Test]
+    public async Task TheAlbumEditorChangesEveryTrackReportsTheFailedOnesAndUndoesAll()
+    {
+        var first = await _rig.ImportAsync("One", "Unknown", album: "Группа крови", year: 1988, trackNo: 1, subfolder: "Raw");
+        var second = await _rig.ImportAsync("Two", "Unknown", album: "Группа крови", year: 1988, trackNo: 2, subfolder: "Raw");
+        var third = await _rig.ImportAsync("Three", "Unknown", album: "Группа крови", year: 1988, trackNo: 3, subfolder: "Raw");
+        var release = _rig.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", first.TrackId)));
+        File.Delete(third.Path);
+        var editor = Editor();
+        var form = (await editor.ReadAsync(first.TrackId))!;
+
+        var outcome = await editor.SaveAlbumAsync(release, form.Tags with { AlbumArtist = "Кино" }, form.Tags);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((outcome.Changed, outcome.Failed), Is.EqualTo((2, 1)), "«Изменено 2 из 3 · 1 не удалось»");
+            Assert.That(PathOf(first.FileId), Is.EqualTo(_rig.Library.Lib("Кино", "1988 - Группа крови", "01 - One.mp3")));
+            Assert.That(PathOf(second.FileId), Is.EqualTo(_rig.Library.Lib("Кино", "1988 - Группа крови", "02 - Two.mp3")));
+            Assert.That(_rig.TagsOf(PathOf(second.FileId)).AlbumArtist, Is.EqualTo("Кино"));
+        });
+
+        await outcome.Undo.UndoAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PathOf(first.FileId), Is.EqualTo(first.Path));
+            Assert.That(PathOf(second.FileId), Is.EqualTo(second.Path));
+            Assert.That(_rig.TagsOf(first.Path).AlbumArtist, Is.Null);
+            Assert.That(Directory.Exists(_rig.Library.Lib("Кино", "1988 - Группа крови")), Is.False, "the emptied album folder is gone");
+        });
+    }
+
+    [Test]
+    public async Task TheChosenPictureIsEmbeddedAsAJpegAndOtherFilesAreRefused()
+    {
+        var first = await _rig.ImportAsync("One", "Artist", album: "Album", trackNo: 1);
+        var release = _rig.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", first.TrackId)));
+        var editor = Editor();
+        var form = (await editor.ReadAsync(first.TrackId))!;
+
+        Assert.That(OwnerTagEditor.PrepareCover(File.ReadAllBytes(AudioFiles.Fixture("plain.mp3"))), Is.Null, "not a picture: «Не удалось открыть изображение»");
+        var refused = await editor.SaveAlbumAsync(release, form.Tags, form.Tags, File.ReadAllBytes(AudioFiles.Fixture("plain.mp3")));
+        Assert.That(refused.Result, Is.EqualTo(OwnerTagResult.NotAnImage));
+        var unprepared = await editor.SaveAlbumAsync(release, form.Tags, form.Tags, File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png")));
+        Assert.That(unprepared.Result, Is.EqualTo(OwnerTagResult.NotAnImage), "only a prepared JPEG is written into the files");
+
+        var prepared = OwnerTagEditor.PrepareCover(File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png")));
+        Assert.That(prepared, Is.Not.Null);
+        var outcome = await editor.SaveAlbumAsync(release, form.Tags, form.Tags, prepared);
+
+        var artwork = _rig.TagsOf(PathOf(first.FileId)).Artwork;
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Result, Is.EqualTo(OwnerTagResult.Saved));
+            Assert.That(artwork, Is.Not.Null);
+            Assert.That(artwork!.Mime, Is.EqualTo("image/jpeg"));
+            Assert.That(Math.Max(artwork.Width ?? 0, artwork.Height ?? 0), Is.LessThanOrEqualTo(OwnerTagEditor.CoverSide));
+        });
+    }
+
+    [Test]
+    public async Task WithoutAccessTheLibraryShowsTheEditAtOnceAndUndoBeforeTheAccessReturnsKeepsTheFile()
+    {
+        var (fileId, trackId, _) = await _rig.ImportAsync("Song", "Artist");
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        _rig.Library.Storage.HasCollectionAccess = false;
+
+        var waiting = await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Named" }, form.Tags);
+        Assert.Multiple(() =>
+        {
+            Assert.That(waiting.Result, Is.EqualTo(OwnerTagResult.WaitingAccess));
+            Assert.That(TitleOf(trackId), Is.EqualTo("Named"), "the library takes the edit from the catalogue, without the file");
+        });
+
+        await waiting.Undo.UndoAsync();
+        Assert.That(TitleOf(trackId), Is.EqualTo("Song"));
+
+        _rig.Library.Storage.HasCollectionAccess = true;
+        await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.That(_rig.TagsOf(PathOf(fileId)).Title, Is.EqualTo("Song"), "the undone edit never reaches the file");
+    }
+
+    [Test]
+    public async Task TwoEditsOfThePlayingTrackBothReachTheFile()
+    {
+        var (fileId, trackId, _) = await _rig.ImportAsync("Song", "Artist", album: "Album");
+        _rig.Playing.Play(trackId);
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Better Title" }, form.Tags);
+        var again = (await editor.ReadAsync(trackId))!;
+        Assert.That(again.Tags.Title, Is.EqualTo("Better Title"), "the form shows the waiting edit");
+        await editor.SaveTrackAsync(trackId, again.Tags with { Genre = "Rock" }, again.Tags);
+
+        _rig.Playing.Release();
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        var tags = _rig.TagsOf(PathOf(fileId));
+        Assert.That((tags.Title, tags.Genres.SingleOrDefault()), Is.EqualTo(("Better Title", "Rock")), "the second edit does not drop the first");
+    }
+
+    [Test]
+    public async Task TwoEditsOfAWebmFileBothStayInTheLibrary()
+    {
+        AudioFiles.Copy("webm-opus.webm", _rig.Library.Lib("Clip", "song.webm"));
+        await _rig.Library.ScanAsync();
+        var trackId = _rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file"));
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Named" }, form.Tags);
+        var again = (await editor.ReadAsync(trackId))!;
+        var outcome = await editor.SaveTrackAsync(trackId, again.Tags with { Artist = "Кино" }, again.Tags);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Result, Is.EqualTo(OwnerTagResult.LibraryOnly));
+            Assert.That((TitleOf(trackId), ArtistOf(trackId)), Is.EqualTo(("Named", "Кино")));
+            Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT write_state FROM enrichment_item")), Is.Null, "nothing waits to be written");
+        });
+    }
+
+    [Test]
+    public async Task UndoOfANewCoverRemovesItAndUndoOfAnArtistBringsBackEveryArtist()
+    {
+        var first = await _rig.ImportAsync("One", "Artist", album: "Album", trackNo: 1);
+        var release = _rig.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", first.TrackId)));
+        Assert.That(_rig.TagsOf(first.Path).Artwork, Is.Null);
+        var editor = Editor();
+        var form = (await editor.ReadAsync(first.TrackId))!;
+
+        var cover = await editor.SaveAlbumAsync(release, form.Tags, form.Tags, OwnerTagEditor.PrepareCover(File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png"))));
+        Assert.That(_rig.TagsOf(PathOf(first.FileId)).Artwork, Is.Not.Null);
+        await cover.Undo.UndoAsync();
+        Assert.That(_rig.TagsOf(PathOf(first.FileId)).Artwork, Is.Null, "a file that had no cover has none again");
+
+        var path = PathOf(first.FileId);
+        new ATL.Track(path) { Artist = "Кино" + ATL.Settings.DisplayValueSeparator + "Аквариум" }.Save();
+        await _rig.Library.ScanAsync();
+        Assert.That(_rig.TagsOf(path).Artists, Is.EqualTo(new[] { "Кино", "Аквариум" }));
+        form = (await editor.ReadAsync(first.TrackId))!;
+
+        var artist = await editor.SaveTrackAsync(first.TrackId, form.Tags with { Artist = "ДДТ" }, form.Tags);
+        Assert.That(_rig.TagsOf(PathOf(first.FileId)).Artists, Is.EqualTo(new[] { "ДДТ" }));
+        await artist.Undo.UndoAsync();
+        Assert.That(_rig.TagsOf(PathOf(first.FileId)).Artists, Is.EqualTo(new[] { "Кино", "Аквариум" }), "not only the first of them");
+    }
+
+    [Test]
+    public async Task AFileThatRefusesTheWriteIsReportedAndTheLibraryStaysAsItWas()
+    {
+        var (fileId, trackId, path) = await _rig.ImportAsync("Song", "Artist");
+        var before = File.ReadAllBytes(path);
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        _rig.Files.CopyFailure = new IOException("read-only");
+
+        var outcome = await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Named" }, form.Tags);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Result, Is.EqualTo(OwnerTagResult.Failed));
+            Assert.That(outcome.Changed, Is.Zero);
+            Assert.That(TitleOf(trackId), Is.EqualTo("Song"), "the library does not show what the file does not have");
+            Assert.That(File.ReadAllBytes(PathOf(fileId)), Is.EqualTo(before));
+        });
+    }
+
+    [Test]
+    public async Task AnAlbumTrackWithoutAPrimaryFileCountsAsNotChanged()
+    {
+        var first = await _rig.ImportAsync("One", "Unknown", album: "Album", trackNo: 1);
+        var second = await _rig.ImportAsync("Two", "Unknown", album: "Album", trackNo: 2);
+        var release = _rig.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", first.TrackId)));
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track_file SET is_primary = 0 WHERE track_id = @t", ("@t", second.TrackId)));
+        var editor = Editor();
+        var form = (await editor.ReadAsync(first.TrackId))!;
+
+        var outcome = await editor.SaveAlbumAsync(release, form.Tags with { AlbumArtist = "Кино" }, form.Tags);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((outcome.Changed, outcome.Failed), Is.EqualTo((1, 1)), "«Изменено 1 из 2 · 1 не удалось»");
+            Assert.That(outcome.Files.Single(f => !f.Changed).TrackId, Is.EqualTo(second.TrackId));
+            Assert.That(outcome.Files.Single(f => !f.Changed).Title, Is.EqualTo("Two"), "the failed file is named");
+        });
+    }
+
+    [Test]
+    public async Task AScanAndASecondEditBetweenTheMoveAndTheCommitWaitForTheFirstEdit()
+    {
+        var (fileId, trackId, _) = await _rig.ImportAsync("Song", "Old Artist", album: "Album", year: 2001, trackNo: 1);
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        Task? scan = null;
+        Task<OwnerTagOutcome>? second = null;
+        _rig.Files.AfterMove = (_, _) =>
+        {
+            if (scan is not null)
+            {
+                return;
+            }
+
+            // The file is on its new path and the library does not know it yet: a scan and another edit come exactly now.
+            scan = Task.Run(() => _rig.Library.ScanAsync());
+            second = Task.Run(() => editor.SaveTrackAsync(trackId, form.Tags with { Genre = "Rock" }, form.Tags));
+            Thread.Sleep(200);
+        };
+
+        var first = await editor.SaveTrackAsync(trackId, form.Tags with { Artist = "New Artist" }, form.Tags);
+        await scan!;
+        await second!;
+        _rig.Files.AfterMove = null;
+
+        var path = PathOf(fileId);
+        var tags = _rig.TagsOf(path);
+        Assert.Multiple(() =>
+        {
+            Assert.That(first.Result, Is.EqualTo(OwnerTagResult.Saved));
+            Assert.That(path, Is.EqualTo(_rig.Library.Lib("New Artist", "2001 - Album", "01 - Song.mp3")));
+            Assert.That((tags.Artists.Single(), tags.Genres.SingleOrDefault()), Is.EqualTo(("New Artist", "Rock")), "the second edit kept the first");
+            Assert.That(_rig.Library.Count("SELECT count(*) FROM track"), Is.EqualTo(1), "the scan did not see the moved file as a new one");
+            Assert.That(_rig.Library.Count("SELECT count(*) FROM file"), Is.EqualTo(1));
+            Assert.That(Directory.EnumerateFiles(_rig.Library.LibraryRoot, "*.mp3", SearchOption.AllDirectories).ToList(), Is.EqualTo(new[] { path }));
+        });
+    }
+
+    [Test]
+    public void APictureOtherThanJpegOrPngIsRefusedOnItsOriginalBytes()
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(40, 40);
+        using var webp = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 90);
+        Assert.Multiple(() =>
+        {
+            Assert.That(OwnerTagEditor.PrepareCover(webp.ToArray()), Is.Null, "a WebP the system picker could open is still not JPEG or PNG");
+            Assert.That(OwnerTagEditor.PrepareCover([]), Is.Null);
+            Assert.That(OwnerTagEditor.PrepareCover(new byte[OwnerTagEditor.MaxPictureBytes + 1]), Is.Null, "too large to read");
+        });
+    }
+
+    [Test]
+    public void ALargePictureIsScaledDownToTheCoverSide()
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(2400, 1600);
+        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var cover = OwnerTagEditor.PrepareCover(png.ToArray())!;
+        var probe = ImageProbe.TryRead(cover)!;
+
+        Assert.That((probe.Mime, probe.Width, probe.Height), Is.EqualTo(("image/jpeg", 1200, 800)));
+    }
+
+    private string PathOf(long fileId) => _rig.Library.Read(c => c.Scalar<string>("SELECT path FROM file WHERE id = @f", ("@f", fileId)))!;
+
+    private string? ArtistOf(long trackId) => _rig.Library.Read(c => c.Scalar<string>(
+        """
+        SELECT a.name FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary'
+        JOIN artist a ON a.id = ra.artist_id WHERE t.id = @t ORDER BY ra.position LIMIT 1
+        """, ("@t", trackId)));
+
+    private string? TitleOf(long trackId) => _rig.Library.Read(c => c.Scalar<string>(
+        "SELECT coalesce(t.title_override, r.title) FROM track t JOIN recording r ON r.id = t.recording_id WHERE t.id = @t", ("@t", trackId)));
+
+    private static string Sha(string path) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+}

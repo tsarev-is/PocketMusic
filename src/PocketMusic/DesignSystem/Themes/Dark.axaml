@@ -1,0 +1,26 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Bg.Base" Color="#0B0C0F" />
+    <SolidColorBrush x:Key="Surface1" Color="#14161B" />
+    <SolidColorBrush x:Key="Surface2" Color="#1C1F26" />
+    <SolidColorBrush x:Key="Surface.OnSheet" Color="#686F7C" />
+    <SolidColorBrush x:Key="Surface.OnSheet.Pressed" Color="#636A77" />
+    <StaticResource x:Key="ChipBackground" ResourceKey="Surface2" />
+    <StaticResource x:Key="SecondaryButtonBackground" ResourceKey="Surface2" />
+    <SolidColorBrush x:Key="Surface3" Color="#262A33" />
+    <StaticResource x:Key="ChipAndSecondaryPressedBackground" ResourceKey="Surface3" />
+    <SolidColorBrush x:Key="Line.Divider" Color="#14FFFFFF" />
+    <SolidColorBrush x:Key="Text.Primary" Color="#F2F3F5" />
+    <SolidColorBrush x:Key="Text.Secondary" Color="#A9AFBA" />
+    <SolidColorBrush x:Key="Text.Tertiary" Color="#8C93A0" />
+    <SolidColorBrush x:Key="Text.Disabled" Color="#61F2F3F5" />
+    <SolidColorBrush x:Key="Accent.Default" Color="#8AB4FF" />
+    <SolidColorBrush x:Key="Accent" Color="#8AB4FF" />
+    <SolidColorBrush x:Key="Accent.Label" Color="#0B0C0F" />
+    <SolidColorBrush x:Key="State.Success" Color="#4ADE80" />
+    <SolidColorBrush x:Key="State.Warning" Color="#FBBF24" />
+    <SolidColorBrush x:Key="State.Error" Color="#F87171" />
+    <!-- The snackbar stands out from any surface under it, a sheet included. -->
+    <SolidColorBrush x:Key="Surface.Inverse" Color="#E2E5EA" />
+    <SolidColorBrush x:Key="Text.Inverse" Color="#111318" />
+    <SolidColorBrush x:Key="Accent.Inverse" Color="#2F5FD0" />
+</ResourceDictionary>

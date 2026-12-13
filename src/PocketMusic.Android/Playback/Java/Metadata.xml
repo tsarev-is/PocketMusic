@@ -1,0 +1,6 @@
+<metadata>
+    <!-- Map the covariant Java override to Media3's corresponding binding method. -->
+    <attr path="/api/package[@name='com.pocketmusic.playback']/class[@name='PlaybackLibraryService']/method[@name='onGetSession']" name="managedName">OnGetSessionFromMediaLibraryService</attr>
+    <!-- This override is dispatched within Java. The Android binding generator emits it as a hidden member. -->
+    <remove-node path="/api/package[@name='com.pocketmusic.playback']/class[@name='PlaybackRenderersFactory']/method[@name='buildAudioRenderers']" />
+</metadata>

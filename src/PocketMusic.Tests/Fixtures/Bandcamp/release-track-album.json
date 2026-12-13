@@ -1,0 +1,100 @@
+{
+  "type": "a",
+  "release_date": 1148860800,
+  "free_download": false,
+  "has_digital_download": true,
+  "is_set_price": false,
+  "price": 5.0,
+  "is_preorder": false,
+  "id": 102,
+  "title": "Second Signal",
+  "band": {
+    "band_id": 11,
+    "name": "Atlas Field"
+  },
+  "tralbum_artist": "Atlas Field",
+  "album_id": 102,
+  "album_title": "Second Signal",
+  "bandcamp_url": "https://artist-11.bandcamp.com/album/release-102",
+  "art_id": 2102,
+  "tracks": [
+    {
+      "is_streamable": true,
+      "duration": 301.413,
+      "track_id": 10201,
+      "title": "Track 1",
+      "band_name": "Atlas Field",
+      "album_id": 102,
+      "track_num": 1,
+      "track_url": "https://artist-11.bandcamp.com/track/track-10201",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10201&ts=100&t=example"
+      }
+    },
+    {
+      "is_streamable": true,
+      "duration": 320.733,
+      "track_id": 10202,
+      "title": "Track 2",
+      "band_name": "Atlas Field",
+      "album_id": 102,
+      "track_num": 2,
+      "track_url": "https://artist-11.bandcamp.com/track/track-10202",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10202&ts=100&t=example"
+      }
+    },
+    {
+      "is_streamable": true,
+      "duration": 69.9067,
+      "track_id": 10203,
+      "title": "Track 3",
+      "band_name": "Atlas Field",
+      "album_id": 102,
+      "track_num": 3,
+      "track_url": "https://artist-11.bandcamp.com/track/track-10203",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10203&ts=100&t=example"
+      }
+    },
+    {
+      "is_streamable": true,
+      "duration": 340.133,
+      "track_id": 10204,
+      "title": "Track 4",
+      "band_name": "Atlas Field",
+      "album_id": 102,
+      "track_num": 4,
+      "track_url": "https://artist-11.bandcamp.com/track/track-10204",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10204&ts=100&t=example"
+      }
+    },
+    {
+      "is_streamable": true,
+      "duration": 91.1467,
+      "track_id": 10205,
+      "title": "Track 5",
+      "band_name": "Atlas Field",
+      "album_id": 102,
+      "track_num": 5,
+      "track_url": "https://artist-11.bandcamp.com/track/track-10205",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10205&ts=100&t=example"
+      }
+    },
+    {
+      "is_streamable": true,
+      "duration": 559.32,
+      "track_id": 10206,
+      "title": "Track 6",
+      "band_name": "Atlas Field",
+      "album_id": 102,
+      "track_num": 6,
+      "track_url": "https://artist-11.bandcamp.com/track/track-10206",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10206&ts=100&t=example"
+      }
+    }
+  ]
+}

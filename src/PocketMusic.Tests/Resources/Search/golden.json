@@ -1,0 +1,2252 @@
+{
+"artists": [],
+"tracks": [
+{
+"title": "Airbag",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Paranoid Android",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Subterranean Homesick Alien",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Exit Music (For a Film)",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Let Down",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Karma Police",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "Fitter Happier",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 7
+},
+{
+"title": "Electioneering",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 8
+},
+{
+"title": "Climbing Up the Walls",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 9
+},
+{
+"title": "No Surprises",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 10
+},
+{
+"title": "Lucky",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 11
+},
+{
+"title": "The Tourist",
+"artist": "Radiohead",
+"album": "OK Computer",
+"genre": "Rock",
+"no": 12
+},
+{
+"title": "Everything In Its Right Place",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Kid A",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "The National Anthem",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "How to Disappear Completely",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Treefingers",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Optimistic",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "In Limbo",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 7
+},
+{
+"title": "Idioteque",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 8
+},
+{
+"title": "Morning Bell",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 9
+},
+{
+"title": "Motion Picture Soundtrack",
+"artist": "Radiohead",
+"album": "Kid A",
+"genre": "Rock",
+"no": 10
+},
+{
+"title": "New Born",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Bliss",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Space Dementia",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Hyper Music",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Plug In Baby",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Citizen Erased",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "Micro Cuts",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 7
+},
+{
+"title": "Screenager",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 8
+},
+{
+"title": "Darkshines",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 9
+},
+{
+"title": "Feeling Good",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 10
+},
+{
+"title": "Megalomania",
+"artist": "Muse",
+"album": "Origin of Symmetry",
+"genre": "Rock",
+"no": 11
+},
+{
+"title": "Apocalypse Please",
+"artist": "Muse",
+"album": "Absolution",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Time Is Running Out",
+"artist": "Muse",
+"album": "Absolution",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Sing for Absolution",
+"artist": "Muse",
+"album": "Absolution",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Stockholm Syndrome",
+"artist": "Muse",
+"album": "Absolution",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Hysteria",
+"artist": "Muse",
+"album": "Absolution",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Thoughts of a Dying Atheist",
+"artist": "Muse",
+"album": "Absolution",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "Endlessly",
+"artist": "Muse",
+"album": "Absolution",
+"genre": "Rock",
+"no": 7
+},
+{
+"title": "Monotronic",
+"artist": "Museum of Love",
+"album": "Museum of Love",
+"genre": "Электроника",
+"no": 1
+},
+{
+"title": "Down by the Sea",
+"artist": "Museum of Love",
+"album": "Museum of Love",
+"genre": "Электроника",
+"no": 2
+},
+{
+"title": "Neon Lights",
+"artist": "Museum of Love",
+"album": "Museum of Love",
+"genre": "Электроника",
+"no": 3
+},
+{
+"title": "Night Walk",
+"artist": "Museum of Love",
+"album": "Museum of Love",
+"genre": "Электроника",
+"no": 4
+},
+{
+"title": "Slow Motion",
+"artist": "Museum of Love",
+"album": "Museum of Love",
+"genre": "Электроника",
+"no": 5
+},
+{
+"title": "Sehnsucht",
+"artist": "Rammstein",
+"album": "Sehnsucht",
+"genre": "Metal",
+"no": 1
+},
+{
+"title": "Engel",
+"artist": "Rammstein",
+"album": "Sehnsucht",
+"genre": "Metal",
+"no": 2
+},
+{
+"title": "Tier",
+"artist": "Rammstein",
+"album": "Sehnsucht",
+"genre": "Metal",
+"no": 3
+},
+{
+"title": "Bück dich",
+"artist": "Rammstein",
+"album": "Sehnsucht",
+"genre": "Metal",
+"no": 4
+},
+{
+"title": "Du hast",
+"artist": "Rammstein",
+"album": "Sehnsucht",
+"genre": "Metal",
+"no": 5
+},
+{
+"title": "Bestrafe mich",
+"artist": "Rammstein",
+"album": "Sehnsucht",
+"genre": "Metal",
+"no": 6
+},
+{
+"title": "Klavier",
+"artist": "Rammstein",
+"album": "Sehnsucht",
+"genre": "Metal",
+"no": 7
+},
+{
+"title": "Rain",
+"artist": "The Beatles",
+"album": "Past Masters",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Paperback Writer",
+"artist": "The Beatles",
+"album": "Past Masters",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Day Tripper",
+"artist": "The Beatles",
+"album": "Past Masters",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "We Can Work It Out",
+"artist": "The Beatles",
+"album": "Past Masters",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Hey Bulldog",
+"artist": "The Beatles",
+"album": "Past Masters",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Help!",
+"artist": "The Beatles",
+"album": "Help!",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "The Night Before",
+"artist": "The Beatles",
+"album": "Help!",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "You've Got to Hide Your Love Away",
+"artist": "The Beatles",
+"album": "Help!",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "I Need You",
+"artist": "The Beatles",
+"album": "Help!",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Another Girl",
+"artist": "The Beatles",
+"album": "Help!",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Ticket to Ride",
+"artist": "The Beatles",
+"album": "Help!",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "Yesterday",
+"artist": "The Beatles",
+"album": "Help!",
+"genre": "Rock",
+"no": 7
+},
+{
+"title": "Drive My Car",
+"artist": "The Beatles",
+"album": "Rubber Soul",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Norwegian Wood",
+"artist": "The Beatles",
+"album": "Rubber Soul",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Nowhere Man",
+"artist": "The Beatles",
+"album": "Rubber Soul",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Michelle",
+"artist": "The Beatles",
+"album": "Rubber Soul",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Girl",
+"artist": "The Beatles",
+"album": "Rubber Soul",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "In My Life",
+"artist": "The Beatles",
+"album": "Rubber Soul",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "Building a Mystery",
+"artist": "Sarah McLachlan",
+"album": "Surfacing",
+"genre": "Pop",
+"no": 1
+},
+{
+"title": "Adia",
+"artist": "Sarah McLachlan",
+"album": "Surfacing",
+"genre": "Pop",
+"no": 2
+},
+{
+"title": "Angel",
+"artist": "Sarah McLachlan",
+"album": "Surfacing",
+"genre": "Pop",
+"no": 3
+},
+{
+"title": "Sweet Surrender",
+"artist": "Sarah McLachlan",
+"album": "Surfacing",
+"genre": "Pop",
+"no": 4
+},
+{
+"title": "Second Hand News",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Dreams",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Never Going Back Again",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Don't Stop",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Go Your Own Way",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Songbird",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "The Chain",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 7
+},
+{
+"title": "You Make Loving Fun",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 8
+},
+{
+"title": "Gold Dust Woman",
+"artist": "Fleetwood Mac",
+"album": "Rumours",
+"genre": "Rock",
+"no": 9
+},
+{
+"title": "Once",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Even Flow",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Alive",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Why Go",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Black",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Jeremy",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "Oceans",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 7
+},
+{
+"title": "Porch",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 8
+},
+{
+"title": "Garden",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 9
+},
+{
+"title": "Deep",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 10
+},
+{
+"title": "Release",
+"artist": "Pearl Jam",
+"album": "Ten",
+"genre": "Rock",
+"no": 11
+},
+{
+"title": "Intro",
+"artist": "The xx",
+"album": "xx",
+"genre": "Электроника",
+"no": 1
+},
+{
+"title": "VCR",
+"artist": "The xx",
+"album": "xx",
+"genre": "Электроника",
+"no": 2
+},
+{
+"title": "Crystalised",
+"artist": "The xx",
+"album": "xx",
+"genre": "Электроника",
+"no": 3
+},
+{
+"title": "Islands",
+"artist": "The xx",
+"album": "xx",
+"genre": "Электроника",
+"no": 4
+},
+{
+"title": "Heart Skipped a Beat",
+"artist": "The xx",
+"album": "xx",
+"genre": "Электроника",
+"no": 5
+},
+{
+"title": "Intro",
+"artist": "alt-J",
+"album": "An Awesome Wave",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Tessellate",
+"artist": "alt-J",
+"album": "An Awesome Wave",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Breezeblocks",
+"artist": "alt-J",
+"album": "An Awesome Wave",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Something Good",
+"artist": "alt-J",
+"album": "An Awesome Wave",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Matilda",
+"artist": "alt-J",
+"album": "An Awesome Wave",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Pray You Catch Me",
+"artist": "Beyoncé",
+"album": "Lemonade",
+"genre": "Pop",
+"no": 1
+},
+{
+"title": "Hold Up",
+"artist": "Beyoncé",
+"album": "Lemonade",
+"genre": "Pop",
+"no": 2
+},
+{
+"title": "Sorry",
+"artist": "Beyoncé",
+"album": "Lemonade",
+"genre": "Pop",
+"no": 3
+},
+{
+"title": "Formation",
+"artist": "Beyoncé",
+"album": "Lemonade",
+"genre": "Pop",
+"no": 4
+},
+{
+"title": "Freedom",
+"artist": "Beyoncé",
+"album": "Lemonade",
+"genre": "Pop",
+"no": 5
+},
+{
+"title": "Crazy in Love",
+"artist": "Beyoncé",
+"album": "Dangerously in Love",
+"genre": "Pop",
+"no": 1
+},
+{
+"title": "Naughty Girl",
+"artist": "Beyoncé",
+"album": "Dangerously in Love",
+"genre": "Pop",
+"no": 2
+},
+{
+"title": "Baby Boy",
+"artist": "Beyoncé",
+"album": "Dangerously in Love",
+"genre": "Pop",
+"no": 3
+},
+{
+"title": "Me, Myself and I",
+"artist": "Beyoncé",
+"album": "Dangerously in Love",
+"genre": "Pop",
+"no": 4
+},
+{
+"title": "Kickstart My Heart",
+"artist": "Mötley Crüe",
+"album": "Dr. Feelgood",
+"genre": "Metal",
+"no": 1
+},
+{
+"title": "Dr. Feelgood",
+"artist": "Mötley Crüe",
+"album": "Dr. Feelgood",
+"genre": "Metal",
+"no": 2
+},
+{
+"title": "Same Ol' Situation",
+"artist": "Mötley Crüe",
+"album": "Dr. Feelgood",
+"genre": "Metal",
+"no": 3
+},
+{
+"title": "Without You",
+"artist": "Mötley Crüe",
+"album": "Dr. Feelgood",
+"genre": "Metal",
+"no": 4
+},
+{
+"title": "Hunter",
+"artist": "Björk",
+"album": "Homogenic",
+"genre": "Электроника",
+"no": 1
+},
+{
+"title": "Jóga",
+"artist": "Björk",
+"album": "Homogenic",
+"genre": "Электроника",
+"no": 2
+},
+{
+"title": "Bachelorette",
+"artist": "Björk",
+"album": "Homogenic",
+"genre": "Электроника",
+"no": 3
+},
+{
+"title": "All Neon Like",
+"artist": "Björk",
+"album": "Homogenic",
+"genre": "Электроника",
+"no": 4
+},
+{
+"title": "Hells Bells",
+"artist": "AC/DC",
+"album": "Back in Black",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Back in Black",
+"artist": "AC/DC",
+"album": "Back in Black",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "You Shook Me All Night Long",
+"artist": "AC/DC",
+"album": "Back in Black",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Shoot to Thrill",
+"artist": "AC/DC",
+"album": "Back in Black",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Death on Two Legs",
+"artist": "Queen",
+"album": "A Night at the Opera",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Bohemian Rhapsody",
+"artist": "Queen",
+"album": "A Night at the Opera",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Love of My Life",
+"artist": "Queen",
+"album": "A Night at the Opera",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "I'm in Love with My Car",
+"artist": "Queen",
+"album": "A Night at the Opera",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Good Company",
+"artist": "Queen",
+"album": "A Night at the Opera",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Smells Like Teen Spirit",
+"artist": "Nirvana",
+"album": "Nevermind",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "In Bloom",
+"artist": "Nirvana",
+"album": "Nevermind",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Come as You Are",
+"artist": "Nirvana",
+"album": "Nevermind",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Lithium",
+"artist": "Nirvana",
+"album": "Nevermind",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Polly",
+"artist": "Nirvana",
+"album": "Nevermind",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Drain You",
+"artist": "Nirvana",
+"album": "Nevermind",
+"genre": "Rock",
+"no": 6
+},
+{
+"title": "Breed",
+"artist": "Nirvana",
+"album": "Nevermind",
+"genre": "Rock",
+"no": 7
+},
+{
+"title": "Battery",
+"artist": "Metallica",
+"album": "Master of Puppets",
+"genre": "Metal",
+"no": 1
+},
+{
+"title": "Master of Puppets",
+"artist": "Metallica",
+"album": "Master of Puppets",
+"genre": "Metal",
+"no": 2
+},
+{
+"title": "The Thing That Should Not Be",
+"artist": "Metallica",
+"album": "Master of Puppets",
+"genre": "Metal",
+"no": 3
+},
+{
+"title": "Welcome Home (Sanitarium)",
+"artist": "Metallica",
+"album": "Master of Puppets",
+"genre": "Metal",
+"no": 4
+},
+{
+"title": "Disposable Heroes",
+"artist": "Metallica",
+"album": "Master of Puppets",
+"genre": "Metal",
+"no": 5
+},
+{
+"title": "One More Time",
+"artist": "Daft Punk",
+"album": "Discovery",
+"genre": "Электроника",
+"no": 1
+},
+{
+"title": "Aerodynamic",
+"artist": "Daft Punk",
+"album": "Discovery",
+"genre": "Электроника",
+"no": 2
+},
+{
+"title": "Digital Love",
+"artist": "Daft Punk",
+"album": "Discovery",
+"genre": "Электроника",
+"no": 3
+},
+{
+"title": "Harder Better Faster Stronger",
+"artist": "Daft Punk",
+"album": "Discovery",
+"genre": "Электроника",
+"no": 4
+},
+{
+"title": "Veridis Quo",
+"artist": "Daft Punk",
+"album": "Discovery",
+"genre": "Электроника",
+"no": 5
+},
+{
+"title": "Kapital",
+"artist": "Lyapis Trubetskoy",
+"album": "Kapital",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Ya veru",
+"artist": "Lyapis Trubetskoy",
+"album": "Kapital",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Bud gotov",
+"artist": "Lyapis Trubetskoy",
+"album": "Kapital",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Marsh",
+"artist": "Lyapis Trubetskoy",
+"album": "Kapital",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Rynok",
+"artist": "Lyapis Trubetskoy",
+"album": "Kapital",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Алюминиевые огурцы",
+"artist": "Кино",
+"album": "Кино",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Транквилизатор",
+"artist": "Кино",
+"album": "Кино",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Дальше действовать будем мы",
+"artist": "Кино",
+"album": "Кино",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Гость",
+"artist": "Кино",
+"album": "Кино",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Группа крови",
+"artist": "Кино",
+"album": "Группа крови",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Закрой за мной дверь",
+"artist": "Кино",
+"album": "Группа крови",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Попробуй спеть вместе со мной",
+"artist": "Кино",
+"album": "Группа крови",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Война",
+"artist": "Кино",
+"album": "Группа крови",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Звезда по имени Солнце",
+"artist": "Кино",
+"album": "Группа крови",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Пачка сигарет",
+"artist": "Кино",
+"album": "Группа крови",
+"genre": "Рок",
+"no": 6
+},
+{
+"title": "Кукушка",
+"artist": "Кино",
+"album": "Группа крови",
+"genre": "Рок",
+"no": 7
+},
+{
+"title": "Спокойная ночь",
+"artist": "Кино",
+"album": "Группа крови",
+"genre": "Рок",
+"no": 8
+},
+{
+"title": "Прованс",
+"artist": "Ёлка",
+"album": "Точка на карте",
+"genre": "Поп",
+"no": 1
+},
+{
+"title": "Около тебя",
+"artist": "Ёлка",
+"album": "Точка на карте",
+"genre": "Поп",
+"no": 2
+},
+{
+"title": "На большом воздушном шаре",
+"artist": "Ёлка",
+"album": "Точка на карте",
+"genre": "Поп",
+"no": 3
+},
+{
+"title": "Точка на карте",
+"artist": "Ёлка",
+"album": "Точка на карте",
+"genre": "Поп",
+"no": 4
+},
+{
+"title": "Лето",
+"artist": "Ёлка",
+"album": "Точка на карте",
+"genre": "Поп",
+"no": 5
+},
+{
+"title": "Город — „Сад“",
+"artist": "Аквариум",
+"album": "Дети декабря",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Рождественская песня",
+"artist": "Аквариум",
+"album": "Дети декабря",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Сергей Иваныч",
+"artist": "Аквариум",
+"album": "Дети декабря",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Старик Козлодоев",
+"artist": "Аквариум",
+"album": "Дети декабря",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Колыбельная",
+"artist": "Кукрыниксы",
+"album": "Сказка",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Мёртвая царевна",
+"artist": "Кукрыниксы",
+"album": "Сказка",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Вальс",
+"artist": "Кукрыниксы",
+"album": "Сказка",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Праздник",
+"artist": "Кукрыниксы",
+"album": "Сказка",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Как на войне",
+"artist": "Агата Кристи",
+"album": "Опиум",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Опиум для никого",
+"artist": "Агата Кристи",
+"album": "Опиум",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Секрет",
+"artist": "Агата Кристи",
+"album": "Опиум",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Ковёр-вертолёт",
+"artist": "Агата Кристи",
+"album": "Опиум",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Моряк",
+"artist": "Агата Кристи",
+"album": "Опиум",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Выхода нет",
+"artist": "Сплин",
+"album": "Гранатовый альбом",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Романс",
+"artist": "Сплин",
+"album": "Гранатовый альбом",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Орбит без сахара",
+"artist": "Сплин",
+"album": "Гранатовый альбом",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Мое сердце",
+"artist": "Сплин",
+"album": "Гранатовый альбом",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Новые люди",
+"artist": "Сплин",
+"album": "Гранатовый альбом",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Утекай",
+"artist": "Мумий Тролль",
+"album": "Морская",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Невеста",
+"artist": "Мумий Тролль",
+"album": "Морская",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Владивосток 2000",
+"artist": "Мумий Тролль",
+"album": "Морская",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Дельфины",
+"artist": "Мумий Тролль",
+"album": "Морская",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Медведица",
+"artist": "Мумий Тролль",
+"album": "Морская",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Что такое осень",
+"artist": "ДДТ",
+"album": "Актриса весна",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Родина",
+"artist": "ДДТ",
+"album": "Актриса весна",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Дождь",
+"artist": "ДДТ",
+"album": "Актриса весна",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Осенняя",
+"artist": "ДДТ",
+"album": "Актриса весна",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Метель",
+"artist": "ДДТ",
+"album": "Актриса весна",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Скованные одной цепью",
+"artist": "Наутилус Помпилиус",
+"album": "Разлука",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Гуд бай Америка",
+"artist": "Наутилус Помпилиус",
+"album": "Разлука",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Взгляд с экрана",
+"artist": "Наутилус Помпилиус",
+"album": "Разлука",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Князь тишины",
+"artist": "Наутилус Помпилиус",
+"album": "Разлука",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Герой асфальта",
+"artist": "Ария",
+"album": "Герой асфальта",
+"genre": "Метал",
+"no": 1
+},
+{
+"title": "Улица роз",
+"artist": "Ария",
+"album": "Герой асфальта",
+"genre": "Метал",
+"no": 2
+},
+{
+"title": "Воля и разум",
+"artist": "Ария",
+"album": "Герой асфальта",
+"genre": "Метал",
+"no": 3
+},
+{
+"title": "Потерянный рай",
+"artist": "Ария",
+"album": "Герой асфальта",
+"genre": "Метал",
+"no": 4
+},
+{
+"title": "Полковнику никто не пишет",
+"artist": "Би-2",
+"album": "Би-2",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Варвара",
+"artist": "Би-2",
+"album": "Би-2",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Мой рок-н-ролл",
+"artist": "Би-2",
+"album": "Би-2",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Серебро",
+"artist": "Би-2",
+"album": "Би-2",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Экспонат",
+"artist": "Ленинград",
+"album": "Дачники",
+"genre": "Поп",
+"no": 1
+},
+{
+"title": "Дачники",
+"artist": "Ленинград",
+"album": "Дачники",
+"genre": "Поп",
+"no": 2
+},
+{
+"title": "Мне нужен ты",
+"artist": "Ленинград",
+"album": "Дачники",
+"genre": "Поп",
+"no": 3
+},
+{
+"title": "Кольщик",
+"artist": "Ленинград",
+"album": "Дачники",
+"genre": "Поп",
+"no": 4
+},
+{
+"title": "Районы-кварталы",
+"artist": "Звери",
+"album": "Районы-кварталы",
+"genre": "Поп",
+"no": 1
+},
+{
+"title": "Все что тебя касается",
+"artist": "Звери",
+"album": "Районы-кварталы",
+"genre": "Поп",
+"no": 2
+},
+{
+"title": "Просто такая сильная любовь",
+"artist": "Звери",
+"album": "Районы-кварталы",
+"genre": "Поп",
+"no": 3
+},
+{
+"title": "Брюнетка",
+"artist": "Звери",
+"album": "Районы-кварталы",
+"genre": "Поп",
+"no": 4
+},
+{
+"title": "Ариведерчи",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Не отпускай",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Прости меня моя любовь",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Искала",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Хочешь?",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Почему",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 6
+},
+{
+"title": "СПИД",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 7
+},
+{
+"title": "Бесконечность",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 8
+},
+{
+"title": "Мальчик",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 9
+},
+{
+"title": "Синоптики",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 10
+},
+{
+"title": "Зима",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 11
+},
+{
+"title": "Привет",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 12
+},
+{
+"title": "Ромашка",
+"artist": "Земфира",
+"album": "Земфира",
+"genre": "Рок",
+"no": 13
+},
+{
+"title": "Таял лёд",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Деньги",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Трафик",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Я тебя люблю",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Тебе",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Лето",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 6
+},
+{
+"title": "Дождь",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 7
+},
+{
+"title": "Красота",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 8
+},
+{
+"title": "Мой дом",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 9
+},
+{
+"title": "Небо",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 10
+},
+{
+"title": "Вечерний звон",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 11
+},
+{
+"title": "Побег",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 12
+},
+{
+"title": "Снег",
+"artist": "Земфира",
+"album": "Прости меня моя любовь",
+"genre": "Рок",
+"no": 13
+},
+{
+"title": "Забудь",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Разговор",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Реквием",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Земля",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Крым",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Прощай",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 6
+},
+{
+"title": "Огонь",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 7
+},
+{
+"title": "Утро",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 8
+},
+{
+"title": "Дальше",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 9
+},
+{
+"title": "Рассвет",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 10
+},
+{
+"title": "Тишина",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 11
+},
+{
+"title": "Ветер",
+"artist": "Земфира",
+"album": "Четырнадцать недель тишины",
+"genre": "Рок",
+"no": 12
+},
+{
+"title": "Вендетта",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 1
+},
+{
+"title": "Цветы",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 2
+},
+{
+"title": "Звёзды",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 3
+},
+{
+"title": "Чёрные дыры",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 4
+},
+{
+"title": "Одиночество",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 5
+},
+{
+"title": "Бабочки",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 6
+},
+{
+"title": "Письмо",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 7
+},
+{
+"title": "Тень",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 8
+},
+{
+"title": "Волна",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 9
+},
+{
+"title": "Спасибо",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 10
+},
+{
+"title": "Тоска",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 11
+},
+{
+"title": "Герой",
+"artist": "Земфира",
+"album": "Вендетта",
+"genre": "Рок",
+"no": 12
+},
+{
+"title": "Dancing Queen",
+"artist": "Abba",
+"album": "Arrival",
+"genre": "Pop",
+"no": 1
+},
+{
+"title": "Money Money Money",
+"artist": "Abba",
+"album": "Arrival",
+"genre": "Pop",
+"no": 2
+},
+{
+"title": "Knowing Me Knowing You",
+"artist": "Abba",
+"album": "Arrival",
+"genre": "Pop",
+"no": 3
+},
+{
+"title": "Fernando",
+"artist": "Abba",
+"album": "Arrival",
+"genre": "Pop",
+"no": 4
+},
+{
+"title": "Tiger",
+"artist": "Abba",
+"album": "Arrival",
+"genre": "Pop",
+"no": 5
+},
+{
+"title": "So Far Away",
+"artist": "Dire Straits",
+"album": "Brothers in Arms",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Money for Nothing",
+"artist": "Dire Straits",
+"album": "Brothers in Arms",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Walk of Life",
+"artist": "Dire Straits",
+"album": "Brothers in Arms",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Your Latest Trick",
+"artist": "Dire Straits",
+"album": "Brothers in Arms",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Why Worry",
+"artist": "Dire Straits",
+"album": "Brothers in Arms",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Black Dog",
+"artist": "Led Zeppelin",
+"album": "IV",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Rock and Roll",
+"artist": "Led Zeppelin",
+"album": "IV",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Stairway to Heaven",
+"artist": "Led Zeppelin",
+"album": "IV",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Misty Mountain Hop",
+"artist": "Led Zeppelin",
+"album": "IV",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Going to California",
+"artist": "Led Zeppelin",
+"album": "IV",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "In the Flesh",
+"artist": "Pink Floyd",
+"album": "The Wall",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Another Brick in the Wall",
+"artist": "Pink Floyd",
+"album": "The Wall",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Mother",
+"artist": "Pink Floyd",
+"album": "The Wall",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Comfortably Numb",
+"artist": "Pink Floyd",
+"album": "The Wall",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Hey You",
+"artist": "Pink Floyd",
+"album": "The Wall",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "Personal Jesus",
+"artist": "Depeche Mode",
+"album": "Violator",
+"genre": "Электроника",
+"no": 1
+},
+{
+"title": "Enjoy the Silence",
+"artist": "Depeche Mode",
+"album": "Violator",
+"genre": "Электроника",
+"no": 2
+},
+{
+"title": "Policy of Truth",
+"artist": "Depeche Mode",
+"album": "Violator",
+"genre": "Электроника",
+"no": 3
+},
+{
+"title": "World in My Eyes",
+"artist": "Depeche Mode",
+"album": "Violator",
+"genre": "Электроника",
+"no": 4
+},
+{
+"title": "Halo",
+"artist": "Depeche Mode",
+"album": "Violator",
+"genre": "Электроника",
+"no": 5
+},
+{
+"title": "Introitus",
+"artist": "Моцарт",
+"album": "Реквием",
+"genre": "Классика",
+"no": 1
+},
+{
+"title": "Kyrie",
+"artist": "Моцарт",
+"album": "Реквием",
+"genre": "Классика",
+"no": 2
+},
+{
+"title": "Dies irae",
+"artist": "Моцарт",
+"album": "Реквием",
+"genre": "Классика",
+"no": 3
+},
+{
+"title": "Tuba mirum",
+"artist": "Моцарт",
+"album": "Реквием",
+"genre": "Классика",
+"no": 4
+},
+{
+"title": "Lacrimosa",
+"artist": "Моцарт",
+"album": "Реквием",
+"genre": "Классика",
+"no": 5
+},
+{
+"title": "Январь",
+"artist": "Чайковский",
+"album": "Времена года",
+"genre": "Классика",
+"no": 1
+},
+{
+"title": "Февраль",
+"artist": "Чайковский",
+"album": "Времена года",
+"genre": "Классика",
+"no": 2
+},
+{
+"title": "Март",
+"artist": "Чайковский",
+"album": "Времена года",
+"genre": "Классика",
+"no": 3
+},
+{
+"title": "Апрель",
+"artist": "Чайковский",
+"album": "Времена года",
+"genre": "Классика",
+"no": 4
+},
+{
+"title": "Май",
+"artist": "Чайковский",
+"album": "Времена года",
+"genre": "Классика",
+"no": 5
+},
+{
+"title": "Июнь",
+"artist": "Чайковский",
+"album": "Времена года",
+"genre": "Классика",
+"no": 6
+},
+{
+"title": "Natural Mystic",
+"artist": "Bob Marley",
+"album": "Exodus",
+"genre": "Reggae",
+"no": 1
+},
+{
+"title": "So Much Things to Say",
+"artist": "Bob Marley",
+"album": "Exodus",
+"genre": "Reggae",
+"no": 2
+},
+{
+"title": "Exodus",
+"artist": "Bob Marley",
+"album": "Exodus",
+"genre": "Reggae",
+"no": 3
+},
+{
+"title": "Jamming",
+"artist": "Bob Marley",
+"album": "Exodus",
+"genre": "Reggae",
+"no": 4
+},
+{
+"title": "One Love",
+"artist": "Bob Marley",
+"album": "Exodus",
+"genre": "Reggae",
+"no": 5
+},
+{
+"title": "Foreword",
+"artist": "Linkin Park",
+"album": "Meteora",
+"genre": "Metal",
+"no": 1
+},
+{
+"title": "Don't Stay",
+"artist": "Linkin Park",
+"album": "Meteora",
+"genre": "Metal",
+"no": 2
+},
+{
+"title": "Somewhere I Belong",
+"artist": "Linkin Park",
+"album": "Meteora",
+"genre": "Metal",
+"no": 3
+},
+{
+"title": "Lying from You",
+"artist": "Linkin Park",
+"album": "Meteora",
+"genre": "Metal",
+"no": 4
+},
+{
+"title": "Numb",
+"artist": "Linkin Park",
+"album": "Meteora",
+"genre": "Metal",
+"no": 5
+},
+{
+"title": "Faint",
+"artist": "Linkin Park",
+"album": "Meteora",
+"genre": "Metal",
+"no": 6
+},
+{
+"title": "Don't Panic",
+"artist": "Coldplay",
+"album": "Parachutes",
+"genre": "Rock",
+"no": 1
+},
+{
+"title": "Shiver",
+"artist": "Coldplay",
+"album": "Parachutes",
+"genre": "Rock",
+"no": 2
+},
+{
+"title": "Yellow",
+"artist": "Coldplay",
+"album": "Parachutes",
+"genre": "Rock",
+"no": 3
+},
+{
+"title": "Trouble",
+"artist": "Coldplay",
+"album": "Parachutes",
+"genre": "Rock",
+"no": 4
+},
+{
+"title": "Sparks",
+"artist": "Coldplay",
+"album": "Parachutes",
+"genre": "Rock",
+"no": 5
+},
+{
+"title": "High Speed",
+"artist": "Coldplay",
+"album": "Parachutes",
+"genre": "Rock",
+"no": 6
+}
+],
+"playlists": [
+"Дорога",
+"Утренний бег",
+"Road Trip",
+"Ночные хиты",
+"Любимое для работы"
+]
+}

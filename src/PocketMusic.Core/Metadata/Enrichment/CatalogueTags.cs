@@ -1,0 +1,122 @@
+using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Library.Tags;
+
+namespace PocketMusic.Core.Metadata.Enrichment;
+
+/// <summary>
+/// The tags of a file as the library has them, for an owner edit made while the file cannot be read (the folder grant is gone): the edit
+/// goes over these values in the catalogue, and the file is read again once its write is done.
+/// </summary>
+internal static class CatalogueTags
+{
+    /// <summary>
+    /// Reads the catalogue values of one file.
+    /// </summary>
+    /// <param name="c">
+    /// A connection.
+    /// </param>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// The facts of the file, its tags and its SHA-256; <see langword="null"/> for an unknown file or an unknown container.
+    /// </returns>
+    internal static (FileFacts Facts, TagSnapshot Tags, string? Sha)? Read(SqliteConnection c, long fileId)
+    {
+        var rows = c.Query(
+            """
+            SELECT f.path, f.size, f.mtime, f.sha256, f.container, f.codec, f.bitrate, f.sample_rate, f.bit_depth, f.channels, f.duration_ms,
+                f.rg_track_gain, f.rg_track_peak, f.rg_album_gain, f.rg_album_peak,
+                coalesce(t.title_override, rec.title), rec.mbid, rec.isrc, r.title, aa.name, aa.kind, aa.mbid, r.date, r.mbid, g.mbid,
+                t.track_no, t.disc_no, r.disc_count, a.sha256, a.mime, a.width, a.height, t.id, rec.id, r.source_edition
+            FROM file f
+            JOIN track_file tf ON tf.file_id = f.id
+            JOIN track t ON t.id = tf.track_id
+            JOIN recording rec ON rec.id = t.recording_id
+            LEFT JOIN release r ON r.id = t.release_id
+            LEFT JOIN release_group g ON g.id = r.release_group_id
+            LEFT JOIN artist aa ON aa.id = r.album_artist_id
+            LEFT JOIN artwork a ON a.id = f.artwork_id
+            WHERE f.id = @f
+            ORDER BY tf.is_primary DESC, t.id
+            LIMIT 1
+            """,
+            r => new
+            {
+                Path = r.GetString(0), Size = r.GetInt64(1), Mtime = r.GetInt64(2), Sha = r.GetStringOrNull(3), Container = r.GetString(4),
+                Codec = r.GetString(5), Bitrate = r.GetInt32OrNull(6), Rate = r.GetInt32OrNull(7), Depth = r.GetInt32OrNull(8), Channels = r.GetInt32OrNull(9),
+                Duration = r.GetInt64OrNull(10), TrackGain = r.GetDoubleOrNull(11), TrackPeak = r.GetDoubleOrNull(12), AlbumGain = r.GetDoubleOrNull(13),
+                AlbumPeak = r.GetDoubleOrNull(14), Title = r.GetString(15), RecordingMbid = r.GetStringOrNull(16), Isrc = r.GetStringOrNull(17),
+                Album = r.GetStringOrNull(18), AlbumArtist = r.GetStringOrNull(19), AlbumArtistKind = r.GetStringOrNull(20),
+                AlbumArtistMbid = r.GetStringOrNull(21), Date = r.GetStringOrNull(22), ReleaseMbid = r.GetStringOrNull(23), GroupMbid = r.GetStringOrNull(24),
+                TrackNo = r.GetInt32OrNull(25), DiscNo = r.GetInt32OrNull(26), DiscCount = r.GetInt32OrNull(27),
+                Artwork = r.GetStringOrNull(28) is { } sha ? new ArtworkFacts(sha, r.GetString(29), r.GetInt32OrNull(30), r.GetInt32OrNull(31)) : null,
+                TrackId = r.GetInt64(32), RecordingId = r.GetInt64(33), Edition = r.GetStringOrNull(34),
+            },
+            ("@f", fileId));
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        var row = rows[0];
+        var kind = row.Container switch
+        {
+            "mp3" => ContainerKind.Mp3,
+            "mp4" => ContainerKind.Mp4,
+            "flac" => ContainerKind.Flac,
+            "ogg" => ContainerKind.Ogg,
+            "webm" => ContainerKind.WebM,
+            _ => (ContainerKind?)null,
+        };
+        if (kind is null)
+        {
+            return null;
+        }
+
+        var artists = c.Query(
+            """
+            SELECT a.name, a.kind, a.mbid FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+            WHERE ra.recording_id = @r AND ra.role = 'primary' ORDER BY ra.position
+            """, r => (Name: r.GetString(0), Kind: r.GetString(1), Mbid: r.GetStringOrNull(2)), ("@r", row.RecordingId));
+        var named = artists.Where(a => a.Kind != "unknown").ToList();
+        var genres = c.Query("SELECT genre FROM track_genre WHERE track_id = @t ORDER BY genre", r => r.GetString(0), ("@t", row.TrackId));
+        var year = row.Date is { Length: >= 4 } date && int.TryParse(date.AsSpan(0, 4), out var parsed) ? parsed : (int?)null;
+        var compilation = row.AlbumArtistKind == "various";
+        var tags = new TagSnapshot
+        {
+            Title = row.Title,
+            Artists = named.Select(a => a.Name).ToList(),
+            ArtistMbid = named.FirstOrDefault().Mbid,
+            Album = row.Album,
+            AlbumArtist = row.AlbumArtistKind is "normal" ? row.AlbumArtist : compilation ? TrackDescriptor.VariousArtistsName : null,
+            AlbumArtistMbid = row.AlbumArtistKind is "normal" ? row.AlbumArtistMbid : null,
+            IsCompilation = compilation,
+            Date = row.Date,
+            Year = year,
+            TrackNumber = row.TrackNo,
+            DiscNumber = row.DiscNo,
+            DiscTotal = row.DiscCount,
+            Genres = genres,
+            RecordingMbid = row.RecordingMbid,
+            ReleaseMbid = row.ReleaseMbid,
+            ReleaseGroupMbid = row.GroupMbid,
+            Isrc = row.Isrc,
+            DurationMs = row.Duration,
+            Bitrate = row.Bitrate,
+            SampleRate = row.Rate,
+            BitDepth = row.Depth,
+            Channels = row.Channels,
+            RgTrackGain = row.TrackGain,
+            RgTrackPeak = row.TrackPeak,
+            RgAlbumGain = row.AlbumGain,
+            RgAlbumPeak = row.AlbumPeak,
+            Artwork = row.Artwork,
+            SourceEdition = row.Edition,
+        };
+        var sniff = SniffResult.Ok(kind.Value, row.Codec, row.Rate, row.Channels);
+        return (new FileFacts(row.Path, row.Size, row.Mtime, sniff), tags, row.Sha);
+    }
+}

@@ -1,0 +1,646 @@
+{
+ "collection": [
+  {
+   "id": 693332587,
+   "kind": "track",
+   "title": "Выхода нет",
+   "duration": 237552,
+   "full_duration": 237558,
+   "genre": "Alternative Rock",
+   "created_at": "2019-10-09T17:12:54Z",
+   "display_date": "2019-10-09T17:12:54Z",
+   "release_date": "2025-03-29T00:00:00Z",
+   "downloadable": true,
+   "has_downloads_left": false,
+   "playback_count": 3958363,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-30/vykhoda-net",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 693332587,
+    "artist": "Сплин"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:693332587/37521dd9-0dbb-4d88-b554-2f8100281ec7/stream/hls",
+      "preset": "aac_160k",
+      "duration": 237552,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:693332587/b3e0738d-67a8-4773-9fc6-e3c156be2f41/stream/hls",
+      "preset": "aac_96k",
+      "duration": 237552,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:693332587/df8ba0f3-68d4-46ed-beb3-202af58ab2a8/stream/hls",
+      "preset": "abr_sq",
+      "duration": 237552,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 714336253,
+   "user": {
+    "id": 714336253,
+    "kind": "user",
+    "username": "uploader 30",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-30",
+    "permalink_url": "https://soundcloud.com/uploader-30",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 43,
+    "playlist_count": 1,
+    "followers_count": 13130
+   }
+  },
+  {
+   "id": 1409666920,
+   "kind": "track",
+   "title": "Выхода нет",
+   "duration": 227676,
+   "full_duration": 227683,
+   "genre": "Rock",
+   "created_at": "2022-12-24T20:17:55Z",
+   "display_date": "1998-04-01T00:00:00Z",
+   "release_date": "1998-04-01T00:00:00Z",
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 25901,
+   "policy": "MONETIZE",
+   "monetization_model": "AD_SUPPORTED",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-31/vyxoda-net",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 1409666920,
+    "artist": "Сплин",
+    "album_title": "Гранатовый альбом",
+    "release_title": "Выхода нет",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1409666920/0c3a92ba-e0b2-43fa-a6d3-6135d0d8f9c4/stream/cbc-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 227676,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1409666920/0c3a92ba-e0b2-43fa-a6d3-6135d0d8f9c4/stream/ctr-encrypted-hls",
+      "preset": "aac_160k",
+      "duration": 227676,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1409666920/31f68b06-3074-4f90-a3ff-72fe1d9cd511/stream/cbc-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 227676,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1409666920/31f68b06-3074-4f90-a3ff-72fe1d9cd511/stream/ctr-encrypted-hls",
+      "preset": "aac_96k",
+      "duration": 227676,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1409666920/263b88a0-0442-4a10-b2bf-eb777a250a39/stream/cbc-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 227676,
+      "snipped": false,
+      "format": {
+       "protocol": "cbc-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1409666920/263b88a0-0442-4a10-b2bf-eb777a250a39/stream/ctr-encrypted-hls",
+      "preset": "abr_sq",
+      "duration": 227676,
+      "snipped": false,
+      "format": {
+       "protocol": "ctr-encrypted-hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 809512240,
+   "user": {
+    "id": 809512240,
+    "kind": "user",
+    "username": "uploader 31",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-31",
+    "permalink_url": "https://soundcloud.com/uploader-31",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 103,
+    "playlist_count": 6,
+    "followers_count": 970
+   }
+  },
+  {
+   "id": 2298617009,
+   "kind": "track",
+   "title": "Сплин -Выхода нет rmx (Hyligan4ik)",
+   "duration": 220075,
+   "full_duration": 220055,
+   "genre": "Rock",
+   "created_at": "2026-04-08T06:07:09Z",
+   "display_date": "2026-04-08T06:07:09Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 4606,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-32/splin-vyxoda-net-rmx",
+   "artwork_url": null,
+   "publisher_metadata": null,
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2298617009/73ae46d7-fc5e-4911-a6ee-42f0f4a4f193/stream/hls",
+      "preset": "aac_96k",
+      "duration": 220075,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2298617009/8b986667-e8bd-4f4f-b9ee-49789b5c9934/stream/hls",
+      "preset": "abr_sq",
+      "duration": 220075,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1451769563,
+   "user": {
+    "id": 1451769563,
+    "kind": "user",
+    "username": "uploader 32",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-32",
+    "permalink_url": "https://soundcloud.com/uploader-32",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 40,
+    "playlist_count": 1,
+    "followers_count": 32
+   }
+  },
+  {
+   "id": 2308068371,
+   "kind": "track",
+   "title": "Выхода нет (СПЛИН cover by Cherdak)",
+   "duration": 175006,
+   "full_duration": 174994,
+   "genre": null,
+   "created_at": "2026-04-23T18:08:26Z",
+   "display_date": "2026-04-23T18:08:26Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 1695,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-33/vyxoda-net-splin-cover-by",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 2308068371
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2308068371/31193715-f0d1-45ac-bd28-e5aaae26c863/stream/hls",
+      "preset": "aac_160k",
+      "duration": 175006,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2308068371/9c8cf3ac-d82f-4478-9b62-70d2f98ee9fb/stream/hls",
+      "preset": "aac_96k",
+      "duration": 175006,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2308068371/ec84411a-5b0f-4f3a-887d-7f9f9b2b9a79/stream/hls",
+      "preset": "abr_sq",
+      "duration": 175006,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1284868779,
+   "user": {
+    "id": 1284868779,
+    "kind": "user",
+    "username": "uploader 33",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-33",
+    "permalink_url": "https://soundcloud.com/uploader-33",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 22,
+    "playlist_count": 0,
+    "followers_count": 148
+   }
+  },
+  {
+   "id": 2432684076,
+   "kind": "track",
+   "title": "Сплин - Выхода нет",
+   "duration": 226763,
+   "full_duration": 226716,
+   "genre": "",
+   "created_at": "2026-11-05T15:55:54Z",
+   "display_date": "2026-11-05T15:55:54Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 5,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-34/splin-vyxoda-net",
+   "artwork_url": null,
+   "publisher_metadata": {
+    "id": 2432684076,
+    "artist": "Алёна Казакова"
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2432684076/f24f6626-a754-4d3e-8e70-41b5e6393ecf/stream/hls",
+      "preset": "aac_160k",
+      "duration": 226763,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2432684076/c954f81c-ca80-4ea8-a03e-7ef739775920/stream/hls",
+      "preset": "aac_96k",
+      "duration": 226763,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2432684076/935f50f0-d1ff-4c23-a17a-1ab486013f7c/stream/hls",
+      "preset": "abr_sq",
+      "duration": 226763,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1772625042,
+   "user": {
+    "id": 1772625042,
+    "kind": "user",
+    "username": "uploader 34",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-34",
+    "permalink_url": "https://soundcloud.com/uploader-34",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 3,
+    "playlist_count": 1,
+    "followers_count": 0
+   }
+  },
+  {
+   "id": 2451048879,
+   "kind": "track",
+   "title": "сплин - выхода нет (mylancore)",
+   "duration": 216784,
+   "full_duration": 216737,
+   "genre": "",
+   "created_at": "2026-12-06T14:00:58Z",
+   "display_date": "2026-12-06T14:03:04Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 11,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-35/vyxoda-net-mylancore",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 2451048879
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2451048879/34e70402-ebb7-4bb6-a887-10b8700e898c/stream/hls",
+      "preset": "aac_160k",
+      "duration": 216784,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2451048879/8202c087-1053-4963-9cec-6c521e4498d4/stream/hls",
+      "preset": "aac_96k",
+      "duration": 216784,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:2451048879/fa6e0db0-df62-4c16-b7e2-66e55e57b9b8/stream/hls",
+      "preset": "abr_sq",
+      "duration": 216784,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 1499764735,
+   "user": {
+    "id": 1499764735,
+    "kind": "user",
+    "username": "uploader 35",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-35",
+    "permalink_url": "https://soundcloud.com/uploader-35",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 7,
+    "playlist_count": 2,
+    "followers_count": 1
+   }
+  },
+  {
+   "id": 883984552,
+   "kind": "track",
+   "title": "Выхода Нет (Cover на группу Сплин стиле Nickelback)",
+   "duration": 266542,
+   "full_duration": 266527,
+   "genre": "Alternative Rock",
+   "created_at": "2020-08-29T09:38:16Z",
+   "display_date": "2020-08-29T09:38:16Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 47836,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-36/vykhoda-net-cover-na-gruppu-splin-stile-nickelback",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 883984552,
+    "artist": "ROCK PRIVET",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:883984552/60d4fc9a-9a80-4033-bef9-66c7a3b90fab/stream/hls",
+      "preset": "aac_160k",
+      "duration": 266542,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:883984552/7a2823b7-4528-4e5b-bedb-bae0d0ffce78/stream/hls",
+      "preset": "aac_96k",
+      "duration": 266542,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:883984552/b16f12ed-da7f-4e51-9759-8a672de69fcf/stream/hls",
+      "preset": "abr_sq",
+      "duration": 266542,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 94606778,
+   "user": {
+    "id": 94606778,
+    "kind": "user",
+    "username": "uploader 36",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-36",
+    "permalink_url": "https://soundcloud.com/uploader-36",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 1,
+    "playlist_count": 1,
+    "followers_count": 12
+   }
+  },
+  {
+   "id": 1046292742,
+   "kind": "track",
+   "title": "Выхода Нет (Dj Jan Steen Remix) mp26.net",
+   "duration": 329999,
+   "full_duration": 329979,
+   "genre": "",
+   "created_at": "2021-05-10T17:56:40Z",
+   "display_date": "2021-05-10T17:56:40Z",
+   "release_date": null,
+   "downloadable": false,
+   "has_downloads_left": false,
+   "playback_count": 1402,
+   "policy": "MONETIZE",
+   "monetization_model": "BLACKBOX",
+   "streamable": true,
+   "public": true,
+   "sharing": "public",
+   "permalink_url": "https://soundcloud.com/uploader-37/vykhoda-net-dj-jan-steen-remix-mp26net",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000000000000-fixture-large.jpg",
+   "publisher_metadata": {
+    "id": 1046292742,
+    "artist": "Сплин",
+    "album_title": "mp26.net",
+    "contains_music": true
+   },
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1046292742/9cb90e01-26f6-4efc-9c60-3742ade6a928/stream/hls",
+      "preset": "aac_160k",
+      "duration": 329999,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1046292742/725cd1c0-a363-43e7-b97d-9c044c2d40d7/stream/hls",
+      "preset": "aac_96k",
+      "duration": 329999,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1046292742/4cf3e308-bbcc-4c53-93b6-be3f233b7892/stream/hls",
+      "preset": "abr_sq",
+      "duration": 329999,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "track_authorization": "redacted",
+   "user_id": 120433196,
+   "user": {
+    "id": 120433196,
+    "kind": "user",
+    "username": "uploader 37",
+    "full_name": "",
+    "verified": false,
+    "permalink": "uploader-37",
+    "permalink_url": "https://soundcloud.com/uploader-37",
+    "avatar_url": "https://i1.sndcdn.com/avatars-000000000000-fixture-large.jpg",
+    "track_count": 4,
+    "playlist_count": 0,
+    "followers_count": 63
+   }
+  }
+ ],
+ "total_results": 497,
+ "next_href": "https://api-v2.soundcloud.com/search/tracks?query_urn=soundcloud%3Asearch%3Afixture&limit=20&offset=20&q=%D0%A1%D0%BF%D0%BB%D0%B8%D0%BD%20%D0%92%D1%8B%D1%85%D0%BE%D0%B4%D0%B0%20%D0%BD%D0%B5%D1%82",
+ "query_urn": "soundcloud:search:fixture"
+}

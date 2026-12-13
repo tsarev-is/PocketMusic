@@ -1,0 +1,118 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Networking;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Podcasts;
+using PocketMusic.Podcasts;
+using PocketMusic.Tests.Library;
+
+namespace PocketMusic.Tests.Podcasts;
+
+internal sealed class PodcastRig : IAsyncDisposable
+{
+    internal const string Link = "https://show.example/feed";
+    internal TempLibrary Library { get; }
+    internal ExternalServices Services { get; }
+    internal OutboundJournal Journal { get; }
+    internal PodcastStore Store { get; }
+    internal PodcastRefresh Refresh { get; }
+    internal PodcastDownloads Downloads { get; }
+    internal PodcastSearchClient Search { get; }
+    internal PodcastViewModel Model { get; }
+    internal EpisodeStream Stream { get; }
+    internal Transport Http { get; } = new();
+    private readonly HttpClient _client;
+
+    internal static byte[] Fixture(string name) =>
+        File.ReadAllBytes(RepositoryPaths.File("src", "PocketMusic.Tests", "Podcasts", "Fixtures", name));
+
+    private PodcastRig(TempLibrary library)
+    {
+        Library = library;
+        var settings = new MemorySettings();
+        Services = new ExternalServices(settings, library.Writer);
+        Journal = new OutboundJournal(library.Writer, library.Time);
+        var boundary = new OutboundBoundary(Journal, Services, () => true, library.Log.For<OutboundBoundary>());
+        _client = new OutboundHttpClientFactory(boundary).CreateClient(Http);
+        Store = new PodcastStore(library.Writer, library.Time, Path.Combine(library.Root, "files", "podcasts"));
+        Stream = new EpisodeStream(boundary, Services, Journal, library.Log.For<EpisodeStream>());
+        Search = new PodcastSearchClient(_client, Services, library.Time);
+        Downloads = new PodcastDownloads(Store, _client, Services, settings, library.Log.For<PodcastDownloads>());
+        Refresh = new PodcastRefresh(Store, _client, Services, library.Time, Downloads, library.Log.For<PodcastRefresh>());
+        Model = new PodcastViewModel(Store, Refresh, Downloads, Search, new PodcastConsent(Services, library.Log.For<PodcastConsent>()),
+            library.Time, library.Log.For<PodcastViewModel>(), access: library.Storage, files: new LocalFileSystem());
+    }
+
+    internal static async Task<PodcastRig> CreateAsync(bool enabled = true, bool search = false)
+    {
+        var rig = new PodcastRig(await TempLibrary.CreateAsync());
+        await Task.WhenAll(rig.Services.Podcasts.Ready, rig.Services.PodcastSearch.Ready, rig.Services.PodcastNightRefresh.Ready);
+        if (enabled)
+            await rig.Services.Podcasts.SetAsync(true);
+        if (search)
+            await rig.Services.PodcastSearch.SetAsync(true);
+        return rig;
+    }
+
+    internal static byte[] Feed(int count = 1, bool cover = false)
+    {
+        var xml = new StringBuilder("<rss version='2.0' xmlns:itunes='http://www.itunes.com/dtds/podcast-1.0.dtd'><channel><title>Космос</title><itunes:author>Звёзды</itunes:author>");
+        if (cover)
+            xml.Append("<itunes:image href='https://cover.example/art'/>");
+        for (var i = 0; i < count; i++)
+            xml.Append($"<item><title>Эпизод {i}</title><guid>{i}</guid><pubDate>{DateTimeOffset.UnixEpoch.AddDays(i + 1):R}</pubDate>" +
+                $"<itunes:season>2</itunes:season><itunes:episode>{i}</itunes:episode><itunes:explicit>yes</itunes:explicit>" +
+                $"<itunes:duration>00:20:00</itunes:duration><enclosure type='audio/mpeg' length='6' url='http://audio.example/{i}'/></item>");
+        return Encoding.UTF8.GetBytes(xml.Append("</channel></rss>").ToString());
+    }
+
+    internal static HttpResponseMessage Reply(byte[] data, string type = "application/xml", HttpStatusCode status = HttpStatusCode.OK)
+    {
+        var response = new HttpResponseMessage(status) { Content = new ByteArrayContent(data) };
+        response.Content.Headers.ContentType = new(type);
+        return response;
+    }
+
+    internal sealed class Transport : HttpMessageHandler
+    {
+        internal ConcurrentQueue<Uri> Calls { get; } = new();
+        internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? Handler;
+        internal string Results = "normal";
+        internal int Items = 1;
+        internal bool Cover;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var uri = request.RequestUri!;
+            Calls.Enqueue(uri);
+            return Handler?.Invoke(request, token) ?? Task.FromResult(uri.Host switch
+            {
+                "itunes.apple.com" => Reply(Fixture("ITunesSearch/" + Results + ".json"), "application/json"),
+                "cover.example" => Reply([1, 2, 3], "image/png"),
+                "audio.example" => Reply("abcdef"u8.ToArray(), "audio/mpeg"),
+                _ => Reply(Feed(Items, Cover)),
+            });
+        }
+    }
+
+    internal sealed class Music : IPlayingTracks
+    {
+        public event EventHandler? Changed;
+        public bool IsInUse(long trackId) => false;
+        public long? PlayingTrackId { get; private set; }
+        public void Play()
+        {
+            PlayingTrackId = 1;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _client.Dispose();
+        await Library.DisposeAsync();
+    }
+}

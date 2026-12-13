@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PocketMusic.ViewModels"
+             x:Class="PocketMusic.Views.ExtractorSettingsView"
+             x:DataType="vm:ExtractorSettingsViewModel"
+             Background="{DynamicResource Bg.Base}">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.16}" MaxWidth="{StaticResource Size.AccessContent}">
+            <StackPanel Spacing="{StaticResource Space.8}">
+                <TextBlock x:Name="ActiveText" Classes="TextTitle2" Text="{Binding Active}" TextWrapping="Wrap" />
+                <TextBlock x:Name="PreviousText" Classes="TextBody" Text="{Binding Previous}" IsVisible="{Binding HasPrevious}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Text.Secondary}" />
+            </StackPanel>
+            <StackPanel Spacing="{StaticResource Space.8}" IsEnabled="{Binding CanChangeSettings}">
+                <TextBlock x:Name="ChannelLabel" Classes="TextBody" Text="{Binding ChannelLabel}" />
+                <RadioButton x:Name="StableChannel" Classes="choice" Content="{Binding StableLabel}"
+                             IsChecked="{Binding IsStable, Mode=TwoWay}" />
+                <RadioButton x:Name="NightlyChannel" Classes="choice" Content="{Binding NightlyLabel}"
+                             IsChecked="{Binding IsNightly, Mode=TwoWay}" />
+                <ContentControl x:Name="AutomaticCheck" HorizontalContentAlignment="Stretch" />
+            </StackPanel>
+            <StackPanel Spacing="{StaticResource Space.8}">
+                <TextBlock x:Name="CheckResultText" Classes="TextBody" Text="{Binding CheckResult}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <Button x:Name="CheckButton" Classes="primary" Content="{Binding CheckLabel}"
+                        Command="{Binding CheckCommand}" HorizontalAlignment="Stretch" />
+                <Button x:Name="RollbackButton" Content="{Binding RollbackLabel}"
+                        Command="{Binding RollbackCommand}" HorizontalAlignment="Stretch" MinHeight="{StaticResource Size.Touch}" />
+                <TextBlock x:Name="RollbackHintText" Classes="TextBody" Text="{Binding RollbackHint}" TextWrapping="Wrap"
+                           IsVisible="{Binding HasRollbackHint}" Foreground="{DynamicResource Text.Secondary}" />
+                <TextBlock Classes="TextBody" Text="{Binding RollbackError}" TextWrapping="Wrap"
+                           IsVisible="{Binding HasRollbackError}" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

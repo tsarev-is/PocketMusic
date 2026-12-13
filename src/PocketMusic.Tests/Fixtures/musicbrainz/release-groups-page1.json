@@ -1,0 +1,8 @@
+{
+  "release-group-count": 3,
+  "release-group-offset": 0,
+  "release-groups": [
+    { "id": "b1392450-e666-3926-a536-22c65f834433", "title": "OK Computer", "primary-type": "Album", "secondary-types": [], "first-release-date": "1997-05-21" },
+    { "id": "7f7ad7a5-4d3b-4d9c-9e06-0a1ba2b94f03", "title": "OK Computer OKNOTOK 1997 2017", "primary-type": "Album", "secondary-types": ["Compilation"], "first-release-date": "2017-06-23" }
+  ]
+}

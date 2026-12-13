@@ -1,0 +1,118 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+
+namespace PocketMusic.Core.Platform;
+
+internal sealed class SecretStore(string path, IDeviceKeyWrapper cipher, ILogger<SecretStore> logger) : ISecretStore
+{
+    private readonly Lock _gate = new();
+    private volatile string[]? _redactions;
+
+    public string Save(string value)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(value);
+        lock (_gate)
+        {
+            var values = Load();
+            var reference = Guid.NewGuid().ToString("N");
+            values.Add(reference, value);
+            Write(values);
+            return reference;
+        }
+    }
+
+    public string? Read(string reference)
+    {
+        try
+        {
+            lock (_gate)
+                return Load().GetValueOrDefault(reference);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
+        {
+            logger.LogWarning("Source credentials are unavailable ({ErrorType}).", exception.GetBaseException().GetType().Name);
+            return null;
+        }
+    }
+
+    public void Remove(string reference)
+    {
+        lock (_gate)
+        {
+            var values = Load();
+            if (values.Remove(reference))
+                Write(values);
+        }
+    }
+
+    internal string Redact(string message)
+    {
+        var redactions = _redactions;
+        if (redactions is null)
+        {
+            try
+            {
+                lock (_gate)
+                    redactions = _redactions ??= Redactions(Load());
+            }
+            catch (Exception)
+            {
+                // Storage or Keystore can be temporarily unavailable. Suppress the message and retry next time.
+                return "[скрыто]";
+            }
+        }
+
+        foreach (var secret in redactions)
+            message = message.Replace(secret, "[скрыто]", StringComparison.Ordinal);
+        return message;
+    }
+
+    private Dictionary<string, string> Load()
+    {
+        byte[] ciphertext;
+        try
+        {
+            ciphertext = File.ReadAllBytes(path);
+        }
+        catch (FileNotFoundException)
+        {
+            return [];
+        }
+
+        if (ciphertext.Length < 28 || cipher.Unwrap(ciphertext) is not { } plaintext)
+            return [];
+        try
+        {
+            return JsonSerializer.Deserialize(plaintext, SecretJson.Default.DictionaryStringString) ?? [];
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    private void Write(Dictionary<string, string> values)
+    {
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(values, SecretJson.Default.DictionaryStringString);
+        var temporary = path + ".tmp";
+        try
+        {
+            using (var stream = File.Create(temporary))
+            {
+                stream.Write(cipher.Wrap(plaintext));
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, path, overwrite: true);
+            _redactions = Redactions(values);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+            File.Delete(temporary);
+        }
+    }
+
+    private static string[] Redactions(Dictionary<string, string> values) =>
+        values.Values.OrderByDescending(value => value.Length).ToArray();
+}

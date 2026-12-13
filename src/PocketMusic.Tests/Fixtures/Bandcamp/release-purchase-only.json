@@ -1,0 +1,123 @@
+{
+  "type": "a",
+  "release_date": 1801180800,
+  "free_download": false,
+  "has_digital_download": true,
+  "is_set_price": false,
+  "price": 11.0,
+  "is_preorder": true,
+  "id": 103,
+  "title": "Lunar Recordings",
+  "band": {
+    "band_id": 12,
+    "name": "Lunar Dial"
+  },
+  "tralbum_artist": "Lunar Dial",
+  "album_id": 103,
+  "album_title": "Lunar Recordings",
+  "bandcamp_url": "https://artist-12.bandcamp.com/album/release-103",
+  "art_id": 2103,
+  "tracks": [
+    {
+      "is_streamable": false,
+      "duration": 319.785,
+      "track_id": 10301,
+      "title": "Track 1",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 1,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10301",
+      "streaming_url": null
+    },
+    {
+      "is_streamable": false,
+      "duration": 356.409,
+      "track_id": 10302,
+      "title": "Track 2",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 2,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10302",
+      "streaming_url": null
+    },
+    {
+      "is_streamable": false,
+      "duration": 328.571,
+      "track_id": 10303,
+      "title": "Track 3",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 3,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10303",
+      "streaming_url": null
+    },
+    {
+      "is_streamable": true,
+      "duration": 376.64,
+      "track_id": 10304,
+      "title": "Track 4",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 4,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10304",
+      "streaming_url": {
+        "mp3-128": "https://bandcamp.com/stream_redirect?enc=mp3-128&track_id=10304&ts=100&t=example"
+      }
+    },
+    {
+      "is_streamable": false,
+      "duration": 188.032,
+      "track_id": 10305,
+      "title": "Track 5",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 5,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10305",
+      "streaming_url": null
+    },
+    {
+      "is_streamable": false,
+      "duration": 379.409,
+      "track_id": 10306,
+      "title": "Track 6",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 6,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10306",
+      "streaming_url": null
+    },
+    {
+      "is_streamable": false,
+      "duration": 327.042,
+      "track_id": 10307,
+      "title": "Track 7",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 7,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10307",
+      "streaming_url": null
+    },
+    {
+      "is_streamable": false,
+      "duration": 290.9,
+      "track_id": 10308,
+      "title": "Track 8",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 8,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10308",
+      "streaming_url": null
+    },
+    {
+      "is_streamable": false,
+      "duration": 262.627,
+      "track_id": 10309,
+      "title": "Track 9",
+      "band_name": "Lunar Dial",
+      "album_id": 103,
+      "track_num": 9,
+      "track_url": "https://artist-12.bandcamp.com/track/track-10309",
+      "streaming_url": null
+    }
+  ]
+}

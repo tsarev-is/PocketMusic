@@ -1,0 +1,14 @@
+<rss xmlns:ns0="http://www.itunes.com/DTDs/Podcast-1.0.dtd" version="2.0">
+  <channel>
+    <title>Taverncast - Happy Hour in Your Head - Since 2005</title>
+    <ns0:image>href=http://www.taverncast.com/itunes-logo.png"&gt;</ns0:image>
+    <item>
+      <title>Taverncast 62 - Temporal Anomaly</title>
+      <enclosure url="http://www.podtrac.com/pts/redirect.mp3?http://www.taverncast.com/shows/taverncast-62.mp3" length="47160424" type="audio/mpeg" />
+      <guid>http://taverncast.com/shows/taverncast-62.mp3</guid>
+      <pubDate>07 Nov 2015 12:00:00 EST</pubDate>
+      <ns0:explicit>no</ns0:explicit>
+      <ns0:duration>1:09:50</ns0:duration>
+    </item>
+  </channel>
+</rss>

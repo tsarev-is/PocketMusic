@@ -1,0 +1,250 @@
+using PocketMusic.Android.Analysis;
+using PocketMusic.Android.Downloads;
+using PocketMusic.Android.Updates;
+using PocketMusic.Core.Acquisition;
+using Android.App;
+using Android.App.Job;
+using Android.Net;
+using Android.Net.Wifi;
+using PocketMusic.Core.Extractor;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Core.DataSafety.Backup;
+using PocketMusic.Core.Library;
+
+namespace PocketMusic.Android.Work;
+
+/// <summary>
+/// Runs periodic backup, extractor maintenance and automatic work in portions. Only the system may bind to the service.
+/// </summary>
+[Service(Name = "com.pocketmusic.MaintenanceJobService", Permission = "android.permission.BIND_JOB_SERVICE")]
+public class MaintenanceJobService : JobService
+{
+    private static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(5);
+    private readonly Dictionary<int, MaintenanceRun> _jobs = [];
+
+    /// <inheritdoc />
+    public override bool OnStartJob(JobParameters? parameters)
+    {
+        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or AppUpdateScheduler.JobId
+                or PodcastJobs.JobId or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
+            && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
+            && !AnalysisJobs.IsJob(parameters.JobId)))
+            return false;
+
+        var run = new MaintenanceRun();
+        lock (_jobs)
+            _jobs.Add(parameters.JobId, run);
+
+        _ = Task.Run(() => RunAsync(parameters, run));
+        return true;
+    }
+
+    /// <inheritdoc />
+    public override bool OnStopJob(JobParameters? parameters)
+    {
+        lock (_jobs)
+        {
+            if (parameters is not null && _jobs.Remove(parameters.JobId, out var run))
+            {
+                bool finishFile = parameters.JobId is AnalysisJobs.Imports or AnalysisJobs.Collection or AnalysisJobs.Sound &&
+                    (StopReason)parameters.StopReason is StopReason.ConstraintCharging or StopReason.ConstraintBatteryNotLow;
+                run.Stopping = finishFile ? run.Cancellation.CancelAsync() :
+                    Task.WhenAll(run.Cancellation.CancelAsync(), run.ActiveFile.CancelAsync());
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task RunAsync(JobParameters parameters, MaintenanceRun run)
+    {
+        using var cancellation = run.Cancellation;
+        using var activeFile = run.ActiveFile;
+        var services = MainApplication.Services;
+        var logger = services.GetRequiredService<ILogger<MaintenanceJobService>>();
+        var reschedule = false;
+        TimeSpan? analysisDelay = null;
+        TimeSpan? upgradeDelay = null;
+        TimeSpan? recheckDelay = null;
+        var editionsMade = false;
+        IDisposable? turn = null;
+        try
+        {
+            // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades and the recheck
+            // of the wishlist take the turn for each of their steps, the batches and the AcoustID lookups for their own requests; the backup,
+            // the decoding, the taste of the recommendations, the generated lists and the recaps need none.
+            if (parameters.JobId is not (UpgradeJobs.JobId or WishlistRecheckJobs.JobId or BackupScheduler.BackupJobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId
+                    or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
+                && !AnalysisJobs.IsJob(parameters.JobId)
+                && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
+                && (!EditionScheduler.IsJob(parameters.JobId) || EditionScheduler.UsesNetwork(parameters.JobId)))
+                turn = await services.GetRequiredService<PocketMusic.Core.Platform.BackgroundNetwork>().EnterAsync(cancellation.Token).ConfigureAwait(false);
+            if (parameters.JobId == DownloadJobService.AutomaticJobId)
+            {
+                await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(cancellation.Token).ConfigureAwait(false);
+                await services.GetRequiredService<DownloadRunner>().RunAsync(cancellation.Token, DownloadScope.Subscriptions)
+                    .WaitAsync(cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == PodcastJobs.JobId)
+                await services.GetRequiredService<PodcastJobs>().RunAsync(cancellation.Token).ConfigureAwait(false);
+            else if (parameters.JobId == UpgradeJobs.JobId)
+            {
+                // Until the work tells otherwise the job comes back: a failure must not stop the pilot until the next start of the app.
+                upgradeDelay = PocketMusic.Core.Upgrades.UpgradePilotWork.ConditionsRetry;
+                upgradeDelay = await services.GetRequiredService<UpgradeJobs>().RunAsync(cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == WishlistRecheckJobs.JobId)
+            {
+                // The system may stop the job at any item: the rest of the night belongs to it all the same.
+                recheckDelay = services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistRecheck.RecheckNight>().UntilRetry;
+                recheckDelay = await services.GetRequiredService<WishlistRecheckJobs>().RunAsync(cancellation.Token).ConfigureAwait(false);
+            }
+            else if (RecommendationScheduler.IsJob(parameters.JobId))
+            {
+                reschedule = await RecommendationScheduler.RunAsync(parameters.JobId, services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (EditionScheduler.IsJob(parameters.JobId))
+            {
+                editionsMade = await EditionScheduler.RunAsync(parameters.JobId, services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == RecapScheduler.JobId)
+            {
+                // Whatever goes wrong, the system runs it again, each time after a longer wait: the next issue may be a month away.
+                reschedule = true;
+                reschedule = await RecapScheduler.RunAsync(services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == FollowCheckScheduler.JobId)
+            {
+                reschedule = await FollowCheckScheduler.RunAsync(this, services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == ExtractorUpdateScheduler.JobId)
+            {
+                if (services.GetRequiredService<PocketMusic.Core.Acquisition.MaintenanceBatches>().IsTooWarm)
+                {
+                    // Automatic work waits while the phone is warm; the check runs again later.
+                    logger.LogInformation("Extractor update check deferred: the phone is warm.");
+                    reschedule = true;
+                }
+                else if (IsUnmeteredWifi())
+                {
+                    await services.GetRequiredService<ExtractorRuntime>().CheckAutomaticallyAsync(cancellation.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    logger.LogInformation("Extractor update check skipped because unmetered Wi-Fi is unavailable.");
+                    reschedule = true;
+                }
+            }
+            else if (parameters.JobId == AppUpdateScheduler.JobId)
+            {
+                var updater = services.GetRequiredService<PocketMusic.Core.Updates.AppUpdater>();
+                if (await updater.RunAutomaticallyAsync(cancellation.Token).ConfigureAwait(false) && updater.Version is { } version)
+                    services.GetRequiredService<AppUpdateNotifications>().Show(this, version);
+            }
+            else if (AnalysisJobs.IsJob(parameters.JobId))
+            {
+                reschedule = true;
+                analysisDelay = await services.GetRequiredService<AnalysisJobs>().RunAsync(parameters.JobId, cancellation.Token, activeFile.Token).ConfigureAwait(false);
+                reschedule = false;
+            }
+            else if (MaintenanceBatchScheduler.IsBatchJob(parameters.JobId))
+            {
+                // Portions with a saved cursor; a warm phone defers the rest to a later run of the job.
+                reschedule = await services.GetRequiredService<MaintenanceBatchScheduler>().RunAsync(parameters, cancellation.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                reschedule = await RunBackupAsync(services, logger, cancellation.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            logger.LogInformation("Maintenance job {JobId} was stopped.", parameters.JobId);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Maintenance job {JobId} failed.", parameters.JobId);
+        }
+        finally
+        {
+            turn?.Dispose();
+            lock (_jobs)
+            {
+                if (_jobs.GetValueOrDefault(parameters.JobId) == run)
+                {
+                    _jobs.Remove(parameters.JobId);
+                    JobFinished(parameters, reschedule);
+                    if (parameters.JobId == PodcastJobs.JobId)
+                        services.GetRequiredService<PodcastJobs>().Schedule(completed: true);
+                    if (EditionScheduler.IsJob(parameters.JobId)) EditionScheduler.Ended(this, services, parameters.JobId, editionsMade);
+                    if (parameters.JobId == RecapScheduler.JobId && !reschedule) RecapScheduler.Ended(this, services);
+                    if (analysisDelay is { } delay) services.GetRequiredService<AnalysisJobs>().Refresh(parameters.JobId, delay);
+                    if (upgradeDelay is { } next) services.GetRequiredService<UpgradeJobs>().Schedule(next);
+                    if (recheckDelay is { } night)
+                        services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistRecheck.WishlistRecheckService>().ScheduleNext(night);
+                }
+            }
+
+            try
+            {
+                await run.Stopping.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Stopping maintenance job {JobId} failed.", parameters.JobId);
+            }
+        }
+    }
+
+    private sealed class MaintenanceRun
+    {
+        public CancellationTokenSource Cancellation { get; } = new();
+        public CancellationTokenSource ActiveFile { get; } = new();
+        public Task Stopping { get; set; } = Task.CompletedTask;
+    }
+
+    private bool IsUnmeteredWifi()
+    {
+        var manager = (ConnectivityManager?)GetSystemService(ConnectivityService);
+        using var network = manager?.ActiveNetwork;
+        using var capabilities = manager?.GetNetworkCapabilities(network);
+        // Connectivity can still report the last Wi-Fi network while the radio is being disabled.
+        var wifi = (WifiManager?)GetSystemService(WifiService);
+        return capabilities?.HasTransport(TransportType.Wifi) == true
+            && capabilities.HasCapability(NetCapability.NotMetered)
+            && wifi?.IsWifiEnabled == true;
+    }
+
+    private static async Task<bool> RunBackupAsync(IServiceProvider services, ILogger logger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The job may start the process: wait for the start sequence to reach an outcome (not just for the database to open).
+            var collection = services.GetRequiredService<ICollectionStatus>();
+            var status = await BackupJobPolicy.WaitForOutcomeAsync(collection, StartTimeout, cancellationToken).ConfigureAwait(false);
+            if (BackupJobPolicy.ShouldRun(status))
+            {
+                if (services.GetRequiredService<PocketMusic.Core.Platform.IStorageAccess>().AwaitingUpgradeGrant) return true;
+                if (status == CollectionStatus.Ready)
+                    await services.GetRequiredService<PocketMusic.Core.DataSafety.Reconciliation.Reconciler>().Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+                // Without access the service itself records «no access» for both parts instead of the job exiting silently.
+                var result = await services.GetRequiredService<BackupService>().RunNowAsync(null, cancellationToken).ConfigureAwait(false);
+                return !result.Open.Written && result.Open.ErrorCode is BackupCodes.IoError or BackupCodes.NoSpace;
+            }
+            else
+            {
+                // A restore offer waits for the owner's answer (a snapshot of the empty library must not hide the copy), and a
+                // database that cannot be opened has nothing to save.
+                logger.LogInformation("The nightly snapshot is skipped: the collection is {Status}.", status);
+                return false;
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
+        {
+            logger.LogInformation("The nightly snapshot was stopped before it started or finished.");
+            return true;
+        }
+    }
+}

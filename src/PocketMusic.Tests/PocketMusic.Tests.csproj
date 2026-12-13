@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <IsPackable>false</IsPackable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <IsTestProject>true</IsTestProject>
+        <!-- Enforce the per-test deadline even when a dispatcher loop cannot observe cancellation. -->
+        <VSTestBlameHang>true</VSTestBlameHang>
+        <VSTestBlameHangTimeout>120s</VSTestBlameHangTimeout>
+        <VSTestBlameHangDumpType>none</VSTestBlameHangDumpType>
+        <!-- Program.cs: the test assembly doubles as the crash probe that CrashSubprocessTests starts. -->
+        <GenerateProgramFile>false</GenerateProgramFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+        <PackageReference Include="Microsoft.NET.Test.Sdk" />
+        <PackageReference Include="NUnit" />
+        <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+        <PackageReference Include="Mono.Cecil" />
+        <PackageReference Include="Avalonia.Headless.NUnit" />
+        <PackageReference Include="Avalonia.Skia" />
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+        <PackageReference Include="NUnit3TestAdapter" />
+        <PackageReference Include="NUnit.Analyzers" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\PocketMusic.Core\PocketMusic.Core.csproj" />
+        <ProjectReference Include="..\PocketMusic\PocketMusic.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="../../tests/data/analysis/*" Link="Fixtures/analysis/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="Resources/ReplayGain/*" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="Resources/Search/**/*" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="Resources/YouTubeMusic/*" CopyToOutputDirectory="PreserveNewest" />
+        <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="NUnit.Framework" />
+        <Compile Include="..\PocketMusic.Android\CoverServices.cs" Link="Android\CoverServices.cs" />
+        <!-- The runtime of the sound models, compared with the reference on the desktop. -->
+        <Compile Include="..\PocketMusic.Android\Analysis\OnnxEmbeddingModel.cs" Link="Android\OnnxEmbeddingModel.cs" />
+        <Compile Include="..\PocketMusic.Android\Analysis\OnnxRuntimeHost.cs" Link="Android\OnnxRuntimeHost.cs" />
+    </ItemGroup>
+</Project>

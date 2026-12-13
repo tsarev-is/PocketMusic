@@ -1,0 +1,40 @@
+{
+  "id": 15,
+  "name": "Example Label",
+  "bandcamp_url": "https://label-15.bandcamp.com",
+  "discography": [
+    {
+      "item_type": "album",
+      "release_date": "29 May 2026 00:00:00 GMT",
+      "is_purchasable": true,
+      "item_id": 101,
+      "band_id": 11,
+      "artist_name": "Atlas Field",
+      "band_name": "Atlas Field",
+      "title": "Signal Atlas",
+      "art_id": 2101
+    },
+    {
+      "item_type": "album",
+      "release_date": "29 Jan 2027 00:00:00 GMT",
+      "is_purchasable": true,
+      "item_id": 103,
+      "band_id": 12,
+      "artist_name": "Lunar Dial",
+      "band_name": "Lunar Dial",
+      "title": "Lunar Recordings",
+      "art_id": 2103
+    },
+    {
+      "item_type": "track",
+      "release_date": "22 Jul 2026 00:00:00 GMT",
+      "is_purchasable": true,
+      "item_id": 107,
+      "band_id": 12,
+      "artist_name": "Lunar Dial",
+      "band_name": "Lunar Dial",
+      "title": "Quiet Pulse",
+      "art_id": 2107
+    }
+  ]
+}

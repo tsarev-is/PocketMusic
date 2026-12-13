@@ -1,0 +1,56 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Style Selector="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    </Style>
+    <!-- Typed text follows the system font size like the body text around it. -->
+    <Style Selector="TextBox">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}" />
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource Text.Secondary}" />
+    </Style>
+    <!-- The visibility condition gives the opacity setter trigger priority over the Fluent template value. -->
+    <Style Selector="TextBox /template/ TextBlock#PART_Placeholder[IsVisible=true]">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="TextBlock.TextDisplay">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Display}" />
+        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Display}" />
+        <Setter Property="FontWeight" Value="{StaticResource FontWeight.Display}" />
+    </Style>
+    <Style Selector="TextBlock.TextTitle1">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Title1}" />
+        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Title1}" />
+        <Setter Property="FontWeight" Value="{StaticResource FontWeight.Title1}" />
+    </Style>
+    <Style Selector="TextBlock.TextTitle2">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Title2}" />
+        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Title2}" />
+        <Setter Property="FontWeight" Value="{StaticResource FontWeight.Title2}" />
+    </Style>
+    <Style Selector="TextBlock.TextHeadline">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Headline}" />
+        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Headline}" />
+        <Setter Property="FontWeight" Value="{StaticResource FontWeight.Headline}" />
+    </Style>
+    <Style Selector="TextBlock.TextBody">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}" />
+        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Body}" />
+        <Setter Property="FontWeight" Value="{StaticResource FontWeight.Body}" />
+    </Style>
+    <Style Selector="TextBlock.TextSubhead">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Subhead}" />
+        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Subhead}" />
+        <Setter Property="FontWeight" Value="{StaticResource FontWeight.Subhead}" />
+    </Style>
+    <Style Selector="TextBlock.TextCaption">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Caption}" />
+        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Caption}" />
+        <Setter Property="FontWeight" Value="{StaticResource FontWeight.Caption}" />
+        <Setter Property="FontFeatures" Value="+tnum" />
+    </Style>
+    <Style Selector="TextBlock.TextBadge">
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Badge}" />
+        <Setter Property="LineHeight" Value="{DynamicResource LineHeight.Badge}" />
+        <Setter Property="FontWeight" Value="{StaticResource FontWeight.Badge}" />
+        <Setter Property="LetterSpacing" Value="0.3" />
+    </Style>
+</Styles>

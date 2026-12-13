@@ -1,0 +1,118 @@
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Microsoft.Extensions.DependencyInjection;
+using PocketMusic.Core.Platform;
+using PocketMusic.Resources;
+
+namespace PocketMusic.DesignSystem.Controls;
+
+internal static class Ui
+{
+    internal static T? Service<T>() where T : class => App.Services?.GetService<T>();
+    internal static IMotionPreferences? Preferences => (Application.Current as App)?.Motion;
+    internal static bool Animations => Preferences?.AnimationsEnabled ?? true;
+
+    internal static TextBlock Text(string text, string style = "Body", int lines = 1)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            MaxLines = lines,
+            TextWrapping = lines > 1 ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        label.Classes.Add("Text" + style);
+        return label;
+    }
+
+    internal static TextBlock Paragraph(string text, string style = "Body")
+    {
+        var label = Text(text, style, 0);
+        label.TextWrapping = TextWrapping.Wrap;
+        label.TextTrimming = TextTrimming.None;
+        return label;
+    }
+
+    internal static Control Badge(string text)
+    {
+        var badge = new Border
+        {
+            Child = Ui.Text(text, "Caption"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            CornerRadius = new(4),
+            Padding = new(6, 1),
+        };
+        badge.Role(Border.BackgroundProperty, "Surface2");
+        AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
+        return badge;
+    }
+
+    internal static Button Button(string label, Action click, string style = "text")
+    {
+        var button = new LabelButton { Content = label };
+        button.Classes.Add(style);
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    internal static ItemSurface Row(string label, Action click) => new(label, click)
+    {
+        Content = label,
+        Padding = new Thickness(12, 4),
+        MinHeight = 56,
+    };
+
+    internal static CheckBox CheckRow(string label, bool isChecked) => new()
+    {
+        Content = label,
+        IsChecked = isChecked,
+        Classes = { "row" },
+    };
+
+    internal static Button Segment(string label, string name, Action activate)
+    {
+        var button = Button(label, activate, "secondary");
+        button.Classes.Add("segment");
+        button.Name = name;
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        return button;
+    }
+
+    internal static void SelectSegment(Button button, bool selected)
+    {
+        using var transition = SuspendFillTransition(button, selected != button.Classes.Contains("primary"));
+        button.Classes.Set("primary", selected);
+        button.Classes.Set("secondary", !selected);
+        AutomationProperties.SetItemStatus(button, selected ? Strings.Controls_Selected : "");
+    }
+
+    // Selection changes the label and fill together. Suspend the fill transition only for that update,
+    // so the presenter can still animate pointer feedback.
+    internal static IDisposable? SuspendFillTransition(Button button, bool selectionChanged) =>
+        selectionChanged ? button.Presenter?.SetValue(Animatable.TransitionsProperty, null, BindingPriority.Animation) : null;
+
+    internal static Button IconButton(string glyph, string name, Action click)
+    {
+        var button = Button("", click, "icon");
+        button.Content = new PmIcon { Text = glyph };
+        AutomationProperties.SetName(button, name);
+        return button;
+    }
+
+    internal static void Role(this StyledElement element, AvaloniaProperty property, string key) =>
+        element.Bind(property, element.GetResourceObservable(key));
+
+    internal static void Place(this Grid grid, Control control, int column, int row = 0)
+    {
+        Grid.SetColumn(control, column);
+        Grid.SetRow(control, row);
+        grid.Children.Add(control);
+    }
+}

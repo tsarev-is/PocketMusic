@@ -1,0 +1,129 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Settings;
+using PocketMusic.Shell;
+using PocketMusic.Resources;
+using PocketMusic.ViewModels;
+
+namespace PocketMusic.Views;
+
+/// <summary>
+/// Shows switches for external services.
+/// </summary>
+public sealed class ExternalServicesView : UserControl
+{
+    /// <summary>
+    /// Initializes the privacy view.
+    /// </summary>
+    public ExternalServicesView(ExternalServicesViewModel model)
+    {
+        var musicBrainz = Toggle(model.MusicBrainz, model.MusicBrainzHint, () => model.MusicBrainzEnabled = !model.MusicBrainzEnabled);
+        var coverArt = Toggle(model.CoverArt, model.CoverArtHint, () => model.CoverArtEnabled = !model.CoverArtEnabled);
+        var lrclib = Toggle(model.Lrclib, model.LrclibHint, () => model.LrclibEnabled = !model.LrclibEnabled);
+        lrclib.Name = "LrclibSwitch";
+        var automatic = Toggle(model.Automatic, model.AutomaticHint, () => model.AutomaticEnabled = !model.AutomaticEnabled);
+        var coverSources = Toggle(Strings.CoverSourcesTitle, Strings.CoverSourcesHint, async () => await model.ToggleCoverSourcesAsync());
+        coverSources.Name = "CoverFromSourcesSwitch";
+        var acoustId = Toggle(Strings.AcoustIdTitle, Strings.AcoustIdData, () => model.AcoustIdEnabled = !model.AcoustIdEnabled);
+        var newReleases = Toggle(Texts.FollowTexts.PrivacyNewReleases, Texts.FollowTexts.PrivacyNewReleasesHint,
+            () => model.NewReleasesEnabled = !model.NewReleasesEnabled);
+        newReleases.Name = "NewReleasesSwitch";
+        var candidates = Toggle(Texts.EditionTexts.Candidates, Texts.EditionTexts.CandidatesHint,
+            () => model.DiscoveryCandidatesEnabled = !model.DiscoveryCandidatesEnabled);
+        candidates.Name = "DiscoveryCandidatesSwitch";
+        // The same choice as «Новое из сети» in «Рекомендациях», under the name the journal of requests gives its operation.
+        Control streams = model.Settings is { } settings ? NetworkTracks.NetworkTrackSettingsRows.Mode(settings, work => work(), Texts.NetworkTrackTexts.Operation)
+            : new StackPanel { IsVisible = false };
+        var subscriptionDownloads = Toggle(Texts.FollowTexts.PrivacySubscriptionDownloads, Texts.FollowTexts.PrivacySubscriptionDownloadsHint,
+            () => model.SubscriptionDownloadsEnabled = !model.SubscriptionDownloadsEnabled);
+        subscriptionDownloads.Name = "SubscriptionDownloadsSwitch";
+        var hint = SettingsLayout.Text(string.Empty, "Subhead");
+        hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        var edit = new Button { Command = model.EditKeyCommand };
+        edit.Classes.Add("text");
+        var input = new TextBox { PasswordChar = '●', PlaceholderText = Strings.AcoustIdInput };
+        AutomationProperties.SetName(input, Strings.AcoustIdInput);
+        input.TextChanged += (_, _) => model.KeyInput = input.Text ?? string.Empty;
+        var save = new Button { Content = Strings.SettingsSave, Command = model.SaveKeyCommand };
+        save.Classes.Add("primary");
+        AutomationProperties.SetName(save, Strings.SettingsSave);
+        var key = new StackPanel { Spacing = 8, IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
+        // The nightly recheck of the wishlist: the same switch as in «Желаемое», and its limit.
+        var recheck = new StackPanel { Name = "RecheckSection", IsVisible = model.Recheck is not null };
+        if (model.Recheck is { } wishlist)
+        {
+            var toggle = Downloads.WishlistRecheckControls.Switch(wishlist, Texts.RecheckTexts.Operation, "WishlistRecheckSwitch");
+            toggle.Description = Texts.RecheckTexts.ServiceHint;
+            var limit = Downloads.WishlistRecheckControls.Limit(wishlist);
+            recheck.Children.Add(toggle);
+            recheck.Children.Add(limit);
+            ViewLifetime.Observe(recheck, wishlist, _ =>
+            {
+                toggle.IsOn = wishlist.IsOn;
+                limit.Value = Texts.RecheckTexts.LimitOf(wishlist.Limit);
+            });
+        }
+
+        // «Интернет-радио»: the catalog of stations and their streams, and «Радио только по Wi-Fi».
+        Control radio = model.Radio is { } consent ? InternetRadio.RadioConsentControls.Section(consent) : new StackPanel { IsVisible = false };
+        Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, coverSources, newReleases,
+            candidates, streams, subscriptionDownloads, recheck, radio, model.Podcasts?.Section() ?? new StackPanel { IsVisible = false }, key);
+        void Refresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => ReadStates();
+        void ReadStates()
+        {
+            hint.Text = model.KeyHint;
+            AutomationProperties.SetName(hint, model.KeyHint);
+            edit.Content = model.KeyAction;
+            AutomationProperties.SetName(edit, model.KeyAction);
+            edit.IsVisible = model.CanEditKey && !model.EditingKey;
+            if (input.Text != model.KeyInput) input.Text = model.KeyInput;
+            var focus = model.EditingKey && !input.IsVisible;
+            input.IsVisible = save.IsVisible = model.EditingKey;
+            if (focus) input.Focus();
+            acoustId.IsOn = model.AcoustIdEnabled;
+            musicBrainz.IsOn = model.MusicBrainzEnabled;
+            coverArt.IsOn = model.CoverArtEnabled;
+            coverSources.IsOn = model.CoverSourcesEnabled;
+            coverSources.IsEnabled = model.CanChangeCoverSources;
+            lrclib.IsOn = model.LrclibEnabled;
+            automatic.IsOn = model.AutomaticEnabled;
+            newReleases.IsOn = model.NewReleasesEnabled;
+            candidates.IsOn = model.DiscoveryCandidatesEnabled;
+            subscriptionDownloads.IsOn = model.SubscriptionDownloadsEnabled;
+        }
+
+        ReadStates();
+        IDisposable? watch = null;
+        AttachedToVisualTree += (_, _) =>
+        {
+            model.PropertyChanged += Refresh;
+            model.CoverSourcesChanged += OnCoverSourcesChanged;
+            watch?.Dispose();
+            watch = model.WatchServices(() => Avalonia.Threading.Dispatcher.UIThread.Post(ReadStates));
+            model.StartObserving();
+            ReadStates();
+            _ = model.CoverPermissionsReady.ContinueWith(_ => Dispatcher.UIThread.Post(ReadStates),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            model.PropertyChanged -= Refresh;
+            model.CoverSourcesChanged -= OnCoverSourcesChanged;
+            watch?.Dispose();
+            watch = null;
+            model.StopObserving();
+            input.Text = string.Empty;
+        };
+
+        void OnCoverSourcesChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(ReadStates);
+    }
+
+    private static SettingsRow Toggle(string label, string description, Action action)
+    {
+        var row = SettingsView.Toggle(label, action);
+        row.Description = description;
+        return row;
+    }
+}

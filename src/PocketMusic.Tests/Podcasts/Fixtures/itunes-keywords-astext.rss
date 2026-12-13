@@ -1,0 +1,14 @@
+<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:ns1="http://www.google.com/schemas/play-podcasts/1.0" version="2.0">
+  <channel>
+    <title>Endorphine für Delfine</title>
+    <itunes:image href="https://www.dasding.de/podcasts/1590648935875,endorphine-fuer-delfine-thumbnail-100~_logo-dasding@2dlogo@2d100_v-1x1@2dXL_-c013558cab798a549af8446fd0fa71fdd37279e9.jpg" />
+    <ns1:image href="https://www.dasding.de/podcasts/1590648935875,endorphine-fuer-delfine-thumbnail-100~_logo-dasding@2dlogo@2d100_v-1x1@2dXL_-c013558cab798a549af8446fd0fa71fdd37279e9.jpg" />
+    <item>
+      <title>Die mit Alice Merton und der Wespen-Taschen Psychologie</title>
+      <pubDate>Thu, 15 Oct 2020 17:27:00 +0200</pubDate>
+      <guid isPermaLink="false">3602b6b4-68e4-47a6-81b9-323cc79ed87f</guid>
+      <enclosure length="41604459" type="audio/mpeg" url="https://avdlswr-a.akamaihd.net/dasding/podcasts/endorphine-fuer-delfine/1320514.m.mp3" />
+      <itunes:duration>45:44</itunes:duration>
+    </item>
+  </channel>
+</rss>

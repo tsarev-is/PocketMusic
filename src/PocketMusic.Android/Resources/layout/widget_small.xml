@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:clipToOutline="true"
+    android:orientation="horizontal" android:gravity="center_vertical">
+    <LinearLayout
+        android:id="@+id/widget_info"
+        android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingStart="8dp" android:paddingEnd="4dp" android:background="@drawable/widget_press">
+        <ImageView
+            android:id="@+id/widget_art"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="@drawable/widget_cover" android:clipToOutline="true"
+            android:scaleType="centerCrop" android:src="@drawable/appicon_foreground"
+            android:importantForAccessibility="no" />
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingStart="8dp" android:orientation="vertical">
+            <TextView android:id="@+id/widget_title" style="@style/WidgetTitle"
+                android:text="@string/widget_name" />
+            <TextView android:id="@+id/widget_artist" style="@style/WidgetArtist" />
+        </LinearLayout>
+    </LinearLayout>
+    <ImageButton android:id="@+id/widget_previous" style="@style/WidgetControl"
+        android:src="@drawable/widget_previous" android:contentDescription="@string/widget_previous" />
+    <ImageButton android:id="@+id/widget_play" style="@style/WidgetControl"
+        android:src="@drawable/widget_play" android:contentDescription="@string/widget_play" />
+    <ImageButton android:id="@+id/widget_next" style="@style/WidgetControl"
+        android:src="@drawable/widget_next" android:contentDescription="@string/widget_next" />
+</LinearLayout>

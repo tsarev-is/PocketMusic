@@ -1,0 +1,12 @@
+{
+  "id": 302127,
+  "title": "Discovery",
+  "nb_tracks": 14,
+  "duration": 3662,
+  "artist": {
+    "id": 27,
+    "name": "Daft Punk",
+    "type": "artist"
+  },
+  "type": "album"
+}
