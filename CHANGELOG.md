@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+### Added
+
+- The app updates itself from its releases on GitHub: «Обновление приложения» under «О приложении» checks, downloads and offers the installation. Once a day over Wi-Fi it does so by itself and shows a notification; the switch «Скачивать обновления автоматически» turns this off. You confirm every installation. The outbound journal lists each check.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
@@ -218,6 +224,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.8.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.8.0
 [0.7.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.7.0
 [0.5.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.5.0
 [0.4.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.4.0
