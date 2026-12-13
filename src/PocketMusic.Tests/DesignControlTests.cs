@@ -647,6 +647,20 @@ public sealed class DesignControlTests
     }
 
     [AvaloniaTest]
+    public void TheCoversOfAShelfStandInOneLineWhenACardHasNoSecondLineOfText()
+    {
+        var full = new AlbumCard("А", "Б", DateTimeOffset.MinValue, TimeProvider.System);
+        var bare = new AlbumCard("В", "", DateTimeOffset.MinValue, TimeProvider.System);
+        var window = DesignTestApp.Show(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Children = { full, bare } });
+        try
+        {
+            Assert.That(bare.Bounds.Height, Is.EqualTo(full.Bounds.Height));
+            Assert.That(bare.Cover.TranslatePoint(default, window)!.Value.Y, Is.EqualTo(full.Cover.TranslatePoint(default, window)!.Value.Y));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void GalleryGridReflowsInPlaceAndUsesOneColumnAtLargeScale()
     {
         var grid = new AdaptiveGridPanel

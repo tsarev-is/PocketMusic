@@ -192,6 +192,26 @@ public sealed class ArtistSongsViewTests
     }
 
     [AvaloniaTest]
+    public async Task ANamesakeOfTheDiscographyIsNotShownTwiceEither()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await ArtistSongSearchTests.SeedAsync(rig);
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/release-group"), """
+            {"release-group-count":1,"release-groups":[{"id":"a","title":"Get to Shore","primary-type":"Album"}]}
+            """);
+        await rig.Store.SaveOptionsAsync(new(Name, NetworkId: string.Empty), new(CatalogTests.Nirvana));
+        var source = new FakeSource
+        {
+            Results = _ => [Song("shore000001", "Like the Rain", "UCnamesake", 200, Name) with { Album = "Get to Shore" }, Song("club0000001", "Summer Club", "UCnamesake", 240, Name)],
+        };
+        await rig.SongSearch(source).FindAsync(new(Name, NetworkId: string.Empty), default);
+        await using var view = new Screen(rig, source);
+        view.Open();
+        // The song of the collection's artist, the heading of the namesakes and the one song no release holds.
+        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows")?.ItemCount == 3);
+    }
+
+    [AvaloniaTest]
     public async Task TheStatesOfTheSearchAreSaidWithARetry()
     {
         await using var rig = await DiscographyRig.CreateAsync();

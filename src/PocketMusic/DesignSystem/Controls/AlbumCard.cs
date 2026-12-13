@@ -105,6 +105,8 @@ public sealed class AlbumCard : MediaCard
         layout.RowSpacing = 4;
         Grid.SetColumn(layout.Children[1], wide ? 1 : 0);
         Grid.SetRow(layout.Children[1], wide ? 0 : 1);
+        // A shelf stretches its cards to the tallest one: the covers stay in one line also when a card has no second line of text.
+        VerticalContentAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Top;
         layout.Children[1].VerticalAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Top;
         // Under the cover the text keeps off the edges of the plate, and its rounded corners do not clip the last line.
         layout.Children[1].Margin = wide ? default : new Avalonia.Thickness(10, 0, 10, 10);

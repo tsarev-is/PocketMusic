@@ -61,7 +61,7 @@ internal sealed class ArtistSongsViewModel(DiscographyViewModel discography, Art
     private ArtistCatalog? _considered;
     private Task? _memory;
     private bool _resume;
-    private IReadOnlyList<TrackCard> _found = [];
+    private (IReadOnlyList<TrackCard> Songs, IReadOnlyList<TrackCard> Namesakes) _found = ([], []);
     private ArtistCatalog? _listed;
 
     internal ArtistSongsState State { get; private set; }
@@ -165,7 +165,7 @@ internal sealed class ArtistSongsViewModel(DiscographyViewModel discography, Art
         // The owner may start a search while the remembered answer is read: the search is what the page waits for.
         if (State != asked)
             return;
-        (_found, Namesakes, Partial) = (songs, namesakes, found.FailedSources.Count > 0);
+        (_found, Partial) = ((songs, namesakes), found.FailedSources.Count > 0);
         Publish();
     }
 
@@ -173,8 +173,11 @@ internal sealed class ArtistSongsViewModel(DiscographyViewModel discography, Art
     private void Publish()
     {
         _listed = discography.Catalog;
-        Songs = _listed is { Releases.Count: > 0 } catalog ? _found.Where(card => !ArtistSongSearch.IsListed(catalog, card)).ToList() : _found;
+        (Songs, Namesakes) = (Unlisted(_found.Songs), Unlisted(_found.Namesakes));
         Set(Songs.Count + Namesakes.Count > 0 ? ArtistSongsState.Ready : ArtistSongsState.Nothing);
+
+        IReadOnlyList<TrackCard> Unlisted(IReadOnlyList<TrackCard> cards) =>
+            _listed is { Releases.Count: > 0 } catalog ? cards.Where(card => !ArtistSongSearch.IsListed(catalog, card)).ToList() : cards;
     }
 
     private void OnDiscography(object? sender, PropertyChangedEventArgs e)
