@@ -122,6 +122,7 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     private readonly IArtworkProvider _artwork;
     private readonly LibraryDbWriter? _writer;
     private readonly RecapStore? _recaps;
+    private ContinueItem[]? _continueShown;
 
     /// <summary>
     /// Creates the source.
@@ -221,7 +222,14 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
         if (_recaps is not null) _recaps.Changed -= OnRecapsChanged;
     }
 
-    private void OnContinueChanged(object? sender, IReadOnlyList<ContinueItem> e) => Changed?.Invoke(this, EventArgs.Empty);
+    // The position is saved every few seconds of playback and «Главная» does not show it: reading everything again for it
+    // would redraw the screen, also in the middle of a scroll.
+    private void OnContinueChanged(object? sender, IReadOnlyList<ContinueItem> e)
+    {
+        var visible = e.Select(item => item with { PositionMs = 0, Finished = false, UpdatedAtUtc = 0 }).ToArray();
+        if (Interlocked.Exchange(ref _continueShown, visible) is { } before && before.SequenceEqual(visible)) return;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnChanged(object? sender, EventArgs e) => Changed?.Invoke(this, EventArgs.Empty);
 

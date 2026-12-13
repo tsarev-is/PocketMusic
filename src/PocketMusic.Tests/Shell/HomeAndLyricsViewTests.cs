@@ -308,6 +308,82 @@ public sealed class HomeAndLyricsViewTests
     }
 
     [AvaloniaTest]
+    public async Task ContinueTilesAndTheirCoversStayWhenThePositionOrTheOrderChanges()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        using var picture = new SkiaSharp.SKBitmap(32, 32);
+        using var png = picture.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var path = Path.Combine(library.Root, "cover.png");
+        await File.WriteAllBytesAsync(path, png.ToArray());
+
+        var first = FakeHomeSource.Item(1, "Альбом А") with { ArtworkId = 11 };
+        var second = FakeHomeSource.Item(2, "Альбом Б") with { ArtworkId = 12 };
+        var source = new FakeHomeSource { Thumbnail = path, Snapshot = new(10, [first, second], [], 0) };
+        using var model = new HomeViewModel(source, new ShellNavigator(ShellPages.All()));
+        var window = DesignTestApp.Show(new HomeView(model));
+        try
+        {
+            ContinueTile[] Tiles() => ShellHarness.Find<UniformGrid>(window, "ContinueTiles")!.Children.OfType<ContinueTile>().ToArray();
+            ShellHarness.PumpUntil(() => Tiles() is { Length: 2 } shown && shown.All(tile => tile.Cover.Source is not null));
+            var tiles = Tiles();
+            var covers = tiles.Select(tile => tile.Cover.Source).ToArray();
+
+            source.Snapshot = source.Snapshot with { Continue = [first with { PositionMs = 65_000, UpdatedAtUtc = 5 }, second] };
+            await model.RefreshAsync();
+            window.UpdateLayout();
+            Assert.That(Tiles(), Is.EqualTo(tiles));
+
+            source.Snapshot = source.Snapshot with { Continue = [second with { UpdatedAtUtc = 9 }, first] };
+            await model.RefreshAsync();
+            window.UpdateLayout();
+            Assert.That(Tiles(), Is.EqualTo(tiles.Reverse()));
+            Assert.That(tiles.Select(tile => tile.Cover.Source), Is.EqualTo(covers));
+            Assert.That(source.CoverRequests, Has.Count.EqualTo(2));
+
+            source.Snapshot = source.Snapshot with { Continue = [second with { ArtworkId = 13 }, first] };
+            await model.RefreshAsync();
+            Assert.That(tiles[1].Cover.Source, Is.Not.Null, "the old cover stays until the new one is read");
+            ShellHarness.PumpUntil(() => !ReferenceEquals(tiles[1].Cover.Source, covers[1]));
+            Assert.That(Tiles(), Is.EqualTo(tiles.Reverse()));
+            Assert.That(tiles[1].Cover.Source, Is.Not.Null);
+
+            source.Snapshot = source.Snapshot with { Continue = [second with { ArtworkId = null }, first] };
+            await model.RefreshAsync();
+            Assert.That(tiles[1].Cover.Source, Is.Null);
+        }
+        finally { window.Close(); }
+    }
+
+    [Test]
+    public async Task HomeIsNotReadAgainWhenOnlyTheSavedPositionMoves()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var resume = new ReportingContinue();
+        using var source = new LibraryHomeSource(new(library.Database), resume, new MemoryFavorites(), library.Events, library.Thumbnails);
+        var changes = 0;
+        source.Changed += (_, _) => changes++;
+        var item = FakeHomeSource.Item(1, "Альбом");
+
+        resume.Report([item]);
+        Assert.That(changes, Is.EqualTo(1));
+        resume.Report([item with { PositionMs = 65_000, UpdatedAtUtc = 5 }]);
+        Assert.That(changes, Is.EqualTo(1));
+        resume.Report([item with { TrackId = 2, PositionMs = 0, UpdatedAtUtc = 10 }]);
+        Assert.That(changes, Is.EqualTo(2));
+        resume.Report([FakeHomeSource.Item(2, "Другой"), item with { TrackId = 2 }]);
+        Assert.That(changes, Is.EqualTo(3));
+    }
+
+    private sealed class ReportingContinue : IContinueProvider
+    {
+        public IReadOnlyList<ContinueItem> Items { get; private set; } = [];
+        public event EventHandler<IReadOnlyList<ContinueItem>>? Changed;
+        public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default) => Task.FromResult(Items);
+        public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public void Report(IReadOnlyList<ContinueItem> items) => Changed?.Invoke(this, Items = items);
+    }
+
+    [AvaloniaTest]
     [TestCase(1.0, 2)]
     [TestCase(1.5, 1)]
     public async Task ContinueTiles_HaveOneColumnFrom150Percent(double scale, int columns)

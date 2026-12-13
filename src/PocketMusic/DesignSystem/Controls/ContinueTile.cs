@@ -11,7 +11,7 @@ public sealed class ContinueTile : MediaCard
     /// <summary>
     /// Gets the artwork displayed beside the resume title.
     /// </summary>
-    public Artwork Cover { get; } = new(56, 6);
+    public Artwork Cover { get; } = new(56, 6) { FadesReplacement = false };
 
     /// <summary>
     /// Creates a resume tile with a two-line title.

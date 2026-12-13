@@ -53,6 +53,11 @@ public sealed class Artwork : Border
     /// </summary>
     internal IImage? FallbackSource => fallbackImage.Source;
 
+    /// <summary>
+    /// Whether a source that takes the place of another one fades in as the first one does; the slot is empty at the start of that fade.
+    /// </summary>
+    internal bool FadesReplacement { get; init; } = true;
+
     internal Stretch Stretch { get => image.Stretch; set => image.Stretch = value; }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -61,7 +66,7 @@ public sealed class Artwork : Border
         if (change.Property == SourceProperty)
         {
             image.Source = Source;
-            var fadeIn = Source != null && animateSource && Ui.Animations;
+            var fadeIn = Source != null && animateSource && (FadesReplacement || change.OldValue is null) && Ui.Animations;
             if (fadeIn) Motion.Motion.Animate(image, "Opacity", Motion.Motion.Short, 0, 1);
             UpdateFallback(fadeIn);
         }

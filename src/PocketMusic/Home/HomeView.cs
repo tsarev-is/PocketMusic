@@ -42,6 +42,8 @@ public sealed partial class HomeView : Grid
     private readonly RecentAlbumOrder _recentOrder = new();
     private IReadOnlyList<RecentAlbum> _shownRecent = [];
     private IReadOnlyList<ContinueItem> _shownContinue = [];
+    private List<ResumeTile> _resumeTiles = [];
+    private string? _favoritesText;
     private IReadOnlyList<RecapSummary> _shownRecaps = [];
     private bool? _recentPending, _continuePending;
     private bool _refreshRecentAfterRelease;
@@ -243,22 +245,31 @@ public sealed partial class HomeView : Grid
             {
                 _continuePending = snapshot.ContinuePending;
                 _shownContinue = snapshot.Continue;
-                _continueTiles.Children.Clear();
                 if (snapshot.ContinuePending)
+                {
+                    _resumeTiles = [];
+                    _continueTiles.Children.Clear();
                     for (int i = 0; i < _model.ContinueSkeletons; i++)
                         _continueTiles.Children.Add(new Skeleton { Height = 56, Margin = new Thickness(0, 0, 8, 8), IsHitTestVisible = false });
+                }
                 else
-                    _continueTiles.Children.AddRange(snapshot.Continue.Select(Tile));
+                {
+                    UpdateContinue(snapshot.Continue);
+                }
             }
 
             UpdateRecent(snapshot);
             UpdateRecaps(snapshot);
             var text = _model.FavoritesText;
-            var label = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(12, 0) };
-            label.Place(new PmIcon { Text = Icons.Favorite, IsFilled = true }, 0);
-            label.Place(Ui.Paragraph(text, "Headline"), 1);
-            _favorites.Content = label;
-            AutomationProperties.SetName(_favorites, text);
+            if (_favoritesText != text)
+            {
+                _favoritesText = text;
+                var label = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(12, 0) };
+                label.Place(new PmIcon { Text = Icons.Favorite, IsFilled = true }, 0);
+                label.Place(Ui.Paragraph(text, "Headline"), 1);
+                _favorites.Content = label;
+                AutomationProperties.SetName(_favorites, text);
+            }
         }
         if (!_recentInteraction.IsActive)
             _recent.IsVisible = ShowRecent();
@@ -332,6 +343,54 @@ public sealed partial class HomeView : Grid
         return card;
     }
 
+    // A tile stays while its object is on the shelf: a new one would show the placeholder until its cover is decoded again.
+    private void UpdateContinue(IReadOnlyList<ContinueItem> items)
+    {
+        var tiles = items.Select(item =>
+        {
+            var tile = _resumeTiles.Find(shown => shown.Target == item.Target && shown.Title == item.Title && shown.Large == _large)
+                ?? new ResumeTile(item.Target, item.Title, _large, Tile(item));
+            UpdateCover(tile, item);
+            return tile;
+        }).ToList();
+        _resumeTiles = tiles;
+        if (_continueTiles.Children.SequenceEqual(tiles.Select(tile => tile.View))) return;
+        _continueTiles.Children.Clear();
+        _continueTiles.Children.AddRange(tiles.Select(tile => tile.View));
+    }
+
+    private void UpdateCover(ResumeTile tile, ContinueItem item)
+    {
+        var cover = tile.View.Cover;
+        cover.Fallback = item.ObjectType switch
+        {
+            ResumeObjectType.Album => ArtworkPlaceholders.ForRelease(item.ObjectId),
+            ResumeObjectType.Playlist => PlaceholderArt.Playlist,
+            _ => ArtworkPlaceholders.ForTrack(item.TrackId, null),
+        };
+
+        // A cover that could not be read is tried again.
+        if (tile.ArtworkId == item.ArtworkId && (cover.Source is not null || tile.Loading)) return;
+        tile.ArtworkId = item.ArtworkId;
+        if (item.ArtworkId is { } artwork) _ = LoadAsync(tile, artwork);
+        else cover.Source = null;
+    }
+
+    // The old cover stays until the new one is ready.
+    private async Task LoadAsync(ResumeTile tile, long artworkId)
+    {
+        tile.Loading = true;
+        var bitmap = await ReadCoverAsync(artworkId);
+        if (tile.ArtworkId != artworkId)
+        {
+            bitmap?.Dispose();
+            return;
+        }
+
+        tile.Loading = false;
+        tile.View.Cover.Source = bitmap;
+    }
+
     private ContinueTile Tile(ContinueItem item)
     {
         var tile = new ContinueTile(item.Title, _large) { Name = "ContinueTile" + item.ObjectId };
@@ -348,36 +407,41 @@ public sealed partial class HomeView : Grid
 
         // Every tile fills its cell: the two of a row are equally wide.
         tile.HorizontalAlignment = HorizontalAlignment.Stretch;
-        tile.Cover.Fallback = item.ObjectType switch
-        {
-            ResumeObjectType.Album => ArtworkPlaceholders.ForRelease(item.ObjectId),
-            ResumeObjectType.Playlist => PlaceholderArt.Playlist,
-            _ => ArtworkPlaceholders.ForTrack(item.TrackId, null),
-        };
+        // Resuming needs the object alone: the saved position is read at that moment.
         tile.Click += (_, _) => _ = _model.ResumeAsync(item);
-        if (item.ArtworkId is { } artwork)
-        {
-            _ = LoadAsync(tile.Cover, artwork);
-        }
-
         return tile;
     }
 
     private async Task LoadAsync(Artwork target, long artworkId)
     {
+        if (await ReadCoverAsync(artworkId) is { } bitmap) target.Source = bitmap;
+    }
+
+    private async Task<Bitmap?> ReadCoverAsync(long artworkId)
+    {
         try
         {
-            var bitmap = await Task.Run(async () =>
+            return await Task.Run(async () =>
             {
                 var path = await _model.Source.GetThumbnailAsync(artworkId).ConfigureAwait(false);
                 return path == null ? null : new Bitmap(path);
             });
-            if (bitmap != null) target.Source = bitmap;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
             // A missing thumbnail keeps the placeholder.
+            return null;
         }
+    }
+
+    private sealed class ResumeTile(ContinueObjectRef target, string title, bool large, ContinueTile view)
+    {
+        internal ContinueObjectRef Target { get; } = target;
+        internal string Title { get; } = title;
+        internal bool Large { get; } = large;
+        internal ContinueTile View { get; } = view;
+        internal long? ArtworkId { get; set; }
+        internal bool Loading { get; set; }
     }
 
     private sealed class ScaleObserver(HomeView view) : IObserver<object?>
@@ -395,6 +459,7 @@ public sealed partial class HomeView : Grid
             var scale = value is double d ? d : 1;
             view._large = scale >= 1.5;
             view._continueTiles.Columns = view._large ? 1 : 2;
+            if (view._resumeTiles.Count > 0) view.UpdateContinue(view._shownContinue);
         }
     }
 }

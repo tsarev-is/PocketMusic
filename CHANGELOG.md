@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Fixed
+
+- The covers in «Продолжить» no longer blink every few seconds of playback: Home keeps its tiles when only the saved position changes, or their order.
+- Scrolling Home while music plays no longer stutters every few seconds for the same reason.
+
 ## [0.12.0] - 2026-12-13
 
 ### Added
