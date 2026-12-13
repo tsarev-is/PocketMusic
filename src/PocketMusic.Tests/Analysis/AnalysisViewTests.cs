@@ -130,7 +130,7 @@ public sealed class AnalysisViewTests
             UPDATE file_analysis SET state='done' WHERE file_id<>@first;
             """, ("@first", first.FileId)));
         using var settings = new SettingsViewFixture(analysisPreferences: preferences, analysis: store, library: library.Events);
-        var view = new SettingsView(settings.Model);
+        var view = new StorageSettingsView(settings.Model);
         var window = DesignTestApp.Show(view);
         try
         {

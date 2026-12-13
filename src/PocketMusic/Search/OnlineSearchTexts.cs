@@ -109,11 +109,6 @@ public static class OnlineSearchTexts
     public static string Retry => Strings.Search_OnlineRetry;
 
     /// <summary>
-    /// The button that opens settings of sources.
-    /// </summary>
-    public static string OpenSettings => Strings.Search_OnlineOpenSettings;
-
-    /// <summary>
     /// The button of an empty collection search.
     /// </summary>
     public static string FindInNetworkButton => Strings.Search_OnlineFindInNetworkButton;

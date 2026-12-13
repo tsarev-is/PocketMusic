@@ -1,0 +1,47 @@
+using PocketMusic.Core.Text;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Health;
+using PocketMusic.Imports;
+using PocketMusic.Resources;
+using PocketMusic.Shell;
+using PocketMusic.Texts;
+using PocketMusic.Upgrades;
+
+namespace PocketMusic.Settings;
+
+/// <summary>
+/// Links to collection tools, car mode and information about the app.
+/// </summary>
+internal sealed class MoreSettingsView : SettingsPageView
+{
+    internal MoreSettingsView(SettingsViewModel model) : base(model, SettingsParts.Usage)
+    {
+        var hidden = Link(Strings.SettingsHidden, new SettingsHiddenRef(), Icons.VisibilityOff);
+        var about = Link(Strings.SettingsAbout, new SettingsAboutRef(), Icons.Info);
+        about.Description = Strings.Settings_AboutHint;
+        var bottom = new SettingsCard(about);
+        if (model.CarMode is { } car)
+        {
+            var row = Link(CarModeTexts.Title, new SettingsCarRef(), Icons.DirectionsCar);
+            void RenderCar() => row.Value = SettingsText.Sentence(car.Enabled ? Strings.SettingsOn : Strings.SettingsOff);
+            RenderCar();
+            ViewLifetime.Observe(this, car, _ => RenderCar());
+            AttachedToVisualTree += (_, _) => car.RefreshAccess();
+            bottom.Children.Insert(0, row);
+        }
+
+        Content = SettingsLayout.CardPage(Strings.Settings_More,
+            new SettingsCard(Link(Strings.SettingsFindMusic, new SettingsFolderSearchRef(), Icons.Folder),
+                Link(HistoryImportTexts.SettingsEntry, new HistoryImportRef(), Icons.UploadFile)),
+            new SettingsCard(Link(HealthTexts.Title, new HealthReportRef(), Icons.FactCheck),
+                Link(UpgradeTexts.Title, new UpgradesRef(), Icons.HighQuality), hidden),
+            bottom);
+        void RenderUsage() => hidden.Value = model.Usage is not { } usage ? null
+            : usage.HiddenCount == 0 ? Strings.SettingsNone : TextFormat.Number(usage.HiddenCount);
+        RenderUsage();
+        ViewLifetime.Observe(this, model, property =>
+        {
+            if (property is null or nameof(SettingsViewModel.Usage)) RenderUsage();
+        });
+    }
+}

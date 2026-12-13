@@ -18,8 +18,9 @@ internal static class PodcastStorage
         var size = new SettingsRow(Strings.Podcasts_Downloads);
         var section = new StackPanel();
         SettingsRow retention = null!;
-        retention = new SettingsRow(Strings.Podcasts_DeletePlayed, Strings.SettingsChoice, Choose);
-        var remove = new SettingsRow(Strings.Podcasts_DeleteDownloads, Strings.SettingsAction, Confirm) { IsAction = true };
+        retention = new SettingsRow(Strings.Podcasts_DeletePlayed, Strings.SettingsChoice, Choose) { PlaceValueBelowLabel = true };
+        SettingsRow remove = null!;
+        remove = new SettingsRow(Strings.Podcasts_DeleteDownloads, Strings.SettingsAction, Confirm) { IsAction = true };
         section.Children.AddRange([size, retention, remove]);
         section.AttachedToVisualTree += (_, _) => { downloads.Changed += Changed; _ = UpdateAsync(); };
         section.DetachedFromVisualTree += (_, _) => downloads.Changed -= Changed;
@@ -55,7 +56,7 @@ internal static class PodcastStorage
                     downloads.Retention = days;
                     _ = UpdateAsync();
                 }));
-            host.Show(new BottomSheet(SettingsLayout.Heading(retention.Label), options));
+            host.Show(new BottomSheet(SettingsLayout.Heading(retention.Label), options), retention.FocusTarget);
         }
 
         void Confirm()
@@ -67,7 +68,7 @@ internal static class PodcastStorage
                 {
                     host.TryCloseTop();
                     _ = UpdateAsync(delete: true);
-                })));
+                })), remove.FocusTarget);
         }
     }
 }

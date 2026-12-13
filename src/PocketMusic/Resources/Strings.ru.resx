@@ -220,12 +220,6 @@
   <data name="SettingsTitle" xml:space="preserve">
     <value>Настройки</value>
   </data>
-  <data name="SettingsPlayback" xml:space="preserve">
-    <value>Воспроизведение</value>
-  </data>
-  <data name="SettingsStorage" xml:space="preserve">
-    <value>Хранилище и место</value>
-  </data>
   <data name="SettingsBackups" xml:space="preserve">
     <value>Резервные копии</value>
   </data>
@@ -279,12 +273,6 @@
   </data>
   <data name="SettingsCollectionFolder" xml:space="preserve">
     <value>Папка коллекции</value>
-  </data>
-  <data name="SettingsCollection" xml:space="preserve">
-    <value>Коллекция</value>
-  </data>
-  <data name="SettingsFree" xml:space="preserve">
-    <value>Свободно</value>
   </data>
   <data name="SettingsCache" xml:space="preserve">
     <value>Кэш</value>
@@ -459,9 +447,6 @@
   </data>
   <data name="SettingsSave" xml:space="preserve">
     <value>Сохранить</value>
-  </data>
-  <data name="SettingsTheme" xml:space="preserve">
-    <value>Тема</value>
   </data>
   <data name="SettingsSystem" xml:space="preserve">
     <value>Системная</value>
@@ -653,7 +638,6 @@
   <data name="CoverActionNotFound" xml:space="preserve"><value>Обложка не найдена</value></data>
   <data name="CoverActionUnavailable" xml:space="preserve"><value>Не удалось получить обложку. Попробуйте позже</value></data>
   <data name="CoverArchiveDisabled" xml:space="preserve"><value>Cover Art Archive выключен</value></data>
-  <data name="SettingsFreeSpaceUnavailable" xml:space="preserve"><value>Нет доступа</value></data>
   <data name="Podcasts.Actions" xml:space="preserve"><value>Действия · {0}</value></data>
   <data name="Podcasts.AddByLink" xml:space="preserve"><value>Добавить по ссылке</value></data>
   <data name="Podcasts.AddFailed" xml:space="preserve"><value>Не удалось добавить подкаст, проверьте сеть</value></data>
@@ -816,7 +800,7 @@
   <data name="Settings.SoulseekSpeedValue" xml:space="preserve"><value>{0} КБ/с</value></data>
   <data name="Settings.SoulseekUnreachable" xml:space="preserve"><value>Soulseek недоступен из текущей сети. Попробуйте позже</value></data>
   <data name="Settings.SoulseekWrongPassword" xml:space="preserve"><value>Неверный пароль Soulseek. Проверьте пароль или выберите другое имя</value></data>
-  <data name="Settings.WifiOnlyHint" xml:space="preserve"><value>Для всех загрузок, включая подкасты</value></data>
+  <data name="Settings.WifiOnlyHint" xml:space="preserve"><value>Для загрузок и подкастов</value></data>
   <data name="Stats.Album" xml:space="preserve"><value>Альбом</value></data>
   <data name="Stats.Albums" xml:space="preserve"><value>Альбомы</value></data>
   <data name="Stats.AllTime" xml:space="preserve"><value>Всё время</value></data>
@@ -889,11 +873,13 @@
   <data name="Stats.Year" xml:space="preserve"><value>Год</value></data>
   <data name="Settings.Language" xml:space="preserve"><value>Язык</value></data>
   <data name="Settings.LanguageSystem" xml:space="preserve"><value>Как в системе: {0}</value></data>
+  <data name="Crossfade.Decrease" xml:space="preserve"><value>Уменьшить кроссфейд</value></data>
+  <data name="Crossfade.Increase" xml:space="preserve"><value>Увеличить кроссфейд</value></data>
   <data name="Crossfade.Hint" xml:space="preserve"><value>Альбомы по порядку играют без наплыва</value></data>
   <data name="Crossfade.Off" xml:space="preserve"><value>Выключен</value></data>
   <data name="Crossfade.Seconds" xml:space="preserve"><value>{0} с</value></data>
   <data name="Crossfade.Smooth" xml:space="preserve"><value>Плавные переходы</value></data>
-  <data name="Crossfade.SmoothHint" xml:space="preserve"><value>Переход начинается, где трек затихает; длина зависит от темпа и тональности</value></data>
+  <data name="Crossfade.SmoothHint" xml:space="preserve"><value>Начинаются там, где трек затихает; длина зависит от темпа и тональности. Работают и при выключенном кроссфейде</value></data>
   <data name="Crossfade.SoftFades" xml:space="preserve"><value>Мягкая пауза и перемотка</value></data>
   <data name="Crossfade.Title" xml:space="preserve"><value>Кроссфейд</value></data>
   <data name="Equalizer.Band" xml:space="preserve"><value>{0}, {1} дБ</value></data>
@@ -1387,8 +1373,7 @@
   <data name="Editions.AllRested" xml:space="preserve"><value>Всё подходящее звучало в последние часы</value></data>
   <data name="Editions.AlreadyOwned" xml:space="preserve"><value>Уже в коллекции</value></data>
   <data name="Editions.Autoplay" xml:space="preserve"><value>Автопродолжение</value></data>
-  <data name="Editions.AutoplayDefault" xml:space="preserve"><value>Автопродолжение по умолчанию</value></data>
-  <data name="Editions.AutoplayDefaultHint" xml:space="preserve"><value>Новая очередь продолжится похожими треками из коллекции</value></data>
+  <data name="Editions.AutoplayDefaultHint" xml:space="preserve"><value>После очереди играют похожие треки</value></data>
   <data name="Editions.AutoplayHint" xml:space="preserve"><value>Похожие треки из коллекции после конца очереди</value></data>
   <data name="Editions.Candidates" xml:space="preserve"><value>Кандидаты „Открытий“</value></data>
   <data name="Editions.CandidatesHint" xml:space="preserve"><value>Ночью по Wi-Fi приложение ищет исполнителей, которых нет в коллекции: раз в неделю в YouTube Music, Bandcamp и SoundCloud, а для радио и миксов каждую ночь в YouTube Music, до 100 поисков. Раз в неделю оно ищет и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на телефоне. Уходят только имена этих исполнителей, названия стилей и запросы фрагментов</value></data>
@@ -1455,7 +1440,7 @@
   <data name="Editions.SearchingSource" xml:space="preserve"><value>Ищем источник</value></data>
   <data name="Editions.Shelf" xml:space="preserve"><value>Можно скачать</value></data>
   <data name="Editions.ShelfEmpty" xml:space="preserve"><value>На этой неделе новых кандидатов не нашлось</value></data>
-  <data name="Editions.ShelfOff" xml:space="preserve"><value>Поиск кандидатов выключен в настройках приватности</value></data>
+  <data name="Editions.ShelfOff" xml:space="preserve"><value>Поиск кандидатов выключен во «Внешних сервисах» раздела «О приложении»</value></data>
   <data name="Editions.ShelfWaiting" xml:space="preserve"><value>Ищем кандидатов, нужен Wi-Fi</value></data>
   <data name="Editions.Shuffle" xml:space="preserve"><value>Перемешать</value></data>
   <data name="Editions.SmartShuffle" xml:space="preserve"><value>Умное перемешивание</value></data>
@@ -1900,7 +1885,6 @@
   <data name="Search.OnlineOpenIn" xml:space="preserve"><value>Открыть в {0}</value></data>
   <data name="Search.OnlineOpenInSoundCloud" xml:space="preserve"><value>Открыть в SoundCloud</value></data>
   <data name="Search.OnlineOpenInSource" xml:space="preserve"><value>Открыть в источнике</value></data>
-  <data name="Search.OnlineOpenSettings" xml:space="preserve"><value>Настройки</value></data>
   <data name="Search.OnlineOpenedFromHere" xml:space="preserve"><value>отсюда открыто</value></data>
   <data name="Search.OnlineOriginalOnSite" xml:space="preserve"><value>Оригинал автора есть на сайте SoundCloud (нужен вход)</value></data>
   <data name="Search.OnlineOtherCopiesTitle" xml:space="preserve"><value>Другие копии</value></data>
@@ -1926,7 +1910,7 @@
   <data name="Search.OnlineSourceBroken" xml:space="preserve"><value>{0} ответил непонятно</value></data>
   <data name="Search.OnlineSourceDisabled" xml:space="preserve"><value>{0} выключен в настройках</value></data>
   <data name="Search.OnlineSourceNoAnswer" xml:space="preserve"><value>{0} не ответил</value></data>
-  <data name="Search.OnlineSourceOff" xml:space="preserve"><value>Источник выключен. Включите его в настройках загрузки</value></data>
+  <data name="Search.OnlineSourceOff" xml:space="preserve"><value>Источник выключен. Включите его в настройках, в разделе «Источники».</value></data>
   <data name="Search.OnlineSourceSiteChanged" xml:space="preserve"><value>{0} изменил сайт</value></data>
   <data name="Search.OnlineSourceUnreachable" xml:space="preserve"><value>{0} недоступен из текущей сети</value></data>
   <data name="Search.OnlineSourcesDidNotRespond" xml:space="preserve"><value>Источники не ответили</value></data>
@@ -2549,7 +2533,7 @@
   <data name="Follow.Channel" xml:space="preserve"><value>Новые релизы</value></data>
   <data name="Follow.ChannelDescription" xml:space="preserve"><value>Новые релизы исполнителей, на которых вы подписаны</value></data>
   <data name="Follow.CheckFailed" xml:space="preserve"><value>Последняя проверка не удалась · {0}</value></data>
-  <data name="Follow.CheckOff" xml:space="preserve"><value>Проверка новинок выключена в настройках приватности</value></data>
+  <data name="Follow.CheckOff" xml:space="preserve"><value>Проверка новинок выключена во «Внешних сервисах» раздела «О приложении»</value></data>
   <data name="Follow.CheckedAt" xml:space="preserve"><value>Проверено {0}</value></data>
   <data name="Follow.Configure" xml:space="preserve"><value>Настроить</value></data>
   <data name="Follow.Done" xml:space="preserve"><value>Готово</value></data>
@@ -3105,4 +3089,7 @@
   <data name="Settings.More" xml:space="preserve"><value>Дополнительно</value></data>
   <data name="Settings.AboutHint" xml:space="preserve"><value>Версия, приватность, лицензии</value></data>
   <data name="Settings.CoversAndAnalysis" xml:space="preserve"><value>Обложки и анализ</value></data>
+  <data name="Settings.Autoplay" xml:space="preserve"><value>Автопродолжение</value></data>
+  <data name="Settings.CoverAccentHint" xml:space="preserve"><value>Кнопки и переключатели в цвет обложки трека</value></data>
+  <data name="Settings.CurrentOutput" xml:space="preserve"><value>Сейчас: {0}</value></data>
 </root>

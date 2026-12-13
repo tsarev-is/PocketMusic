@@ -23,7 +23,7 @@ public sealed record SettingsLicensesRef : NavRef;
 /// </summary>
 public sealed record SettingsLicenseRef(LicenseEntry Entry) : NavRef;
 /// <summary>
-/// The folder search opened from storage settings.
+/// The folder search opened from «Дополнительно».
 /// </summary>
 public sealed record SettingsFolderSearchRef : NavRef;
 
@@ -43,9 +43,44 @@ public sealed record SettingsExternalServicesRef : NavRef;
 public sealed record SettingsOutboundLogRef : NavRef;
 
 /// <summary>
-/// The settings hub opened at «Хранилище» («Освободить место» of a download).
+/// Storage settings, also opened by «Освободить место».
 /// </summary>
 public sealed record SettingsStorageRef : NavRef;
+
+/// <summary>
+/// Playback and equalizer settings.
+/// </summary>
+public sealed record SettingsPlaybackRef : NavRef;
+
+/// <summary>
+/// Music sources and extractor settings.
+/// </summary>
+public sealed record SettingsSourcesRef : NavRef;
+
+/// <summary>
+/// Recommendation settings.
+/// </summary>
+public sealed record SettingsRecommendationsRef : NavRef;
+
+/// <summary>
+/// Backup and restore settings.
+/// </summary>
+public sealed record SettingsBackupsRef : NavRef;
+
+/// <summary>
+/// Car mode settings.
+/// </summary>
+public sealed record SettingsCarRef : NavRef;
+
+/// <summary>
+/// Collection tools and other settings.
+/// </summary>
+public sealed record SettingsMoreRef : NavRef;
+
+/// <summary>
+/// Version, updates, privacy, licenses and diagnostics.
+/// </summary>
+public sealed record SettingsAboutRef : NavRef;
 
 /// <summary>
 /// The Soulseek account and sharing settings.
@@ -53,7 +88,7 @@ public sealed record SettingsStorageRef : NavRef;
 public sealed record SettingsSoulseekRef : NavRef;
 
 /// <summary>
-/// The equalizer of «Воспроизведение».
+/// The equalizer of «Звук».
 /// </summary>
 public sealed record SettingsEqualizerRef : NavRef;
 
@@ -75,7 +110,21 @@ public static class SettingsPages
         pages.Register<SettingsRef>(_ => services.GetRequiredService<SettingsViewModel>(),
             model => new SettingsView((SettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsStorageRef>(_ => services.GetRequiredService<SettingsViewModel>(),
-            model => new SettingsView((SettingsViewModel)model, focusStorage: true), availableWithoutCollection: true);
+            model => new StorageSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsPlaybackRef>(_ => services.GetRequiredService<SettingsViewModel>(),
+            model => new SoundSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsSourcesRef>(_ => services.GetRequiredService<SettingsViewModel>(),
+            model => new SourcesSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsRecommendationsRef>(_ => services.GetRequiredService<SettingsViewModel>(),
+            model => new RecommendationsSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsBackupsRef>(_ => services.GetRequiredService<SettingsViewModel>(),
+            model => new BackupSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsCarRef>(_ => services.GetRequiredService<SettingsViewModel>(),
+            model => new CarSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsMoreRef>(_ => services.GetRequiredService<SettingsViewModel>(),
+            model => new MoreSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsAboutRef>(_ => services.GetRequiredService<SettingsViewModel>(),
+            model => new AboutSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsTrashRef>(_ => services.GetRequiredService<StoredItemsViewModel>(),
             model => new StoredItemsView((StoredItemsViewModel)model, trash: true), availableWithoutCollection: true);
         pages.Register<SettingsHiddenRef>(_ => services.GetRequiredService<StoredItemsViewModel>(),

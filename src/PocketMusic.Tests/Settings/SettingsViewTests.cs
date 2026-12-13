@@ -43,7 +43,7 @@ public sealed class SettingsViewTests
         using var settings = new SettingsViewFixture(shell.Navigator, downloads: h.Coordinator, health: health);
         using var services = Register(shell, settings, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
-        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var page = Open<SourcesSettingsView>(shell, "Источники");
         var row = Row(page, "YouTube");
         ShellHarness.PumpUntil(() => row.Description == "работает · 100 % успешных за сутки");
         shell.Click((Button)row.FocusTarget);
@@ -64,18 +64,19 @@ public sealed class SettingsViewTests
         using var settings = new SettingsViewFixture(shell.Navigator, downloads: h.Coordinator, soundCloud: health);
         using var services = Register(shell, settings, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
-        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
-        var row = Row(page, "SoundCloud");
-        var wifi = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SourcesWifiOnly");
-        ShellHarness.PumpUntil(() => row.Description == "За сутки операций не было");
-        Assert.That(row.IsOn, Is.True, "SoundCloud is on by default");
+        var root = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var wifi = root.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SourcesWifiOnly");
         Assert.That(wifi.IsOn, Is.False);
 
         // The last search ended with a block of the network: the row tells it and the time of the attempt.
-        await health.RecordAsync(Core.Sources.SoundCloud.SoundCloudError.Blocked);
         var time = TimeZoneInfo.ConvertTime(h.Library.Time.GetUtcNow(), TimeZoneInfo.Local).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         shell.Click((Button)wifi.FocusTarget);
         ShellHarness.PumpUntil(() => wifi.IsOn);
+        var page = Open<SourcesSettingsView>(shell, "Источники");
+        var row = Row(page, "SoundCloud");
+        ShellHarness.PumpUntil(() => row.Description == "За сутки операций не было");
+        await health.RecordAsync(Core.Sources.SoundCloud.SoundCloudError.Blocked);
+        Assert.That(row.IsOn, Is.True, "SoundCloud is on by default");
         shell.Click((Button)row.FocusTarget);
         ShellHarness.PumpUntil(() => !row.IsOn);
         shell.Click((Button)row.FocusTarget);
@@ -97,7 +98,7 @@ public sealed class SettingsViewTests
         Assert.That(rig.Web.Requests, Is.Empty, "the source is not called");
 
         shell.Click((Button)row.FocusTarget);
-        ShellHarness.PumpUntil(() => row.IsOn && wifi.IsEffectivelyVisible);
+        ShellHarness.PumpUntil(() => row.IsOn);
         Assert.That(soundCloud.IsEnabled, Is.True, "the next search includes SoundCloud without a restart");
     }
 
@@ -110,7 +111,7 @@ public sealed class SettingsViewTests
         using var settings = new SettingsViewFixture(shell.Navigator, downloads: h.Coordinator, appSettings: preferences);
         using var services = Register(shell, settings, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
-        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var page = Open<SourcesSettingsView>(shell, "Источники");
         var labels = page.GetVisualDescendants().OfType<SettingsRow>().Select(r => r.Label).ToList();
         Assert.That(labels, Is.SupersetOf(new[] { "YouTube", "SoundCloud", "Bandcamp", "Soulseek", "yt-dlp" }));
         Assert.That(labels, Does.Not.Contain("Telegram"));
@@ -139,7 +140,7 @@ public sealed class SettingsViewTests
         using var settings = new SettingsViewFixture(shell.Navigator, downloads: h.Coordinator);
         using var services = Register(shell, settings, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
-        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var page = Open<SourcesSettingsView>(shell, "Источники");
         var row = Row(page, "SoundCloud");
         ShellHarness.PumpUntil(() => row.IsOn);
 
@@ -166,7 +167,7 @@ public sealed class SettingsViewTests
         using var settings = new SettingsViewFixture(shell.Navigator, shell.Library.Storage);
         using var services = Register(shell, settings, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
-        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var page = Open<StorageSettingsView>(shell);
         var row = Row(page, "Доступ");
         Assert.That(row.Value, Is.EqualTo("Только папка Music/\u2060PocketMusic"));
         shell.Click((Button)row.FocusTarget);
@@ -178,62 +179,71 @@ public sealed class SettingsViewTests
     [AvaloniaTest]
     public async Task HomeGearOpensSettingsAndBackFromSubpagesRestoresTheScroll()
     {
-        await using var shell = ShellHarness.Create();
+        await using var shell = ShellHarness.Create(fontScale: 2);
         using var settings = new SettingsViewFixture(shell.Navigator, shell.Library.Storage);
-        var commands = new RecordingLibraryCommands();
-        using var services = Register(shell, settings, commands);
+        using var services = Register(shell, settings, new RecordingLibraryCommands());
         shell.StartAlbum();
 
         shell.Click("SettingsButton");
-        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
-        var list = Scroller(page);
-        var headings = VisibleText(page).Where(label => AutomationProperties.GetHeadingLevel(label) == 2).Select(label => label.Text);
-        Assert.That(headings, Is.EqualTo(new[]
+        var root = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        Assert.That(Visible<SettingsRow>(root).Select(row => row.Label), Is.EqualTo(new[]
         {
-            "Воспроизведение", "Хранилище и место", "Резервные копии", "Оформление", "Источники", "Приватность", "О приложении",
+            "Только по Wi-Fi", "Автопродолжение", "Звук", "Источники", "Оформление", "Резервные копии", "Дополнительно",
         }));
+        Assert.That(VisibleText(root).Select(label => label.Text), Does.Not.Contain("Приватность").And.Not.Contain("Лицензии"));
         Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
         Assert.That(shell.Get<Control>("TabBar").IsEffectivelyVisible, Is.True);
         Assert.That(shell.Shell.MiniPlayer!.IsVisible, Is.True);
 
-        list.Offset = new Vector(0, 420);
-        shell.Pump();
-        var offset = list.Offset.Y;
-        Assert.That(offset, Is.GreaterThan(0));
-        shell.Click((Button)Row(page, "Корзина").FocusTarget);
-        var trash = (StoredItemsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        double offset = 0;
+        var storage = Open<StorageSettingsView>(shell);
+        var trash = CheckChild(storage, "Корзина", typeof(SettingsTrashRef), typeof(StoredItemsView));
         Assert.That(VisibleText(trash).Select(label => label.Text), Does.Contain("Корзина пуста").And.Contain("Удалённые треки хранятся здесь 30 дней"));
-        Assert.That(shell.View.HandleBack(), Is.True);
-        shell.Pump();
-        var returned = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
-        Assert.That(Scroller(returned).Offset.Y, Is.EqualTo(offset).Within(1));
-        shell.Click((Button)Row(returned, "Скрытое").FocusTarget);
-        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.TypeOf<SettingsHiddenRef>());
-        Assert.That(VisibleText(shell.Shell.SelectedTab.Stack.Top.View!).Select(text => text.Text), Does.Contain("Скрытого нет"));
-        Assert.That(shell.View.HandleBack(), Is.True);
+        AssertBack(storage);
+        Assert.That(Scroller(storage).Offset.Y, Is.GreaterThanOrEqualTo(0));
+        AssertBack(root);
 
-        foreach (var (title, route, view) in new (string, Type, Type)[]
+        var more = Open<MoreSettingsView>(shell, "Дополнительно");
+        var hidden = CheckChild(more, "Скрытое", typeof(SettingsHiddenRef), typeof(StoredItemsView));
+        Assert.That(VisibleText(hidden).Select(text => text.Text), Does.Contain("Скрытого нет"));
+        AssertBack(more);
+        var about = Open<AboutSettingsView>(shell, "О приложении");
+        CheckChild(about, "Внешние сервисы", typeof(SettingsExternalServicesRef), typeof(ExternalServicesView));
+        AssertBack(about);
+        CheckChild(about, "Что приложение отправляло", typeof(SettingsOutboundLogRef), typeof(OutboundLogView));
+        AssertBack(about);
+        AssertBack(more);
+        AssertBack(root);
+        var sources = Open<SourcesSettingsView>(shell, "Источники");
+        CheckChild(sources, "yt-dlp", typeof(SettingsExtractorRef), typeof(ExtractorSettingsView));
+        AssertBack(sources);
+        AssertBack(root);
+        shell.Click(root.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SettingsBackButton"));
+        Assert.That(shell.Shell.SelectedTab.Stack.CanPop, Is.False);
+
+        Control CheckChild(Control parent, string title, Type route, Type view)
         {
-            ("yt-dlp", typeof(SettingsExtractorRef), typeof(ExtractorSettingsView)),
-            ("Внешние сервисы", typeof(SettingsExternalServicesRef), typeof(ExternalServicesView)),
-            ("Что приложение отправляло", typeof(SettingsOutboundLogRef), typeof(OutboundLogView)),
-        })
-        {
-            shell.Click((Button)Row(returned, title).FocusTarget);
+            var button = (Button)Row(parent, title).FocusTarget;
+            button.BringIntoView();
+            shell.Pump();
+            offset = Scroller(parent).Offset.Y;
+            shell.Click(button);
             Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
             Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.TypeOf(route));
             var subpage = shell.Shell.SelectedTab.Stack.Top.View!;
             Assert.That(subpage, Is.TypeOf(view));
             Assert.That(VisibleText(subpage).Count(label => label.Text == title), Is.EqualTo(1));
-            Assert.That(subpage.GetVisualDescendants().OfType<ScrollViewer>().First().VerticalScrollBarVisibility,
-                Is.EqualTo(ScrollBarVisibility.Hidden));
-            shell.Click(subpage.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SettingsBackButton"));
-            Assert.That(shell.Shell.SelectedTab.Stack.Top.View, Is.SameAs(returned));
-            Assert.That(Scroller(returned).Offset.Y, Is.EqualTo(offset).Within(1));
+            Assert.That(Scroller(subpage).VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
+            return subpage;
         }
 
-        shell.Click((Button)returned.GetVisualDescendants().Single(control => control is Button { Name: "SettingsBackButton" }));
-        Assert.That(shell.Shell.SelectedTab.Stack.CanPop, Is.False);
+        void AssertBack(Control expected)
+        {
+            var top = shell.Shell.SelectedTab.Stack.Top;
+            shell.Click(top.View!.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SettingsBackButton"));
+            Assert.That(shell.Shell.SelectedTab.Stack.Top.View, Is.SameAs(expected));
+            Assert.That(Scroller(expected).Offset.Y, Is.EqualTo(shell.Shell.SelectedTab.Stack.Top.ScrollAnchor?.Y ?? offset).Within(1));
+        }
     }
 
     [AvaloniaTest]
@@ -261,38 +271,49 @@ public sealed class SettingsViewTests
     }
 
     [AvaloniaTest]
-    public void PathsUseTheFullSecondaryLineAndRowsMatchTheirHeaders()
+    public void PathsUseTheFullSecondaryLineAndRowsMatchTheirCards()
     {
         using var fixture = new SettingsViewFixture();
         fixture.Usage.Cache = 5600;
-        var page = new SettingsView(fixture.Model);
-        var window = DesignTestApp.Show(page);
+        var storage = new StorageSettingsView(fixture.Model);
+        var backup = new BackupSettingsView(fixture.Model);
+        var window = DesignTestApp.Show(storage);
         try
         {
-            foreach (var (label, value, heading) in new[]
+            foreach (var (page, label, value) in new (Control, string, string)[]
             {
-                ("Папка коллекции", "Music/\u2060PocketMusic", "Хранилище и место"),
-                ("Папка копий", "Music/\u2060PocketMusic/.backup", "Резервные копии"),
+                (storage, "Папка коллекции", "Music/\u2060PocketMusic"),
+                (backup, "Папка копий", "Music/\u2060PocketMusic/.backup"),
             })
             {
-                var sectionTitle = VisibleText(page).Single(text => text.Text == heading);
+                window.Content = page;
+                window.UpdateLayout();
                 var row = Row(page, label);
+                var card = row.FindAncestorOfType<SettingsCard>()!;
                 var primary = VisibleText(row).Single(text => text.Text == label);
                 var path = VisibleText(row).Single(text => text.Text == value);
-                var headingOrigin = sectionTitle.TranslatePoint(default, page)!.Value;
-                var labelOrigin = primary.TranslatePoint(default, page)!.Value;
-                var pathOrigin = path.TranslatePoint(default, page)!.Value;
+                var labelOrigin = primary.TranslatePoint(default, card)!.Value;
+                var pathOrigin = path.TranslatePoint(default, card)!.Value;
                 Assert.That(pathOrigin.Y, Is.GreaterThan(labelOrigin.Y));
-                Assert.That(labelOrigin.X, Is.EqualTo(headingOrigin.X).Within(1));
+                Assert.That(labelOrigin.X, Is.EqualTo(SettingsCard.Inset).Within(1));
                 Assert.That(pathOrigin.X, Is.EqualTo(labelOrigin.X).Within(1));
                 Assert.That(path.Bounds.Height, Is.LessThan(24), value);
             }
-            var cache = Row(page, "Кэш");
+            window.Content = storage;
+            window.UpdateLayout();
+            var cache = Row(storage, "Кэш");
             var valueText = VisibleText(cache).Single(text => text.Text == "5,6 КБ");
             var action = ButtonNamed(cache, "Очистить");
             Assert.That(action.Classes, Does.Contain("text"));
-            Assert.That(valueText.TranslatePoint(new Point(0, valueText.Bounds.Height / 2), page)!.Value.Y,
-                Is.EqualTo(action.TranslatePoint(new Point(0, action.Bounds.Height / 2), page)!.Value.Y).Within(1));
+            DesignControlTests.AssertInside(valueText, cache);
+            DesignControlTests.AssertInside(action, cache);
+            var labelText = VisibleText(cache).Single(text => text.Text == "Кэш");
+            var textCenter = (labelText.TranslatePoint(default, cache)!.Value.Y
+                + valueText.TranslatePoint(new Point(0, valueText.Bounds.Height), cache)!.Value.Y) / 2;
+            var actionCenter = action.TranslatePoint(new Point(0, action.Bounds.Height / 2), cache)!.Value.Y;
+            Assert.That(actionCenter, Is.EqualTo(textCenter).Within(1));
+            Assert.That(valueText.TranslatePoint(default, cache)!.Value.X + valueText.Bounds.Width,
+                Is.LessThanOrEqualTo(action.TranslatePoint(default, cache)!.Value.X + .5));
         }
         finally { window.Close(); }
     }
@@ -301,8 +322,8 @@ public sealed class SettingsViewTests
     public void SettingsIndicatorShowsOnScrollAndHidesAtRest()
     {
         using var fixture = new SettingsViewFixture();
-        var page = new SettingsView(fixture.Model);
-        var window = DesignTestApp.Show(page);
+        var page = new StorageSettingsView(fixture.Model);
+        var window = DesignTestApp.Show(page, font: new DesignControlTests.Font(2));
         try
         {
             var scroller = Scroller(page);
@@ -327,8 +348,8 @@ public sealed class SettingsViewTests
         try
         {
             shell.Click("SettingsButton");
-            var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
-            var list = Scroller(page);
+            var root = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+            var page = Open<SoundSettingsView>(shell, "Звук");
             var loudness = Row(page, "Выравнивание громкости");
             var label = VisibleText(loudness).Single(text => text.Text == "Выравнивание громкости");
             var value = VisibleText(loudness).Single(text => text.Text == "Авто");
@@ -360,13 +381,16 @@ public sealed class SettingsViewTests
             Assert.That(ButtonNamed(shell.View.Sheets, "Увеличить предусилитель").IsEnabled, Is.False);
             shell.View.HandleBack();
 
-            var autoplay = Row(page, "Автопродолжение по умолчанию");
+            Assert.That(shell.View.HandleBack(), Is.True);
+            shell.Pump();
+            var list = Scroller(root);
+            var autoplay = Row(root, "Автопродолжение");
             Assert.That(autoplay.IsOn, Is.False, "off until the owner asks for it");
             shell.Click((Button)autoplay.FocusTarget);
             Assert.That(settings.Store.Get(SettingsKeys.Autoplay), Is.True);
-            Assert.That(AutomationProperties.GetName(autoplay.FocusTarget), Does.StartWith("Автопродолжение по умолчанию, переключатель, включён"));
+            Assert.That(AutomationProperties.GetName(autoplay.FocusTarget), Does.StartWith("Автопродолжение, переключатель, включён"));
 
-            var themeButton = (Button)Row(page, "Тема").FocusTarget;
+            var themeButton = (Button)Row(root, "Оформление").FocusTarget;
             themeButton.BringIntoView();
             shell.Pump();
             var scroll = list.Offset.Y;
@@ -374,15 +398,20 @@ public sealed class SettingsViewTests
             shell.Click(themeButton);
             Click(Visible<RadioButton>(shell.View.Sheets).Single(button => AutomationProperties.GetName(button) == "Светлая"));
             Assert.That(app.RequestedThemeVariant, Is.EqualTo(ThemeVariant.Light));
-            Assert.That(Row(page, "Тема").Value, Is.EqualTo("Светлая"));
-            Assert.That(shell.View.Sheets.IsOpen, Is.False);
-            Assert.That(shell.Shell.SelectedTab.Stack.Top.View, Is.SameAs(page));
+            Assert.That(Row(root, "Оформление").Value, Is.EqualTo("Светлая"));
+            Assert.That(shell.View.Sheets.IsOpen, Is.True);
+            Assert.That(shell.Shell.SelectedTab.Stack.Top.View, Is.SameAs(root));
             Assert.That(list.Offset.Y, Is.EqualTo(scroll).Within(1));
 
-            var accent = Row(page, "Цвет из обложки");
-            Assert.That(AutomationProperties.GetName(accent.FocusTarget), Is.EqualTo("Цвет из обложки, переключатель, включён"));
+            await settings.Store.SetAsync(SettingsKeys.Theme, ThemeChoice.Dark);
+            Assert.That(Visible<RadioButton>(shell.View.Sheets).Single(radio => radio.IsChecked == true)
+                .GetValue(AutomationProperties.NameProperty), Is.EqualTo("Тёмная"));
+            var accent = Row(shell.View.Sheets, "Цвет из обложки");
+            Assert.That(AutomationProperties.GetName(accent.FocusTarget), Is.EqualTo("Цвет из обложки, переключатель, включён, Кнопки и переключатели в цвет обложки трека"));
             shell.Click((Button)accent.FocusTarget);
             Assert.That(app.Theme.ArtworkEnabled, Is.False);
+            Assert.That(shell.View.HandleBack(), Is.True);
+            Assert.That(shell.View.Sheets.IsOpen, Is.False);
         }
         finally
         {
@@ -402,7 +431,7 @@ public sealed class SettingsViewTests
     {
         using var fixture = new SettingsViewFixture();
         fixture.Usage.Loading = new();
-        var view = new SettingsView(fixture.Model);
+        var view = new StorageSettingsView(fixture.Model);
         var window = DesignTestApp.Show(view);
         try
         {
@@ -419,22 +448,27 @@ public sealed class SettingsViewTests
         using var fixture = new SettingsViewFixture();
         fixture.Usage.Loading = new();
         fixture.Usage.CacheLoading = new();
-        var view = new SettingsView(fixture.Model);
+        var view = new StorageSettingsView(fixture.Model);
         var window = DesignTestApp.Show(view, font: new DesignControlTests.Font(2));
         try
         {
             Assert.That(Visible<Skeleton>(view), Is.Empty);
             fixture.Clock.Advance(TimeSpan.FromMilliseconds(150));
-            ShellHarness.PumpUntil(() => Visible<Skeleton>(view).Count() == 3);
-            Assert.That(Visible<Skeleton>(view).Count(), Is.EqualTo(3));
+            ShellHarness.PumpUntil(() => Visible<Skeleton>(view).Count() == 2);
+            Assert.That(Visible<Skeleton>(view).Count(), Is.EqualTo(2));
+            foreach (var skeleton in Visible<Skeleton>(view))
+            {
+                var card = skeleton.GetVisualAncestors().OfType<Border>().First(border => border is SettingsCard or StorageSummary);
+                Assert.That(skeleton.Background, Is.Not.EqualTo(card.Background));
+            }
 
             fixture.Usage.Cache = 312_000_000;
             fixture.Usage.Loading.SetResult(new(true, 42_100_000_000, 5120, 18_300_000_000, 0, 0, 0));
             fixture.Usage.CacheLoading.SetResult(fixture.Usage.Cache);
             fixture.Usage.CacheLoading = null;
             ShellHarness.PumpUntil(() => fixture.Model.CacheBytes is not null && fixture.Model.Usage is not null);
-            Assert.That(Row(view, "Коллекция").Value, Is.EqualTo("42,1 ГБ · 5\u00a0120 треков"));
-            Assert.That(Row(view, "Свободно").Value, Is.EqualTo("18,3 ГБ"));
+            Assert.That(VisibleText(view).Select(text => text.Text),
+                Does.Contain("42,1 ГБ").And.Contain("5\u00a0120 треков").And.Contain("Свободно 18,3 ГБ"));
             Assert.That(Row(view, "Кэш").Value, Is.EqualTo("312 МБ"));
             var clear = ButtonNamed(view, "Очистить");
             Assert.That(clear.Focusable && clear.IsEnabled, Is.True);
@@ -445,7 +479,7 @@ public sealed class SettingsViewTests
 
             fixture.Access.HasCollectionAccess = false;
             fixture.Access.RaiseChanged();
-            Assert.That(Row(view, "Коллекция").Value, Is.EqualTo("Нет доступа к файлам"));
+            Assert.That(VisibleText(view).Select(text => text.Text), Does.Contain("Нет доступа к файлам"));
             Click(ButtonNamed(view, "Дать доступ"));
             Assert.That(fixture.Access.RequestCount, Is.EqualTo(1));
         }
@@ -480,7 +514,7 @@ public sealed class SettingsViewTests
         }
 
         shell.Click("SettingsButton");
-        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var page = Open<MoreSettingsView>(shell, "Дополнительно");
         var list = Scroller(page);
         list.Offset = new Vector(0, 300);
         shell.Pump();
@@ -496,8 +530,8 @@ public sealed class SettingsViewTests
 
         shell.View.HandleBack();
         shell.Pump();
-        Assert.That(Scroller((SettingsView)shell.Shell.SelectedTab.Stack.Top.View!).Offset.Y, Is.EqualTo(offset).Within(1));
-        page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        Assert.That(Scroller((MoreSettingsView)shell.Shell.SelectedTab.Stack.Top.View!).Offset.Y, Is.EqualTo(offset).Within(1));
+        page = (MoreSettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
         shell.Library.Storage.HasCollectionAccess = false;
         shell.Status.Set(CollectionStatus.WaitingForAccess);
         shell.Library.Storage.RaiseChanged();
@@ -524,7 +558,7 @@ public sealed class SettingsViewTests
         await import.Service.WaitIdleAsync();
         Assert.That(import.Tracks(), Is.EqualTo(30));
         Assert.That(Directory.EnumerateFiles(folder).Count(), Is.EqualTo(30));
-        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.TypeOf<SettingsRef>());
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.TypeOf<SettingsMoreRef>());
     }
 
     [AvaloniaTest]
@@ -690,7 +724,7 @@ public sealed class SettingsViewTests
     public void StorageUsageWaitsForTheImportBurstAndCancelsPendingRefreshOnDetach()
     {
         using var fixture = new SettingsViewFixture();
-        var view = new SettingsView(fixture.Model);
+        var view = new StorageSettingsView(fixture.Model);
         var window = DesignTestApp.Show(view);
         try
         {
@@ -735,7 +769,27 @@ public sealed class SettingsViewTests
         return services;
     }
 
-    private static ScrollViewer Scroller(SettingsView page) => page.GetVisualDescendants().OfType<ScrollViewer>().First();
+    internal static T Open<T>(ShellHarness shell, params string[] labels) where T : Control
+    {
+        if (labels.Length == 0)
+        {
+            shell.Click("StorageCard");
+        }
+        else
+        {
+            foreach (var label in labels)
+            {
+                var parent = shell.Shell.SelectedTab.Stack.Top.View!;
+                var button = (Button)Row(parent, label).FocusTarget;
+                button.BringIntoView();
+                shell.Pump();
+                shell.Click(button);
+            }
+        }
+        return (T)shell.Shell.SelectedTab.Stack.Top.View!;
+    }
+
+    private static ScrollViewer Scroller(Control page) => page.GetVisualDescendants().OfType<ScrollViewer>().First();
 
     internal static SettingsRow Row(Visual root, string label) =>
         Visible<SettingsRow>(root).First(row => AutomationProperties.GetName(row.FocusTarget) is { } name &&

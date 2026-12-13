@@ -39,8 +39,9 @@ public sealed class SettingsLanguageTests
     {
         using var _ = TestLanguage.Use(language);
         using var fixture = new SettingsViewFixture();
-        var page = new SettingsView(fixture.Model);
-        var window = DesignTestApp.Show(page, font: new DesignControlTests.Font(2));
+        var page = new SourcesSettingsView(fixture.Model);
+        var root = new SettingsView(fixture.Model);
+        var window = DesignTestApp.Show(new StackPanel { Children = { page, root } }, font: new DesignControlTests.Font(2));
         try
         {
             window.UpdateLayout();
@@ -48,7 +49,7 @@ public sealed class SettingsLanguageTests
             var priority = rows.Single(r => r.Name == "AlbumSourcePriority");
             Assert.That(priority.Label, Is.EqualTo(Text("Settings.AlbumPriority", language)));
             Assert.That(priority.Value, Is.EqualTo(Text("Settings.AlbumPriorityOfficial", language)));
-            Assert.That(rows.Single(r => r.Name == "SourcesWifiOnly").Description, Is.EqualTo(Text("Settings.WifiOnlyHint", language)));
+            Assert.That(root.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SourcesWifiOnly").Description, Is.EqualTo(Text("Settings.WifiOnlyHint", language)));
         }
         finally { window.Close(); }
     }

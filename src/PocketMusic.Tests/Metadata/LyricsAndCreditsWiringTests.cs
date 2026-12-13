@@ -24,6 +24,7 @@ using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Metadata;
+using PocketMusic.Resources;
 using PocketMusic.Tests.Extractor;
 using PocketMusic.ViewModels;
 using PocketMusic.Views;
@@ -133,9 +134,11 @@ public sealed class LyricsAndCreditsWiringTests
         {
             var rows = view.GetVisualDescendants().OfType<SettingsRow>().ToList();
             var lrclib = rows.Single(r => r.Name == "LrclibSwitch");
+            var card = lrclib.FindAncestorOfType<SettingsCard>()!;
             Assert.Multiple(() =>
             {
-                Assert.That(rows.IndexOf(lrclib), Is.EqualTo(2), "next to MusicBrainz and Cover Art Archive");
+                Assert.That(card.Children.OfType<SettingsRow>().Take(4).Select(row => row.Label),
+                    Is.EqualTo(new[] { Strings.PrivacyMusicBrainz, Strings.PrivacyCoverArtArchive, Strings.CoverSourcesTitle, Strings.PrivacyLrclib }));
                 Assert.That(lrclib.IsOn, Is.True, "on by default");
                 Assert.That(lrclib.Description, Does.Contain("для поиска текста"));
             });

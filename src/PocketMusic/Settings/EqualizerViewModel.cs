@@ -95,12 +95,14 @@ public sealed class EqualizerViewModel : ObservableObject
     /// </summary>
     public EqualizerCurve Curve => _drag ?? EqualizerSettings.CurveOf(_settings, Selected);
 
+    internal EqualizerCurve OutputCurve => EqualizerSettings.CurveOf(_settings, Output);
+
     /// <summary>
     /// The value of the row «Эквалайзер» in the settings: «Выключен» or the preset of the current output.
     /// </summary>
     public string Summary => !IsEnabled || !IsAvailable
         ? EqualizerTexts.Off
-        : EqualizerTexts.Preset(EqualizerSettings.CurveOf(_settings, Output).Preset);
+        : EqualizerTexts.Preset(OutputCurve.Preset);
 
     /// <summary>
     /// Selects a segment.

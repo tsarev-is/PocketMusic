@@ -96,11 +96,11 @@ public sealed class RecommendationSettingsViewTests
     {
         await using var fixture = await GroupAsync();
         using var settings = new SettingsViewFixture(recommendations: fixture.Model);
-        var window = DesignTestApp.Show(new SettingsView(settings.Model));
+        var window = DesignTestApp.Show(new RecommendationsSettingsView(settings.Model));
         try
         {
             Assert.That(window.GetVisualDescendants().OfType<RecommendationSettingsGroup>().Single().IsEffectivelyVisible, Is.True);
-            Assert.That(window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Рекомендации" && AutomationProperties.GetHeadingLevel(t) == 2), Is.True);
+            Assert.That(window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Рекомендации" && AutomationProperties.GetHeadingLevel(t) == 1), Is.True);
         }
         finally
         {
@@ -174,7 +174,7 @@ public sealed class RecommendationSettingsViewTests
         var row = fixture.Row("NetworkTracksRow");
         Assert.That(AutomationProperties.GetName(row.FocusTarget), Does.StartWith("Новое из сети, выбор, Wi-Fi и мобильные"));
         Assert.That(row.Description, Is.EqualTo("Треки, которых нет в коллекции, играют по сети. Наружу уходит только ID трека"));
-        var rows = fixture.Get<RecommendationSettingsGroup>("RecommendationSettings").Children;
+        var rows = row.FindAncestorOfType<SettingsCard>()!.Children;
         Assert.That(rows.IndexOf(row), Is.EqualTo(rows.IndexOf(fixture.Row("NoveltyRow")) + 1));
 
         fixture.Open("NetworkTracksRow");

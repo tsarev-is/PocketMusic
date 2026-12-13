@@ -19,13 +19,13 @@ public partial class ExtractorSettingsView : UserControl
         Content = null;
         Content = SettingsLayout.PageWithList(Strings.ExtractorTitle, scroller);
 
-        var automatic = SettingsView.Toggle(Strings.ExtractorAutomatic, () =>
+        var automatic = SettingsLayout.Toggle(Strings.ExtractorAutomatic, () =>
         {
             if (DataContext is ExtractorSettingsViewModel model)
                 model.AutomaticUpdates = !model.AutomaticUpdates;
         });
         automatic.Description = Strings.PrivacyUpdateHint;
         automatic.Bind(SettingsRow.IsOnProperty, CompiledBinding.Create((ExtractorSettingsViewModel model) => model.AutomaticUpdates));
-        AutomaticCheck.Content = automatic;
+        AutomaticCheck.Content = new SettingsCard(automatic);
     }
 }

@@ -4,7 +4,7 @@ using PocketMusic.Shell;
 namespace PocketMusic.Upgrades;
 
 /// <summary>
-/// «Настройки», «Хранилище и место», «Улучшения».
+/// «Настройки», «Дополнительно», «Улучшения».
 /// </summary>
 public sealed record UpgradesRef : NavRef;
 

@@ -25,7 +25,7 @@ internal static class FollowCheckScheduler
     /// The context.
     /// </param>
     /// <param name="services">
-    /// The switches of «Приватность».
+    /// The switches of «Внешние сервисы».
     /// </param>
     internal static void Sync(Context context, ExternalServices services)
     {

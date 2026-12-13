@@ -81,11 +81,10 @@ public static class EditionTexts
     /// </summary>
     internal static string Autoplay => Strings.Editions_Autoplay;
     internal static string AutoplayHint => Strings.Editions_AutoplayHint;
-    internal static string AutoplayDefault => Strings.Editions_AutoplayDefault;
     internal static string AutoplayDefaultHint => Strings.Editions_AutoplayDefaultHint;
 
     /// <summary>
-    /// The operation in «Приватность» and in the journal of what the app sent.
+    /// The operation in «Внешние сервисы» and in the journal of what the app sent.
     /// </summary>
     internal static string Candidates => Strings.Editions_Candidates;
     internal static string CandidatesHint => Strings.Editions_CandidatesHint;

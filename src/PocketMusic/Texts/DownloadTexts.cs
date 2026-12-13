@@ -55,7 +55,7 @@ public static class DownloadTexts
     public static string SoundCloudRemoved => Strings.Downloads_SoundCloudRemoved;
 
     /// <summary>
-    /// The state of SoundCloud in «Настройки > Источники»: the state of the last operation (the words of the spec), the share of the
+    /// The state of SoundCloud in «Настройки > Источники»: the state of the last operation, the share of the
     /// operations of the day that worked, as the row of YouTube says it, and the time of the last attempt; «Выключен» when it is off.
     /// </summary>
     /// <param name="state">

@@ -59,7 +59,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         if (bandcampPage is not null && options.ArtistMbid is null && !chooseAgain)
             return await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false);
 
-        // MusicBrainz switched off in «Приватность» is not read at all, not even from its remembered answers: the catalogs of the
+        // MusicBrainz switched off in «Внешние сервисы» is not read at all, not even from its remembered answers: the catalogs of the
         // sources are the discography, with a line that says so.
         if (services?.IsEnabled(OutboundProvider.MusicBrainz) == false)
             return await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false) with { MusicBrainzDisabled = true };

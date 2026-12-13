@@ -214,7 +214,7 @@ public sealed class AppUpdaterTests
         using var settings = new SettingsViewFixture(shell.Navigator, updates: new AppUpdateViewModel(updater, new FakeInstaller(), messages));
         using var services = SettingsViewTests.Register(shell, settings, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
-        var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
+        var page = SettingsViewTests.Open<AboutSettingsView>(shell, "Дополнительно", "О приложении");
         var row = SettingsViewTests.Row(page, "Обновление приложения");
         Assert.That(row.Value, Is.EqualTo("Ещё не проверялось"));
 

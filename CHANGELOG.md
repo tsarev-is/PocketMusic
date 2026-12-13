@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Changed
 
 - «О приложении» shows the commit the app was built from beside the version instead of the internal build number; the diagnostics export has both.
+- The settings look like the rest of the app: a short first screen of cards with the storage in use, «Только по Wi-Fi» and autoplay, and a page for each section. External services, the outbound journal and the licenses moved to «Дополнительно > О приложении».
+- The crossfade is set with a slider, the theme, the cover color and the language are in one sheet.
 
 ## [0.10.1] - 2026-12-13
 

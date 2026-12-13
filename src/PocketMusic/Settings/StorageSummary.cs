@@ -29,6 +29,7 @@ internal sealed class StorageSummary : Border
     private readonly TextBlock _tracks = Secondary("Body");
     private readonly TextBlock _free = Secondary("Subhead");
     private readonly Grid _captions = new() { ColumnSpacing = 12 };
+    private readonly Border _track;
     private readonly Grid _bar = new() { Height = 8 };
     private readonly Button? _access;
     private readonly Skeleton _skeleton = new() { Width = 120, Height = 14, MinHeight = 14, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
@@ -56,12 +57,12 @@ internal sealed class StorageSummary : Border
         _skeleton.Role(BackgroundProperty, "Surface3");
 
         // The whole bar is the phone: the music, everything else on it, and the free space.
-        var track = new Border { Name = "StorageBar", CornerRadius = new(4), ClipToBounds = true, Child = _bar };
-        track.Role(BackgroundProperty, "Surface3");
-        var music = new Border { Name = "StorageBarMusic", MinWidth = 4 };
+        _track = new Border { Name = "StorageBar", CornerRadius = new(4), ClipToBounds = true, Child = _bar };
+        _track.Role(BackgroundProperty, "Surface3");
+        var music = new Border { Name = "StorageBarMusic" };
         music.Role(BackgroundProperty, "Accent");
         var other = new Border { Name = "StorageBarOther" };
-        other.Role(BackgroundProperty, "Text.Tertiary");
+        other.Role(BackgroundProperty, "Surface.OnSheet");
         Grid.SetColumn(other, 1);
         _bar.Children.AddRange([music, other]);
 
@@ -72,7 +73,7 @@ internal sealed class StorageSummary : Border
             body.Children.Add(new WrapPanel { ItemSpacing = 8, Children = { _size, _tracks } });
             _access = SettingsLayout.Button(Strings.SettingsGiveAccess, model.RequestAccess, "primary");
             _access.HorizontalAlignment = HorizontalAlignment.Left;
-            body.Children.AddRange([track, new Panel { Children = { _free, _skeleton } }, _access]);
+            body.Children.AddRange([_track, new Panel { Children = { _free, _skeleton } }, _access]);
             body.Margin = new Thickness(SettingsCard.Inset);
             Child = body;
         }
@@ -86,7 +87,7 @@ internal sealed class StorageSummary : Border
             var header = new Grid { ColumnDefinitions = new("*,Auto"), Children = { title, chevron } };
             Grid.SetColumn(chevron, 1);
             _captions.Children.AddRange([new Panel { Children = { _size, _skeleton } }, _free]);
-            body.Children.AddRange([header, track, _captions]);
+            body.Children.AddRange([header, _track, _captions]);
             _surface = new ItemSurface(Strings.Settings_PhoneMusic, open)
             {
                 Name = "StorageCard", Content = body, Padding = new Thickness(SettingsCard.Inset, 12, SettingsCard.Inset, 16),
@@ -119,8 +120,10 @@ internal sealed class StorageSummary : Border
             _access.IsVisible = !access;
 
         // The size of the volume may be unknown or not match the other numbers: then only the texts tell the usage.
-        var other = usage is { TotalBytes: > 0 } ? usage.TotalBytes - usage.FreeBytes - usage.CollectionBytes : -1;
-        _bar.IsVisible = other >= 0;
+        var other = usage is { TotalBytes: > 0, FreeBytes: >= 0, CollectionBytes: >= 0 }
+            && usage.FreeBytes <= usage.TotalBytes && usage.CollectionBytes <= usage.TotalBytes - usage.FreeBytes
+            ? usage.TotalBytes - usage.FreeBytes - usage.CollectionBytes : -1;
+        _track.IsVisible = other >= 0;
         if (usage is not null && other >= 0)
         {
             _bar.ColumnDefinitions = [Share(usage.CollectionBytes), Share(other), Share(usage.FreeBytes)];

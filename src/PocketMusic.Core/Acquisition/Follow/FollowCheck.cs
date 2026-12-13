@@ -21,7 +21,7 @@ public enum FollowCheckOutcome
     Done,
 
     /// <summary>
-    /// «Похожесть и новые релизы» or MusicBrainz is switched off in «Приватность»: nothing was asked.
+    /// «Похожесть и новые релизы» or MusicBrainz is switched off in «Внешние сервисы»: nothing was asked.
     /// </summary>
     Disabled,
 
@@ -61,7 +61,7 @@ public sealed record FollowCheckResult(FollowCheckOutcome Outcome, IReadOnlyList
 /// The client of MusicBrainz.
 /// </param>
 /// <param name="services">
-/// The switches of «Приватность».
+/// The switches of «Внешние сервисы».
 /// </param>
 /// <param name="time">
 /// The clock.

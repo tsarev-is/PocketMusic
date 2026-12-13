@@ -4,7 +4,7 @@ using PocketMusic.Resources;
 namespace PocketMusic.Texts;
 
 /// <summary>
-/// The texts of «Кроссфейд» and «Мягкая пауза и перемотка» in «Воспроизведение».
+/// The texts of «Кроссфейд» and «Мягкая пауза и перемотка» in «Звук».
 /// </summary>
 public static class CrossfadeTexts
 {

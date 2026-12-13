@@ -48,7 +48,7 @@ The script builds a release, checks its signature and installs it over the insta
 
 On the first start, allow access to `Music/PocketMusic` and put your music into `Music/PocketMusic/Library`.
 
-The app then updates itself from the [releases](https://github.com/tsarev-is/PocketMusic/releases): Settings > About > App update.
+The app then updates itself from the [releases](https://github.com/tsarev-is/PocketMusic/releases): Settings > More > About > App update.
 
 ## Project layout
 

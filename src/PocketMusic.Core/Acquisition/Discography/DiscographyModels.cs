@@ -101,7 +101,7 @@ public sealed record ArtistCatalog(string? ArtistMbid, IReadOnlyList<CatalogRele
     public bool MusicBrainzUnavailable { get; init; }
 
     /// <summary>
-    /// Whether MusicBrainz is switched off in «Приватность» and the catalogs of the sources are shown in its place.
+    /// Whether MusicBrainz is switched off in «Внешние сервисы» and the catalogs of the sources are shown in its place.
     /// </summary>
     public bool MusicBrainzDisabled { get; init; }
 }

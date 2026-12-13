@@ -24,7 +24,7 @@ namespace PocketMusic.Core.Recommendations.Editions;
 public enum ShelfState
 {
     /// <summary>
-    /// «Кандидаты "Открытий"» is switched off in «Приватность».
+    /// «Кандидаты "Открытий"» is switched off in «Внешние сервисы».
     /// </summary>
     Off,
 
@@ -107,7 +107,7 @@ public sealed partial class DiscoveryShelf
     /// The graph of artists.
     /// </param>
     /// <param name="services">
-    /// The switches of «Приватность».
+    /// The switches of «Внешние сервисы».
     /// </param>
     /// <param name="sources">
     /// The sources in the order they are asked for a copy.

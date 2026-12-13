@@ -23,7 +23,7 @@ namespace PocketMusic.Recommendations;
 internal sealed class RecommendationSettingsGroup : StackPanel
 {
     private readonly RecommendationSettingsViewModel _model;
-    private readonly SettingsRow _novelty, _versions, _languages, _years, _voice, _never;
+    private readonly SettingsRow _novelty, _versions, _languages, _years, _voice, _never, _reset;
 
     internal RecommendationSettingsGroup(RecommendationSettingsViewModel model)
     {
@@ -39,10 +39,10 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         _years = Row(RecommendationTexts.Years, "YearsRow", OpenYears);
         _voice = Row(RecommendationTexts.Voice, "VoiceRow", OpenVoice);
         _never = Row(RecommendationTexts.NeverPlay, "NeverRow", model.OpenNever);
-        var reset = new SettingsRow(RecommendationTexts.Reset, Strings.SettingsAction, OpenReset) { Name = "ResetProfileRow", IsAction = true };
+        _reset = new SettingsRow(RecommendationTexts.Reset, Strings.SettingsAction, OpenReset) { Name = "ResetProfileRow", IsAction = true };
         var playing = new SettingsCard(_novelty, NetworkTrackSettingsRows.Mode(model.Actions.Settings, model.Actions.RunAsync, NetworkTrackTexts.Title));
         Children.AddRange([playing, SettingsLayout.SectionHeading(Strings.Settings_Filters),
-            new SettingsCard(_versions, _languages, _years, _voice, _never), new SettingsCard(reset)]);
+            new SettingsCard(_versions, _languages, _years, _voice, _never), new SettingsCard(_reset)]);
         if (model.Sound is { } analysis)
         {
             var sound = Row(SoundTexts.Title, "SoundAnalysisRow", model.OpenSound);
@@ -254,7 +254,7 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         var cancel = SettingsLayout.Button(RecommendationTexts.Cancel, () => host.TryCloseTop());
         cancel.Name = "CancelReset";
         host.Show(new BottomSheet(SettingsLayout.Heading(RecommendationTexts.ResetQuestion), SettingsLayout.Text(RecommendationTexts.ResetText),
-            new StackPanel { Children = { confirm, cancel } }), this.GetVisualDescendants().OfType<SettingsRow>().Last().FocusTarget as Avalonia.Input.InputElement);
+            new StackPanel { Children = { confirm, cancel } }), _reset.FocusTarget);
     }
 }
 

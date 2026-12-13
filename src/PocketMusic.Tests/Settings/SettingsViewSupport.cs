@@ -33,7 +33,8 @@ internal sealed class SettingsViewFixture : IDisposable
         Core.Metadata.CoverArt.CoverPolicy? covers = null, Core.Metadata.Outbound.ExternalServices? externalServices = null,
         Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null, IAppSettings? appSettings = null,
         PocketMusic.Recommendations.RecommendationSettingsViewModel? recommendations = null, EqualizerViewModel? equalizer = null, CarModeController? carMode = null,
-        Core.NetworkTracks.NetworkCacheLimit? networkCache = null, IAppLanguage? language = null, AppUpdateViewModel? updates = null)
+        Core.NetworkTracks.NetworkCacheLimit? networkCache = null, IAppLanguage? language = null, AppUpdateViewModel? updates = null,
+        Core.Podcasts.PodcastDownloads? podcasts = null)
     {
         Store = store ?? new TestSettingsStore();
         Access = access ?? new FakeStorageAccess("/storage/emulated/0/Music/PocketMusic");
@@ -41,7 +42,7 @@ internal sealed class SettingsViewFixture : IDisposable
         Model = new SettingsViewModel(Store, Usage, Access, Backup, Restore, navigator ?? new NoNavigation(), Diagnostics,
             new InstalledVersion("0.2.0", 200, "85880f0d"), Messages, library ?? Library, Clock, NullLogger<SettingsViewModel>.Instance, downloads, health, bandcamp, network: network,
             analysisPreferences: analysisPreferences, analysis: analysis, covers: covers, externalServices: externalServices,
-            soundCloud: soundCloud, appSettings: appSettings, recommendations: recommendations, equalizer: equalizer, carMode: carMode, networkCache: networkCache, language: language, updates: updates);
+            soundCloud: soundCloud, appSettings: appSettings, recommendations: recommendations, equalizer: equalizer, carMode: carMode, podcasts: podcasts, networkCache: networkCache, language: language, updates: updates);
     }
 
     public void Dispose() => Messages.Dispose();
@@ -53,6 +54,7 @@ internal sealed class SettingsViewFixture : IDisposable
         internal long Cache { get; set; }
         internal StoredItems Items { get; set; } = new([], []);
         internal int UsageReads { get; private set; }
+        internal int CacheReads { get; private set; }
         internal int ItemReads { get; private set; }
 
         public Task<long> ClearCacheAsync()
@@ -62,7 +64,11 @@ internal sealed class SettingsViewFixture : IDisposable
             return Task.FromResult(removed);
         }
 
-        public Task<long> ReadCacheAsync() => CacheLoading?.Task ?? Task.FromResult(Cache);
+        public Task<long> ReadCacheAsync()
+        {
+            CacheReads++;
+            return CacheLoading?.Task ?? Task.FromResult(Cache);
+        }
         public Task<StoredItems> ReadItemsAsync(bool trash)
         {
             ItemReads++;
@@ -107,7 +113,15 @@ internal sealed class SettingsViewFixture : IDisposable
 
         public Task<IReadOnlyList<BackupPartStatus>> GetStatusAsync() => Task.FromResult<IReadOnlyList<BackupPartStatus>>(Status);
 
-        public Task<BackupSettingsState> GetSettingsStateAsync() => Task.FromResult(new BackupSettingsState(Status, State, PrivateEnabled));
+        internal int StateReads { get; private set; }
+
+        public Task<BackupSettingsState> GetSettingsStateAsync()
+        {
+            StateReads++;
+            return Task.FromResult(new BackupSettingsState(Status, State, PrivateEnabled));
+        }
+
+        internal void RaiseStatusChanged() => StatusChanged?.Invoke();
 
         public PasswordResult SetPassword(string password, string confirmation)
         {

@@ -35,9 +35,4 @@ public enum SettingsParts
     /// The state of the backups.
     /// </summary>
     Backups = 16,
-
-    /// <summary>
-    /// Everything.
-    /// </summary>
-    All = Usage | Cache | Covers | Analysis | Backups,
 }

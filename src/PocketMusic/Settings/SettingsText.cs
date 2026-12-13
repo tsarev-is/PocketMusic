@@ -33,6 +33,18 @@ internal static class SettingsText
         return native.Length == 0 ? language : char.ToUpper(native[0], UiLanguage.Culture(language)) + native[1..];
     }
 
+    /// <summary>
+    /// A word of a spoken name, such as «выключен», as a value that stands alone: «Выключен».
+    /// </summary>
+    /// <param name="text">
+    /// The word.
+    /// </param>
+    /// <returns>
+    /// The word with a capital letter.
+    /// </returns>
+    internal static string Sentence(string text) =>
+        text.Length == 0 ? text : char.ToUpper(text[0], System.Globalization.CultureInfo.CurrentUICulture) + text[1..];
+
     internal static string AlbumPriorityLabel(Core.Acquisition.Discography.AlbumSourcePriority priority) =>
         priority == Core.Acquisition.Discography.AlbumSourcePriority.Quality ? Strings.Settings_AlbumPriorityQuality : Strings.Settings_AlbumPriorityOfficial;
 

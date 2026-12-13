@@ -36,7 +36,7 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// The log.
 /// </param>
 /// <param name="services">
-/// The switches of «Приватность»: whether the feed of new releases is waited for.
+/// The switches of «Внешние сервисы»: whether the feed of new releases is waited for.
 /// </param>
 /// <param name="sound">
 /// Tells whether a sound model is on the phone; without it «Открытия недели», «Настроение недели», «Сейчас подходит» and the order of the tracks do not follow the sound.

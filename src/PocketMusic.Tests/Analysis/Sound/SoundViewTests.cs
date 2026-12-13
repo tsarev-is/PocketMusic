@@ -226,12 +226,12 @@ public sealed class SoundViewTests
         }
 
         using var closed = rig.Server.Installer(mayDownload: false);
-        Assert.That(Group(closed).Children.OfType<SettingsRow>().Select(r => r.Label), Does.Not.Contain("Анализ звучания"));
+        Assert.That(Group(closed).GetVisualDescendants().OfType<SettingsRow>().Select(r => r.Label), Does.Not.Contain("Анализ звучания"));
         var group = Group(rig.Installer);
         var window = DesignTestApp.Show(group);
         try
         {
-            var rows = group.Children.OfType<SettingsRow>().ToList();
+            var rows = group.GetVisualDescendants().OfType<SettingsRow>().ToList();
             var row = rows.Single(r => r.Name == "SoundAnalysisRow");
             Assert.That(rows[^1].Name, Is.EqualTo("ResetProfileRow"), "the dangerous row stays the last");
             Assert.That((row.Label, row.Value), Is.EqualTo(("Анализ звучания", "Модель не установлена")));

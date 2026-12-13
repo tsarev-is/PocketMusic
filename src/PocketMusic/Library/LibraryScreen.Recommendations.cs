@@ -167,7 +167,7 @@ public sealed partial class LibraryScreen
         }
 
         SettingsRow row = null!;
-        row = SettingsView.Toggle(RecommendationTexts.ExcludePlaylist, () => actions.Run(async () =>
+        row = SettingsLayout.Toggle(RecommendationTexts.ExcludePlaylist, () => actions.Run(async () =>
         {
             row.IsOn = !row.IsOn;
 

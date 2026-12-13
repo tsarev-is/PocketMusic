@@ -251,7 +251,7 @@ public sealed class ExternalServices
 
     /// <summary>
     /// Whether one operation of an enabled service may run: «Похожесть и новые релизы» and «Кандидаты "Открытий"» can be switched off on their
-    /// own in «Приватность > Внешние сервисы»; every other operation follows its service.
+    /// own in «Внешние сервисы» under «О приложении»; every other operation follows its service.
     /// </summary>
     /// <param name="operation">
     /// The operation.

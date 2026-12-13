@@ -26,6 +26,9 @@ public sealed class SettingsRow : Grid
     // The glyph of the chevron has its own empty margin: the visible arrow ends where the switches end.
     private const double ChevronOverhang = 6;
 
+    // In a card a value takes only the width it needs up to this one; the label and its description get the rest.
+    private const double MaxCardValueWidth = 160;
+
     /// <summary>
     /// Allows the displayed switch state to follow a view model binding.
     /// </summary>
@@ -51,6 +54,7 @@ public sealed class SettingsRow : Grid
     private Control? _action;
     private TextBlock? _rowActionLabel;
     private Control? _placeholder;
+    private Control? _preview;
     private int _reservedLines;
     private bool _placeValueBelowLabel;
 
@@ -252,6 +256,7 @@ public sealed class SettingsRow : Grid
     /// </summary>
     public void SetRowActionLabel(string text)
     {
+        if (_rowActionLabel?.Text == text) return;
         if (_rowActionLabel is null)
         {
             _content.Classes.Add("row-action");
@@ -265,6 +270,13 @@ public sealed class SettingsRow : Grid
         UpdateName();
     }
 
+    internal void SetPreview(Control preview)
+    {
+        _preview = preview;
+        _layout.Children.Add(preview);
+        ArrangeValue(GetValue(FontScaleProperty));
+    }
+
     internal void OnHold(Action menu)
     {
         if (_content is ItemSurface button) button.MenuRequested += menu;
@@ -274,7 +286,7 @@ public sealed class SettingsRow : Grid
     {
         base.OnPropertyChanged(change);
         if (change.Property == FontScaleProperty) ArrangeValue(GetValue(FontScaleProperty));
-        if (change.Property == InsetProperty) ArrangeInset();
+        if (change.Property == InsetProperty) ArrangeValue(GetValue(FontScaleProperty));
     }
 
     /// <summary>
@@ -325,6 +337,8 @@ public sealed class SettingsRow : Grid
     {
         var inset = GetValue(InsetProperty);
         var end = _chevron is null || inset == 0 ? inset : inset - ChevronOverhang;
+        if (_preview is not null)
+            _preview.Margin = new Thickness(0, 0, inset - end, 0);
         if (_content is RowInfo info)
             info.Padding = new Thickness(inset, 8, _action is null ? end : 0, 8);
         else if (_content is ItemSurface surface)
@@ -341,10 +355,19 @@ public sealed class SettingsRow : Grid
         var stacked = (PlaceValueBelowLabel || scale >= 1.5) && _trailing == _valueSlot;
         var hasTrailingValue = _trailing == _valueSlot && (_valueSlot.Children.Count > 1 || _value.IsVisible);
         var first = _icon is { IsVisible: true } ? 1 : 0;
-        var columns = hasTrailingValue ? "3*,2*" : "*,Auto";
+        var inCard = GetValue(InsetProperty) > 0;
+        var columns = hasTrailingValue && !inCard ? "3*,2*" : "*,Auto";
+        _valueSlot.MaxWidth = inCard && !stacked ? MaxCardValueWidth : double.PositiveInfinity;
         _layout.ColumnDefinitions = new((first == 0 ? "" : "Auto,") + (stacked ? "*" : columns) + (_chevron is null ? "" : ",Auto"));
         var rows = stacked ? "Auto,Auto" : "Auto";
-        _layout.RowDefinitions = new(_rowActionLabel is null ? rows : rows + ",Auto");
+        if (_rowActionLabel is not null) rows += ",Auto";
+        if (_preview is not null) rows += ",Auto";
+        _layout.RowDefinitions = new(rows);
+        if (_preview is not null)
+        {
+            SetRow(_preview, _layout.RowDefinitions.Count - 1);
+            SetColumnSpan(_preview, _layout.ColumnDefinitions.Count);
+        }
         SetColumn(_labels, first);
         if (_icon is not null)
             SetRowSpan(_icon, _layout.RowDefinitions.Count);

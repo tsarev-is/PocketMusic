@@ -26,7 +26,7 @@ internal static class LicenseViews
     internal static Control List(INavigator navigator)
     {
         var items = Entries().Select(entry => (Control)new SettingsRow(entry.Name, Strings.SettingsOpen,
-            () => navigator.Open(new SettingsLicenseRef(entry))) { Value = $"{entry.Version} · {entry.Spdx}" });
+            () => navigator.Open(new SettingsLicenseRef(entry))) { OpensPage = true, Value = $"{entry.Version} · {entry.Spdx}" });
         return SettingsLayout.CardPage(Strings.SettingsLicenses, new SettingsCard([.. items]));
     }
 

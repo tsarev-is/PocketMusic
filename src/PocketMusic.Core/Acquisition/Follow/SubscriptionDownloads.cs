@@ -29,7 +29,7 @@ public interface ISubscriptionDownloads
 /// Downloads a new release of an artist followed with «Скачивать автоматически по Wi-Fi», when it is of a chosen type and came out after
 /// the last release known when the automatic downloads were switched on: the original official edition with the candidates of the
 /// discography, Wi-Fi only, «Подписка» in «Загрузки». What the collection has whole is not downloaded; a release no source has goes to
-/// «Желаемое» «из подписки». «Загрузки по подпискам» switched off in «Приватность» stops all of it. The releases wait in the library until
+/// «Желаемое» «из подписки». «Загрузки по подпискам» switched off in «Внешние сервисы» stops all of it. The releases wait in the library until
 /// a run decides about them: a run cut short by Wi-Fi, music or a failure leaves the rest for the next one.
 /// </summary>
 /// <param name="follows">
@@ -45,7 +45,7 @@ public interface ISubscriptionDownloads
 /// Keeps a release without a source.
 /// </param>
 /// <param name="services">
-/// The switches of «Приватность».
+/// The switches of «Внешние сервисы».
 /// </param>
 /// <param name="time">
 /// The clock.

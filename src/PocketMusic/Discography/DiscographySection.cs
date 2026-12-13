@@ -324,7 +324,7 @@ internal sealed class DiscographySection : StackPanel
         }
     }
 
-    // MusicBrainz switched off in «Приватность»: the line and «Включить», which switches it on and opens the discography again.
+    // MusicBrainz switched off in «Внешние сервисы»: the line and «Включить», which switches it on and opens the discography again.
     private void AddMusicBrainzOff(string text)
     {
         var line = Ui.Paragraph(text, "Subhead");

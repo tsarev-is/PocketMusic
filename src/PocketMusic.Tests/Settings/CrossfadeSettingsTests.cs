@@ -1,17 +1,22 @@
+using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Settings;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
+using PocketMusic.Tests.Shell;
 using static PocketMusic.Tests.Settings.SettingsViewTests;
 
 namespace PocketMusic.Tests.Settings;
 
 /// <summary>
-/// «Кроссфейд» and «Мягкая пауза и перемотка» in «Воспроизведение».
+/// «Кроссфейд» and «Мягкая пауза и перемотка» in «Звук».
 /// </summary>
 public sealed class CrossfadeSettingsTests
 {
@@ -43,7 +48,7 @@ public sealed class CrossfadeSettingsTests
         var cache = new NetworkTracks.FakeStreamCache();
         using var limit = new Core.NetworkTracks.NetworkCacheLimit(store, cache);
         using var fixture = new SettingsViewFixture(store: store, networkCache: limit);
-        var host = new SheetHost { Page = new SettingsView(fixture.Model) };
+        var host = new SheetHost { Page = new StorageSettingsView(fixture.Model) };
         var window = DesignTestApp.Show(host);
         try
         {
@@ -69,7 +74,7 @@ public sealed class CrossfadeSettingsTests
     public async Task ChoosingSixSecondsShowsItInTheRowAndStoresIt()
     {
         using var fixture = new SettingsViewFixture();
-        var view = new SettingsView(fixture.Model);
+        var view = new SoundSettingsView(fixture.Model);
         var host = new SheetHost { Page = view };
         var window = DesignTestApp.Show(host);
         try
@@ -84,25 +89,45 @@ public sealed class CrossfadeSettingsTests
 
             Click((Button)row.FocusTarget);
             Assert.That(host.IsOpen, Is.True);
-            var options = Visible<RadioButton>(host).Select(AutomationProperties.GetName).ToList();
+            var slider = Visible<Slider>(host).Single(control => control.Name == "CrossfadeSlider");
+            var minus = ButtonNamed(host, "Уменьшить кроссфейд");
+            var plus = ButtonNamed(host, "Увеличить кроссфейд");
             Assert.Multiple(() =>
             {
-                Assert.That(options, Has.Count.EqualTo(13));
-                Assert.That(options.First(), Is.EqualTo("Выключен"));
-                Assert.That(options.Last(), Is.EqualTo("12 с"));
-                Assert.That(VisibleText(host).Select(text => text.Text), Does.Contain("Альбомы по порядку играют без наплыва"),
-                    "the sheet explains the albums");
-                Assert.That(AutomationProperties.GetName(Visible<RadioButton>(host).Single(option => option.IsChecked == true)), Is.EqualTo("Выключен"));
+                Assert.That((slider.Minimum, slider.Maximum, slider.TickFrequency), Is.EqualTo((0d, 12d, 1d)));
+                Assert.That(slider.IsSnapToTickEnabled, Is.True);
+                Assert.That(AutomationProperties.GetName(slider), Is.EqualTo("Кроссфейд, Выключен"));
+                Assert.That(minus.IsEnabled, Is.False);
+                Assert.That(VisibleText(host).Select(text => text.Text), Does.Contain("Альбомы по порядку играют без наплыва"));
             });
+            Click(plus);
+            Assert.That(fixture.Store.Get(SettingsKeys.Crossfade), Is.EqualTo(1));
+            slider.Value = 12;
+            Assert.That(plus.IsEnabled, Is.False);
+            Click(minus);
+            Assert.That(fixture.Store.Get(SettingsKeys.Crossfade), Is.EqualTo(11));
 
-            Click(Visible<RadioButton>(host).Single(option => AutomationProperties.GetName(option) == "6 с"));
+            ShellHarness.Wait(DesignSystem.Motion.Motion.Medium);
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            var thumb = slider.GetVisualDescendants().OfType<Thumb>().Single();
+            var point = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
+            var end = point + new Vector(-90, 140);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseMove(end);
+            window.MouseUp(end, MouseButton.Left);
+            Assert.That(slider.Value, Is.LessThan(11), "the pointer moved the slider");
+            Assert.That(host.IsOpen, Is.True, "a drag of the slider leaves the sheet open");
+
+            slider.Value = 6;
             Dispatcher.UIThread.RunJobs();
             Assert.Multiple(() =>
             {
                 Assert.That(fixture.Store.Get(SettingsKeys.Crossfade), Is.EqualTo(6));
-                Assert.That(Row(view, "Кроссфейд").Value, Is.EqualTo("6 с"), "the row shows the new value");
-                Assert.That(host.IsOpen, Is.False);
+                Assert.That(Row(view, "Кроссфейд").Value, Is.EqualTo("6 с"));
+                Assert.That(host.IsOpen, Is.True);
             });
+            Assert.That(host.TryCloseTop(), Is.True);
         }
         finally
         {
@@ -115,7 +140,7 @@ public sealed class CrossfadeSettingsTests
     public async Task SoftFadesSwitchOff()
     {
         using var fixture = new SettingsViewFixture();
-        var view = new SettingsView(fixture.Model);
+        var view = new SoundSettingsView(fixture.Model);
         var window = DesignTestApp.Show(new SheetHost { Page = view });
         try
         {
@@ -142,7 +167,7 @@ public sealed class CrossfadeSettingsTests
     {
         using var fixture = new SettingsViewFixture();
         await fixture.Store.SetAsync(SettingsKeys.Crossfade, 12);
-        var view = new SettingsView(fixture.Model);
+        var view = new SoundSettingsView(fixture.Model);
         var window = DesignTestApp.Show(new SheetHost { Page = view }, font: new DesignControlTests.Font(2));
         try
         {
@@ -177,13 +202,13 @@ public sealed class CrossfadeSettingsTests
     public void SmoothIsAnIndependentWholeRowSwitch()
     {
         using var fixture = new SettingsViewFixture();
-        var view = new SettingsView(fixture.Model);
+        var view = new SoundSettingsView(fixture.Model);
         var window = DesignTestApp.Show(new SheetHost { Page = view });
         try
         {
             var row = Row(view, "Плавные переходы");
             Assert.That(row.IsOn, Is.False);
-            Assert.That(row.Description, Is.EqualTo("Переход начинается, где трек затихает; длина зависит от темпа и тональности"));
+            Assert.That(row.Description, Is.EqualTo("Начинаются там, где трек затихает; длина зависит от темпа и тональности. Работают и при выключенном кроссфейде"));
             Assert.That(row.FocusTarget.Bounds.Size, Is.EqualTo(row.Bounds.Size));
             Click((Button)row.FocusTarget);
             Dispatcher.UIThread.RunJobs();

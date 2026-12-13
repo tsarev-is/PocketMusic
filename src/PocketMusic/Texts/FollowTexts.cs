@@ -9,7 +9,7 @@ namespace PocketMusic.Texts;
 
 /// <summary>
 /// The texts of the subscriptions to artists: the button and the menu item, the snackbars, the settings sheet, «Подписки», the offer
-/// after a discography, the switches of «Приватность» and the notification of new releases.
+/// after a discography, the switches of «Внешние сервисы» and the notification of new releases.
 /// </summary>
 public static class FollowTexts
 {

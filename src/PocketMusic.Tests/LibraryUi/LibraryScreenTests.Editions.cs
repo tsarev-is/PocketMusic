@@ -626,7 +626,7 @@ public sealed partial class LibraryScreenTests
         services!.GetRequiredService<PocketMusic.Core.Metadata.Outbound.ExternalServices>().SetDiscoveryCandidatesEnabled(false);
         offers.Store.NotifyChanged();
         ShellHarness.PumpUntil(() => Find<TextBlock>(page, t => t.Name == "ShelfNote")?.Text?.StartsWith("Поиск", StringComparison.Ordinal) == true);
-        Assert.That(Find<TextBlock>(page, t => t.Name == "ShelfNote")!.Text, Is.EqualTo("Поиск кандидатов выключен в настройках приватности"));
+        Assert.That(Find<TextBlock>(page, t => t.Name == "ShelfNote")!.Text, Is.EqualTo("Поиск кандидатов выключен во «Внешних сервисах» раздела «О приложении»"));
         Assert.That(Texts(page), Does.Not.Contain("Можно скачать"), "no shelf, one line");
     }
 

@@ -1,4 +1,5 @@
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Settings;
 using PocketMusic.Settings;
 using PocketMusic.Tests.DataSafety;
@@ -21,7 +22,7 @@ public sealed class StorageSettingsTests
             db.Execute("UPDATE file SET publish_state = 'missing' WHERE path LIKE '%missing.mp3'");
         });
         var cache = new SettingsCache(Path.Combine(library.Root, "cache"), library.Thumbnails, () => { }, library.Log.For<SettingsCache>());
-        var storage = new StorageSettings(library.Writer, library.Storage, fixture.Files, library.Purger, cache);
+        var storage = new StorageSettings(library.Writer, library.Storage, new LocalFileSystem(), library.Purger, cache);
 
         var usage = await storage.ReadUsageAsync();
         Assert.That(usage.TotalBytes, Is.GreaterThanOrEqualTo(usage.FreeBytes).And.GreaterThan(0), "the size of the volume");

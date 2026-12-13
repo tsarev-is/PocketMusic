@@ -148,7 +148,7 @@ public sealed class DownloadsView : Grid
 
         ViewLifetime.Observe(this, model, OnModelChanged);
         ViewLifetime.While(this, Subscribe, Unsubscribe);
-        // Coming back to the list (from Settings after «Освободить место», for example) ends the waits whose cause is gone.
+        // Coming back to the list (from the storage page after «Освободить место», for example) ends the waits whose cause is gone.
         AttachedToVisualTree += (_, _) => _ = model.ActivatedAsync();
     }
 

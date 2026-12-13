@@ -39,6 +39,24 @@ internal static class SettingsLayout
         return button;
     }
 
+    internal static RadioButton Choice(string label, bool selected, string group)
+    {
+        var option = new RadioButton
+        {
+            Content = Text(label),
+            IsChecked = selected,
+            GroupName = group,
+            MinHeight = 48,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        option.Classes.Add("choice");
+        AutomationProperties.SetName(option, label);
+        return option;
+    }
+
+    internal static SettingsRow Toggle(string label, Action execute) =>
+        new(label, Strings.SettingsSwitch, execute, Strings.SettingsOn, Strings.SettingsOff);
+
     internal static Button TextAction(string label, Action action)
     {
         var button = Ui.Button(label, action);

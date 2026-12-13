@@ -123,7 +123,7 @@ public interface ICandidateEar : IDisposable
 /// The resolvers of single sources, asked first.
 /// </param>
 /// <param name="services">
-/// The switches of «Приватность».
+/// The switches of «Внешние сервисы».
 /// </param>
 /// <param name="device">
 /// The temperature of the phone.

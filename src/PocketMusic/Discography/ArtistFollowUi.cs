@@ -214,7 +214,7 @@ internal static class ArtistFollowUi
         var types = new Dictionary<ReleaseTypes, SettingsRow>();
         foreach (var type in FollowedArtist.Choosable)
         {
-            var row = SettingsView.Toggle(FollowTexts.Type(type), () => _ = ToggleTypeAsync(type));
+            var row = SettingsLayout.Toggle(FollowTexts.Type(type), () => _ = ToggleTypeAsync(type));
             row.Name = "FollowType." + type;
             types[type] = row;
             body.Children.Add(row);
@@ -275,7 +275,7 @@ internal static class ArtistFollowUi
         if (Follows is null || Host(anchor) is not { } host)
             return;
         SettingsRow? automatic = null;
-        automatic = SettingsView.Toggle(FollowTexts.OfferToggle, () => automatic!.IsOn = !automatic.IsOn);
+        automatic = SettingsLayout.Toggle(FollowTexts.OfferToggle, () => automatic!.IsOn = !automatic.IsOn);
         automatic.Name = "FollowOfferAutomatic";
         automatic.IsOn = false;
         var body = new StackPanel

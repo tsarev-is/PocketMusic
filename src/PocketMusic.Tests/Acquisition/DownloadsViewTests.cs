@@ -15,10 +15,12 @@ using PocketMusic.Core.Search.Online;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
 using PocketMusic.Search;
+using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Search;
+using PocketMusic.Tests.Settings;
 using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Acquisition;
@@ -179,6 +181,29 @@ public sealed class DownloadsViewTests
         var row = s.Model.Rows[id];
         Assert.That(row.SourceLine, Does.Contain("Telegram"));
         Assert.That(row.Actions, Does.Not.Contain(DownloadAction.Retry).And.Not.Contain(DownloadAction.SignIn));
+    }
+
+    [AvaloniaTest]
+    public async Task FreeSpaceOpensStorageAndBackReturnsToDownloads()
+    {
+        await using var screen = Screen.Create();
+        using var settings = new SettingsViewFixture(screen.Shell.Navigator, screen.Shell.Library.Storage);
+        using var routes = SettingsViewTests.Register(screen.Shell, settings, new RecordingLibraryCommands());
+        var (id, _) = await screen.Store.EnqueueAsync(Track("low-space", "Кукушка"));
+        await screen.Store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace);
+        screen.Open();
+        await screen.RefreshAsync();
+        var downloads = screen.Shell.Shell.SelectedTab.Stack.Top;
+        Assert.That(screen.Model.Rows[id].Actions, Does.Contain(DownloadAction.FreeSpace));
+        await screen.Model.ExecuteAsync(screen.Model.Rows[id], DownloadAction.FreeSpace);
+        screen.Settle();
+        var target = screen.Shell.Shell.SelectedTab.Stack.Top;
+        Assert.That(target.Target, Is.TypeOf<SettingsStorageRef>());
+        Assert.That(target.View, Is.TypeOf<StorageSettingsView>());
+        Assert.That(screen.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Downloads));
+        Assert.That(screen.Shell.View.HandleBack(), Is.True);
+        screen.Settle();
+        Assert.That(screen.Shell.Shell.SelectedTab.Stack.Top, Is.SameAs(downloads));
     }
 
     [AvaloniaTest]

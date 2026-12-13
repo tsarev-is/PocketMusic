@@ -7,6 +7,7 @@ using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Library;
 using PocketMusic.Settings;
+using PocketMusic.Shell;
 using PocketMusic.Tests.Extractor;
 using PocketMusic.Tests.Settings;
 using PocketMusic.Tests.Shell;
@@ -144,8 +145,9 @@ public sealed class AlbumCoverViewTests
         await rig.CoverPolicy.RefreshAsync([small]);
         rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, false);
         rig.Network.Requests.Clear();
-        using var settings = new SettingsViewFixture(covers: rig.CoverPolicy, externalServices: rig.Services);
-        var view = new SettingsView(settings.Model);
+        var navigator = new Navigator();
+        using var settings = new SettingsViewFixture(navigator, covers: rig.CoverPolicy, externalServices: rig.Services);
+        var view = new StorageSettingsView(settings.Model);
         var window = DesignTestApp.Show(view);
         using var allowResponse = new ManualResetEventSlim();
         rig.Network.Route(FakeWeb.Path("/youtubei/v1/search"), _ =>
@@ -176,16 +178,32 @@ public sealed class AlbumCoverViewTests
             Assert.That(refresh.IsEnabled, Is.True);
 
             await rig.Services.SetCoverFromSourcesAsync(false);
-            ShellHarness.PumpUntil(() => !refresh.IsEnabled);
-            Assert.That(row.Description, Is.EqualTo("Включите источники обложек в „Внешних сервисах“"));
+            ShellHarness.PumpUntil(() => row.Description == "Включите источники обложек в „Внешних сервисах“");
+            Assert.That(refresh.IsEnabled, Is.True);
             Assert.That(refresh.Opacity, Is.EqualTo(1));
             var label = row.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Classes.Contains("row-action-label"));
-            Assert.That(label.Opacity, Is.LessThan(1));
+            Assert.That(label.Text, Is.EqualTo("Внешние сервисы"));
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.That(navigator.Target, Is.TypeOf<SettingsExternalServicesRef>());
+            Assert.That(progress.IsVisible, Is.False);
         }
         finally
         {
             allowResponse.Set();
             window.Close();
+        }
+    }
+
+    private sealed class Navigator : INavigator
+    {
+        internal NavRef? Target { get; private set; }
+
+        public bool CanOpen(NavRef target) => true;
+
+        public bool Open(NavRef target)
+        {
+            Target = target;
+            return true;
         }
     }
 

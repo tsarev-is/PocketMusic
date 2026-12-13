@@ -323,7 +323,7 @@ public sealed class QueueSheetView : ItemsControl
 
             case QueueRowKind.AutoplayHeader:
             {
-                var autoplay = SettingsView.Toggle(row.Text, () => _model.Tap(row));
+                var autoplay = SettingsLayout.Toggle(row.Text, () => _model.Tap(row));
                 autoplay.Name = "AutoplaySwitch";
                 autoplay.Description = EditionTexts.AutoplayHint;
                 ViewLifetime.Observe(autoplay, _model, _ => autoplay.IsOn = _model.IsAutoplayOn);

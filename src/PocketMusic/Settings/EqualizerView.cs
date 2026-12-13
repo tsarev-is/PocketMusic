@@ -14,7 +14,7 @@ using PocketMusic.Texts;
 namespace PocketMusic.Settings;
 
 /// <summary>
-/// The page «Эквалайзер» of the settings «Воспроизведение».
+/// The page «Эквалайзер» of the settings «Звук».
 /// </summary>
 public sealed class EqualizerView : UserControl
 {
@@ -86,7 +86,7 @@ internal sealed class EqualizerPanel : StackPanel
         _unavailable.Role(TextBlock.ForegroundProperty, "State.Error");
         AutomationProperties.SetName(_unavailable, EqualizerTexts.Unavailable);
 
-        _switch = SettingsView.Toggle(EqualizerTexts.Title, () => _ = _model.SetEnabledAsync(!_model.IsEnabled));
+        _switch = SettingsLayout.Toggle(EqualizerTexts.Title, () => _ = _model.SetEnabledAsync(!_model.IsEnabled));
         _switch.Name = "EqualizerSwitch";
         _switch.Description = EqualizerTexts.Hint;
 
@@ -95,7 +95,7 @@ internal sealed class EqualizerPanel : StackPanel
         _presetStrip = new ChipStrip(_presets.Values) { Name = "EqualizerPresets" };
         AutomationProperties.SetName(_presetStrip, EqualizerTexts.Presets);
 
-        _shared = SettingsView.Toggle(EqualizerTexts.Shared, () => _ = _model.SetSharedAsync(!_model.IsShared));
+        _shared = SettingsLayout.Toggle(EqualizerTexts.Shared, () => _ = _model.SetSharedAsync(!_model.IsShared));
         _shared.Name = "EqualizerShared";
         _shared.Description = EqualizerTexts.SharedHint;
 

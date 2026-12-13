@@ -335,7 +335,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// A task that completes when the jobs changed.
     /// </returns>
     /// <summary>
-    /// The screen became visible again (also on the way back from Settings after «Освободить место» or a sign-in): waits whose
+    /// The screen became visible again (also on the way back from the storage page after «Освободить место» or a sign-in): waits whose
     /// cause is gone end, and the list is read again.
     /// </summary>
     /// <returns>
@@ -589,11 +589,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
                     _storage?.RequestAccess();
                     return;
                 case DownloadAction.FreeSpace:
-                    if (!_navigator.Open(new SettingsStorageRef()))
-                    {
-                        _navigator.Open(new SettingsRef());
-                    }
-
+                    _navigator.Open(new SettingsStorageRef());
                     return;
                 case DownloadAction.SignIn:
                     // The sign-in of the source that asked for it; the jobs go on through DownloadCoordinator.SignedInAsync.

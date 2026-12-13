@@ -15,7 +15,7 @@ using PocketMusic.Tests.Shell;
 namespace PocketMusic.Tests.Settings;
 
 /// <summary>
-/// The screen «Эквалайзер», its row in «Воспроизведение» and its sheet from «Сейчас играет».
+/// The screen «Эквалайзер», its row in «Звук» and its sheet from «Сейчас играет».
 /// </summary>
 public sealed class EqualizerViewTests
 {
@@ -271,22 +271,29 @@ public sealed class EqualizerViewTests
         status.ReportOutput(OutputKind.Bluetooth);
         var equalizer = new EqualizerViewModel(store, status);
         using var settings = new SettingsViewFixture(store: store, equalizer: equalizer);
-        var page = new SettingsView(settings.Model);
+        var page = new SoundSettingsView(settings.Model);
         var window = DesignTestApp.Show(new SheetHost { Page = page });
         try
         {
             var row = window.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "EqualizerRow");
+            var chart = row.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "EqualizerPreview");
+            var bars = chart.Children.OfType<Grid>().Select(grid => (Border)grid.Children.Single()).ToArray();
             Assert.That(row.Value, Is.EqualTo("Выключен"));
+            Assert.That(chart.Opacity, Is.LessThan(1));
 
             store.SetAsync(EqualizerSettings.Enabled, true).GetAwaiter().GetResult();
             store.SetAsync(EqualizerSettings.Bluetooth, EqualizerCurve.Of(EqualizerPreset.Voice)).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
             Assert.That(row.Value, Is.EqualTo("Голос"));
+            Assert.That(chart.Opacity, Is.EqualTo(1));
+            Assert.That(bars.Select(Grid.GetRow), Does.Contain(1));
+            Assert.That(bars.Select(bar => bar.Height), Has.Some.GreaterThan(1));
             Assert.That(AutomationProperties.GetName(row.FocusTarget), Does.StartWith("Эквалайзер,").And.Contain("Голос"));
 
             status.ReportOutput(OutputKind.Speaker);
             Dispatcher.UIThread.RunJobs();
             Assert.That(row.Value, Is.EqualTo("Ровно"));
+            Assert.That(bars.Select(bar => bar.Height), Is.All.EqualTo(1));
         }
         finally
         {

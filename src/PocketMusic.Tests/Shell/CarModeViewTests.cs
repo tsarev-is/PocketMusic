@@ -437,7 +437,7 @@ public sealed class CarModeViewTests
         using var host = new CarHost();
         host.Mode.SetVisible(true);
         using var fixture = new SettingsViewFixture(carMode: host.Mode);
-        var view = new SettingsView(fixture.Model);
+        var view = new CarSettingsView(fixture.Model);
         var window = DesignTestApp.Show(view, font: new DesignControlTests.Font(2));
         SettingsRow Row(string label) => view.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Label == label);
         void Click(string label) => Row(label).FocusTarget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -484,7 +484,7 @@ public sealed class CarModeViewTests
         host.Mode.SetVisible(true);
         await host.Devices.SetEnabledAsync(true);
         using var fixture = new SettingsViewFixture(carMode: host.Mode);
-        var view = new SettingsView(fixture.Model);
+        var view = new CarSettingsView(fixture.Model);
         var window = DesignTestApp.Show(view);
         SettingsRow Row(string label) => view.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Label == label);
         const string toggle = "Режим машины в машине";

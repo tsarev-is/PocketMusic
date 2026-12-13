@@ -126,7 +126,7 @@ public sealed class ExternalServicesView : UserControl
 
     private static SettingsRow Toggle(string label, string description, Action action)
     {
-        var row = SettingsView.Toggle(label, action);
+        var row = SettingsLayout.Toggle(label, action);
         row.Description = description;
         return row;
     }

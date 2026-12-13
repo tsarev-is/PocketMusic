@@ -49,7 +49,8 @@ public sealed class SettingsLanguageRowTests
         using var services = SettingsViewTests.Register(shell, settings, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
         var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
-        var row = SettingsViewTests.Row(page, "Язык");
+        shell.Click((Button)SettingsViewTests.Row(page, "Оформление").FocusTarget);
+        var row = SettingsViewTests.Row(shell.View.Sheets, "Язык");
 
         Assert.That(row.Value, Is.EqualTo("Как в системе: English"));
         var button = (Button)row.FocusTarget;

@@ -102,7 +102,7 @@ public sealed class SoulseekMarksView : UserControl
     public SoulseekMarksView(SoulseekMarksViewModel model)
     {
         _model = model;
-        var enabled = SettingsView.Toggle(UpgradeTexts.MarksAllow, () =>
+        var enabled = SettingsLayout.Toggle(UpgradeTexts.MarksAllow, () =>
         {
             if (model.Enabled)
                 _ = model.SetEnabledAsync(false);

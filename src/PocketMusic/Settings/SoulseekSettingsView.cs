@@ -113,8 +113,8 @@ public sealed class SoulseekSettingsView : UserControl
                 enter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         });
         var signOut = new SettingsRow(Strings.Settings_SoulseekSignOut, activate: () => _ = model.SignOutAsync());
-        var enabled = SettingsView.Toggle("Soulseek", () => _ = model.EnableAsync());
-        var share = SettingsView.Toggle(ShareLabel, () =>
+        var enabled = SettingsLayout.Toggle("Soulseek", () => _ = model.EnableAsync());
+        var share = SettingsLayout.Toggle(ShareLabel, () =>
         {
             if (session.Preferences.Share || session.Preferences.ShareConfirmed)
                 _ = model.ShareAsync(!session.Preferences.Share);
@@ -126,7 +126,9 @@ public sealed class SoulseekSettingsView : UserControl
         var sharing = SettingsLayout.Text("", "Subhead");
         var slots = new SettingsRow(SlotsLabel, activate: () => ShowLimits(slots: true));
         var speed = new SettingsRow(SpeedLabel, activate: () => ShowLimits(slots: false));
-        Content = SettingsLayout.Page("Soulseek", enabled, status, name, password, enter, message, retry, signOut, share, sharing, slots, speed);
+        status.Margin = sharing.Margin = new Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 12);
+        Content = SettingsLayout.CardPage("Soulseek", new SettingsCard(enabled, status, signOut), name, password, enter, message, retry,
+            new SettingsCard(share, sharing, slots, speed));
 
         name.TextChanged += (_, _) => Render();
         password.TextChanged += (_, _) => Render();

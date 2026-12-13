@@ -52,7 +52,7 @@ public sealed class ExtractorSettingsViewTests
         try
         {
             var button = Control<Button>(view, "CheckButton");
-            var automatic = (SettingsRow)Control<ContentControl>(view, "AutomaticCheck").Content!;
+            var automatic = (SettingsRow)((SettingsCard)Control<ContentControl>(view, "AutomaticCheck").Content!).Children.Single();
             var presenter = automatic.FocusTarget.GetVisualDescendants().OfType<ContentPresenter>().Single();
 
             var check = model.CheckCommand.ExecuteAsync(null);
@@ -119,7 +119,7 @@ public sealed class ExtractorSettingsViewTests
         WithView(runtime, (view, _) =>
         {
             Control<RadioButton>(view, "NightlyChannel").IsChecked = true;
-            var automatic = (SettingsRow)Control<ContentControl>(view, "AutomaticCheck").Content!;
+            var automatic = (SettingsRow)((SettingsCard)Control<ContentControl>(view, "AutomaticCheck").Content!).Children.Single();
             var peer = ControlAutomationPeer.CreatePeerForElement(automatic.FocusTarget);
             Assert.That(peer.GetChildren(), Is.Empty);
             Assert.That(peer.GetName(), Does.Contain("Проверять обновления автоматически").And.Contain("включён")

@@ -69,7 +69,8 @@ public sealed class LicenseTests
         using var fixture = new SettingsViewFixture(shell.Navigator);
         using var services = Register(shell, fixture, new RecordingLibraryCommands());
         shell.Click("SettingsButton");
-        shell.Click((Button)Row(shell.Shell.SelectedTab.Stack.Top.View!, "Лицензии").FocusTarget);
+        var about = Open<AboutSettingsView>(shell, "Дополнительно", "О приложении");
+        shell.Click((Button)Row(about, "Лицензии").FocusTarget);
         shell.Click((Button)Row(shell.Shell.SelectedTab.Stack.Top.View!, "Inter").FocusTarget);
 
         var text = shell.Shell.SelectedTab.Stack.Top.View!.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text);

@@ -26,8 +26,8 @@ internal sealed class SoundAnalysisView : UserControl
         _progress.Name = "SoundProgress";
         AutomationProperties.SetName(_received, SoundTexts.Operation);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        Content = SettingsLayout.Page(SoundTexts.Title, SettingsLayout.Text(SoundTexts.About),
-            new StackPanel { Spacing = 8, Children = { _status, _received, _action, _progress } }, SettingsLayout.Text(SoundTexts.Sources, "Subhead"));
+        Content = SettingsLayout.CardPage(SoundTexts.Title, SettingsLayout.Text(SoundTexts.About),
+            new StackPanel { Spacing = 8, Children = { new SettingsCard(_status), _received, _action, _progress } }, SettingsLayout.Text(SoundTexts.Sources, "Subhead"));
         Refresh();
         ViewLifetime.Observe(this, model, _ => Refresh());
         ViewLifetime.While(this, model.StartObserving, model.StopObserving);

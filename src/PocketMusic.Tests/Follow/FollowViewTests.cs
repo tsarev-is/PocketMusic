@@ -344,11 +344,11 @@ public sealed class FollowViewTests
         view.WaitFor(() => view.Named<EmptyState>("FollowedArtistsEmpty") is not null);
         Assert.Multiple(() =>
         {
-            Assert.That(view.HasText("Проверка новинок выключена в настройках приватности"), Is.True);
+            Assert.That(view.HasText("Проверка новинок выключена во «Внешних сервисах» раздела «О приложении»"), Is.True);
             Assert.That(view.HasText("Пока пусто"), Is.True);
         });
         view.Shell.Click(view.Controls<Button>().Single(b => b.Content as string == "Включить"));
-        view.WaitFor(() => !view.HasText("Проверка новинок выключена в настройках приватности"));
+        view.WaitFor(() => !view.HasText("Проверка новинок выключена во «Внешних сервисах» раздела «О приложении»"));
         Assert.That(rig.Metadata.Services.IsOperationEnabled(OutboundOperation.NewReleases), Is.True);
 
         view.Shell.Tap(view.Named<EmptyState>("FollowedArtistsEmpty")!.GetVisualDescendants().OfType<Button>()

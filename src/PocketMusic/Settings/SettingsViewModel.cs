@@ -283,8 +283,8 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     private int _cacheRequest;
     private int _statusRequest;
     private readonly SettingsRefreshDelay _libraryRefresh = new(clock);
-    private int _observers;
-    private SettingsParts _parts = SettingsParts.All;
+    private readonly Dictionary<SettingsParts, int> _observers = [];
+    private SettingsParts _parts;
 
     /// <summary>
     /// The current ReplayGain mode.
@@ -383,10 +383,18 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// <param name="parts">
     /// What the page shows: only these are read, now and after later changes.
     /// </param>
-    public void StartObserving(SettingsParts parts = SettingsParts.All)
+    public void StartObserving(SettingsParts parts)
     {
-        // Two pages overlap during a transition: the second adds its parts, and neither stops the other.
-        _parts = _observers++ == 0 ? parts : _parts | parts;
+        var first = _observers.Count == 0;
+        var added = parts & ~_parts;
+        _observers[parts] = _observers.GetValueOrDefault(parts) + 1;
+        _parts |= parts;
+        if (first) Subscribe();
+        Refresh(added);
+    }
+
+    private void Subscribe()
+    {
         settings.Changed += OnSettingChanged;
         backups.StatusChanged += OnBackupChanged;
         restore.Restored += OnRestored;
@@ -405,7 +413,6 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         if (bandcamp is not null) bandcamp.HealthChanged += OnBandcampHealthChanged;
         if (network is not null) network.Changed += OnBandcampNetworkChanged;
         library.AnalysisChanged += OnAnalysisChanged;
-        Refresh(parts);
     }
 
     private void Refresh(SettingsParts changed)
@@ -419,12 +426,25 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     }
 
     /// <summary>
-    /// Stops page updates and cancels pending library refreshes.
+    /// Stops observing the parts requested by the departing page.
     /// </summary>
-    public void StopObserving()
+    /// <param name="parts">
+    /// What the page showed.
+    /// </param>
+    public void StopObserving(SettingsParts parts)
     {
-        if (--_observers == 0)
+        if (!_observers.TryGetValue(parts, out var count)) return;
+        if (count > 1)
+        {
+            _observers[parts] = count - 1;
+            return;
+        }
+
+        _observers.Remove(parts);
+        _parts = _observers.Keys.Aggregate(SettingsParts.None, (all, active) => all | active);
+        if ((_parts & (SettingsParts.Usage | SettingsParts.Covers | SettingsParts.Analysis)) == 0)
             _libraryRefresh.Cancel();
+        if (_observers.Count != 0) return;
         settings.Changed -= OnSettingChanged;
         backups.StatusChanged -= OnBackupChanged;
         restore.Restored -= OnRestored;
@@ -450,7 +470,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     private void OnBandcampHealthChanged() => UiThread.Run(() => OnPropertyChanged(nameof(BandcampStatus)));
 
     /// <summary>
-    /// Raised when a source or «Только по Wi-Fi» was switched anywhere in the app (in «Загрузки» too): the rows of the sources follow.
+    /// Raised when a source or «Только по Wi-Fi» was switched anywhere in the app (in «Загрузки» too): the corresponding switch follows.
     /// </summary>
     public event EventHandler? SourcesChanged;
 
@@ -466,10 +486,6 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// Opens a settings subpage in the current stack.
     /// </summary>
     public void Navigate(NavRef target) => navigator.Open(target);
-    /// <summary>
-    /// Opens the folder search in the current stack.
-    /// </summary>
-    public void FindMusic() => Navigate(new SettingsFolderSearchRef());
     /// <summary>
     /// Offers the system control for granting collection access.
     /// </summary>
@@ -680,6 +696,22 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         return (value, reason == value ? null : reason, action);
     }
 
+    internal string BackupSummary()
+    {
+        foreach (var status in Status.OrderByDescending(entry => entry.LastAttemptAt))
+        {
+            var (_, reason, _) = StatusLine(status.Part);
+            if (reason is null || status.ErrorCode == BackupCodes.Disabled) continue;
+            var part = status.Part == SnapshotPart.Open ? Strings.SettingsOpenBackup : Strings.SettingsPrivateStatus;
+            return $"{part} · {reason}";
+        }
+
+        var last = Status.Max(entry => entry.LastSuccessAt);
+        return last is { } date
+            ? string.Format(Strings.SettingsBackupLast, SettingsText.BackupDate(date, clock))
+            : Strings.SettingsNotYet;
+    }
+
     private void OnSettingChanged(string key)
     {
         var property = key switch
@@ -704,11 +736,12 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     });
     private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
     {
-        if (measurements) UiThread.Run(() => { if (_observers > 0) Refresh(SettingsParts.Analysis); });
+        if (measurements) UiThread.Run(() => Refresh(SettingsParts.Analysis));
     }
     private void OnLibraryChanged(object? sender, LibraryChange e) => UiThread.Run(() =>
     {
-        if (_observers > 0) _libraryRefresh.Schedule(() => Refresh(SettingsParts.Usage | SettingsParts.Covers | SettingsParts.Analysis));
+        const SettingsParts parts = SettingsParts.Usage | SettingsParts.Covers | SettingsParts.Analysis;
+        if ((_parts & parts) != 0) _libraryRefresh.Schedule(() => Refresh(parts));
     });
     private void OnBackupChanged() => UiThread.Run(() => Refresh(SettingsParts.Backups));
     private void OnRestored(object? sender, EventArgs e) => UiThread.Run(() =>

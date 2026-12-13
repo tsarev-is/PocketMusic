@@ -4,7 +4,7 @@ using PocketMusic.Shell;
 namespace PocketMusic.Health;
 
 /// <summary>
-/// The report «Здоровье библиотеки» («Настройки» · «Хранилище и место»).
+/// The report «Здоровье библиотеки» («Настройки» · «Дополнительно»).
 /// </summary>
 public sealed record HealthReportRef : NavRef;
 

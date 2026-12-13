@@ -10,6 +10,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Extractor;
 using PocketMusic.Tests.Library;
@@ -277,22 +278,24 @@ public sealed class PrivacyScreenTests
                 var hint = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == row.Description);
                 Assert.That(hint.IsEffectivelyVisible, Is.True);
             }
-            ((Button)switches[4].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var acoustId = switches.Single(row => row.Label == Strings.AcoustIdTitle);
+            ((Button)acoustId.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(services.IsEnabled(OutboundProvider.AcoustID), Is.False);
-            var music = switches[0];
+            var music = switches.Single(row => row.Label == Strings.PrivacyMusicBrainz);
             Assert.That(AutomationProperties.GetName(music.FocusTarget), Does.StartWith("MusicBrainz")
                 .And.Contain("Теги и MBID скачанных треков, после импорта"));
             ((Button)music.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(new ExternalServices(settings).IsEnabled(OutboundProvider.MusicBrainz), Is.False);
             Assert.That(services.IsEnabled(OutboundProvider.CoverArtArchive), Is.True);
             Assert.That(AutomationProperties.GetName(music.FocusTarget), Does.Contain("выключен"));
-            var lrclib = switches[2];
+            var lrclib = switches.Single(row => row.Name == "LrclibSwitch");
             Assert.That(AutomationProperties.GetName(lrclib.FocusTarget), Does.StartWith("LRCLIB").And.Contain("для поиска текста"));
             ((Button)lrclib.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(new ExternalServices(settings).IsEnabled(OutboundProvider.Lrclib), Is.False, "the LRCLIB switch is its own");
             Assert.That(services.IsEnabled(OutboundProvider.CoverArtArchive), Is.True);
             Assert.That(lrclib.IsOn, Is.False);
-            ((Button)switches[3].FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var automatic = switches.Single(row => row.Label == Strings.PrivacyAutomatic);
+            ((Button)automatic.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(runtime.Status.AutomaticUpdates, Is.False);
             Assert.That(switches.Select(row => row.Label), Has.None.Contains("Telegram"));
             var releases = switches.Single(row => row.Name == "NewReleasesSwitch");

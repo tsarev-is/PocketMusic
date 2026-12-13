@@ -78,12 +78,13 @@ public sealed class BandcampViewTests
         var client = fixture.Client();
         var search = fixture.Search(client);
         using var settings = new SettingsViewFixture(downloads: work.Coordinator, bandcamp: client, network: work.Network);
-        var page = new SettingsView(settings.Model);
-        var window = DesignTestApp.Show(page);
+        var page = new SourcesSettingsView(settings.Model);
+        var root = new SettingsView(settings.Model);
+        var window = DesignTestApp.Show(new StackPanel { Children = { page, root } });
         try
         {
             var source = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "BandcampSource");
-            var wifi = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SourcesWifiOnly");
+            var wifi = root.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SourcesWifiOnly");
             Assert.That(source.Description, Is.EqualTo("Операций пока не было"));
             source.FocusTarget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ShellHarness.PumpUntil(() => !source.IsOn);

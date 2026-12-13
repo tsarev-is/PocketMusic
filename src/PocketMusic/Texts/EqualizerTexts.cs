@@ -10,7 +10,7 @@ namespace PocketMusic.Texts;
 public static class EqualizerTexts
 {
     /// <summary>
-    /// The screen, its row in «Воспроизведение», its item in the menu of «Сейчас играет» and its switch.
+    /// The screen, its row in «Звук», its item in the menu of «Сейчас играет» and its switch.
     /// </summary>
     internal static string Title => Strings.Equalizer_Title;
     internal static string Off => Strings.Equalizer_Off;

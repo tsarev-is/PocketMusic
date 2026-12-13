@@ -278,27 +278,18 @@ public class LocalFileSystem : IPublishFileSystem
     }
 
     /// <inheritdoc />
-    public virtual long GetFreeSpace(string path)
-    {
-        var current = Path.GetDirectoryName(Path.GetFullPath(path));
-        while (!string.IsNullOrEmpty(current) && !Directory.Exists(current))
-        {
-            current = Path.GetDirectoryName(current);
-        }
-
-        return string.IsNullOrEmpty(current) ? long.MaxValue : new DriveInfo(current).AvailableFreeSpace;
-    }
+    public virtual long GetFreeSpace(string path) => VolumeFor(path)?.AvailableFreeSpace ?? long.MaxValue;
 
     /// <inheritdoc />
-    public virtual long GetTotalSpace(string path)
+    public virtual long GetTotalSpace(string path) => VolumeFor(path)?.TotalSize ?? 0;
+
+    private static DriveInfo? VolumeFor(string path)
     {
         var current = Path.GetFullPath(path);
         while (!string.IsNullOrEmpty(current) && !Directory.Exists(current))
-        {
             current = Path.GetDirectoryName(current);
-        }
 
-        return string.IsNullOrEmpty(current) ? 0 : new DriveInfo(current).TotalSize;
+        return string.IsNullOrEmpty(current) ? null : new DriveInfo(current);
     }
 
     /// <inheritdoc />

@@ -24,7 +24,7 @@ public sealed class BackupSettingsViewTests
     {
         using var fixture = new SettingsViewFixture();
         fixture.Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
-        var page = new SettingsView(fixture.Model);
+        var page = new BackupSettingsView(fixture.Model);
         var window = DesignTestApp.Show(page);
         try
         {
@@ -32,7 +32,12 @@ public sealed class BackupSettingsViewTests
             Assert.That(Row(page, "История и профиль").Description, Is.EqualTo("Ещё не было"));
             Assert.That(Row(page, "Папка копий").Value, Is.EqualTo("Music/\u2060PocketMusic/.backup"));
             Assert.That(Row(page, "Сделать сейчас").IsEnabled, Is.True);
-            Assert.That(Row(page, "Версия").Value, Is.EqualTo("0.2.0 (85880f0d)"));
+            var about = new AboutSettingsView(fixture.Model);
+            window.Content = about;
+            window.UpdateLayout();
+            Assert.That(Row(about, "Версия").Value, Is.EqualTo("0.2.0 (85880f0d)"));
+            window.Content = page;
+            window.UpdateLayout();
 
             fixture.Backup.SetPassword("abcdefghij", "abcdefghij");
             fixture.Backup.Status = [ new(SnapshotPart.Open, Success, Success, null), new(SnapshotPart.Private, Success, Success, null) ];
@@ -54,7 +59,7 @@ public sealed class BackupSettingsViewTests
         using var fixture = new SettingsViewFixture();
         fixture.Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
         fixture.Backup.Status[1] = new BackupPartStatus(SnapshotPart.Private, Success, Success, code);
-        var page = new SettingsView(fixture.Model);
+        var page = new BackupSettingsView(fixture.Model);
         var window = DesignTestApp.Show(page);
         try
         {
@@ -74,7 +79,7 @@ public sealed class BackupSettingsViewTests
     {
         using var fixture = new SettingsViewFixture();
         fixture.Backup.Pending = new();
-        var page = new SettingsView(fixture.Model);
+        var page = new BackupSettingsView(fixture.Model);
         var window = DesignTestApp.Show(page);
         try
         {
@@ -87,7 +92,7 @@ public sealed class BackupSettingsViewTests
             fixture.Backup.Pending.SetResult(new("test", new(false, BackupCodes.NoSpace), new(false, BackupCodes.Disabled)));
             await running;
             Assert.That(fixture.Backup.Calls, Is.EqualTo(1));
-            var returned = new SettingsView(fixture.Model);
+            var returned = new BackupSettingsView(fixture.Model);
             window.Content = returned;
             window.UpdateLayout();
             Assert.That(Row(returned, "Библиотека и плейлисты").Description, Is.EqualTo("Ещё не было · Не хватает места"));
@@ -99,7 +104,7 @@ public sealed class BackupSettingsViewTests
     public void PasswordSheetKeepsSaveAboveTheKeyboardAndEnablesItForMatchingLowercasePasswords()
     {
         using var fixture = new SettingsViewFixture();
-        var page = new SettingsView(fixture.Model);
+        var page = new BackupSettingsView(fixture.Model);
         var host = new SheetHost { Page = page, KeyboardInset = 270 };
         var window = new Window { Width = 360, Height = 640, Content = host };
         PocketMusic.DesignSystem.Typography.Apply(window.Resources, new DesignControlTests.Font(2));
@@ -156,7 +161,7 @@ public sealed class BackupSettingsViewTests
     public void RestoreAndDiagnosticActionsUseTheirPorts()
     {
         using var fixture = new SettingsViewFixture();
-        var page = new SettingsView(fixture.Model);
+        var page = new BackupSettingsView(fixture.Model);
         var host = new SheetHost { Page = page };
         var window = DesignTestApp.Show(host);
         try
@@ -167,7 +172,10 @@ public sealed class BackupSettingsViewTests
             Click((Button)Row(page, "Восстановить").FocusTarget);
             Assert.That(fixture.Restore.Opens, Is.EqualTo(2));
 
-            Click((Button)Row(page, "Диагностика").FocusTarget);
+            var about = new AboutSettingsView(fixture.Model);
+            host.Page = about;
+            window.UpdateLayout();
+            Click((Button)Row(about, "Диагностика").FocusTarget);
             Assert.That(Names(host), Does.Contain("Убрать пути и имена каналов, переключатель, включён"));
             Assert.That(VisibleText(host).Select(text => text.Text), Does.Contain("Последние завершения").And.Contain("Завершений не было"));
             Click((Button)Row(host, "Убрать пути и имена каналов").FocusTarget);
@@ -189,7 +197,7 @@ public sealed class BackupSettingsViewTests
             fixture.Diagnostics.Exits.Add(new(now.AddMinutes(-index), 1000 + index, PocketMusic.Core.Diagnostics.ProcessExit.ExitSelf, 255, null, 1, 1, 100));
         fixture.Diagnostics.Exits[1] = fixture.Diagnostics.Exits[1] with { Reason = PocketMusic.Core.Diagnostics.ProcessExit.Signaled, Status = 6 };
         fixture.Diagnostics.Exits[2] = fixture.Diagnostics.Exits[2] with { Time = now.AddDays(-1), Reason = PocketMusic.Core.Diagnostics.ProcessExit.Anr };
-        var page = new SettingsView(fixture.Model);
+        var page = new AboutSettingsView(fixture.Model);
         var host = new SheetHost { Page = page };
         var window = DesignTestApp.Show(host);
         try
@@ -213,7 +221,7 @@ public sealed class BackupSettingsViewTests
     public void ShareLabelTakesTheAccentLabelColorOnTheFilledButton()
     {
         using var fixture = new SettingsViewFixture();
-        var page = new SettingsView(fixture.Model);
+        var page = new AboutSettingsView(fixture.Model);
         var host = new SheetHost { Page = page };
         var window = DesignTestApp.Show(host);
         try
@@ -234,7 +242,7 @@ public sealed class BackupSettingsViewTests
     public void AnOpenDiagnosticsSheetShowsExitsRecordedAfterItOpened()
     {
         using var fixture = new SettingsViewFixture();
-        var page = new SettingsView(fixture.Model);
+        var page = new AboutSettingsView(fixture.Model);
         var host = new SheetHost { Page = page };
         var window = DesignTestApp.Show(host);
         try
