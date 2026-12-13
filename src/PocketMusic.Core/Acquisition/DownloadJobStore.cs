@@ -926,6 +926,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 """, ("@format", metadata.Container), ("@codec", next.Quality?.Split(' ')[0]), ("@abr", metadata.Bitrate), ("@quality", next.Quality),
                 ("@official", metadata.Officiality), ("@release", metadata.ReleaseId ?? (next.Source == SourceIds.Bandcamp ? next.SourceId : null)),
                 ("@page", metadata.SourcePage), ("@engine", next.EngineVersion), ("@sid", next.ProvenanceId), ("@publication", publication));
+        // The page of a Bandcamp track does not give this ID, and a link to the track needs it.
+        if (next.Source == SourceIds.Bandcamp && next.Link?.BandId is { } band)
+            c.Execute("""
+                UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.bandId',@band)
+                WHERE source='download' AND source_id=@sid AND file_id=(SELECT file_id FROM publish_job WHERE id=@publication)
+                """, ("@band", band), ("@sid", next.ProvenanceId), ("@publication", publication));
         if (next.Link?.Isrc is { } isrc)
             c.Execute("""
                 UPDATE provenance SET verification_json=json_set(coalesce(verification_json,'{}'),'$.isrc',@isrc)

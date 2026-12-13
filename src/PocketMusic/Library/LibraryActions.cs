@@ -35,7 +35,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     IHaptics? haptics = null, IAccessibilityAnnouncer? speech = null, Core.Library.Data.LibraryDbWriter? writer = null, Core.Library.Artwork.ThumbnailCache? thumbnails = null,
     IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null, Core.Metadata.CoverArt.CoverPolicy? covers = null,
     IAlbumFileActions? albumFiles = null, Recommendations.RecommendationActions? recommendations = null,
-    Editions.RadioActions? radio = null, NetworkTracks.NetworkTrackActions? network = null) : ITrackMenuPresenter
+    Editions.RadioActions? radio = null, NetworkTracks.NetworkTrackActions? network = null,
+    Sharing.TrackShareActions? share = null) : ITrackMenuPresenter
 {
     /// <summary>
     /// The actions of the tracks outside the collection.
@@ -218,7 +219,10 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             var intent = row.Kind == Section.Albums
                 ? SearchIntent.Album(row.AlbumArtist, row.Title)
                 : SearchIntent.Track(row.Subtitle, row.Title);
-            items.Add([FindElsewhere.Action(intent, Shell, online: false)]);
+            List<MenuAction> elsewhere = [FindElsewhere.Action(intent, Shell, online: false)];
+            if (share is not null && row.Kind == Section.Tracks && row.Status is not ("missing" or "hidden" or "trashed"))
+                elsewhere.Insert(0, await share.ItemAsync(row.Id));
+            items.Add(elsewhere);
         }
         if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
         {

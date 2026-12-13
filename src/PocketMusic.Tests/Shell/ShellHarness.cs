@@ -35,6 +35,17 @@ internal sealed class ShellHarness : IAsyncDisposable
     private bool _withRecommendations;
     private bool _withEqualizer;
     private bool _withNetwork;
+    private bool _withSharing;
+
+    /// <summary>
+    /// The Soulseek client «Поделиться» asks, when the test asked for it.
+    /// </summary>
+    internal PocketMusic.Core.Sources.Soulseek.SoulseekSession? Soulseek { get; private set; }
+
+    /// <summary>
+    /// «Поделиться» of the tracks, when the test asked for it.
+    /// </summary>
+    internal PocketMusic.Sharing.TrackShareActions? Sharing { get; private set; }
 
     /// <summary>
     /// The tracks outside the collection, when the test asked for them.
@@ -154,12 +165,15 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// <param name="network">
     /// Whether tracks outside the collection have their actions.
     /// </param>
+    /// <param name="sharing">
+    /// Whether a track can be shared.
+    /// </param>
     /// <returns>
     /// The harness.
     /// </returns>
     public static ShellHarness Create(int tracks = 12, ISearchTabRoot? search = null, double width = 360, double height = 800,
         double fontScale = 1, ThemeVariant? theme = null, bool firstRunDone = true, bool access = true, Action<ShellHarness, TabRootRegistry>? configureRoots = null,
-        bool recommendations = false, bool equalizer = false, bool network = false)
+        bool recommendations = false, bool equalizer = false, bool network = false, bool sharing = false)
     {
         var library = Task.Run(() => TempLibrary.CreateAsync(firstRunDone)).GetAwaiter().GetResult();
         var harness = new ShellHarness(library);
@@ -177,6 +191,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         harness._withRecommendations = recommendations;
         harness._withEqualizer = equalizer;
         harness._withNetwork = network;
+        harness._withSharing = sharing;
         harness.Build(tracks, search, width, height, fontScale, theme, access, configureRoots);
         return harness;
     }
@@ -427,6 +442,8 @@ internal sealed class ShellHarness : IAsyncDisposable
         Window.Close();
         Shell.Dispose();
         Session.Dispose();
+        Sharing?.Dispose();
+        Soulseek?.Dispose();
         Snackbars.Dispose();
         await Library.DisposeAsync();
     }
@@ -448,9 +465,16 @@ internal sealed class ShellHarness : IAsyncDisposable
                 new(Library.Writer, new PocketMusic.Core.Metadata.Outbound.ExternalServices(new Metadata.HookedSettings(), Library.Writer), Library.Time));
         }
 
+        if (_withSharing)
+        {
+            Soulseek = Tests.Sources.Soulseek.SoulseekFixture.Over(Library, new());
+            Sharing = new(new(Library.Writer, new(Library.Writer, Library.Time), Soulseek), Share, Snackbars, Navigator,
+                NullLogger<PocketMusic.Sharing.TrackShareActions>.Instance, Soulseek);
+        }
+
         if (_withNetwork)
         {
-            Network = new(Library, Navigator, Snackbars, Recommendations, Favorites);
+            Network = new(Library, Navigator, Snackbars, Recommendations, Favorites, Sharing);
             Playback.Engine.Network = Network.Playback;
         }
 
@@ -461,7 +485,7 @@ internal sealed class ShellHarness : IAsyncDisposable
             Equalizer = new PocketMusic.Settings.EqualizerViewModel(EqualizerStore, EqualizerState, Announcer);
         Radio = new PocketMusic.InternetRadio.RadioActions(Playback, new PocketMusic.Core.Acquisition.WishlistStore(Library.Writer, Library.Time), Snackbars);
         NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer, lyricsFinder: Finder, credits: Credits,
-            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio, network: Network?.Actions);
+            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio, network: Network?.Actions, share: Sharing);
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
         Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations);
         var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,

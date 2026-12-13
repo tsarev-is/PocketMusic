@@ -664,6 +664,7 @@ internal static class ShellPages
         pages.Register<RecentlyAddedRef>(target => new TargetPage(target), View);
         pages.Register<PocketMusic.Library.GenreRef>(target => new TargetPage(target), View);
         pages.Register<PocketMusic.Editions.EditionRef>(target => new TargetPage(target), View);
+        pages.Register<PocketMusic.Settings.SettingsSoulseekRef>(target => new TargetPage(target), View);
         pages.Register<PocketMusic.Home.MyRadioRef>(target => new TargetPage(target), View);
         return pages;
     }

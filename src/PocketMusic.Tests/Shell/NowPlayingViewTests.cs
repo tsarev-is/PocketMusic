@@ -968,6 +968,94 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
+    public async Task Share_IsPaleWithItsReason_UntilSoulseekCanGiveTheFile()
+    {
+        await using var shell = ShellHarness.Create(sharing: true);
+        Tests.Library.AudioFiles.Tagged(shell.Library.Lib("Artist", "first.mp3"), "First", "Artist");
+        await shell.Library.ScanAsync();
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.ShareBlock != Core.Sharing.TrackShareBlock.None);
+        shell.Pump();
+
+        const string off = "Активируйте Soulseek, чтобы поделиться этим треком";
+        var button = shell.Get<Button>("NowPlayingShare");
+        var menu = shell.Get<Button>("NowPlayingMenuButton");
+        var source = shell.Get<Button>("SourceButton");
+        Assert.That((button.IsEnabled, button.Focusable, ((Control)button.Content!).Opacity), Is.EqualTo((true, true, .38)), "it looks off and can be pressed");
+        Assert.That(AutomationProperties.GetName(button), Is.EqualTo("Поделиться, " + off));
+        Assert.That(button.TranslatePoint(new(button.Bounds.Width, 0), shell.View)!.Value.X, Is.EqualTo(menu.TranslatePoint(default, shell.View)!.Value.X).Within(.5));
+        Assert.That(source.TranslatePoint(new(source.Bounds.Width / 2, 0), shell.View)!.Value.X, Is.EqualTo(180).Within(.5), "the source stays in the middle");
+
+        shell.Click(button);
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo(off));
+        Assert.That(shell.Share.Shared, Is.Empty);
+        shell.Snackbars.Activate(shell.Snackbars.Current);
+        shell.Pump();
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new PocketMusic.Settings.SettingsSoulseekRef()));
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.False);
+
+        shell.Soulseek!.SetForeground(true);
+        await shell.Soulseek.SignInAsync("owner", "password");
+        ShellHarness.PumpUntil(() => shell.NowPlaying.ShareBlock == Core.Sharing.TrackShareBlock.SharingOff);
+        Assert.That(AutomationProperties.GetName(button), Does.Contain("«Раздавать коллекцию»"));
+        await shell.Soulseek.SetShareAsync(true, confirmed: true);
+        ShellHarness.PumpUntil(() => shell.NowPlaying.ShareBlock == Core.Sharing.TrackShareBlock.None);
+        shell.OpenNowPlaying();
+        Assert.That((((Control)button.Content!).Opacity, AutomationProperties.GetName(button)), Is.EqualTo((1d, "Поделиться")));
+        shell.Click(button);
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+        var lines = shell.Share.Shared.Single().Split('\n');
+        Assert.That(lines[0], Is.EqualTo("Artist - First"));
+        Assert.That(lines[2], Does.StartWith("pocketmusic://soulseek?user=owner&path=Library%5CArtist%5Cfirst.mp3"));
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Песню можно скачать, пока на этом телефоне открыт Pocket Music и есть Wi-Fi"));
+        await shell.Sharing!.Pending;
+        Assert.That(shell.Soulseek.Preferences.OfferedUntil, Is.Not.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task Share_SendsThePageOfAStream_FromTheButtonAndFromTheMenu()
+    {
+        await using var shell = ShellHarness.Create(network: true, sharing: true);
+        shell.Network!.Add("Stream", "Artist");
+        await shell.Playback.PlayContext(new(new(PlaybackSurfaces.Tracks), [-1]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+        Assert.That(((Control)shell.Get<Button>("NowPlayingShare").Content!).Opacity, Is.EqualTo(1));
+
+        shell.Click("NowPlayingShare");
+        ShellHarness.PumpUntil(() => shell.Share.Shared.Count == 1);
+        Assert.That(shell.Share.Shared.Single(), Is.EqualTo("Artist - Stream\nhttps://music.youtube.com/watch?v=Stream"));
+        Assert.That(shell.Snackbars.Current, Is.Null);
+
+        shell.Click("NowPlayingMenuButton");
+        ShellHarness.PumpUntil(() => MenuRows(shell, "Поделиться").Any());
+        shell.Pump();
+        shell.Click(MenuRows(shell, "Поделиться").Single());
+        ShellHarness.PumpUntil(() => shell.Share.Shared.Count == 2);
+        Assert.That(shell.Share.Shared[1], Is.EqualTo(shell.Share.Shared[0]));
+    }
+
+    [AvaloniaTest]
+    public async Task Share_IsNotThereForAStation()
+    {
+        await using var shell = ShellHarness.Create(sharing: true);
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        Assert.That(shell.Get<Button>("NowPlayingShare").IsVisible, Is.True);
+        await shell.Playback.StartRadio(new Core.InternetRadio.RadioStation(Core.InternetRadio.RadioSource.Url, null, "Станция", "https://example.com/stream"));
+        ShellHarness.PumpUntil(() => shell.NowPlaying.IsRadio);
+        shell.Pump();
+        Assert.That(shell.Get<Button>("NowPlayingShare").IsVisible, Is.False);
+        Assert.That(shell.NowPlaying.ShareItem(), Is.Null);
+    }
+
+    // The first child of the host is the screen under the sheets, with the button of the page itself.
+    private static IEnumerable<Button> MenuRows(ShellHarness shell, string name) =>
+        shell.View.Sheets.Children.Skip(1).SelectMany(layer => layer.GetVisualDescendants()).OfType<Button>().Where(b => AutomationProperties.GetName(b) == name && b.IsEffectivelyVisible);
+
+    [AvaloniaTest]
     public async Task Menu_SeekForward_KeepsTheLayer_AndToAlbum_OpensTheAlbumInTheCurrentTab()
     {
         await using var shell = ShellHarness.Create();

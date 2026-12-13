@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Запас новой музыки» (before «Кэш треков из сети») in «Музыка на телефоне» shows how many tracks are ready.
 
 - On a mobile network with «Только по Wi-Fi» on, a download asks at once: «Скачать сейчас», «Подождать Wi-Fi» or always over the mobile network. Before, it looked started and waited silently in «Загрузки». A touch on a waiting track asks again.
+- «Поделиться» in «Сейчас играет» and in the track menus sends a song to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
 - Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
 
 ### Changed

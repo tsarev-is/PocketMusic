@@ -144,6 +144,18 @@ internal sealed class SoulseekFixture : IAsyncDisposable
         new OutboundBoundary(Journal, Services, () => Network.IsUnmetered, Library.Log.For<OutboundBoundary>()),
         Network, Library.Storage, Library.Events, Shares, Library.Time, Library.Log.For<SoulseekSession>(), () => wire);
 
+    /// <summary>
+    /// A client over the library of another rig, for the screens.
+    /// </summary>
+    internal static SoulseekSession Over(TempLibrary library, FakeSoulseekWire wire)
+    {
+        var network = new FakeNetwork();
+        return new(library.Writer, new FakeSoulseekSecrets(), new OutboundBoundary(new OutboundJournal(library.Writer, library.Time),
+            new ExternalServices(new MemorySettings(), library.Writer), () => network.IsUnmetered, library.Log.For<OutboundBoundary>()), network,
+            library.Storage, library.Events, new SoulseekShares(library.Writer, library.Storage, new LocalFileSystem(), network, library.Log.For<SoulseekShares>()),
+            library.Time, library.Log.For<SoulseekSession>(), () => wire);
+    }
+
     internal async Task SignInAsync()
     {
         Session.SetForeground(true);

@@ -22,6 +22,11 @@ public sealed record SoulseekPreferences
     public bool ShareConfirmed { get; init; }
     public int Slots { get; init; } = 2;
     public int Speed { get; init; } = 500;
+
+    /// <summary>
+    /// Until when a song whose link the owner sent keeps the client online while the app is on the screen.
+    /// </summary>
+    public DateTimeOffset? OfferedUntil { get; init; }
 }
 
 [JsonSerializable(typeof(SoulseekPreferences))]
@@ -34,6 +39,7 @@ public enum SoulseekSignIn { Connected, Created, WrongPassword, InvalidUsername,
 public sealed class SoulseekSession : IDisposable
 {
     private static readonly TimeSpan IdleTime = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan OfferTime = TimeSpan.FromDays(7);
     private static readonly TimeSpan LoginTime = TimeSpan.FromSeconds(10);
     private readonly LibraryDbWriter _writer;
     private readonly ISecretStore _secrets;
@@ -88,6 +94,7 @@ public sealed class SoulseekSession : IDisposable
         network.Changed += OnConditionsChanged;
         storage.Changed += OnConditionsChanged;
         library.Changed += OnLibraryChanged;
+        Background(ResumeOfferAsync());
     }
 
     public Task Ready { get; }
@@ -204,6 +211,31 @@ public sealed class SoulseekSession : IDisposable
         return new(index.Count, index.Sum(file => file.Size));
     }
 
+    /// <summary>
+    /// A link to a file of the collection was sent: for a week the client is online whenever the app is on the screen and the collection
+    /// may be shared, so that the other phone finds the file. Without this it would sleep after five minutes.
+    /// </summary>
+    public Task OfferAsync() => ChangeAsync(p => p with { OfferedUntil = _clock.GetUtcNow() + OfferTime }, startSharing: true);
+
+    /// <summary>
+    /// The file of a track as the peers see it, or <see langword="null"/> when the collection is not shared or the file is not a part of it.
+    /// </summary>
+    internal async Task<SoulseekShareFile?> SharedFileAsync(long trackId, CancellationToken token = default)
+    {
+        await Ready.WaitAsync(token).ConfigureAwait(false);
+        return CanUse && _preferences.Share ? await _shares.FindAsync(trackId, token).ConfigureAwait(false) : null;
+    }
+
+    /// <summary>
+    /// The track of this phone a link of its own stands for.
+    /// </summary>
+    internal async Task<long?> OwnTrackAsync(SoulseekLink link, CancellationToken token = default)
+    {
+        await Ready.WaitAsync(token).ConfigureAwait(false);
+        return SignedIn && string.Equals(link.User, _preferences.Name, StringComparison.Ordinal)
+            ? await _shares.TrackAtAsync(link.Path, token).ConfigureAwait(false) : null;
+    }
+
     public void SetForeground(bool visible)
     {
         _foreground = visible;
@@ -264,6 +296,15 @@ public sealed class SoulseekSession : IDisposable
 
     private bool MayShare => CanUse && _preferences.Share && _network.IsUnmetered && _storage.HasCollectionAccess
         && _storage.IsMounted && (_foreground || Volatile.Read(ref _downloads) > 0);
+
+    private bool Offers => _preferences.OfferedUntil > _clock.GetUtcNow() && _foreground && MayShare;
+
+    private async Task ResumeOfferAsync()
+    {
+        await Ready.ConfigureAwait(false);
+        if (Offers)
+            await RefreshAsync(connectForShare: true).ConfigureAwait(false);
+    }
 
     internal IDisposable Use(bool download)
     {
@@ -486,7 +527,9 @@ public sealed class SoulseekSession : IDisposable
     {
         if (!MayShare)
             _shares.Stop();
-        if (_wire is not null)
+        if (Offers && !SharingActive)
+            Background(RefreshAsync(connectForShare: true));
+        else if (_wire is not null)
             Background(RefreshAsync());
     }
 
@@ -601,7 +644,7 @@ public sealed class SoulseekSession : IDisposable
         await _gate.WaitAsync(_dispose.Token).ConfigureAwait(false);
         try
         {
-            if (Volatile.Read(ref _operations) == 0 && _shares.UploadCount == 0)
+            if (Volatile.Read(ref _operations) == 0 && _shares.UploadCount == 0 && !Offers)
                 Close();
             else
                 ArmIdle();

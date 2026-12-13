@@ -33,6 +33,42 @@ public static class ShareIntake
     }
 
     /// <summary>
+    /// A view of a link of the app's own scheme.
+    /// </summary>
+    /// <param name="action">
+    /// The intent action.
+    /// </param>
+    /// <param name="scheme">
+    /// The data scheme.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the search should show the link and no file should be collected.
+    /// </returns>
+    public static bool IsAppLinkView(string? action, string? scheme)
+    {
+        return action == View && string.Equals(scheme, Soulseek.SoulseekLink.Scheme, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The part of a shared text that names links. A message keeps its own words when the app knows an address in it: the words describe the
+    /// link, and only the addresses the app recognizes count. The broader search of the system is for a bare name of a site; in a message
+    /// with names it takes «will.i.am» for a site too.
+    /// </summary>
+    /// <param name="text">
+    /// The shared text.
+    /// </param>
+    /// <param name="webAddresses">
+    /// Finds the addresses the system sees in the text.
+    /// </param>
+    /// <returns>
+    /// The text to read links from.
+    /// </returns>
+    public static string LinkText(string text, Func<string, IEnumerable<string>> webAddresses)
+    {
+        return Acquisition.DownloadLinks.Extract(text).Count > 0 ? text : string.Join(' ', webAddresses(text));
+    }
+
+    /// <summary>
     /// A text/plain share with no stream is a pasted link. A text file share carries a stream.
     /// </summary>
     /// <param name="action">

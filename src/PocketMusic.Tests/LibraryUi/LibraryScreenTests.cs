@@ -58,9 +58,9 @@ public sealed partial class LibraryScreenTests
     internal ShellHarness Start(int tracks = 24, double width = 360, double scale = 1, Action<ShellHarness>? arrange = null, LibraryDbWriter? readiness = null, double height = 800, bool journal = false,
         bool player = false, ITrackInfoSource? artwork = null, IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null,
         Action<ShellHarness, TabRootRegistry>? configureRoots = null, bool recommendations = false, Action<ShellHarness, IServiceCollection>? register = null,
-        Func<ShellHarness, PocketMusic.Editions.RadioActions>? radio = null, bool network = false, ThemeVariant? theme = null)
+        Func<ShellHarness, PocketMusic.Editions.RadioActions>? radio = null, bool network = false, ThemeVariant? theme = null, bool sharing = false)
     {
-        var shell = ShellHarness.Create(tracks: Math.Min(100, Math.Max(tracks, 24)), width: width, height: height, fontScale: scale, theme: theme, recommendations: recommendations, network: network, configureRoots: (h, roots) =>
+        var shell = ShellHarness.Create(sharing: sharing, tracks: Math.Min(100, Math.Max(tracks, 24)), width: width, height: height, fontScale: scale, theme: theme, recommendations: recommendations, network: network, configureRoots: (h, roots) =>
         {
             var lib = h.Library;
             if (tracks > 0) UiCollection.Seed(lib, tracks).GetAwaiter().GetResult();
@@ -68,7 +68,7 @@ public sealed partial class LibraryScreenTests
             actions = new(new(lib.Database, lib.Time), new(lib.Writer), new(lib.Writer), playlists,
                 new(lib.Writer, lib.Time, playlists, lib.Events, h.Favorites), h.Navigator, lib.Commands, journal ? new PocketMusic.Core.Library.Favorites.FavoritesService(lib.Writer, new(new(lib.Writer), lib.Time), lib.Events) : h.Favorites,
                 h.Playback, resume = new Continue(), artwork ?? h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
-                new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, h.Announcer, readiness, files: files, scrollProbe: scrollProbe, recommendations: h.Recommendations, radio: radio?.Invoke(h), network: h.Network?.Actions);
+                new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, h.Announcer, readiness, files: files, scrollProbe: scrollProbe, recommendations: h.Recommendations, radio: radio?.Invoke(h), network: h.Network?.Actions, share: h.Sharing);
             arrange?.Invoke(h);
             var collection = new ServiceCollection().AddSingleton(actions);
             if (player)
@@ -122,6 +122,31 @@ public sealed partial class LibraryScreenTests
     {
         ShellHarness.RunUntil(() => Shown(h, label));
         Assert.That(Shown(h, label), Is.True, label);
+    }
+
+    [AvaloniaTest]
+    public async Task TheTrackMenuSharesAndIsPaleWithTheReasonWhileNothingCanGiveTheFile()
+    {
+        await using var h = Start(height: 1100, sharing: true);
+        actions.Show(1, TrackMenuContext.Search);
+        var row = Button(h.View.Sheets, "Поделиться, Активируйте Soulseek, чтобы поделиться этой песней");
+        Assert.That((row.IsEnabled, ((Control)row.Content!).Opacity), Is.EqualTo((true, .38)));
+        h.Pump();
+        h.Click(row);
+        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
+        Assert.That((h.Snackbars.Current!.Text, h.Snackbars.Current.ActionLabel), Is.EqualTo(("Активируйте Soulseek, чтобы поделиться этой песней", "Настройки")));
+
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO provenance(file_id,source,source_id,url,fetched_at)
+            SELECT file_id,'download','YouTube:dQw4w9WgXcQ','https://youtu.be/dQw4w9WgXcQ',1 FROM track_file WHERE track_id=1
+            """));
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(400));
+        actions.Show(1, TrackMenuContext.Queue);
+        row = Button(h.View.Sheets, "Поделиться");
+        h.Pump();
+        h.Click(row);
+        ShellHarness.PumpUntil(() => h.Share.Shared.Count == 1);
+        Assert.That(h.Share.Shared.Single(), Does.EndWith("\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ"));
     }
 
     [AvaloniaTest]

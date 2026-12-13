@@ -42,6 +42,9 @@ namespace PocketMusic.Android;
     DataMimeTypes = ["audio/*", "application/zip"])]
 [IntentFilter([global::Android.Content.Intent.ActionSend], Categories = [global::Android.Content.Intent.CategoryDefault], DataMimeType = "text/plain")]
 [IntentFilter([global::Android.Content.Intent.ActionView], Categories = [global::Android.Content.Intent.CategoryDefault], DataSchemes = ["http", "https"])]
+[IntentFilter([global::Android.Content.Intent.ActionView],
+    Categories = [global::Android.Content.Intent.CategoryDefault, global::Android.Content.Intent.CategoryBrowsable],
+    DataScheme = PocketMusic.Core.Sources.Soulseek.SoulseekLink.Scheme, DataHost = "soulseek")]
 [IntentFilter(
     [global::Android.Content.Intent.ActionSend],
     Categories = [global::Android.Content.Intent.CategoryDefault],
@@ -52,6 +55,13 @@ public class MainActivity : AvaloniaMainActivity
 
     // The shell outlives the activity, and the first start does not create it only to say that it is in front.
     private static bool s_inBackground;
+
+    private static Action? s_nextResume;
+
+    /// <summary>
+    /// Runs an action once, when the activity is in front again after the window it has just opened.
+    /// </summary>
+    internal static void OnNextResume(Action action) => s_nextResume = action;
 
     private static void SetInBackground(bool value)
     {
@@ -73,6 +83,8 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         IsResumed = true;
+        if (Interlocked.Exchange(ref s_nextResume, null) is { } returned)
+            Avalonia.Threading.Dispatcher.UIThread.Post(returned);
         // First of all: the work nobody waits for ends before the first frame.
         MainApplication.Services.GetRequiredService<PocketMusic.Core.Platform.AppPresence>().IsVisible = true;
         MainApplication.Services.GetRequiredService<AudioOutputMonitor>().Refresh();
@@ -274,6 +286,17 @@ public class MainActivity : AvaloniaMainActivity
             return;
         }
 
+        if (PocketMusic.Core.Sources.Imports.ShareIntake.IsAppLinkView(intent?.Action, intent?.Data?.Scheme))
+        {
+            if (!intent!.GetBooleanExtra(ReceivedExtra, false))
+            {
+                intent.PutExtra(ReceivedExtra, true);
+                _ = ReceiveTextAsync(intent.DataString, offer: true);
+            }
+
+            return;
+        }
+
         // Only the addresses are taken here, on the main thread; asking a provider for a name can be slow.
         // A text/plain share that also carries a stream is a file (a list, a CSV), not a link.
         var uris = ImportIntentReader.Read(intent);
@@ -366,23 +389,23 @@ public class MainActivity : AvaloniaMainActivity
         return true;
     }
 
-    private static async Task ReceiveTextAsync(string? text)
+    private static IEnumerable<string> WebAddresses(string text)
+    {
+        using var matcher = global::Android.Util.Patterns.WebUrl!.Matcher(text);
+        while (matcher.Find())
+        {
+            if (matcher.Start() > 0 && text[matcher.Start() - 1] is '@' or '/') continue;
+            if (matcher.Group() is not { Length: > 0 } address) continue;
+            yield return address.Contains("://", StringComparison.Ordinal) ? address : "https://" + address;
+        }
+    }
+
+    private static async Task ReceiveTextAsync(string? text, bool offer = false)
     {
         try
         {
-            text ??= "";
-            using var matcher = global::Android.Util.Patterns.WebUrl!.Matcher(text);
-            var urls = new List<string>();
-            while (matcher.Find())
-            {
-                if (matcher.Start() > 0 && text[matcher.Start() - 1] is '@' or '/') continue;
-                if (matcher.Group() is not { Length: > 0 } address) continue;
-                urls.Add(address.Contains("://", StringComparison.Ordinal) ? address : "https://" + address);
-            }
-            // The description around a music address is the local fallback if the service cannot be read.
-            var shared = PocketMusic.Core.Acquisition.DownloadLinks.Extract(text).Any(link => link.Music is not null)
-                ? text : string.Join(' ', urls);
-            await MainApplication.Services.GetRequiredService<PocketMusic.Downloads.ILinkIntake>().ReceiveAsync(shared);
+            var intake = MainApplication.Services.GetRequiredService<PocketMusic.Downloads.ILinkIntake>();
+            await (offer ? intake.OfferAsync(text ?? "") : intake.ReceiveAsync(PocketMusic.Core.Sources.Imports.ShareIntake.LinkText(text ?? "", WebAddresses)));
         }
         catch (Exception exception)
         {

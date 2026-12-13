@@ -1,5 +1,6 @@
 using PocketMusic.Core.Sources.Links;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Soulseek;
 using System.Text.RegularExpressions;
 
 namespace PocketMusic.Core.Acquisition;
@@ -66,10 +67,24 @@ public sealed record DownloadLink(string Url, string Source, LinkType Type, stri
     public MusicLink? Music { get; init; }
 
     /// <summary>
+    /// The file another phone shares in Soulseek, when the link names one.
+    /// </summary>
+    public SoulseekLink? Soulseek { get; init; }
+
+    /// <summary>
+    /// What the download of a Bandcamp track needs, when the link carries it.
+    /// </summary>
+    internal LinkMetadata? Bandcamp { get; init; }
+
+    /// <summary>
     /// Builds the initial job, including local refusals and source preferences.
     /// </summary>
     public DownloadRequest Request(bool youtubeEnabled, bool soundCloudEnabled = true)
     {
+        if (Soulseek is { } file)
+            return file.Request();
+        if (Bandcamp is { } bandcamp)
+            return new(DownloadKind.Track, new(Source, Id, SharedPages.WithoutMark(Url), InitialTitle, Quality: "MP3 128") { Link = bandcamp });
         var reason = Type switch
         {
             LinkType.MusicService => throw new InvalidOperationException("Music links must be opened in search."),
@@ -90,7 +105,8 @@ public sealed record DownloadLink(string Url, string Source, LinkType Type, stri
     /// The job label available before asking the source.
     /// </summary>
     public string InitialTitle =>
-        Source == "SoundCloud" && SoundCloudTitle(Url) is { } named ? named : Source == "YouTubeMusic" ? "YouTube Music" : Source;
+        Soulseek is { } file ? file.Title : Bandcamp is not null && BandcampTitle(Url) is { } page ? page
+        : Source == "SoundCloud" && SoundCloudTitle(Url) is { } named ? named : Source == "YouTubeMusic" ? "YouTube Music" : Source;
 
     // The address of a SoundCloud track or set names it (soundcloud.com/<account>/<name>, .../sets/<name>): until SoundCloud is asked,
     // or when it is switched off, the job shows that name rather than the name of the source.
@@ -105,6 +121,14 @@ public sealed record DownloadLink(string Url, string Source, LinkType Type, stri
             [_, var track, ..] => track,
             _ => null,
         };
+        return Words(slug);
+    }
+
+    private static string? BandcampTitle(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.AbsolutePath.Trim('/').Split('/') is ["track", var track, ..] ? Words(track) : null;
+
+    private static string? Words(string? slug)
+    {
         if (slug is null)
             return null;
         var words = Uri.UnescapeDataString(slug).Replace('-', ' ').Replace('_', ' ').Trim();
@@ -123,11 +147,18 @@ public static partial class DownloadLinks
     /// <summary>
     /// Returns distinct downloadable or locally recognized addresses in text order.
     /// </summary>
-    public static IReadOnlyList<DownloadLink> Extract(string? text) => Addresses().Matches(text ?? "")
-        .Select(m => Parse(TrimPunctuation(m.Value))).OfType<DownloadLink>()
-        .DistinctBy(l => (l.Source, Identity: l.Music is null ? l.Id ?? l.Url : l.Url, l.Type)).ToList();
+    public static IReadOnlyList<DownloadLink> Extract(string? text)
+    {
+        text ??= "";
+        // The names inside a link of the app may look like addresses of sites: it is taken first, and the rest is read without it.
+        var own = SoulseekLink.Addresses().Matches(text);
+        var rest = own.Count == 0 ? text : SoulseekLink.Addresses().Replace(text, m => new string(' ', m.Length));
+        return own.Concat(Addresses().Matches(rest)).OrderBy(m => m.Index)
+            .Select(m => Parse(TrimPunctuation(m.Value))).OfType<DownloadLink>()
+            .DistinctBy(l => (l.Source, Identity: l.Music is null ? l.Id ?? l.Url : l.Url, l.Type)).ToList();
+    }
 
-    internal static string WithoutAddresses(string text) => Addresses().Replace(text, " ");
+    internal static string WithoutAddresses(string text) => Addresses().Replace(SoulseekLink.Addresses().Replace(text, " "), " ");
 
     internal static string PlaylistKey(string url) => Parse(url) is { Source: "YouTube" or "YouTubeMusic", Type: LinkType.Playlist, Id: { } id }
         ? "https://www.youtube.com/playlist?list=" + id : url;
@@ -141,10 +172,15 @@ public static partial class DownloadLinks
     }
 
     /// <summary>
-    /// Normalizes and classifies an HTTP or HTTPS address.
+    /// Normalizes and classifies an HTTP or HTTPS address, or a link of the app's own scheme.
     /// </summary>
     public static DownloadLink? Parse(string text)
     {
+        if (text.StartsWith(SoulseekLink.Scheme + ":", StringComparison.OrdinalIgnoreCase))
+            return SoulseekLink.Parse(text) is { } file
+                ? new(file.Address, SourceIds.Soulseek, LinkType.Track, SoulseekReference.Id(file.Hit), file.Artist) { Soulseek = file } : null;
+        if (SharedPages.BandcampTrack(text) is { } bandcamp)
+            return bandcamp;
         if (!text.Contains("://", StringComparison.Ordinal))
             text = "https://" + text;
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")

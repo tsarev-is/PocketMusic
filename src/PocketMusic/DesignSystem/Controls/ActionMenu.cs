@@ -95,6 +95,8 @@ public static class ActionMenu
                 var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 16 };
                 content.Place(icon, 0);
                 content.Place(label, 1);
+                if (action.IsMuted)
+                    content.Opacity = Ui.MutedOpacity;
                 row.Content = content;
                 AutomationProperties.SetName(row, action.State is { } state ? action.Label + ", " + state : action.Label);
                 items.Children.Add(row);

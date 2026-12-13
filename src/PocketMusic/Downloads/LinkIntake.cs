@@ -3,6 +3,7 @@ using PocketMusic.Texts;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Sharing;
 using PocketMusic.DesignSystem;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
@@ -18,6 +19,11 @@ public interface ILinkIntake
     /// Queues distinct links and reports the result to the owner.
     /// </summary>
     Task ReceiveAsync(string text);
+
+    /// <summary>
+    /// Shows the card «Скачать по ссылке» in the search: a link another app opens here downloads nothing without a touch of the owner.
+    /// </summary>
+    Task OfferAsync(string text);
 }
 
 /// <summary>
@@ -26,6 +32,26 @@ public interface ILinkIntake
 public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue messages, IServiceProvider services,
     ILogger<LinkIntake>? logger = null) : ILinkIntake
 {
+    /// <inheritdoc />
+    public async Task OfferAsync(string text)
+    {
+        await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            if (DownloadLinks.Extract(text) is not [var first, ..])
+            {
+                messages.Show(new(DownloadTexts.NoLink));
+                return;
+            }
+
+            var shell = services.GetRequiredService<ShellViewModel>();
+            shell.CloseNowPlaying();
+            shell.OpenFindAndDownload();
+            if (shell.SelectedTab.Stack.Root.ViewModel is Search.SearchViewModel search)
+                // The address alone does not say which song it is.
+                await search.ShowLinkAsync(first.Soulseek is { } file ? SharedTrackText.Names(file.Artist, file.Title) + " " + file.Address : text);
+        }).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Queues shared links or offers to open an existing recording.
     /// </summary>
@@ -74,6 +100,13 @@ public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue mess
             if (await downloads.ReceiveLinkAsync(link).ConfigureAwait(false) is { } existing)
                 collected.Add(existing);
         }
+        if (collected.Count == 0 && supported.All(link => link.Soulseek is not null) && !downloads.SourceEnabled(Core.Sources.SourceIds.Soulseek))
+        {
+            Dispatcher.UIThread.Post(() => messages.Show(new(Strings.Downloads_SoulseekLinkWaits, ActionLabel: Strings.Shell_Settings,
+                Action: () => services.GetRequiredService<INavigator>().Open(new Settings.SettingsSoulseekRef()))));
+            return;
+        }
+
         var alreadyCollected = collected.Count == supported.Length;
         var tracks = collected.Distinct().ToArray();
         var release = alreadyCollected && tracks.Length == 1

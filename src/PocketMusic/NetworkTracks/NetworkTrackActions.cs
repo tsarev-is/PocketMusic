@@ -36,6 +36,7 @@ public sealed class NetworkTrackActions : IDisposable
     private readonly IHaptics? _haptics;
     private readonly INetworkPlayback? _network;
     private readonly Downloads.MobileDownloadPrompt? _mobile;
+    private readonly Sharing.TrackShareActions? _share;
     private readonly Dictionary<long, int> _watched = [];
     private IReadOnlyDictionary<long, NetworkDownloadState> _states = new Dictionary<long, NetworkDownloadState>();
     private bool _reading, _again;
@@ -85,10 +86,15 @@ public sealed class NetworkTrackActions : IDisposable
     /// <param name="mobile">
     /// Asks about a download that waits for Wi-Fi.
     /// </param>
+    /// <param name="share">
+    /// «Поделиться» of the menu.
+    /// </param>
     public NetworkTrackActions(NetworkTrackStore tracks, NetworkTrackKeeper keeper, DownloadJobStore jobs, INetworkTrackAccess access, IFavoritesService favorites,
         WishlistStore wishlist, INavigator navigator, SnackbarQueue messages, TimeProvider clock, ILogger<NetworkTrackActions> logger,
-        RecommendationActions? recommendations = null, IHaptics? haptics = null, INetworkPlayback? network = null, Downloads.MobileDownloadPrompt? mobile = null)
+        RecommendationActions? recommendations = null, IHaptics? haptics = null, INetworkPlayback? network = null,
+        Downloads.MobileDownloadPrompt? mobile = null, Sharing.TrackShareActions? share = null)
     {
+        _share = share;
         (_tracks, _keeper, _jobs, _access, _favorites, _wishlist) = (tracks, keeper, jobs, access, favorites, wishlist);
         (_navigator, _messages, _clock, _logger, _recommendations, _haptics, _network, _mobile) = (navigator, messages, clock, logger, recommendations, haptics, network, mobile);
         _access.Changed += OnAccess;
@@ -273,6 +279,7 @@ public sealed class NetworkTrackActions : IDisposable
                 Item(NetworkTrackTexts.Download, Icons.Download, () => Download(trackId)),
                 Item(NetworkTrackTexts.Wish, Icons.Add, () => Run(() => WishAsync(track))),
                 Item(ShellTexts.ToArtist, Icons.Person, () => OpenArtist(track)),
+                .. _share is { } share ? [await share.ItemAsync(trackId)] : Array.Empty<MenuAction>(),
             ],
         ];
         if (_recommendations is { } recommendations)

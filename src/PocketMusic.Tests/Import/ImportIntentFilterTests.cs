@@ -66,6 +66,14 @@ public sealed partial class ImportIntentFilterTests
     }
 
     [Test]
+    public void LinksOfTheAppAreTakenByTheirOwnSchemeOnly()
+    {
+        var own = Filters().Single(f => f.Contains("DataScheme =", StringComparison.Ordinal));
+        Assert.That(own, Does.Contain("ActionView").And.Contain("SoulseekLink.Scheme").And.Contain("DataHost = \"soulseek\""));
+        Assert.That(_source, Does.Contain("offer: true"), "an opened link shows its card and downloads nothing by itself");
+    }
+
+    [Test]
     public void NewIntents_AreHandledInReleaseBuildsToo()
     {
         var onNewIntent = _source[_source.IndexOf("protected override void OnNewIntent", StringComparison.Ordinal)..];

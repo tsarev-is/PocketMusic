@@ -93,6 +93,7 @@ public sealed class NowPlayingView : Grid
     private readonly Button _radioAction;
     private readonly StackPanel _shuffleBox, _repeatBox;
     private readonly Button _previous, _next;
+    private readonly Button _collapse, _share;
     private readonly Button _speed;
     private bool _episodeTransport;
     private TrackSwipe? _entering;
@@ -131,20 +132,23 @@ public sealed class NowPlayingView : Grid
         Children.Add(_backgroundCurrent);
         Children.Add(_layout);
 
-        // Header: «⌄», «Играет из ...», «⋮».
-        var collapse = Ui.IconButton(Icons.KeyboardArrowDown, ShellTexts.Collapse, model.Close);
+        // Header: «⌄», «Играет из ...», «Поделиться», «⋮».
+        var collapse = _collapse = Ui.IconButton(Icons.KeyboardArrowDown, ShellTexts.Collapse, model.Close);
         collapse.Name = "CollapseButton";
         ActionMarker.Set(collapse, ShellTexts.Collapse);
         var more = Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu);
         more.Name = "NowPlayingMenuButton";
         MenuButton = more;
+        _share = Ui.IconButton(Icons.Share, ShellTexts.Share, model.Share);
+        _share.Name = "NowPlayingShare";
         _source.Classes.Add("link");
         _source.HorizontalAlignment = HorizontalAlignment.Center;
         _source.Click += (_, _) => model.OpenSource();
-        var header = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Margin = new Thickness(4, 0, 4, SourceGap) };
+        var header = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), Margin = new Thickness(4, 0, 4, SourceGap) };
         header.Place(collapse, 0);
         header.Place(_source, 1);
-        header.Place(more, 2);
+        header.Place(_share, 2);
+        header.Place(more, 3);
         _layout.Place(header, 0);
 
         // Cover with the swipe, the double tap and the heart.
@@ -523,6 +527,11 @@ public sealed class NowPlayingView : Grid
             _source.Focusable = opens;
         }
 
+        if (property is null or nameof(NowPlayingViewModel.ShareBlock))
+        {
+            UpdateShare();
+        }
+
         if (property is null or nameof(NowPlayingViewModel.FormatText))
         {
             SetRound(_format, string.IsNullOrEmpty(_model.FormatText) ? ShellTexts.AboutTrack : _model.FormatText,
@@ -591,6 +600,21 @@ public sealed class NowPlayingView : Grid
         if (property is null or nameof(NowPlayingViewModel.ArtistId) or nameof(NowPlayingViewModel.CanOpenArtist))
         {
             _artist.IsHitTestVisible = _model.CanOpenArtist;
+        }
+    }
+
+    // A track that cannot be shared now keeps its button: pale, with the reason for TalkBack, and a press tells the reason to everyone.
+    private void UpdateShare()
+    {
+        _share.IsVisible = _model.CanShare;
+        // The second button on the right is balanced on the left: the source stays in the middle of the screen.
+        _collapse.Margin = new Thickness(0, 0, _share.IsVisible ? TouchSize : 0, 0);
+        var reason = Sharing.TrackShareActions.Reason(_model.ShareBlock);
+        ((Control)_share.Content!).Opacity = reason is null ? 1 : Ui.MutedOpacity;
+        var name = reason is null ? ShellTexts.Share : ShellTexts.Share + ", " + reason;
+        if (AutomationProperties.GetName(_share) != name)
+        {
+            AutomationProperties.SetName(_share, name);
         }
     }
 
@@ -1024,6 +1048,7 @@ public sealed class NowPlayingView : Grid
                 ? [FindElsewhere.Action(SearchIntent.Track(track.Artist, track.Title), shell, online: false)]
                 : Array.Empty<MenuAction>(),
             Go(ShellTexts.ToPlaylist, Icons.PlaylistAdd, model.AddToPlaylist, model.CanAddToPlaylist),
+            .. model.ShareItem() is { } share ? [share] : Array.Empty<MenuAction>(),
             Go(ShellTexts.Lyrics, Icons.Lyrics, () => LyricsRequested?.Invoke(), true),
             Go(ShellTexts.AboutTrack, Icons.Info, () => model.OpenLayer(NowPlayingLayer.About), true),
         ];

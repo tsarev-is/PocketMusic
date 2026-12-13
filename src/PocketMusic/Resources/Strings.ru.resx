@@ -2949,6 +2949,13 @@
   <data name="Shell.SelectedLines" xml:space="preserve"><value>Выбрано {0}</value></data>
   <data name="Shell.SelectionLimit" xml:space="preserve"><value>Можно выбрать до 5 строк</value></data>
   <data name="Shell.Settings" xml:space="preserve"><value>Настройки</value></data>
+  <data name="Share.SoulseekOff" xml:space="preserve"><value>Активируйте Soulseek, чтобы поделиться этим треком</value></data>
+  <data name="Share.SharingOff" xml:space="preserve"><value>Включите «Раздавать коллекцию» в настройках Soulseek, чтобы поделиться этим треком</value></data>
+  <data name="Share.NotInCollection" xml:space="preserve"><value>Этого трека нет в раздаче, отправить его нельзя</value></data>
+  <data name="Share.Failed" xml:space="preserve"><value>Не удалось поделиться треком. Попробуйте ещё раз</value></data>
+  <data name="Share.FileHint" xml:space="preserve"><value>Чтобы скачать трек, отправьте это сообщение в Pocket Music или вставьте его в поиск приложения. Это работает, пока на моём телефоне открыт Pocket Music и есть Wi-Fi.</value></data>
+  <data name="Share.FileSent" xml:space="preserve"><value>Трек можно скачать, пока на этом телефоне открыт Pocket Music и есть Wi-Fi</value></data>
+  <data name="Downloads.SoulseekLinkWaits" xml:space="preserve"><value>Загрузка начнётся, когда вы включите Soulseek и войдёте в него</value></data>
   <data name="Shell.Share" xml:space="preserve"><value>Поделиться</value></data>
   <data name="Shell.SoundSection" xml:space="preserve"><value>Звук</value></data>
   <data name="Shell.SourceIdLabel" xml:space="preserve"><value>Идентификатор</value></data>

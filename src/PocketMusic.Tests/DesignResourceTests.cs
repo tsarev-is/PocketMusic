@@ -87,7 +87,7 @@ public sealed partial class DesignResourceTests
             var code = File.ReadAllText(screen);
             var expectedFlatUses = Path.GetRelativePath(root, screen).Replace(Path.DirectorySeparatorChar, '/') switch
             {
-                "Player/NowPlayingView.cs" => 4, // Playback controls and metadata actions.
+                "Player/NowPlayingView.cs" => 1, // The round buttons.
                 "Shell/ShellView.cs" => 1, // Bottom navigation.
                 _ => 0,
             };
