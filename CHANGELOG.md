@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-13
+
 ### Changed
 
 - «О приложении» shows the commit the app was built from beside the version instead of the internal build number; the diagnostics export has both.
@@ -255,6 +257,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.11.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.11.0
 [0.10.1]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.10.1
 [0.10.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.10.0
 [0.9.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.9.0
