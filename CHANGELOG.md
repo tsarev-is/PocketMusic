@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-13
+
+### Fixed
+
+- The time and the menu of a track in an online album stand on the same line as its title.
+
 ## [0.8.0] - 2026-12-13
 
 ### Added
@@ -224,6 +230,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.8.1]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.8.1
 [0.8.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.8.0
 [0.7.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.7.0
 [0.5.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.5.0
