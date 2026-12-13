@@ -114,7 +114,8 @@ public sealed class SoundCloudCatalog(SoundCloudClient client, ExternalServices 
     public async Task<SoundCloudPage<SoundCloudTrack>> MoreTracksAsync(SoundCloudPage<SoundCloudTrack> page, CancellationToken token,
         OutboundIntent? intent = null)
     {
-        if (!page.HasMore)
+        // The address of the next page comes from the service: only the tracks of an account are followed.
+        if (!page.HasMore || !Uri.TryCreate(page.NextHref, UriKind.Absolute, out var next) || next.AbsolutePath.Split('/') is not ["", "users", _, "tracks"])
             return new SoundCloudPage<SoundCloudTrack>([], null);
         if (!IsEnabled)
             throw new SoundCloudException(SoundCloudError.Disabled, "service_disabled");

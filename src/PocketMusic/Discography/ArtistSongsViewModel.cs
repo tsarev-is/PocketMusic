@@ -61,6 +61,8 @@ internal sealed class ArtistSongsViewModel(DiscographyViewModel discography, Art
     private ArtistCatalog? _considered;
     private Task? _memory;
     private bool _resume;
+    private IReadOnlyList<TrackCard> _found = [];
+    private ArtistCatalog? _listed;
 
     internal ArtistSongsState State { get; private set; }
 
@@ -130,7 +132,7 @@ internal sealed class ArtistSongsViewModel(DiscographyViewModel discography, Art
         var outcome = ArtistSongsState.Failed;
         try
         {
-            await ShowAsync(await search.FindAsync(discography.Artist, token), token);
+            await ShowAsync(await search.FindAsync(discography.Artist, token), ArtistSongsState.Searching, token);
             return;
         }
         catch (Exception) when (token.IsCancellationRequested)
@@ -155,19 +157,33 @@ internal sealed class ArtistSongsViewModel(DiscographyViewModel discography, Art
         Set(outcome);
     }
 
-    private async Task ShowAsync(ArtistSongs found, CancellationToken token)
+    private async Task ShowAsync(ArtistSongs found, ArtistSongsState asked, CancellationToken token)
     {
         var songs = await search.CardsAsync(found.Songs, token);
         var namesakes = await search.CardsAsync(found.Namesakes, token);
         token.ThrowIfCancellationRequested();
-        (Songs, Namesakes, Partial) = (songs, namesakes, found.FailedSources.Count > 0);
-        Set(songs.Count + namesakes.Count > 0 ? ArtistSongsState.Ready : ArtistSongsState.Nothing);
+        // The owner may start a search while the remembered answer is read: the search is what the page waits for.
+        if (State != asked)
+            return;
+        (_found, Namesakes, Partial) = (songs, namesakes, found.FailedSources.Count > 0);
+        Publish();
+    }
+
+    // The releases of the page hold some of the songs: those are not shown twice.
+    private void Publish()
+    {
+        _listed = discography.Catalog;
+        Songs = _listed is { Releases.Count: > 0 } catalog ? _found.Where(card => !ArtistSongSearch.IsListed(catalog, card)).ToList() : _found;
+        Set(Songs.Count + Namesakes.Count > 0 ? ArtistSongsState.Ready : ArtistSongsState.Nothing);
     }
 
     private void OnDiscography(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is null or "")
-            _ = ConsiderAsync();
+        if (e.PropertyName is not (null or ""))
+            return;
+        if (State is ArtistSongsState.Ready or ArtistSongsState.Nothing && discography.Catalog != _listed && discography.Catalog is not null)
+            Publish();
+        _ = ConsiderAsync();
     }
 
     // What an earlier search found needs no request. Otherwise a catalog that knows little of the artist starts the search without a press,
@@ -199,7 +215,7 @@ internal sealed class ArtistSongsViewModel(DiscographyViewModel discography, Art
     private async Task RememberAsync(CancellationToken token)
     {
         if (await search.RememberedAsync(discography.Artist, token) is { } remembered && State == ArtistSongsState.Offered)
-            await ShowAsync(remembered, token);
+            await ShowAsync(remembered, ArtistSongsState.Offered, token);
     }
 
     private void Set(ArtistSongsState state)

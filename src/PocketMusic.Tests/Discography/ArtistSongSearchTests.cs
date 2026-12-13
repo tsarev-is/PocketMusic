@@ -126,6 +126,27 @@ public sealed class ArtistSongSearchTests
     }
 
     [Test]
+    public async Task TheChannelsAnswerWhenTheSearchByTheNameDoesNot()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await SeedAsync(rig);
+        var found = await rig.SongSearch(new FakeSource { Failure = SourceFailure.Broken }).FindAsync(Artist, default);
+        Assert.That(found.Songs.Select(s => s.Title), Does.Contain("Vera Quill - Engine"));
+        Assert.That(found.FailedSources, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ThePageOfAnArtistInASourceDoesNotSendTheDownloadsOfANamesake()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await SeedAsync(rig);
+        var search = rig.SongSearch(new FakeSource { Results = _ => [Song("a", "Salt", "UCnamesake", 200, Name)] });
+        var found = await search.FindAsync(Artist with { NetworkId = "UCnamesake" }, default);
+        Assert.That(found.Songs.Select(s => s.Title), Is.EqualTo(new[] { "Salt" }));
+        Assert.That(rig.Metadata.Network.Requests.Select(r => r.Uri.AbsolutePath), Has.None.EqualTo("/youtubei/v1/player"));
+    }
+
+    [Test]
     public async Task ThePicturesMayBeLoadedByThePageOfAnArtist()
     {
         await using var rig = await DiscographyRig.CreateAsync();

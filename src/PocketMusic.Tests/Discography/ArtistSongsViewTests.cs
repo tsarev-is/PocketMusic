@@ -174,6 +174,24 @@ public sealed class ArtistSongsViewTests
     }
 
     [AvaloniaTest]
+    public async Task ASongOfTheDiscographyIsNotShownTwice()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Network.Json(FakeWeb.Path("/ws/2/release-group"), """
+            {"release-group-count":1,"release-groups":[{"id":"a","title":"Dawn","primary-type":"Single"}]}
+            """);
+        await rig.Store.SaveOptionsAsync(new(Name, NetworkId: string.Empty), new(CatalogTests.Nirvana));
+        var source = new FakeSource { Results = _ => [Song("dawn0000001", "Dawn", "UCv", 200, Name), Song("dusk0000001", "Dusk", "UCv", 230, Name)] };
+        await rig.SongSearch(source).FindAsync(new(Name, NetworkId: string.Empty), default);
+        await using var view = new Screen(rig, source);
+        view.Open();
+        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows")?.ItemCount == 1);
+        view.ShowSection();
+        view.Until(() => view.Rows.Count == 1);
+        Assert.That(view.Rows[0].Card.Primary.Title, Is.EqualTo("Dusk"));
+    }
+
+    [AvaloniaTest]
     public async Task TheStatesOfTheSearchAreSaidWithARetry()
     {
         await using var rig = await DiscographyRig.CreateAsync();

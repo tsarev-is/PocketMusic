@@ -65,6 +65,24 @@ internal static partial class ArtistSongRules
     }
 
     /// <summary>
+    /// Tells whether the page of the artist already offers a song: on a release of the catalog, or as a single of it.
+    /// </summary>
+    /// <param name="catalog">
+    /// The opened catalog.
+    /// </param>
+    /// <param name="card">
+    /// The song.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when a copy of the song names a release of the catalog, or when the song has the title of a single.
+    /// </returns>
+    internal static bool IsListed(ArtistCatalog catalog, TrackCard card) => card.Copies.Any(copy => catalog.Releases.Any(release =>
+        DiscographyMatching.AlbumKey(release.Title) is { Length: > 0 } key &&
+        (key == DiscographyMatching.AlbumKey(copy.Raw.Album) ||
+            ((release.Types & ReleaseTypes.Single) != 0 || release.PrimaryType == "Single") && key == DiscographyMatching.AlbumKey(copy.Title) &&
+            RecordingMatcher.VersionOf(copy.Raw.Title) == RecordingMatcher.VersionOf(release.Title))));
+
+    /// <summary>
     /// Gets the account a copy comes from: the channel that uploaded a video, the page of the artist a song is credited to, the account of
     /// SoundCloud or the page of Bandcamp.
     /// </summary>
@@ -143,7 +161,7 @@ internal static partial class ArtistSongRules
         var all = found.Concat(channels.SelectMany(c => c.Found.Concat(c.Uploads)))
             .Where(r => r.Kind == RawKind.Track && !string.IsNullOrWhiteSpace(r.Title) && r.Restriction == SourceRestriction.None && r.StreamAvailable != false)
             .DistinctBy(r => r.Ref, StringComparer.Ordinal).ToList();
-        var music = all.Where(r => !IsUpload(r) || IsSongLength(r) && !NotSongs().IsMatch(r.Title)).ToList();
+        var music = all.Where(r => !IsVideo(r) || IsSongLength(r) && !NotSongs().IsMatch(r.Title)).ToList();
         var own = OwnAccounts(artist, music, channels);
         var credited = music.Where(r => IsUpload(r) && AccountOf(r) is not null && Credits(r, artist.Names))
             .GroupBy(r => AccountOf(r)!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
@@ -156,9 +174,11 @@ internal static partial class ArtistSongRules
             if (!IsUpload(raw))
                 return Credits(raw, artist.Names) ? raw : null;
             var account = AccountOf(raw);
+            var byOthers = (RecordingMatcher.VersionOf(raw.Title) & NotByTheArtist) != 0;
+            // The artist may cover somebody on a channel of its own name; on any other channel a cover is of whoever made it.
             if (account is not null && own.Contains(account))
-                return OfOwnChannel(raw, artist.Names);
-            if ((RecordingMatcher.VersionOf(raw.Title) & NotByTheArtist) != 0 || !Credits(raw, artist.Names))
+                return IsCoverByOthers(raw.Title, artist.Names) || byOthers && !IsChannelName(UploaderOf(raw), artist.Names) ? null : OfOwnChannel(raw, artist.Names);
+            if (byOthers || !Credits(raw, artist.Names))
                 return null;
             // «Signal - Something» may be a title before the dash as well: for a name of one word a stranger has to write the credit twice.
             return !oneWord || account is not null && (artist.Accounts.Contains(account) || credited.GetValueOrDefault(account) >= 2) ? raw : null;
@@ -178,7 +198,7 @@ internal static partial class ArtistSongRules
             var listing = listed.GetValueOrDefault(id);
             // What a search found by the name says nothing about the rest of a channel: only its own list is counted.
             var uploads = listing?.Uploads.Where(IsSongLength).ToList() ?? [];
-            var mine = uploads.Count(u => Credits(u, artist.Names));
+            var mine = uploads.Count(u => Credits(u, artist.Names) && !IsCoverByOthers(u.Title, artist.Names));
             if (!IsChannelName(UploaderOf(account.First()), artist.Names))
             {
                 if (uploads.Count >= FewestUploads && mine >= uploads.Count * OwnShare)
@@ -245,7 +265,15 @@ internal static partial class ArtistSongRules
         RecordingMatcher.TitleSimilarity(song.Title, ResultNormalizer.Normalize(raw).Title) >= RecordingClusterer.TitleThreshold;
 
     // An upload names its uploader instead of an artist; a song has the artist in its metadata.
-    private static bool IsUpload(RawResult raw) => raw.ArtistIsChannel || raw.Artists.Count == 0;
+    private static bool IsUpload(RawResult raw) => IsVideo(raw) && !IsOfficialVideo(raw);
+
+    private static bool IsVideo(RawResult raw) => raw.ArtistIsChannel || raw.Artists.Count == 0;
+
+    // YouTube Music credits an official video to the page of its artist, not to the channel that uploaded it.
+    private static bool IsOfficialVideo(RawResult raw) => raw is { Source: InnerTubeSearchParser.SourceName, ArtistId: not null, ChannelId: null, Artists.Count: > 0 };
+
+    private static bool IsCoverByOthers(string title, IReadOnlyList<string> names) => CoverNames().Match(title) is { Success: true } cover &&
+        !Separators().Split(cover.Groups["names"].Value).Append(cover.Groups["names"].Value).Any(c => names.Any(n => SameName(c, n)));
 
     private static bool IsSongLength(RawResult raw) => raw.DurationMs is >= ShortestUploadMs and < CardOrder.MixMs;
 
@@ -265,6 +293,10 @@ internal static partial class ArtistSongRules
 
     [GeneratedRegex(@"\b(?:feat|ft|featuring|при уч|при участии)\.?\s+(?<names>[^()\[\]]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex GuestNames();
+
+    // Who made a cover: «(cover by B)», «кавер от B».
+    [GeneratedRegex(@"\b(?:cover(?:ed)?\s+by|кавер\s+(?:от|в исполнении))\s+(?<names>[^()\[\]|]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CoverNames();
 
     // What a channel uploads besides songs.
     [GeneratedRegex(@"\b(interview|podcast|vlog|teaser|trailer|announcement|behind the scenes|making of|backstage|reaction|tutorial|livestream|full album|megamix|playlist|"

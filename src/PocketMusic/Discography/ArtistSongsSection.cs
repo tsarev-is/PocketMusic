@@ -170,7 +170,7 @@ internal sealed class ArtistSongsSection : StackPanel
         var row = new NetworkTrackRow(card, network,
             shown => NetworkTrackMenu.Show(this, shown, shown.Primary, network, _pages.Shell, _pages.Messages,
                 art => LoadCover(art, shown.Primary.Raw.ThumbnailUrl, art.Width)),
-            (shown, state) => NetworkTrackMenu.Act(this, shown, state, network, track => _ = PlayAsync(track, shown.Primary.Title)));
+            (shown, state) => NetworkTrackMenu.Act(this, shown, state, network, _pages.Messages, track => _ = PlayAsync(track, shown.Primary.Title)));
         LoadCover(row.Cover, card.Primary.Raw.ThumbnailUrl, 48);
         return row;
     }

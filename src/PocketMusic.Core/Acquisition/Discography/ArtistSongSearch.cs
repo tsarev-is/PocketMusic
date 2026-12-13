@@ -92,7 +92,9 @@ public sealed class ArtistSongSearch(LibraryDatabase library, IEnumerable<ISearc
     /// <returns>
     /// The songs.
     /// </returns>
-    internal Task<IReadOnlyList<KnownSong>> KnownAsync(DiscographyArtist artist, CancellationToken token) => library.ReadAsync(
+    // The page of an artist in a source is of that very artist; the collection may have only a namesake of it.
+    internal Task<IReadOnlyList<KnownSong>> KnownAsync(DiscographyArtist artist, CancellationToken token) => artist is { LocalId: null, NetworkId.Length: > 0 }
+        ? Task.FromResult<IReadOnlyList<KnownSong>>([]) : library.ReadAsync(
         IReadOnlyList<KnownSong> (c) => c.Query("""
             SELECT coalesce(t.title_override,r.title), coalesce(f.duration_ms,r.duration_ms),
                 (SELECT p.source_id FROM provenance p WHERE p.file_id=f.id AND p.source='download' ORDER BY p.id DESC LIMIT 1), al.title
@@ -152,9 +154,6 @@ public sealed class ArtistSongSearch(LibraryDatabase library, IEnumerable<ISearc
         var answers = await Task.WhenAll(enabled.Select(s => AskAsync(s, artist.Name, names, spellings, intent, token))).ConfigureAwait(false);
         var found = answers.SelectMany(a => a.Results).ToList();
         var accounts = (await origins.ConfigureAwait(false)).ToList();
-        if (answers.All(a => a.Failure is not null))
-            throw new SourceSearchException(answers.Select(a => a.Failure!.Value).Contains(SourceFailure.Unreachable) ? SourceFailure.Unreachable : answers[0].Failure!.Value);
-
         var evidence = new ArtistEvidence(names, known,
         [
             .. accounts.Select(a => ArtistSongRules.Account(InnerTubeSearchParser.SourceName, a.Id)),
@@ -164,6 +163,9 @@ public sealed class ArtistSongSearch(LibraryDatabase library, IEnumerable<ISearc
         ]);
         var listings = enabled.Any(s => s.Id == InnerTubeSearchParser.SourceName)
             ? await ListAsync(artist.Name, evidence, accounts, found, intent, token).ConfigureAwait(false) : [];
+        // The channels of the downloaded songs answer also when the search by the name does not.
+        if (listings.Count == 0 && answers.All(a => a.Failure is not null))
+            throw new SourceSearchException(answers.Select(a => a.Failure!.Value).Contains(SourceFailure.Unreachable) ? SourceFailure.Unreachable : answers[0].Failure!.Value);
         found.AddRange(await SoundCloudAsync(names, found, intent, token).ConfigureAwait(false));
 
         var (songs, namesakes) = await Task.Run(() => ArtistSongRules.Sort(evidence, found, listings), token).ConfigureAwait(false);
@@ -208,6 +210,20 @@ public sealed class ArtistSongSearch(LibraryDatabase library, IEnumerable<ISearc
 
         return cards;
     }, token);
+
+    /// <summary>
+    /// Tells whether the page of the artist already offers a song: on a release of the catalog, or as a single of it.
+    /// </summary>
+    /// <param name="catalog">
+    /// The opened catalog.
+    /// </param>
+    /// <param name="card">
+    /// The song.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the song is on the page without this search.
+    /// </returns>
+    public static bool IsListed(ArtistCatalog catalog, TrackCard card) => ArtistSongRules.IsListed(catalog, card);
 
     private static ArtistSongs? Read(string payload)
     {

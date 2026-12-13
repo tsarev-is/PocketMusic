@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search.Online;
@@ -8,6 +9,7 @@ using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
+using PocketMusic.Resources;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Search;
@@ -20,12 +22,12 @@ internal static class NetworkTrackMenu
     /// <summary>
     /// Does what the button of a row shows: downloads, plays the downloaded track, or opens what waits for the owner.
     /// </summary>
-    internal static void Act(Control anchor, TrackCard card, NetworkDownloadState state, NetworkSearchActions? network, Action<long> play)
+    internal static void Act(Control anchor, TrackCard card, NetworkDownloadState state, NetworkSearchActions? network, SnackbarQueue messages, Action<long> play)
     {
         switch (state.Phase)
         {
             case NetworkPhase.Idle when network is not null && NetworkSearchActions.CanDownload(card.Primary):
-                _ = network.DownloadAsync(card.Primary, card.Alternatives);
+                Run(() => network.DownloadAsync(card.Primary, card.Alternatives), messages);
                 break;
             case NetworkPhase.Choice when network?.JobOf(card) is { } job && anchor.FindAncestorOfType<SheetHost>() is { } host:
                 host.Show(CandidateSheet.Create(host, card.Primary.Title, DownloadCandidates.Read(job.CandidatesJson), Ui.Service<ICandidatePreview>(),
@@ -56,10 +58,10 @@ internal static class NetworkTrackMenu
         var soundCloud = copy.Raw.Source == SoundCloudParser.SourceName;
         var actions = new List<MenuAction>
         {
-            Item(OnlineSearchTexts.Download, Icons.Download, () => _ = network!.DownloadAsync(copy, card.Alternatives),
+            Item(OnlineSearchTexts.Download, Icons.Download, () => Run(() => network!.DownloadAsync(copy, card.Alternatives), messages),
                 network is not null && !owned && NetworkSearchActions.CanDownload(copy)),
-            Item(OnlineSearchTexts.Preview, Icons.PlayArrow, () => _ = network!.PreviewCardAsync(card, copy), network?.PreviewCopyOf(card, copy) is not null),
-            Item(OnlineSearchTexts.AddToWishlist, Icons.Favorite, () => _ = network!.AddToWishlistAsync(copy), network is not null && !owned),
+            Item(OnlineSearchTexts.Preview, Icons.PlayArrow, () => Run(() => network!.PreviewCardAsync(card, copy), messages), network?.PreviewCopyOf(card, copy) is not null),
+            Item(OnlineSearchTexts.AddToWishlist, Icons.Favorite, () => Run(() => network!.AddToWishlistAsync(copy), messages), network is not null && !owned),
             Item(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), Icons.LibraryMusic, () => ShowCopies(anchor, host, card, network, shell, messages),
                 card.Alternatives.Count > 0 && ReferenceEquals(copy, card.Primary)),
             Item(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () => network!.OpenPage(copy.Raw.PageUrl),
@@ -68,6 +70,21 @@ internal static class NetworkTrackMenu
         };
         host.Show(ActionMenu.Create(copy.Title, string.Join(" · ", new[] { OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist }.Where(p => !string.IsNullOrEmpty(p))), null,
             [actions], host, messages, fallback: NetworkTrackRow.Placeholder(copy.Raw), loadCover: loadCover));
+    }
+
+    private static void Run(Func<Task> work, SnackbarQueue messages) => _ = GuardAsync(work, messages);
+
+    private static async Task GuardAsync(Func<Task> work, SnackbarQueue messages)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            messages.Show(new SnackbarMessage(Strings.LibActionFailed));
+            Ui.Service<ILoggerFactory>()?.CreateLogger(typeof(NetworkTrackMenu)).LogWarning(ex, "An action of a track from the network failed.");
+        }
     }
 
     private static void ShowCopies(Control anchor, SheetHost host, TrackCard card, NetworkSearchActions? network, ShellViewModel? shell, SnackbarQueue messages)

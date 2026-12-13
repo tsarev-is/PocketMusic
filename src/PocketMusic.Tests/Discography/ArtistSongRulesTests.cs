@@ -54,6 +54,45 @@ public sealed class ArtistSongRulesTests
     }
 
     [Test]
+    public void ACoverByAnotherPerformerIsNeverASongOfTheArtist()
+    {
+        string[] own = ["Vera Quill - One", "Vera Quill - Two", "Vera Quill - Three", "Vera Quill - Four"];
+        const string cover = "Vera Quill - Salt (cover by Maple)";
+        Assert.That(Sort(Name, [], [Channel("UC1", "archive", [.. own, cover])]).Songs, Is.EqualTo(own), "an archive of the artist");
+        Assert.That(Sort(Name, [], [Channel("UC1", Name, [.. own, cover, "Torch (cover)", "Torch (cover by Vera Quill)"])]).Songs,
+            Is.EqualTo(own.Concat(["Torch (cover)", "Torch (cover by Vera Quill)"])), "the artist covers others on its own channel");
+    }
+
+    [Test]
+    public void AnOfficialVideoIsCreditedByItsMetadata()
+    {
+        var video = Upload("a", "Festival 1997: Main Stage", "UCx", "Signal") with { ChannelId = null, ArtistId = "UCsignal", Officiality = 0.8 };
+        Assert.That(Sort("Signal", [video]).Songs, Is.EqualTo(new[] { "Festival 1997: Main Stage" }));
+        Assert.That(Sort("Signal", [video with { Title = "Interview 1997" }, video with { Id = "b", DurationMs = 20_000 }]).Songs, Is.Empty);
+    }
+
+    [Test]
+    public void ASongTheCatalogOffersIsListed()
+    {
+        var catalog = new ArtistCatalog("m", [new("a", "Debut (Deluxe Edition)", ReleaseTypes.Album), new("b", "Signal", ReleaseTypes.Single)], 2, []);
+        Core.Search.Online.TrackCard Card(RawResult raw)
+        {
+            var builder = new Core.Search.Online.OnlineResultsBuilder(0, string.Empty);
+            builder.Add(raw);
+            return builder.Publish().Tracks.Single();
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ArtistSongRules.IsListed(catalog, Card(Song("a", "Salt", "UCv", 200, Name) with { Album = "Debut" })), Is.True);
+            Assert.That(ArtistSongRules.IsListed(catalog, Card(Upload("b", "Vera Quill - Signal", "UC1", "Other"))), Is.True);
+            Assert.That(ArtistSongRules.IsListed(catalog, Card(Upload("c", "Vera Quill - Signal (Live)", "UC1", "Other"))), Is.False);
+            Assert.That(ArtistSongRules.IsListed(catalog, Card(Upload("d", "Vera Quill - Debut", "UC1", "Other"))), Is.False, "a song named as an album");
+            Assert.That(ArtistSongRules.IsListed(catalog, Card(Song("e", "Dusk", "UCv", 200, Name) with { Album = null })), Is.False);
+        });
+    }
+
+    [Test]
     public void AMixedChannelGivesOnlyTheUploadsThatCreditTheArtist()
     {
         var listing = Channel("UC1", "Basement Tapes", "Vera Quill - Signal", "Maple - Torch", "Dessa & Vera Quill - Duet", "Maple - Song for Vera Quill",
