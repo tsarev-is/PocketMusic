@@ -11,7 +11,7 @@ namespace PocketMusic.Tests.Analysis.Sound;
 /// <remarks>
 /// The spectrogram needs the host build of <c>native/pmaudio</c>. The models are not in the repository: <c>POCKETMUSIC_SOUND_MODELS</c> names a folder
 /// with the files of <see cref="DiscogsEffNet"/>, <c>POCKETMUSIC_SOUND_REFERENCE</c> a folder with <c>corpus-reference.json</c> and the tracks in
-/// <c>corpus</c>. A test without its files is skipped. README.md, «Audio analysis», tells how to run them.
+/// <c>corpus</c>. A test without its files is skipped.
 /// </remarks>
 public sealed class SoundModelReferenceTests
 {
