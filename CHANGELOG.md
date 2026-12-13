@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-13
+
 ### Changed
 
 - A tile of «Продолжить» opens its album, playlist, generated list or radio page instead of playing at once. «Продолжить» on the page resumes from where it stopped, now for a generated list too. The queue and the radio of a track have no page and still play.
