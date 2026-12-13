@@ -89,6 +89,12 @@ public sealed record RawResult(
     public string? SourceArtistName { get; init; }
 
     /// <summary>
+    /// The ID of the user channel that uploaded the copy, when the source names one (a video of YouTube).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChannelId { get; init; }
+
+    /// <summary>
     /// The year of a release.
     /// </summary>
     public int? Year { get; init; }

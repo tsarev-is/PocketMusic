@@ -272,6 +272,17 @@ public static partial class ResultNormalizer
         return text.Length == 0 ? title.Trim() : text;
     }
 
+    /// <summary>
+    /// Reads the credit an uploader wrote into a title: «Artist - Title» without the noise of a video.
+    /// </summary>
+    /// <param name="title">
+    /// The title of the upload.
+    /// </param>
+    /// <returns>
+    /// The text before and after the dash, or <see langword="null"/> when the title has no such form.
+    /// </returns>
+    internal static (string Artist, string Title)? DashCredit(string title) => Split(Clean(title));
+
     private static (string Left, string Right)? Split(string title)
     {
         var match = ArtistDashTitle().Match(title);

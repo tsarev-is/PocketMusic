@@ -197,6 +197,20 @@ public sealed class OutboundTests
         Assert.That((await _journal.ReadAsync()).Single().Blocked, Is.True);
     }
 
+    [TestCase(OutboundOperation.ArtistCatalog, "/youtubei/v1/search", ExpectedResult = true)]
+    [TestCase(OutboundOperation.ArtistCatalog, "/youtubei/v1/player", ExpectedResult = true)]
+    [TestCase(OutboundOperation.ArtistCatalog, "/youtubei/v1/player?videoId=x", ExpectedResult = false)]
+    [TestCase(OutboundOperation.ArtistCatalog, "/youtubei/v1/next", ExpectedResult = false)]
+    [TestCase(OutboundOperation.SourceSearch, "/youtubei/v1/player", ExpectedResult = false)]
+    [TestCase(OutboundOperation.NewReleases, "/youtubei/v1/search", ExpectedResult = false)]
+    public bool ThePageOfAnArtistMayAskForItsSongsAndForTheChannelOfAVideo(OutboundOperation operation, string path)
+    {
+        var address = new Uri("https://music.youtube.com" + path);
+        Assert.That(OutboundRegistry.HttpProvider(operation, address, HttpMethod.Get, redirect: false), Is.Null);
+        Assert.That(OutboundRegistry.HttpProvider(operation, address, HttpMethod.Post, redirect: true), Is.Null);
+        return OutboundRegistry.HttpProvider(operation, address, HttpMethod.Post, redirect: false) == OutboundProvider.YouTubeMusic;
+    }
+
     [TestCase(OutboundOperation.MusicLinkResolve, "https://api.deezer.com/search?q=secret")]
     [TestCase(OutboundOperation.MusicLinkResolve, "https://api.deezer.com/track/1?history=secret")]
     [TestCase(OutboundOperation.MusicLinkResolve, "https://open.spotify.com/oembed?url=https://example.com")]

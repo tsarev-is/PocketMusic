@@ -32,6 +32,7 @@ public sealed partial class LibraryScreen : Grid
     private readonly Discography.DiscographyPages? discographyPages;
     private Discography.DiscographyViewModel? discography;
     private Discography.DiscographySection? discographySection;
+    private Control? artistSongs;
     private bool? hasArtistDiscography;
     private Task pendingListState = Task.CompletedTask;
     private readonly StackPanel top = new() { Spacing = 4 };
@@ -659,9 +660,12 @@ public sealed partial class LibraryScreen : Grid
                             RegisterMode();
                     };
                     discographySection = new Discography.DiscographySection(discography, discographyPages, this);
+                    artistSongs = discographyPages.Songs(discography, this);
                 }
                 if (discographySection is not null)
                     items.Add(discographySection);
+                if (artistSongs is not null)
+                    items.Add(artistSongs);
             }
             await AddTail(items);
             await AddSimilarArtists(items);

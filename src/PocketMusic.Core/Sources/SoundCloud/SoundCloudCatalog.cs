@@ -75,6 +75,28 @@ public sealed class SoundCloudCatalog(SoundCloudClient client, ExternalServices 
     }
 
     /// <summary>
+    /// Reads the newest tracks of an account with one request.
+    /// </summary>
+    /// <param name="accountId">
+    /// The ID of the account.
+    /// </param>
+    /// <param name="intent">
+    /// The label of the request.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The first page of the tracks.
+    /// </returns>
+    internal Task<SoundCloudPage<SoundCloudTrack>> TracksAsync(string accountId, OutboundIntent intent, CancellationToken token)
+    {
+        var id = Check(accountId);
+        return RecordAsync(async () => Tracks(await client.GetAsync($"users/{id}/tracks?limit={client.Tuning.PageSize}&offset=0&linked_partitioning=1",
+            intent, client.Deadline(client.Tuning.LongTime), token).ConfigureAwait(false)));
+    }
+
+    /// <summary>
     /// Reads the next page of the tracks.
     /// </summary>
     /// <param name="page">

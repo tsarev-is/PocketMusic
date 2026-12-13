@@ -6,6 +6,7 @@ src/PocketMusic.Core/Search/SearchBenchmark.cs	benchmark queries
 src/PocketMusic.Core/Search/Text/KeyboardLayout.cs	keyboard layout table for search
 src/PocketMusic.Core/Search/Matching/RecordingMatcher.cs	version tokens in titles of sources
 src/PocketMusic.Core/Search/Online/ResultNormalizer.cs	tokens in titles of sources
+src/PocketMusic.Core/Acquisition/Discography/ArtistSongRules.cs	tokens in titles and channel names of sources
 src/PocketMusic.Core/Search/Online/SourceQueryPlanner.cs	stop words of queries
 src/PocketMusic.Core/Search/Online/CachedRecordingIdentity.cs	tokens in artist names of sources
 src/PocketMusic.Core/Sources/Imports/ExportArchive.cs	file and column names of Google Takeout exports

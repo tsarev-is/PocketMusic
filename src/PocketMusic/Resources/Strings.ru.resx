@@ -1369,6 +1369,15 @@
   <data name="Discography.WillSkip" xml:space="preserve"><value>Будет пропущено · издание недоступно</value></data>
   <data name="Discography.YouTubeMusicReleases" xml:space="preserve"><value>Релизы на YouTube Music</value></data>
   <data name="Discography.YourAlbum" xml:space="preserve"><value>Ваш альбом · {0} · {1}</value></data>
+  <data name="ArtistSongs.Title" xml:space="preserve"><value>Ещё песни</value></data>
+  <data name="ArtistSongs.Find" xml:space="preserve"><value>Найти другие песни</value></data>
+  <data name="ArtistSongs.Searching" xml:space="preserve"><value>Ищем другие песни…</value></data>
+  <data name="ArtistSongs.Nothing" xml:space="preserve"><value>Других песен не нашлось</value></data>
+  <data name="ArtistSongs.SearchAgain" xml:space="preserve"><value>Искать снова</value></data>
+  <data name="ArtistSongs.Namesakes" xml:space="preserve"><value>Возможно, другой исполнитель с тем же именем</value></data>
+  <data name="ArtistSongs.Partial" xml:space="preserve"><value>Ответили не все источники</value></data>
+  <data name="ArtistSongs.Failed" xml:space="preserve"><value>Источники не ответили</value></data>
+  <data name="ArtistSongs.Disabled" xml:space="preserve"><value>Источники музыки выключены в настройках</value></data>
   <data name="Editions.AllRested" xml:space="preserve"><value>Всё подходящее звучало в последние часы</value></data>
   <data name="Editions.AlreadyOwned" xml:space="preserve"><value>Уже в коллекции</value></data>
   <data name="Editions.Autoplay" xml:space="preserve"><value>Автопродолжение</value></data>

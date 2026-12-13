@@ -115,7 +115,7 @@ public static partial class InnerTubeSearchParser
         var videoType = YouTubeAlbums.Properties(row, "musicVideoType").Select(v => v.GetString()).FirstOrDefault(v => !string.IsNullOrEmpty(v));
 
         var artists = new List<string>();
-        string? artistId = null, album = null, albumId = null, typeWord = null;
+        string? artistId = null, channelId = null, album = null, albumId = null, typeWord = null;
         long? duration = null, popularity = null;
         int? year = null;
         var channel = false;
@@ -139,7 +139,9 @@ public static partial class InnerTubeSearchParser
             }
             else if (linked.Any(r => r.PageType == ChannelPage))
             {
-                artists.Add(linked.First(r => r.PageType == ChannelPage).Text.Trim());
+                var uploader = linked.First(r => r.PageType == ChannelPage);
+                artists.Add(uploader.Text.Trim());
+                channelId = uploader.BrowseId;
                 channel = true;
             }
             else if (Duration(text) is { } ms)
@@ -193,6 +195,7 @@ public static partial class InnerTubeSearchParser
         {
             AlbumId = albumId,
             ArtistId = artistId,
+            ChannelId = channelId,
             Popularity = popularity,
             ThumbnailUrl = thumbnail,
             ArtistIsChannel = !topic && (channel || videoType is not null and not "MUSIC_VIDEO_TYPE_ATV"),

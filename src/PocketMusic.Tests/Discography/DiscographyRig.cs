@@ -33,6 +33,7 @@ internal sealed class DiscographyRig : IAsyncDisposable
         Search = new(client, fallback, Metadata.Services, work.Library.Log.For<YouTubeMusicSearch>());
         YouTube = new(Runtime, work.Safety.Directories, Search, youTubeAlbums, Metadata.Cache, work.Library.Time, work.Library.Log.For<YouTubeDiscography>());
         Store = new(work.Library.Writer, work.Library.Events, Metadata.Rewriter);
+        VideoChannels = new(client, Metadata.Cache, work.Library.Log.For<YouTubeVideoChannels>());
         _albums = youTubeAlbums;
         _artistPage = new YouTubeArtistPage(client, work.Library.Log.For<YouTubeArtistPage>());
         _bandcamp = bandcamp;
@@ -88,11 +89,18 @@ internal sealed class DiscographyRig : IAsyncDisposable
     internal CatalogRuntime Runtime { get; } = new();
     internal YouTubeMusicSearch Search { get; }
     internal YouTubeDiscography YouTube { get; }
+    internal YouTubeVideoChannels VideoChannels { get; }
     internal DiscographyStore Store { get; }
     internal DiscographyCatalog Catalog { get; private set; }
     internal DiscographyDownloads Downloads { get; private set; }
     internal WishlistStore Wishlist { get; }
     internal WishlistDownloads WishlistDownloads { get; }
+
+    /// <summary>
+    /// Makes the search for the other songs of an artist over the sources of a test.
+    /// </summary>
+    internal ArtistSongSearch SongSearch(params IEnumerable<Core.Sources.ISearchSource> sources) => new(Work.Library.Database, sources, YouTube, VideoChannels,
+        new CollectionMatcher(Work.Library.Database, new AlbumTotals()), Metadata.Cache, Work.Library.Time, Work.Library.Log.For<ArtistSongSearch>());
 
     internal static async Task<DiscographyRig> CreateAsync() => new(await DownloadHarness.CreateAsync());
 
