@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
 ### Changed
 
 - One «Только по Wi-Fi» for the downloads of every source instead of separate switches for SoundCloud, Bandcamp and Soulseek. It is in «Настройки > Источники» and in «Загрузки». If any of the old switches was on, the common one is on after the update; Soulseek had its own on by default. A podcast episode that is being downloaded over mobile data now stops too when the switch is turned on.
@@ -240,6 +242,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.10.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.10.0
 [0.9.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.9.0
 [0.8.1]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.8.1
 [0.8.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.8.0
