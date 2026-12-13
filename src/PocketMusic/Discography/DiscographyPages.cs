@@ -48,6 +48,23 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal DiscographyViewModel Artist(DiscographyArtist artist, string? mbid = null, PlaceholderArt? placeholder = null) =>
         new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>(), services.GetService<Core.Platform.INetworkStatus>(), mbid, placeholder);
 
+    /// <summary>
+    /// «Ещё песни» of the artist of a discography, or <see langword="null"/> when the app has no search for them.
+    /// </summary>
+    /// <param name="discography">
+    /// The discography of the page.
+    /// </param>
+    /// <param name="anchor">
+    /// The page.
+    /// </param>
+    /// <returns>
+    /// The section.
+    /// </returns>
+    internal Control? Songs(DiscographyViewModel discography, Control anchor) => services.GetService<ArtistSongSearch>() is { } search
+        ? new ArtistSongsSection(new(discography, search, Logger<ArtistSongsViewModel>(), services.GetService<Core.Platform.INetworkStatus>()), this, anchor) : null;
+
+    internal IArtworkSource? Artwork => services.GetService<IArtworkSource>();
+
     internal void OpenSource(string? url)
     {
         if (Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme is "http" or "https")
@@ -103,6 +120,8 @@ public sealed class DiscographyPages(IServiceProvider services)
         var releases = new ContentControl { Name = "NetworkArtistReleases" };
         var section = new DiscographySection(model, this, page);
         var body = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16, Children = { lead, releases, section } };
+        if (Songs(model, page) is { } songs)
+            body.Children.Add(songs);
         void UpdateArtist()
         {
             var leadContent = new StackPanel { Spacing = 8 };

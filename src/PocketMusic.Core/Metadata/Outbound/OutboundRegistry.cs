@@ -93,6 +93,10 @@ internal static class OutboundRegistry
                 return OutboundProvider.YouTubeMusic;
             if (path == "/youtubei/v1/browse" && operation == OutboundOperation.CopyLookup)
                 return OutboundProvider.YouTubeMusic;
+            // The page of an artist: the name of the artist for its other songs, and the ID of a recording of it for the channel that
+            // published it.
+            if (operation == OutboundOperation.ArtistCatalog && !redirect && uri.Query.Length == 0 && path is "/youtubei/v1/search" or "/youtubei/v1/player")
+                return OutboundProvider.YouTubeMusic;
             // A search reads the tracklist of an album it found only for the album a shared link opens by itself.
             if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup or OutboundOperation.DiscoveryCandidates ||
                 path == "/youtubei/v1/browse" && operation is OutboundOperation.ArtistCatalog or OutboundOperation.SourceSearch)
@@ -294,7 +298,7 @@ internal static class OutboundRegistry
                     parts is ["", "users", var owner, "tracks" or "albums" or "playlists_without_albums"] && IsNumber(owner) ||
                     parts is ["", "playlists", var release] && IsNumber(release) ||
                     parts is ["", "tracks"] && uri.Query.Contains("ids=", StringComparison.Ordinal) ||
-                    parts is ["", "search", "users"],
+                    parts is ["", "search", "users" or "tracks"],
                 OutboundOperation.Preview => IsPreviewPath(parts),
                 // A download the owner chose: the track (by its ID or by its shared address), the tracks of a shared set, and the stream
                 // of the track; never its original (tracks/{id}/download) and never a preview.

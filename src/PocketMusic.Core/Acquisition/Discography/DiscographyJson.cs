@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using PocketMusic.Core.Sources.YouTube;
+
 namespace PocketMusic.Core.Acquisition.Discography;
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
@@ -13,4 +15,6 @@ namespace PocketMusic.Core.Acquisition.Discography;
 [JsonSerializable(typeof(DownloadRequest))]
 [JsonSerializable(typeof(IReadOnlyList<WishlistOption>))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(ArtistSongs))]
+[JsonSerializable(typeof(VideoChannel))]
 internal sealed partial class DiscographyJson : JsonSerializerContext;

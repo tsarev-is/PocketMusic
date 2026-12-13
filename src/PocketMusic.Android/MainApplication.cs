@@ -686,6 +686,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyStore>();
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.YouTubeDiscography>();
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyCatalog>();
+        services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeVideoChannels>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Discography.ArtistSongSearch>();
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyDownloads>();
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyCovers>();
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistStore>();

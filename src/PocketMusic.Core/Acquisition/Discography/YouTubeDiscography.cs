@@ -6,6 +6,7 @@ using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.YouTube;
 
 namespace PocketMusic.Core.Acquisition.Discography;
@@ -180,6 +181,72 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
         }).ToList();
     }
 
+    /// <summary>
+    /// The newest uploads of a channel that are looked at.
+    /// </summary>
+    internal const int UploadLimit = 100;
+
+    /// <summary>
+    /// Lists the uploads of channels and what each channel has under the name of an artist, in one run.
+    /// </summary>
+    /// <param name="channels">
+    /// The IDs of the channels, and whether the channel is also searched for the name.
+    /// </param>
+    /// <param name="artist">
+    /// The name of the artist.
+    /// </param>
+    /// <param name="language">
+    /// The language of the titles: YouTube translates a title into the language of the request when the uploader let it.
+    /// </param>
+    /// <param name="intent">
+    /// The label of the requests.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the listing.
+    /// </param>
+    /// <returns>
+    /// The channels that answered.
+    /// </returns>
+    internal async Task<IReadOnlyList<ChannelListing>> UploadsAsync(IReadOnlyList<(string Id, bool Search)> channels, string artist, string language,
+        OutboundIntent intent, CancellationToken token)
+    {
+        var urls = channels.SelectMany(channel =>
+        {
+            var page = "https://www.youtube.com/channel/" + Uri.EscapeDataString(channel.Id);
+            return channel.Search ? new[] { page + "/videos", page + "/search?query=" + Uri.EscapeDataString(artist) } : [page + "/videos"];
+        }).ToList();
+        var pages = await InspectAsync(urls, intent, OutboundProvider.YouTube, token,
+            ["-I", "1:" + UploadLimit, "--extractor-args", "youtube:lang=" + language]).ConfigureAwait(false);
+        return channels.Select(channel =>
+        {
+            var own = pages.Where(p => Text(p, "channel_id") == channel.Id).ToList();
+            var name = own.Select(p => Text(p, "channel")).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+            return name is null ? null : new ChannelListing(channel.Id, name, Read(own.Where(p => !IsSearch(p))), Read(own.Where(IsSearch)));
+
+            IReadOnlyList<RawResult> Read(IEnumerable<JsonElement> found) =>
+                found.SelectMany(Entries).Select(e => Upload(e, channel.Id, name!)).OfType<RawResult>().DistinctBy(r => r.Id).ToList();
+        }).OfType<ChannelListing>().ToList();
+
+        static bool IsSearch(JsonElement page) =>
+            Uri.TryCreate(Text(page, "webpage_url"), UriKind.Absolute, out var url) && url.AbsolutePath.EndsWith("/search", StringComparison.Ordinal);
+    }
+
+    // A recording among the uploads: a video with a length. A playlist, a stream that runs or is announced and a broken entry are not.
+    private static RawResult? Upload(JsonElement entry, string channelId, string channel)
+    {
+        if (Text(entry, "id") is not { Length: 11 } id || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
+            Text(entry, "title") is not { } title || string.IsNullOrWhiteSpace(title) || Text(entry, "live_status") is "is_live" or "is_upcoming" or "post_live" ||
+            !entry.TryGetProperty("duration", out var length) || length.ValueKind != JsonValueKind.Number || !length.TryGetDouble(out var seconds) ||
+            seconds is not (> 0 and < 86400))
+            return null;
+        return new RawResult(RawKind.Track, InnerTubeSearchParser.SourceName, id, title.Trim(), [channel], null, (long)(seconds * 1000), Officiality.Reupload)
+        {
+            ArtistIsChannel = true,
+            ChannelId = channelId,
+            ThumbnailUrl = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg",
+        };
+    }
+
     internal static IReadOnlyList<AlbumCopyTrack> ParseTracks(JsonElement page) => Entries(page)
         .Select((e, i) => new AlbumCopyTrack(PlaylistIndex(e, i + 1), Text(e, "id") ?? "", Text(e, "title") ?? "",
             e.ValueKind == JsonValueKind.Object && e.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number &&
@@ -191,7 +258,7 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
         value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var index) && index > 0 ? index : fallback;
 
     private async Task<IReadOnlyList<JsonElement>> InspectAsync(IReadOnlyList<string> urls, OutboundIntent intent,
-        OutboundProvider provider, CancellationToken token)
+        OutboundProvider provider, CancellationToken token, IReadOnlyList<string>? options = null)
     {
         await runtime.EnsureReadyAsync(token).ConfigureAwait(false);
         var started = Stopwatch.GetTimestamp();
@@ -204,7 +271,7 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
         {
             await foreach (var line in runtime.RunAsync(intent, provider,
                 ["--flat-playlist", "--dump-single-json", "--ignore-errors", "--socket-timeout", "8",
-                    "--retries", "1", "--extractor-retries", "1", "--", .. urls], staging, runtime.ActiveVersion.Id, limit.Token).ConfigureAwait(false))
+                    "--retries", "1", "--extractor-retries", "1", .. options ?? [], "--", .. urls], staging, runtime.ActiveVersion.Id, limit.Token).ConfigureAwait(false))
             {
                 if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith('{'))
                 {
