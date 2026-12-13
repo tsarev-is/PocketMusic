@@ -560,6 +560,45 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
+    public async Task AtTheEndOfTheQueue_NextIsOff_AndTheSwipedCoverComesBack()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum(shell.Playback.Tracks.Length - 1);
+        shell.OpenNowPlaying();
+        var view = shell.Get<NowPlayingView>("NowPlaying");
+        var next = shell.Get<Button>("NextButton");
+        Assert.That((shell.Get<Button>("MiniNext").IsEnabled, next.IsEnabled), Is.EqualTo((false, false)));
+        Assert.That(shell.Get<Button>("PreviousButton").IsEnabled, Is.True);
+
+        Swipe(shell, view);
+        ShellHarness.RunUntil(() => view.CoverSwipe.Offset == 0);
+        Assert.That(shell.Playback.Calls, Is.Empty);
+        Assert.That(view.CoverSwipe.Offset, Is.Zero.Within(.5));
+
+        // «Повторять всё» gives the last track a successor, and the swipe works again.
+        shell.Playback.Engine.SetRepeat(Core.Playback.RepeatMode.All);
+        ShellHarness.PumpUntil(() => next.IsEnabled);
+        Assert.That((shell.Get<Button>("MiniNext").IsEnabled, next.IsEnabled), Is.EqualTo((true, true)));
+        Swipe(shell, view);
+        Assert.That(shell.Playback.Calls, Is.EqualTo(new[] { "Next" }));
+        ShellHarness.RunUntil(() => shell.Session.Current?.TrackId == 1 && view.CoverSwipe.Offset == 0);
+        Assert.That(view.CoverSwipe.Offset, Is.Zero.Within(.5), "the new cover stands in its place");
+    }
+
+    private static void Swipe(ShellHarness shell, NowPlayingView view)
+    {
+        var time = TimeSpan.Zero;
+        view.GestureClock = () => time += TimeSpan.FromMilliseconds(10);
+        var cover = shell.BoundsInWindow(view.CoverHost);
+        var end = cover.Center - new Vector(cover.Width * .4, 0);
+        shell.Window.MouseDown(cover.Center, MouseButton.Left);
+        shell.Window.MouseMove(cover.Center + (end - cover.Center) / 2);
+        shell.Window.MouseMove(end);
+        shell.Window.MouseUp(end, MouseButton.Left);
+        shell.Pump();
+    }
+
+    [AvaloniaTest]
     [TestCase(false)]
     [TestCase(true)]
     public async Task DoubleTapOnTheCover_OnlyAdds_AndShowsTheHeartFor600ms(bool alreadyFavorite)

@@ -170,6 +170,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     public bool ShowsPause => _pending is not null || (State.Radio is { } radio ? radio.Wanted : State.IsPlaying || State.IsLoading);
 
     /// <summary>
+    /// Gets whether «следующий» does anything: at the end of an album without autoplay or repeat nothing follows.
+    /// </summary>
+    public bool CanSkipNext => _pending is not null || State.Episode is not null || State.Preview is not null
+        || (State.Radio is { } radio ? radio.CanSkip : State.Queue.CanSkipNext);
+
+    /// <summary>
     /// Gets the queue.
     /// </summary>
     public PlaybackQueue Queue => State.Queue;

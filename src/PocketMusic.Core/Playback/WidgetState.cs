@@ -45,9 +45,14 @@ public sealed record WidgetState(long? TrackId, string? Title, string? Artist, s
     public bool HasQueue => TrackId.HasValue;
 
     /// <summary>
-    /// Whether previous and next can act on the displayed track.
+    /// Whether previous can act on the displayed track.
     /// </summary>
     public bool CanSkip => HasQueue;
+
+    /// <summary>
+    /// Whether the queue goes on after the displayed track.
+    /// </summary>
+    public bool CanSkipNext { get; init; }
 
     /// <summary>
     /// Whether the heart has a known action on a library track.
@@ -86,6 +91,6 @@ public sealed record WidgetState(long? TrackId, string? Title, string? Artist, s
         if (track?.TrackId != entry.TrackId)
             track = null;
         return new(entry.TrackId, track?.Title ?? string.Empty, track?.Artist, track?.ArtworkHash,
-            track?.ReleaseId, state.IsPlaying, liked);
+            track?.ReleaseId, state.IsPlaying, liked) { CanSkipNext = state.Queue.CanSkipNext };
     }
 }

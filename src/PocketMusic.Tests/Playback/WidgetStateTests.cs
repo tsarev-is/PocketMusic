@@ -140,13 +140,14 @@ public sealed class WidgetStateTests
         restarted.Engine.Play();
         Assert.That(restarted.Player.PositionMs, Is.EqualTo(43000));
         Assert.That(Current(restarted), Is.EqualTo(new WidgetState(2, "Трек 2", "Исполнитель", "art2",
-            7, true, false)));
+            7, true, false) { CanSkipNext = true }));
         Assert.That(Current(restarted).Placeholder, Is.EqualTo(ArtworkPlaceholders.ForRelease(7)));
 
         var paused = new CoordinatorPlayback();
         paused.Engine.Restore(checkpoint);
         paused.Engine.Next();
         Assert.That(Current(paused).TrackId, Is.EqualTo(3));
+        Assert.That((Current(paused).CanSkip, Current(paused).CanSkipNext), Is.EqualTo((true, false)), "nothing follows the last track");
         paused.Engine.Previous();
         Assert.That(Current(paused).TrackId, Is.EqualTo(2));
         Assert.That(Current(paused).IsPlaying, Is.False);

@@ -114,7 +114,20 @@ internal sealed class ListQuery
             status = "st.status";
             conditions.Add("t.id=" + Param(s.Track));
         }
-        if (s.Album != null) conditions.Add("t.release_id=" + Param(s.Album));
+        var (disc, number) = ("t.disc_no", "t.track_no");
+        if (s.Album != null)
+        {
+            // Files without a track number (a lone upload, untagged files) go on after the numbered ones of their disc, from 1 when there are none.
+            var album = Param(s.Album);
+            conditions.Add("t.release_id=" + album);
+            joins += $"""
+                 JOIN (SELECT id, CASE WHEN track_no>0 THEN track_no
+                        ELSE max(0,coalesce(max(track_no) OVER (PARTITION BY coalesce(disc_no,1)),0))
+                            + row_number() OVER (PARTITION BY coalesce(disc_no,1), coalesce(track_no,0)>0 ORDER BY id) END number
+                    FROM track WHERE release_id={album} AND state='active' AND hidden_at IS NULL) place ON place.id=t.id
+                """;
+            (disc, number) = ("coalesce(t.disc_no,1)", "place.number");
+        }
         // The same key as the genre tiles (pm_norm: Unicode-aware, SQLite lower() changes only ASCII).
         if (s.Genre != null) conditions.Add("EXISTS(SELECT 1 FROM track_genre g WHERE g.track_id=t.id AND pm_norm(g.genre)=" + Param(PocketMusic.Core.Search.Text.TextNormalizer.Normalize(s.Genre)) + ")");
         if (s.Artist != null) conditions.Add("t.recording_id IN (SELECT recording_id FROM recording_artist WHERE artist_id=" + Param(s.Artist) + ")");
@@ -138,7 +151,7 @@ internal sealed class ListQuery
         body = $"""
             SELECT t.id, coalesce(t.title_override,rec.title) title, coalesce({TrackArtists},aa.name,'') subtitle,
                 'Tracks' kind, coalesce(rec.duration_ms,f.duration_ms,0) duration, {status} status,
-                r.id release_id, r.title album, aa.name album_artist, t.disc_no disc, t.track_no number, art.sha256 cover,
+                r.id release_id, r.title album, aa.name album_artist, {disc} disc, {number} number, art.sha256 cover,
                 0 tracks, 0 albums, f.path path, r.date date, {stamp} stamp, NULL release_type,
                 t.sort_key, t.alpha_bucket, coalesce((SELECT a.sort_name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
                     WHERE ra.recording_id=t.recording_id ORDER BY ra.position,a.id LIMIT 1),aa.sort_name) artist_key, r.sort_key album_key,

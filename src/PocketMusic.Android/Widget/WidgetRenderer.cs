@@ -142,7 +142,7 @@ internal sealed class WidgetRenderer
         }
 
         using var previous = state.CanSkip ? Skip(WidgetActionReceiver.Previous) : null;
-        using var next = state.CanSkip ? Skip(WidgetActionReceiver.Next) : null;
+        using var next = state.CanSkipNext ? Skip(WidgetActionReceiver.Next) : null;
         Button(Resource.Id.widget_previous, previous);
         Button(Resource.Id.widget_next, next);
         views.SetContentDescription(Resource.Id.widget_previous, texts.GetString(Resource.String.widget_previous));

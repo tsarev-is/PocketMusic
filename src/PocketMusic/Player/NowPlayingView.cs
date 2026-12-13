@@ -93,6 +93,7 @@ public sealed class NowPlayingView : Grid
     private readonly Button _previous, _next;
     private readonly Button _speed;
     private bool _episodeTransport;
+    private TrackSwipe? _entering;
     private readonly DoubleTapDetector _doubleTap = new(TimeSpan.FromMilliseconds(300));
     private ITimer? _tipTimer, _heartTimer, _coverTimer;
     private int _coverVersion, _backgroundVersion, _blurRequest;
@@ -152,7 +153,15 @@ public sealed class NowPlayingView : Grid
         _heart.IsHitTestVisible = false;
         AutomationProperties.SetName(coverHost, ShellTexts.NowPlaying);
         CoverSwipe = new SwipeGesture(coverHost, _cover, .3, 1000);
-        CoverSwipe.Swiped += swipe => model.Swiped(swipe == TrackSwipe.Next);
+        CoverSwipe.Allows = swipe => swipe != TrackSwipe.Next || model.Session.CanSkipNext;
+        CoverSwipe.Swiped += swipe =>
+        {
+            _entering = swipe;
+            model.Swiped(swipe == TrackSwipe.Next);
+
+            // Without a new track («предыдущий» that starts the same one again) the cover comes back anyway.
+            DispatcherTimer.RunOnce(EnterCover, DesignSystem.Motion.Motion.Long);
+        };
         coverHost.PointerReleased += OnCoverReleased;
         coverHost.VerticalAlignment = VerticalAlignment.Top;
         _layout.Place(coverHost, 0, 1);
@@ -624,7 +633,8 @@ public sealed class NowPlayingView : Grid
         _radioWish.IsVisible = _model.CanAddRadioSong;
         if (on)
             _why.IsVisible = _excluded.IsVisible = false;
-        _previous.IsEnabled = _next.IsEnabled = radio?.CanSkip ?? true;
+        _previous.IsEnabled = radio?.CanSkip ?? true;
+        _next.IsEnabled = _model.Session.CanSkipNext;
         if (radio is null)
             return;
 
@@ -640,9 +650,24 @@ public sealed class NowPlayingView : Grid
         }
     }
 
+    // The cover of the new track arrives from the side opposite to where the swiped one left.
+    private void EnterCover()
+    {
+        if (_entering is { } swipe)
+        {
+            _entering = null;
+            CoverSwipe.EnterFrom(swipe);
+        }
+    }
+
     private void OnSessionChanged(string? property)
     {
         var session = _model.Session;
+        if (property is nameof(PlaybackSession.Current))
+        {
+            EnterCover();
+        }
+
         if (property is null or nameof(PlaybackSession.Current) or nameof(PlaybackSession.State))
         {
             SetText(_title, _titleButton, session.Title);
@@ -746,7 +771,9 @@ public sealed class NowPlayingView : Grid
         var version = ++_coverVersion;
         var previous = _cover.Source;
         _cover.Source = cover;
-        if (!animate || !Ui.Animations || previous is null || cover is null)
+
+        // A cover that is still arriving after a swipe has nothing to fade from: the old one has left the screen.
+        if (!animate || !Ui.Animations || previous is null || cover is null || CoverSwipe.Offset != 0)
         {
             _coverPrevious.Source = null;
             _coverPrevious.IsVisible = false;

@@ -94,6 +94,26 @@ public sealed class LibraryListTests
     }
 
     [Test]
+    public async Task AnAlbumNumbersItsTracksFromOne_AndTheOnesWithoutANumberGoOnAfterTheRest()
+    {
+        await UiCollection.Seed(lib, 12, 3);
+        await lib.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE track SET disc_no=NULL, track_no=NULL WHERE release_id=1;
+            UPDATE track SET disc_no=1, track_no=CASE id WHEN 2 THEN 7 WHEN 5 THEN 3 WHEN 8 THEN 0 END WHERE release_id=2;
+            UPDATE track SET disc_no=NULL WHERE id=11;
+            UPDATE track SET hidden_at=1 WHERE id=1;
+            """));
+        async Task<List<(long, int, int)>> Read(long album, string query = "") =>
+            (await new LibraryListSource(lib.Database, new(Section.Tracks, new(ListSort.Position), query, Album: album)).GetPageAsync(0))
+                .Select(row => (row.Id, row.Disc, row.Number)).ToList();
+
+        Assert.That(await Read(1), Is.EqualTo(new[] { (4L, 1, 1), (7L, 1, 2), (10L, 1, 3) }), "no track has a number");
+        Assert.That(await Read(2), Is.EqualTo(new[] { (5L, 1, 3), (2L, 1, 7), (8L, 1, 8), (11L, 1, 9) }));
+        var ids = await new LibraryListSource(lib.Database, new(Section.Tracks, new(ListSort.Position), Album: 2)).IdsAsync();
+        Assert.That(ids, Is.EqualTo(new[] { 5L, 2L, 8L, 11L }), "the album plays in the order it is shown");
+    }
+
+    [Test]
     public async Task StatePersistsIndependentlyAndFiltersCountGroups()
     {
         var states = new ListStateStore(lib.Writer);

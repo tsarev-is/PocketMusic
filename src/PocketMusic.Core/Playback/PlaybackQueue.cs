@@ -74,6 +74,10 @@ public sealed record PlaybackQueue
     /// Gets entries after the current track in queue order.
     /// </summary>
     public IEnumerable<QueueEntry> Upcoming => Entries.Skip(CurrentIndex + 1);
+    /// <summary>
+    /// Whether «следующий» has somewhere to go: an entry after the current one, the start of a repeated queue, or a radio that brings more.
+    /// </summary>
+    public bool CanSkipNext => Current is null || NextIndices(automatic: false).Any() || Recommendations.Endless.RadioSeed.Of(Source) is not null;
     internal bool RepeatsSingleEntry => Repeat == RepeatMode.All && Entries.Length == 1;
     /// <summary>
     /// Indicates that the queue has a current entry to include in a playlist.

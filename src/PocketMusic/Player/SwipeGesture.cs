@@ -74,6 +74,11 @@ internal sealed class SwipeGesture
     public IGestureExclusion? Exclusion { get; set; }
 
     /// <summary>
+    /// Gets or sets whether a swipe has somewhere to go; the content of a refused one springs back.
+    /// </summary>
+    public Func<TrackSwipe, bool>? Allows { get; set; }
+
+    /// <summary>
     /// Takes the flag that the last touch was a swipe, so the tap that ends it does not count as a touch.
     /// </summary>
     /// <returns>
@@ -134,6 +139,11 @@ internal sealed class SwipeGesture
 
         var wasHorizontal = _tracker.Horizontal;
         var result = _tracker.Release(point.X, point.Y, Clock());
+        if (result != TrackSwipe.None && Allows?.Invoke(result) == false)
+        {
+            result = TrackSwipe.None;
+        }
+
         if (result == TrackSwipe.None)
         {
             SpringBack();

@@ -103,6 +103,8 @@ public sealed class MiniPlayerView : Border
             _open.StopHold();
         };
 
+        Swipe.Allows = swipe => swipe != TrackSwipe.Next || _model.Session.CanSkipNext;
+
         // One gesture wins a pointer sequence: a swipe that took the pointer ends the long press, a long press that fired ends
         // the swipe.
         Swipe.Engaged += _open.StopHold;
@@ -279,6 +281,11 @@ public sealed class MiniPlayerView : Border
             _artist.Text = session.IsLoading ? session.ArtistLine : _model.RadioLabel ?? session.Artist;
             _artist.IsVisible = !string.IsNullOrEmpty(_artist.Text);
             ShowPreview(session.IsPreview);
+            if (_next is { } next)
+            {
+                next.IsEnabled = session.CanSkipNext;
+            }
+
             if (_playPause.Playing != session.ShowsPause)
             {
                 _playPause.Playing = session.ShowsPause;
