@@ -283,14 +283,17 @@ public sealed class EditionViewModel : ObservableObject
     /// <param name="refusal">
     /// What keeps the tracks of the network from playing: an edition of nothing else has nothing to play then.
     /// </param>
+    /// <param name="network">
+    /// Knows which of them are on the phone whole.
+    /// </param>
     /// <returns>
     /// The queue, or <see langword="null"/> when nothing can be played.
     /// </returns>
     internal static async Task<QueueContext?> QueueAsync(Edition? edition, int? position, bool shuffle, ExposureLog? exposures,
-        NetworkTrackRefusal refusal = NetworkTrackRefusal.None)
+        NetworkTrackRefusal refusal = NetworkTrackRefusal.None, NetworkTrackActions? network = null)
     {
         // The tracks of the network stay in the queue without a network: they are passed over, and play again when it returns.
-        if (edition is null || !CanPlay(edition, refusal))
+        if (edition is null || !CanPlay(edition, refusal, network))
         {
             return null;
         }
@@ -328,8 +331,8 @@ public sealed class EditionViewModel : ObservableObject
     internal static string SavedText(Edition? edition) =>
         edition?.Rows.Count(r => r.NetworkId is not null) is > 0 and var outside ? NetworkTrackTexts.SavedWithout(outside) : EditionTexts.Saved;
 
-    private static bool CanPlay(Edition edition, NetworkTrackRefusal refusal) =>
-        edition.Rows.Any(r => r.Playable && (r.NetworkId is null || refusal == NetworkTrackRefusal.None));
+    private static bool CanPlay(Edition edition, NetworkTrackRefusal refusal, NetworkTrackActions? network) =>
+        edition.Rows.Any(r => r.Playable && RefusalOf(r.NetworkId, refusal, network) == NetworkTrackRefusal.None);
 
     /// <summary>
     /// The offers with these numbers, with the list each stands in.
@@ -338,6 +341,10 @@ public sealed class EditionViewModel : ObservableObject
         Items.OfType<OfferItem>().Where(i => ids.Contains(i.Offer.Id)).GroupBy(i => i.ListId, i => i.Offer);
 
     private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+
+    // A track whose stream is here plays without a network.
+    private static NetworkTrackRefusal RefusalOf(string? networkId, NetworkTrackRefusal refusal, NetworkTrackActions? network) =>
+        networkId is null || refusal == NetworkTrackRefusal.NoNetwork && network?.IsReady(networkId) == true ? NetworkTrackRefusal.None : refusal;
 
     private void OnLibrary(object? sender, LibraryChange change) => Schedule();
 
@@ -498,7 +505,7 @@ public sealed class EditionViewModel : ObservableObject
         {
             items.Add(Header(edition, refusal));
             items.AddRange(edition.Rows.Select(row => row.Offer is { } offer && row.TrackId is null
-                ? Offer("row." + row.Position, offer, "issue:" + edition.Id) : (EditionItem)new TrackItem(row) { Refusal = row.NetworkId is null ? NetworkTrackRefusal.None : refusal }));
+                ? Offer("row." + row.Position, offer, "issue:" + edition.Id) : (EditionItem)new TrackItem(row) { Refusal = RefusalOf(row.NetworkId, refusal, Network) }));
         }
         else
         {
@@ -551,7 +558,7 @@ public sealed class EditionViewModel : ObservableObject
         }
 
         return new HeaderItem(first + "\n" + (edition.FirstBySound ? EditionTexts.FirstBySound + (edition.ColdStart ? "\n" + EditionTexts.ColdStart : "") : edition.ColdStart ? EditionTexts.ColdStart : " "), subtitle ? edition.Subtitle ?? " " : null, subtitle,
-            CanPlay(edition, refusal), Previous is not null);
+            CanPlay(edition, refusal, Network), Previous is not null);
     }
 
     private OfferItem Offer(string key, ReleaseOffer offer, string list)

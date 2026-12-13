@@ -70,7 +70,7 @@ public sealed partial class PlaybackCoordinator
     {
         OnMediaTransition();
         ClearNetworkIssues();
-        if (_network?.Refusal == NetworkTrackRefusal.NoNetwork && _queue.Entries.Skip(Math.Max(0, _queue.CurrentIndex)).Any(entry => entry.IsNetwork))
+        if (_network?.Refusal == NetworkTrackRefusal.NoNetwork && _queue.Entries.Skip(Math.Max(0, _queue.CurrentIndex)).Any(entry => entry.IsNetwork && !(Resolve(entry) is { } track && CanPlayStream(track))))
             NoticeOffline();
         RefreshWindow();
         Publish();

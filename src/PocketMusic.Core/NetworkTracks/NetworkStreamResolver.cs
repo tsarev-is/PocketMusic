@@ -210,14 +210,20 @@ public sealed class NetworkStreamResolver : IDisposable
     /// <param name="interactive">
     /// Whether the owner is about to wait for it: the request goes first in the queue of the source.
     /// </param>
+    /// <param name="token">
+    /// Ends the request itself when the owner does not wait for it: the extractor may not work on while the app is on the screen.
+    /// </param>
     /// <returns>
     /// Whether the address is here.
     /// </returns>
-    public async Task<bool> PrepareAsync(string id, bool interactive = false)
+    public async Task<bool> PrepareAsync(string id, bool interactive = false, CancellationToken token = default)
     {
         try
         {
-            await Find(id, refused: null, interactive).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var found = Find(id, refused: null, interactive);
+            await using var ending = token.Register(() => Abandon(id)).ConfigureAwait(false);
+            await found.ConfigureAwait(false);
             return true;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -233,6 +239,33 @@ public sealed class NetworkStreamResolver : IDisposable
         _access.Changed -= OnAccess;
         _ending.Dispose();
         _allowed.Cancel();
+    }
+
+    private void Abandon(string id)
+    {
+        Ask? running;
+        lock (_lock)
+        {
+            if (!_asking.TryGetValue(id, out running) || running.Interactive)
+            {
+                return;
+            }
+
+            // Whoever asks next begins anew.
+            _asking.Remove(id);
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                running.Stop.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // It has ended at the same moment.
+            }
+        });
     }
 
     private void OnAccess()

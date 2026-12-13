@@ -16,6 +16,11 @@ public sealed class PlayEventRepository
     /// </summary>
     public event Action? PlaysChanged;
 
+    /// <summary>
+    /// Raised after a listen to a track outside the collection has counted as a play, with the stable ID of the track.
+    /// </summary>
+    public event Action<string>? NetworkPlayCounted;
+
     private const string SelectColumns =
         """
         SELECT id, coalesce(track_id, recording_id), recording_id, session_id, started_at_utc, tz_offset_min, ended_at_utc,
@@ -261,12 +266,13 @@ public sealed class PlayEventRepository
         bool excluded = false,
         bool reactionSkip = false)
     {
+        string? stream = null;
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         var result = await _writer.ExecuteAsync(connection =>
         {
             var open = connection.Query(
-                "SELECT track_id, duration_ms FROM play_event WHERE id = @id AND ended_at_utc IS NULL",
-                r => (TrackId: r.GetInt64OrNull(0), DurationMs: r.GetInt64(1)),
+                "SELECT track_id, duration_ms, network_track_id FROM play_event WHERE id = @id AND ended_at_utc IS NULL",
+                r => (TrackId: r.GetInt64OrNull(0), DurationMs: r.GetInt64(1), Stream: r.GetStringOrNull(2)),
                 ("@id", eventId));
             if (open.Count == 0)
             {
@@ -322,9 +328,11 @@ public sealed class PlayEventRepository
                 ListenStatsRepository.RecordCountedPlay(connection, track, endedAtUtc);
             }
 
+            stream = counted ? row.Stream : null;
             return counted;
         }, cancellationToken).ConfigureAwait(false);
         if (result) PlaysChanged?.Invoke();
+        if (stream is not null) NetworkPlayCounted?.Invoke(stream);
         return result;
     }
 

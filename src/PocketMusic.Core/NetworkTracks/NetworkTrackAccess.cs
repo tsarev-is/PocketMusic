@@ -39,7 +39,13 @@ public static class NetworkTrackSettings
         value => value switch { NetworkTrackMode.WifiOnly => "wifi_only", NetworkTrackMode.Off => "off", _ => "wifi_and_mobile" });
 
     /// <summary>
-    /// The limits «Кэш треков из сети» offers, megabytes.
+    /// «Добавлять в коллекцию, если переслушали».
+    /// </summary>
+    public static readonly SettingKey<bool> KeepRelistened = new("library.keep_relistened", true,
+        value => !bool.TryParse(value, out var keep) || keep, value => value ? "true" : "false");
+
+    /// <summary>
+    /// The limits «Запас новой музыки» offers, megabytes.
     /// </summary>
     public static IReadOnlyList<int> CacheLimits { get; } = [250, 500, 1024, 2048];
 
@@ -49,7 +55,7 @@ public static class NetworkTrackSettings
     public const int DefaultCacheLimit = 500;
 
     /// <summary>
-    /// «Кэш треков из сети», megabytes.
+    /// «Запас новой музыки», megabytes: the streams received ahead and the ones that have played.
     /// </summary>
     public static readonly SettingKey<int> CacheLimit = new("playback.network_cache_mb", DefaultCacheLimit,
         value => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var size) && CacheLimits.Contains(size) ? size : DefaultCacheLimit,

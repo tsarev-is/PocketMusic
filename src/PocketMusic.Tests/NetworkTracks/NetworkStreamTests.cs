@@ -309,7 +309,7 @@ public sealed class NetworkStreamTests
     }
 
     [Test]
-    public async Task ATrackInTheCacheNeedsNoAddressButDoesNotBeginWithoutANetwork()
+    public async Task ATrackInTheCacheNeedsNoAddressAndPlaysWithoutANetwork()
     {
         _cache.Tracks[First] = (new byte[100], 100);
 
@@ -319,7 +319,7 @@ public sealed class NetworkStreamTests
         Assert.That((_source.Asked.Count, _cache.Started.Count, _playback.CanPlay(First)), Is.EqualTo((0, 0, true)));
 
         _rig.Network.Set(NetworkTrackRefusal.NoNetwork);
-        Assert.That((_playback.CanPlay(First), _playback.CanPlay(Second)), Is.EqualTo((false, false)), "its row is grey: «Нужна сеть»");
+        Assert.That((_playback.CanPlay(First), _playback.CanPlay(Second)), Is.EqualTo((true, false)), "the row of the other one is grey: «Нужна сеть»");
         _rig.Network.Set(NetworkTrackRefusal.Off);
         Assert.That(_playback.CanPlay(First), Is.False, "«Выключено» means also what is here");
     }

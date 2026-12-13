@@ -240,7 +240,7 @@ public sealed partial class HomeViewModel
         {
             _library.Messages.Show(new(EditionViewModel.SavedText(edition), ActionLabel: EditionTexts.Open, Action: () => _library.Open(new PlaylistRef(playlist))));
         }
-        else if (!save && await EditionViewModel.QueueAsync(edition, null, shuffle, Recommendations?.Exposures, _library.Network?.Refusal ?? Core.NetworkTracks.NetworkTrackRefusal.Off) is { } queue)
+        else if (!save && await EditionViewModel.QueueAsync(edition, null, shuffle, Recommendations?.Exposures, _library.Network?.Refusal ?? Core.NetworkTracks.NetworkTrackRefusal.Off, _library.Network) is { } queue)
         {
             await _library.PlayQueueAsync(queue);
             await _editions.MarkSeenAsync(issue);

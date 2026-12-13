@@ -73,6 +73,8 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         IsResumed = true;
+        // First of all: the work nobody waits for ends before the first frame.
+        MainApplication.Services.GetRequiredService<PocketMusic.Core.Platform.AppPresence>().IsVisible = true;
         MainApplication.Services.GetRequiredService<AudioOutputMonitor>().Refresh();
         // A permission revoked in the system settings while the app stayed in memory turns car mode off with its hint.
         MainApplication.Services.GetRequiredService<PocketMusic.Shell.CarModeController>().RefreshAccess();
@@ -498,6 +500,7 @@ public class MainActivity : AvaloniaMainActivity
         // Listening does not go on in the background.
         MainApplication.Services.GetService<PocketMusic.Android.Search.AndroidSpeechInput>()?.CancelAttempt();
         SetInBackground(true);
+        MainApplication.Services.GetRequiredService<PocketMusic.Core.Platform.AppPresence>().IsVisible = false;
         base.OnStop();
     }
 

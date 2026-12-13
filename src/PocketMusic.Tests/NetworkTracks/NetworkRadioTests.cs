@@ -54,6 +54,40 @@ public sealed class NetworkRadioTests
     }
 
     [Test]
+    public async Task TracksThatAreHereGoBeforeTheOthersAndTheShareStays()
+    {
+        await using var rig = await CreateAsync();
+        var ready = (await rig.Taste.Recommender.NetworkFavoritesAsync(12, 2, default)).ToDictionary(t => t.TrackId, t => t.NetworkId!);
+        Assert.That(ready, Has.Count.EqualTo(12));
+        foreach (var id in ready.Values)
+        {
+            rig.Taste.Streams.Tracks[id] = (new byte[1], 1);
+        }
+
+        var network = (await PlayAsync(rig, 60)).Where(NetworkTrackIds.IsNetwork).ToArray();
+
+        Assert.That(network, Has.Length.InRange(8, 20), "as many as without them");
+        Assert.That(network.Take(8), Is.SubsetOf(ready.Keys));
+    }
+
+    [Test]
+    public async Task WithoutANetworkTheRadioPlaysTheNewTracksThatAreHere()
+    {
+        await using var rig = await CreateAsync();
+        foreach (var track in await rig.Taste.Recommender.NetworkFavoritesAsync(5, 2, default))
+        {
+            rig.Taste.Streams.Tracks[track.NetworkId!] = (new byte[1], 1);
+        }
+
+        rig.Taste.Network.Set(NetworkTrackRefusal.NoNetwork);
+        var ids = (await rig.Taste.AskAsync(20)).Tracks.Where(t => t.Track.Network).Select(t => t.Track.NetworkId!).ToArray();
+        Assert.That(ids, Is.Not.Empty.And.SubsetOf(rig.Taste.Streams.Tracks.Keys));
+
+        rig.Taste.Network.Set(NetworkTrackRefusal.Off);
+        Assert.That((await rig.Taste.AskAsync(20)).Tracks.Any(t => t.Track.Network), Is.False);
+    }
+
+    [Test]
     public async Task ATrackOfAnArtistTheOwnerHardlyKnowsIsNewAlsoWhenItWasHeard()
     {
         await using var rig = await EndlessQueueTests.Rig.CreateAsync(rock: 0, opera: 0);

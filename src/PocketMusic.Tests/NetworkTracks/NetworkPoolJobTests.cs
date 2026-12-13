@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Sources;
@@ -201,8 +202,25 @@ public sealed class NetworkPoolJobTests
     private static List<string> Pool(DiscoveryShelfTests.ShelfRig rig) =>
         rig.Taste.Taste.Library.Read(c => c.Query("SELECT id FROM network_track WHERE pooled = 1 ORDER BY num", r => r.GetString(0)));
 
-    private static NetworkPoolJob Job(DiscoveryShelfTests.ShelfRig rig, ICandidateSource source) => new(rig.Taste.Writer, rig.Taste.Taste.Affinities, rig.Taste.Taste.Graph,
-        rig.Taste.Taste.Services, [rig.Bandcamp, source], rig.Network, rig.Taste.Taste.Library.Time, NullLogger<NetworkPoolJob>.Instance, rig.Playing);
+    [Test]
+    public async Task ByDayThePoolIsFilledWhileTheAppIsNotOnTheScreen()
+    {
+        await using var rig = await DiscoveryShelfTests.ShelfRig.CreateAsync(neighbours: 2);
+        var source = new PoolSource();
+        var presence = new AppPresence { IsVisible = true };
+        var job = Job(rig, source, presence);
+        rig.Taste.At(3, 2, 12);
+
+        Assert.That(await job.RunAsync(default), Is.EqualTo(GraphRefreshOutcome.Deferred));
+        Assert.That(source.Asked, Is.Empty);
+
+        presence.IsVisible = false;
+        Assert.That(await job.RunAsync(default), Is.EqualTo(GraphRefreshOutcome.Done));
+        Assert.That(source.Asked, Has.Count.EqualTo(2));
+    }
+
+    private static NetworkPoolJob Job(DiscoveryShelfTests.ShelfRig rig, ICandidateSource source, AppPresence? presence = null) => new(rig.Taste.Writer, rig.Taste.Taste.Affinities, rig.Taste.Taste.Graph,
+        rig.Taste.Taste.Services, [rig.Bandcamp, source], rig.Network, rig.Taste.Taste.Library.Time, NullLogger<NetworkPoolJob>.Instance, rig.Playing, presence: presence);
 
     private static RawResult Track(string id, string title, string artist) => new(RawKind.Track, "YouTubeMusic", id, title, [artist], null, 200_000, 1);
 

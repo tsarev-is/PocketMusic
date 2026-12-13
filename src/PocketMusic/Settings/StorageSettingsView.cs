@@ -37,7 +37,7 @@ internal sealed class StorageSettingsView : SettingsPageView
         _cacheSkeleton.Role(BackgroundProperty, "Surface3");
         AutomationProperties.SetName(_cacheSkeleton, Strings.SettingsLoading);
         _cache.AddValuePlaceholder(_cacheSkeleton, 1);
-        var networkCache = NetworkTrackSettingsRows.Cache(model.Store, model.ApplyNetworkCacheAsync);
+        var networkCache = NetworkTrackSettingsRows.Cache(model.Store, model.ApplyNetworkCacheAsync, model.ReadyTracks);
 
         _covers = new SettingsRow(Strings.CoverStorageTitle, activate: async () => await OpenCoversAsync())
         {

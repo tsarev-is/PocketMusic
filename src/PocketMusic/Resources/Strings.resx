@@ -1742,10 +1742,13 @@
   <data name="Links.Retry" xml:space="preserve"><value>Retry</value></data>
   <data name="Links.Search" xml:space="preserve"><value>Search</value></data>
   <data name="Links.YandexMusic" xml:space="preserve"><value>Yandex Music</value></data>
-  <data name="NetworkTracks.Cache" xml:space="preserve"><value>Network track cache</value></data>
+  <data name="NetworkTracks.Cache" xml:space="preserve"><value>New music storage</value></data>
   <data name="NetworkTracks.CacheGigabytes" xml:space="preserve"><value>{0} GB</value></data>
-  <data name="NetworkTracks.CacheHint" xml:space="preserve"><value>Played tracks are not downloaded again. When space runs out, tracks not played for a long time are removed</value></data>
+  <data name="NetworkTracks.CacheHint" xml:space="preserve"><value>New tracks for mixes and radio are downloaded ahead over Wi-Fi</value></data>
   <data name="NetworkTracks.CacheMegabytes" xml:space="preserve"><value>{0} MB</value></data>
+  <data name="NetworkTracks.CacheReady" xml:space="preserve"><value>{0}. Ready: {1}</value></data>
+  <data name="NetworkTracks.KeepReplayed" xml:space="preserve"><value>Add to the collection when played again</value></data>
+  <data name="NetworkTracks.KeepReplayedHint" xml:space="preserve"><value>A new track you have played twice stays on the phone for good</value></data>
   <data name="NetworkTracks.Download" xml:space="preserve"><value>Download</value></data>
   <data name="NetworkTracks.FromNetwork" xml:space="preserve"><value>from the network</value></data>
   <data name="NetworkTracks.Hint" xml:space="preserve"><value>Tracks that are not in the collection play over the network. Only the track ID leaves the device</value></data>

@@ -3,7 +3,7 @@ using PocketMusic.Core.Settings;
 namespace PocketMusic.Core.NetworkTracks;
 
 /// <summary>
-/// Keeps the stream cache within «Кэш треков из сети»: a smaller limit evicts what is above it at once.
+/// Keeps the stream cache within «Запас новой музыки»: a smaller limit evicts what is above it at once.
 /// </summary>
 public sealed class NetworkCacheLimit : IDisposable
 {
@@ -30,6 +30,14 @@ public sealed class NetworkCacheLimit : IDisposable
     /// The last change of the limit, which removes files.
     /// </summary>
     public Task Pending { get; private set; }
+
+    /// <summary>
+    /// Counts the tracks that play at once, away from the caller: the first question opens the cache.
+    /// </summary>
+    /// <returns>
+    /// How many whole streams are here.
+    /// </returns>
+    public Task<int> CountReadyAsync() => Task.Run(() => _cache.Whole().Count);
 
     /// <inheritdoc />
     public void Dispose() => _settings.Changed -= OnChanged;

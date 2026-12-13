@@ -472,11 +472,22 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<NetworkTrackAccess>();
         services.AddSingleton<INetworkTrackAccess>(sp => sp.GetRequiredService<NetworkTrackAccess>());
         services.AddSingleton<NetworkTrackStore>();
+        // What the editions and the radio will play is received ahead, only while the app is not on the screen and no music plays.
+        services.AddSingleton<PocketMusic.Core.Platform.AppPresence>();
+        services.AddSingleton<BackgroundCalm>();
+        services.AddSingleton(sp => new NetworkStock(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<PocketMusic.Core.Recommendations.RecommendationService>(),
+            sp.GetRequiredService<NetworkStreamResolver>(), sp.GetRequiredService<INetworkTrackCache>(), sp.GetRequiredService<INetworkStockFiller>(), sp.GetRequiredService<INetworkTrackAccess>(),
+            sp.GetRequiredService<NetworkTrackStore>(), sp.GetRequiredService<NetworkTrackKeeper>(), sp.GetRequiredService<BackgroundCalm>(), sp.GetRequiredService<ISettingsStore>(),
+            sp.GetRequiredService<IAppSettings>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkStock>>(),
+            token => sp.GetRequiredService<NetworkPoolJob>().RunAsync(token),
+            // Receiving bytes is light work: the system says when the phone is really hot, its forecast is too careful for that.
+            () => (context.GetSystemService(Context.PowerService) as global::Android.OS.PowerManager)?.CurrentThermalStatus >= global::Android.OS.ThermalStatus.Moderate));
         services.AddSingleton<NetworkPoolJob>();
         services.AddSingleton(sp => new Playback.NetworkTrackCache(context, sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<Playback.NetworkTrackCache>>(), () => sp.GetRequiredService<Playback.NetworkTrackStreams>()));
         services.AddSingleton<INetworkTrackCache>(sp => sp.GetRequiredService<Playback.NetworkTrackCache>());
         services.AddSingleton<INetworkPrefetcher>(sp => sp.GetRequiredService<Playback.NetworkTrackCache>());
+        services.AddSingleton<INetworkStockFiller>(sp => sp.GetRequiredService<Playback.NetworkTrackCache>());
         services.AddSingleton<INetworkStreamSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>());
         // The start of a track from the network, measured by stages for the log and the debug command.
         services.AddSingleton<NetworkStartTimeline>();
@@ -490,7 +501,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<NetworkTrackFiles>();
         services.AddSingleton(sp => new NetworkTrackKeeper(sp.GetRequiredService<NetworkTrackStore>(), sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>(),
             sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<ILogger<NetworkTrackKeeper>>(), sp.GetRequiredService<FavoritesService>(),
-            sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>()));
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>(), sp.GetRequiredService<PlayEventRepository>(), sp.GetRequiredService<ISettingsStore>(),
+            sp.GetRequiredService<INetworkTrackCache>()));
         services.AddSingleton<PocketMusic.NetworkTracks.NetworkTrackActions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReactions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReset>();
@@ -1051,6 +1063,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             RecommendationScheduler.Start(services.GetRequiredService<Context>(), services);
             EditionScheduler.Start(services.GetRequiredService<Context>(), services);
             RecapScheduler.EnsureScheduled(services.GetRequiredService<Context>(), services);
+            NetworkStockScheduler.EnsureScheduled(services.GetRequiredService<Context>(), services);
             StartFollowChecks(services);
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.

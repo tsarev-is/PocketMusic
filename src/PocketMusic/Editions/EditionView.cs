@@ -324,7 +324,7 @@ public sealed class EditionView : UserControl
 
     private void Play(int? position, bool shuffle) => _actions.Run(async () =>
     {
-        if (await EditionViewModel.QueueAsync(_model.Edition, position, shuffle, _actions.Recommendations?.Exposures, _model.Refusal) is { } queue)
+        if (await EditionViewModel.QueueAsync(_model.Edition, position, shuffle, _actions.Recommendations?.Exposures, _model.Refusal, _model.Network) is { } queue)
         {
             await _actions.PlayQueueAsync(queue);
         }

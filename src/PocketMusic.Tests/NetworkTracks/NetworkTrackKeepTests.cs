@@ -8,6 +8,7 @@ using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Sources;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Settings;
 
 namespace PocketMusic.Tests.NetworkTracks;
 
@@ -164,6 +165,60 @@ public sealed class NetworkTrackKeepTests
         Assert.That((await rig.Harness.Store.OfNetworkTracksAsync([rig.Track]))[rig.Track].State, Is.EqualTo(DownloadState.Failed), "the row shows «Скачать» again");
     }
 
+    [Test]
+    public async Task ATrackThatHasPlayedTwiceStaysWithoutBeingReceivedAgain()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Tracks[Id] = rig.Whole();
+
+        await rig.ListenAsync(120_000);
+        await rig.ListenAsync(5_000);
+        Assert.That(await rig.Harness.Store.GetAllAsync(), Is.Empty, "a skip is no second play");
+        await rig.ListenAsync(130_000);
+        await rig.Harness.RunAsync();
+
+        var job = (await rig.Harness.Store.GetAllAsync()).Single();
+        Assert.That(job.State, Is.EqualTo(DownloadState.Imported));
+        Assert.That(rig.Harness.Engine.Units, Is.Empty, "the stream was here");
+        Assert.That(rig.Harness.Library.Count("SELECT play_count FROM listen_stats"), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task APartOfAStreamWaitsForTheRestAndIsNotDownloaded()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var (bytes, length) = rig.Whole();
+        rig.Cache.Tracks[Id] = (bytes[..^1], length);
+
+        await rig.ListenAsync(120_000);
+        await rig.ListenAsync(120_000);
+        Assert.That(await rig.Harness.Store.GetAllAsync(), Is.Empty);
+
+        rig.Cache.Tracks[Id] = (bytes, length);
+        Assert.That(await rig.Keeper.KeepReplayedAsync(), Is.EqualTo(1));
+        Assert.That(await rig.Keeper.KeepReplayedAsync(), Is.Zero, "once");
+    }
+
+    [Test]
+    public async Task NothingStaysByItselfWhenSwitchedOffRefusedOrInASessionThatDoesNotCount()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Tracks[Id] = rig.Whole();
+
+        await rig.ListenAsync(120_000);
+        await rig.ListenAsync(120_000, excluded: true);
+        Assert.That(await rig.Harness.Store.GetAllAsync(), Is.Empty, "«Не учитывать эту сессию»");
+
+        await rig.Settings.SetAsync(NetworkTrackSettings.KeepRelistened, false);
+        await rig.ListenAsync(120_000);
+        Assert.That(await rig.Harness.Store.GetAllAsync(), Is.Empty, "switched off");
+
+        await rig.Settings.SetAsync(NetworkTrackSettings.KeepRelistened, true);
+        await rig.Harness.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE network_track SET refused = 1"));
+        await rig.ListenAsync(120_000);
+        Assert.That(await rig.Harness.Store.GetAllAsync(), Is.Empty, "«Никогда»");
+    }
+
     private static async IAsyncEnumerable<EngineEvent> Broken(DownloadUnit unit, string root, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {
         await Task.Yield();
@@ -175,10 +230,11 @@ public sealed class NetworkTrackKeepTests
         private Rig(DownloadHarness harness, long track)
         {
             (Harness, Track) = (harness, track);
+            Plays = new PlayEventRepository(harness.Library.Writer);
             harness.BuildRunner(cached: new NetworkTrackFiles(Cache, NullLogger<NetworkTrackFiles>.Instance));
             Favorites = new FavoritesService(harness.Library.Writer, new ReactionSignalService(new FeedbackRepository(harness.Library.Writer), harness.Library.Time), harness.Library.Events);
             Keeper = new NetworkTrackKeeper(new NetworkTrackStore(harness.Library.Writer, harness.Library.Time), harness.Coordinator, harness.Library.Writer,
-                NullLogger<NetworkTrackKeeper>.Instance, Favorites, harness.Store);
+                NullLogger<NetworkTrackKeeper>.Instance, Favorites, harness.Store, Plays, Settings, Cache);
         }
 
         internal DownloadHarness Harness { get; }
@@ -188,6 +244,18 @@ public sealed class NetworkTrackKeepTests
         internal FakeStreamCache Cache { get; } = new();
 
         internal FavoritesService Favorites { get; }
+
+        internal PlayEventRepository Plays { get; }
+
+        internal TestSettingsStore Settings { get; } = new();
+
+        internal async Task ListenAsync(long playedMs, bool excluded = false)
+        {
+            var now = Harness.Library.Time.GetUtcNow().ToUnixTimeMilliseconds();
+            var id = await Plays.InsertOpenAsync(new NewPlayEvent(Track, 0, "s", now, 0, 200_000, 0, "radio", null, "auto", EventRoute.Speaker, null, null));
+            await Plays.CloseAsync(id, now + playedMs, playedMs, playedMs, PlayEndReason.SkipNext, excluded: excluded);
+            await Keeper.Pending;
+        }
 
         internal NetworkTrackKeeper Keeper { get; }
 

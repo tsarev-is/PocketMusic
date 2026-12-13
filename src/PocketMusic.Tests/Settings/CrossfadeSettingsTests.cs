@@ -53,7 +53,8 @@ public sealed class CrossfadeSettingsTests
         try
         {
             var row = host.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "NetworkCacheRow");
-            Assert.That(AutomationProperties.GetName(row.FocusTarget), Does.StartWith("Кэш треков из сети, выбор, 500 МБ"));
+            Assert.That(AutomationProperties.GetName(row.FocusTarget), Does.StartWith("Запас новой музыки, выбор, 500 МБ"));
+            Assert.That(row.Description, Does.Contain("заранее по Wi-Fi").And.Not.Contain("Готово"));
 
             Click((Button)row.FocusTarget);
             var options = Visible<RadioButton>(host).ToArray();
@@ -63,6 +64,35 @@ public sealed class CrossfadeSettingsTests
             Dispatcher.UIThread.RunJobs();
 
             Assert.That((row.Value, cache.Limit), Is.EqualTo(("250 МБ", 250L * 1024 * 1024)));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task TheTracksThatPlayAtOnceAreCountedUnderTheirLimit()
+    {
+        var store = new TestSettingsStore();
+        var cache = new NetworkTracks.FakeStreamCache();
+        cache.Tracks["a"] = (new byte[4], 4);
+        cache.Tracks["b"] = (new byte[4], 4);
+        cache.Tracks["part"] = (new byte[1], 4);
+        using var limit = new Core.NetworkTracks.NetworkCacheLimit(store, cache);
+        using var fixture = new SettingsViewFixture(store: store, networkCache: limit);
+        var host = new SheetHost { Page = new StorageSettingsView(fixture.Model) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            var row = host.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "NetworkCacheRow");
+            for (var i = 0; i < 100 && !row.Description!.Contains("Готово", StringComparison.Ordinal); i++)
+            {
+                await Task.Delay(10);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.That(row.Description, Does.EndWith("Готово: 2 трека"));
         }
         finally
         {

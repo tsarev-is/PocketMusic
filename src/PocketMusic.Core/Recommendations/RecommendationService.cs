@@ -154,11 +154,14 @@ public sealed record RecommendationResult(RecommendationOutcome Outcome, IReadOn
 /// data only and away from the UI thread; the same data give the same list.
 /// </summary>
 public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
-    ILogger<RecommendationService> logger, INetworkTrackAccess? network = null)
+    ILogger<RecommendationService> logger, INetworkTrackAccess? network = null, INetworkTrackCache? cache = null)
 {
     // A radio follows the mood of the day; a list for tomorrow rests on the long-term profile.
     private const double MoodNow = 0.5;
     private const double MoodLater = 0.1;
+
+    // A track whose stream is here goes before the others only among so many of the best: being ready says nothing about the taste.
+    private const int NearReady = 40;
 
     private readonly SemaphoreSlim _turn = new(1, 1);
     private readonly Dictionary<string, CancellationTokenSource> _live = new(StringComparer.Ordinal);
@@ -238,6 +241,44 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
         }
     }
 
+    /// <summary>
+    /// The tracks outside the collection «Моё радио» would like best, for receiving their streams ahead. Asks the network for nothing.
+    /// </summary>
+    /// <param name="count">
+    /// How many at most.
+    /// </param>
+    /// <param name="perArtist">
+    /// How many of one artist.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the calculation.
+    /// </param>
+    /// <returns>
+    /// Their candidates, best first.
+    /// </returns>
+    internal async Task<IReadOnlyList<TrackCandidate>> NetworkFavoritesAsync(int count, int perArtist, CancellationToken cancellationToken)
+    {
+        await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var input = await LoadAsync(null, cancellationToken).ConfigureAwait(false);
+            if (input.Preferences.Novelty <= 0 || input.Data.Network.Count == 0)
+            {
+                return [];
+            }
+
+            // Beside the collection, as the radio ranks them; what sounded a moment ago is no worse for the day after.
+            var pool = RecommendationFilter.Apply([.. input.Data.Pool, .. input.Data.Network.Select(t => t with { LastStartedUtc = null })], input.Data.Never, input.Preferences, input.NowUtc, out _);
+            var artists = new Dictionary<long, int>();
+            return Ranker.Rank(pool, input.Data.Context(input.Profile, input.Graph, input.Preferences.Novelty, MoodLater), cancellationToken).Select(t => t.Track)
+                .Where(t => t.Network && !t.Heard && (artists[t.ArtistIds[0]] = artists.GetValueOrDefault(t.ArtistIds[0]) + 1) <= perArtist).Take(count).ToArray();
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
     private async Task<RecommendationResult> CalculateAsync(RecommendationRequest request, CancellationToken cancellationToken)
     {
         // One calculation at a time: each takes a whole core and the whole library into memory.
@@ -252,8 +293,18 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
 
             // Only what was found at night takes part: choosing the tracks of a radio asks the network for nothing.
             var radio = request.Surface is RecommendationSurfaces.MyRadio or RecommendationSurfaces.Radio;
-            var streams = radio && novelty > 0 && network?.Refusal == NetworkTrackRefusal.None;
-            IReadOnlyList<TrackCandidate> pool = streams ? [.. input.Data.Pool, .. input.Data.Network] : input.Data.Pool;
+            var refusal = radio && novelty > 0 && network is not null ? network.Refusal : NetworkTrackRefusal.Off;
+            var whole = refusal != NetworkTrackRefusal.Off && input.Data.Network.Count > 0 && cache is not null ? cache.Whole() : new HashSet<string>();
+
+            // Without a network only the streams that are here play.
+            IReadOnlyList<TrackCandidate> outside = refusal switch
+            {
+                NetworkTrackRefusal.None => input.Data.Network,
+                NetworkTrackRefusal.NoNetwork => input.Data.Network.Where(t => whole.Contains(t.NetworkId!)).ToArray(),
+                _ => [],
+            };
+            var streams = refusal == NetworkTrackRefusal.None;
+            IReadOnlyList<TrackCandidate> pool = outside.Count > 0 ? [.. input.Data.Pool, .. outside] : input.Data.Pool;
             var allowed = RecommendationFilter.Apply(pool, input.Data.Never, input.Preferences, input.NowUtc, out var onlyCooldown, among, request.Except.ToHashSet());
             var seed = await SeedAsync(request, cancellationToken).ConfigureAwait(false);
 
@@ -295,8 +346,9 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
             var previous = request.PreviousTrackId is { } id ? Find(id)?.ArtistIds : null;
             var balance = request.Surface == RecommendationSurfaces.MyRadio && context.Sound is { } taste ? new FacetBalance(taste.Shares, FacetsOf(request.Session, input.Data, taste)) : null;
             var tracks = Diversifier.Arrange(ranked, request.Count, request.PerArtist, request.PerAlbum, previous, balance,
-                radio ? new NoveltyShare(novelty, await RecentAsync(request.Recent, cancellationToken).ConfigureAwait(false), request.Starts) : null);
-            if (streams && tracks.Any(t => t.Track.Network))
+                radio ? new NoveltyShare(novelty, await RecentAsync(request.Recent, cancellationToken).ConfigureAwait(false), request.Starts,
+                    ranked.Where(t => t.Track.Network).Take(NearReady).Where(t => whole.Contains(t.Track.NetworkId!)).Select(t => t.Track.TrackId).ToHashSet()) : null);
+            if (outside.Count > 0 && tracks.Any(t => t.Track.Network))
             {
                 await writer.ExecuteAsync(c => NetworkTrackTable.Offered(c, tracks.Select(t => t.Track.TrackId), input.NowUtc), cancellationToken).ConfigureAwait(false);
             }

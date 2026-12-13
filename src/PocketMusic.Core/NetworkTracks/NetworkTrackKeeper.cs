@@ -1,14 +1,17 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Search.Online;
+using PocketMusic.Core.Settings;
 
 namespace PocketMusic.Core.NetworkTracks;
 
 /// <summary>
 /// Keeps network tracks in the collection: a ♥ or «Скачать» puts the exact copy that played into the downloads. When the whole stream is in the
-/// cache, the job takes the file from there (<see cref="NetworkTrackFiles"/>).
+/// cache, the job takes the file from there (<see cref="NetworkTrackFiles"/>). A track the owner has played twice stays by itself.
 /// </summary>
 public sealed class NetworkTrackKeeper : IDisposable
 {
@@ -18,6 +21,13 @@ public sealed class NetworkTrackKeeper : IDisposable
     private readonly FavoritesService? _favorites;
     private readonly DownloadJobStore? _jobs;
     private readonly ILogger<NetworkTrackKeeper> _logger;
+    private readonly PlayEventRepository? _plays;
+    private readonly ISettingsStore? _settings;
+    private readonly INetworkTrackCache? _cache;
+    private readonly SemaphoreSlim _keeping = new(1, 1);
+
+    // So many counted plays say that a track is worth keeping.
+    private const int Plays = 2;
 
     /// <summary>
     /// Begins to follow the hearts.
@@ -40,10 +50,25 @@ public sealed class NetworkTrackKeeper : IDisposable
     /// <param name="jobs">
     /// Tells when a download has made a network track a track of the library.
     /// </param>
+    /// <param name="plays">
+    /// Tells when a listen to a network track has counted.
+    /// </param>
+    /// <param name="settings">
+    /// The store of «Добавлять в коллекцию, если переслушали».
+    /// </param>
+    /// <param name="cache">
+    /// The streams that are here: only they are kept without being asked for.
+    /// </param>
     public NetworkTrackKeeper(NetworkTrackStore tracks, DownloadCoordinator downloads, LibraryDbWriter writer, ILogger<NetworkTrackKeeper> logger, FavoritesService? favorites = null,
-        DownloadJobStore? jobs = null)
+        DownloadJobStore? jobs = null, PlayEventRepository? plays = null, ISettingsStore? settings = null, INetworkTrackCache? cache = null)
     {
         (_tracks, _downloads, _writer, _logger, _favorites, _jobs) = (tracks, downloads, writer, logger, favorites, jobs);
+        (_plays, _settings, _cache) = (plays, settings, cache);
+        if (plays is not null)
+        {
+            plays.NetworkPlayCounted += OnCounted;
+        }
+
         if (favorites is not null)
         {
             favorites.NetworkTrackLiked += OnLiked;
@@ -89,6 +114,58 @@ public sealed class NetworkTrackKeeper : IDisposable
     }
 
     /// <summary>
+    /// Keeps every track that has played twice and whose whole stream is here. One that had a download before is left as the owner left it.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops between two tracks.
+    /// </param>
+    /// <returns>
+    /// How many tracks were added to the downloads.
+    /// </returns>
+    public async Task<int> KeepReplayedAsync(CancellationToken cancellationToken = default)
+    {
+        if (_settings?.Get(NetworkTrackSettings.KeepRelistened) != true || _cache is null || _jobs is null)
+        {
+            return 0;
+        }
+
+        // Two listens may end one after the other: each track is looked at once.
+        await _keeping.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var replayed = await _writer.Database.ReadAsync(Replayed, cancellationToken).ConfigureAwait(false);
+            var here = replayed.Where(t => _cache.IsWhole(t.Id)).Select(t => t.TrackId).ToArray();
+            var known = await _jobs.OfNetworkTracksAsync(here).ConfigureAwait(false);
+            var kept = 0;
+            foreach (var track in here.Where(id => !known.ContainsKey(id)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                kept += await KeepAsync(track, cancellationToken).ConfigureAwait(false) is null ? 0 : 1;
+            }
+
+            return kept;
+        }
+        finally
+        {
+            _keeping.Release();
+        }
+    }
+
+    /// <summary>
+    /// The tracks outside the collection that have played twice and were not refused. Listens of a session that does not count say nothing.
+    /// </summary>
+    internal static IReadOnlyList<(long TrackId, string Id)> Replayed(SqliteConnection connection) => connection.Query(
+        $"""
+        SELECT -n.num, n.id FROM network_track n {NetworkTrackTable.ArtistJoin}
+        JOIN (SELECT network_track_id id, count(*) plays, max(id) last FROM play_event WHERE network_track_id IS NOT NULL AND counted = 1 AND excluded = 0 GROUP BY network_track_id) e
+            ON e.id = n.id
+        WHERE e.plays >= {Plays} AND n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never}
+            AND NOT EXISTS (SELECT 1 FROM taste_signal s WHERE s.target_type = 'network_track' AND s.target_id = -n.num AND s.kind = 'less_like')
+        ORDER BY e.last DESC
+        """, r => (r.GetInt64(0), r.GetString(1)));
+
+    /// <summary>
     /// The copy of a track as the search would have shown it, for a download or «Желаемое».
     /// </summary>
     /// <param name="track">
@@ -111,9 +188,20 @@ public sealed class NetworkTrackKeeper : IDisposable
         {
             _jobs.NetworkTrackAdopted -= OnAdopted;
         }
+
+        if (_plays is not null)
+        {
+            _plays.NetworkPlayCounted -= OnCounted;
+        }
     }
 
     private void OnLiked(long trackId) => Pending = QuietlyAsync(() => KeepAsync(trackId), "The download of a liked track could not be queued.");
+
+    private void OnCounted(string id) => Pending = QuietlyAsync(async () =>
+    {
+        await KeepReplayedAsync().ConfigureAwait(false);
+        return null;
+    }, "A track that has played again could not be kept.");
 
     private void OnAdopted(long from, long to)
     {

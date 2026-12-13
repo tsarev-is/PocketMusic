@@ -41,7 +41,7 @@ internal sealed class TasteRig : IAsyncDisposable
         Reactions = new TasteReactions(library.Writer, library.Time);
         Session = new ExcludedSession(library.Time);
         Exposures = new ExposureLog(library.Writer, library.Time, Session);
-        Recommender = new RecommendationService(library.Writer, Affinities, Graph, Settings, library.Time, NullLogger<RecommendationService>.Instance, Network);
+        Recommender = new RecommendationService(library.Writer, Affinities, Graph, Settings, library.Time, NullLogger<RecommendationService>.Instance, Network, Streams);
         Metrics = new RecommendationMetrics(library.Writer, Recommender, library.Time, NullLogger<RecommendationMetrics>.Instance);
     }
 
@@ -75,6 +75,11 @@ internal sealed class TasteRig : IAsyncDisposable
     /// Whether tracks outside the collection may play.
     /// </summary>
     public FakeNetworkAccess Network { get; } = new();
+
+    /// <summary>
+    /// The streams that are on the phone; none until a test puts some here.
+    /// </summary>
+    public FakeStreamCache Streams { get; } = new();
 
     /// <summary>
     /// A track of the pool, as the night search leaves it.

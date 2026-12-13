@@ -188,6 +188,20 @@ public sealed class RecommendationSettingsViewTests
     }
 
     [AvaloniaTest]
+    public async Task KeepingWhatWasPlayedTwiceIsOnUntilItIsSwitchedOff()
+    {
+        await using var fixture = await GroupAsync();
+        var row = fixture.Row("KeepReplayedRow");
+        Assert.That(row.IsOn, Is.True);
+
+        fixture.Open("KeepReplayedRow");
+        Fixture.Pump();
+
+        Assert.That(row.IsOn, Is.False);
+        Assert.That(fixture.Rig.Settings.Get(Core.NetworkTracks.NetworkTrackSettings.KeepRelistened), Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task VersionsAndLanguagesAreChosenInSheets()
     {
         await using var fixture = await GroupAsync();

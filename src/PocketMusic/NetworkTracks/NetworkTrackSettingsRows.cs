@@ -42,7 +42,7 @@ internal static class NetworkTrackSettingsRows
     }
 
     /// <summary>
-    /// The choice «Кэш треков из сети».
+    /// The choice «Запас новой музыки».
     /// </summary>
     /// <param name="settings">
     /// The store of the settings.
@@ -53,11 +53,64 @@ internal static class NetworkTrackSettingsRows
     /// <returns>
     /// The row.
     /// </returns>
-    internal static SettingsRow Cache(ISettingsStore settings, Func<Func<Task>, Task> run)
+    internal static SettingsRow Cache(ISettingsStore settings, Func<Func<Task>, Task> run, Func<Task<int>>? ready = null)
     {
         var row = Choice(settings, NetworkTrackSettings.CacheLimit, run, NetworkTrackTexts.Cache, NetworkTrackTexts.CacheLimit, NetworkTrackSettings.CacheLimits);
         row.Name = "NetworkCacheRow";
         row.Description = NetworkTrackTexts.CacheHint;
+        if (ready is not null)
+        {
+            ViewLifetime.While(row, () => _ = CountAsync(), () => { });
+        }
+
+        return row;
+
+        async Task CountAsync()
+        {
+            try
+            {
+                row.Description = NetworkTrackTexts.CacheHintWith(await ready());
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // The explanation stands without the number.
+            }
+        }
+    }
+
+    /// <summary>
+    /// «Добавлять в коллекцию, если переслушали».
+    /// </summary>
+    /// <param name="settings">
+    /// The store of the setting.
+    /// </param>
+    /// <param name="run">
+    /// Runs the saving and reports its failure.
+    /// </param>
+    /// <returns>
+    /// The switch.
+    /// </returns>
+    internal static SettingsRow KeepReplayed(ISettingsStore settings, Func<Func<Task>, Task> run)
+    {
+        var row = SettingsLayout.Toggle(NetworkTrackTexts.KeepReplayed,
+            async () => await run(() => settings.SetAsync(NetworkTrackSettings.KeepRelistened, !settings.Get(NetworkTrackSettings.KeepRelistened))));
+        row.Name = "KeepReplayedRow";
+        row.Description = NetworkTrackTexts.KeepReplayedHint;
+        void Show() => row.IsOn = settings.Get(NetworkTrackSettings.KeepRelistened);
+        void OnChanged(string name)
+        {
+            if (name == NetworkTrackSettings.KeepRelistened.Name)
+            {
+                UiThread.Run(Show);
+            }
+        }
+
+        Show();
+        ViewLifetime.While(row, () =>
+        {
+            settings.Changed += OnChanged;
+            Show();
+        }, () => settings.Changed -= OnChanged);
         return row;
     }
 

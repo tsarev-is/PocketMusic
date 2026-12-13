@@ -243,9 +243,10 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
     /// <inheritdoc />
     public bool CanPlay(string id)
     {
-        if (_access.Refusal != NetworkTrackRefusal.None)
+        // A stream that is here whole needs no network, only the permission of the owner.
+        if (_access.Refusal is var refusal and not NetworkTrackRefusal.None)
         {
-            return false;
+            return refusal == NetworkTrackRefusal.NoNetwork && _cache.IsWhole(id);
         }
 
         lock (_lock)

@@ -40,7 +40,8 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         _voice = Row(RecommendationTexts.Voice, "VoiceRow", OpenVoice);
         _never = Row(RecommendationTexts.NeverPlay, "NeverRow", model.OpenNever);
         _reset = new SettingsRow(RecommendationTexts.Reset, Strings.SettingsAction, OpenReset) { Name = "ResetProfileRow", IsAction = true };
-        var playing = new SettingsCard(_novelty, NetworkTrackSettingsRows.Mode(model.Actions.Settings, model.Actions.RunAsync, NetworkTrackTexts.Title));
+        var playing = new SettingsCard(_novelty, NetworkTrackSettingsRows.Mode(model.Actions.Settings, model.Actions.RunAsync, NetworkTrackTexts.Title),
+            NetworkTrackSettingsRows.KeepReplayed(model.Actions.Settings, model.Actions.RunAsync));
         Children.AddRange([playing, SettingsLayout.SectionHeading(Strings.Settings_Filters),
             new SettingsCard(_versions, _languages, _years, _voice, _never), new SettingsCard(_reset)]);
         if (model.Sound is { } analysis)

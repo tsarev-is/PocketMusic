@@ -150,6 +150,7 @@ public static class SettingsKeys
         "recommendations.year_from" => Normalize(Recommendations.Control.RecommendationSettings.YearFrom, value),
         "recommendations.year_to" => Normalize(Recommendations.Control.RecommendationSettings.YearTo, value),
         "recommendations.network-tracks" => Normalize(NetworkTracks.NetworkTrackSettings.Mode, value),
+        "library.keep_relistened" => Normalize(NetworkTracks.NetworkTrackSettings.KeepRelistened, value),
         "playback.network_cache_mb" => Normalize(NetworkTracks.NetworkTrackSettings.CacheLimit, value),
         _ when EqualizerSettings.Names.Contains(key) => EqualizerSettings.Normalize(key, value),
         _ => value,

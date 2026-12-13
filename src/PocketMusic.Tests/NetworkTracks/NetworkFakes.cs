@@ -122,7 +122,7 @@ internal sealed class FakeNetworkPlayback : INetworkPlayback
 /// <summary>
 /// The cache of the streams in memory.
 /// </summary>
-internal sealed class FakeStreamCache : INetworkTrackCache, INetworkPrefetcher
+internal sealed class FakeStreamCache : INetworkTrackCache, INetworkPrefetcher, INetworkStockFiller
 {
     internal Dictionary<string, (byte[] Bytes, long Length)> Tracks { get; } = [];
 
@@ -168,6 +168,34 @@ internal sealed class FakeStreamCache : INetworkTrackCache, INetworkPrefetcher
     {
         Removed.Add(id);
         Tracks.Remove(id);
+    }
+
+    public IReadOnlySet<string> Whole() => Tracks.Keys.Where(IsWhole).ToHashSet();
+
+    internal IReadOnlyCollection<string> Kept { get; private set; } = [];
+
+    public void Keep(IReadOnlyCollection<string> ids) => Kept = ids;
+
+    /// <summary>
+    /// The tracks that were asked for ahead.
+    /// </summary>
+    internal List<string> Filled { get; } = [];
+
+    /// <summary>
+    /// What receiving a track does; by default it brings a small whole stream.
+    /// </summary>
+    internal Func<string, CancellationToken, Task<bool>>? Filling { get; set; }
+
+    public async Task<bool> FillAsync(string id, CancellationToken token)
+    {
+        Filled.Add(id);
+        if (Filling is { } filling && !await filling(id, token))
+        {
+            return false;
+        }
+
+        Tracks[id] = (new byte[100], 100);
+        return true;
     }
 
     public void Hold(string? current, string? next) => (Held, _current) = (new[] { current, next }.OfType<string>().ToArray(), current);

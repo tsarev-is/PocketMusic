@@ -100,6 +100,12 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     private readonly object _timerGate = new();
     private CancellationTokenSource? _retryTimer;
     private DateTimeOffset _retryAt = DateTimeOffset.MaxValue;
+    // A pass over the covers of the whole collection begins anew by itself at most this often.
+    private static readonly TimeSpan CoversAgain = TimeSpan.FromHours(6);
+
+    private readonly AppPresence? _presence;
+    private DateTimeOffset _coversBegan = DateTimeOffset.MinValue;
+    private bool _coversWait;
     private int _started;
     private int _recovered;
 
@@ -142,15 +148,22 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     /// <param name="logger">
     /// Log.
     /// </param>
+    /// <param name="coverWork">
+    /// The work that refreshes the covers.
+    /// </param>
+    /// <param name="presence">
+    /// Whether the app is on the screen: the pass over the covers waits until it is not.
+    /// </param>
     public EnrichmentCoordinator(EnrichmentStore store, EnrichmentWork work, EnrichmentEngine engine, FileRewriter rewriter, MaintenanceBatches batches,
         ExternalServices services, LibraryEvents events, IPlayingTracks playing, INetworkStatus? network, IStorageAccess storage, TimeProvider time,
-        ILogger<EnrichmentCoordinator> logger, CoverRefreshWork? coverWork = null)
+        ILogger<EnrichmentCoordinator> logger, CoverRefreshWork? coverWork = null, AppPresence? presence = null)
     {
         _storage = storage;
         _time = time;
         _store = store;
         _work = work;
         _coverWork = coverWork;
+        _presence = presence;
         _engine = engine;
         _rewriter = rewriter;
         _batches = batches;
@@ -182,6 +195,11 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
 
         _events.Changed += OnLibraryChanged;
         _playing.Changed += OnPlayingChanged;
+        if (_presence is not null)
+        {
+            _presence.Changed += OnPresenceChanged;
+        }
+
         _services.Toggled += OnServiceToggled;
         _services.CoverFromSourcesChanged += OnCoverSourcesChanged;
         _storage.Changed += OnStorageChanged;
@@ -236,6 +254,11 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     {
         _events.Changed -= OnLibraryChanged;
         _playing.Changed -= OnPlayingChanged;
+        if (_presence is not null)
+        {
+            _presence.Changed -= OnPresenceChanged;
+        }
+
         _services.Toggled -= OnServiceToggled;
         _services.CoverFromSourcesChanged -= OnCoverSourcesChanged;
         _storage.Changed -= OnStorageChanged;
@@ -379,7 +402,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         _ = RunWaitingAsync();
         if (!_playing.IsPlaying)
         {
-            ScheduleCovers();
+            ScheduleCovers(anew: false);
             // The metadata steps that waited for the music to stop go into the next portion.
             _ = QueueAfterPlaybackAsync();
         }
@@ -480,7 +503,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         {
             _ = QueueAsync(retryUnavailable: true);
             if (_network.IsUnmetered)
-                ScheduleCovers();
+                ScheduleCovers(anew: false);
         }
     }
 
@@ -490,12 +513,39 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
             ScheduleCovers();
     }
 
-    private void ScheduleCovers()
+    private void OnPresenceChanged()
     {
-        if (!_playing.IsPlaying && _coverWork is not null && (_services.IsEnabled(OutboundProvider.CoverArtArchive) || _services.CoverFromSourcesEnabled))
+        if (_presence is { IsVisible: false })
+            ScheduleCovers(anew: false);
+    }
+
+    // A pause and a network that came back only let an unfinished pass go on: beginning it anew each time read the whole collection while the owner
+    // was using the app. New files and a source that was switched on are worth a new pass.
+    private void ScheduleCovers(bool anew = true)
+    {
+        if (_coverWork is null || !_services.IsEnabled(OutboundProvider.CoverArtArchive) && !_services.CoverFromSourcesEnabled)
         {
-            _batches.WorkAdded(_coverWork, restart: true);
+            return;
         }
+
+        lock (_timerGate)
+        {
+            if (_playing.IsPlaying || _presence is { IsVisible: true })
+            {
+                _coversWait |= anew;
+                return;
+            }
+
+            var now = _time.GetUtcNow();
+            anew |= _coversWait || now - _coversBegan >= CoversAgain;
+            _coversWait = false;
+            if (anew)
+            {
+                _coversBegan = now;
+            }
+        }
+
+        _batches.WorkAdded(_coverWork, restart: anew);
     }
 
     private void OnServiceToggled(object? sender, ServiceToggledEventArgs e)

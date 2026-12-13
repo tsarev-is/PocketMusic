@@ -23,6 +23,8 @@ public static class NetworkTrackTexts
     internal static string Off => Strings.NetworkTracks_Off;
     internal static string Cache => Strings.NetworkTracks_Cache;
     internal static string CacheHint => Strings.NetworkTracks_CacheHint;
+    internal static string KeepReplayed => Strings.NetworkTracks_KeepReplayed;
+    internal static string KeepReplayedHint => Strings.NetworkTracks_KeepReplayedHint;
     internal static string Offline => Strings.NetworkTracks_Offline;
 
     /// <summary>
@@ -74,6 +76,17 @@ public static class NetworkTrackTexts
     public static string CacheLimit(int megabytes) => megabytes >= 1024
         ? Loc.Format(Strings.NetworkTracks_CacheGigabytes, megabytes / 1024)
         : Loc.Format(Strings.NetworkTracks_CacheMegabytes, megabytes);
+
+    /// <summary>
+    /// The explanation of «Запас новой музыки» with the number of tracks that play at once.
+    /// </summary>
+    /// <param name="ready">
+    /// How many are ready.
+    /// </param>
+    /// <returns>
+    /// «Новое для подборок и радио загружается заранее ... Готово: 34 трека»; without ready tracks only the explanation.
+    /// </returns>
+    internal static string CacheHintWith(int ready) => ready > 0 ? Loc.Format(Strings.NetworkTracks_CacheReady, CacheHint, Nouns.Track.Count(ready)) : CacheHint;
 
     /// <summary>
     /// Says that an edition was saved without its network tracks.

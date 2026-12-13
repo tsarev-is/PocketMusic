@@ -29,7 +29,7 @@ public class MaintenanceJobService : JobService
         if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or AppUpdateScheduler.JobId
                 or PodcastJobs.JobId or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
-            && !AnalysisJobs.IsJob(parameters.JobId)))
+            && !AnalysisJobs.IsJob(parameters.JobId) && !NetworkStockScheduler.IsJob(parameters.JobId)))
             return false;
 
         var run = new MaintenanceRun();
@@ -68,6 +68,7 @@ public class MaintenanceJobService : JobService
         TimeSpan? analysisDelay = null;
         TimeSpan? upgradeDelay = null;
         TimeSpan? recheckDelay = null;
+        TimeSpan? stockDelay = null;
         var editionsMade = false;
         IDisposable? turn = null;
         try
@@ -104,6 +105,12 @@ public class MaintenanceJobService : JobService
             else if (RecommendationScheduler.IsJob(parameters.JobId))
             {
                 reschedule = await RecommendationScheduler.RunAsync(parameters.JobId, services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (NetworkStockScheduler.IsJob(parameters.JobId))
+            {
+                // Until the work tells otherwise it goes on soon: the system may stop it at any track.
+                stockDelay = PocketMusic.Core.NetworkTracks.NetworkStock.Busy;
+                stockDelay = await NetworkStockScheduler.RunAsync(services, cancellation.Token).ConfigureAwait(false);
             }
             else if (EditionScheduler.IsJob(parameters.JobId))
             {
@@ -179,6 +186,7 @@ public class MaintenanceJobService : JobService
                     if (parameters.JobId == PodcastJobs.JobId)
                         services.GetRequiredService<PodcastJobs>().Schedule(completed: true);
                     if (EditionScheduler.IsJob(parameters.JobId)) EditionScheduler.Ended(this, services, parameters.JobId, editionsMade);
+                    if (stockDelay is { } stock) NetworkStockScheduler.Ended(this, services, parameters.JobId, stock);
                     if (parameters.JobId == RecapScheduler.JobId && !reschedule) RecapScheduler.Ended(this, services);
                     if (analysisDelay is { } delay) services.GetRequiredService<AnalysisJobs>().Refresh(parameters.JobId, delay);
                     if (upgradeDelay is { } next) services.GetRequiredService<UpgradeJobs>().Schedule(next);

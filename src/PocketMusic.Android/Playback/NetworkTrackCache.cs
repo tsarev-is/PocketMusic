@@ -10,9 +10,11 @@ namespace PocketMusic.Android.Playback;
 /// The received streams of the tracks outside the collection, in <c>CacheDir/network-tracks</c>: the cache of Media3 keeps the bytes, the policy
 /// of the app decides what leaves. It is opened by the first question, away from the start of the app.
 /// </summary>
-internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom, PlaybackSources.INetworkProvider, INetworkTrackCache, INetworkPrefetcher
+internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom, PlaybackSources.INetworkProvider, INetworkTrackCache, INetworkPrefetcher, INetworkStockFiller
 {
     internal const string Folder = "network-tracks";
+
+    private static readonly TimeSpan CancelAgain = TimeSpan.FromMilliseconds(200);
 
     private readonly Lazy<NetworkSources> _sources;
     private readonly NetworkCachePolicy _policy;
@@ -25,7 +27,7 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
     /// The app.
     /// </param>
     /// <param name="settings">
-    /// Keeps «Кэш треков из сети».
+    /// Keeps «Запас новой музыки».
     /// </param>
     /// <param name="clock">
     /// The time of the uses.
@@ -88,6 +90,66 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
         sources.Remove(id);
         return 0L;
     }, 0);
+
+    /// <inheritdoc />
+    public IReadOnlySet<string> Whole()
+    {
+        try
+        {
+            return (Sources.Whole() ?? []).ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Java.Lang.Throwable exception)
+        {
+            _logger.LogWarning("The cache of the streams could not be read ({ErrorType}).", exception.GetType().Name);
+            return new HashSet<string>();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Keep(IReadOnlyCollection<string> ids) => _policy.Keep(ids);
+
+    /// <inheritdoc />
+    public async Task<bool> FillAsync(string id, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // A thread of its own: the system gives a background thread a small part of the processor, and a thread of the pool would keep the priority.
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                global::Android.OS.Process.SetThreadPriority(global::Android.OS.ThreadPriority.Background);
+                Sources.Stock(id);
+            }
+            catch (Java.Lang.Throwable exception)
+            {
+                _logger.LogInformation("A stream could not be received ahead ({ErrorType}).", exception.GetType().Name);
+            }
+            finally
+            {
+                done.SetResult();
+            }
+        }) { IsBackground = true, Name = "NetworkStock" };
+        thread.Start();
+
+        // Not on the thread that ends the work, which may be that of the screen. The receiving may be about to begin: it is told until it ends.
+        await using var ending = token.Register(() => _ = Task.Run(async () =>
+        {
+            while (!done.Task.IsCompleted)
+            {
+                Try(sources =>
+                {
+                    sources.Cancel(id);
+                    return 0L;
+                }, 0);
+                await Task.Delay(CancelAgain).ConfigureAwait(false);
+            }
+        })).ConfigureAwait(false);
+        await done.Task.ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return IsWhole(id);
+    }
 
     /// <inheritdoc />
     public void Hold(string? current, string? next) => _policy.Hold(current, next);

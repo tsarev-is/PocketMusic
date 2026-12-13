@@ -5,6 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+
+- New tracks for the mixes and the radio are downloaded ahead and start at once, also without a network. This happens over unmetered Wi-Fi, on the charger or while the phone is idle, only when the app is not on the screen and no music plays; opening the app stops it immediately.
+- A new track you have listened to twice is added to the collection without being downloaded again. «Добавлять в коллекцию, если переслушали» in «Рекомендации» turns this off.
+- «Запас новой музыки» (before «Кэш треков из сети») in «Музыка на телефоне» shows how many tracks are ready.
+
+### Changed
+
+- The search for new artists no longer waits for the next night when the phone had no Wi-Fi between three and six: it also runs by day while the app is closed.
+- The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
+
+### Fixed
+
+- Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
+
 ## [0.13.0] - 2026-12-13
 
 ### Changed

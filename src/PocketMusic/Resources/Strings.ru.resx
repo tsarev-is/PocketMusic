@@ -1752,10 +1752,13 @@
   <data name="Links.Retry" xml:space="preserve"><value>Повторить</value></data>
   <data name="Links.Search" xml:space="preserve"><value>Найти</value></data>
   <data name="Links.YandexMusic" xml:space="preserve"><value>Яндекс Музыка</value></data>
-  <data name="NetworkTracks.Cache" xml:space="preserve"><value>Кэш треков из сети</value></data>
+  <data name="NetworkTracks.Cache" xml:space="preserve"><value>Запас новой музыки</value></data>
   <data name="NetworkTracks.CacheGigabytes" xml:space="preserve"><value>{0} ГБ</value></data>
-  <data name="NetworkTracks.CacheHint" xml:space="preserve"><value>Сыгранное не скачивается заново. Когда места не хватает, удаляются треки, которые давно не играли</value></data>
+  <data name="NetworkTracks.CacheHint" xml:space="preserve"><value>Новое для подборок и радио загружается заранее по Wi-Fi</value></data>
   <data name="NetworkTracks.CacheMegabytes" xml:space="preserve"><value>{0} МБ</value></data>
+  <data name="NetworkTracks.CacheReady" xml:space="preserve"><value>{0}. Готово: {1}</value></data>
+  <data name="NetworkTracks.KeepReplayed" xml:space="preserve"><value>Добавлять в коллекцию, если переслушали</value></data>
+  <data name="NetworkTracks.KeepReplayedHint" xml:space="preserve"><value>Новый трек, который вы послушали дважды, остаётся на телефоне насовсем</value></data>
   <data name="NetworkTracks.Download" xml:space="preserve"><value>Скачать</value></data>
   <data name="NetworkTracks.FromNetwork" xml:space="preserve"><value>из сети</value></data>
   <data name="NetworkTracks.Hint" xml:space="preserve"><value>Треки, которых нет в коллекции, играют по сети. Наружу уходит только ID трека</value></data>

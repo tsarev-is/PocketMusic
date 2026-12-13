@@ -86,6 +86,17 @@ public final class NetworkSources {
         return ContentMetadata.getContentLength(cache.getContentMetadata(id));
     }
 
+    /** The tracks whose whole streams are here. */
+    public String[] whole() {
+        List<String> found = new ArrayList<>();
+        for (String id : cache.getKeys()) {
+            if (length(id) > 0 && missing(id) == 0) {
+                found.add(id);
+            }
+        }
+        return found.toArray(new String[0]);
+    }
+
     /** How many bytes of a stream of a known length are not here. */
     public long missing(String id) {
         long length = length(id);
@@ -163,6 +174,29 @@ public final class NetworkSources {
             }
             if (discard) {
                 cache.removeResource(id);
+            }
+        }
+    }
+
+    /**
+     * Receives a whole stream before anybody plays it; waits until it is done or {@link #cancel} ends it. Leaves a stream alone that is being
+     * received for the player.
+     */
+    public void stock(String id) throws IOException {
+        synchronized (transfers) {
+            if (fills.containsKey(id)) {
+                return;
+            }
+        }
+        fill(id, C.LENGTH_UNSET);
+    }
+
+    /** Ends what is being received of one track; what came stays. */
+    public void cancel(String id) {
+        synchronized (transfers) {
+            CacheWriter fill = fills.get(id);
+            if (fill != null) {
+                fill.cancel();
             }
         }
     }

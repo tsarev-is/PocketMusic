@@ -75,6 +75,22 @@ public interface INetworkTrackCache
     void Remove(string id);
 
     /// <summary>
+    /// The tracks whose whole streams are here, asked for at once: a radio looks at hundreds of candidates.
+    /// </summary>
+    /// <returns>
+    /// Their stable IDs.
+    /// </returns>
+    IReadOnlySet<string> Whole();
+
+    /// <summary>
+    /// Names the tracks that were or will be received ahead: they leave after everything else. The names replace the ones before.
+    /// </summary>
+    /// <param name="ids">
+    /// Their stable IDs.
+    /// </param>
+    void Keep(IReadOnlyCollection<string> ids);
+
+    /// <summary>
     /// Keeps the track that plays and the one after it out of the eviction.
     /// </summary>
     /// <param name="current">
@@ -108,4 +124,27 @@ public interface INetworkTrackCache
     /// The limit.
     /// </param>
     void SetLimit(long bytes);
+}
+
+/// <summary>
+/// Receives whole streams before anybody plays them.
+/// </summary>
+public interface INetworkStockFiller
+{
+    /// <summary>
+    /// Receives what is missing of a stream, on a thread that gives way to everything else.
+    /// </summary>
+    /// <param name="id">
+    /// The stable ID.
+    /// </param>
+    /// <param name="token">
+    /// Ends the receiving at once; what came stays.
+    /// </param>
+    /// <returns>
+    /// Whether the whole stream is here now.
+    /// </returns>
+    /// <exception cref="OperationCanceledException">
+    /// The receiving was ended.
+    /// </exception>
+    Task<bool> FillAsync(string id, CancellationToken token);
 }

@@ -97,6 +97,11 @@ public sealed record TrackCandidate(long TrackId, long RecordingId, IReadOnlyLis
     public bool Network { get; init; }
 
     /// <summary>
+    /// The stable ID of a track outside the collection.
+    /// </summary>
+    internal string? NetworkId { get; init; }
+
+    /// <summary>
     /// The owner has hardly listened to its main artists (<see cref="Taste.TasteTuning.KnownArtistPlays"/>).
     /// </summary>
     public bool LittleKnown { get; init; }

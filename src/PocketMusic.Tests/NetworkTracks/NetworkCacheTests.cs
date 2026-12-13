@@ -49,6 +49,25 @@ public sealed class NetworkCacheTests
     }
 
     [Test]
+    public void WhatWasReceivedAheadLeavesAfterEverythingElse()
+    {
+        var time = new FakeTimeProvider();
+        var policy = new NetworkCachePolicy(30 * Megabyte, time);
+        foreach (var id in new[] { "mix", "radio", "played" })
+        {
+            policy.Added(id, 10 * Megabyte);
+            time.Advance(TimeSpan.FromMinutes(3));
+        }
+
+        policy.Keep(["mix", "radio"]);
+        Assert.That(policy.MakeRoom(Megabyte), Is.EqualTo(new[] { "played" }), "though it is the youngest");
+        Assert.That(policy.MakeRoom(15 * Megabyte), Is.EqualTo(new[] { "played", "mix" }), "the stock is no reason to grow over the limit");
+
+        policy.Keep([]);
+        Assert.That(policy.MakeRoom(Megabyte), Is.EqualTo(new[] { "mix" }), "yesterday's stock is like any other track");
+    }
+
+    [Test]
     public void ASmallerLimitLetsTheOldestGoAtOnce()
     {
         var policy = new NetworkCachePolicy(500 * Megabyte, new FakeTimeProvider());

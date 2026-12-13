@@ -1,13 +1,14 @@
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Metadata.CoverArt;
 
 /// <summary>
 /// Refreshes missing and small covers in the next Wi-Fi maintenance portion.
 /// </summary>
-public sealed class CoverRefreshWork(CoverPolicy policy, IPlayingTracks? playing = null) : IMaintenanceWork
+public sealed class CoverRefreshWork(CoverPolicy policy, IPlayingTracks? playing = null, AppPresence? presence = null) : IMaintenanceWork
 {
     private OutboundIntent? _sourceGrant;
 
@@ -15,7 +16,10 @@ public sealed class CoverRefreshWork(CoverPolicy policy, IPlayingTracks? playing
     public string Name => "metadata-enrichment-covers";
     public MaintenanceConstraints Constraints { get; } = new(MaintenanceNetwork.Unmetered);
 
-    private bool MayAsk() => playing is not { IsPlaying: true };
+    private bool MayAsk() => playing is not { IsPlaying: true } && !IsOnScreen;
+
+    // Reading the covers of the whole collection would be felt in the lists.
+    internal bool IsOnScreen => presence is { IsVisible: true };
 
     public async Task PrepareAsync(CancellationToken cancellationToken) =>
         _sourceGrant = await policy.StartSourceRefreshAsync(OutboundIntent.AutomaticEnrichment(MayAsk, wifiOnly: true),
@@ -23,6 +27,8 @@ public sealed class CoverRefreshWork(CoverPolicy policy, IPlayingTracks? playing
 
     public async Task<IReadOnlyList<long>> NextAsync(long? after, int count, CancellationToken cancellationToken)
     {
+        if (IsOnScreen)
+            return [];
         if (after is null)
             await policy.PrepareRefreshAsync(cancellationToken).ConfigureAwait(false);
         return policy.Enabled && MayAsk() ? await policy.RefreshableAsync(after, count, cancellationToken).ConfigureAwait(false) : [];

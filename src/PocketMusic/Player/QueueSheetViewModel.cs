@@ -456,7 +456,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     {
         var track = _session.Track(entry.TrackId);
         var artist = track?.Artist;
-        if (entry.IsNetwork && kind != QueueRowKind.History && NetworkTrackTexts.Refusal(_refusal) is { } refusal)
+        if (entry.IsNetwork && kind != QueueRowKind.History && NetworkTrackTexts.Refusal(_refusal) is { } refusal && !(track?.NetworkId is { } id && Network?.IsReady(id) == true))
         {
             artist = string.IsNullOrEmpty(artist) ? refusal : artist + " · " + refusal;
         }

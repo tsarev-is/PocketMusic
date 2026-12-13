@@ -173,7 +173,7 @@ internal sealed class RankingData
 
         var tracks = connection.Query(
             $"""
-            SELECT -n.num, {NetworkTracks.NetworkTrackTable.ArtistNumber}, n.title, n.version, n.duration_ms, n.styles_json, n.sound_model, n.sound_vec, n.artist
+            SELECT -n.num, {NetworkTracks.NetworkTrackTable.ArtistNumber}, n.title, n.version, n.duration_ms, n.styles_json, n.sound_model, n.sound_vec, n.artist, n.id
             FROM network_track n {NetworkTracks.NetworkTrackTable.ArtistJoin}
             WHERE n.pooled = 1 AND n.refused = 0 AND n.owned_track_id IS NULL AND na.never_at IS NULL AND NOT (n.failed_day IS @day AND n.failures >= {NetworkTracks.NetworkTrackStore.FailuresPerDay})
                 AND max(n.found_at, coalesce(n.last_offered_at, 0)) >= @from
@@ -187,6 +187,7 @@ internal sealed class RankingData
                 return new TrackCandidate(id, id, [r.GetInt64(1)])
                 {
                     Network = true,
+                    NetworkId = r.GetString(9),
                     Source = "network",
                     Title = TextNormalizer.Normalize(title),
                     DisplayTitle = title,

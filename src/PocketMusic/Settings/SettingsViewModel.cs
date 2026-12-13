@@ -533,7 +533,12 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     }
 
     /// <summary>
-    /// Saves «Кэш треков из сети»; a smaller limit frees its place at once, so the size is read again.
+    /// Counts the tracks outside the collection that play at once, or <see langword="null"/> where there are none to count.
+    /// </summary>
+    internal Func<Task<int>>? ReadyTracks => networkCache is null ? null : networkCache.CountReadyAsync;
+
+    /// <summary>
+    /// Saves «Запас новой музыки»; a smaller limit frees its place at once, so the size is read again.
     /// </summary>
     /// <param name="save">
     /// Writes the setting.

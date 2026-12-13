@@ -3,7 +3,8 @@ namespace PocketMusic.Core.Recommendations.Ranking;
 /// <summary>
 /// The share of the new in a radio: of every ten tracks about as many are new as the slider says, spread evenly, and at least half of them come
 /// from outside the collection while there are candidates, also when the collection itself has more new tracks than the slider asks for. A place
-/// nobody of its kind can take goes to the next kind: an unheard track of the collection instead of a network track, then a familiar one.
+/// nobody of its kind can take goes to the next kind: an unheard track of the collection instead of a network track, then a familiar one. Among the
+/// network tracks the ones whose streams are here go first: they begin at once.
 /// </summary>
 internal sealed class NoveltyShare
 {
@@ -15,6 +16,7 @@ internal sealed class NoveltyShare
     private readonly double _share;
     private readonly bool _fromCollection;
     private readonly List<(bool New, bool Network)> _recent;
+    private readonly IReadOnlySet<long> _ready;
 
     /// <summary>
     /// Begins to count.
@@ -28,9 +30,12 @@ internal sealed class NoveltyShare
     /// <param name="fromCollection">
     /// The first track has to be one of the collection: a radio starts without waiting for a network.
     /// </param>
-    internal NoveltyShare(double share, IEnumerable<(bool New, bool Network)> recent, bool fromCollection = false)
+    /// <param name="ready">
+    /// The network tracks that begin at once.
+    /// </param>
+    internal NoveltyShare(double share, IEnumerable<(bool New, bool Network)> recent, bool fromCollection = false, IReadOnlySet<long>? ready = null)
     {
-        (_share, _fromCollection, _recent) = (share, fromCollection, [.. recent.TakeLast(Window - 1)]);
+        (_share, _fromCollection, _recent, _ready) = (share, fromCollection, [.. recent.TakeLast(Window - 1)], ready ?? new HashSet<long>());
         Placed = 0;
     }
 
@@ -41,7 +46,7 @@ internal sealed class NoveltyShare
     /// </summary>
     internal IReadOnlyList<Func<RankedTrack, bool>> Next()
     {
-        Func<RankedTrack, bool> network = t => t.Track.Network, own = t => !t.Track.Network && t.Track.IsNew, familiar = t => !t.Track.IsNew;
+        Func<RankedTrack, bool> ready = t => t.Track.Network && _ready.Contains(t.Track.TrackId), network = t => t.Track.Network, own = t => !t.Track.Network && t.Track.IsNew, familiar = t => !t.Track.IsNew;
         var fresh = _recent.Count(t => t.New);
         var target = Math.Round((_recent.Count + 1) * _share, MidpointRounding.AwayFromZero);
         var wanted = target > fresh;
@@ -52,10 +57,10 @@ internal sealed class NoveltyShare
 
         return (IsNetworkDue(target, _recent.Count(t => t.Network)), wanted) switch
         {
-            (true, true) => [network, own, familiar],
-            (true, false) => [network, familiar, own],
-            (false, true) => [own, network, familiar],
-            _ => [familiar, own, network],
+            (true, true) => [ready, network, own, familiar],
+            (true, false) => [ready, network, familiar, own],
+            (false, true) => [own, ready, network, familiar],
+            _ => [familiar, own, ready, network],
         };
     }
 

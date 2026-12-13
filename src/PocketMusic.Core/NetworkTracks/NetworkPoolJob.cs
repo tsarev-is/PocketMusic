@@ -20,8 +20,8 @@ using PocketMusic.Core.Sources;
 namespace PocketMusic.Core.NetworkTracks;
 
 /// <summary>
-/// Fills the pool of network tracks at night on Wi-Fi, in the operation «Кандидаты "Открытий"»: the tracks of artists that are connected in the
-/// graph with the artists of the collection but are not in it. Only the names of these artists go out, in the order of the age of their last
+/// Fills the pool of network tracks on Wi-Fi, at night or whenever the app is not on the screen, in the operation «Кандидаты "Открытий"»: the
+/// tracks of artists that are connected in the graph with the artists of the collection but are not in it. Only the names of these artists go out, in the order of the age of their last
 /// answer, so that the order of the searches does not tell whom the owner likes most.
 /// </summary>
 public sealed class NetworkPoolJob
@@ -68,6 +68,7 @@ public sealed class NetworkPoolJob
     private readonly ILogger<NetworkPoolJob> _logger;
     private readonly IPlayingTracks? _playing;
     private readonly ICandidateSound? _sound;
+    private readonly AppPresence? _presence;
 
     /// <summary>
     /// Creates the job.
@@ -102,10 +103,15 @@ public sealed class NetworkPoolJob
     /// <param name="sound">
     /// Hears fragments, when a sound model is on the phone.
     /// </param>
+    /// <param name="presence">
+    /// Whether the app is on the screen: then the job waits. Without it the job keeps to the night.
+    /// </param>
     public NetworkPoolJob(LibraryDbWriter writer, AffinityStore affinities, ArtistGraphStore graph, ExternalServices services, IEnumerable<ICandidateSource> sources,
-        INetworkStatus network, TimeProvider clock, ILogger<NetworkPoolJob> logger, IPlayingTracks? playing = null, ICandidateSound? sound = null)
+        INetworkStatus network, TimeProvider clock, ILogger<NetworkPoolJob> logger, IPlayingTracks? playing = null, ICandidateSound? sound = null,
+        AppPresence? presence = null)
     {
         (_writer, _affinities, _graph, _services, _network, _clock, _logger, _playing, _sound) = (writer, affinities, graph, services, network, clock, logger, playing, sound);
+        _presence = presence;
         _source = sources.FirstOrDefault(s => NetworkTrackIds.IsSupported(s.Id));
     }
 
@@ -175,7 +181,9 @@ public sealed class NetworkPoolJob
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private bool MayAsk() => Local.Hour is >= EditionSchedule.NightHour and < NightEnd && _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
+    private bool IsNight => Local.Hour is >= EditionSchedule.NightHour and < NightEnd;
+
+    private bool MayAsk() => (_presence is { } presence ? !presence.IsVisible : IsNight) && _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
 
     private void Check(CancellationToken token)
     {
@@ -358,7 +366,8 @@ public sealed class NetworkPoolJob
     // The fragments belong to the budget of the shelf: they are taken only once its week is made.
     private async Task<int> HearAsync(CancellationToken token)
     {
-        if (_sound is not { IsReady: true } sound || sound.IsHot)
+        // The model loads the processor for minutes: that stays at night.
+        if (!IsNight || _sound is not { IsReady: true } sound || sound.IsHot)
         {
             return 0;
         }

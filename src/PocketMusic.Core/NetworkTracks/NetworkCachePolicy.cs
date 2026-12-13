@@ -1,11 +1,11 @@
 namespace PocketMusic.Core.NetworkTracks;
 
 /// <summary>
-/// Which tracks leave the cache of the streams when it is full: the ones that played longest ago, whole tracks at a time, but never the
-/// track that plays or the one after it. The Android cache only carries its decisions out.
+/// Which tracks leave the cache of the streams when it is full: the ones that played longest ago, whole tracks at a time, the ones received ahead
+/// after all others, but never the track that plays or the one after it. The Android cache only carries its decisions out.
 /// </summary>
 /// <param name="limit">
-/// The limit of «Кэш треков из сети», bytes.
+/// The limit of «Запас новой музыки», bytes.
 /// </param>
 /// <param name="clock">
 /// The clock, for tracks used in this process.
@@ -15,6 +15,7 @@ public sealed class NetworkCachePolicy(long limit, TimeProvider clock)
     private readonly Lock _lock = new();
     private readonly Dictionary<string, (long Bytes, long UsedAt)> _tracks = new(StringComparer.Ordinal);
     private string[] _held = [];
+    private HashSet<string> _kept = [];
     private string? _current;
     private long _limit = limit;
     private long _lastUse;
@@ -123,6 +124,20 @@ public sealed class NetworkCachePolicy(long limit, TimeProvider clock)
     }
 
     /// <summary>
+    /// Names the tracks that were or will be received ahead: they leave after all others.
+    /// </summary>
+    /// <param name="ids">
+    /// Their stable IDs, in place of the ones before.
+    /// </param>
+    public void Keep(IReadOnlyCollection<string> ids)
+    {
+        lock (_lock)
+        {
+            _kept = ids.ToHashSet(StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>
     /// Changes the limit.
     /// </summary>
     /// <param name="bytes">
@@ -148,7 +163,7 @@ public sealed class NetworkCachePolicy(long limit, TimeProvider clock)
     /// How many bytes come.
     /// </param>
     /// <returns>
-    /// The tracks to remove, the one that played longest ago first.
+    /// The tracks to remove, the one that played longest ago first and the ones received ahead last.
     /// </returns>
     public IReadOnlyList<string> MakeRoom(long bytes)
     {
@@ -156,7 +171,7 @@ public sealed class NetworkCachePolicy(long limit, TimeProvider clock)
         {
             var over = _tracks.Values.Sum(t => t.Bytes) + bytes - _limit;
             var result = new List<string>();
-            foreach (var (id, track) in _tracks.Where(t => !_held.Contains(t.Key)).OrderBy(t => t.Value.UsedAt).ThenBy(t => t.Key, StringComparer.Ordinal))
+            foreach (var (id, track) in _tracks.Where(t => !_held.Contains(t.Key)).OrderBy(t => _kept.Contains(t.Key)).ThenBy(t => t.Value.UsedAt).ThenBy(t => t.Key, StringComparer.Ordinal))
             {
                 if (over <= 0)
                 {
