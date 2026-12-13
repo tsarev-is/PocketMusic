@@ -3057,9 +3057,13 @@
   <data name="Updates.Download" xml:space="preserve"><value>Download</value></data>
   <data name="Updates.Install" xml:space="preserve"><value>Install</value></data>
   <data name="Updates.Automatic" xml:space="preserve"><value>Download updates automatically</value></data>
-  <data name="Updates.AutomaticHint" xml:space="preserve"><value>Once a day over Wi-Fi the app checks the releases on GitHub. You confirm the installation.</value></data>
+  <data name="Updates.AutomaticHint" xml:space="preserve"><value>Over Wi-Fi the app checks the releases on GitHub by itself. You confirm the installation.</value></data>
   <data name="Updates.Channel" xml:space="preserve"><value>App updates</value></data>
   <data name="Updates.ChannelDescription" xml:space="preserve"><value>A new version of Pocket Music is ready to install</value></data>
   <data name="Updates.NotificationText" xml:space="preserve"><value>Version {0} is downloaded. Tap to install.</value></data>
   <data name="Updates.CannotInstall" xml:space="preserve"><value>Couldn't open the installation</value></data>
+  <data name="Updates.Card" xml:space="preserve"><value>Version {0} is available</value></data>
+  <data name="Updates.CardReady" xml:space="preserve"><value>Downloaded, ready to install</value></data>
+  <data name="Updates.CardDownloading" xml:space="preserve"><value>Downloading: {0} of {1}</value></data>
+  <data name="Updates.Later" xml:space="preserve"><value>Later</value></data>
 </root>

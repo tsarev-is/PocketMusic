@@ -61,6 +61,32 @@ public sealed class AppUpdateViewModel(AppUpdater updater, IAppInstaller install
     };
 
     /// <summary>
+    /// Whether Home shows the card of the new version.
+    /// </summary>
+    public bool IsOffered => updater.IsOffered;
+
+    /// <summary>
+    /// The title of the card.
+    /// </summary>
+    public string Title => Loc.Format(Strings.Updates_Card, updater.Version ?? "");
+
+    /// <summary>
+    /// The text under the title of the card.
+    /// </summary>
+    public string Detail => updater.State switch
+    {
+        AppUpdateState.Available => SettingsText.Size(updater.Size),
+        AppUpdateState.Ready => Strings.Updates_CardReady,
+        AppUpdateState.Downloading => Loc.Format(Strings.Updates_CardDownloading, SettingsText.Size(updater.Received), SettingsText.Size(updater.Size)),
+        _ => Status,
+    };
+
+    /// <summary>
+    /// Hides the card until the next version.
+    /// </summary>
+    public void Dismiss() => updater.Dismiss();
+
+    /// <summary>
     /// Whether new versions are found and downloaded without a press.
     /// </summary>
     public bool Automatic

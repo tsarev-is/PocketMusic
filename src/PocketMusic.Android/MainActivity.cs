@@ -82,6 +82,9 @@ public class MainActivity : AvaloniaMainActivity
         // Refresh the collection grant when returning from the system picker or the background.
         MainApplication.Services.GetRequiredService<AndroidStorageAccess>().Refresh();
 
+        // The process may live for days while music plays: the check follows the opening of the app, not the start of the process.
+        _ = Task.Run(() => MainApplication.Services.GetRequiredService<PocketMusic.Core.Updates.AppUpdater>().CheckAtOpeningAsync());
+
         // The navigation mode or the back gesture sensitivity may have changed in the system settings.
         MainApplication.Services.GetRequiredService<AndroidSystemGestureInsets>().Refresh(this);
 

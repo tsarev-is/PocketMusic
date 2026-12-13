@@ -22,7 +22,7 @@ internal static class AppUpdateRegistration
         services.AddSingleton(provider => new AppUpdater(provider.GetRequiredService<OutboundHttpClientFactory>().CreateClient(),
             Path.Combine(context.CacheDir!.AbsolutePath, "updates"), provider.GetRequiredService<InstalledVersion>().Name,
             provider.GetRequiredService<INetworkStatus>(), provider.GetRequiredService<ExternalServices>(),
-            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<AppUpdater>>()));
+            provider.GetRequiredService<IAppSettings>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<AppUpdater>>()));
         services.AddSingleton<IAppInstaller, AndroidAppInstaller>();
         services.AddSingleton<AppUpdateViewModel>();
         services.AddSingleton<AppUpdateNotifications>();

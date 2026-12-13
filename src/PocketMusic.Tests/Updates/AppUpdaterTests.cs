@@ -2,12 +2,15 @@ using System.Net;
 using System.Security.Cryptography;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
+using Avalonia.VisualTree;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Updates;
 using PocketMusic.DesignSystem;
+using PocketMusic.Home;
 using PocketMusic.Settings;
+using PocketMusic.Shell;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Settings;
@@ -26,6 +29,7 @@ public sealed class AppUpdaterTests
     private TempLibrary _library = null!;
     private OutboundJournal _journal = null!;
     private ExternalServices _services = null!;
+    private MemorySettings _settings = null!;
     private GitHub _gitHub = null!;
     private HttpClient _http = null!;
     private FakeNetwork _network = null!;
@@ -36,7 +40,7 @@ public sealed class AppUpdaterTests
     public async Task SetUp()
     {
         _library = await TempLibrary.CreateAsync();
-        _services = new ExternalServices(new MemorySettings(), _library.Writer);
+        _services = new ExternalServices(_settings = new MemorySettings(), _library.Writer);
         _journal = new OutboundJournal(_library.Writer, _library.Time);
         _gitHub = new GitHub();
         _wifi = true;
@@ -56,7 +60,7 @@ public sealed class AppUpdaterTests
     }
 
     private AppUpdater Updater(string installed = "0.8.0") =>
-        new(_http, _folder, installed, _network, _services, _library.Time, _library.Log.For<AppUpdater>());
+        new(_http, _folder, installed, _network, _services, _settings, _library.Time, _library.Log.For<AppUpdater>());
 
     private string[] Files() => Directory.Exists(_folder) ? [.. Directory.GetFiles(_folder).Select(f => Path.GetFileName(f)!)] : [];
 
@@ -228,6 +232,74 @@ public sealed class AppUpdaterTests
         shell.Click(button);
         ShellHarness.PumpUntil(() => !automatic.IsOn);
         Assert.That(updater.Automatic, Is.False);
+    }
+
+    [Test]
+    public async Task OpeningTheAppAsksAtMostEverySixHoursAndDownloadsNothing()
+    {
+        var updater = Updater();
+        _network.IsUnmetered = false;
+        await updater.CheckAtOpeningAsync();
+        Assert.That(_gitHub.Requests, Is.Empty, "never over mobile data");
+
+        _network.IsUnmetered = true;
+        _gitHub.Status = HttpStatusCode.NotFound;
+        await updater.CheckAtOpeningAsync();
+        Assert.That(updater.State, Is.EqualTo(AppUpdateState.Unknown), "a failure nobody asked about is not shown");
+
+        _gitHub.Status = HttpStatusCode.OK;
+        await updater.CheckAtOpeningAsync();
+        Assert.That((updater.State, updater.IsOffered), Is.EqualTo((AppUpdateState.Available, true)));
+        Assert.That(Files(), Is.Empty);
+
+        var asked = _gitHub.Requests.Count;
+        var restarted = Updater();
+        await restarted.CheckAtOpeningAsync();
+        Assert.That(_gitHub.Requests, Has.Count.EqualTo(asked));
+        _library.Time.Advance(AppUpdater.OpeningInterval);
+        restarted.Automatic = false;
+        await restarted.CheckAtOpeningAsync();
+        Assert.That(_gitHub.Requests, Has.Count.EqualTo(asked), "the switch is off");
+        restarted.Automatic = true;
+        await restarted.CheckAtOpeningAsync();
+        Assert.That(restarted.State, Is.EqualTo(AppUpdateState.Available));
+    }
+
+    [AvaloniaTest]
+    public async Task HomeOffersTheNewVersionUntilItIsPutOff()
+    {
+        using var messages = new SnackbarQueue(_library.Time, new DesignBehaviorTests.Timeout());
+        var updater = Updater();
+        var installer = new FakeInstaller();
+        using var home = new HomeViewModel(new FakeHomeSource(), new ShellNavigator(new PageRegistry()), updates: new AppUpdateViewModel(updater, installer, messages));
+        var window = DesignTestApp.Show(new HomeView(home));
+        try
+        {
+            var card = ShellHarness.Find<Border>(window, "UpdateCard")!;
+            Assert.That(card.IsVisible, Is.False, "nothing is offered before a version is found");
+            await updater.CheckAsync();
+            ShellHarness.PumpUntil(() => card.IsVisible);
+            Assert.That(Texts(), Does.Contain("Доступна версия 0.9.0").And.Contain("Скачать").And.Contain("Позже"));
+
+            Press("UpdateAction");
+            ShellHarness.PumpUntil(() => Texts().Contains("Установить"));
+            Press("UpdateAction");
+            Assert.That(installer.Package, Does.EndWith("PocketMusic-0.9.0.apk"));
+
+            Press("UpdateLater");
+            ShellHarness.PumpUntil(() => !card.IsVisible);
+            Assert.That(Updater().IsOffered, Is.False, "the answer outlives a restart");
+            _gitHub.Version = "0.10.0";
+            await updater.CheckAsync();
+            ShellHarness.PumpUntil(() => card.IsVisible);
+
+            string[] Texts() => [.. card.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
+            void Press(string name) => ShellHarness.Find<Button>(card, name)!.RaiseEvent(new(Button.ClickEvent));
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private sealed class FakeInstaller : IAppInstaller

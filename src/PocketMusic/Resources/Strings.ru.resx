@@ -3087,9 +3087,13 @@
   <data name="Updates.Download" xml:space="preserve"><value>Скачать</value></data>
   <data name="Updates.Install" xml:space="preserve"><value>Установить</value></data>
   <data name="Updates.Automatic" xml:space="preserve"><value>Скачивать обновления автоматически</value></data>
-  <data name="Updates.AutomaticHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi приложение проверяет выпуски на GitHub. Установку подтверждаете вы.</value></data>
+  <data name="Updates.AutomaticHint" xml:space="preserve"><value>По Wi-Fi приложение само проверяет выпуски на GitHub. Установку подтверждаете вы.</value></data>
   <data name="Updates.Channel" xml:space="preserve"><value>Обновления приложения</value></data>
   <data name="Updates.ChannelDescription" xml:space="preserve"><value>Новая версия Pocket Music готова к установке</value></data>
   <data name="Updates.NotificationText" xml:space="preserve"><value>Версия {0} скачана. Нажмите, чтобы установить.</value></data>
   <data name="Updates.CannotInstall" xml:space="preserve"><value>Не удалось открыть установку</value></data>
+  <data name="Updates.Card" xml:space="preserve"><value>Доступна версия {0}</value></data>
+  <data name="Updates.CardReady" xml:space="preserve"><value>Скачана, можно установить</value></data>
+  <data name="Updates.CardDownloading" xml:space="preserve"><value>Скачиваем: {0} из {1}</value></data>
+  <data name="Updates.Later" xml:space="preserve"><value>Позже</value></data>
 </root>

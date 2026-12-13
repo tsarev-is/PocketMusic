@@ -98,8 +98,9 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
         HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
         AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null,
         EditionStore? editions = null, AffinityStore? affinities = null, TimeProvider? clock = null, HomeArtwork? artwork = null,
-        MoodChipsViewModel? moods = null, SoundModelInstaller? soundModel = null)
+        MoodChipsViewModel? moods = null, SoundModelInstaller? soundModel = null, Settings.AppUpdateViewModel? updates = null)
     {
+        Updates = updates;
         Moods = moods;
         _soundModel = soundModel;
         Clock = clock ?? TimeProvider.System;
@@ -149,6 +150,11 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     internal RecommendationActions? Recommendations { get; }
 
     internal MoodChipsViewModel? Moods { get; }
+
+    /// <summary>
+    /// The new version of the app, for its card above the sections.
+    /// </summary>
+    internal Settings.AppUpdateViewModel? Updates { get; }
 
     /// <summary>
     /// Gets the screen title.

@@ -1031,7 +1031,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             ScheduleExtractorUpdates(services.GetRequiredService<Context>(), services);
             AppUpdateScheduler.EnsureScheduled(services.GetRequiredService<Context>());
             // The package of the version that was just installed is deleted.
-            services.GetRequiredService<PocketMusic.Core.Updates.AppUpdater>();
+            _ = services.GetRequiredService<PocketMusic.Core.Updates.AppUpdater>().CheckAtOpeningAsync();
             await services.GetRequiredService<PodcastJobs>().StartAsync().ConfigureAwait(false);
             var analysisJobs = services.GetRequiredService<Analysis.AnalysisJobs>();
             services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().FileImported += () => analysisJobs.Refresh();

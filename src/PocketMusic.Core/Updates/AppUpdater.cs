@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
@@ -64,6 +65,12 @@ public enum AppUpdateState
 /// </summary>
 public sealed class AppUpdater
 {
+    /// <summary>
+    /// The least time between two checks the opening of the app starts.
+    /// </summary>
+    internal static readonly TimeSpan OpeningInterval = TimeSpan.FromHours(6);
+
+    private const string CheckedKey = "updates.checked", DismissedKey = "updates.dismissed";
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(30);
 
     private readonly HttpClient _http;
@@ -71,6 +78,7 @@ public sealed class AppUpdater
     private readonly Version? _installed;
     private readonly INetworkStatus _network;
     private readonly ExternalServices _services;
+    private readonly IAppSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger<AppUpdater> _logger;
     private readonly Lock _lock = new();
@@ -98,20 +106,24 @@ public sealed class AppUpdater
     /// <param name="services">
     /// Keeps the switch of the automatic check.
     /// </param>
+    /// <param name="settings">
+    /// Keeps the time of the last check and the version the owner put off.
+    /// </param>
     /// <param name="time">
     /// The clock of the timeouts.
     /// </param>
     /// <param name="logger">
     /// The diagnostic log.
     /// </param>
-    public AppUpdater(HttpClient http, string folder, string installedVersion, INetworkStatus network, ExternalServices services, TimeProvider time,
-        ILogger<AppUpdater> logger)
+    public AppUpdater(HttpClient http, string folder, string installedVersion, INetworkStatus network, ExternalServices services, IAppSettings settings,
+        TimeProvider time, ILogger<AppUpdater> logger)
     {
         _http = http;
         _folder = folder;
         _installed = AppRelease.ParseVersion(installedVersion);
         _network = network;
         _services = services;
+        _settings = settings;
         _time = time;
         _logger = logger;
         Look();
@@ -174,6 +186,42 @@ public sealed class AppUpdater
             _services.SetAutomaticAppUpdates(value);
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Whether Home offers the newer version: one is known and the owner has not put it off.
+    /// </summary>
+    public bool IsOffered => Version is { } version && _settings.Get(DismissedKey) != version;
+
+    /// <summary>
+    /// «Позже»: Home no longer offers this version; the next one is offered again.
+    /// </summary>
+    public void Dismiss()
+    {
+        if (Version is not { } version)
+            return;
+        _settings.Set(DismissedKey, version);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Asks for the newest release when the app is opened, over Wi-Fi and not more often than <see cref="OpeningInterval"/>. Nothing is
+    /// downloaded, and a failure changes nothing on the screen.
+    /// </summary>
+    /// <returns>
+    /// A task that completes with the check.
+    /// </returns>
+    public async Task CheckAtOpeningAsync()
+    {
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var last = long.TryParse(_settings.Get(CheckedKey), NumberStyles.None, CultureInfo.InvariantCulture, out var saved) ? saved : 0;
+        if (!Automatic || !_network.IsTariffFree || State is not (AppUpdateState.Unknown or AppUpdateState.Current or AppUpdateState.Ready) ||
+            now >= last && now - last < OpeningInterval.TotalMilliseconds)
+            return;
+        var before = State;
+        await RunAsync(() => FindAsync(automatic: true, default), default).ConfigureAwait(false);
+        if (State is AppUpdateState.Failed or AppUpdateState.NoNetwork or AppUpdateState.NotFound)
+            Set(before);
     }
 
     /// <summary>
@@ -264,6 +312,7 @@ public sealed class AppUpdater
         using var answer = new MemoryStream();
         await FetchAsync(AppRelease.Latest, answer, 2_000_000, automatic, null, token).ConfigureAwait(false);
         var release = AppRelease.Parse(answer.ToArray());
+        _settings.Set(CheckedKey, _time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
         if (_installed is null || release.Version <= _installed)
         {
             Clean(keep: null);
