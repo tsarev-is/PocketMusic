@@ -502,6 +502,14 @@ public sealed class ThemeContrastSweepTests
 
     private static Layer? PaintBehind(Visual visual, Visual? content, TopLevel top, Point point)
     {
+        if (visual is AmbientBackground)
+        {
+            // The calm default: nothing plays in color here. AmbientBackgroundTests measure the covers.
+            var backdrop = AmbientBackdrop.Of(null, top.ActualThemeVariant == ThemeVariant.Dark);
+            var y = point.Y / (top.ClientSize.Height * AmbientBackdrop.HeightShare);
+            return new(backdrop.At(point.X / top.ClientSize.Width, y), 1);
+        }
+
         var painted = default(Layer);
         // Card templates and artwork backdrops paint sibling layers below the content presenter.
         foreach (var child in visual.GetVisualChildren().OrderBy(child => child.ZIndex).TakeWhile(child => child != content).Reverse())

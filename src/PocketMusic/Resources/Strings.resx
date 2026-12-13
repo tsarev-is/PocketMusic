@@ -3060,6 +3060,6 @@
   <data name="Settings.AboutHint" xml:space="preserve"><value>Version, privacy, licenses</value></data>
   <data name="Settings.CoversAndAnalysis" xml:space="preserve"><value>Covers and analysis</value></data>
   <data name="Settings.Autoplay" xml:space="preserve"><value>Autoplay</value></data>
-  <data name="Settings.CoverAccentHint" xml:space="preserve"><value>Buttons and switches take their color from the track artwork</value></data>
+  <data name="Settings.CoverAccentHint" xml:space="preserve"><value>The background, buttons and switches take their color from the track artwork</value></data>
   <data name="Settings.CurrentOutput" xml:space="preserve"><value>Now: {0}</value></data>
 </root>

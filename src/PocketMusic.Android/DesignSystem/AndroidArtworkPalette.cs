@@ -53,6 +53,9 @@ internal sealed class AndroidArtworkPalette(ILogger<AndroidArtworkPalette> logge
             return new(Rgb.FromBytes((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255), s.Population / total);
         }
         token.ThrowIfCancellationRequested();
-        return new(Convert(palette!.VibrantSwatch), Convert(palette.MutedSwatch), Convert(palette.DominantSwatch));
+        return new(Convert(palette!.VibrantSwatch), Convert(palette.MutedSwatch), Convert(palette.DominantSwatch))
+        {
+            Swatches = [.. palette.Swatches.Select(Convert).OfType<Swatch>()],
+        };
     }
 }

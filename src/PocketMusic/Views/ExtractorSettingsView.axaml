@@ -3,7 +3,7 @@
              xmlns:vm="using:PocketMusic.ViewModels"
              x:Class="PocketMusic.Views.ExtractorSettingsView"
              x:DataType="vm:ExtractorSettingsViewModel"
-             Background="{DynamicResource Bg.Base}">
+             Background="Transparent">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.16}" MaxWidth="{StaticResource Size.AccessContent}">
             <StackPanel Spacing="{StaticResource Space.8}">

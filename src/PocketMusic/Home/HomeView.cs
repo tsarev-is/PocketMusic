@@ -75,7 +75,10 @@ public sealed partial class HomeView : Grid
         _header.RenderTransform = _headerShift;
         _header.VerticalAlignment = VerticalAlignment.Top;
         _header.ZIndex = 1;
+        // The shelves scroll under the header: it hides them with its own piece of the backdrop.
         _header.Role(Panel.BackgroundProperty, "Bg.Base");
+        _header.ClipToBounds = true;
+        _header.Children.Insert(0, new AmbientBackground(Ui.Ambient, this));
 
         var continueTitle = Ui.Text(ShellTexts.Continue, "Title2");
         AutomationProperties.SetHeadingLevel(continueTitle, 2);

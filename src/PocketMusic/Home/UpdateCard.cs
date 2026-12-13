@@ -25,7 +25,7 @@ internal sealed class UpdateCard : Border
         Margin = new Thickness(16, 0);
         Padding = new Thickness(16, 12);
         CornerRadius = new CornerRadius(10);
-        this.Role(BackgroundProperty, "Surface1");
+        this.Role(BackgroundProperty, "Surface.Card");
         _action = Ui.Button("", async () => await model.RunAsync(), "primary");
         _action.Name = "UpdateAction";
         _later = Ui.Button(Strings.Updates_Later, model.Dismiss, "secondary");

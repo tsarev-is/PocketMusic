@@ -15,6 +15,7 @@ internal static class Ui
 {
     internal static T? Service<T>() where T : class => App.Services?.GetService<T>();
     internal static IMotionPreferences? Preferences => (Application.Current as App)?.Motion;
+    internal static AmbientColors? Ambient => (Application.Current as App)?.Theme?.Ambient;
     internal static bool Animations => Preferences?.AnimationsEnabled ?? true;
 
     internal static TextBlock Text(string text, string style = "Body", int lines = 1)

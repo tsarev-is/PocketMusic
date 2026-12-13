@@ -173,12 +173,15 @@ public sealed class MiniPlayerView : Border
     /// <summary>
     /// Mixes <c>surface1</c> with 12 % of the accent; the change runs 400 ms.
     /// </summary>
-    public void UpdateTint()
+    /// <param name="accent">
+    /// The accent, or <see langword="null"/> for the one on the screen.
+    /// </param>
+    public void UpdateTint(Rgb? accent = null)
     {
         if (this.TryFindResource("Surface1", ActualThemeVariant, out var surface) && surface is ISolidColorBrush s
-            && this.TryFindResource("Accent", ActualThemeVariant, out var accent) && accent is ISolidColorBrush a)
+            && this.TryFindResource("Accent", ActualThemeVariant, out var shown) && shown is ISolidColorBrush a)
         {
-            var mixed = MiniPlayerTint.Of(ToRgb(s.Color), ToRgb(a.Color));
+            var mixed = MiniPlayerTint.Of(ToRgb(s.Color), accent ?? ToRgb(a.Color));
             Background = new SolidColorBrush(Color.FromRgb(Byte(mixed.R), Byte(mixed.G), Byte(mixed.B)));
         }
     }

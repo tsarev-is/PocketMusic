@@ -202,7 +202,7 @@ public sealed class DiscographyPages(IServiceProvider services)
                 },
             },
         };
-        panel.Role(Border.BackgroundProperty, "Surface1");
+        panel.Role(Border.BackgroundProperty, "Surface.Card");
         panel.Role(Border.BorderBrushProperty, "Line.Divider");
         return panel;
     }

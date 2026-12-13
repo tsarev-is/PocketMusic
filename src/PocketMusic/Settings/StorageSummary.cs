@@ -48,7 +48,7 @@ internal sealed class StorageSummary : Border
         _model = model;
         _large = open is null;
         Name = "StorageSummary";
-        this.Role(BackgroundProperty, "Surface1");
+        this.Role(BackgroundProperty, "Surface.Card");
         this.Role(CornerRadiusProperty, "Radius.Hero");
         ClipToBounds = true;
         this.Role(FontScaleProperty, "Font.Scale");

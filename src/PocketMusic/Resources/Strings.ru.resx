@@ -3090,6 +3090,6 @@
   <data name="Settings.AboutHint" xml:space="preserve"><value>Версия, приватность, лицензии</value></data>
   <data name="Settings.CoversAndAnalysis" xml:space="preserve"><value>Обложки и анализ</value></data>
   <data name="Settings.Autoplay" xml:space="preserve"><value>Автопродолжение</value></data>
-  <data name="Settings.CoverAccentHint" xml:space="preserve"><value>Кнопки и переключатели в цвет обложки трека</value></data>
+  <data name="Settings.CoverAccentHint" xml:space="preserve"><value>Фон, кнопки и переключатели берут цвет из обложки трека</value></data>
   <data name="Settings.CurrentOutput" xml:space="preserve"><value>Сейчас: {0}</value></data>
 </root>

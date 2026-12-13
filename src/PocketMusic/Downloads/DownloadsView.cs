@@ -59,7 +59,6 @@ public sealed class DownloadsView : Grid
         RowDefinitions = new RowDefinitions("Auto,*");
 
         var header = new StackPanel { Spacing = 8 };
-        header.Role(Panel.BackgroundProperty, "Bg.Base");
         header.Children.Add(new RootHeader(DownloadTexts.Downloads, "RootHeader"));
         _downloadsSegment = Ui.Segment(DownloadTexts.Downloads, "SegmentDownloads", () => model.SelectSegment(DownloadSegment.Downloads));
         _wishlistSegment = Ui.Segment(DownloadTexts.Wishlist, "SegmentWishlist", () => model.SelectSegment(DownloadSegment.Wishlist));

@@ -25,7 +25,7 @@ public sealed class SettingsCard : Border
     /// </param>
     public SettingsCard(params Control[] rows)
     {
-        this.Role(BackgroundProperty, "Surface1");
+        this.Role(BackgroundProperty, "Surface.Card");
         this.Role(CornerRadiusProperty, "Radius.Hero");
         ClipToBounds = true;
         SetValue(SettingsRow.InsetProperty, Inset);

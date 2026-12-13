@@ -3,7 +3,7 @@
              xmlns:vm="using:PocketMusic.ViewModels"
              x:Class="PocketMusic.Views.OutboundLogView"
              x:DataType="vm:OutboundLogViewModel"
-             Background="{DynamicResource Bg.Base}">
+             Background="Transparent">
     <Grid RowDefinitions="Auto,*" Margin="{StaticResource Space.M}" RowSpacing="{StaticResource Space.16}" MaxWidth="{StaticResource Size.AccessContent}">
         <StackPanel Spacing="{StaticResource Space.16}">
             <TextBlock x:Name="StatusText" Classes="TextBody" Text="{Binding Message}" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"

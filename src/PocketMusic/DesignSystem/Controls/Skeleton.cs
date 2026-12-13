@@ -25,7 +25,7 @@ public sealed class Skeleton : Border
         this.preferences = preferences ?? Ui.Preferences;
         MinHeight = 48;
         CornerRadius = new(6);
-        this.Role(BackgroundProperty, "Surface1");
+        this.Role(BackgroundProperty, "Surface.Card");
         AttachedToVisualTree += (_, _) => { if (this.preferences != null) this.preferences.Changed += Update; Update(); };
         DetachedFromVisualTree += (_, _) => { if (this.preferences != null) this.preferences.Changed -= Update; Shimmering = false; };
     }

@@ -78,6 +78,7 @@ public sealed class ShellView : UserControl, IShellSurface
     internal NowPlayingSheet? PlayerSheet { get; private set; }
     private LyricsView? _lyrics;
     private bool _fullScreen;
+    private Control? _colored;
     private IDisposable? _lyricsCover;
     private SnackbarHost? _snackbarHost;
     private BottomSheet? _importBottomSheet;
@@ -112,7 +113,7 @@ public sealed class ShellView : UserControl, IShellSurface
         // The row menu is modal over the sheet of the queue the way a sheet is over the page: the host shows the screen reader
         // only the open menu, and the sheet under it is out of reach of touch.
         _rowSheets.Page = _sheets;
-        Content = new Grid { Children = { _rowSheets, _carLayer, _aboveSheets } };
+        Content = new Grid { Children = { new AmbientBackground(Ui.Ambient), _rowSheets, _carLayer, _aboveSheets } };
         _rowSheets.Closed += _ => LastQueueRowMenu = null;
         _insets.Changed += ApplyInsets;
         SizeChanged += (_, _) => ApplyInsets();
@@ -263,6 +264,7 @@ public sealed class ShellView : UserControl, IShellSurface
         // Drawing behind the bars changes the window flags; the bars get their look again after that.
         ActualThemeVariantChanged += OnBarsThemeChanged;
         ApplySystemBars();
+        if ((Application.Current as App)?.Theme is { } theme) theme.AccentChanged += TintMiniPlayer;
         (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Attach(_topLevel);
         (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Attach(_topLevel);
         Connect();
@@ -272,6 +274,8 @@ public sealed class ShellView : UserControl, IShellSurface
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         ActualThemeVariantChanged -= OnBarsThemeChanged;
+        if ((Application.Current as App)?.Theme is { } theme) theme.AccentChanged -= TintMiniPlayer;
+        FollowPageColors(null);
         Disconnect();
         if (_topLevel is not null)
         {
@@ -627,6 +631,7 @@ public sealed class ShellView : UserControl, IShellSurface
         if (model.CarMode is { } car)
             car.Controller.PropertyChanged += OnCarChanged;
         _sheets.Closed += OnSheetClosed;
+        FollowPageColors(model.SelectedTab.Stack.Top.View);
         UpdateCovered();
         ApplyInsets();
     }
@@ -768,6 +773,7 @@ public sealed class ShellView : UserControl, IShellSurface
         }
 
         to.IsVisible = true;
+        FollowPageColors(model.SelectedTab.Stack.Top.View);
         HostStatus();
         Run(new PageTransition(kind), from, to);
     }
@@ -825,6 +831,8 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             panel.Children.Add(Adopt(toView));
         }
+
+        if (tab.IsSelected) FollowPageColors(toView);
 
         // The page now on top may take the whole screen, or the one that did has gone.
         UpdateCovered();
@@ -898,6 +906,26 @@ public sealed class ShellView : UserControl, IShellSurface
     }
 
     private void OnBarsThemeChanged(object? sender, EventArgs e) => ApplySystemBars();
+
+    private void TintMiniPlayer(Core.Presentation.Color.Rgb accent) => _mini?.UpdateTint(accent);
+
+    // The page on top may bring the colors of its cover later, when the cover has been read.
+    private void FollowPageColors(Control? page)
+    {
+        if (_colored != page)
+        {
+            if (_colored is { } old) old.PropertyChanged -= OnPagePropertyChanged;
+            if (page is not null) page.PropertyChanged += OnPagePropertyChanged;
+            _colored = page;
+        }
+
+        Ui.Ambient?.SetPage(page?.GetValue(AmbientBackground.PageColorsProperty));
+    }
+
+    private void OnPagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == AmbientBackground.PageColorsProperty) FollowPageColors(_colored);
+    }
 
     private void ApplySystemBars() =>
         Ui.Service<HostAppearance>()?.ApplyBars(_model?.IsNowPlayingOpen == true || _fullScreen || ActualThemeVariant == ThemeVariant.Dark);

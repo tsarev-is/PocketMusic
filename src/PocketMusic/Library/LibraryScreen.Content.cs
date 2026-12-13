@@ -326,7 +326,7 @@ public sealed partial class LibraryScreen
         if (model.Target is AlbumRef or ArtistRef)
         {
             var cover = info.Cover ?? (await actions.Catalogue.CoversAsync(info.Id, info.Kind)).FirstOrDefault();
-            ApplyHeaderColor(header, info.Title, cover);
+            ApplyHeaderColor(header, cover);
         }
         items.Add(header);
         if (model.Target is ArtistRef a)
@@ -363,20 +363,10 @@ public sealed partial class LibraryScreen
         }
     }
 
-    private void ApplyHeaderColor(StackPanel header, string name, string? cover)
+    // The accent of the header and the backdrop of the page follow the cover of the album or the photo of the artist.
+    private void ApplyHeaderColor(StackPanel header, string? cover)
     {
         var scope = (Application.Current as App)?.Theme.ForScreen(header);
-        void Paint(Core.Presentation.Color.Rgb rgb)
-        {
-            var tint = Color.FromUInt32(0x50000000 | rgb.Packed);
-            header.Background = new LinearGradientBrush
-            {
-                StartPoint = new(0, 0, RelativeUnit.Relative),
-                EndPoint = new(0, 1, RelativeUnit.Relative),
-                GradientStops = [new(tint, 0), new(Color.FromArgb(0, tint.R, tint.G, tint.B), 1)],
-            };
-        }
-        Paint(Core.Presentation.Color.ArtworkScrim.AlbumColor(name));
         if (cover != null && Ui.Service<IArtworkPalette>() is { } palette && Ui.Service<Core.Library.Artwork.ThumbnailCache>() is { } thumbnails)
         {
             async Task Load()
@@ -388,7 +378,7 @@ public sealed partial class LibraryScreen
                 });
                 if (colors == null) return;
                 scope?.Set(colors);
-                if ((colors.Vibrant ?? colors.Dominant ?? colors.Muted) is { } swatch) Paint(swatch.Color);
+                SetValue(AmbientBackground.PageColorsProperty, colors);
             }
 
             Task? pending = null;

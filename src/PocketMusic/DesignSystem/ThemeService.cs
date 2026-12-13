@@ -36,6 +36,16 @@ public sealed class ThemeService
     public AccentScope Global { get; }
 
     /// <summary>
+    /// Gets the colors of the backdrop under every screen.
+    /// </summary>
+    public AmbientColors Ambient { get; }
+
+    /// <summary>
+    /// Raised with the new application accent when the cover, the theme or the setting changes it.
+    /// </summary>
+    internal event Action<Rgb>? AccentChanged;
+
+    /// <summary>
     /// Restores the saved theme and creates the application accent scope.
     /// </summary>
     public ThemeService(Application app, ISettingsStore settings, Action<Appearance>? nativeTheme = null, TimeProvider? clock = null)
@@ -46,6 +56,8 @@ public sealed class ThemeService
         this.nativeTheme = nativeTheme;
         ApplyTheme(ToAppearance(settings.Get(SettingsKeys.Theme)));
         Global = new AccentScope(this, app.Resources);
+        Ambient = new AmbientColors(page => AmbientBackdrop.Of(ArtworkEnabled ? page ?? Global.Palette : null, app.ActualThemeVariant == ThemeVariant.Dark));
+        Ambient.Refresh(false);
         app.ActualThemeVariantChanged += (_, _) => Refresh();
         settings.Changed += OnSettingsChanged;
     }
@@ -137,6 +149,11 @@ public sealed class ThemeService
         private long revision;
         private bool disposed;
 
+        /// <summary>
+        /// Gets the colors of the cover the accent was taken from.
+        /// </summary>
+        internal ArtworkPalette? Palette => palette;
+
         internal AccentScope(ThemeService owner, IResourceDictionary resources, Control? screen = null)
         {
             this.owner = owner;
@@ -206,6 +223,11 @@ public sealed class ThemeService
                 StopTimer();
             }
             Paint();
+            if (screen is null && owner.Global is not null)
+            {
+                owner.Ambient.Refresh(animate);
+                owner.AccentChanged?.Invoke(target);
+            }
         }
 
         private void StopTimer()

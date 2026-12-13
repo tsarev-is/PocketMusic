@@ -165,7 +165,7 @@ public sealed partial class DesignResourceTests
                 Assert.That(sheet.CornerRadius, Is.EqualTo(window.FindResource("Radius.Sheet")));
                 Assert.That(sheet.Background, Is.EqualTo(window.FindResource(ThemeVariant.Light, "Surface2")));
                 Assert.That(card.CornerRadius, Is.EqualTo(window.FindResource("Radius.Card")));
-                Assert.That(face.Background, Is.EqualTo(window.FindResource(ThemeVariant.Light, "Surface1")));
+                Assert.That(face.Background, Is.EqualTo(window.FindResource(ThemeVariant.Light, "Surface.Card")));
                 Assert.That(track.MinHeight, Is.EqualTo(window.FindResource("Size.TrackRow")));
                 Assert.That(action.MinWidth, Is.EqualTo(window.FindResource("Size.Touch")));
                 Assert.That(chip.CornerRadius, Is.EqualTo(window.FindResource("Radius.Chip")));

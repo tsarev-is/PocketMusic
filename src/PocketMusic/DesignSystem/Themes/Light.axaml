@@ -1,6 +1,8 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <SolidColorBrush x:Key="Bg.Base" Color="#FFFFFF" />
     <SolidColorBrush x:Key="Surface1" Color="#F4F5F7" />
+    <!-- A veil the size of Surface1 over the plain background: a card on a page takes the hue of the backdrop. -->
+    <SolidColorBrush x:Key="Surface.Card" Color="#0C34405E" />
     <SolidColorBrush x:Key="Surface2" Color="#ECEEF2" />
     <SolidColorBrush x:Key="Surface.OnSheet" Color="#808895" />
     <SolidColorBrush x:Key="Surface.OnSheet.Pressed" Color="#777F8C" />

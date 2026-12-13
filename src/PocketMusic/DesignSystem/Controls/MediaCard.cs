@@ -11,6 +11,6 @@ public class MediaCard : ItemSurface
     protected internal MediaCard(string title, bool useSurface = true) : base(title)
     {
         Classes.Add("card");
-        if (useSurface) this.Role(BackgroundProperty, "Surface1");
+        if (useSurface) this.Role(BackgroundProperty, "Surface.Card");
     }
 }

@@ -181,7 +181,7 @@ internal sealed class ShelfHint : Border
         CornerRadius = new(10);
         Padding = new(16);
         MinHeight = glyph is null ? 160 : EditionCard.ReservedHeight;
-        this.Role(BackgroundProperty, "Surface1");
+        this.Role(BackgroundProperty, "Surface.Card");
         var content = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
         if (glyph is not null)
         {
