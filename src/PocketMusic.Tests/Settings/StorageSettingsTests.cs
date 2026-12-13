@@ -24,6 +24,7 @@ public sealed class StorageSettingsTests
         var storage = new StorageSettings(library.Writer, library.Storage, fixture.Files, library.Purger, cache);
 
         var usage = await storage.ReadUsageAsync();
+        Assert.That(usage.TotalBytes, Is.GreaterThanOrEqualTo(usage.FreeBytes).And.GreaterThan(0), "the size of the volume");
         Assert.That(SettingsText.Usage(usage.CollectionBytes, usage.TrackCount), Is.EqualTo("42,1 ГБ · 1 трек"));
         Assert.That(SettingsText.Usage(42_100_000_000, 5120), Is.EqualTo("42,1 ГБ · 5\u00a0120 треков"));
         Assert.That(SettingsText.Size(18_300_000_000), Is.EqualTo("18,3 ГБ"));

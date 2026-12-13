@@ -27,9 +27,7 @@ internal static class LicenseViews
     {
         var items = Entries().Select(entry => (Control)new SettingsRow(entry.Name, Strings.SettingsOpen,
             () => navigator.Open(new SettingsLicenseRef(entry))) { Value = $"{entry.Version} · {entry.Spdx}" });
-        var list = new StackPanel();
-        list.Children.AddRange(items);
-        return SettingsLayout.Page(Strings.SettingsLicenses, list);
+        return SettingsLayout.CardPage(Strings.SettingsLicenses, new SettingsCard([.. items]));
     }
 
     internal static Control Text(LicenseEntry entry)

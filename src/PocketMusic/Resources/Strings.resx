@@ -3064,4 +3064,15 @@
   <data name="Updates.CardReady" xml:space="preserve"><value>Downloaded, ready to install</value></data>
   <data name="Updates.CardDownloading" xml:space="preserve"><value>Downloading: {0} of {1}</value></data>
   <data name="Updates.Later" xml:space="preserve"><value>Later</value></data>
+  <data name="Settings.PhoneMusic" xml:space="preserve"><value>Music on this phone</value></data>
+  <data name="Settings.FreeSpace" xml:space="preserve"><value>{0} free</value></data>
+  <data name="Settings.Sound" xml:space="preserve"><value>Sound</value></data>
+  <data name="Settings.SoundHint" xml:space="preserve"><value>Equalizer, volume, transitions</value></data>
+  <data name="Settings.Volume" xml:space="preserve"><value>Volume</value></data>
+  <data name="Settings.Transitions" xml:space="preserve"><value>Transitions</value></data>
+  <data name="Settings.Filters" xml:space="preserve"><value>Filters</value></data>
+  <data name="Settings.SourcesHint" xml:space="preserve"><value>YouTube, SoundCloud and others</value></data>
+  <data name="Settings.More" xml:space="preserve"><value>More</value></data>
+  <data name="Settings.AboutHint" xml:space="preserve"><value>Version, privacy, licenses</value></data>
+  <data name="Settings.CoversAndAnalysis" xml:space="preserve"><value>Covers and analysis</value></data>
 </root>

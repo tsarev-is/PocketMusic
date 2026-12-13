@@ -19,7 +19,7 @@ internal static class PodcastStorage
         var section = new StackPanel();
         SettingsRow retention = null!;
         retention = new SettingsRow(Strings.Podcasts_DeletePlayed, Strings.SettingsChoice, Choose);
-        var remove = new SettingsRow(Strings.Podcasts_DeleteDownloads, Strings.SettingsOpen, Confirm);
+        var remove = new SettingsRow(Strings.Podcasts_DeleteDownloads, Strings.SettingsAction, Confirm) { IsAction = true };
         section.Children.AddRange([size, retention, remove]);
         section.AttachedToVisualTree += (_, _) => { downloads.Changed += Changed; _ = UpdateAsync(); };
         section.DetachedFromVisualTree += (_, _) => downloads.Changed -= Changed;

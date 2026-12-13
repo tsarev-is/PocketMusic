@@ -16,6 +16,11 @@ public static class Icons
     public const string Album = "\ue019";
 
     /// <summary>
+    /// Material symbol all_inclusive (U+EB3D).
+    /// </summary>
+    public const string AllInclusive = "\ueb3d";
+
+    /// <summary>
     /// Material symbol arrow_back (U+E5C4).
     /// </summary>
     public const string ArrowBack = "\ue5c4";
@@ -24,6 +29,11 @@ public static class Icons
     /// Material symbol audio_file (U+EB82).
     /// </summary>
     public const string AudioFile = "\ueb82";
+
+    /// <summary>
+    /// Material symbol auto_awesome (U+E65F).
+    /// </summary>
+    public const string AutoAwesome = "\ue65f";
 
     /// <summary>
     /// Material symbol bar_chart (U+E26B).
@@ -78,6 +88,11 @@ public static class Icons
     public const string Delete = "\ue92e";
 
     /// <summary>
+    /// Material symbol directions_car (U+EFF7).
+    /// </summary>
+    public const string DirectionsCar = "\ueff7";
+
+    /// <summary>
     /// Material symbol download (U+F090).
     /// </summary>
     public const string Download = "\uf090";
@@ -101,6 +116,11 @@ public static class Icons
     /// Material symbol expand_more (U+E5CF).
     /// </summary>
     public const string ExpandMore = "\ue5cf";
+
+    /// <summary>
+    /// Material symbol fact_check (U+F0C5).
+    /// </summary>
+    public const string FactCheck = "\uf0c5";
 
     /// <summary>
     /// Material symbol favorite (U+E87E).
@@ -131,6 +151,11 @@ public static class Icons
     /// Material symbol headphones (U+F01F).
     /// </summary>
     public const string Headphones = "\uf01f";
+
+    /// <summary>
+    /// Material symbol high_quality (U+E024).
+    /// </summary>
+    public const string HighQuality = "\ue024";
 
     /// <summary>
     /// Material symbol home (U+E9B2).
@@ -176,6 +201,11 @@ public static class Icons
     /// Material symbol music_note (U+E405).
     /// </summary>
     public const string MusicNote = "\ue405";
+
+    /// <summary>
+    /// Material symbol palette (U+E40A).
+    /// </summary>
+    public const string Palette = "\ue40a";
 
     /// <summary>
     /// Material symbol pause (U+E034).
@@ -288,9 +318,24 @@ public static class Icons
     public const string Timer = "\ue425";
 
     /// <summary>
+    /// Material symbol tune (U+E429).
+    /// </summary>
+    public const string Tune = "\ue429";
+
+    /// <summary>
     /// Material symbol undo (U+E166).
     /// </summary>
     public const string Undo = "\ue166";
+
+    /// <summary>
+    /// Material symbol upload_file (U+E9FC).
+    /// </summary>
+    public const string UploadFile = "\ue9fc";
+
+    /// <summary>
+    /// Material symbol visibility_off (U+E8F5).
+    /// </summary>
+    public const string VisibilityOff = "\ue8f5";
 
     /// <summary>
     /// Material symbol volume_up (U+E050).
@@ -301,4 +346,9 @@ public static class Icons
     /// Material symbol warning (U+F083).
     /// </summary>
     public const string Warning = "\uf083";
+
+    /// <summary>
+    /// Material symbol wifi (U+E63E).
+    /// </summary>
+    public const string Wifi = "\ue63e";
 }

@@ -17,6 +17,16 @@ public sealed class SettingsRow : Grid
         AvaloniaProperty.Register<SettingsRow, double>("FontScale", 1);
 
     /// <summary>
+    /// The space between the sides of a row and its content, inherited from the surface the rows stand on (see <see cref="SettingsCard"/>):
+    /// the press fill reaches the sides, the texts do not.
+    /// </summary>
+    public static readonly AttachedProperty<double> InsetProperty =
+        AvaloniaProperty.RegisterAttached<SettingsRow, Control, double>("Inset", inherits: true);
+
+    // The glyph of the chevron has its own empty margin: the visible arrow ends where the switches end.
+    private const double ChevronOverhang = 6;
+
+    /// <summary>
     /// Allows the displayed switch state to follow a view model binding.
     /// </summary>
     public static readonly DirectProperty<SettingsRow, bool> IsOnProperty =
@@ -34,7 +44,8 @@ public sealed class SettingsRow : Grid
     private readonly string? _onLabel;
     private readonly string? _offLabel;
     private readonly Control _trailing;
-    private readonly PmIcon? _chevron;
+    private PmIcon? _chevron;
+    private PmIcon? _icon;
     private string? _current;
     private string? _detail;
     private Control? _action;
@@ -65,10 +76,7 @@ public sealed class SettingsRow : Grid
         {
             _value.Classes.Remove("TextBody");
             _value.Classes.Add("TextSubhead");
-            _chevron = new PmIcon { Text = Icons.ChevronRight, FontSize = 24, VerticalAlignment = VerticalAlignment.Center };
-            _chevron.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-            AutomationProperties.SetAccessibilityView(_chevron, AccessibilityView.Raw);
-            _layout.Children.Add(_chevron);
+            AddChevron();
         }
         _trailing = onLabel is null ? _valueSlot : _switch;
         _layout.Children.Add(_trailing);
@@ -95,6 +103,54 @@ public sealed class SettingsRow : Grid
     /// The row surface focused by accessibility or when a sheet closes.
     /// </summary>
     public Control FocusTarget => _content;
+
+    /// <summary>
+    /// The decorative glyph before the label, one of <see cref="Icons"/>.
+    /// </summary>
+    public string? Icon
+    {
+        get => _icon?.Text;
+        set
+        {
+            if (Icon == value) return;
+            if (_icon is null)
+            {
+                _icon = new PmIcon { VerticalAlignment = VerticalAlignment.Center };
+                _icon.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+                _layout.Children.Add(_icon);
+            }
+            _icon.Text = value;
+            _icon.IsVisible = value is not null;
+            ArrangeValue(GetValue(FontScaleProperty));
+        }
+    }
+
+    /// <summary>
+    /// Shows the arrow of a row that opens a page or a sheet.
+    /// </summary>
+    public bool OpensPage
+    {
+        get => _chevron is not null;
+        init
+        {
+            if (!value || _chevron is not null) return;
+            _value.Classes.Remove("TextBody");
+            _value.Classes.Add("TextSubhead");
+            AddChevron();
+            ArrangeValue(GetValue(FontScaleProperty));
+        }
+    }
+
+    /// <summary>
+    /// Shows the label in the accent: the row does something at once instead of opening or switching.
+    /// </summary>
+    public bool IsAction
+    {
+        init
+        {
+            if (value) _label.Role(TextBlock.ForegroundProperty, "Accent");
+        }
+    }
 
     /// <summary>
     /// The label of the row, also the start of its accessible name.
@@ -183,7 +239,6 @@ public sealed class SettingsRow : Grid
         if (_content is ItemSurface button && ReferenceEquals(button.Content, _layout))
         {
             button.Content = null;
-            _layout.Margin = new Thickness(0, 8);
             Children.Add(_layout);
         }
         action.HorizontalAlignment = HorizontalAlignment.Right;
@@ -219,6 +274,7 @@ public sealed class SettingsRow : Grid
     {
         base.OnPropertyChanged(change);
         if (change.Property == FontScaleProperty) ArrangeValue(GetValue(FontScaleProperty));
+        if (change.Property == InsetProperty) ArrangeInset();
     }
 
     /// <summary>
@@ -257,25 +313,53 @@ public sealed class SettingsRow : Grid
         ArrangeValue(GetValue(FontScaleProperty));
     }
 
+    private void AddChevron()
+    {
+        _chevron = new PmIcon { Text = Icons.ChevronRight, FontSize = 24, VerticalAlignment = VerticalAlignment.Center };
+        _chevron.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        AutomationProperties.SetAccessibilityView(_chevron, AccessibilityView.Raw);
+        _layout.Children.Add(_chevron);
+    }
+
+    private void ArrangeInset()
+    {
+        var inset = GetValue(InsetProperty);
+        var end = _chevron is null || inset == 0 ? inset : inset - ChevronOverhang;
+        if (_content is RowInfo info)
+            info.Padding = new Thickness(inset, 8, _action is null ? end : 0, 8);
+        else if (_content is ItemSurface surface)
+            surface.Padding = new Thickness(inset, 8, end, 8);
+
+        // With an action of its own the texts stand beside the press surface and keep the same insets.
+        _layout.Margin = _layout.Parent == this ? new Thickness(inset, 8, 0, 8) : default;
+        if (_action is Button { Padding: var padding } && inset > 0)
+            _action.Margin = new Thickness(Math.Max(0, inset - padding.Left), 0, Math.Max(0, inset - padding.Right), 0);
+    }
+
     private void ArrangeValue(double scale)
     {
         var stacked = (PlaceValueBelowLabel || scale >= 1.5) && _trailing == _valueSlot;
         var hasTrailingValue = _trailing == _valueSlot && (_valueSlot.Children.Count > 1 || _value.IsVisible);
+        var first = _icon is { IsVisible: true } ? 1 : 0;
         var columns = hasTrailingValue ? "3*,2*" : "*,Auto";
-        _layout.ColumnDefinitions = new((stacked ? "*" : columns) + (_chevron is null ? "" : ",Auto"));
+        _layout.ColumnDefinitions = new((first == 0 ? "" : "Auto,") + (stacked ? "*" : columns) + (_chevron is null ? "" : ",Auto"));
         var rows = stacked ? "Auto,Auto" : "Auto";
         _layout.RowDefinitions = new(_rowActionLabel is null ? rows : rows + ",Auto");
+        SetColumn(_labels, first);
+        if (_icon is not null)
+            SetRowSpan(_icon, _layout.RowDefinitions.Count);
         if (_rowActionLabel is not null)
         {
             SetRow(_rowActionLabel, stacked ? 2 : 1);
-            SetColumnSpan(_rowActionLabel, _layout.ColumnDefinitions.Count);
+            SetColumn(_rowActionLabel, first);
+            SetColumnSpan(_rowActionLabel, _layout.ColumnDefinitions.Count - first);
         }
         if (_chevron is not null)
         {
-            SetColumn(_chevron, stacked ? 1 : 2);
+            SetColumn(_chevron, first + (stacked ? 1 : 2));
             SetRowSpan(_chevron, stacked ? 2 : 1);
         }
-        SetColumn(_trailing, stacked ? 0 : 1);
+        SetColumn(_trailing, first + (stacked ? 0 : 1));
         SetRow(_trailing, stacked ? 1 : 0);
         _trailing.HorizontalAlignment = _trailing == _switch ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         _value.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
@@ -284,6 +368,7 @@ public sealed class SettingsRow : Grid
             _placeholder.HorizontalAlignment = _value.HorizontalAlignment;
             _valueSlot.MinHeight = 20 * scale * _reservedLines;
         }
+        ArrangeInset();
         if (_action is null) return;
         var stackAction = scale >= 1.5;
         ColumnDefinitions = new(stackAction ? "*" : "*,Auto");

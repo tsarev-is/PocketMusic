@@ -18,7 +18,7 @@ using PocketMusic.Texts;
 namespace PocketMusic.Recommendations;
 
 /// <summary>
-/// The group «Рекомендации» of the settings: the slider, the filters, «Не играть никогда» and «Сбросить профиль».
+/// The cards of the page «Рекомендации»: what plays, the filters with «Не играть никогда», and «Сбросить профиль».
 /// </summary>
 internal sealed class RecommendationSettingsGroup : StackPanel
 {
@@ -29,6 +29,7 @@ internal sealed class RecommendationSettingsGroup : StackPanel
     {
         _model = model;
         Name = "RecommendationSettings";
+        Spacing = 12;
         _novelty = Row(RecommendationTexts.NoveltyTitle, "NoveltyRow", OpenNovelty);
         _novelty.PlaceValueBelowLabel = true;
         _versions = Row(RecommendationTexts.Versions, "VersionsRow", OpenVersions);
@@ -38,14 +39,15 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         _years = Row(RecommendationTexts.Years, "YearsRow", OpenYears);
         _voice = Row(RecommendationTexts.Voice, "VoiceRow", OpenVoice);
         _never = Row(RecommendationTexts.NeverPlay, "NeverRow", model.OpenNever);
-        var reset = new SettingsRow(RecommendationTexts.Reset, Strings.SettingsAction, OpenReset) { Name = "ResetProfileRow" };
-        Children.AddRange([SettingsLayout.Heading(RecommendationTexts.Title, "Title2", 2), _novelty,
-            NetworkTrackSettingsRows.Mode(model.Actions.Settings, model.Actions.RunAsync, NetworkTrackTexts.Title), _versions, _languages, _years, _voice, _never, reset]);
+        var reset = new SettingsRow(RecommendationTexts.Reset, Strings.SettingsAction, OpenReset) { Name = "ResetProfileRow", IsAction = true };
+        var playing = new SettingsCard(_novelty, NetworkTrackSettingsRows.Mode(model.Actions.Settings, model.Actions.RunAsync, NetworkTrackTexts.Title));
+        Children.AddRange([playing, SettingsLayout.SectionHeading(Strings.Settings_Filters),
+            new SettingsCard(_versions, _languages, _years, _voice, _never), new SettingsCard(reset)]);
         if (model.Sound is { } analysis)
         {
             var sound = Row(SoundTexts.Title, "SoundAnalysisRow", model.OpenSound);
             sound.PlaceValueBelowLabel = true;
-            Children.Insert(Children.IndexOf(reset), sound);
+            playing.Children.Add(sound);
             void ShowStatus() => sound.Value = analysis.Status;
             ShowStatus();
             ViewLifetime.Observe(this, analysis, _ => ShowStatus());

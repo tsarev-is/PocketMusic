@@ -283,7 +283,8 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     private int _cacheRequest;
     private int _statusRequest;
     private readonly SettingsRefreshDelay _libraryRefresh = new(clock);
-    private bool _observing;
+    private int _observers;
+    private SettingsParts _parts = SettingsParts.All;
 
     /// <summary>
     /// The current ReplayGain mode.
@@ -377,11 +378,15 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     public IReadOnlyList<BackupPartStatus> Status { get; private set; } = [];
 
     /// <summary>
-    /// Starts updating the page while it is attached.
+    /// Starts updating a page while it is attached.
     /// </summary>
-    public void StartObserving()
+    /// <param name="parts">
+    /// What the page shows: only these are read, now and after later changes.
+    /// </param>
+    public void StartObserving(SettingsParts parts = SettingsParts.All)
     {
-        _observing = true;
+        // Two pages overlap during a transition: the second adds its parts, and neither stops the other.
+        _parts = _observers++ == 0 ? parts : _parts | parts;
         settings.Changed += OnSettingChanged;
         backups.StatusChanged += OnBackupChanged;
         restore.Restored += OnRestored;
@@ -397,14 +402,20 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             externalServices.Toggled += OnExternalServiceChanged;
             externalServices.CoverFromSourcesChanged += OnCoverSourceChanged;
         }
-        _ = RefreshCoverCountsAsync();
         if (bandcamp is not null) bandcamp.HealthChanged += OnBandcampHealthChanged;
         if (network is not null) network.Changed += OnBandcampNetworkChanged;
         library.AnalysisChanged += OnAnalysisChanged;
-        _ = RefreshUsageAsync();
-        _ = RefreshProgressAsync();
-        _ = RefreshCacheAsync();
-        _ = RefreshBackupAsync();
+        Refresh(parts);
+    }
+
+    private void Refresh(SettingsParts changed)
+    {
+        changed &= _parts;
+        if (changed.HasFlag(SettingsParts.Usage)) _ = RefreshUsageAsync();
+        if (changed.HasFlag(SettingsParts.Analysis)) _ = RefreshProgressAsync();
+        if (changed.HasFlag(SettingsParts.Cache)) _ = RefreshCacheAsync();
+        if (changed.HasFlag(SettingsParts.Covers) && !RefreshingCovers) _ = RefreshCoverCountsAsync();
+        if (changed.HasFlag(SettingsParts.Backups)) _ = RefreshBackupAsync();
     }
 
     /// <summary>
@@ -412,8 +423,8 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// </summary>
     public void StopObserving()
     {
-        _observing = false;
-        _libraryRefresh.Cancel();
+        if (--_observers == 0)
+            _libraryRefresh.Cancel();
         settings.Changed -= OnSettingChanged;
         backups.StatusChanged -= OnBackupChanged;
         restore.Restored -= OnRestored;
@@ -689,29 +700,19 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     private void OnAccessChanged(object? sender, EventArgs e) => UiThread.Run(() =>
     {
         OnPropertyChanged(nameof(HasAccess));
-        _ = RefreshUsageAsync();
+        Refresh(SettingsParts.Usage);
     });
     private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
     {
-        if (measurements) UiThread.Run(() => { if (_observing) _ = RefreshProgressAsync(); });
+        if (measurements) UiThread.Run(() => { if (_observers > 0) Refresh(SettingsParts.Analysis); });
     }
     private void OnLibraryChanged(object? sender, LibraryChange e) => UiThread.Run(() =>
     {
-        if (_observing) _libraryRefresh.Schedule(() =>
-        {
-            _ = RefreshUsageAsync();
-            if (!RefreshingCovers)
-                _ = RefreshCoverCountsAsync();
-        });
-        if (_observing) _libraryRefresh.Schedule(() => { _ = RefreshUsageAsync(); _ = RefreshProgressAsync(); });
+        if (_observers > 0) _libraryRefresh.Schedule(() => Refresh(SettingsParts.Usage | SettingsParts.Covers | SettingsParts.Analysis));
     });
-    private void OnBackupChanged() => UiThread.Run(() => _ = RefreshBackupAsync());
+    private void OnBackupChanged() => UiThread.Run(() => Refresh(SettingsParts.Backups));
     private void OnRestored(object? sender, EventArgs e) => UiThread.Run(() =>
-    {
-        _ = RefreshUsageAsync();
-        _ = RefreshBackupAsync();
-        _ = RefreshCoverCountsAsync();
-    });
+        Refresh(SettingsParts.Usage | SettingsParts.Backups | SettingsParts.Covers));
 
     private async Task GuardAsync(Func<Task> work)
     {

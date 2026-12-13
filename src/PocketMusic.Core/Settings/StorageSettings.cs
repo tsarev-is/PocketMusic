@@ -18,6 +18,11 @@ public sealed record StorageUsage(bool HasAccess, long CollectionBytes, long Tra
     /// Previous audio copies in the trash, counted apart from the trashed tracks.
     /// </summary>
     public int TrashCopyCount { get; init; }
+
+    /// <summary>
+    /// The size of the shared volume, 0 when it is unknown.
+    /// </summary>
+    public long TotalBytes { get; init; }
 }
 
 /// <summary>
@@ -91,6 +96,7 @@ public sealed class StorageSettings(LibraryDbWriter writer, IStorageAccess acces
                        (SELECT count(*) FROM release WHERE hidden_at IS NOT NULL)
                 """))
         {
+            TotalBytes = readable ? Math.Max(0, files.GetTotalSpace(access.CollectionRoot)) : 0,
             TrashCopyCount = connection.Scalar<int>("""
                 SELECT count(*) FROM file_swap s JOIN file f ON f.id=s.expected_file_id AND f.path=s.trash_path
                 WHERE s.previous_removed=0 AND s.retired_at IS NOT NULL

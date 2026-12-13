@@ -1,0 +1,126 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Player;
+using PocketMusic.Resources;
+using PocketMusic.Shell;
+
+namespace PocketMusic.Settings;
+
+/// <summary>
+/// Builds the texts, buttons and pages the settings screens share.
+/// </summary>
+internal static class SettingsLayout
+{
+    internal static TextBlock Text(string text, string style = "Body")
+    {
+        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        label.Classes.Add("Text" + style);
+        return label;
+    }
+
+    internal static TextBlock Heading(string text, string style = "Title1", int level = 1)
+    {
+        var label = Text(text, style);
+        AutomationProperties.SetHeadingLevel(label, level);
+        return label;
+    }
+
+    internal static Button Button(string label, Action action, string style = "text")
+    {
+        var button = Ui.Button(label, action, style);
+        AutomationProperties.SetName(button, label);
+        if (style != "primary")
+            button.Content = Text(label);
+        return button;
+    }
+
+    internal static Button TextAction(string label, Action action)
+    {
+        var button = Ui.Button(label, action);
+        button.Role(Avalonia.Controls.Button.ForegroundProperty, "Accent");
+        AutomationProperties.SetName(button, label);
+        return button;
+    }
+
+    /// <summary>
+    /// The heading above the card of a section.
+    /// </summary>
+    /// <param name="text">
+    /// The heading.
+    /// </param>
+    /// <returns>
+    /// The heading of level 2, closer to its own card than to the previous one.
+    /// </returns>
+    internal static TextBlock SectionHeading(string text)
+    {
+        var heading = Heading(text, "Headline", 2);
+        heading.Margin = new Thickness(0, 12, 0, 0);
+        return heading;
+    }
+
+    /// <summary>
+    /// A page of cards: the same insets as <see cref="Page"/> with the smaller gaps between cards.
+    /// </summary>
+    /// <param name="title">
+    /// The title of the page.
+    /// </param>
+    /// <param name="children">
+    /// The cards and their headings.
+    /// </param>
+    /// <returns>
+    /// The page.
+    /// </returns>
+    internal static Control CardPage(string title, params Control[] children)
+    {
+        var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 12 };
+        list.Children.AddRange(children);
+        return PageWithList(title, new ScrollViewer { Content = list });
+    }
+
+    internal static Control Page(string title, params Control[] children)
+    {
+        var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16 };
+        list.Children.AddRange(children);
+        return PageWithList(title, new ScrollViewer { Content = list });
+    }
+
+    internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false)
+    {
+        ScrollIndicator.ShowWhileScrolling(scroller);
+        return PageWithContent(title, scroller, statusAtBottom);
+    }
+
+    internal static Control PageWithContent(string title, Control content, bool statusAtBottom = false, TextBlock? subtitle = null)
+    {
+        var back = new Button { IsVisible = false };
+        back.Classes.Add("icon");
+        back.Name = "SettingsBackButton";
+        back.Content = new PmIcon { Text = Icons.ArrowBack };
+        AutomationProperties.SetName(back, Strings.SettingsBack);
+        back.AttachedToVisualTree += (_, _) => back.IsVisible = back.FindAncestorOfType<ShellView>() is not null;
+        back.Click += (_, _) => back.FindAncestorOfType<ShellView>()?.HandleBack();
+        var header = new RootHeader(title, "SettingsPageTitle", back: back, subtitle: subtitle);
+        header.Title.Margin = new Thickness(0, 0, 12, 0);
+        header.Title.TextWrapping = TextWrapping.Wrap;
+        header.Title.TextTrimming = TextTrimming.None;
+        header.Title.MaxLines = 0;
+        DockPanel.SetDock(header, Dock.Top);
+        var page = new DockPanel { Children = { header } };
+        if (statusAtBottom)
+        {
+            // Use the report's bottom margin for the scan strip so a background scan cannot move the rows.
+            header.Children.Remove(header.StatusSlot);
+            header.StatusSlot.VerticalAlignment = VerticalAlignment.Top;
+            var footer = new Border { MinHeight = 32, Child = header.StatusSlot };
+            DockPanel.SetDock(footer, Dock.Bottom);
+            page.Children.Add(footer);
+        }
+        page.Children.Add(content);
+        return page;
+    }
+}

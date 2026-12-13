@@ -124,6 +124,17 @@ public interface IPublishFileSystem
     long GetFreeSpace(string path);
 
     /// <summary>
+    /// Gets the size of the volume that holds a path.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path of a file or folder.
+    /// </param>
+    /// <returns>
+    /// The size in bytes, or 0 when it is unknown.
+    /// </returns>
+    long GetTotalSpace(string path) => 0;
+
+    /// <summary>
     /// Creates a folder with its parents.
     /// </summary>
     /// <param name="path">
@@ -276,6 +287,18 @@ public class LocalFileSystem : IPublishFileSystem
         }
 
         return string.IsNullOrEmpty(current) ? long.MaxValue : new DriveInfo(current).AvailableFreeSpace;
+    }
+
+    /// <inheritdoc />
+    public virtual long GetTotalSpace(string path)
+    {
+        var current = Path.GetFullPath(path);
+        while (!string.IsNullOrEmpty(current) && !Directory.Exists(current))
+        {
+            current = Path.GetDirectoryName(current);
+        }
+
+        return string.IsNullOrEmpty(current) ? 0 : new DriveInfo(current).TotalSize;
     }
 
     /// <inheritdoc />

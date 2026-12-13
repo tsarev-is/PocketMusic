@@ -3094,4 +3094,15 @@
   <data name="Updates.CardReady" xml:space="preserve"><value>Скачана, можно установить</value></data>
   <data name="Updates.CardDownloading" xml:space="preserve"><value>Скачиваем: {0} из {1}</value></data>
   <data name="Updates.Later" xml:space="preserve"><value>Позже</value></data>
+  <data name="Settings.PhoneMusic" xml:space="preserve"><value>Музыка на телефоне</value></data>
+  <data name="Settings.FreeSpace" xml:space="preserve"><value>Свободно {0}</value></data>
+  <data name="Settings.Sound" xml:space="preserve"><value>Звук</value></data>
+  <data name="Settings.SoundHint" xml:space="preserve"><value>Эквалайзер, громкость, переходы</value></data>
+  <data name="Settings.Volume" xml:space="preserve"><value>Громкость</value></data>
+  <data name="Settings.Transitions" xml:space="preserve"><value>Переходы</value></data>
+  <data name="Settings.Filters" xml:space="preserve"><value>Фильтры</value></data>
+  <data name="Settings.SourcesHint" xml:space="preserve"><value>YouTube, SoundCloud и другие</value></data>
+  <data name="Settings.More" xml:space="preserve"><value>Дополнительно</value></data>
+  <data name="Settings.AboutHint" xml:space="preserve"><value>Версия, приватность, лицензии</value></data>
+  <data name="Settings.CoversAndAnalysis" xml:space="preserve"><value>Обложки и анализ</value></data>
 </root>

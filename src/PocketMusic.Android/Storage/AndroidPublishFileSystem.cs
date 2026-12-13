@@ -317,4 +317,12 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
         using var stat = new StatFs(current);
         return stat.AvailableBytes;
     }
+
+    public override long GetTotalSpace(string path)
+    {
+        var current = Path.GetFullPath(path);
+        while (!Directory.Exists(current) && Path.GetDirectoryName(current) is { } parent) current = parent;
+        using var stat = new StatFs(current);
+        return stat.TotalBytes;
+    }
 }

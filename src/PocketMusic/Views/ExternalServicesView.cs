@@ -49,7 +49,7 @@ public sealed class ExternalServicesView : UserControl
         var save = new Button { Content = Strings.SettingsSave, Command = model.SaveKeyCommand };
         save.Classes.Add("primary");
         AutomationProperties.SetName(save, Strings.SettingsSave);
-        var key = new StackPanel { Spacing = 8, IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
+        var key = new StackPanel { Spacing = 8, Margin = new Avalonia.Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 12), IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
         // The nightly recheck of the wishlist: the same switch as in «Желаемое», and its limit.
         var recheck = new StackPanel { Name = "RecheckSection", IsVisible = model.Recheck is not null };
         if (model.Recheck is { } wishlist)
@@ -67,9 +67,13 @@ public sealed class ExternalServicesView : UserControl
         }
 
         // «Интернет-радио»: the catalog of stations and their streams, and «Радио только по Wi-Fi».
-        Control radio = model.Radio is { } consent ? InternetRadio.RadioConsentControls.Section(consent) : new StackPanel { IsVisible = false };
-        Content = SettingsLayout.Page(model.Title, musicBrainz, coverArt, lrclib, automatic, acoustId, coverSources, newReleases,
-            candidates, streams, subscriptionDownloads, recheck, radio, model.Podcasts?.Section() ?? new StackPanel { IsVisible = false }, key);
+        var listening = new SettingsCard { IsVisible = model.Radio is not null || model.Podcasts is not null };
+        if (model.Radio is { } consent)
+            listening.Children.Add(InternetRadio.RadioConsentControls.Section(consent));
+        if (model.Podcasts is { } podcasts)
+            listening.Children.Add(podcasts.Section());
+        Content = SettingsLayout.CardPage(model.Title, new SettingsCard(musicBrainz, coverArt, coverSources, lrclib, acoustId, key),
+            new SettingsCard(newReleases, candidates, streams, subscriptionDownloads, recheck), listening, new SettingsCard(automatic));
         void Refresh(object? sender, System.ComponentModel.PropertyChangedEventArgs args) => ReadStates();
         void ReadStates()
         {
