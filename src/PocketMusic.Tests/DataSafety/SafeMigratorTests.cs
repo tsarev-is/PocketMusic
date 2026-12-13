@@ -8,6 +8,7 @@ using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.DataSafety;
 
+[Category("Smoke")]
 public sealed class SafeMigratorTests
 {
     private string _folder = null!;

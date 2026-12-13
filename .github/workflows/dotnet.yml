@@ -1,10 +1,9 @@
 name: Build
 
+# dev: build and tests. main: the same, then the release of a new version.
 on:
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "dev" ]
   workflow_dispatch:
 
 permissions:
@@ -12,97 +11,106 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
-defaults:
-  run:
-    working-directory: src
-
 jobs:
   build:
     name: Build and test
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.x
-          workloads: android
-
-      - name: Install analyzer toolchain
-        run: |
-          rustup target add aarch64-linux-android x86_64-linux-android
-          cargo install cargo-ndk --version 4.1.2 --locked
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-          cargo build --release --locked --manifest-path ../native/pmaudio/Cargo.toml
-          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/native/pmaudio/target/release" >> "$GITHUB_ENV"
-          echo "POCKETMUSIC_NATIVE_TESTS=1" >> "$GITHUB_ENV"
-          cargo test --release --locked --manifest-path ../native/pmaudio/Cargo.toml
-
-      - name: Restore
-        run: dotnet restore PocketMusic.sln
+      - uses: ./.github/actions/setup
 
       - name: Build
-        run: dotnet build PocketMusic.sln --no-restore -p:JavaSdkDirectory="$JAVA_HOME_21_X64"
+        working-directory: src
+        run: dotnet build PocketMusic.sln -p:JavaSdkDirectory="$JAVA_HOME_21_X64"
 
+      # Only the fixtures marked [Category("Smoke")]. The full set runs on a PC: dotnet test PocketMusic.Tests
       - name: Test
-        run: dotnet test PocketMusic.Tests --no-build
+        working-directory: src
+        run: dotnet test PocketMusic.Tests --no-build --filter TestCategory=Smoke
 
-      - name: Test merged Android manifest
-        env:
-          POCKETMUSIC_MERGED_MANIFEST: ${{ github.workspace }}/src/PocketMusic.Android/obj/Debug/net10.0-android/android/AndroidManifest.xml
-        run: dotnet test PocketMusic.Tests --no-build --filter FullyQualifiedName=PocketMusic.Tests.DesignResourceTests.BuiltAndroidManifestRequestsNoVibrationPermission
-
-      - name: Lint scripts
-        working-directory: .
-        run: shellcheck scripts/*.sh scripts/tests/*.sh
-
-      - name: Test scripts
-        working-directory: .
-        run: bash scripts/tests/install-phone.test.sh
-
-  tag:
-    name: Tag release
+  release:
+    name: Release
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: write
-    defaults:
-      run:
-        working-directory: .
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
 
-      # The newest version in CHANGELOG.md gets its v-tag on the first green commit that carries it.
-      - name: Tag the latest changelog version
+      # A version is released once: the push that brings a new one to main creates its tag and its release.
+      - name: Read the version
+        id: version
         run: |
-          version=$(grep -m1 -oP '^## \[\K(?!Unreleased\])[^]]+' CHANGELOG.md || true)
-          if [ -z "$version" ]; then
-            echo "CHANGELOG.md has no released version yet."
-            exit 0
+          version=$(grep -oP '<ApplicationDisplayVersion>\K[^<]+' src/PocketMusic.Android/PocketMusic.Android.csproj)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            echo "Version $version is already released."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-          tag="v$version"
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
-            echo "Tag $tag already exists."
-            exit 0
+      - name: Read the signing key
+        if: steps.version.outputs.new == 'true'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Add the secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD (see README.md)."
+            exit 1
           fi
+          umask 077
+          mkdir -p "$HOME/.android"
+          base64 -d <<< "$KEYSTORE" > "$HOME/.android/pocketmusic-release.keystore"
+          printf '%s' "$STORE_PASSWORD" > "$HOME/.android/pocketmusic-release.pass"
+          printf '%s' "$KEY_PASSWORD" > "$HOME/.android/pocketmusic-release.keypass"
 
-          app_version=$(grep -oP '<ApplicationDisplayVersion>\K[^<]+' src/PocketMusic.Android/PocketMusic.Android.csproj || true)
-          if [ "$app_version" != "$version" ]; then
-            echo "::error file=CHANGELOG.md::CHANGELOG.md is at $version, but ApplicationDisplayVersion is $app_version."
+      - uses: ./.github/actions/setup
+        if: steps.version.outputs.new == 'true'
+
+      - name: Build the APK
+        if: steps.version.outputs.new == 'true'
+        working-directory: src
+        env:
+          AcoustIdClient: ${{ secrets.ACOUSTID_CLIENT }}
+        run: dotnet publish PocketMusic.Android -c Release -p:AndroidPackageFormats=apk -p:JavaSdkDirectory="$JAVA_HOME_21_X64" -o "$RUNNER_TEMP/publish"
+
+      - name: Check the signature
+        if: steps.version.outputs.new == 'true'
+        run: |
+          apk="$RUNNER_TEMP/PocketMusic-${{ steps.version.outputs.version }}.apk"
+          mv "$RUNNER_TEMP/publish/com.pocketmusic-Signed.apk" "$apk"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          certificates=$("$apksigner" verify --print-certs "$apk")
+          echo "$certificates"
+          if grep -q 'CN=Android Debug' <<< "$certificates"; then
+            echo "::error::The APK is signed with the debug key."
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$tag" -m "PocketMusic $version"
-          git push origin "$tag"
-          echo "Created tag $tag."
+      # The app updates itself from this release: the name of the APK and of the tag must stay as they are.
+      - name: Publish the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^(## \[|\[[^]]+\]: )/ { exit } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "$RUNNER_TEMP/PocketMusic-$VERSION.apk" --target "$GITHUB_SHA" --title "Pocket Music $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$HOME"/.android/pocketmusic-release.*

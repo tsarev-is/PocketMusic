@@ -396,6 +396,7 @@ public sealed class RestoreBuildTests
     }
 }
 
+[Category("Smoke")]
 public sealed class RestoreSwitchTests
 {
     private const string Password = "correct horse";

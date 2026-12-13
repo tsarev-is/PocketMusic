@@ -6,6 +6,7 @@ namespace PocketMusic.Tests;
 /// <summary>
 /// versionCode is computed from the version number by build/Versioning.targets; no Android workload is needed to check it.
 /// </summary>
+[Category("Smoke")]
 public sealed class VersionCodeTests
 {
     private string _directory = "";

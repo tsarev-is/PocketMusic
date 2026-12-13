@@ -2,6 +2,7 @@ using PocketMusic.Core.Playback;
 
 namespace PocketMusic.Tests.Playback;
 
+[Category("Smoke")]
 public sealed class PlaybackQueueTests
 {
     private static PlaybackQueue Album(int start = 4) =>

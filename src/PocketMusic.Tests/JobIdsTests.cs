@@ -6,6 +6,7 @@ namespace PocketMusic.Tests;
 /// The ids of the jobs the app hands to the Android job scheduler: a job scheduled under an id another job holds replaces it, and
 /// cancelling it cancels the other.
 /// </summary>
+[Category("Smoke")]
 public sealed partial class JobIdsTests
 {
     [Test]

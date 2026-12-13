@@ -6,6 +6,7 @@ namespace PocketMusic.Tests.Library;
 /// <summary>
 /// Scenarios «Несколько копий трека», «Стабильный ID при возвращении файла», «Дата добавления» and tag edits.
 /// </summary>
+[Category("Smoke")]
 public sealed class LibraryIndexerTests
 {
     private TempLibrary _library = null!;

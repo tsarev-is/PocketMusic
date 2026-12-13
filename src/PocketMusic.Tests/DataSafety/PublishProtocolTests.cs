@@ -6,6 +6,7 @@ using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.DataSafety;
 
+[Category("Smoke")]
 public sealed class PublishProtocolTests
 {
     private DataSafetyFixture _fx = null!;

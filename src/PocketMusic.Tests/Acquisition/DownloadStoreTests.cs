@@ -8,6 +8,7 @@ namespace PocketMusic.Tests.Acquisition;
 /// <summary>
 /// The table <c>download_job</c>: the migration from an M1 database and the hierarchy written and read back.
 /// </summary>
+[Category("Smoke")]
 public sealed class DownloadStoreTests
 {
     private string _directory = null!;

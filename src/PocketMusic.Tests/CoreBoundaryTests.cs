@@ -6,6 +6,7 @@ namespace PocketMusic.Tests;
 /// <summary>
 /// PocketMusic.Core stays free of Avalonia and Android so that its logic is testable on a PC.
 /// </summary>
+[Category("Smoke")]
 public sealed class CoreBoundaryTests
 {
     private static readonly string[] ForbiddenPrefixes = ["Avalonia", "Mono.Android", "Java.Interop", "Xamarin."];

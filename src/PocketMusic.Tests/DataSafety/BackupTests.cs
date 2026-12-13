@@ -12,6 +12,7 @@ using PocketMusic.Core.Recommendations.Recaps;
 
 namespace PocketMusic.Tests.DataSafety;
 
+[Category("Smoke")]
 public sealed class TableClassTests
 {
     [Test]
@@ -57,6 +58,7 @@ public sealed class TableClassTests
     }
 }
 
+[Category("Smoke")]
 public sealed class PartBuilderTests
 {
     [Test]

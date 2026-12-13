@@ -4,6 +4,7 @@ using PocketMusic.Texts;
 
 namespace PocketMusic.Tests.Playback;
 
+[Category("Smoke")]
 public sealed class PlaybackPolicyTests
 {
     [TestCase(2, OutputKind.Speaker)]

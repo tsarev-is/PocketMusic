@@ -3,6 +3,7 @@ using PocketMusic.Core.Networking;
 
 namespace PocketMusic.Tests.Privacy;
 
+[Category("Smoke")]
 public sealed class NetworkArchitectureTests
 {
     [TestCase("PocketMusic.Core")]

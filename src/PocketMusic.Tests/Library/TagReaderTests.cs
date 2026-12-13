@@ -7,6 +7,7 @@ namespace PocketMusic.Tests.Library;
 /// <summary>
 /// Scenarios «Чтение тегов», «Теги в cp1251» and «Повреждённые файлы» on the committed fixtures.
 /// </summary>
+[Category("Smoke")]
 public sealed class TagReaderTests
 {
     private const string Title = "Звезда по имени Солнце";

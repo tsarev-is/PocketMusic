@@ -6,6 +6,7 @@ namespace PocketMusic.Tests.Acquisition;
 /// <summary>
 /// The progress and state of parents, the processes of albums, «Повторить альбом» and the output of an album's process.
 /// </summary>
+[Category("Smoke")]
 public sealed class DownloadPlanningTests
 {
     private static DownloadJob Album(long id = 1, DownloadKind kind = DownloadKind.Album) =>

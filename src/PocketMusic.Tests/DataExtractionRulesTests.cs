@@ -5,6 +5,7 @@ namespace PocketMusic.Tests;
 /// <summary>
 /// No app data goes to the cloud backup or to another phone through the system transfer.
 /// </summary>
+[Category("Smoke")]
 public sealed class DataExtractionRulesTests
 {
     private static readonly XNamespace Android = "http://schemas.android.com/apk/res/android";

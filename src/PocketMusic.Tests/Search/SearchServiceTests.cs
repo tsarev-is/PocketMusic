@@ -9,6 +9,7 @@ namespace PocketMusic.Tests.Search;
 /// <summary>
 /// The search service: numbered requests, the state of an empty collection, the performance log and the parity with list filters.
 /// </summary>
+[Category("Smoke")]
 public sealed class SearchServiceTests
 {
     private TempLibrary _lib = null!;

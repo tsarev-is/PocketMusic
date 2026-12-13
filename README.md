@@ -36,7 +36,7 @@ dotnet publish PocketMusic.Android -c Release
 
 Without Rust the solution still builds in Debug, but no APK is packaged.
 
-A release is signed with `~/.android/pocketmusic-release.keystore` (password in `~/.android/pocketmusic-release.pass`). Without the keystore the build warns and uses the debug key.
+A release is signed with `~/.android/pocketmusic-release.keystore` (passwords in `pocketmusic-release.pass` and `pocketmusic-release.keypass` beside it). Without the keystore the build warns and uses the debug key.
 
 To recognise tracks with AcoustID, set the environment variable `AcoustIdClient` to your application key before building.
 
@@ -49,6 +49,20 @@ scripts/install-phone.sh [-s <serial>] [--apk <path>]
 The script builds a release, checks its signature and installs it over the installed app; the data stays. A build signed with the debug key is refused: install it with `adb install`.
 
 On the first start, allow access to `Music/PocketMusic` and put your music into `Music/PocketMusic/Library`.
+
+The app then updates itself from the [releases](https://github.com/tsarev-is/PocketMusic/releases): Settings > About > App update.
+
+## Releases
+
+A push to `dev` builds the solution and runs the smoke tests (`--filter TestCategory=Smoke`). A push to `main` also publishes a release when the version is new: the tag `vX.Y.Z` and `PocketMusic-X.Y.Z.apk`. To release, set `ApplicationDisplayVersion` in `PocketMusic.Android.csproj` and add the version to `CHANGELOG.md`.
+
+The release needs three repository secrets, all from the same key as the installed app, otherwise Android refuses the update:
+
+- `ANDROID_KEYSTORE_BASE64`: `base64 -w0 ~/.android/pocketmusic-release.keystore`
+- `ANDROID_KEYSTORE_PASSWORD`: the contents of `~/.android/pocketmusic-release.pass`
+- `ANDROID_KEY_PASSWORD`: the contents of `~/.android/pocketmusic-release.keypass`
+
+The secret `ACOUSTID_CLIENT` is optional: the application key of AcoustID.
 
 ## Project layout
 

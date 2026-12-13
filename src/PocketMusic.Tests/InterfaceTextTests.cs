@@ -8,6 +8,7 @@ namespace PocketMusic.Tests;
 /// The texts of the interface in both languages: no forbidden characters, every key translated with the same placeholders and
 /// forms, and no Russian interface text left in the code outside the resources.
 /// </summary>
+[Category("Smoke")]
 public sealed class InterfaceTextTests
 {
     private static readonly Regex Forbidden =

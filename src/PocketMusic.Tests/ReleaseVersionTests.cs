@@ -8,6 +8,7 @@ namespace PocketMusic.Tests;
 /// The newest released version in CHANGELOG.md is the app's version: the workflow tags a release only when they match,
 /// and this test reports a mismatch already in a pull request.
 /// </summary>
+[Category("Smoke")]
 public sealed partial class ReleaseVersionTests
 {
     [Test]

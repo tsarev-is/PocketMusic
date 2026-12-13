@@ -151,6 +151,7 @@ public sealed class PasswordWrapTests
     }
 }
 
+[Category("Smoke")]
 public sealed class BackupKeysTests
 {
     private string _folder = null!;

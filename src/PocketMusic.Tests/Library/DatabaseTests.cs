@@ -8,6 +8,7 @@ namespace PocketMusic.Tests.Library;
 /// <summary>
 /// The single writer, the read snapshots, the migration runner and schema v1.
 /// </summary>
+[Category("Smoke")]
 public sealed class DatabaseTests
 {
     private string _directory = "";

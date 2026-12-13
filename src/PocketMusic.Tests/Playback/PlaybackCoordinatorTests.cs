@@ -7,6 +7,7 @@ using PocketMusic.Core.Playback;
 
 namespace PocketMusic.Tests.Playback;
 
+[Category("Smoke")]
 public sealed class PlaybackCoordinatorTests
 {
     [Test]

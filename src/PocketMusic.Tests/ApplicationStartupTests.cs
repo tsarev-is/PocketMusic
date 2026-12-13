@@ -4,6 +4,7 @@ namespace PocketMusic.Tests;
 /// Guards the start of the Android process against managed code that runs before the .NET runtime is ready.
 /// </summary>
 [TestFixture]
+[Category("Smoke")]
 public sealed class ApplicationStartupTests
 {
     // Application.attachBaseContext runs before the runtime registers its natives: an override there crashes every start

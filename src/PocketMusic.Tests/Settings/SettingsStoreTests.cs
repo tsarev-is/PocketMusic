@@ -12,6 +12,7 @@ using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Settings;
 
+[Category("Smoke")]
 public sealed class SettingsStoreTests
 {
     [Test]
