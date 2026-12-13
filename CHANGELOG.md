@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-13
+
+### Fixed
+
+- Home offers a new version again after the app was closed and opened; before, the card disappeared for up to six hours.
+- When nothing newer was found, opening the app looks for a new version again after an hour instead of six.
+
 ## [0.10.0] - 2026-12-13
 
 ### Changed
@@ -242,6 +249,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Project skeleton: Avalonia app for Android 12+ with an empty main screen, light and dark theme following the system.
 - Build, tests and release tagging on GitHub Actions.
 
+[0.10.1]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.10.1
 [0.10.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.10.0
 [0.9.0]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.9.0
 [0.8.1]: https://github.com/tsarev-is/PocketMusic/releases/tag/v0.8.1
