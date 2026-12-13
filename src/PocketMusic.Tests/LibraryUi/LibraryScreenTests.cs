@@ -129,12 +129,12 @@ public sealed partial class LibraryScreenTests
     {
         await using var h = Start(height: 1100, sharing: true);
         actions.Show(1, TrackMenuContext.Search);
-        var row = Button(h.View.Sheets, "Поделиться, Активируйте Soulseek, чтобы поделиться этой песней");
+        var row = Button(h.View.Sheets, "Поделиться, Активируйте Soulseek, чтобы поделиться этим треком");
         Assert.That((row.IsEnabled, ((Control)row.Content!).Opacity), Is.EqualTo((true, .38)));
         h.Pump();
         h.Click(row);
         ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
-        Assert.That((h.Snackbars.Current!.Text, h.Snackbars.Current.ActionLabel), Is.EqualTo(("Активируйте Soulseek, чтобы поделиться этой песней", "Настройки")));
+        Assert.That((h.Snackbars.Current!.Text, h.Snackbars.Current.ActionLabel), Is.EqualTo(("Активируйте Soulseek, чтобы поделиться этим треком", "Настройки")));
 
         await h.Library.Writer.ExecuteAsync(c => c.Execute("""
             INSERT INTO provenance(file_id,source,source_id,url,fetched_at)

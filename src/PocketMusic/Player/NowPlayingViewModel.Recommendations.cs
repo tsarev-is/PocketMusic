@@ -15,6 +15,7 @@ namespace PocketMusic.Player;
 public sealed partial class NowPlayingViewModel
 {
     private (long Entry, long Track)? _whyEntry;
+    private bool _reacting;
     private string _whySurface = PlaybackSurfaces.NowPlaying;
 
     /// <summary>
@@ -36,10 +37,24 @@ public sealed partial class NowPlayingViewModel
     /// </summary>
     internal void React(TasteReaction reaction)
     {
-        if (Why is not null && Session.Queue.Current is { } current && Recommendations is { } recommendations)
+        // A second touch before the first is written would not see it and would write another answer.
+        if (_reacting || Why is null || Session.Queue.Current is not { } current || Recommendations is not { } recommendations)
         {
-            recommendations.Run(() => recommendations.ToggleAsync(current, reaction, _whySurface));
+            return;
         }
+
+        _reacting = true;
+        recommendations.Run(async () =>
+        {
+            try
+            {
+                await recommendations.ToggleAsync(current, reaction, _whySurface);
+            }
+            finally
+            {
+                _reacting = false;
+            }
+        });
     }
 
     private void OnReactionsChanged() => ReadReaction();

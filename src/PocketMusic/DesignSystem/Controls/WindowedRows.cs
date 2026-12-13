@@ -43,8 +43,12 @@ internal sealed class WindowedRows : Panel
     {
         EffectiveViewportChanged += (_, e) =>
         {
-            _viewport = e.EffectiveViewport;
-            Realize();
+            // A hidden page has no visible part: it keeps the rows it had for the return.
+            if (e.EffectiveViewport.Height > 0)
+            {
+                _viewport = e.EffectiveViewport;
+                Realize();
+            }
         };
         LayoutUpdated += (_, _) => ReportShift();
     }
