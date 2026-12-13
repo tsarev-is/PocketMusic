@@ -22,7 +22,7 @@ using static PocketMusic.Tests.Discography.ArtistSongRulesTests;
 namespace PocketMusic.Tests.Discography;
 
 /// <summary>
-/// «Ещё песни» on the page of an artist: when it looks by itself, what it shows, and that leaving the page stops it.
+/// «Ещё треки» on the page of an artist: when it looks by itself, what it shows, and that leaving the page stops it.
 /// </summary>
 public sealed class ArtistSongsViewTests
 {
@@ -167,7 +167,7 @@ public sealed class ArtistSongsViewTests
         view.Until(() => view.Shell.View.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "DiscographyRelease.a"));
         ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
         Assert.That(source.Calls, Is.Empty);
-        Assert.That(view.Find<Button>("ArtistSongsFind")!.Content, Is.EqualTo("Найти другие песни"));
+        Assert.That(view.Find<Button>("ArtistSongsFind")!.Content, Is.EqualTo("Найти другие треки"));
         view.Shell.Click("ArtistSongsFind");
         view.Until(() => view.Find<ItemsControl>("ArtistSongsRows") is not null);
         Assert.That(source.Calls, Has.Count.EqualTo(1));
@@ -181,10 +181,10 @@ public sealed class ArtistSongsViewTests
         var source = new FakeSource { Gate = new() };
         await using var view = new Screen(rig, source);
         view.Open();
-        view.Until(() => view.Status == "Ищем другие песни…");
+        view.Until(() => view.Status == "Ищем другие треки…");
         Assert.That(view.Find<Skeleton>("ArtistSongsLoading"), Is.Not.Null);
         source.Gate.SetResult();
-        view.Until(() => view.Status == "Других песен не нашлось");
+        view.Until(() => view.Status == "Других треков не нашлось");
 
         source.Failure = SourceFailure.Broken;
         view.Shell.Click("ArtistSongsFind");
@@ -210,7 +210,7 @@ public sealed class ArtistSongsViewTests
         source.Gate = new();
         await using var view = new Screen(rig, source);
         view.Open();
-        view.Until(() => view.Status == "Ищем другие песни…" && source.Calls.Count == 1);
+        view.Until(() => view.Status == "Ищем другие треки…" && source.Calls.Count == 1);
         var answered = 0;
         source.BeforeAnswer = (_, _) =>
         {

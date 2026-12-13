@@ -31,6 +31,9 @@ internal static class NetworkTrackMenu
                 host.Show(CandidateSheet.Create(host, card.Primary.Title, DownloadCandidates.Read(job.CandidatesJson), Ui.Service<ICandidatePreview>(),
                     candidate => network.ChooseAsync(job.Id, candidate), () => network.RejectAsync(job.Id)));
                 break;
+            case NetworkPhase.Held when state.JobId is { } held:
+                network?.AskMobile(held);
+                break;
             case NetworkPhase.Blocked:
                 network?.OpenDownloads();
                 break;

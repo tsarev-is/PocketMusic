@@ -17,7 +17,7 @@ using PocketMusic.Shell;
 namespace PocketMusic.Discography;
 
 /// <summary>
-/// «Ещё песни» under the discography of an artist: the songs the catalogs do not list, as rows of the network search. Only the rows near the
+/// «Ещё треки» under the discography of an artist: the songs the catalogs do not list, as rows of the network search. Only the rows near the
 /// screen are made.
 /// </summary>
 internal sealed class ArtistSongsSection : StackPanel

@@ -9,7 +9,7 @@ using PocketMusic.Core.Sources;
 namespace PocketMusic.Discography;
 
 /// <summary>
-/// What «Ещё песни» shows.
+/// What «Ещё треки» shows.
 /// </summary>
 internal enum ArtistSongsState
 {

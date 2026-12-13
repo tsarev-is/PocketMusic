@@ -49,7 +49,7 @@ public sealed class DiscographyPages(IServiceProvider services)
         new(artist, Store, Catalog, Downloads, Jobs, Logger<DiscographyViewModel>(), services.GetService<Core.Platform.INetworkStatus>(), mbid, placeholder);
 
     /// <summary>
-    /// «Ещё песни» of the artist of a discography, or <see langword="null"/> when the app has no search for them.
+    /// «Ещё треки» of the artist of a discography, or <see langword="null"/> when the app has no search for them.
     /// </summary>
     /// <param name="discography">
     /// The discography of the page.
