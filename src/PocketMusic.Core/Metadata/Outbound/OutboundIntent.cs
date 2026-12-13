@@ -386,6 +386,11 @@ public sealed class OutboundIntent
     /// </summary>
     internal static OutboundIntent SoundModel() => new(OutboundOperation.SoundModelDownload);
 
+    /// <summary>
+    /// The update of the app: on any network by a press, over Wi-Fi only by itself.
+    /// </summary>
+    internal static OutboundIntent AppUpdate(bool automatic) => new(OutboundOperation.AppUpdate, wifiOnly: automatic, automatic) { TariffFreeOnly = automatic };
+
     internal static OutboundIntent Update(bool automatic) => new(OutboundOperation.ExtractorUpdate, wifiOnly: automatic, automatic);
 }
 

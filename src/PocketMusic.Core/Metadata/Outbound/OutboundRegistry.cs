@@ -203,6 +203,15 @@ internal static class OutboundRegistry
         if (operation == OutboundOperation.FileEnrichment && !redirect && uri.IdnHost == "lrclib.net" && path is "/api/get" or "/api/search")
             return OutboundProvider.Lrclib;
 
+        if (operation == OutboundOperation.AppUpdate && (uri.IdnHost switch
+        {
+            "api.github.com" => uri.AbsoluteUri == Updates.AppRelease.Latest.AbsoluteUri,
+            "github.com" => uri.Query.Length == 0 && Updates.AppRelease.IsPackagePath(path),
+            "release-assets.githubusercontent.com" or "objects.githubusercontent.com" => redirect,
+            _ => false,
+        }))
+            return OutboundProvider.GitHub;
+
         if (operation == OutboundOperation.ExtractorUpdate && (uri.IdnHost switch
         {
             "api.github.com" => uri.Query.Length == 0 && path is ("/repos/yt-dlp/yt-dlp/releases/latest" or "/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"),

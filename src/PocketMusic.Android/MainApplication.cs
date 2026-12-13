@@ -15,6 +15,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Android.Storage;
 using PocketMusic.Android.Work;
 using PocketMusic.Android.Extractor;
+using PocketMusic.Android.Updates;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
 using PocketMusic.Core.DataSafety.Inbox;
@@ -605,6 +606,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<AndroidSettingsDiagnostics>());
         services.AddSingleton<ISettingsRestore>(sp => sp.GetRequiredService<RestoreViewModel>());
         services.AddSingleton<PocketMusic.Settings.IAppLanguage, Shell.AndroidAppLanguage>();
+        services.AddAppUpdates(context);
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<EqualizerViewModel>();
         services.AddTransient<StoredItemsViewModel>();
@@ -965,6 +967,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         logger.LogInformation("Interface language changed to {Language}.", Shell.AndroidLanguage.Applied);
         Downloads.DownloadNotifications.RenameChannel(context);
         Work.FollowNotifications.RenameChannel(context);
+        AppUpdateNotifications.RenameChannel(context);
         services.GetRequiredService<Work.FollowNotifications>().Relabel(context);
         // The widget draws the same playback state again, now in the new language, even when the playback service is stopped.
         _ = services.GetRequiredService<Widget.WidgetRenderer>().Updates.RefreshAsync();
@@ -1026,6 +1029,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().ResultsChanged +=
                 services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().VerificationChanged;
             ScheduleExtractorUpdates(services.GetRequiredService<Context>(), services);
+            AppUpdateScheduler.EnsureScheduled(services.GetRequiredService<Context>());
+            // The package of the version that was just installed is deleted.
+            services.GetRequiredService<PocketMusic.Core.Updates.AppUpdater>();
             await services.GetRequiredService<PodcastJobs>().StartAsync().ConfigureAwait(false);
             var analysisJobs = services.GetRequiredService<Analysis.AnalysisJobs>();
             services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().FileImported += () => analysisJobs.Refresh();

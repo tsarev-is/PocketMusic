@@ -209,6 +209,15 @@ public sealed class ExternalServices
     /// </summary>
     public bool AutomaticUpdates => settings.Get(AutomaticUpdateKey) != "off";
 
+    internal const string AutomaticAppUpdateKey = "updates.automatic";
+
+    /// <summary>
+    /// Whether the app looks for its own new version once a day over Wi-Fi.
+    /// </summary>
+    public bool AutomaticAppUpdates => settings.Get(AutomaticAppUpdateKey) != "off";
+
+    internal void SetAutomaticAppUpdates(bool enabled) => SetPreference(AutomaticAppUpdateKey, enabled);
+
     internal void SetAutomaticUpdates(bool enabled) => SetPreference(AutomaticUpdateKey, enabled);
 
     internal CancellationToken ServiceLifetime(OutboundProvider provider) => Lifetime(Preference(provider));

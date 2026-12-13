@@ -169,6 +169,8 @@ public sealed class SettingsView : UserControl
             Row(Strings.SettingsVersion, Strings.SettingsInfo, value: _model.Version),
             Link(Strings.SettingsLicenses, new SettingsLicensesRef()),
             Row(DiagnosticsTexts.Title, Strings.SettingsAction, OpenExport));
+        if (model.Updates is { } updates)
+            about.Children.InsertRange(2, UpdateRows(updates));
 
         var update = Link(DownloadTexts.ActionLabel(Core.Acquisition.DownloadAction.UpdateExtractor), new SettingsExtractorRef());
         update.IsVisible = false;
@@ -292,6 +294,36 @@ public sealed class SettingsView : UserControl
             if (args.PropertyName == nameof(SettingsViewModel.BandcampStatus))
                 RefreshBandcamp();
         }
+    }
+
+    private static SettingsRow[] UpdateRows(AppUpdateViewModel updates)
+    {
+        var update = Row(Strings.Updates_Title, Strings.SettingsAction, async () => await updates.RunAsync());
+        update.Name = "AppUpdateRow";
+        update.PlaceValueBelowLabel = true;
+        var automatic = Toggle(Strings.Updates_Automatic, () => updates.Automatic = !updates.Automatic);
+        automatic.Name = "AppUpdateAutomatic";
+        automatic.Description = Strings.Updates_AutomaticHint;
+        void Render()
+        {
+            update.Value = updates.Status;
+            update.SetRowActionLabel(updates.Action ?? string.Empty);
+            update.IsEnabled = updates.Action is not null;
+            automatic.IsOn = updates.Automatic;
+        }
+        Render();
+        update.AttachedToVisualTree += (_, _) =>
+        {
+            updates.Changed += Render;
+            updates.StartObserving();
+            Render();
+        };
+        update.DetachedFromVisualTree += (_, _) =>
+        {
+            updates.Changed -= Render;
+            updates.StopObserving();
+        };
+        return [update, automatic];
     }
 
     private static StackPanel CarGroup(CarModeController controller)

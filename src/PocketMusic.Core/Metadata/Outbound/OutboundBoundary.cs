@@ -35,6 +35,7 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
     {
         if (!services.IsEnabled(provider) || !services.IsOperationEnabled(intent.Operation) ||
             intent is { Automatic: true, Operation: OutboundOperation.ExtractorUpdate } && !services.AutomaticUpdates ||
+            intent is { Automatic: true, Operation: OutboundOperation.AppUpdate } && !services.AutomaticAppUpdates ||
             !services.HasCurrentGrant(intent) || intent.MayAsk?.Invoke(provider) == false)
             throw new OutboundServiceDisabledException();
         if (intent.WifiOnly && !hasWifi())

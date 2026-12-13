@@ -136,4 +136,9 @@ public enum OutboundOperation
     /// the track goes out.
     /// </summary>
     NetworkTrackStream,
+
+    /// <summary>
+    /// The update of Pocket Music itself: the newest release on GitHub and its package. Nothing about the owner or the music goes out.
+    /// </summary>
+    AppUpdate,
 }

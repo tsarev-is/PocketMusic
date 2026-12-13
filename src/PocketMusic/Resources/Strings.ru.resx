@@ -3073,4 +3073,23 @@
   <data name="A11y.ScrollLineRight" xml:space="preserve"><value>На столбец вправо</value></data>
   <data name="A11y.ScrollPosition" xml:space="preserve"><value>Положение прокрутки</value></data>
   <data name="Search.ShortPlaceholder" xml:space="preserve"><value>Исполнитель, альбом, трек…</value></data>
+  <data name="Updates.Title" xml:space="preserve"><value>Обновление приложения</value></data>
+  <data name="Updates.Unknown" xml:space="preserve"><value>Ещё не проверялось</value></data>
+  <data name="Updates.Checking" xml:space="preserve"><value>Проверяем…</value></data>
+  <data name="Updates.Current" xml:space="preserve"><value>Установлена последняя версия</value></data>
+  <data name="Updates.Available" xml:space="preserve"><value>Доступна версия {0}, {1}</value></data>
+  <data name="Updates.Downloading" xml:space="preserve"><value>Скачиваем версию {0}: {1} из {2}</value></data>
+  <data name="Updates.Ready" xml:space="preserve"><value>Версия {0} скачана</value></data>
+  <data name="Updates.NoNetwork" xml:space="preserve"><value>Нет сети</value></data>
+  <data name="Updates.NotFound" xml:space="preserve"><value>Выпусков не найдено</value></data>
+  <data name="Updates.Failed" xml:space="preserve"><value>Не удалось обновить. Повторите.</value></data>
+  <data name="Updates.Check" xml:space="preserve"><value>Проверить</value></data>
+  <data name="Updates.Download" xml:space="preserve"><value>Скачать</value></data>
+  <data name="Updates.Install" xml:space="preserve"><value>Установить</value></data>
+  <data name="Updates.Automatic" xml:space="preserve"><value>Скачивать обновления автоматически</value></data>
+  <data name="Updates.AutomaticHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi приложение проверяет выпуски на GitHub. Установку подтверждаете вы.</value></data>
+  <data name="Updates.Channel" xml:space="preserve"><value>Обновления приложения</value></data>
+  <data name="Updates.ChannelDescription" xml:space="preserve"><value>Новая версия Pocket Music готова к установке</value></data>
+  <data name="Updates.NotificationText" xml:space="preserve"><value>Версия {0} скачана. Нажмите, чтобы установить.</value></data>
+  <data name="Updates.CannotInstall" xml:space="preserve"><value>Не удалось открыть установку</value></data>
 </root>

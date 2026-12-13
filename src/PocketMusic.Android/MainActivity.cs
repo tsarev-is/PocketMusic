@@ -398,6 +398,15 @@ public class MainActivity : AvaloniaMainActivity
             return;
         }
 
+        if (intent?.GetStringExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra) == PocketMusic.Android.Updates.AppUpdateNotifications.OpenUpdate)
+        {
+            // The notification of a new version goes straight to the system dialog of the installation.
+            intent.RemoveExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                _ = MainApplication.Services.GetRequiredService<PocketMusic.Settings.AppUpdateViewModel>().InstallAsync());
+            return;
+        }
+
         if (intent?.GetStringExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra) != PocketMusic.Android.Downloads.DownloadNotifications.OpenDownloads)
         {
             return;

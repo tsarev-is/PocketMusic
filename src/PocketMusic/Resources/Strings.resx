@@ -3043,4 +3043,23 @@
   <data name="A11y.ScrollLineRight" xml:space="preserve"><value>Column right</value></data>
   <data name="A11y.ScrollPosition" xml:space="preserve"><value>Position</value></data>
   <data name="Search.ShortPlaceholder" xml:space="preserve"><value>Artist, album, track…</value></data>
+  <data name="Updates.Title" xml:space="preserve"><value>App update</value></data>
+  <data name="Updates.Unknown" xml:space="preserve"><value>Not checked yet</value></data>
+  <data name="Updates.Checking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="Updates.Current" xml:space="preserve"><value>The latest version is installed</value></data>
+  <data name="Updates.Available" xml:space="preserve"><value>Version {0} is available, {1}</value></data>
+  <data name="Updates.Downloading" xml:space="preserve"><value>Downloading version {0}: {1} of {2}</value></data>
+  <data name="Updates.Ready" xml:space="preserve"><value>Version {0} is downloaded</value></data>
+  <data name="Updates.NoNetwork" xml:space="preserve"><value>No network</value></data>
+  <data name="Updates.NotFound" xml:space="preserve"><value>No releases found</value></data>
+  <data name="Updates.Failed" xml:space="preserve"><value>Couldn't update. Retry.</value></data>
+  <data name="Updates.Check" xml:space="preserve"><value>Check</value></data>
+  <data name="Updates.Download" xml:space="preserve"><value>Download</value></data>
+  <data name="Updates.Install" xml:space="preserve"><value>Install</value></data>
+  <data name="Updates.Automatic" xml:space="preserve"><value>Download updates automatically</value></data>
+  <data name="Updates.AutomaticHint" xml:space="preserve"><value>Once a day over Wi-Fi the app checks the releases on GitHub. You confirm the installation.</value></data>
+  <data name="Updates.Channel" xml:space="preserve"><value>App updates</value></data>
+  <data name="Updates.ChannelDescription" xml:space="preserve"><value>A new version of Pocket Music is ready to install</value></data>
+  <data name="Updates.NotificationText" xml:space="preserve"><value>Version {0} is downloaded. Tap to install.</value></data>
+  <data name="Updates.CannotInstall" xml:space="preserve"><value>Couldn't open the installation</value></data>
 </root>

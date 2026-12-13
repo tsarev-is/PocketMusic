@@ -5,6 +5,7 @@ namespace PocketMusic.Tests;
 /// <summary>
 /// The API levels and permissions the Android project declares.
 /// </summary>
+[Category("Smoke")]
 public sealed class ManifestTests
 {
     private static readonly XNamespace Android = "http://schemas.android.com/apk/res/android";
@@ -40,12 +41,13 @@ public sealed class ManifestTests
     }
 
     [Test]
-    public void Manifest_DoesNotRequestToInstallPackages()
+    public void Manifest_AsksTheOwnerForEveryInstallationOfAnUpdate()
     {
         var permissions = Manifest().Root!.Elements().Where(e => e.Name.LocalName.StartsWith("uses-permission"))
             .Select(e => e.Attribute(Android + "name")?.Value);
 
-        Assert.That(permissions, Does.Not.Contain("android.permission.REQUEST_INSTALL_PACKAGES"));
+        Assert.That(permissions, Does.Contain("android.permission.REQUEST_INSTALL_PACKAGES"), "the update of the app from its releases");
+        Assert.That(permissions, Does.Not.Contain("android.permission.INSTALL_PACKAGES").And.Not.Contain("android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"));
     }
 
     [Test]

@@ -30,8 +30,13 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null,
     IAppSettings? appSettings = null, RecommendationSettingsViewModel? recommendations = null, EqualizerViewModel? equalizer = null,
     CarModeController? carMode = null, Core.Podcasts.PodcastDownloads? podcasts = null,
-    Core.NetworkTracks.NetworkCacheLimit? networkCache = null, IAppLanguage? language = null) : ObservableObject
+    Core.NetworkTracks.NetworkCacheLimit? networkCache = null, IAppLanguage? language = null, AppUpdateViewModel? updates = null) : ObservableObject
 {
+    /// <summary>
+    /// The update of the app, for its rows in «О приложении».
+    /// </summary>
+    internal AppUpdateViewModel? Updates => updates;
+
     /// <summary>
     /// Gets whether the row «Язык» is shown: the platform can open its choice of the app language.
     /// </summary>

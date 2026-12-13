@@ -101,6 +101,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.Download => Strings.PrivacyDownload,
             OutboundOperation.FileEnrichment => Strings.PrivacyFileEnrichment,
             OutboundOperation.ExtractorUpdate => Strings.PrivacyExtractorUpdate,
+            OutboundOperation.AppUpdate => Strings.Updates_Title,
             OutboundOperation.Preview => Strings.PrivacyPreview,
             OutboundOperation.CoverFromSources => Strings.CoverSourcesTitle,
             OutboundOperation.NewReleases or OutboundOperation.ArtistSimilarity => Texts.FollowTexts.PrivacyNewReleases,

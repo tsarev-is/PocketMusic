@@ -1,5 +1,6 @@
 using PocketMusic.Android.Analysis;
 using PocketMusic.Android.Downloads;
+using PocketMusic.Android.Updates;
 using PocketMusic.Core.Acquisition;
 using Android.App;
 using Android.App.Job;
@@ -25,7 +26,7 @@ public class MaintenanceJobService : JobService
     /// <inheritdoc />
     public override bool OnStartJob(JobParameters? parameters)
     {
-        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId
+        if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or AppUpdateScheduler.JobId
                 or PodcastJobs.JobId or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
             && !AnalysisJobs.IsJob(parameters.JobId)))
@@ -135,6 +136,12 @@ public class MaintenanceJobService : JobService
                     logger.LogInformation("Extractor update check skipped because unmetered Wi-Fi is unavailable.");
                     reschedule = true;
                 }
+            }
+            else if (parameters.JobId == AppUpdateScheduler.JobId)
+            {
+                var updater = services.GetRequiredService<PocketMusic.Core.Updates.AppUpdater>();
+                if (await updater.RunAutomaticallyAsync(cancellation.Token).ConfigureAwait(false) && updater.Version is { } version)
+                    services.GetRequiredService<AppUpdateNotifications>().Show(this, version);
             }
             else if (AnalysisJobs.IsJob(parameters.JobId))
             {
