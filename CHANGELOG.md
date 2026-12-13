@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 
 - Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
+- A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
 
 ## [0.13.0] - 2026-12-13
 

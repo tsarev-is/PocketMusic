@@ -178,6 +178,58 @@ public sealed class AppUpdaterTests
         Assert.That(_gitHub.Requests.Count(r => r.EndsWith(".apk", StringComparison.Ordinal)), Is.EqualTo(1));
     }
 
+    [Test]
+    public async Task ALaterReleaseReplacesADownloadedOneThatWasNotInstalled()
+    {
+        var updater = Updater("0.4.0");
+        Assert.That(await updater.RunAutomaticallyAsync(default), Is.True);
+        var earlier = updater.Package!;
+
+        _gitHub.Version = "0.14.0";
+        var seen = new List<AppUpdateState>();
+        updater.Changed += () => seen.Add(updater.State);
+        await updater.CheckAtOpeningAsync();
+        Assert.That(seen, Is.EqualTo(new[] { AppUpdateState.Available }), "the downloaded one can be installed until a later one is found");
+        Assert.That((updater.Version, updater.IsOffered), Is.EqualTo(("0.14.0", true)));
+        Assert.That(earlier, Does.Exist, "its installation may be open");
+
+        Assert.That(await updater.RunAutomaticallyAsync(default), Is.True, "the owner hears of the later version too");
+        Assert.That((updater.State, Path.GetFileName(updater.Package)), Is.EqualTo((AppUpdateState.Ready, "PocketMusic-0.14.0.apk")));
+        Assert.That(Files(), Is.EqualTo(new[] { "PocketMusic-0.14.0.apk" }));
+    }
+
+    [Test]
+    public async Task AVersionFoundEarlierIsSkippedWhenALaterOneIsOut()
+    {
+        var updater = Updater();
+        await updater.CheckAsync();
+        _gitHub.Version = "0.10.0";
+        await updater.DownloadAsync();
+        Assert.That((updater.State, updater.Version), Is.EqualTo((AppUpdateState.Ready, "0.10.0")));
+        Assert.That(_gitHub.Requests, Has.None.Contain("0.9.0"));
+
+        updater = Updater("0.10.0");
+        _gitHub.Version = "0.11.0";
+        await updater.CheckAsync();
+        _gitHub.Version = "0.12.0";
+        await updater.CheckAtOpeningAsync();
+        Assert.That((updater.State, updater.Version), Is.EqualTo((AppUpdateState.Available, "0.12.0")));
+    }
+
+    [Test]
+    public async Task ADownloadedVersionStaysWhenTheLaterOneCannotBeDownloaded()
+    {
+        var updater = Updater();
+        await updater.RunAutomaticallyAsync(default);
+        _gitHub.Version = "0.10.0";
+        _gitHub.Digest = new string('0', 64);
+        Assert.That(await updater.RunAutomaticallyAsync(default), Is.False);
+        Assert.That(updater.State, Is.EqualTo(AppUpdateState.Failed));
+
+        var restarted = Updater();
+        Assert.That((restarted.State, restarted.Version), Is.EqualTo((AppUpdateState.Ready, "0.9.0")));
+    }
+
     [TestCase("https://api.github.com/repos/tsarev-is/PocketMusic/releases/latest", true)]
     [TestCase("https://github.com/tsarev-is/PocketMusic/releases/download/v0.9.0/PocketMusic-0.9.0.apk", true)]
     [TestCase("https://api.github.com/repos/tsarev-is/PocketMusic/releases/latest?phone=1", false)]

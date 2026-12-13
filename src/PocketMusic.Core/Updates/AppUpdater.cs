@@ -215,7 +215,7 @@ public sealed class AppUpdater
     {
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var last = long.TryParse(_settings.Get(CheckedKey), NumberStyles.None, CultureInfo.InvariantCulture, out var saved) ? saved : 0;
-        if (!Automatic || !_network.IsTariffFree || State is not (AppUpdateState.Unknown or AppUpdateState.Current or AppUpdateState.Ready) ||
+        if (!Automatic || !_network.IsTariffFree || State is not (AppUpdateState.Unknown or AppUpdateState.Current or AppUpdateState.Available or AppUpdateState.Ready) ||
             now >= last && now - last < OpeningInterval.TotalMilliseconds)
             return;
         var before = State;
@@ -236,7 +236,8 @@ public sealed class AppUpdater
     public Task CheckAsync(CancellationToken token = default) => RunAsync(() => FindAsync(automatic: false, token), token);
 
     /// <summary>
-    /// Downloads the package of the version found by <see cref="CheckAsync"/>.
+    /// Downloads the package of the newest version after <see cref="CheckAsync"/> found one. GitHub is asked again: a later version may
+    /// have been released since, and the found one is then skipped.
     /// </summary>
     /// <param name="token">
     /// Stops the download.
@@ -244,7 +245,14 @@ public sealed class AppUpdater
     /// <returns>
     /// A task that completes with the outcome in <see cref="State"/>.
     /// </returns>
-    public Task DownloadAsync(CancellationToken token = default) => RunAsync(() => TakeAsync(automatic: false, token), token);
+    public Task DownloadAsync(CancellationToken token = default) => RunAsync(async () =>
+    {
+        if (State != AppUpdateState.Available)
+            return;
+        await FindAsync(automatic: false, token).ConfigureAwait(false);
+        if (State == AppUpdateState.Available)
+            await TakeAsync(automatic: false, token).ConfigureAwait(false);
+    }, token);
 
     /// <summary>
     /// The daily work: looks for a new version and downloads it.
@@ -308,7 +316,9 @@ public sealed class AppUpdater
             return;
         }
 
-        Set(AppUpdateState.Checking);
+        // A downloaded package can be installed while the app looks for a later one by itself.
+        if (!automatic || State != AppUpdateState.Ready)
+            Set(AppUpdateState.Checking);
         using var answer = new MemoryStream();
         await FetchAsync(AppRelease.Latest, answer, 2_000_000, automatic, null, token).ConfigureAwait(false);
         var release = AppRelease.Parse(answer.ToArray());
@@ -321,7 +331,7 @@ public sealed class AppUpdater
             return;
         }
 
-        Clean(keep: release.Version);
+        // An earlier package stays until this one is downloaded: the dialog of its installation may be open.
         Set(File.Exists(PathOf(release.Version)) ? AppUpdateState.Ready : AppUpdateState.Available, release.Version, release);
     }
 
@@ -353,6 +363,7 @@ public sealed class AppUpdater
         {
             File.Delete(part);
         }
+        Clean(keep: release.Version);
         Set(AppUpdateState.Ready);
     }
 
