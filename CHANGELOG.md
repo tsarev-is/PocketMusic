@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-13
+
+### Fixed
+
+- At the end of an album or a queue without autoplay or repeat «Следующий» is off in «Сейчас играет», the mini player, the car mode and the widget, and a swipe to the next track springs back; before, the button and the animation did nothing.
+- A cover swiped away in «Сейчас играет» comes back with the next track.
+- Tracks without a number, such as a single upload saved from YouTube, are numbered from 1 on the album page instead of showing 0; in an album with numbers they follow the numbered tracks.
+
 ## [0.11.0] - 2026-12-13
 
 ### Changed
