@@ -479,26 +479,36 @@ public sealed class SoundCloudDownloadTests
         Assert.That(_runtime.Calls, Is.Empty);
     }
 
-    [TestCase(null, false, false, TestName = "No own setting, downloads on any network: any network")]
-    [TestCase(null, true, true, TestName = "No own setting, downloads only on Wi-Fi: Wi-Fi")]
-    [TestCase("on", false, true, TestName = "Own Wi-Fi only: Wi-Fi")]
-    [TestCase("off", true, false, TestName = "Own any network over the Wi-Fi of downloads: any network")]
-    public async Task WifiOnly_OfSoundCloudInheritsTheSettingOfDownloads(string? own, bool downloads, bool expected)
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task OneWifiRuleServesEverySource(bool on)
     {
-        if (own is not null)
-            _h.Settings.Set(DownloadCoordinator.SoundCloudWifiKey, own);
-        _h.Settings.Set(DownloadCoordinator.WifiOnlyKey, downloads ? "on" : "off");
+        await _coordinator.SetWifiOnlyAsync(on);
 
         var id = await _coordinator.EnqueueAsync(NetworkDownloads.Track(Copy()));
 
-        Assert.That((await _h.JobAsync(id)).WifiOnly, Is.EqualTo(expected));
-        Assert.That(_coordinator.SoundCloudWifiOnly, Is.EqualTo(expected));
+        Assert.That((await _h.JobAsync(id)).WifiOnly, Is.EqualTo(on));
+    }
+
+    [TestCase("source.soundcloud.wifi-only")]
+    [TestCase("source.bandcamp.wifi-only")]
+    public void AnOwnWifiRuleOfASourceBecomesTheCommonOne_Once(string old)
+    {
+        _h.Settings.Set(old, "on");
+
+        Assert.That(NewCoordinator().WifiOnly, Is.True, "a phone that kept a source to Wi-Fi does not start to use mobile data");
+
+        _h.Settings.Set(DownloadCoordinator.WifiOnlyKey, "off");
+        Assert.That(NewCoordinator().WifiOnly, Is.False, "what the owner chose afterwards stays");
+
+        DownloadCoordinator NewCoordinator() => new(_h.Store, _h.Runner, _h.Work, _h.Network, _h.Library.Storage, _h.Files, _h.Safety.Directories,
+            _h.Settings, _h.Library.Log.For<DownloadCoordinator>());
     }
 
     [Test]
     public async Task LeavingWifiDuringTheTransfer_WaitsForWifiAndTheSameJobGoesOnWhenItIsBack()
     {
-        await _coordinator.SetSoundCloudWifiOnlyAsync(true);
+        await _coordinator.SetWifiOnlyAsync(true);
         _sc.Track("track-downloadable.json");
         var transferring = new TaskCompletionSource();
         _runtime.Scripts.Enqueue(SoundCloudRuntime.Endless(() => transferring.TrySetResult()));
@@ -533,7 +543,7 @@ public sealed class SoundCloudDownloadTests
     [Test]
     public async Task AWifiOnlyJobOnMobileData_NeverReachesSoundCloud()
     {
-        await _coordinator.SetSoundCloudWifiOnlyAsync(true);
+        await _coordinator.SetWifiOnlyAsync(true);
         _h.Network.IsUnmetered = false;
         _sc.HasWifi = false;
         _sc.Track("track-downloadable.json");
@@ -549,7 +559,7 @@ public sealed class SoundCloudDownloadTests
     [Test]
     public async Task OnMobileData_TheSoundCloudDownloadWaitsForWifi()
     {
-        await _coordinator.SetSoundCloudWifiOnlyAsync(true);
+        await _coordinator.SetWifiOnlyAsync(true);
         _h.Network.IsUnmetered = false;
         var id = await _coordinator.EnqueueAsync(NetworkDownloads.Track(Copy()));
 

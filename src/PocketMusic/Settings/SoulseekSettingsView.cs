@@ -47,8 +47,6 @@ public sealed class SoulseekSettingsViewModel(SoulseekSession session, DownloadC
 
     internal Task EnableAsync() => ApplyAsync(() => downloads.SetSoulseekAsync(!session.Preferences.Enabled));
 
-    internal Task WifiAsync() => ApplyAsync(() => downloads.SetSoulseekWifiOnlyAsync(!session.Preferences.WifiOnly));
-
     internal Task ShareAsync(bool enabled, bool confirmed = false) => ApplyAsync(() => session.SetShareAsync(enabled, confirmed));
 
     internal Task LimitsAsync(int slots, int speed) => ApplyAsync(() => session.SetLimitsAsync(slots, speed));
@@ -116,7 +114,6 @@ public sealed class SoulseekSettingsView : UserControl
         });
         var signOut = new SettingsRow(Strings.Settings_SoulseekSignOut, activate: () => _ = model.SignOutAsync());
         var enabled = SettingsView.Toggle("Soulseek", () => _ = model.EnableAsync());
-        var wifi = SettingsView.Toggle(Strings.Settings_SoulseekWifiOnly, () => _ = model.WifiAsync());
         var share = SettingsView.Toggle(ShareLabel, () =>
         {
             if (session.Preferences.Share || session.Preferences.ShareConfirmed)
@@ -129,7 +126,7 @@ public sealed class SoulseekSettingsView : UserControl
         var sharing = SettingsLayout.Text("", "Subhead");
         var slots = new SettingsRow(SlotsLabel, activate: () => ShowLimits(slots: true));
         var speed = new SettingsRow(SpeedLabel, activate: () => ShowLimits(slots: false));
-        Content = SettingsLayout.Page("Soulseek", enabled, status, name, password, enter, message, retry, signOut, wifi, share, sharing, slots, speed);
+        Content = SettingsLayout.Page("Soulseek", enabled, status, name, password, enter, message, retry, signOut, share, sharing, slots, speed);
 
         name.TextChanged += (_, _) => Render();
         password.TextChanged += (_, _) => Render();
@@ -164,7 +161,6 @@ public sealed class SoulseekSettingsView : UserControl
         {
             var preferences = session.Preferences;
             enabled.IsOn = preferences.Enabled;
-            wifi.IsOn = preferences.WifiOnly;
             share.IsOn = preferences.Share;
             slots.Value = preferences.Slots.ToString(System.Globalization.CultureInfo.InvariantCulture);
             speed.Value = preferences.Speed == 0 ? Strings.Settings_SoulseekNoLimit : Loc.Format(Strings.Settings_SoulseekSpeedValue, preferences.Speed);
@@ -184,7 +180,7 @@ public sealed class SoulseekSettingsView : UserControl
             var showLogin = preferences.Enabled && !session.SignedIn;
             name.IsVisible = password.IsVisible = enter.IsVisible = showLogin;
             signOut.IsVisible = preferences.Enabled && session.SignedIn;
-            name.IsEnabled = password.IsEnabled = enabled.IsEnabled = wifi.IsEnabled = signOut.IsEnabled = !model.Busy;
+            name.IsEnabled = password.IsEnabled = enabled.IsEnabled = signOut.IsEnabled = !model.Busy;
             share.IsEnabled = slots.IsEnabled = speed.IsEnabled = preferences.Enabled && session.SignedIn && !model.Busy;
             enter.IsEnabled = !model.Busy && !string.IsNullOrWhiteSpace(name.Text) && !string.IsNullOrEmpty(password.Text);
             retry.IsVisible = preferences.Enabled && !model.Busy && (session.Status == SoulseekAccountStatus.ConnectionLost ||

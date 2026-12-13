@@ -18,7 +18,9 @@ public sealed class DownloadCoordinator
     /// The setting «Только по Wi-Fi» of the header of «Загрузки».
     /// </summary>
     public const string WifiOnlyKey = "downloads.wifi-only";
-    private const string BandcampWifiOnlyKey = "source.bandcamp.wifi-only";
+
+    // The switches the sources had of their own up to 0.9.0.
+    private static readonly string[] OldWifiOnlyKeys = ["source.soundcloud.wifi-only", "source.bandcamp.wifi-only"];
 
     private readonly DownloadJobStore _store;
     private readonly Analysis.DecodeGuard? _decodes;
@@ -32,6 +34,7 @@ public sealed class DownloadCoordinator
     private readonly ILogger<DownloadCoordinator> _logger;
     private readonly Lock _gate = new();
     private Task? _reconciled;
+    private Task? _wifiRule;
 
     /// <summary>
     /// Creates the coordinator.
@@ -84,6 +87,11 @@ public sealed class DownloadCoordinator
         _sources = services ?? new(settings);
         _soulseek = soulseek;
         _logger = logger;
+        foreach (var key in OldWifiOnlyKeys.Where(k => settings.Get(k) == "on"))
+        {
+            settings.Set(WifiOnlyKey, "on");
+            settings.Set(key, "off");
+        }
     }
 
     /// <summary>
@@ -97,9 +105,14 @@ public sealed class DownloadCoordinator
     public Metadata.Outbound.ExternalServices Sources => _sources;
 
     /// <summary>
-    /// Gets whether new downloads wait for Wi-Fi («Только по Wi-Fi», off by default).
+    /// Gets whether the downloads of every source wait for Wi-Fi («Только по Wi-Fi», off by default).
     /// </summary>
     public bool WifiOnly => _settings.Get(WifiOnlyKey) == "on";
+
+    /// <summary>
+    /// Raised on any thread when <see cref="WifiOnly"/> was set.
+    /// </summary>
+    public event Action? WifiOnlyChanged;
 
     private readonly Metadata.Outbound.ExternalServices _sources;
     private readonly SoulseekSession? _soulseek;
@@ -118,11 +131,6 @@ public sealed class DownloadCoordinator
     /// Whether Bandcamp is enabled.
     /// </summary>
     public bool BandcampEnabled => _sources.IsEnabled(Metadata.Outbound.OutboundProvider.Bandcamp);
-
-    /// <summary>
-    /// Whether Bandcamp transfers require Wi-Fi.
-    /// </summary>
-    public bool BandcampWifiOnly => _settings.Get(BandcampWifiOnlyKey) == "on";
 
     /// <summary>
     /// Changes the Bandcamp preference and updates waiting jobs.
@@ -162,7 +170,7 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task<long> EnqueueAsync(DownloadRequest request)
     {
-        var (id, _) = await _store.EnqueueAsync(WithPreferences(request)).ConfigureAwait(false);
+        var (id, _) = await _store.EnqueueAsync(await WithPreferencesAsync(request).ConfigureAwait(false)).ConfigureAwait(false);
         await _runner.StageCachedAsync(id).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
         return id;
@@ -185,7 +193,7 @@ public sealed class DownloadCoordinator
     /// </returns>
     internal async Task<long?> EnqueueGuardedAsync(DownloadRequest request, Func<SqliteConnection, bool> guard, Action<SqliteConnection, long> queued)
     {
-        var id = await _store.EnqueueGuardedAsync(WithPreferences(request), guard, queued).ConfigureAwait(false);
+        var id = await _store.EnqueueGuardedAsync(await WithPreferencesAsync(request).ConfigureAwait(false), guard, queued).ConfigureAwait(false);
         if (id is not null)
             await ScheduleAsync().ConfigureAwait(false);
         return id;
@@ -193,7 +201,7 @@ public sealed class DownloadCoordinator
 
     internal async Task<long> EnqueueWishlistAsync(DownloadRequest request, long wishlistId)
     {
-        var id = await _store.EnqueueWishlistAsync(WithPreferences(request), wishlistId).ConfigureAwait(false);
+        var id = await _store.EnqueueWishlistAsync(await WithPreferencesAsync(request).ConfigureAwait(false), wishlistId).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
         return id;
     }
@@ -201,11 +209,13 @@ public sealed class DownloadCoordinator
     /// <summary>
     /// Queues a find of the nightly recheck; only its pass runs it, so the system is asked for nothing.
     /// </summary>
-    internal Task<(long Id, bool Created)?> EnqueueRecheckAsync(DownloadRequest request, WishlistItem wish, long grant, Func<SqliteConnection, bool> hasRoom,
-        Action<SqliteConnection> take) => _store.EnqueueRecheckAsync(WithPreferences(request), wish, grant, hasRoom, take);
+    internal async Task<(long Id, bool Created)?> EnqueueRecheckAsync(DownloadRequest request, WishlistItem wish, long grant, Func<SqliteConnection, bool> hasRoom,
+        Action<SqliteConnection> take) =>
+        await _store.EnqueueRecheckAsync(await WithPreferencesAsync(request).ConfigureAwait(false), wish, grant, hasRoom, take).ConfigureAwait(false);
 
     internal async Task EnqueueRepairAsync(long fileId, string path, string originalHash, CancellationToken token)
     {
+        await WifiRuleAsync().ConfigureAwait(false);
         if (await _store.EnqueueRepairAsync(fileId, path, originalHash, WithPreferences, token).ConfigureAwait(false))
             await ScheduleAsync().ConfigureAwait(false);
     }
@@ -240,7 +250,7 @@ public sealed class DownloadCoordinator
     {
         // The copy the owner chose comes first: an upgrade of the same track that is still on its way stops.
         await WithdrawAsync(await _store.UpgradesToWithdrawAsync(trackId).ConfigureAwait(false)).ConfigureAwait(false);
-        var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, WithPreferences(request), created, token).ConfigureAwait(false);
+        var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, await WithPreferencesAsync(request).ConfigureAwait(false), created, token).ConfigureAwait(false);
         if (queued is { Created: true })
             await ScheduleAsync().ConfigureAwait(false);
         return queued?.Id;
@@ -379,7 +389,7 @@ public sealed class DownloadCoordinator
         // The check of the start judges the queue of the owner as the last process left it: what is taken over now is not a part of it.
         await ReconcileAtStartAsync().ConfigureAwait(false);
         foreach (var job in await _store.TakeOverAsync(id).ConfigureAwait(false))
-            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = WifiOnlyFor(j.Source) }, notify: false).ConfigureAwait(false);
+            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = WifiOnly }, notify: false).ConfigureAwait(false);
     }
 
     private async Task<int> WithdrawAsync(IReadOnlyList<long> ids)
@@ -396,18 +406,16 @@ public sealed class DownloadCoordinator
         return cancelled.Count;
     }
 
-    private DownloadRequest WithPreferences(DownloadRequest request)
+    private async Task<DownloadRequest> WithPreferencesAsync(DownloadRequest request)
     {
-        request = WithSoulseekPreferences(WithBandcampPreferences(request));
-        return request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnlyFor(request.Item.Source) };
+        await WifiRuleAsync().ConfigureAwait(false);
+        return WithPreferences(request);
     }
 
-    private DownloadRequest WithSoulseekPreferences(DownloadRequest request)
+    private DownloadRequest WithPreferences(DownloadRequest request)
     {
-        if (request.Children is { Count: > 0 } children)
-            request = request with { Children = children.Select(WithSoulseekPreferences).ToList() };
-        return request.Item.Source != SourceIds.Soulseek ? request :
-            request with { WifiOnly = request.WifiOnly || WifiOnlyFor(SourceIds.Soulseek) };
+        request = WithBandcampPreferences(request);
+        return request with { WifiOnly = request.WifiOnly || request.Item.Discography is null && WifiOnly };
     }
 
     private DownloadRequest WithBandcampPreferences(DownloadRequest request)
@@ -419,7 +427,7 @@ public sealed class DownloadCoordinator
         var item = request.Item;
         if (!BandcampEnabled && item.InitialReason == DownloadReason.None && request.Kind == DownloadKind.Track)
             item = item with { InitialReason = DownloadReason.SourceDisabled };
-        return request with { Item = item, WifiOnly = request.WifiOnly || BandcampWifiOnly || WifiOnly };
+        return request with { Item = item };
     }
 
     /// <summary>
@@ -427,7 +435,8 @@ public sealed class DownloadCoordinator
     /// </summary>
     public async Task<long?> ReceiveLinkAsync(DownloadLink link)
     {
-        var track = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled, SoundCloudEnabled) with { WifiOnly = WifiOnlyFor(link.Source) }).ConfigureAwait(false);
+        await WifiRuleAsync().ConfigureAwait(false);
+        var track = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled, SoundCloudEnabled) with { WifiOnly = WifiOnly }).ConfigureAwait(false);
         if (track is null) await ScheduleAsync().ConfigureAwait(false);
         return track;
     }
@@ -696,76 +705,18 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task SetWifiOnlyAsync(bool on)
     {
+        await WifiRuleAsync().ConfigureAwait(false);
         _settings.Set(WifiOnlyKey, on ? "on" : "off");
-        // A source with its own «Только по Wi-Fi» keeps it; the others follow this one.
-        await RefreshWifiAsync(only: null).ConfigureAwait(false);
+        WifiOnlyChanged?.Invoke();
+        await RefreshWifiAsync().ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// The own «Только по Wi-Fi» of SoundCloud in «Настройки > Источники»; without it the downloads of SoundCloud follow the setting of
-    /// «Загрузки».
-    /// </summary>
-    public const string SoundCloudWifiKey = "source.soundcloud.wifi-only";
-
     private const string SoundCloudSource = "SoundCloud";
-
-    /// <summary>
-    /// Gets whether the downloads of SoundCloud wait for Wi-Fi.
-    /// </summary>
-    public bool SoundCloudWifiOnly => WifiOnlyFor(SoundCloudSource);
 
     /// <summary>
     /// Gets whether SoundCloud is switched on.
     /// </summary>
     public bool SoundCloudEnabled => _sources.IsEnabled(Metadata.Outbound.OutboundProvider.SoundCloud);
-
-    /// <summary>
-    /// Tells whether a new download of a source waits for Wi-Fi.
-    /// </summary>
-    /// <param name="source">
-    /// The source of the download.
-    /// </param>
-    /// <returns>
-    /// The own setting of SoundCloud when it has one; for Bandcamp its «Только по Wi-Fi» or the setting of «Загрузки»; the setting of
-    /// «Загрузки» otherwise.
-    /// </returns>
-    public bool WifiOnlyFor(string? source) => source == SourceIds.Soulseek ? _soulseek?.Preferences.WifiOnly ?? true :
-        source == SoundCloudSource && _settings.Get(SoundCloudWifiKey) is { } own and ("on" or "off")
-        ? own == "on"
-        : WifiOnly || source == SourceIds.Bandcamp && BandcampWifiOnly;
-
-    /// <summary>
-    /// Tells whether a source has «Только по Wi-Fi» of its own switched on; the general setting of «Загрузки» does not count. The upgrades
-    /// choose their network by their own rules and keep only this stricter one.
-    /// </summary>
-    /// <param name="source">
-    /// The source.
-    /// </param>
-    /// <returns>
-    /// <see langword="true"/> when the source is used on Wi-Fi only.
-    /// </returns>
-    internal bool OwnWifiOnly(string source) => source switch
-    {
-        SourceIds.Soulseek => _soulseek?.Preferences.WifiOnly ?? true,
-        SoundCloudSource => _settings.Get(SoundCloudWifiKey) == "on",
-        SourceIds.Bandcamp => BandcampWifiOnly,
-        _ => false,
-    };
-
-    /// <summary>
-    /// Switches «Только по Wi-Fi» of SoundCloud: its unfinished downloads follow at once.
-    /// </summary>
-    /// <param name="on">
-    /// The new value.
-    /// </param>
-    /// <returns>
-    /// A task that completes when the jobs follow the rule.
-    /// </returns>
-    public async Task SetSoundCloudWifiOnlyAsync(bool on)
-    {
-        _settings.Set(SoundCloudWifiKey, on ? "on" : "off");
-        await RefreshWifiAsync(j => j.Source == SoundCloudSource).ConfigureAwait(false);
-    }
 
     /// <summary>
     /// Switches SoundCloud on or off: its waiting downloads go on, or wait with «Источник SoundCloud выключен».
@@ -790,20 +741,6 @@ public sealed class DownloadCoordinator
             return;
         await _soulseek.SetEnabledAsync(enabled).ConfigureAwait(false);
         await RefreshSoulseekJobsAsync().ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Changes the network condition of unfinished Soulseek transfers.
-    /// </summary>
-    /// <param name="enabled">
-    /// Whether Soulseek downloads wait for Wi-Fi.
-    /// </param>
-    public async Task SetSoulseekWifiOnlyAsync(bool enabled)
-    {
-        if (_soulseek is null)
-            return;
-        await _soulseek.SetWifiOnlyAsync(enabled).ConfigureAwait(false);
-        await RefreshWifiAsync(j => j.Source == SourceIds.Soulseek).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -840,19 +777,10 @@ public sealed class DownloadCoordinator
         _ => YouTubeEnabled,
     };
 
-    /// <summary>
-    /// Changes the network condition of unfinished Bandcamp transfers.
-    /// </summary>
-    public async Task SetBandcampWifiOnlyAsync(bool on)
+    private async Task RefreshWifiAsync()
     {
-        _settings.Set(BandcampWifiOnlyKey, on ? "on" : "off");
-        await RefreshWifiAsync(j => j.Source == SourceIds.Bandcamp).ConfigureAwait(false);
-    }
-
-    private async Task RefreshWifiAsync(Func<DownloadJob, bool>? only)
-    {
-        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State) && (only is null || only(j))).ToList();
-        bool RequiresWifi(DownloadJob job) => job.Discography?.Subscription == true || WifiOnlyFor(job.Source);
+        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State)).ToList();
+        bool RequiresWifi(DownloadJob job) => job.Discography?.Subscription == true || WifiOnly;
         foreach (var job in jobs)
         {
             await _store.UpdateAsync(job.Id, j => j with { WifiOnly = RequiresWifi(j) }, notify: false).ConfigureAwait(false);
@@ -1015,8 +943,36 @@ public sealed class DownloadCoordinator
             DeleteQuietly(job.StagingPath ?? DownloadStaging.Of(_directories.StagingDirectory, job.Id));
     }
 
+    // The common rule is known only after the account of Soulseek was read: no download is queued by it before that.
+    internal Task WifiRuleAsync()
+    {
+        lock (_gate)
+            return _wifiRule ??= TakeOverSoulseekWifiAsync();
+    }
+
+    // Soulseek kept to Wi-Fi by itself up to 0.9.0: an account that did so switches the common rule on, once, signed in or not.
+    private async Task TakeOverSoulseekWifiAsync()
+    {
+        if (_soulseek is null)
+            return;
+        try
+        {
+            await _soulseek.Ready.ConfigureAwait(false);
+            if (!_soulseek.Preferences.WifiOnly)
+                return;
+            _settings.Set(WifiOnlyKey, "on");
+            WifiOnlyChanged?.Invoke();
+            await _soulseek.ClearWifiOnlyAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The Wi-Fi rule of Soulseek could not be taken over; the next start tries again.");
+        }
+    }
+
     private async Task ReconcileOnceAsync()
     {
+        await WifiRuleAsync().ConfigureAwait(false);
         if (_runner.IsRunning)
         {
             return;

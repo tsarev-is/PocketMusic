@@ -48,7 +48,7 @@ public sealed class SettingsLanguageTests
             var priority = rows.Single(r => r.Name == "AlbumSourcePriority");
             Assert.That(priority.Label, Is.EqualTo(Text("Settings.AlbumPriority", language)));
             Assert.That(priority.Value, Is.EqualTo(Text("Settings.AlbumPriorityOfficial", language)));
-            Assert.That(rows.Single(r => r.Name == "BandcampWifiOnly").Label, Is.EqualTo(Text("Settings.BandcampWifiOnly", language)));
+            Assert.That(rows.Single(r => r.Name == "SourcesWifiOnly").Description, Is.EqualTo(Text("Settings.WifiOnlyHint", language)));
         }
         finally { window.Close(); }
     }

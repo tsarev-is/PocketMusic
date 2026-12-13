@@ -175,7 +175,6 @@ public sealed class SettingsView : UserControl
         var update = Link(DownloadTexts.ActionLabel(Core.Acquisition.DownloadAction.UpdateExtractor), new SettingsExtractorRef());
         update.IsVisible = false;
         SettingsRow soundCloud = null!;
-        SettingsRow soundCloudWifi = null!;
         SettingsRow youtube = null!;
         youtube = Toggle(DownloadTexts.SourceLabel("YouTube"), async () =>
         {
@@ -191,23 +190,20 @@ public sealed class SettingsView : UserControl
         });
         soundCloud.Name = "SoundCloudSource";
         soundCloud.IsOn = model.SoundCloudEnabled;
-        soundCloudWifi = Toggle(DownloadTexts.WifiOnly, async () =>
+        SettingsRow wifi = null!;
+        wifi = Toggle(DownloadTexts.WifiOnly, async () =>
         {
-            await model.ToggleSoundCloudWifiOnlyAsync();
-            await RefreshSource();
+            await model.ToggleWifiOnlyAsync();
+            wifi.IsOn = model.WifiOnly;
         });
-        soundCloudWifi.Name = "SoundCloudWifiOnly";
-        soundCloudWifi.Description = Strings.Settings_SoundCloudWifiHint;
-        soundCloudWifi.IsOn = model.SoundCloudWifiOnly;
-        soundCloudWifi.IsVisible = model.SoundCloudEnabled;
+        wifi.Name = "SourcesWifiOnly";
+        wifi.Description = Strings.Settings_WifiOnlyHint;
+        wifi.IsOn = model.WifiOnly;
         SettingsRow bandcamp = null!;
-        SettingsRow bandcampWifi = null!;
         void RefreshBandcamp()
         {
             bandcamp.IsOn = model.BandcampEnabled;
             bandcamp.Description = model.BandcampStatus;
-            bandcampWifi.IsOn = model.BandcampWifiOnly;
-            bandcampWifi.IsEnabled = model.BandcampEnabled;
         }
         bandcamp = Toggle(SourceIds.Bandcamp, async () =>
         {
@@ -215,12 +211,6 @@ public sealed class SettingsView : UserControl
             RefreshBandcamp();
         });
         bandcamp.Name = "BandcampSource";
-        bandcampWifi = Toggle(Strings.Settings_BandcampWifiOnly, async () =>
-        {
-            await model.ToggleBandcampWifiAsync();
-            RefreshBandcamp();
-        });
-        bandcampWifi.Name = "BandcampWifiOnly";
         RefreshBandcamp();
         SettingsRow albumPriority = null!;
         albumPriority = Row(SettingsText.AlbumPriority, Strings.SettingsChoice, () => OpenChoice(albumPriority, SettingsText.AlbumPriority, model.AlbumPriority,
@@ -232,7 +222,7 @@ public sealed class SettingsView : UserControl
                 return Task.CompletedTask;
             }), SettingsText.AlbumPriorityLabel(model.AlbumPriority));
         albumPriority.Name = "AlbumSourcePriority";
-        var sources = Group(Strings.SettingsSources, youtube, soundCloud, soundCloudWifi, bandcamp, bandcampWifi, Link(SourceIds.Soulseek, new SettingsSoulseekRef()),
+        var sources = Group(Strings.SettingsSources, wifi, youtube, soundCloud, bandcamp, Link(SourceIds.Soulseek, new SettingsSoulseekRef()),
             albumPriority, update, Link(Strings.ExtractorTitle, new SettingsExtractorRef()));
         async Task RefreshSource()
         {
@@ -243,8 +233,6 @@ public sealed class SettingsView : UserControl
             var state = await model.SoundCloudStateAsync();
             soundCloud.IsOn = model.SoundCloudEnabled;
             soundCloud.Description = DownloadTexts.SoundCloudStatus(state, model.SoundCloudEnabled);
-            soundCloudWifi.IsOn = model.SoundCloudWifiOnly;
-            soundCloudWifi.IsVisible = model.SoundCloudEnabled;
         }
         var privacy = Group(Strings.SettingsPrivacy,
             Link(Strings.PrivacyServicesTitle, new SettingsExternalServicesRef()),
@@ -264,6 +252,7 @@ public sealed class SettingsView : UserControl
         {
             _ = RefreshSource();
             RefreshBandcamp();
+            wifi.IsOn = model.WifiOnly;
         });
         AttachedToVisualTree += (_, _) =>
         {
@@ -273,6 +262,7 @@ public sealed class SettingsView : UserControl
             _model.StartObserving();
             _ = RefreshSource();
             RefreshBandcamp();
+            wifi.IsOn = model.WifiOnly;
             UpdatePreferences();
             UpdateStorage();
             UpdateBackup();

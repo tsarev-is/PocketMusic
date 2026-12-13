@@ -19,6 +19,7 @@ public sealed class PodcastDownloads
     private readonly SemaphoreSlim _transfer = new(1, 1);
     private readonly object _gate = new();
     private (Episode Item, CancellationTokenSource Stop)? _active;
+    private CancellationTokenSource? _anyNetwork;
     private static readonly TimeSpan Inactivity = TimeSpan.FromSeconds(30);
     private const string RetentionKey = "podcasts.retention";
 
@@ -60,6 +61,25 @@ public sealed class PodcastDownloads
     }
 
     private bool Wifi => _settings.Get(DownloadCoordinator.WifiOnlyKey) == "on";
+
+    /// <summary>
+    /// «Только по Wi-Fi» was set: a transfer that started for any network breaks off, keeps what it has and goes on by the new rule.
+    /// </summary>
+    public void FollowWifiRule()
+    {
+        if (!Wifi)
+            return;
+        long size;
+        lock (_gate)
+        {
+            if (_anyNetwork is not { } transfer || _active is not { } active)
+                return;
+            size = active.Item.Size;
+            _ = transfer.CancelAsync();
+        }
+        // The job that runs was asked for any network: its next pass waits for Wi-Fi.
+        _work?.ScheduleDownloads(DownloadNetwork.Unmetered, size);
+    }
 
     private async void OnConsent(object? sender, EventArgs args)
     {
@@ -153,6 +173,7 @@ public sealed class PodcastDownloads
     {
         await _transfer.WaitAsync(token).ConfigureAwait(false);
         using var removed = new CancellationTokenSource();
+        using var restricted = new CancellationTokenSource();
         lock (_gate)
             _active = (item, removed);
         var path = PathOf(item);
@@ -160,9 +181,14 @@ public sealed class PodcastDownloads
         OutboundIntent? intent = null;
         try
         {
-            intent = _services.PodcastRequest(OutboundOperation.PodcastEpisode, item.Audio, night, Wifi);
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, removed.Token, intent.OwnerCancellation,
-                intent.AdditionalGrant?.OwnerCancellation ?? default);
+            // Under the lock: a rule set after it is read finds the transfer to break off.
+            lock (_gate)
+            {
+                intent = _services.PodcastRequest(OutboundOperation.PodcastEpisode, item.Audio, night, Wifi);
+                _anyNetwork = intent.WifiOnly ? null : restricted;
+            }
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource([token, removed.Token, restricted.Token, intent.OwnerCancellation,
+                intent.AdditionalGrant?.OwnerCancellation ?? default]);
             // Check again after waiting for another transfer. Only completed copies use the night's quota.
             if (!await _store.Writer.Database.ReadAsync(c => night is null ? c.Scalar<bool>(
                 "SELECT EXISTS(SELECT 1 FROM podcast_download WHERE episode_id=@id AND state='queued' AND grant_epoch=@epoch)",
@@ -194,6 +220,10 @@ public sealed class PodcastDownloads
         {
             return false;
         }
+        catch (OperationCanceledException) when (restricted.IsCancellationRequested && !token.IsCancellationRequested && _services.Podcasts.Enabled)
+        {
+            return true;
+        }
         catch (Exception ex) when (ex is InvalidDataException or OutboundBlockedException)
         {
             DeleteFile(part);
@@ -221,7 +251,7 @@ public sealed class PodcastDownloads
         finally
         {
             lock (_gate)
-                _active = null;
+                (_active, _anyNetwork) = (null, null);
             try
             {
                 if (night is not null || removed.IsCancellationRequested || !_services.Podcasts.Enabled)

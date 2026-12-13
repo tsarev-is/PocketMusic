@@ -95,17 +95,17 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     public Task ToggleSoundCloudAsync() => downloads?.SetSoundCloudAsync(!SoundCloudEnabled) ?? Task.CompletedTask;
 
     /// <summary>
-    /// Whether the downloads of SoundCloud wait for Wi-Fi.
+    /// Whether the downloads of every source wait for Wi-Fi.
     /// </summary>
-    public bool SoundCloudWifiOnly => downloads?.SoundCloudWifiOnly ?? false;
+    public bool WifiOnly => downloads?.WifiOnly ?? false;
 
     /// <summary>
-    /// Switches «Только по Wi-Fi» of SoundCloud.
+    /// Switches «Только по Wi-Fi», the same switch as in «Загрузки».
     /// </summary>
     /// <returns>
     /// A task that completes when the downloads follow.
     /// </returns>
-    public Task ToggleSoundCloudWifiOnlyAsync() => downloads?.SetSoundCloudWifiOnlyAsync(!SoundCloudWifiOnly) ?? Task.CompletedTask;
+    public Task ToggleWifiOnlyAsync() => downloads?.SetWifiOnlyAsync(!WifiOnly) ?? Task.CompletedTask;
 
     /// <summary>
     /// Reads the state of SoundCloud for its row.
@@ -228,7 +228,6 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     }
 
     internal bool BandcampEnabled => downloads?.BandcampEnabled ?? true;
-    internal bool BandcampWifiOnly => downloads?.BandcampWifiOnly ?? false;
     internal async Task ToggleBandcampAsync()
     {
         if (downloads is null)
@@ -239,8 +238,6 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
             activePreview.PendingRef?.StartsWith(SourceIds.Bandcamp + ":", StringComparison.Ordinal) == true))
             await activePreview.CloseAsync().ConfigureAwait(true);
     }
-    internal Task ToggleBandcampWifiAsync() => BandcampEnabled
-        ? downloads?.SetBandcampWifiOnlyAsync(!BandcampWifiOnly) ?? Task.CompletedTask : Task.CompletedTask;
 
     internal string? BandcampStatus => !BandcampEnabled ? null : network?.IsConnected == false ? Strings.Settings_BandcampNoNetwork : bandcamp?.Failure switch
     {
@@ -391,7 +388,10 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         access.Changed += OnAccessChanged;
         library.Changed += OnLibraryChanged;
         if (downloads is not null)
+        {
             downloads.Sources.Toggled += OnSourceToggled;
+            downloads.WifiOnlyChanged += OnWifiOnlyChanged;
+        }
         if (externalServices is not null)
         {
             externalServices.Toggled += OnExternalServiceChanged;
@@ -420,7 +420,10 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         access.Changed -= OnAccessChanged;
         library.Changed -= OnLibraryChanged;
         if (downloads is not null)
+        {
             downloads.Sources.Toggled -= OnSourceToggled;
+            downloads.WifiOnlyChanged -= OnWifiOnlyChanged;
+        }
         if (externalServices is not null)
         {
             externalServices.Toggled -= OnExternalServiceChanged;
@@ -436,9 +439,11 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     private void OnBandcampHealthChanged() => UiThread.Run(() => OnPropertyChanged(nameof(BandcampStatus)));
 
     /// <summary>
-    /// Raised when a source was switched on or off anywhere in the app (in «Загрузки» too): the rows of the sources follow.
+    /// Raised when a source or «Только по Wi-Fi» was switched anywhere in the app (in «Загрузки» too): the rows of the sources follow.
     /// </summary>
     public event EventHandler? SourcesChanged;
+
+    private void OnWifiOnlyChanged() => SourcesChanged?.Invoke(this, EventArgs.Empty);
 
     private void OnSourceToggled(object? sender, Core.Metadata.Outbound.ServiceToggledEventArgs e) => SourcesChanged?.Invoke(this, EventArgs.Empty);
 

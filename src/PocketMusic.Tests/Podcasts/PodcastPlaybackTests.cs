@@ -247,6 +247,49 @@ public sealed class PodcastPlaybackTests
     }
 
     [Test]
+    public async Task WifiOnlyBreaksOffATransferOfAnyNetworkAndItGoesOnFromItsPart()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        await rig.Downloads.EnqueueAsync((await rig.Store.EpisodesAsync()).Single());
+        rig.Http.Handler = (_, _) =>
+        {
+            var reply = Reply("abc"u8.ToArray(), "audio/mpeg");
+            reply.Headers.ETag = new("\"first\"");
+            reply.Content.Headers.ContentLength = 6;
+            return Task.FromResult(reply);
+        };
+        Assert.That(await rig.Downloads.RunAsync(default), Is.True);
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Http.Handler = async (_, token) =>
+        {
+            sent.SetResult();
+            await Task.Delay(-1, token);
+            return Reply([]);
+        };
+        var run = rig.Downloads.RunAsync(default);
+        await sent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        rig.Downloads.FollowWifiRule();
+        Assert.That(run.IsCompleted, Is.False, "the rule is off");
+
+        rig.Settings.Set(Core.Acquisition.DownloadCoordinator.WifiOnlyKey, "on");
+        rig.Downloads.FollowWifiRule();
+
+        Assert.That(await run.WaitAsync(TimeSpan.FromSeconds(5)), Is.True, "the system is asked for another pass");
+        Assert.That(rig.Work.Scheduled[^1].Network, Is.EqualTo(DownloadNetwork.Unmetered));
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Pending, Is.True);
+        rig.Http.Handler = (request, _) =>
+        {
+            Assert.That(request.Headers.Range!.Ranges.Single().From, Is.EqualTo(3));
+            var reply = Reply("def"u8.ToArray(), "audio/mpeg", HttpStatusCode.PartialContent);
+            reply.Content.Headers.ContentRange = new(3, 5, 6);
+            return Task.FromResult(reply);
+        };
+        Assert.That(await rig.Downloads.RunAsync(default), Is.False);
+        Assert.That(await rig.Downloads.SizeAsync(), Is.EqualTo(6));
+    }
+
+    [Test]
     public async Task RevocationRemovesAnInterruptedFileAndCancelsTheRetry()
     {
         await using var rig = await CreateAsync();

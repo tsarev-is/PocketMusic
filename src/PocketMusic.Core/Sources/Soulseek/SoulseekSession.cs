@@ -12,7 +12,12 @@ public sealed record SoulseekPreferences
 {
     public string? Name { get; init; }
     public bool Enabled { get; init; } = true;
-    public bool WifiOnly { get; init; } = true;
+
+    /// <summary>
+    /// The own switch of Soulseek up to 0.9.0: read once to switch on the common rule of the downloads.
+    /// </summary>
+    public bool WifiOnly { get; init; }
+
     public bool Share { get; init; }
     public bool ShareConfirmed { get; init; }
     public int Slots { get; init; } = 2;
@@ -187,7 +192,7 @@ public sealed class SoulseekSession : IDisposable
     }
 
     public Task SetEnabledAsync(bool enabled) => ChangeAsync(p => p with { Enabled = enabled });
-    public Task SetWifiOnlyAsync(bool wifiOnly) => ChangeAsync(p => p with { WifiOnly = wifiOnly });
+    internal Task ClearWifiOnlyAsync() => ChangeAsync(p => p with { WifiOnly = false });
     public Task SetShareAsync(bool enabled, bool confirmed = false) => ChangeAsync(p =>
         p with { Share = enabled && (confirmed || p.ShareConfirmed), ShareConfirmed = confirmed || p.ShareConfirmed }, startSharing: enabled);
     public Task SetLimitsAsync(int slots, int speed) => ChangeAsync(p =>

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata.Outbound;
@@ -521,7 +522,7 @@ public sealed class SoulseekMarks : IDisposable
 
     private async Task SearchAsync(ISoulseekWire wire, (TrackCopyFacts Track, string Text, SoulseekQuery Query) next, CancellationToken token)
     {
-        if (await _grant.StartAsync(_session.Preferences.WifiOnly, token).ConfigureAwait(false) is not { } intent)
+        if (await _grant.StartAsync(_settings.Get(DownloadCoordinator.WifiOnlyKey) == "on", token).ConfigureAwait(false) is not { } intent)
             return;
         using var unmarked = new CancellationTokenSource();
         lock (_searchLock)

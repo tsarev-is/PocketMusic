@@ -226,6 +226,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _logger = logger ?? NullLogger<DownloadsViewModel>.Instance;
         _segment = settings.Get(SegmentKey) == nameof(DownloadSegment.Wishlist) ? DownloadSegment.Wishlist : DownloadSegment.Downloads;
         _wifiOnly = coordinator.WifiOnly;
+        coordinator.WifiOnlyChanged += OnWifiOnlyChanged;
         coordinator.Store.Changed += OnStoreChanged;
         if (_libraryEvents is not null && _covers is not null)
             _libraryEvents.Changed += OnLibraryChanged;
@@ -376,7 +377,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// </returns>
     public async Task ToggleWifiOnlyAsync()
     {
-        WifiOnly = !WifiOnly;
+        WifiOnly = !_coordinator.WifiOnly;
         await _coordinator.SetWifiOnlyAsync(WifiOnly).ConfigureAwait(true);
         await RefreshAsync().ConfigureAwait(true);
     }
@@ -688,6 +689,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// <inheritdoc />
     public void Dispose()
     {
+        _coordinator.WifiOnlyChanged -= OnWifiOnlyChanged;
         _coordinator.Store.Changed -= OnStoreChanged;
         if (_marks is not null)
             _marks.Changed -= OnStoreChanged;
@@ -827,6 +829,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
             await RefreshSafeAsync().ConfigureAwait(false);
         });
     }
+
+    private void OnWifiOnlyChanged() => UiThread.Run(() => WifiOnly = _coordinator.WifiOnly);
 
     private async Task RefreshSafeAsync()
     {

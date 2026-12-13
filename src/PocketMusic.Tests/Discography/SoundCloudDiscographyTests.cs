@@ -76,7 +76,7 @@ public sealed class SoundCloudDiscographyTests
         Assert.That(await rig.Work.Store.GetAllAsync(), Is.Empty);
 
         var playable = edition.Tracks[0];
-        await rig.Work.Coordinator.SetSoundCloudWifiOnlyAsync(true);
+        await rig.Work.Coordinator.SetWifiOnlyAsync(true);
         var id = (await rig.Downloads.StartTrackAsync(edition, playable.Position))!.Value;
         Assert.That((await rig.Work.JobAsync(id)).WifiOnly, Is.True);
         rig.Work.Verifier.Probe = _ => new(true, playable.DurationMs);

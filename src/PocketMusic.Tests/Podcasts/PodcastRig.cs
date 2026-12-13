@@ -15,6 +15,8 @@ internal sealed class PodcastRig : IAsyncDisposable
 {
     internal const string Link = "https://show.example/feed";
     internal TempLibrary Library { get; }
+    internal MemorySettings Settings { get; } = new();
+    internal Acquisition.FakeBackgroundWork Work { get; } = new();
     internal ExternalServices Services { get; }
     internal OutboundJournal Journal { get; }
     internal PodcastStore Store { get; }
@@ -32,7 +34,7 @@ internal sealed class PodcastRig : IAsyncDisposable
     private PodcastRig(TempLibrary library)
     {
         Library = library;
-        var settings = new MemorySettings();
+        var settings = Settings;
         Services = new ExternalServices(settings, library.Writer);
         Journal = new OutboundJournal(library.Writer, library.Time);
         var boundary = new OutboundBoundary(Journal, Services, () => true, library.Log.For<OutboundBoundary>());
@@ -40,7 +42,7 @@ internal sealed class PodcastRig : IAsyncDisposable
         Store = new PodcastStore(library.Writer, library.Time, Path.Combine(library.Root, "files", "podcasts"));
         Stream = new EpisodeStream(boundary, Services, Journal, library.Log.For<EpisodeStream>());
         Search = new PodcastSearchClient(_client, Services, library.Time);
-        Downloads = new PodcastDownloads(Store, _client, Services, settings, library.Log.For<PodcastDownloads>());
+        Downloads = new PodcastDownloads(Store, _client, Services, settings, library.Log.For<PodcastDownloads>(), Work);
         Refresh = new PodcastRefresh(Store, _client, Services, library.Time, Downloads, library.Log.For<PodcastRefresh>());
         Model = new PodcastViewModel(Store, Refresh, Downloads, Search, new PodcastConsent(Services, library.Log.For<PodcastConsent>()),
             library.Time, library.Log.For<PodcastViewModel>(), access: library.Storage, files: new LocalFileSystem());

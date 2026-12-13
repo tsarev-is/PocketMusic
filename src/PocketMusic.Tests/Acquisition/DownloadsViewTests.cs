@@ -1038,6 +1038,22 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task WifiOnly_SetInSettings_IsShownHereToo()
+    {
+        await using var s = Screen.Create();
+        await s.Store.EnqueueAsync(Track("v1", "Кукушка"));
+        s.Open();
+        await s.RefreshAsync();
+        var row = s.Shell.Get<SettingsRow>("WifiOnlyRow");
+
+        await s.Coordinator.SetWifiOnlyAsync(true);
+        ShellHarness.PumpUntil(() => row.IsOn);
+
+        s.Shell.Click(row.FocusTarget as Button ?? row.GetVisualDescendants().OfType<Button>().First());
+        ShellHarness.PumpUntil(() => !s.Coordinator.WifiOnly && !row.IsOn);
+    }
+
+    [AvaloniaTest]
     public async Task CancelAlbum_AsksWithTheNumberOfTracks()
     {
         await using var s = Screen.Create();

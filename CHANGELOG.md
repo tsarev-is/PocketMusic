@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+
+- One «Только по Wi-Fi» for the downloads of every source instead of separate switches for SoundCloud, Bandcamp and Soulseek. It is in «Настройки > Источники» and in «Загрузки». If any of the old switches was on, the common one is on after the update; Soulseek had its own on by default. A podcast episode that is being downloaded over mobile data now stops too when the switch is turned on.
+
 ## [0.9.0] - 2026-12-13
 
 ### Added

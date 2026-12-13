@@ -56,7 +56,7 @@ public sealed class SettingsViewTests
     }
 
     [AvaloniaTest]
-    public async Task SoundCloudRowSwitchesTheSourceItsWifiAndShowsItsState()
+    public async Task SoundCloudRowSwitchesTheSourceAndShowsItsState()
     {
         await using var h = await Acquisition.DownloadHarness.CreateAsync();
         var health = new Core.Sources.SoundCloud.SoundCloudHealth(h.Library.Writer, h.Library.Time);
@@ -66,21 +66,25 @@ public sealed class SettingsViewTests
         shell.Click("SettingsButton");
         var page = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
         var row = Row(page, "SoundCloud");
-        var wifi = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SoundCloudWifiOnly");
+        var wifi = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SourcesWifiOnly");
         ShellHarness.PumpUntil(() => row.Description == "За сутки операций не было");
         Assert.That(row.IsOn, Is.True, "SoundCloud is on by default");
-        Assert.That(wifi.IsOn, Is.False, "it inherits «Только по Wi-Fi» of the downloads");
+        Assert.That(wifi.IsOn, Is.False);
 
         // The last search ended with a block of the network: the row tells it and the time of the attempt.
         await health.RecordAsync(Core.Sources.SoundCloud.SoundCloudError.Blocked);
         var time = TimeZoneInfo.ConvertTime(h.Library.Time.GetUtcNow(), TimeZoneInfo.Local).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         shell.Click((Button)wifi.FocusTarget);
-        ShellHarness.PumpUntil(() => wifi.IsOn && row.Description == "Недоступен из текущей сети · 0 % успешных за сутки · последняя попытка в " + time);
-        Assert.That(h.Coordinator.SoundCloudWifiOnly, Is.True);
+        ShellHarness.PumpUntil(() => wifi.IsOn);
+        shell.Click((Button)row.FocusTarget);
+        ShellHarness.PumpUntil(() => !row.IsOn);
+        shell.Click((Button)row.FocusTarget);
+        ShellHarness.PumpUntil(() => row.IsOn && row.Description == "Недоступен из текущей сети · 0 % успешных за сутки · последняя попытка в " + time);
+        Assert.That(h.Coordinator.WifiOnly, Is.True);
 
         // Switched off: the search does not call SoundCloud at all.
         shell.Click((Button)row.FocusTarget);
-        ShellHarness.PumpUntil(() => !row.IsOn && !wifi.IsEffectivelyVisible);
+        ShellHarness.PumpUntil(() => !row.IsOn);
         Assert.That(h.Coordinator.SoundCloudEnabled, Is.False);
         ShellHarness.PumpUntil(() => row.Description == "Выключен");
         Assert.That(row.Description, Is.EqualTo("Выключен"), "a source that is off does not say «Работает»");

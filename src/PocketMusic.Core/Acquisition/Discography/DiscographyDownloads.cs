@@ -371,7 +371,8 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                     Cover = reference,
                     Link = (child.Item.Link ?? new(LinkType.Track)) with { AlbumArtist = edition.Artist, Year = edition.Year, TrackNumber = track.Number },
                 };
-                return await downloads.EnqueueAsync(new(DownloadKind.Track, taken, WifiOnly: downloads.WifiOnlyFor(taken.Source))).ConfigureAwait(false);
+                await downloads.WifiRuleAsync().ConfigureAwait(false);
+                return await downloads.EnqueueAsync(new(DownloadKind.Track, taken, WifiOnly: downloads.WifiOnly)).ConfigureAwait(false);
             }
         }
 
@@ -401,7 +402,8 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             Cover = reference,
             Link = (item.Link ?? new(LinkType.Track)) with { AlbumArtist = edition.Artist, Year = edition.Year, TrackNumber = track.Number },
         };
-        return await downloads.EnqueueAsync(new(DownloadKind.Track, item, WifiOnly: downloads.WifiOnlyFor(item.Source),
+        await downloads.WifiRuleAsync().ConfigureAwait(false);
+        return await downloads.EnqueueAsync(new(DownloadKind.Track, item, WifiOnly: downloads.WifiOnly,
             Candidates: chosen?.Candidates)).ConfigureAwait(false);
     }
 

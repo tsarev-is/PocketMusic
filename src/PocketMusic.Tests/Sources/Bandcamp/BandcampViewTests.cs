@@ -83,14 +83,14 @@ public sealed class BandcampViewTests
         try
         {
             var source = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "BandcampSource");
-            var wifi = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "BandcampWifiOnly");
+            var wifi = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == "SourcesWifiOnly");
             Assert.That(source.Description, Is.EqualTo("Операций пока не было"));
             source.FocusTarget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ShellHarness.PumpUntil(() => !source.IsOn);
             Assert.Multiple(() =>
             {
                 Assert.That(source.Description, Is.Null);
-                Assert.That(wifi.FocusTarget.IsEffectivelyEnabled, Is.False);
+                Assert.That(wifi.FocusTarget.IsEffectivelyEnabled, Is.True, "the rule is common for every source");
                 Assert.That(AutomationProperties.GetName(source.FocusTarget), Does.Not.Contain("выключен, выключен"));
             });
             var disabled = (await Collect(search.SearchAsync("Atlas Field", SearchIntent(), CancellationToken.None)))[^1];
@@ -117,7 +117,7 @@ public sealed class BandcampViewTests
             Assert.Multiple(() =>
             {
                 Assert.That(enabled.Sources.Single().Found, Is.Zero);
-                Assert.That(work.Coordinator.BandcampWifiOnly, Is.True);
+                Assert.That(work.Coordinator.WifiOnly, Is.True);
                 Assert.That(fixture.Web.Requests, Has.Count.EqualTo(1));
             });
         }

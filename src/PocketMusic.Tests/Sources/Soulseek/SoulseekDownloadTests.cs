@@ -20,6 +20,7 @@ public sealed class SoulseekDownloadTests
         await using var fixture = await SoulseekFixture.CreateAsync();
         await fixture.SignInAsync();
         fixture.BuildRunner();
+        await fixture.Coordinator.SetWifiOnlyAsync(mobile);
 
         var audioPath = AudioFiles.Tagged(Path.Combine(fixture.Library.Root, "recording.mp3"), "Title", "Artist", "Album");
         var audio = await File.ReadAllBytesAsync(audioPath);
@@ -280,13 +281,45 @@ public sealed class SoulseekDownloadTests
         await run.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TheOwnWifiRuleOfTheAccountBecomesTheCommonOne_Once(bool signedIn)
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        if (!signedIn)
+            await fixture.Session.SignOutAsync();
+        await fixture.Library.Writer.ExecuteAsync(c =>
+            c.Execute("UPDATE source_account SET settings_json = json_set(settings_json, '$.WifiOnly', json('true'))"));
+        var work = fixture.Downloads;
+
+        // The first download after the update comes before anything else asked for the rule.
+        using (var session = fixture.NewSession(new FakeSoulseekWire()))
+        {
+            var coordinator = NewCoordinator(session);
+            var id = await coordinator.EnqueueAsync(Request(SoulseekFixture.Hit()));
+            Assert.That((await work.JobAsync(id)).WifiOnly, Is.True);
+            Assert.That(coordinator.WifiOnly, Is.True);
+            await coordinator.SetWifiOnlyAsync(false);
+        }
+
+        using (var session = fixture.NewSession(new FakeSoulseekWire()))
+        {
+            var coordinator = NewCoordinator(session);
+            await coordinator.ReconcileAtStartAsync();
+            Assert.That(coordinator.WifiOnly, Is.False, "what the owner chose afterwards stays");
+        }
+
+        DownloadCoordinator NewCoordinator(SoulseekSession session) => new(work.Store, work.Runner, work.Work, work.Network, work.Library.Storage,
+            work.Files, work.Safety.Directories, work.Settings, work.Library.Log.For<DownloadCoordinator>(), soulseek: session);
+    }
+
     [Test]
-    public async Task MobileTransferWorksAfterTheOwnerTurnsOffWifiOnly()
+    public async Task MobileTransferWorksWithoutWifiOnly()
     {
         await using var fixture = await SoulseekFixture.CreateAsync();
         await fixture.SignInAsync();
         fixture.BuildRunner();
-        await fixture.Coordinator.SetSoulseekWifiOnlyAsync(false);
         fixture.Network.IsUnmetered = false;
         fixture.Network.Raise();
         fixture.Wire.Download = (_, _, _, _, _) => throw new SoulseekTransferException(SoulseekProblem.PeerUnavailable);

@@ -719,9 +719,14 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
         services.AddSingleton(sp => new PodcastStore(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<TimeProvider>(),
             Path.Combine(context.FilesDir!.AbsolutePath, "podcasts")));
-        services.AddSingleton(sp => new PodcastDownloads(sp.GetRequiredService<PodcastStore>(),
-            sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(), sp.GetRequiredService<ExternalServices>(),
-            sp.GetRequiredService<IAppSettings>(), sp.GetRequiredService<ILogger<PodcastDownloads>>(), sp.GetRequiredService<IBackgroundWork>()));
+        services.AddSingleton(sp =>
+        {
+            var podcasts = new PodcastDownloads(sp.GetRequiredService<PodcastStore>(),
+                sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(), sp.GetRequiredService<ExternalServices>(),
+                sp.GetRequiredService<IAppSettings>(), sp.GetRequiredService<ILogger<PodcastDownloads>>(), sp.GetRequiredService<IBackgroundWork>());
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>().WifiOnlyChanged += podcasts.FollowWifiRule;
+            return podcasts;
+        });
         services.AddSingleton(sp => new PodcastRefresh(sp.GetRequiredService<PodcastStore>(),
             sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(), sp.GetRequiredService<ExternalServices>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<PodcastDownloads>(), sp.GetRequiredService<ILogger<PodcastRefresh>>()));

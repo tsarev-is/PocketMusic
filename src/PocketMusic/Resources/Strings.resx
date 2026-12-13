@@ -780,7 +780,6 @@
   <data name="Settings.BandcampNoNetwork" xml:space="preserve"><value>No network</value></data>
   <data name="Settings.BandcampNoOperations" xml:space="preserve"><value>No operations yet</value></data>
   <data name="Settings.BandcampUnreachable" xml:space="preserve"><value>Not responding</value></data>
-  <data name="Settings.BandcampWifiOnly" xml:space="preserve"><value>Wi-Fi only · Bandcamp</value></data>
   <data name="Settings.BandcampWorks" xml:space="preserve"><value>Working</value></data>
   <data name="Settings.Preamp" xml:space="preserve"><value>{0} dB</value></data>
   <data name="Settings.SoulseekAccountName" xml:space="preserve"><value>Account name</value></data>
@@ -815,9 +814,8 @@
   <data name="Settings.SoulseekSpeedName" xml:space="preserve"><value>{0}, KB/s</value></data>
   <data name="Settings.SoulseekSpeedValue" xml:space="preserve"><value>{0} KB/s</value></data>
   <data name="Settings.SoulseekUnreachable" xml:space="preserve"><value>Soulseek is unavailable from the current network. Try again later</value></data>
-  <data name="Settings.SoulseekWifiOnly" xml:space="preserve"><value>Wi-Fi only</value></data>
   <data name="Settings.SoulseekWrongPassword" xml:space="preserve"><value>Wrong Soulseek password. Check the password or choose another name</value></data>
-  <data name="Settings.SoundCloudWifiHint" xml:space="preserve"><value>For downloads from SoundCloud</value></data>
+  <data name="Settings.WifiOnlyHint" xml:space="preserve"><value>For all downloads, podcasts included</value></data>
   <data name="Stats.Album" xml:space="preserve"><value>Album</value></data>
   <data name="Stats.Albums" xml:space="preserve"><value>Albums</value></data>
   <data name="Stats.AllTime" xml:space="preserve"><value>All time</value></data>

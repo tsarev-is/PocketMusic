@@ -129,8 +129,7 @@ public sealed class UpgradePilotWork(LibraryDbWriter writer, UpgradePilot pilot,
             token.ThrowIfCancellationRequested();
             // Each track goes out under a permission of its own: the number is read again, and the journal shows the track's search, look and
             // download as one entry.
-            if (await services.QualityUpgrades.StartAsync(downloads.OwnWifiOnly(Source), token, tariffFree: true)
-                .ConfigureAwait(false) is not { } intent)
+            if (await services.QualityUpgrades.StartAsync(wifiOnly: false, token, tariffFree: true).ConfigureAwait(false) is not { } intent)
                 return null;
             var row = await writer.Database.ReadAsync(PilotRow.Read, token).ConfigureAwait(false);
             if (row is null or { FinishedAt: not null })
@@ -431,8 +430,8 @@ public sealed class UpgradePilotWork(LibraryDbWriter writer, UpgradePilot pilot,
         var now = Now;
         var request = choice.Request with
         {
-            // An upgrade waits for a network without a tariff by itself; here is only the stricter rule of its source.
-            WifiOnly = downloads.OwnWifiOnly(Source),
+            // An upgrade waits for a network without a tariff by itself.
+            WifiOnly = false,
             Item = choice.Request.Item with { ExpectedSize = choice.Stream.Size, ExpectedDurationMs = choice.Stream.DurationMs ?? choice.Request.Item.ExpectedDurationMs },
         };
         var queued = await jobs.EnqueueReplacementAsync(track.Facts.TrackId, new FileSwapVersion(track.Facts.FileId, track.Facts.Sha256!), FileSwapKind.Upgrade, request,

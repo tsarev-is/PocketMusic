@@ -781,7 +781,6 @@
   <data name="Settings.BandcampNoNetwork" xml:space="preserve"><value>Нет сети</value></data>
   <data name="Settings.BandcampNoOperations" xml:space="preserve"><value>Операций пока не было</value></data>
   <data name="Settings.BandcampUnreachable" xml:space="preserve"><value>Не отвечает</value></data>
-  <data name="Settings.BandcampWifiOnly" xml:space="preserve"><value>Только по Wi-Fi · Bandcamp</value></data>
   <data name="Settings.BandcampWorks" xml:space="preserve"><value>Работает</value></data>
   <data name="Settings.Preamp" xml:space="preserve"><value>{0} дБ</value></data>
   <data name="Settings.SoulseekAccountName" xml:space="preserve"><value>Имя учётной записи</value></data>
@@ -816,9 +815,8 @@
   <data name="Settings.SoulseekSpeedName" xml:space="preserve"><value>{0}, КБ/с</value></data>
   <data name="Settings.SoulseekSpeedValue" xml:space="preserve"><value>{0} КБ/с</value></data>
   <data name="Settings.SoulseekUnreachable" xml:space="preserve"><value>Soulseek недоступен из текущей сети. Попробуйте позже</value></data>
-  <data name="Settings.SoulseekWifiOnly" xml:space="preserve"><value>Только по Wi-Fi</value></data>
   <data name="Settings.SoulseekWrongPassword" xml:space="preserve"><value>Неверный пароль Soulseek. Проверьте пароль или выберите другое имя</value></data>
-  <data name="Settings.SoundCloudWifiHint" xml:space="preserve"><value>Для загрузок из SoundCloud</value></data>
+  <data name="Settings.WifiOnlyHint" xml:space="preserve"><value>Для всех загрузок, включая подкасты</value></data>
   <data name="Stats.Album" xml:space="preserve"><value>Альбом</value></data>
   <data name="Stats.Albums" xml:space="preserve"><value>Альбомы</value></data>
   <data name="Stats.AllTime" xml:space="preserve"><value>Всё время</value></data>

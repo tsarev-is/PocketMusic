@@ -141,7 +141,7 @@ public sealed class BandcampDownloadTests
         await work.Store.ApplyAsync(originalJob, DownloadTrigger.Published,
             update: j => j with { TrackId = published.TrackId, PublishJobId = published.JobId });
 
-        await work.Coordinator.SetBandcampWifiOnlyAsync(true);
+        await work.Coordinator.SetWifiOnlyAsync(true);
         work.Network.IsUnmetered = false;
         var check = work.WebmCheck();
         var file = (await check.NextAsync(null, 50, default)).Single();
@@ -255,7 +255,7 @@ public sealed class BandcampDownloadTests
             };
         });
         if (wifiOnly)
-            await work.Coordinator.SetBandcampWifiOnlyAsync(true);
+            await work.Coordinator.SetWifiOnlyAsync(true);
         var id = await work.Coordinator.EnqueueAsync(NetworkDownloads.Track(Copy("10101", "11", "101", "https://artist-11.bandcamp.com/track/track-10101")));
         work.Verifier.Probe = _ => new(true, 36_000);
 

@@ -29,7 +29,6 @@ public sealed class SoulseekTests
         Assert.That(await fixture.Session.SignInAsync("fake-owner", "secret-password"), Is.EqualTo(answer));
         Assert.That(fixture.Session.CanUse, Is.EqualTo(accepted));
         Assert.That(fixture.Session.Preferences.Share, Is.False);
-        Assert.That(fixture.Session.Preferences.WifiOnly, Is.True);
         Assert.That(fixture.Wire.Logins.Single(), Is.EqualTo(("fake-owner", false)));
         Assert.That(fixture.Secrets.Values, Has.Count.EqualTo(accepted ? 1 : 0));
         Assert.That(fixture.Library.Read(c => c.Scalar<string>("SELECT settings_json FROM source_account")), accepted
