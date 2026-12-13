@@ -235,7 +235,7 @@ public sealed class AppUpdaterTests
     }
 
     [Test]
-    public async Task OpeningTheAppAsksAtMostEverySixHoursAndDownloadsNothing()
+    public async Task OpeningTheAppAsksAtMostOnceAnHourAndDownloadsNothing()
     {
         var updater = Updater();
         _network.IsUnmetered = false;
@@ -252,10 +252,15 @@ public sealed class AppUpdaterTests
         Assert.That((updater.State, updater.IsOffered), Is.EqualTo((AppUpdateState.Available, true)));
         Assert.That(Files(), Is.Empty);
 
-        var asked = _gitHub.Requests.Count;
         var restarted = Updater();
         await restarted.CheckAtOpeningAsync();
-        Assert.That(_gitHub.Requests, Has.Count.EqualTo(asked));
+        Assert.That((restarted.State, restarted.IsOffered), Is.EqualTo((AppUpdateState.Available, true)), "offered again after a restart");
+
+        await Updater(installed: "0.9.0").CheckAtOpeningAsync();
+        var asked = _gitHub.Requests.Count;
+        restarted = Updater();
+        await restarted.CheckAtOpeningAsync();
+        Assert.That(_gitHub.Requests, Has.Count.EqualTo(asked), "nothing newer was there a moment ago");
         _library.Time.Advance(AppUpdater.OpeningInterval);
         restarted.Automatic = false;
         await restarted.CheckAtOpeningAsync();

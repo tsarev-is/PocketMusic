@@ -66,9 +66,9 @@ public enum AppUpdateState
 public sealed class AppUpdater
 {
     /// <summary>
-    /// The least time between two checks the opening of the app starts.
+    /// The least time between two checks the opening of the app starts while the installed version is the newest one.
     /// </summary>
-    internal static readonly TimeSpan OpeningInterval = TimeSpan.FromHours(6);
+    internal static readonly TimeSpan OpeningInterval = TimeSpan.FromHours(1);
 
     private const string CheckedKey = "updates.checked", DismissedKey = "updates.dismissed";
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(30);
@@ -312,9 +312,10 @@ public sealed class AppUpdater
         using var answer = new MemoryStream();
         await FetchAsync(AppRelease.Latest, answer, 2_000_000, automatic, null, token).ConfigureAwait(false);
         var release = AppRelease.Parse(answer.ToArray());
-        _settings.Set(CheckedKey, _time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
         if (_installed is null || release.Version <= _installed)
         {
+            // Only here: a version that was found lives in memory, so the next start asks again and offers it again.
+            _settings.Set(CheckedKey, _time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
             Clean(keep: null);
             Set(AppUpdateState.Current, null, null);
             return;
