@@ -18,6 +18,21 @@
         <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($(_PmMajor), 10000)), $([MSBuild]::Multiply($(_PmMinor), 100)))), $(_PmPatch)))</ApplicationVersion>
     </PropertyGroup>
 
+    <!-- The commit for «О приложении» and the diagnostics: eight characters, "+" for changes outside it, empty without git. -->
+    <Target Name="PmReadCommit" BeforeTargets="GetAssemblyAttributes">
+        <Exec Command="git describe --always --abbrev=8 --exclude=&quot;*&quot; --dirty=+" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true"
+              IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="Low" StandardErrorImportance="Low">
+            <Output TaskParameter="ConsoleOutput" PropertyName="_PmCommitOutput" />
+            <Output TaskParameter="ExitCode" PropertyName="_PmCommitResult" />
+        </Exec>
+        <PropertyGroup Condition="'$(_PmCommitResult)' == '0'">
+            <PmCommit>$(_PmCommitOutput)</PmCommit>
+        </PropertyGroup>
+        <ItemGroup>
+            <AssemblyMetadata Include="Commit" Value="$(PmCommit)" />
+        </ItemGroup>
+    </Target>
+
     <Target Name="PmValidateVersion" BeforeTargets="Build;BeforeBuild">
         <Error Condition="'$(_PmVersionIsValid)' != 'True'"
                Text="ApplicationDisplayVersion '$(ApplicationDisplayVersion)' must have the form X.Y.Z (three numbers)." />

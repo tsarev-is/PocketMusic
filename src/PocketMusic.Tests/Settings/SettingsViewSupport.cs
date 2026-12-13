@@ -39,7 +39,7 @@ internal sealed class SettingsViewFixture : IDisposable
         Access = access ?? new FakeStorageAccess("/storage/emulated/0/Music/PocketMusic");
         Messages = new SnackbarQueue(Clock, new DesignBehaviorTests.Timeout());
         Model = new SettingsViewModel(Store, Usage, Access, Backup, Restore, navigator ?? new NoNavigation(), Diagnostics,
-            new InstalledVersion("0.2.0", 200), Messages, library ?? Library, Clock, NullLogger<SettingsViewModel>.Instance, downloads, health, bandcamp, network: network,
+            new InstalledVersion("0.2.0", 200, "85880f0d"), Messages, library ?? Library, Clock, NullLogger<SettingsViewModel>.Instance, downloads, health, bandcamp, network: network,
             analysisPreferences: analysisPreferences, analysis: analysis, covers: covers, externalServices: externalServices,
             soundCloud: soundCloud, appSettings: appSettings, recommendations: recommendations, equalizer: equalizer, carMode: carMode, networkCache: networkCache, language: language, updates: updates);
     }

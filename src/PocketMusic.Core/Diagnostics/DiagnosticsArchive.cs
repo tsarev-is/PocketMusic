@@ -8,7 +8,8 @@ namespace PocketMusic.Core.Diagnostics;
 /// The metadata included alongside the local diagnostic log.
 /// </summary>
 public sealed record DiagnosticInfo(string Version, long VersionCode, int DatabaseSchema, string AndroidVersion, int Sdk,
-    string Manufacturer, string Model, IReadOnlyList<string> Abi, string? OpenBackupStatus, string? PrivateBackupStatus, string? DatabaseUpdateReport = null);
+    string Manufacturer, string Model, IReadOnlyList<string> Abi, string? OpenBackupStatus, string? PrivateBackupStatus, string? DatabaseUpdateReport = null,
+    string? Commit = null);
 
 /// <summary>
 /// Exports only diagnostic metadata and the bounded local log.

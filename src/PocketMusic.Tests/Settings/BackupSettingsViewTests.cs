@@ -32,7 +32,7 @@ public sealed class BackupSettingsViewTests
             Assert.That(Row(page, "История и профиль").Description, Is.EqualTo("Ещё не было"));
             Assert.That(Row(page, "Папка копий").Value, Is.EqualTo("Music/\u2060PocketMusic/.backup"));
             Assert.That(Row(page, "Сделать сейчас").IsEnabled, Is.True);
-            Assert.That(Row(page, "Версия").Value, Is.EqualTo("0.2.0 (200)"));
+            Assert.That(Row(page, "Версия").Value, Is.EqualTo("0.2.0 (85880f0d)"));
 
             fixture.Backup.SetPassword("abcdefghij", "abcdefghij");
             fixture.Backup.Status = [ new(SnapshotPart.Open, Success, Success, null), new(SnapshotPart.Private, Success, Success, null) ];

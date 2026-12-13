@@ -43,7 +43,7 @@ internal sealed class AndroidSettingsDiagnostics(Context context, LibraryDbWrite
             var info = new DiagnosticInfo(version.Name, version.Code, schema, Build.VERSION.Release ?? "",
                 (int)Build.VERSION.SdkInt, Build.Manufacturer ?? "", Build.Model ?? "", Build.SupportedAbis?.ToArray() ?? [],
                 status.FirstOrDefault(part => part.Part == SnapshotPart.Open)?.ErrorCode,
-                status.FirstOrDefault(part => part.Part == SnapshotPart.Private)?.ErrorCode, databaseReport);
+                status.FirstOrDefault(part => part.Part == SnapshotPart.Private)?.ErrorCode, databaseReport, version.Commit);
             var path = await archive.BuildAsync(info, scrub).ConfigureAwait(false);
             try
             {
@@ -130,11 +130,13 @@ internal sealed class AndroidSettingsDiagnostics(Context context, LibraryDbWrite
     }
 
     /// <summary>
-    /// Reads the version and version code of the installed package.
+    /// Reads the version and version code of the installed package and the commit the build wrote into the assembly.
     /// </summary>
     internal static InstalledVersion ReadVersion(Context context)
     {
         using var info = context.PackageManager!.GetPackageInfo(context.PackageName!, PackageManager.PackageInfoFlags.Of(0L));
-        return new InstalledVersion(info?.VersionName ?? "", info?.LongVersionCode ?? 0);
+        return new InstalledVersion(info?.VersionName ?? "", info?.LongVersionCode ?? 0,
+            System.Reflection.CustomAttributeExtensions.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>(typeof(MainApplication).Assembly)
+                .FirstOrDefault(a => a.Key == "Commit")?.Value);
     }
 }

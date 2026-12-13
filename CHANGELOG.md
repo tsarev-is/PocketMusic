@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+
+- «О приложении» shows the commit the app was built from beside the version instead of the internal build number; the diagnostics export has both.
+
 ## [0.10.1] - 2026-12-13
 
 ### Fixed

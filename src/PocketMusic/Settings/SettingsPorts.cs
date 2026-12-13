@@ -1,14 +1,15 @@
 namespace PocketMusic.Settings;
 
 /// <summary>
-/// The version name and numeric code of the installed app.
+/// The version name and numeric code of the installed app, and the short hash of the commit it was built from: with a plus when the
+/// build had changes outside it, empty when it was built without git.
 /// </summary>
-public sealed record InstalledVersion(string Name, long Code)
+public sealed record InstalledVersion(string Name, long Code, string? Commit = null)
 {
     /// <summary>
-    /// Formats the name and code for the About section.
+    /// Formats the name and the commit for the About section.
     /// </summary>
-    public string Display => FormattableString.Invariant($"{Name} ({Code})");
+    public string Display => string.IsNullOrEmpty(Commit) ? Name : $"{Name} ({Commit})";
 }
 
 /// <summary>
