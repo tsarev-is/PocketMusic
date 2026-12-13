@@ -33,6 +33,11 @@ internal static partial class BandcampAddresses
         return uri.GetLeftPart(UriPartial.Path);
     }
 
+    /// <summary>
+    /// Whether an address is on a site of Bandcamp itself and not on a domain of an artist, which anyone could name in a link.
+    /// </summary>
+    internal static bool IsOwnSite(string address) => Uri.TryCreate(address, UriKind.Absolute, out var uri) && ArtistHost().IsMatch(uri.IdnHost);
+
     internal static Uri? ArchivePage(string? comment)
     {
         if (comment is null)

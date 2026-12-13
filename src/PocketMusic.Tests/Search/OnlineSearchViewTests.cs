@@ -10,6 +10,8 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.Soulseek;
+using Avalonia;
+using PocketMusic.Core.Search;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Search;
 using PocketMusic.Tests.Acquisition;
@@ -649,6 +651,40 @@ public sealed class OnlineSearchViewTests
         // The headless list is too short to scroll, so the view clamps the offset of its own control; the saved row keeps the position.
         Assert.That((await new SearchSessionStore(library!.Writer, library.Time).LoadAsync())!.Scroll, Is.EqualTo(120));
         Assert.That(second.Source.Calls, Is.Empty, "restoring is not a trigger");
+    }
+
+    [AvaloniaTest]
+    public async Task TheRowOnTheScreenSurvivesTheKillOfTheProcessInALongListOfUnevenRows()
+    {
+        PocketMusic.Tests.Library.TempLibrary? library = null;
+        await using var first = new Setup(src => src.Results = _ => Enumerable.Range(1, 400).Select(i =>
+            Raws.Track($"vid{i:D8}", "Song " + i, "Portishead", durationMs: 100_000 + i * 7_000) with { Format = i % 3 == 0 ? new AudioFormat("opus", 160) : null }).ToList(), session: handle =>
+        {
+            library = handle.Library;
+            return new SearchSessionStore(handle.Library.Writer, handle.Library.Time);
+        });
+        await first.Model.SubmitAsyncWith("portishead");
+        await first.Model.SelectChipAsync(SearchChip.Tracks);
+        first.Until(() => first.View.GetVisualDescendants().OfType<WindowedRows>().SingleOrDefault()?.Rows.Count > 300);
+        for (var offset = 800; offset <= 12_000; offset += 800)
+        {
+            first.View.Scroller.Offset = new Vector(0, offset);
+            first.Rig.Harness.Pump();
+        }
+
+        (string Title, double Top) Shown(Setup s) => s.View.GetVisualDescendants().OfType<NetworkTrackRow>()
+            .Select(row => (row.Card.Primary.Title, Top: row.TranslatePoint(default, s.View.Scroller)?.Y ?? -1)).Where(row => row.Top > -1).MinBy(row => row.Top);
+        var shown = Shown(first);
+        first.Model.SaveSession();
+        first.Until(() => library!.Count("SELECT count(*) FROM search_session WHERE results_json LIKE '%\"anchor\"%'") == 1);
+
+        await using var second = new Setup(session: handle => new SearchSessionStore(library!.Writer, library.Time));
+        second.Until(() => second.View.GetVisualDescendants().OfType<NetworkTrackRow>().Any() && second.View.Scroller.Offset.Y > 1000);
+        second.Rig.Harness.Pump();
+
+        var restored = Shown(second);
+        Assert.That(restored.Title, Is.EqualTo(shown.Title));
+        Assert.That(restored.Top, Is.EqualTo(shown.Top).Within(2));
     }
 
     [AvaloniaTest]

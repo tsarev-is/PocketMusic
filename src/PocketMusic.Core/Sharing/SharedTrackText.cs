@@ -46,6 +46,6 @@ public static class SharedTrackText
         string.Join(" - ", new[] { Line(artist), Line(title) }.Where(name => name.Length > 0));
 
     // Upload names often hold addresses of sites. The receiving app would take one for a second thing to download.
-    private static string Line(string? name) =>
+    internal static string Line(string? name) =>
         string.Join(' ', DownloadLinks.WithoutAddresses(name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

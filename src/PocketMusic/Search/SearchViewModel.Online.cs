@@ -620,6 +620,7 @@ public sealed partial class SearchViewModel
         _artworkIntent = intent;
         var cancellation = _onlineCancellation = new CancellationTokenSource();
         _online = null;
+        RestoredAnchor = null;
         // The filters belong to the results of one search.
         _filter = ResultFilter.None;
         using var opening = _albumOpening = target?.Kind == MusicLinkKind.Album
@@ -718,7 +719,8 @@ public sealed partial class SearchViewModel
             }
 
             // Restoring the field does not run a search. Visible results can load their saved artwork.
-            _online = results;
+            _online = results is null ? null : results with { Anchor = null };
+            RestoredAnchor = results?.Anchor;
             Music = saved.Music;
             Link = Music is null ? DownloadLinks.Extract(saved.Query).FirstOrDefault() : null;
             if (Link?.Music is { } music)
@@ -740,6 +742,16 @@ public sealed partial class SearchViewModel
         }
     }
 
+    /// <summary>
+    /// Tells the first row on the screen; the screen sets it while it is shown.
+    /// </summary>
+    internal Func<ResultAnchor?>? ReadAnchor { get; set; }
+
+    /// <summary>
+    /// The row the restored results are to be shown at, until the screen has done it.
+    /// </summary>
+    internal ResultAnchor? RestoredAnchor { get; set; }
+
     internal void SaveSession()
     {
         if (_session is not { } store || !InOnline)
@@ -747,7 +759,8 @@ public sealed partial class SearchViewModel
             return;
         }
 
-        var snapshot = new SearchSession(Query, _onlineChip.ToString(), ScrollOffset, _online, Music);
+        var results = _online is { } shown && ReadAnchor?.Invoke() is { } anchor ? shown with { Anchor = anchor } : _online;
+        var snapshot = new SearchSession(Query, _onlineChip.ToString(), ScrollOffset, results, Music);
         _ = SaveAsync(store, snapshot);
     }
 

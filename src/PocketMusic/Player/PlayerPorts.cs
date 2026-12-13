@@ -72,21 +72,25 @@ public interface IShareText
     bool Share(string text);
 
     /// <summary>
-    /// Opens the share sheet and runs an action when the app is in front again: a message shown earlier would pass behind the sheet.
+    /// Opens the share sheet and runs actions only when the owner has sent the text to an app and not closed the sheet.
     /// </summary>
     /// <param name="text">
     /// The text.
     /// </param>
+    /// <param name="sent">
+    /// Runs when an app was chosen.
+    /// </param>
     /// <param name="returned">
-    /// The action.
+    /// Runs after that when this app is in front again: a message shown earlier would pass behind the sheet.
     /// </param>
     /// <returns>
     /// <see langword="false"/> when the sheet could not open.
     /// </returns>
-    bool Share(string text, Action returned)
+    bool Share(string text, Action sent, Action returned)
     {
         if (!Share(text))
             return false;
+        sent();
         returned();
         return true;
     }

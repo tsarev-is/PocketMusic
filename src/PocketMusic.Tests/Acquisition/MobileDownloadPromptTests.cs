@@ -30,14 +30,14 @@ public sealed class MobileDownloadPromptTests
             Downloads.Settings.Set(DownloadCoordinator.WifiOnlyKey, "on");
             Downloads.Network.IsUnmetered = false;
             Presence.IsVisible = true;
-            var sheets = new SheetPresenter();
-            sheets.Attach(Host);
-            Prompt = new MobileDownloadPrompt(downloads.Coordinator, sheets, Messages, Presence, downloads.Network, NullLogger<MobileDownloadPrompt>.Instance);
+            Sheets.Attach(Host);
+            Prompt = new MobileDownloadPrompt(downloads.Coordinator, Sheets, Messages, Presence, downloads.Network, NullLogger<MobileDownloadPrompt>.Instance);
             _window = DesignTestApp.Show(Host);
         }
 
         public DownloadHarness Downloads { get; }
         public SheetHost Host { get; } = new() { Page = new Border() };
+        public SheetPresenter Sheets { get; } = new();
         public SnackbarQueue Messages { get; } = new(new FakeTimeProvider(), new DesignBehaviorTests.Timeout());
         public AppPresence Presence { get; } = new();
         public MobileDownloadPrompt Prompt { get; }
@@ -101,6 +101,20 @@ public sealed class MobileDownloadPromptTests
         var waiting = await s.DownloadAsync("three");
         await s.Prompt.AskAsync(waiting);
         Assert.That(s.Open, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task AnActivityMadeAnewAsksAgain()
+    {
+        await using var s = Scene.Create();
+        await s.DownloadAsync("one");
+        var next = new SheetHost { Page = new Border() };
+        var window = DesignTestApp.Show(next);
+        s.Sheets.Attach(next);
+
+        await s.DownloadAsync("two");
+        Assert.That(next.Current?.Name, Is.EqualTo("MobileDownloadSheet"));
+        window.Close();
     }
 
     [AvaloniaTest]

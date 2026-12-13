@@ -202,39 +202,94 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
             return null;
         }
 
-        var kind = reaction switch { TasteReaction.MoreLike => "more_like", TasteReaction.LessLike => "less_like", _ => "not_now" };
         var receipt = new ReactionReceipt(reaction, Guid.NewGuid().ToString("N"));
         var now = Now;
-        await writer.ExecuteAsync(c =>
-        {
-            void Write(FeedbackTargetType kindOf, long id, string? style) => c.Execute(
-                """
-                INSERT INTO taste_signal (action_id, kind, target_type, target_id, style_key, created_at_utc, surface, context_track_id)
-                VALUES (@action, @kind, @type, @id, @style, @now, @surface, @track)
-                """,
-                ("@action", receipt.ActionId), ("@kind", kind), ("@type", style is null ? NetworkTracks.NetworkTrackTable.SignalType(kindOf, id) : "style"), ("@id", id), ("@style", style), ("@now", now),
-                ("@surface", surface), ("@track", trackId));
-            if (reaction != TasteReaction.MoreLike)
-            {
-                Write(FeedbackTargetType.Recording, targets.Track.Id, null);
-            }
-
-            if (reaction != TasteReaction.NotNow)
-            {
-                foreach (var artist in targets.Artists)
-                {
-                    Write(FeedbackTargetType.Artist, artist.Id, null);
-                }
-
-                foreach (var style in targets.Styles)
-                {
-                    Write(FeedbackTargetType.Style, 0, TextNormalizer.Normalize(style.Name));
-                }
-            }
-        }, cancellationToken).ConfigureAwait(false);
+        await writer.ExecuteAsync(c => Insert(c, trackId, targets, receipt, surface, now), cancellationToken).ConfigureAwait(false);
         Changed?.Invoke();
         return receipt;
     }
+
+    private static void Insert(SqliteConnection c, long trackId, ReactionTargets targets, ReactionReceipt receipt, string surface, long now)
+    {
+        var reaction = receipt.Reaction;
+        var kind = reaction switch { TasteReaction.MoreLike => "more_like", TasteReaction.LessLike => "less_like", _ => "not_now" };
+        void Write(FeedbackTargetType kindOf, long id, string? style) => c.Execute(
+            """
+            INSERT INTO taste_signal (action_id, kind, target_type, target_id, style_key, created_at_utc, surface, context_track_id)
+            VALUES (@action, @kind, @type, @id, @style, @now, @surface, @track)
+            """,
+            ("@action", receipt.ActionId), ("@kind", kind), ("@type", style is null ? NetworkTracks.NetworkTrackTable.SignalType(kindOf, id) : "style"), ("@id", id), ("@style", style), ("@now", now),
+            ("@surface", surface), ("@track", trackId));
+        if (reaction != TasteReaction.MoreLike)
+        {
+            Write(FeedbackTargetType.Recording, targets.Track.Id, null);
+        }
+
+        if (reaction != TasteReaction.NotNow)
+        {
+            foreach (var artist in targets.Artists)
+            {
+                Write(FeedbackTargetType.Artist, artist.Id, null);
+            }
+
+            foreach (var style in targets.Styles)
+            {
+                Write(FeedbackTargetType.Style, 0, TextNormalizer.Normalize(style.Name));
+            }
+        }
+    }
+
+    /// <summary>
+    /// A thumb of a track: a track has one answer. The same answer again takes it back, the other one replaces it.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="reaction">
+    /// «Больше такого» or «Меньше такого».
+    /// </param>
+    /// <param name="surface">
+    /// Where it was given.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while waiting for the writer.
+    /// </param>
+    /// <returns>
+    /// The new answer, or <see langword="null"/> when the old one was taken back or the track is gone.
+    /// </returns>
+    public async Task<ReactionReceipt?> ToggleAsync(long trackId, TasteReaction reaction, string surface, CancellationToken cancellationToken = default)
+    {
+        if (await TargetsAsync(trackId, cancellationToken).ConfigureAwait(false) is not { } targets)
+        {
+            return null;
+        }
+
+        var receipt = new ReactionReceipt(reaction, Guid.NewGuid().ToString("N"));
+        var now = Now;
+        var given = await writer.ExecuteAsync(c =>
+        {
+            var before = Given(c, trackId);
+            // The menus may have written the same answer more than once.
+            c.Execute("DELETE FROM taste_signal WHERE context_track_id = @track AND kind IN ('more_like', 'less_like')", ("@track", trackId));
+            if (before?.Reaction == reaction)
+            {
+                return false;
+            }
+
+            Insert(c, trackId, targets, receipt, surface, now);
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke();
+        return given ? receipt : null;
+    }
+
+    private static ReactionReceipt? Given(SqliteConnection c, long trackId) => c.Query(
+        """
+        SELECT kind, action_id FROM taste_signal WHERE context_track_id = @track AND kind IN ('more_like', 'less_like')
+        ORDER BY created_at_utc DESC, id DESC LIMIT 1
+        """,
+        r => new ReactionReceipt(r.GetString(0) == "more_like" ? TasteReaction.MoreLike : TasteReaction.LessLike, r.GetString(1)),
+        ("@track", trackId)).FirstOrDefault();
 
     /// <summary>
     /// The latest «Больше такого» or «Меньше такого» given to a track.
@@ -251,13 +306,7 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
     public async Task<ReactionReceipt?> GivenAsync(long trackId, CancellationToken cancellationToken = default)
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c => c.Query(
-            """
-            SELECT kind, action_id FROM taste_signal WHERE context_track_id = @track AND kind IN ('more_like', 'less_like')
-            ORDER BY created_at_utc DESC, id DESC LIMIT 1
-            """,
-            r => new ReactionReceipt(r.GetString(0) == "more_like" ? TasteReaction.MoreLike : TasteReaction.LessLike, r.GetString(1)),
-            ("@track", trackId)).FirstOrDefault(), cancellationToken).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => Given(c, trackId), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -288,6 +288,22 @@ internal sealed class WindowedRows : Panel
                     Children.Insert(PlaceOf(i), control);
                 }
             }
+
+            // Another order of the list moves the rows that stayed: the focus and the screen reader follow the children.
+            var place = 0;
+            foreach (var row in _rows)
+            {
+                if (_live.TryGetValue(row.Key, out var kept))
+                {
+                    var now = Children.IndexOf(kept.Control);
+                    if (now != place)
+                    {
+                        Children.Move(now, place);
+                    }
+
+                    place++;
+                }
+            }
         }
         finally
         {

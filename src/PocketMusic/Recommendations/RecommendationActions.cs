@@ -116,17 +116,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
     /// </summary>
     internal async Task ToggleAsync(QueueEntry entry, TasteReaction reaction, string surface)
     {
-        var given = await reactions.GivenAsync(entry.TrackId);
-        if (given is not null)
-        {
-            await reactions.UndoAsync(given);
-            if (given.Reaction == reaction)
-            {
-                return;
-            }
-        }
-
-        if (await reactions.ReactAsync(entry.TrackId, reaction, surface) is not { } receipt)
+        if (await reactions.ToggleAsync(entry.TrackId, reaction, surface) is not { } receipt)
         {
             return;
         }

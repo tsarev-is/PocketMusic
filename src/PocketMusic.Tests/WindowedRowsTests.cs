@@ -85,4 +85,17 @@ public sealed class WindowedRowsTests
         Assert.That(rows.Children.Select(row => (int)row.Tag!), Is.Ordered);
         window.Close();
     }
+
+    [AvaloniaTest]
+    public void AnotherOrderMovesTheControlsThatStayed()
+    {
+        var (rows, _, window) = Show(100);
+        var kept = rows.ControlOf("row5");
+        rows.SetRows(Enumerable.Range(0, 100).Select(i => i == 5 ? Row(1) : i == 1 ? Row(5) : Row(i)).ToList());
+        Pump(window);
+
+        Assert.That(rows.ControlOf("row5"), Is.SameAs(kept));
+        Assert.That(rows.Children.Take(6).Select(row => (int)row.Tag!), Is.EqualTo(new[] { 0, 5, 2, 3, 4, 1 }));
+        window.Close();
+    }
 }

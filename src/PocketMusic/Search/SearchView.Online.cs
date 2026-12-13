@@ -971,6 +971,23 @@ public sealed partial class SearchView
         }
     }
 
+    private ResultAnchor? ReadOnlineAnchor() =>
+        _onlineResultsShown && _scroll.Offset.Y >= 1 && OnlineAnchor() is { } anchor && KeyOfRow(anchor.Row) is { } key ? new(key, anchor.Top) : null;
+
+    private void RestoreOnlineAnchor()
+    {
+        if (!_onlineResultsShown || _model.RestoredAnchor is not { } anchor)
+        {
+            return;
+        }
+
+        _model.RestoredAnchor = null;
+        if (_onlineLists.Values.FirstOrDefault(list => list.IsAttachedToVisualTree() && list.TopOf(anchor.Key) is not null) is { } rows)
+        {
+            KeepInPlace(rows, anchor.Key, anchor.Top);
+        }
+    }
+
     // The row may have gone far from the visible part, where it is no control: the page first goes to where the row is expected, and then
     // corrects the place by the row itself.
     private void KeepInPlace(WindowedRows rows, string key, double top)

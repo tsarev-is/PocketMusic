@@ -514,6 +514,9 @@ public sealed class SoulseekSession : IDisposable
                     _reconnectAt = _clock.GetUtcNow() + TimeSpan.FromSeconds(2);
                 }
                 SetStatus(SoulseekAccountStatus.ConnectionLost);
+                // The other phone may come for the file at any time: nothing else would ask for the connection.
+                if (Offers)
+                    Background(RefreshAsync(connectForShare: true));
             }
         };
         _wire = wire;
@@ -641,17 +644,28 @@ public sealed class SoulseekSession : IDisposable
 
     private async Task CheckIdleAsync()
     {
+        var retry = false;
         await _gate.WaitAsync(_dispose.Token).ConfigureAwait(false);
         try
         {
             if (Volatile.Read(ref _operations) == 0 && _shares.UploadCount == 0 && !Offers)
                 Close();
             else
+            {
                 ArmIdle();
+                retry = Offers && Volatile.Read(ref _operations) == 0 && _wire is not { Connected: true };
+            }
         }
         finally
         {
             _gate.Release();
+        }
+
+        // The server did not answer for several attempts in a row: one more round every time the client looks whether it is idle.
+        if (retry)
+        {
+            ResetReconnect();
+            Background(RefreshAsync(connectForShare: true));
         }
         Changed?.Invoke(this, EventArgs.Empty);
     }

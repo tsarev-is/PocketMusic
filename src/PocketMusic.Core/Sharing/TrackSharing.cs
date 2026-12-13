@@ -128,7 +128,9 @@ public sealed class TrackSharing(LibraryDbWriter writer, NetworkTrackStore netwo
             return new(row.Title, row.Artist, null, null, TrackShareBlock.SharingOff);
 
         var link = await soulseek.SharedFileAsync(trackId, cancellationToken).ConfigureAwait(false) is { } file
-            ? SoulseekLink.Parse(new SoulseekLink(user, file.VirtualPath, file.Size, row.Title, row.Artist, row.Album, row.DurationMs).Address) : null;
+            ? SoulseekLink.Parse(new SoulseekLink(user, file.VirtualPath, file.Size,
+                // The message drops the addresses the names hold, and the link must not carry them either.
+                SharedTrackText.Line(row.Title), SharedTrackText.Line(row.Artist), SharedTrackText.Line(row.Album), row.DurationMs).Address) : null;
         return new(row.Title, row.Artist, null, link, link is null ? TrackShareBlock.NotInCollection : TrackShareBlock.None);
     }
 }

@@ -25,6 +25,7 @@ public sealed class MobileDownloadPrompt : IDisposable
     private readonly ILogger<MobileDownloadPrompt> _logger;
     private readonly HashSet<long> _asked = [];
     private BottomSheet? _sheet;
+    private SheetHost? _host;
     private bool _waits;
 
     /// <summary>
@@ -115,15 +116,21 @@ public sealed class MobileDownloadPrompt : IDisposable
 
     private void Show(long id)
     {
-        _asked.Add(id);
-        if (_sheet is not null)
+        if (_sheets.Host is not { } host)
         {
             return;
         }
 
-        if (_sheets.Host is not { } host)
+        // An activity made anew has sheets of its own; the question of the old one went away without an answer.
+        if (_host != host)
         {
-            _asked.Clear();
+            _host = host;
+            _sheet = null;
+        }
+
+        _asked.Add(id);
+        if (_sheet is not null)
+        {
             return;
         }
 
@@ -141,8 +148,11 @@ public sealed class MobileDownloadPrompt : IDisposable
             if (ReferenceEquals(closed, sheet))
             {
                 host.Closed -= Closed;
-                _sheet = null;
-                _asked.Clear();
+                if (ReferenceEquals(_sheet, sheet))
+                {
+                    _sheet = null;
+                    _asked.Clear();
+                }
             }
         }
 

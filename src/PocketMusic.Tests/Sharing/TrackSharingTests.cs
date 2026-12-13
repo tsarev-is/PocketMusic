@@ -92,6 +92,27 @@ public sealed class TrackSharingTests
     }
 
     [Test]
+    public async Task ALostConnectionComesBackByItselfWhileALinkIsOut()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await AddTrackAsync(fixture);
+        await fixture.SignInAsync();
+        await fixture.Session.SetShareAsync(true, confirmed: true);
+        await fixture.Session.OfferAsync();
+        Assert.That(fixture.Session.SharingActive, Is.True);
+
+        fixture.Wire.Disconnect();
+        Assert.That(fixture.Session.SharingActive, Is.False);
+        for (var i = 0; i < 20 && !fixture.Session.SharingActive; i++)
+        {
+            fixture.Library.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(20);
+        }
+
+        Assert.That(fixture.Session.SharingActive, Is.True);
+    }
+
+    [Test]
     public async Task ASentLinkKeepsTheClientOnlineOnlyWhileTheAppIsOpen()
     {
         await using var fixture = await SoulseekFixture.CreateAsync();

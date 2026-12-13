@@ -69,6 +69,8 @@ public sealed class TrackShareActions : IDisposable
     /// <summary>
     /// What keeps a track from being shared now. A track that could not be read counts as one that can: the press tells the failure.
     /// </summary>
+    internal Task Offered { get; private set; } = Task.CompletedTask;
+
     internal async Task<TrackShareBlock> BlockAsync(long trackId)
     {
         try
@@ -135,14 +137,12 @@ public sealed class TrackShareActions : IDisposable
             }
 
             var text = track is null ? null : SharedTrackText.Build(track, Strings.Share_FileHint);
-            var opened = text is not null && (track!.File is null ? _share.Share(text) : _share.Share(text, () => _messages.Show(new(Strings.Share_FileSent))));
+            var opened = text is not null && (track!.File is null ? _share.Share(text) : _share.Share(text,
+                () => Offered = _soulseek is null ? Task.CompletedTask : OfferAsync(_soulseek),
+                () => _messages.Show(new(Strings.Share_FileSent))));
             if (!opened)
             {
                 _messages.Show(new(Strings.Share_Failed));
-            }
-            else if (track!.File is not null && _soulseek is not null)
-            {
-                await OfferAsync(_soulseek);
             }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

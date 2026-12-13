@@ -282,6 +282,13 @@ public sealed record OnlineResults(
     public SearchCopyOrigin? OpenedFrom { get; init; }
 
     /// <summary>
+    /// The row that stood first on the screen when the results were saved. The offset alone does not find it in a long list: the heights of
+    /// the rows above are not known after a restart.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ResultAnchor? Anchor { get; init; }
+
+    /// <summary>
     /// The results of nothing.
     /// </summary>
     public static OnlineResults Empty { get; } = new(0, string.Empty, [], [], [], []);
@@ -327,3 +334,14 @@ public sealed record OnlineResults(
         Sources = Sources.Select(s => s.Status == SourceStatus.Searching ? s with { Status = SourceStatus.Done } : s).ToList(),
     };
 }
+
+/// <summary>
+/// A row of the results and its place on the screen.
+/// </summary>
+/// <param name="Key">
+/// The key of the row.
+/// </param>
+/// <param name="Top">
+/// The distance from the top of the screen, in dp.
+/// </param>
+public sealed record ResultAnchor(string Key, double Top);

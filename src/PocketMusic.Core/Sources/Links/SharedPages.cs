@@ -59,7 +59,9 @@ internal static partial class SharedPages
             return null;
         return new(page + address[mark..], SourceIds.Bandcamp, LinkType.Track, track)
         {
-            Bandcamp = new(LinkType.Track, BandId: band, ReleaseId: rest.FirstOrDefault(), SourcePage: BandcampAddresses.HomePage(page)),
+            Bandcamp = new(LinkType.Track, BandId: band, ReleaseId: rest.FirstOrDefault(), 
+                // The page of another domain is told by Bandcamp when the track is asked for, not by the message.
+                SourcePage: BandcampAddresses.IsOwnSite(page) ? BandcampAddresses.HomePage(page) : null),
         };
     }
 

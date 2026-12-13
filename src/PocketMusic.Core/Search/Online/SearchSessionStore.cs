@@ -121,11 +121,24 @@ public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time
             ? JsonSerializer.Serialize(new MusicSession(music, session.Results), OnlineJson.Default.MusicSession)
             : session.Results is { } results ? JsonSerializer.Serialize(results, OnlineJson.Default.OnlineResults) : null).ConfigureAwait(false);
         var now = time.GetUtcNow().ToUnixTimeMilliseconds();
-        await writer.ExecuteAsync(c =>
+        var before = 0L;
+        try
+        {
+            await writer.ExecuteAsync(c => Write(c)).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Nothing was written: an earlier state that is still on its way may be.
+            Interlocked.CompareExchange(ref _saved, before, order);
+            throw;
+        }
+
+        void Write(Microsoft.Data.Sqlite.SqliteConnection c)
         {
             // A later state with fewer results may have been written down first.
             if (order < _saved)
                 return;
+            before = _saved;
             _saved = order;
             c.Execute(
                 """
@@ -133,6 +146,6 @@ public sealed class SearchSessionStore(LibraryDbWriter writer, TimeProvider time
                 ON CONFLICT (id) DO UPDATE SET query = @query, chip = @chip, scroll = @scroll, results_json = @json, updated_at = @now
                 """,
                 ("@query", session.Query), ("@chip", session.Chip), ("@scroll", session.Scroll), ("@json", json), ("@now", now));
-        }).ConfigureAwait(false);
+        }
     }
 }

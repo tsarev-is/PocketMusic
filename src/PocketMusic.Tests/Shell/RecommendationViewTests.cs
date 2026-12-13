@@ -57,6 +57,19 @@ public sealed class RecommendationViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheThumbTakesBackEveryEqualAnswerOfTheMenus()
+    {
+        await using var h = await RadioAsync();
+        await h.Recommendations!.ReactAsync(1, TasteReaction.MoreLike, "test");
+        await h.Recommendations.ReactAsync(1, TasteReaction.MoreLike, "test");
+        ShellHarness.PumpUntil(() => Filled(h, "MoreLikeButton"));
+
+        h.Click("MoreLikeButton");
+        ShellHarness.PumpUntil(() => !Filled(h, "MoreLikeButton"));
+        Assert.That(h.Library.Count("SELECT count(*) FROM taste_signal"), Is.Zero);
+    }
+
+    [AvaloniaTest]
     public async Task TheThumbDownReplacesTheOtherOneStartsTheNextTrackAndIsRemembered()
     {
         await using var h = await RadioAsync();

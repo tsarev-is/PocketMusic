@@ -112,12 +112,14 @@ public sealed partial class SearchView : Grid
                 model.FocusRequested += OnFocusRequested;
                 model.ScrollToTopRequested += OnScrollToTop;
                 model.QueryReplaced += _field.SetText;
+                model.ReadAnchor = ReadOnlineAnchor;
             },
             () =>
             {
                 model.FocusRequested -= OnFocusRequested;
                 model.ScrollToTopRequested -= OnScrollToTop;
                 model.QueryReplaced -= _field.SetText;
+                model.ReadAnchor = null;
             });
         AttachedToVisualTree += (_, _) => Run(model.RefreshAsync);
 
@@ -321,6 +323,7 @@ public sealed partial class SearchView : Grid
         Dispatcher.UIThread.Post(() =>
         {
             _scroll.Offset = new Vector(0, offset);
+            RestoreOnlineAnchor();
             UpdateWindow();
             Dispatcher.UIThread.Post(() => _quiet = false, DispatcherPriority.Background);
         }, DispatcherPriority.Loaded);
