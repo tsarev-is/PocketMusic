@@ -376,25 +376,26 @@ public static partial class DiscographyMatching
             foreach (var target in edition.Tracks)
             {
                 var wanted = target.Artist ?? edition.Artist;
-                var query = new MatchQuery(target.Title, [wanted], target.DurationMs);
+                var query = new MatchQuery(ResultNormalizer.WithoutVersionMarks(target.Title), [wanted], target.DurationMs)
+                    { Version = RecordingMatcher.VersionOf(target.Title) };
                 var options = copy.Tracks.Where(t => !used.Contains(t.Index) &&
                     (MatchesDuration(target, t.DurationMs) ||
                      target.DurationMs is null && target.VideoId == t.Id ||
                      copy.Files && t.DurationMs is null)).ToList();
-                var match = options.FirstOrDefault(t => target.VideoId == t.Id);
+                var evidence = options.Select(t =>
+                {
+                    var separator = t.Title.IndexOf(" - ", StringComparison.Ordinal);
+                    var credited = copy.IsPlaylist && separator > 0 && AlbumKey(t.Title[..separator]) == AlbumKey(copy.Artist);
+                    var normalized = ResultNormalizer.Normalize(new(RawKind.Track, copy.Source, t.Id, t.Title, [copy.Artist], null,
+                        t.DurationMs, copy.Officiality) { ArtistIsChannel = credited, FilePath = copy.Files ? t.Title : null });
+                    var duration = t.DurationMs is null ? null : DurationMatches(target.DurationMs, t.DurationMs) ? t.DurationMs
+                        : target.DurationMs; // The recording duration already matched in the eligibility check.
+                    return new MatchCandidate<AlbumCopyTrack>(t, normalized.Title, normalized.Artists, duration) { Version = normalized.Version };
+                }).ToList();
+                var match = evidence.FirstOrDefault(c => target.VideoId == c.Item.Id && RecordingMatcher.Score(query, c).Identity > 0)?.Item;
                 if (match is null)
                 {
-                    var evidence = options.Select(t =>
-                    {
-                        var separator = t.Title.IndexOf(" - ", StringComparison.Ordinal);
-                        var credited = copy.IsPlaylist && separator > 0 && AlbumKey(t.Title[..separator]) == AlbumKey(copy.Artist);
-                        var normalized = ResultNormalizer.Normalize(new(RawKind.Track, copy.Source, t.Id, t.Title, [copy.Artist], null,
-                            t.DurationMs, copy.Officiality) { ArtistIsChannel = credited, FilePath = copy.Files ? t.Title : null });
-                        var duration = t.DurationMs is null ? null : DurationMatches(target.DurationMs, t.DurationMs) ? t.DurationMs
-                            : target.DurationMs; // The recording duration already matched in the eligibility check.
-                        return new MatchCandidate<AlbumCopyTrack>(t, normalized.Title, normalized.Artists, duration);
-                    }).ToList();
-                    var exact = evidence.Where(c => TrackKey(c.Title) == TrackKey(target.Title) &&
+                    var exact = evidence.Where(c => TrackKey(c.Title) == TrackKey(query.Title) &&
                         RecordingMatcher.ArtistSimilarity(query.Artists, c.Artists) >= 0.95 && RecordingMatcher.Score(query, c).Identity > 0)
                         .OrderBy(c => Math.Abs((c.Item.DurationMs ?? 0) - (target.DurationMs ?? target.RecordingDurationMs ?? 0)))
                         .ThenBy(c => c.Item.Index).FirstOrDefault();

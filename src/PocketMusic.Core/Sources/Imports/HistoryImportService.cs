@@ -718,7 +718,7 @@ public sealed class HistoryImportService
                     continue;
                 }
 
-                if (WishlistStore.AddImported(connection, batch, source, pair.Artist, pair.Title, pair.Album, pair.DurationMs, pair.VideoId, now))
+                if (WishlistStore.AddImported(connection, batch, source, pair, now).Added)
                     wishes++;
             }
         }

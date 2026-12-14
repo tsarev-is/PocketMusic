@@ -361,19 +361,6 @@ public static class HistoryMatcher
         return core;
     }
 
-    /// <summary>
-    /// The wishlist identity. A titled row stays one row per artist and title; a path or a bare video keeps its own identity.
-    /// </summary>
-    public static string WishKey(string artist, string title, string? videoId, string? path)
-    {
-        if (!string.IsNullOrWhiteSpace(title))
-        {
-            return TextNormalizer.Normalize(artist) + "\n" + TextNormalizer.Normalize(title);
-        }
-
-        return Key(artist, title, videoId, path);
-    }
-
     private static PlannedPair MatchOne(
         string key,
         string artist,

@@ -452,6 +452,22 @@ public sealed class HistoryMatchTests
 
 public sealed class HistoryApplyTests
 {
+    [TestCase("list.csv", "artist,title,duration\nAlpha,Signal,3:00\nNobody,Lost,120\n")]
+    [TestCase("list.m3u", "#EXTM3U\n#EXTINF:180,Alpha - Signal\nother.mp3\n#EXTINF:120,Nobody - Lost\nlost.mp3\n")]
+    public async Task MissingAndRejectedWishesKeepExportedDurations(string name, string contents)
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.SeedAsync(1, "Alpha", "Signal", duration: 30_000);
+        var plan = await library.Service.PlanAsync(await library.Service.ReadAsync(library.File(name, contents), null, null, default));
+        var rejected = plan.Pairs.Single(p => p.Title == "Signal");
+        Assert.That(rejected.Band, Is.EqualTo(MatchBand.Review));
+        rejected.Answer = false;
+        var applied = await library.Service.ApplyAsync(plan, ImportSwitches.Default);
+        var wishes = await library.Wishlist.ListAsync(applied.Id);
+        Assert.That(wishes.Single(w => w.Title == "Lost").DurationMs, Is.EqualTo(120_000));
+        Assert.That(wishes.Single(w => w.Title == "Signal").DurationMs, Is.EqualTo(180_000));
+    }
+
     [Test]
     public async Task Apply_WritesPlaylistsHeartsHistoryAndWishlist_AndRollsBackWhenCutOff()
     {

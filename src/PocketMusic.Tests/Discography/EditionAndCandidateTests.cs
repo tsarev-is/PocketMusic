@@ -167,6 +167,25 @@ public sealed class EditionAndCandidateTests
         Assert.That((await rig.Downloads.PresenceAsync(edition)).Format, Is.EqualTo("Opus 130"));
     }
 
+    [TestCase("Live")]
+    [TestCase("Cover")]
+    public void MatchingRequiresTheVersionOfTheEditionEvenAtTheSameLength(string version)
+    {
+        var studio = Edition(1);
+        var track = studio.Tracks.Single();
+        var other = studio with { Tracks = [track with { Title = $"{track.Title} ({version})" }] };
+        var marked = Copy(other, "marked");
+        Assert.That(DiscographyMatching.Rank(studio, [marked]), Is.Empty);
+        var linked = studio with { Tracks = [track with { VideoId = marked.Tracks.Single().Id }] };
+        Assert.That(DiscographyMatching.Rank(linked, [marked]), Is.Empty);
+        var close = marked with { Tracks = [marked.Tracks.Single() with { Title = $"Track 1a ({version})" }] };
+        Assert.That(DiscographyMatching.Rank(studio, [close]), Is.Empty);
+        Assert.That(DiscographyMatching.Rank(other, [marked]), Has.Count.EqualTo(1));
+        Assert.That(DiscographyMatching.Rank(other, [Copy(studio, "studio")]), Is.Empty);
+        Assert.That(DiscographyMatching.Rank(studio, [Copy(studio, "new", [track with { Title = track.Title + " (Remastered)" }])]),
+            Has.Count.EqualTo(1));
+    }
+
     [Test]
     public void RickAstleyChannelPlaylistCleansOfficialTitlesButStillRejectsWrongDurations()
     {

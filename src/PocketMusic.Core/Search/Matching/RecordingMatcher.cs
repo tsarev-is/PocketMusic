@@ -102,7 +102,10 @@ public enum RecordingVersion
 /// <param name="DurationMs">
 /// The duration of the file, or <see langword="null"/> when it is not known.
 /// </param>
-public sealed record MatchQuery(string Title, IReadOnlyList<string> Artists, long? DurationMs);
+public sealed record MatchQuery(string Title, IReadOnlyList<string> Artists, long? DurationMs)
+{
+    public RecordingVersion Version { get; init; }
+}
 
 /// <summary>
 /// A candidate to compare with the query.
@@ -117,7 +120,7 @@ public sealed record MatchQuery(string Title, IReadOnlyList<string> Artists, lon
 /// Its title.
 /// </param>
 /// <param name="Artists">
-/// Every name of its artists (credited names and aliases): the best match counts.
+/// The credited artists in order.
 /// </param>
 /// <param name="DurationMs">
 /// Its duration, or <see langword="null"/> when it is not known.
@@ -125,7 +128,10 @@ public sealed record MatchQuery(string Title, IReadOnlyList<string> Artists, lon
 /// <param name="Comment">
 /// The comment that tells versions apart («live», «remastered»).
 /// </param>
-public sealed record MatchCandidate<T>(T Item, string Title, IReadOnlyList<string> Artists, long? DurationMs, string? Comment = null);
+public sealed record MatchCandidate<T>(T Item, string Title, IReadOnlyList<string> Artists, long? DurationMs, string? Comment = null)
+{
+    public RecordingVersion Version { get; init; }
+}
 
 /// <summary>
 /// A candidate with its identity.
@@ -225,9 +231,9 @@ public static partial class RecordingMatcher
     /// </returns>
     public static ScoredCandidate<T> Score<T>(MatchQuery query, MatchCandidate<T> candidate)
     {
-        var wanted = VersionOf(query.Title);
-        var found = VersionOf(candidate.Title) | VersionOf(candidate.Comment);
-        if ((found & Refused & ~wanted) != 0)
+        var wanted = query.Version | VersionOf(query.Title);
+        var found = candidate.Version | VersionOf(candidate.Title) | VersionOf(candidate.Comment);
+        if (((found ^ wanted) & Refused) != 0)
         {
             return new ScoredCandidate<T>(candidate.Item, 0, false, found);
         }
@@ -346,23 +352,30 @@ public static partial class RecordingMatcher
     /// The names of the candidate.
     /// </param>
     /// <returns>
-    /// Similarity of the best pair, from 0 to 1.
+    /// Similarity of the credits, from 0 to 1.
     /// </returns>
     public static double ArtistSimilarity(IReadOnlyList<string> wanted, IReadOnlyList<string> found)
     {
-        var best = 0.0;
-        var wantedAll = string.Join(' ', wanted.Select(StripFeaturing));
-        foreach (var name in found)
-        {
-            var stripped = StripFeaturing(name);
-            best = Math.Max(best, Similarity(wantedAll, stripped));
-            foreach (var single in wanted)
-            {
-                best = Math.Max(best, Similarity(StripFeaturing(single), stripped));
-            }
-        }
+        if (wanted.Count == 0 || found.Count == 0)
+            return 0;
+        var first = StripFeaturing(wanted[0]);
+        var second = StripFeaturing(found[0]);
+        var primary = Similarity(first, second);
+        var jointWanted = wanted.Count > 1 || first != wanted[0];
+        var jointFound = found.Count > 1 || second != found[0];
+        if (!jointWanted && !jointFound)
+            return primary;
 
-        return best;
+        // A publisher may put all names in one field. Keep their order so a guest cannot stand for the first artist.
+        static string Credit(IReadOnlyList<string> names) =>
+            Featuring().Replace(string.Join(' ', names), " $1 ");
+
+        var a = Credit(wanted);
+        var b = Credit(found);
+        if (TextNormalizer.Normalize(a) == TextNormalizer.Normalize(b) || TranslitKey.Compute(a) == TranslitKey.Compute(b))
+            return 1;
+        // One source may omit guests. When both list them, compare the whole credit as well.
+        return jointWanted && jointFound ? Math.Min(primary, Similarity(a, b)) : primary;
     }
 
     private static string SortedTokens(string normalized)
@@ -422,7 +435,7 @@ public static partial class RecordingMatcher
         (new Regex(@"\bradio (edit|version|mix)\b|радио ?верси", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.RadioEdit),
     ];
 
-    [GeneratedRegex(@"\s*[\(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s[^\)\]]*[\)\]]?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s*[\(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s([^\)\]]*)[\)\]]?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Featuring();
 
     private const string Edition = @"(?:(?:\d{4}|\d+(?:st|nd|rd|th))\s+)?" +

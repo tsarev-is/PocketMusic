@@ -102,7 +102,8 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
         if (Find(target.LocalId, target.Mbid) is { } found)
             return found;
         var current = Current;
-        if (target.SourceId is { } sourceId && current.FirstOrDefault(a => a.SourceId == sourceId && a.Source == target.Source) is { } page)
+        if (target.SourceId is { } sourceId && current.Where(a =>
+                a.SourceId == sourceId && a.Source == target.Source && !Conflicts(a, target)).Take(2).ToList() is [var page])
             return page;
         var name = NameNormalizer.Normalize(target.Name);
         long? spelling;
@@ -474,12 +475,9 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
         if (target.Mbid is { } mbid && c.Scalar<long?>("SELECT id FROM artist WHERE mbid=@mbid ORDER BY followed DESC, id LIMIT 1",
                 ("@mbid", mbid)) is { } byMbid)
             return byMbid;
-        if (target.SourceId is { } sourceId && c.Scalar<long?>("""
-                SELECT id FROM artist WHERE follow_source=@source AND follow_source_id=@sid
-                UNION ALL SELECT artist_id FROM transfer_follow_channel WHERE @source='YouTubeMusic' AND channel_id=@sid
-                LIMIT 1
-                """, ("@source", target.Source), ("@sid", sourceId)) is { } bySource)
-            return bySource;
+        if (PageOwners(c, target) is [var page] && (target.LocalId is null || target.LocalId == page.Id)
+            && (target.Mbid is null || page.Mbid is null || target.Mbid == page.Mbid))
+            return page.Id;
         if (target.LocalId is not null)
             return null;
 
@@ -492,6 +490,18 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
                     AND NOT EXISTS (SELECT 1 FROM transfer_follow_channel t WHERE t.artist_id=a.id AND t.channel_id<>@sid)))
             """, r => r.GetInt64(0), ("@norm", NameNormalizer.Normalize(target.Name)), ("@mbid", target.Mbid), ("@sid", target.SourceId));
         return named.Count == 1 ? named[0] : null;
+    }
+
+    private static List<(long Id, string? Mbid)> PageOwners(SqliteConnection c, FollowTarget target)
+    {
+        if (target.SourceId is null)
+            return [];
+        return c.Query("""
+            SELECT id,mbid FROM artist WHERE follow_source=@source AND follow_source_id=@sid
+            UNION SELECT a.id,a.mbid FROM transfer_follow_channel t JOIN artist a ON a.id=t.artist_id
+                WHERE @source='YouTubeMusic' AND t.channel_id=@sid
+            LIMIT 2
+            """, r => (r.GetInt64(0), r.GetStringOrNull(1)), ("@source", target.Source), ("@sid", target.SourceId));
     }
 
     // A known subscription and an artist of the network are different artists when one of their identifiers differs.
@@ -513,12 +523,17 @@ public sealed class ArtistFollows(LibraryDbWriter writer, TimeProvider time, Mus
     }
 
     // The identifiers of the artist of the network join the artist; those it already has stay.
-    private static void Adopt(SqliteConnection c, long id, FollowTarget target) => c.Execute("""
-        UPDATE artist SET mbid=coalesce(mbid,@mbid),
-            follow_source=CASE WHEN follow_source_id IS NULL AND @sid IS NOT NULL THEN @source ELSE follow_source END,
-            follow_source_id=coalesce(follow_source_id,@sid)
-        WHERE id=@id
-        """, ("@id", id), ("@mbid", target.Mbid), ("@source", target.Source), ("@sid", target.SourceId));
+    private static void Adopt(SqliteConnection c, long id, FollowTarget target)
+    {
+        // A shared search result is not evidence that the page belongs to a second artist.
+        var page = PageOwners(c, target).Any(owner => owner.Id != id) ? null : target.SourceId;
+        c.Execute("""
+            UPDATE artist SET mbid=coalesce(mbid,@mbid),
+                follow_source=CASE WHEN follow_source_id IS NULL AND @sid IS NOT NULL THEN @source ELSE follow_source END,
+                follow_source_id=coalesce(follow_source_id,@sid)
+            WHERE id=@id
+            """, ("@id", id), ("@mbid", target.Mbid), ("@source", target.Source), ("@sid", page));
+    }
 
     private async Task RememberCachedAsync(long artistId)
     {

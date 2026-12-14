@@ -87,7 +87,7 @@ public static class AtomicRename
         Observer?.Invoke("checked rename");
     }
 
-    private static bool DestinationExists(string path)
+    internal static bool DestinationExists(string path)
     {
         try
         {

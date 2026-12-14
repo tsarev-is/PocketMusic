@@ -32,6 +32,7 @@ public sealed class OnlineResultsBuilder
     private readonly string _query;
     private readonly SearchCopyOrigin? _openedFrom;
     private readonly List<Cluster> _clusters = [];
+    private readonly HashSet<string> _trackRefs = new(StringComparer.Ordinal);
     private readonly List<Group> _albums = [];
     private readonly List<Group> _artists = [];
     private readonly Dictionary<string, SourceState> _sources = new(StringComparer.Ordinal);
@@ -122,11 +123,16 @@ public sealed class OnlineResultsBuilder
                 return AddAlbum(raw);
         }
 
-        if (_clusters.Any(c => c.Copies.Any(x => x.Ref == raw.Ref)))
+        if (ContainsTrack(raw.Ref))
             return null;
-        var copy = ResultNormalizer.Normalize(raw) with { Mbid = mbid, CanonicalDurationMs = canonicalMs };
-        if (copy.DurationDiffers)
-            copy = copy with { Mbid = null };
+        return AddTrack(ResultNormalizer.Normalize(raw).WithIdentity(mbid, canonicalMs));
+    }
+
+    internal bool ContainsTrack(string reference) => _trackRefs.Contains(reference);
+
+    internal string AddTrack(NormalizedCopy copy)
+    {
+        _trackRefs.Add(copy.Ref);
         // Around the recording of MusicBrainz when one is known; otherwise greedily, to the card whose copy is closest by stage 1.
         var cluster = (copy.Mbid is not null ? _clusters.FirstOrDefault(c => c.Copies.Any(x => x.Mbid == copy.Mbid && x.Version == copy.Version)) : null)
             // A copy joins a card only when it is the same recording as every copy of the card, not only its face: a chain of close

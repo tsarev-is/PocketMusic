@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Metadata.MusicBrainz;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Search.Online;
@@ -35,6 +36,47 @@ public sealed class CachedRecordingIdentityTests
 
         Assert.That(mbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording));
         Assert.That(_rig.Network.Requests, Has.Count.EqualTo(requests));
+    }
+
+    [TestCase("Live", 270_000L)]
+    [TestCase("Cover", null)]
+    public async Task CachedStudioAnswerDoesNotIdentifyOtherVersionsOrSupplyTheirLength(string version, long? expectedLength)
+    {
+        await _rig.Client.SearchRecordingsAsync(new RecordingQuery("Karma Police", "Radiohead", "OK Computer"), OutboundIntent.AfterImport, default);
+        var copy = Copy($"Karma Police ({version})", "Radiohead");
+        var identity = new CachedRecordingIdentity(_rig.Client);
+        Assert.That(await identity.MbidOfAsync(copy, default), Is.Null);
+        Assert.That(await identity.CanonicalLengthAsync(copy, default), Is.EqualTo(expectedLength));
+        if (expectedLength.HasValue)
+            Assert.That(await identity.MbidOfAsync(Copy(copy.Raw.Title, "Radiohead", durationMs: expectedLength), default),
+                Is.EqualTo("5c1d0b7e-6a2f-4b9d-8e3a-7b4c9d2f1a06"));
+        Assert.That(await identity.MbidOfAsync(Copy("Karma Police (Remastered)", "Radiohead"), default),
+            Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording));
+    }
+
+    [Test, NonParallelizable]
+    public async Task OneRememberedAnswerServesBothDecisionsAndDuplicateReferences()
+    {
+        await _rig.Client.SearchRecordingsAsync(new RecordingQuery("Karma Police", "Radiohead", "OK Computer"), OutboundIntent.AfterImport, default);
+        var db = _rig.Library.Database;
+        db.ClearPool();
+        var reads = 0;
+        using (var reader = db.OpenConnection())
+            SQLitePCL.raw.sqlite3_trace(reader.Handle, (object _, string sql) =>
+            {
+                if (sql.Contains("FROM metadata_cache", StringComparison.OrdinalIgnoreCase))
+                    Interlocked.Increment(ref reads);
+            }, null);
+        var raw = Copy("Karma Police", "Radiohead").Raw;
+        var source = new FakeSource { Results = _ => [raw, raw, raw with { Id = "short", DurationMs = 100_000 }] };
+        var search = new OnlineSearch([source], new CollectionMatcher(db, new()), null, TimeProvider.System,
+            NullLogger<OnlineSearch>.Instance, new CachedRecordingIdentity(_rig.Client));
+        var results = await OnlineRig.RunAsync(search, "radiohead");
+        Assert.That(reads, Is.EqualTo(1));
+        Assert.That(results.Tracks.Single(t => t.Primary.Raw.Id == raw.Id).Primary.Mbid, Is.EqualTo(MusicBrainzAnswers.KarmaPoliceRecording));
+        var other = results.Tracks.Single(t => t.Primary.Raw.Id == "short").Primary;
+        Assert.That(other.Mbid, Is.Null);
+        Assert.That(other.DurationDiffers);
     }
 
     [Test]

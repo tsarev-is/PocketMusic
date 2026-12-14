@@ -376,8 +376,7 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
 
         long AddTrackWish(PlannedPair match)
         {
-            var wish = WishlistStore.AddTransferredRecording(c, batch, label, match.Artist, match.Title, match.Album,
-                source == "vk" ? match.ExportDurationMs : match.DurationMs, match.VideoId, now);
+            var wish = WishlistStore.AddImported(c, batch, label, match, now).Id;
             wishes.Add(wish);
             return wish;
         }

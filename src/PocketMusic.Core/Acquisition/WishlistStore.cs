@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Search.Text;
+using PocketMusic.Core.Sources.Imports;
 
 namespace PocketMusic.Core.Acquisition;
 
@@ -378,20 +379,13 @@ public sealed partial class WishlistStore(LibraryDbWriter writer, TimeProvider t
         return c.Scalar<long>("SELECT last_insert_rowid()");
     }
 
-    internal static bool AddImported(SqliteConnection c, string batch, string label, string artist, string title,
-        string? album, long? duration, string? videoId, long now)
+    internal static (long Id, bool Added) AddImported(SqliteConnection c, string batch, string label, PlannedPair pair, long now)
     {
-        var item = Recording(artist, title, album, duration, videoId, "import", DateTimeOffset.FromUnixTimeMilliseconds(now));
+        // A rejected local candidate may be a different recording with a different length.
+        var item = Recording(pair.Artist, pair.Title, pair.Album, pair.ExportDurationMs is > 0 ? pair.ExportDurationMs : null,
+            pair.VideoId, "import", DateTimeOffset.FromUnixTimeMilliseconds(now));
         var id = GetOrAddRecording(c, item);
-        return AddBatch(c, id, batch, label);
-    }
-
-    internal static long AddTransferredRecording(SqliteConnection c, string batch, string label, string artist, string title,
-        string? album, long? duration, string? videoId, long now)
-    {
-        var id = GetOrAddRecording(c, Recording(artist, title, album, duration, videoId, "import", DateTimeOffset.FromUnixTimeMilliseconds(now)));
-        AddBatch(c, id, batch, label);
-        return id;
+        return (id, AddBatch(c, id, batch, label));
     }
 
     internal static void AttachDownload(SqliteConnection c, long id, long job, DiscographyEdition? edition) =>

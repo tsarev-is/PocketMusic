@@ -19,6 +19,7 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _gate = new();
     private Task? _consumer;
+    private Task? _shutdown;
 
     // Until when MusicBrainz asked to slow down (a 503 or 429): no request of any feature is sent before. Only the consumer touches it.
     private DateTimeOffset _cooldownUntil;
@@ -63,17 +64,31 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     /// </exception>
     public Task<HttpResponseMessage> SendAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken cancellationToken = default, bool repeat = true)
     {
-        var item = new Item(send, cancellationToken, repeat, Outbound.OutboundIntent.CurrentAutomatic);
-        StartConsumer();
-        _items.Writer.TryWrite(item);
-        return item.Result.Task;
+        lock (_gate)
+        {
+            if (_shutdown is not null || cancellationToken.IsCancellationRequested)
+                return Task.FromCanceled<HttpResponseMessage>(cancellationToken.IsCancellationRequested ? cancellationToken : new(true));
+
+            var item = new Item(send, cancellationToken, repeat, Outbound.OutboundIntent.CurrentAutomatic);
+            var result = item.WaitAsync(_stop.Token);
+            _consumer ??= Task.Run(ConsumeAsync);
+            if (!_items.Writer.TryWrite(item))
+                item.Result.TrySetCanceled();
+            return result;
+        }
     }
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await _stop.CancelAsync().ConfigureAwait(false);
+        lock (_gate)
+            return new(_shutdown ??= StopAsync());
+    }
+
+    private async Task StopAsync()
+    {
         _items.Writer.TryComplete();
+        await _stop.CancelAsync().ConfigureAwait(false);
         if (_consumer is not null)
         {
             try
@@ -89,14 +104,6 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
         _stop.Dispose();
     }
 
-    private void StartConsumer()
-    {
-        lock (_gate)
-        {
-            _consumer ??= Task.Run(ConsumeAsync);
-        }
-    }
-
     private async Task ConsumeAsync()
     {
         try
@@ -105,7 +112,9 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
             {
                 try
                 {
-                    item.Result.TrySetResult(await RunAsync(item).ConfigureAwait(false));
+                    var response = await RunAsync(item).ConfigureAwait(false);
+                    if (!item.Result.TrySetResult(response))
+                        response.Dispose();
                 }
                 catch (OperationCanceledException exception)
                 {
@@ -132,22 +141,23 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     {
         // The consumer runs in the flow of whoever started it: each request runs as the work that asked it does.
         Outbound.OutboundIntent.CurrentAutomatic = item.Automatic;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(item.Token, _stop.Token);
         for (var attempt = 0; ; attempt++)
         {
-            item.Token.ThrowIfCancellationRequested();
+            request.Token.ThrowIfCancellationRequested();
 
             // The pause MusicBrainz asked for holds every request, of whatever feature, until it is over.
             var cooldown = _cooldownUntil - _time.GetUtcNow();
             if (cooldown > TimeSpan.Zero)
             {
-                await Task.Delay(cooldown, _time, item.Token).ConfigureAwait(false);
+                await Task.Delay(cooldown, _time, request.Token).ConfigureAwait(false);
             }
 
             HttpResponseMessage response;
             try
             {
                 using var expiry = new CancellationTokenSource(_tuning.RequestTimeout, _time);
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(item.Token, _stop.Token, expiry.Token);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, expiry.Token);
                 response = await item.Send(linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!item.Token.IsCancellationRequested && !_stop.IsCancellationRequested)
@@ -193,5 +203,13 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
         public CancellationToken Token { get; } = token;
 
         public TaskCompletionSource<HttpResponseMessage> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<HttpResponseMessage> WaitAsync(CancellationToken stop)
+        {
+            // A cancelled caller must not wait for an earlier request or its retry pause.
+            using var caller = Token.Register(() => Result.TrySetCanceled(Token));
+            using var shutdown = stop.Register(() => Result.TrySetCanceled(stop));
+            return await Result.Task.ConfigureAwait(false);
+        }
     }
 }

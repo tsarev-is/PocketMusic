@@ -13,35 +13,45 @@ namespace PocketMusic.Core.Search.Online;
 public sealed class CachedRecordingIdentity(MusicBrainzClient musicBrainz) : IRecordingIdentity
 {
     /// <summary>
-    /// Looks the recording up in the remembered answer for its title, artist and album.
+    /// Each search keeps its own answers, including misses. A later search sees newly cached metadata.
     /// </summary>
-    public async Task<string?> MbidOfAsync(NormalizedCopy copy, CancellationToken token)
+    public Func<NormalizedCopy, CancellationToken, Task<(string? Mbid, long? Length)>> CreateLookup()
     {
-        if (copy.Artists.Count == 0)
-            return null;
-        var remembered = await musicBrainz.TryGetRememberedRecordingsAsync(new RecordingQuery(copy.Title, copy.Artists[0], copy.Raw.Album), token).ConfigureAwait(false);
-        if (remembered is not { Count: > 0 })
-            return null;
-        var decision = RecordingMatcher.Decide(
-            new MatchQuery(copy.Title, copy.Artists, copy.Raw.DurationMs),
-            remembered.Select(r => new MatchCandidate<MbRecording>(r, r.Title, [r.ArtistText], r.LengthMs, r.Disambiguation)));
-        return decision.Kind == MatchKind.Accepted ? decision.Ranked[0].Item.Id : null;
+        var answers = new Dictionary<string, IReadOnlyList<MbRecording>?>(StringComparer.Ordinal);
+        return (copy, token) => IdentifyAsync(copy, answers, token);
     }
 
-    /// <summary>
-    /// Gives the duration of the recording from the remembered answer, matched by the names only: the duration is what is compared.
-    /// </summary>
-    public async Task<long?> CanonicalLengthAsync(NormalizedCopy copy, CancellationToken token)
+    public async Task<string?> MbidOfAsync(NormalizedCopy copy, CancellationToken token) =>
+        (await IdentifyAsync(copy, null, token).ConfigureAwait(false)).Mbid;
+
+    public async Task<long?> CanonicalLengthAsync(NormalizedCopy copy, CancellationToken token) =>
+        (await IdentifyAsync(copy, null, token).ConfigureAwait(false)).Length;
+
+    private async Task<(string? Mbid, long? Length)> IdentifyAsync(NormalizedCopy copy,
+        Dictionary<string, IReadOnlyList<MbRecording>?>? answers, CancellationToken token)
     {
         if (copy.Artists.Count == 0)
-            return null;
-        var remembered = await musicBrainz.TryGetRememberedRecordingsAsync(new RecordingQuery(copy.Title, copy.Artists[0], copy.Raw.Album), token).ConfigureAwait(false);
+            return default;
+        var query = new RecordingQuery(copy.Title, copy.Artists[0], copy.Raw.Album);
+        var key = MusicBrainzClient.SearchKey(query);
+        if (answers is null || !answers.TryGetValue(key, out var remembered))
+        {
+            remembered = await musicBrainz.TryGetRememberedRecordingsAsync(query, token).ConfigureAwait(false);
+            answers?.Add(key, remembered);
+        }
         if (remembered is not { Count: > 0 })
-            return null;
-        var decision = RecordingMatcher.Decide(
-            new MatchQuery(copy.Title, copy.Artists, null),
-            remembered.Select(r => new MatchCandidate<MbRecording>(r, r.Title, [r.ArtistText], null, r.Disambiguation)));
-        return decision.Kind == MatchKind.Accepted ? decision.Ranked[0].Item.LengthMs : null;
+            return default;
+
+        // The duration may rule out the ID, but must not prevent a warning about the length of the copy.
+        MbRecording? Match(long? duration)
+        {
+            var decision = RecordingMatcher.Decide(new MatchQuery(copy.Title, copy.Artists, duration) { Version = copy.Version },
+                remembered.Select(r => new MatchCandidate<MbRecording>(r, r.Title, [r.ArtistText], r.LengthMs, r.Disambiguation)));
+            return decision.Kind == MatchKind.Accepted ? decision.Ranked[0].Item : null;
+        }
+        var canonical = Match(null);
+        var recording = copy.Raw.DurationMs is { } ms ? Match(ms) : canonical;
+        return (recording?.Id, canonical?.LengthMs);
     }
 
     /// <summary>

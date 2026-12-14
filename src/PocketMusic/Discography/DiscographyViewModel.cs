@@ -47,7 +47,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     internal PlaceholderArt ArtistPlaceholder { get; } = presetPlaceholder
         ?? ArtworkPlaceholders.ForArtist(artist.Name, presetMbid, artist.Source, artist.NetworkId);
 
-    internal DiscographyOptions Options { get; private set; } = new();
+    internal DiscographyOptions Options { get; private set; } = new(presetMbid);
     internal ArtistCatalog? Catalog { get; private set; }
     internal ArtistPage? NetworkPage { get; private set; }
     internal string? ArtistPicture { get; private set; }
@@ -132,7 +132,8 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
             if (presetMbid is not null && Options.ArtistMbid != presetMbid)
             {
                 Options = Options with { ArtistMbid = presetMbid, UseYouTube = false };
-                await store.SaveOptionsAsync(artist, Options);
+                if (!string.IsNullOrEmpty(artist.NetworkId))
+                    await store.SaveOptionsAsync(artist, Options);
             }
             var result = await catalog.OpenAsync(artist, Options, chooseAgain, token, NetworkPage);
             token.ThrowIfCancellationRequested();
