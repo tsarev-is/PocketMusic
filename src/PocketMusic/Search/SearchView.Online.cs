@@ -1028,7 +1028,9 @@ public sealed partial class SearchView
         var fallback = card.Placeholder;
         return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(soundCloudOnly
             ? new SoundCloudAccountRef(raw.Id, raw.Title, raw.ThumbnailUrl) { ArtistPlaceholder = fallback }
-            : new NetworkArtistRef(anchor.Id, raw.Title, anchor.ThumbnailUrl ?? raw.ThumbnailUrl, anchor.Source, card.Mbid) { ArtistPlaceholder = fallback }),
+            // Disambiguated rows share the same source results. Only the MusicBrainz ID identifies the chosen artist.
+            : new NetworkArtistRef(card.Mbid is null ? anchor.Id : null, raw.Title, anchor.ThumbnailUrl ?? raw.ThumbnailUrl,
+                anchor.Source, card.Mbid) { ArtistPlaceholder = fallback }),
             networkCover: raw.ThumbnailUrl, fallback: fallback);
     }
 

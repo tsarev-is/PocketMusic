@@ -144,6 +144,8 @@ public sealed class NetworkPlaceholderTests
         Assert.That(fallback, Is.EqualTo(ArtworkPlaceholders.ForArtist(raw.Title, CatalogTests.Nirvana)));
         harness.Click(row);
         Assert.That(rig.Host.Opened.OfType<NetworkArtistRef>().Single().Mbid, Is.EqualTo(CatalogTests.Nirvana));
+        Assert.That(rig.Host.Opened.OfType<NetworkArtistRef>().Single().BrowseId, Is.Null,
+            "the shared channel cannot identify either namesake");
         ShellHarness.PumpUntil(() => Header() is not null);
         Assert.That(Header()?.GetVisualDescendants().OfType<Artwork>().Single().ShownFallback, Is.EqualTo(fallback));
 
