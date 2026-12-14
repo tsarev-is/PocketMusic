@@ -40,20 +40,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
-- Album and artist names on Home now wrap when you increase the text size. Touching a letter in a short alphabet strip takes you to the letter shown.
-- Downloads wait until you lift your finger before moving a finished track. Moving tracks and shuffling long queues takes less work.
-- Adding tracks to a playlist leaves the page you switched to open. Selecting a section of an artist’s releases skips albums that finished downloading while you were choosing.
-- If you return tracks from a hidden album and tap Undo, the album stays hidden, including tracks added later.
-- Editing a playlist clears the selection from a search, so removing matches cannot remove the whole list. Closing the editor while it opens keeps the description.
+- Editing a playlist clears the selection from a search and keeps the description even if you leave right away. The password sheet stays open while a backup is being restored.
 - Hearts, «Никогда» and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
 - A swipe over a track works on the phone again: the areas of the system gestures were looked up inside the row instead of the window.
-- Saved search results show the tracks that were downloaded or removed since. You can download a track again after moving it to the trash.
+- Saved search results show the tracks that were downloaded or removed since.
 - Tracks with no album or artist now show just the available details, without a stray dot.
 - You can start typing as soon as a form opens and press Done on the keyboard to save a new playlist.
 - If a preview fails, the player returns to the saved queue, and rescanning the collection leaves a paused preview in place.
 - The home screen widget shows the station playing and lets you like tracks from the network.
 - Search clears old results as soon as you edit the query and stops offering to download tracks you just saved. Switching album editions now shows the cover and track list for the edition you chose.
-- Choosing another artist with the same name now opens the artist you picked. Following an artist no longer opens a namesake's subscription, and album downloads skip live recordings and covers when you want the studio track.
+- Following an artist no longer opens a namesake's subscription, and album downloads skip live recordings and covers when you want the studio track.
 - Imported wishes keep the track length from the list, and you can download a podcast episode again if its file disappears.
 - The app froze and was closed by the system when a search had found hundreds of copies and the list of tracks was open. Only the rows around the screen are built now, and the results are sorted and saved in the background.
 - The covers in «Библиотека», in the grids of albums, artists and playlists and in «Недавно добавленные» on Home no longer blink after every downloaded track: only what changed is built anew.
@@ -64,12 +60,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
 - A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
 - Settings, Home, the trash, the hidden items and the lists of «Здоровье библиотеки» say when they cannot read their data and offer to try again, instead of staying empty or closing the app; a search for music on the phone that failed is no longer remembered as one that found nothing.
-- Restoring a backup keeps to the chosen one while the password is asked for, and the password is asked again after a touch beside its sheet. Once the restore starts, the password sheet stays open until it finishes.
+- Restoring a backup keeps to the chosen one while the password is asked for, and the password is asked again after a touch beside its sheet.
 - When MusicBrainz is overloaded, an open artist, album or «Кредиты» says so after about four seconds with «Повторить» instead of waiting for half a minute.
 - A typing error in one word of a long name no longer hides the artist or the album in the search of the collection.
 - «Найти и скачать» offers «Найти „…“» for a text that is already typed. The menu sign of an album card is seen over a light cover, and the texts of empty screens stand in the middle.
 - While a preview is being loaded, pause cancels it, and the buttons and swipes no longer switch the music that plays under it.
-- A track in the queue that has just been downloaded loses the mark and the buttons of a track from the network at once. TalkBack reads the current track without offering a Play button that does nothing.
+- A track in the queue that has just been downloaded loses the mark and the buttons of a track from the network at once.
 - In the light theme the seek bar, ♥ and the other marks of «Сейчас играет» had a dark accent on its dark background. «О треке» names the user and the file of a track from Soulseek instead of a long code.
 
 ## [0.13.0] - 2026-12-13
