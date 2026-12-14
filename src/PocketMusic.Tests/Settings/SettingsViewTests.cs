@@ -35,6 +35,19 @@ namespace PocketMusic.Tests.Settings;
 public sealed class SettingsViewTests
 {
     [AvaloniaTest]
+    [TestCase("ru", "Работает", "Недоступен", "Ошибки", "Официальные", "Качество")]
+    [TestCase("en", "Working", "Unavailable", "Extraction", "Official", "Quality")]
+    public void SourceStatesAndPriorityStartWithACapital(string language, string ok, string blocked, string errors, string official, string quality)
+    {
+        using var culture = TestLanguage.Use(language);
+        Assert.That(Texts.DownloadTexts.SourceStatus(new(1, 1, 0, false)), Does.StartWith(ok));
+        Assert.That(Texts.DownloadTexts.SourceStatus(new(1, 0, 0, true)), Does.StartWith(blocked));
+        Assert.That(Texts.DownloadTexts.SourceStatus(new(4, 1, 3, false)), Does.StartWith(errors));
+        Assert.That(SettingsText.AlbumPriorityLabel(Core.Acquisition.Discography.AlbumSourcePriority.Official), Is.EqualTo(official));
+        Assert.That(SettingsText.AlbumPriorityLabel(Core.Acquisition.Discography.AlbumSourcePriority.Quality), Is.EqualTo(quality));
+    }
+
+    [AvaloniaTest]
     public async Task YouTubeSourceRowShowsTheDayAndControlsSharedLinks()
     {
         await using var h = await Acquisition.DownloadHarness.CreateAsync();
@@ -46,13 +59,13 @@ public sealed class SettingsViewTests
         shell.Click("SettingsButton");
         var page = Open<SourcesSettingsView>(shell, "Источники");
         var row = Row(page, "YouTube");
-        ShellHarness.PumpUntil(() => row.Description == "работает · 100 % успешных за сутки");
+        ShellHarness.PumpUntil(() => row.Description == "Работает · 100 % успешных за сутки");
         shell.Click((Button)row.FocusTarget);
         ShellHarness.PumpUntil(() => !row.IsOn);
         Assert.That(h.Coordinator.YouTubeEnabled, Is.False);
         for (var i = 0; i < 3; i++) await health.RecordAsync(Core.Acquisition.EngineError.ExtractorBroken);
         shell.Click((Button)row.FocusTarget);
-        ShellHarness.PumpUntil(() => row.IsOn && row.Description == "ошибки извлечения · 25 % успешных за сутки");
+        ShellHarness.PumpUntil(() => row.IsOn && row.Description == "Ошибки извлечения · 25 % успешных за сутки");
         Assert.That(Row(page, "Обновить yt-dlp").IsEffectivelyVisible, Is.True);
     }
 
@@ -118,17 +131,17 @@ public sealed class SettingsViewTests
         Assert.That(labels, Does.Not.Contain("Telegram"));
         var row = Row(page, "Приоритет источников для альбомов");
 
-        Assert.That(row.Value, Is.EqualTo("официальные"));
+        Assert.That(row.Value, Is.EqualTo("Официальные"));
         Assert.That(row.Name, Is.EqualTo("AlbumSourcePriority"));
         var button = (Button)row.FocusTarget;
         button.BringIntoView();
         shell.Pump();
         shell.Click(button);
         var options = Visible<RadioButton>(shell.View.Sheets).Select(AutomationProperties.GetName).ToList();
-        Assert.That(options, Is.EqualTo(new[] { "официальные", "качество" }));
-        Click(Visible<RadioButton>(shell.View.Sheets).Single(option => AutomationProperties.GetName(option) == "качество"));
+        Assert.That(options, Is.EqualTo(new[] { "Официальные", "Качество" }));
+        Click(Visible<RadioButton>(shell.View.Sheets).Single(option => AutomationProperties.GetName(option) == "Качество"));
 
-        Assert.That(Row(page, "Приоритет источников для альбомов").Value, Is.EqualTo("качество"));
+        Assert.That(Row(page, "Приоритет источников для альбомов").Value, Is.EqualTo("Качество"));
         Assert.That(Core.Acquisition.Discography.AlbumSourcePolicy.Read(preferences), Is.EqualTo(Core.Acquisition.Discography.AlbumSourcePriority.Quality));
         Assert.That(shell.View.Sheets.IsOpen, Is.False);
     }

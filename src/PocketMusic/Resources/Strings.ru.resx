@@ -762,8 +762,8 @@
   <data name="Recaps.WithMusic" xml:space="preserve"><value>{0} с музыкой</value></data>
   <data name="Recaps.WithMusicInARow" xml:space="preserve"><value>с музыкой подряд</value></data>
   <data name="Settings.AlbumPriority" xml:space="preserve"><value>Приоритет источников для альбомов</value></data>
-  <data name="Settings.AlbumPriorityOfficial" xml:space="preserve"><value>официальные</value></data>
-  <data name="Settings.AlbumPriorityQuality" xml:space="preserve"><value>качество</value></data>
+  <data name="Settings.AlbumPriorityOfficial" xml:space="preserve"><value>Официальные</value></data>
+  <data name="Settings.AlbumPriorityQuality" xml:space="preserve"><value>Качество</value></data>
   <data name="Settings.BandcampBlocked" xml:space="preserve"><value>Недоступен из текущей сети</value></data>
   <data name="Settings.BandcampBroken" xml:space="preserve"><value>Ошибка ответа</value></data>
   <data name="Settings.BandcampNoNetwork" xml:space="preserve"><value>Нет сети</value></data>
@@ -2517,15 +2517,13 @@
   <data name="Downloads.SoundCloudRemoved" xml:space="preserve"><value>Удалён или закрыт автором</value></data>
   <data name="Downloads.Source" xml:space="preserve"><value>Источник</value></data>
   <data name="Downloads.SourceBlocked" xml:space="preserve"><value>Недоступен из текущей сети</value></data>
-  <data name="Downloads.SourceBlockedLower" xml:space="preserve"><value>недоступен из текущей сети</value></data>
   <data name="Downloads.SourceBroken" xml:space="preserve"><value>Ошибка ответа</value></data>
   <data name="Downloads.SourceDiscography" xml:space="preserve"><value>Дискография</value></data>
-  <data name="Downloads.SourceExtractionErrors" xml:space="preserve"><value>ошибки извлечения</value></data>
+  <data name="Downloads.SourceExtractionErrors" xml:space="preserve"><value>Ошибки извлечения</value></data>
   <data name="Downloads.SourceNoAnswer" xml:space="preserve"><value>Не отвечает</value></data>
   <data name="Downloads.SourceOff" xml:space="preserve"><value>Выключен</value></data>
   <data name="Downloads.SourceUnavailable" xml:space="preserve"><value>Источник недоступен</value></data>
   <data name="Downloads.SourceWorking" xml:space="preserve"><value>Работает</value></data>
-  <data name="Downloads.SourceWorkingLower" xml:space="preserve"><value>работает</value></data>
   <data name="Downloads.Speed" xml:space="preserve"><value>{0}/с</value></data>
   <data name="Downloads.StageDownloadingAgain" xml:space="preserve"><value>Скачиваем файл заново</value></data>
   <data name="Downloads.StageFailed" xml:space="preserve"><value>Ошибка</value></data>

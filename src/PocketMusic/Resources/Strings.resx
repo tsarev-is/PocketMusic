@@ -761,8 +761,8 @@
   <data name="Recaps.WithMusic" xml:space="preserve"><value>{0} with music</value></data>
   <data name="Recaps.WithMusicInARow" xml:space="preserve"><value>with music in a row</value></data>
   <data name="Settings.AlbumPriority" xml:space="preserve"><value>Album source priority</value></data>
-  <data name="Settings.AlbumPriorityOfficial" xml:space="preserve"><value>official</value></data>
-  <data name="Settings.AlbumPriorityQuality" xml:space="preserve"><value>quality</value></data>
+  <data name="Settings.AlbumPriorityOfficial" xml:space="preserve"><value>Official</value></data>
+  <data name="Settings.AlbumPriorityQuality" xml:space="preserve"><value>Quality</value></data>
   <data name="Settings.BandcampBlocked" xml:space="preserve"><value>Unavailable from the current network</value></data>
   <data name="Settings.BandcampBroken" xml:space="preserve"><value>Bad response</value></data>
   <data name="Settings.BandcampNoNetwork" xml:space="preserve"><value>No network</value></data>
@@ -2489,15 +2489,13 @@
   <data name="Downloads.SoundCloudRemoved" xml:space="preserve"><value>Deleted or made private by the author</value></data>
   <data name="Downloads.Source" xml:space="preserve"><value>Source</value></data>
   <data name="Downloads.SourceBlocked" xml:space="preserve"><value>Unavailable from this network</value></data>
-  <data name="Downloads.SourceBlockedLower" xml:space="preserve"><value>unavailable from this network</value></data>
   <data name="Downloads.SourceBroken" xml:space="preserve"><value>Bad response</value></data>
   <data name="Downloads.SourceDiscography" xml:space="preserve"><value>Discography</value></data>
-  <data name="Downloads.SourceExtractionErrors" xml:space="preserve"><value>extraction errors</value></data>
+  <data name="Downloads.SourceExtractionErrors" xml:space="preserve"><value>Extraction errors</value></data>
   <data name="Downloads.SourceNoAnswer" xml:space="preserve"><value>Not responding</value></data>
   <data name="Downloads.SourceOff" xml:space="preserve"><value>Off</value></data>
   <data name="Downloads.SourceUnavailable" xml:space="preserve"><value>Source unavailable</value></data>
   <data name="Downloads.SourceWorking" xml:space="preserve"><value>Working</value></data>
-  <data name="Downloads.SourceWorkingLower" xml:space="preserve"><value>working</value></data>
   <data name="Downloads.Speed" xml:space="preserve"><value>{0}/s</value></data>
   <data name="Downloads.StageDownloadingAgain" xml:space="preserve"><value>Downloading the file again</value></data>
   <data name="Downloads.StageFailed" xml:space="preserve"><value>Error</value></data>
