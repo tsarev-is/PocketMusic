@@ -219,6 +219,8 @@ public sealed partial class LibraryScreenTests
     {
         await using var h = StartEditions(network: true);
         var page = await MixAsync(h);
+        await page.Pending;
+        h.View.FinishTransitions();
 
         h.Tap(NetworkRow(page, "Из сети 1"));
         await h.Network!.Actions.Intending;
