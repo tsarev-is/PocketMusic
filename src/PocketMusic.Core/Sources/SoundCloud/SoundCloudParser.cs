@@ -193,7 +193,9 @@ public static class SoundCloudParser
             : [];
         var setType = NonEmpty(Text(e, "set_type"));
         return new SoundCloudPlaylist(id, title.Trim(), e.TryGetProperty("user", out var u) ? User(u) : null, Bool(e, "is_album") || setType is not null,
-            setType, (int?)Long(e, "track_count") ?? tracks.Count, Long(e, "duration"), Text(e, "permalink_url"), Text(e, "artwork_url"),
+            setType, (int?)Long(e, "track_count") ?? tracks.Count, Long(e, "duration"), Text(e, "permalink_url"),
+            // An album of a label often has no picture of its own: SoundCloud shows the one of its first track.
+            Text(e, "artwork_url") ?? tracks.Select(track => track.ArtworkUrl).FirstOrDefault(url => url is not null),
             Year(Text(e, "release_date")) ?? Year(Text(e, "display_date")) ?? Year(Text(e, "created_at")), tracks);
     }
 

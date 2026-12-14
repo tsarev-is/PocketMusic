@@ -52,7 +52,6 @@ internal static class DiscographyText
             (Loc.Format(Strings.Discography_PartOf, partial.Tracks.Count, partial.Wanted), false),
         { State: DownloadState.Failed, Discography.Handled: false } => (Strings.Discography_FailedRetry, false),
         _ when row.Presence is { Tracks.Count: > 0 } presence => (Loc.Format(Strings.Discography_PartOf, presence.Tracks.Count, presence.Wanted), false),
-        _ when row.Release.Source == SourceIds.Bandcamp => (Missing, false),
         _ => ("", false),
     };
 
