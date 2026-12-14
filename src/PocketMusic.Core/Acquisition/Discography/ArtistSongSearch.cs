@@ -148,7 +148,8 @@ public sealed class ArtistSongSearch(LibraryDatabase library, IEnumerable<ISearc
         intent.OwnerCancellation = token;
         var known = await KnownAsync(artist, token).ConfigureAwait(false);
         var spellings = aliases is null ? ArtistNames.None : await aliases.LoadAsync(token).ConfigureAwait(false);
-        IReadOnlyList<string> names = [artist.Name, .. spellings.Of([artist.Name]).Where(n => n != artist.Name)];
+        var own = artist.LocalId is { } id ? spellings.Of(id) : spellings.Of([artist.Name]);
+        IReadOnlyList<string> names = [artist.Name, .. own.Where(n => n != artist.Name)];
 
         var origins = OriginsAsync(known, intent, token);
         var answers = await Task.WhenAll(enabled.Select(s => AskAsync(s, artist.Name, names, spellings, intent, token))).ConfigureAwait(false);

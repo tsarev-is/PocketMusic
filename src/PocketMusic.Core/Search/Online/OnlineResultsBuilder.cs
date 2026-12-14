@@ -59,6 +59,11 @@ public sealed class OnlineResultsBuilder
     }
 
     /// <summary>
+    /// The names of the artists the phone knows: two sources may write one artist in two ways. <see langword="null"/> until they are read.
+    /// </summary>
+    internal Sources.ArtistNames? Names { get; set; }
+
+    /// <summary>
     /// Whether a card, an album or an artist was added.
     /// </summary>
     public bool HasCards => _clusters.Count > 0 || _albums.Count > 0 || _artists.Count > 0;
@@ -207,7 +212,7 @@ public sealed class OnlineResultsBuilder
         return raw.Ref;
     }
 
-    private static bool SameEdition(RawResult a, RawResult b)
+    private bool SameEdition(RawResult a, RawResult b)
     {
         // Two releases of one site with the same title are two editions; two folders of peers are copies of one.
         if (a.Source == b.Source && (a.FilePath is null || b.FilePath is null))
@@ -219,12 +224,12 @@ public sealed class OnlineResultsBuilder
         return a.Artists.Count == 0 || b.Artists.Count == 0 || a.Artists.Any(x => b.Artists.Any(y => SameName(x, y)));
     }
 
-    private static bool SameName(string a, string b)
+    private bool SameName(string a, string b)
     {
         var left = TextNormalizer.Normalize(a);
         if (left.Length == 0)
             return false;
-        return left == TextNormalizer.Normalize(b) || TranslitKey.Compute(a) is { Length: > 0 } key && key == TranslitKey.Compute(b);
+        return left == TextNormalizer.Normalize(b) || TranslitKey.Compute(a) is { Length: > 0 } key && key == TranslitKey.Compute(b) || Names?.Same(a, b) == true;
     }
 
     private static int? TotalOf(Group group)

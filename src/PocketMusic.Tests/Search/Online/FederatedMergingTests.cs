@@ -286,6 +286,25 @@ public sealed class FederatedMergingTests
     }
 
     [Test]
+    public async Task ArtistIsJoinedByAnAliasThePhoneKnows()
+    {
+        await using var library = await PocketMusic.Tests.Library.TempLibrary.CreateAsync();
+        await library.Writer.ExecuteAsync(c =>
+        {
+            using var command = c.CreateCommand();
+            command.CommandText = """
+                INSERT INTO artist(id,name,name_norm,sort_name,mbid) VALUES(1,'Сплин','сплин','0',' M');
+                INSERT INTO artist_alias(mbid,name,name_norm) VALUES(' M','Splean','splean');
+                """;
+            return command.ExecuteNonQuery();
+        });
+        var sources = new[] { ("YouTubeMusic", "Сплин"), ("SoundCloud", "Splean") }.Select(s => new FakeSource
+            { Id = s.Item1, DisplayName = s.Item1, Results = _ => [Artist(s.Item1, "x" + s.Item1, s.Item2)] }).ToList();
+        var results = await OnlineRig.RunAsync(OnlineRig.Create(library, sources, aliases: new PocketMusic.Core.Sources.LibraryArtistAliases(library.Database)), "splean");
+        Assert.That(results.Artists, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public void AmbiguousArtistIsOneRowForEachArtistOfMusicBrainz()
     {
         var builder = new OnlineResultsBuilder(1, "nirvana");

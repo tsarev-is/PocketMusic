@@ -313,6 +313,9 @@ public sealed class OnlineSearch(
                         var raw = result.Result;
                         if (openedFrom is { } origin && origin.Matches(raw))
                             raw = raw with { CopyOrigin = origin.Reason };
+                        // Another artist may be one of the cards under another name: the names the phone knows are read for it once.
+                        if (aliases is not null && builder.Names is null && raw.Kind == RawKind.Artist && builder.HasCards)
+                            builder.Names = names ??= await SafeAsync(() => aliases.LoadAsync(token), ArtistNames.None).ConfigureAwait(false);
                         if (await AddAsync(builder, raw, token).ConfigureAwait(false))
                             found[result.Source.DisplayName] = found.GetValueOrDefault(result.Source.DisplayName) + 1;
                         builder.SetSource(new SourceState(result.Source.DisplayName, SourceStatus.Searching, null, found.GetValueOrDefault(result.Source.DisplayName))

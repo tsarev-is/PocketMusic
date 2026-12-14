@@ -27,7 +27,11 @@ public interface IArtistAliases
 /// </summary>
 public sealed class ArtistNames
 {
-    private readonly Dictionary<string, IReadOnlyList<string>> _groups = new(StringComparer.Ordinal);
+    private readonly List<IReadOnlyList<string>> _artists = [];
+    private readonly Dictionary<long, int> _byId = [];
+
+    // The own names, the other spellings and aliases, and the transliterations of both: a stronger match is not blurred by a weaker one.
+    private readonly Dictionary<string, HashSet<int>>[] _keys = [new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal)];
 
     /// <summary>
     /// Builds the names.
@@ -36,12 +40,31 @@ public sealed class ArtistNames
     /// Each artist with every name it has: the name and its aliases.
     /// </param>
     public ArtistNames(IEnumerable<IReadOnlyList<string>> artists)
+        : this(artists.Select(names => ((long?)null, names)))
     {
-        foreach (var names in artists.Where(n => n.Count > 0))
+    }
+
+    /// <summary>
+    /// Builds the names of the artists of the library.
+    /// </summary>
+    /// <param name="artists">
+    /// Each artist by <c>artist.id</c> with every name it has: the name and its aliases.
+    /// </param>
+    public ArtistNames(IEnumerable<(long? Id, IReadOnlyList<string> Names)> artists)
+    {
+        foreach (var (id, names) in artists.Where(a => a.Names.Count > 0))
         {
-            foreach (var key in names.SelectMany(Keys))
+            var index = _artists.Count;
+            _artists.Add(names);
+            if (id is { } known)
             {
-                _groups[key] = _groups.TryGetValue(key, out var known) ? [.. known, .. names] : names;
+                _byId[known] = index;
+            }
+
+            for (var i = 0; i < names.Count; i++)
+            {
+                Remember(_keys[i == 0 ? 0 : 1], NameNormalizer.Normalize(names[i]), index);
+                Remember(_keys[2], TranslitKey.Compute(names[i]), index);
             }
         }
     }
@@ -49,7 +72,7 @@ public sealed class ArtistNames
     /// <summary>
     /// No names.
     /// </summary>
-    public static ArtistNames None { get; } = new([]);
+    public static ArtistNames None { get; } = new(Array.Empty<IReadOnlyList<string>>());
 
     /// <summary>
     /// Gets the other names of the given artists.
@@ -58,19 +81,63 @@ public sealed class ArtistNames
     /// The artists of a record.
     /// </param>
     /// <returns>
-    /// Every name of the artists the phone knows under one of the given names; empty when it knows none.
+    /// Every name of the artists the phone knows under one of the given names; nothing for a name that several artists have.
     /// </returns>
     public IReadOnlyList<string> Of(IEnumerable<string> artists) =>
-        artists.SelectMany(Keys).Distinct().SelectMany(k => _groups.GetValueOrDefault(k) ?? []).Distinct(StringComparer.Ordinal).ToList();
+        artists.Select(Find).OfType<int>().Distinct().SelectMany(index => _artists[index]).Distinct(StringComparer.Ordinal).ToList();
 
-    private static IEnumerable<string> Keys(string name)
+    /// <summary>
+    /// Gets the names of one artist of the library, whoever else has the same name.
+    /// </summary>
+    /// <param name="artist">
+    /// <c>artist.id</c>.
+    /// </param>
+    /// <returns>
+    /// The names; empty when the artist is not known.
+    /// </returns>
+    public IReadOnlyList<string> Of(long artist) => _byId.TryGetValue(artist, out var index) ? _artists[index] : [];
+
+    /// <summary>
+    /// Tells whether two names are names of one artist the phone knows.
+    /// </summary>
+    /// <param name="a">
+    /// One name.
+    /// </param>
+    /// <param name="b">
+    /// The other name.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when both name the same artist and no other.
+    /// </returns>
+    public bool Same(string a, string b) => Find(a) is { } first && first == Find(b);
+
+    private int? Find(string name)
     {
-        var normal = NameNormalizer.Normalize(name);
-        if (normal.Length > 0)
-            yield return normal;
-        var translit = TranslitKey.Compute(name);
-        if (translit.Length > 0)
-            yield return "t:" + translit;
+        var (normal, translit) = (NameNormalizer.Normalize(name), TranslitKey.Compute(name));
+        for (var i = 0; i < _keys.Length; i++)
+        {
+            if (_keys[i].TryGetValue(i < 2 ? normal : translit, out var found))
+            {
+                return found.Count == 1 ? found.First() : null;
+            }
+        }
+
+        return null;
+    }
+
+    private static void Remember(Dictionary<string, HashSet<int>> keys, string key, int index)
+    {
+        if (key.Length == 0)
+        {
+            return;
+        }
+
+        if (!keys.TryGetValue(key, out var artists))
+        {
+            keys[key] = artists = [];
+        }
+
+        artists.Add(index);
     }
 }
 
@@ -89,12 +156,12 @@ public sealed class LibraryArtistAliases(LibraryDatabase database) : IArtistAlia
         {
             var rows = await database.ReadAsync(c => c.Query(
                 """
-                SELECT a.name,group_concat(s.name,char(10)) FROM artist a
+                SELECT a.id,a.name,group_concat(s.name,char(10)) FROM artist a
                 LEFT JOIN artist_search_alias s ON s.artist_id=a.id WHERE a.kind='normal' GROUP BY a.id
                 """,
-                r => (Name: r.GetString(0), Aliases: r.GetStringOrNull(1))), token).ConfigureAwait(false);
-            return new ArtistNames(rows.Select(r => (IReadOnlyList<string>)new[] { r.Name }
-                .Concat((r.Aliases ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList()));
+                r => (Id: r.GetInt64(0), Name: r.GetString(1), Aliases: r.GetStringOrNull(2))), token).ConfigureAwait(false);
+            return new ArtistNames(rows.Select(r => ((long?)r.Id, (IReadOnlyList<string>)new[] { r.Name }
+                .Concat((r.Aliases ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList())));
         }
         catch (SqliteException)
         {
