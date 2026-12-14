@@ -44,7 +44,7 @@ public sealed class PlaybackPlaceholderTests
         var theme = new ThemeService(application, settings, clock: clock);
         await theme.ApplyAsync(Appearance.Dark);
         PlaybackArtworkAccent.Observe(session, theme.Global, new RedPalette(), _ => Stream.Null, NullLogger.Instance);
-        var brush = (ISolidColorBrush)application.Resources["Accent"]!;
+        var brush = (ISolidColorBrush)((Avalonia.Controls.IResourceDictionary)application.Resources.ThemeDictionaries[Avalonia.Styling.ThemeVariant.Dark])["Accent"]!;
         uint Accent()
         {
             clock.Advance(TimeSpan.FromMilliseconds(400));

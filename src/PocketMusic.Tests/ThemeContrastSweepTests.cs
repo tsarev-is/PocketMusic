@@ -104,6 +104,50 @@ public sealed class ThemeContrastSweepTests
         }
     }
 
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ThePlayerIsDarkInBothThemes_AndSoAreItsAccents(bool dark)
+    {
+        var app = (App)Application.Current!;
+        var previousTheme = app.RequestedThemeVariant;
+        app.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            await using var shell = ShellHarness.Create();
+            shell.StartAlbum();
+            shell.OpenNowPlaying();
+            shell.Playback.Engine.SetShuffle(true);
+            shell.Playback.Engine.SetRepeat(Core.Playback.RepeatMode.All);
+            shell.Click("FavoriteToggle");
+            shell.Pump();
+
+            var accent = AccentResolver.Resolve(app.Theme.Global.Palette, dark: true, app.Theme.ArtworkEnabled);
+            var wrong = AccentResolver.Resolve(app.Theme.Global.Palette, dark: false, app.Theme.ArtworkEnabled);
+            var painted = shell.Get<NowPlayingView>("NowPlaying").GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible)
+                .SelectMany(control => new[]
+                {
+                    (control as Border)?.Background, (control as TextBlock)?.Foreground, (control as TemplatedControl)?.Foreground,
+                    (control as Avalonia.Controls.Shapes.Shape)?.Fill,
+                }.OfType<ISolidColorBrush>().Select(brush => (Control: control, brush.Color))).ToList();
+
+            var accents = painted.Where(p => p.Color == Of(accent)).Select(p => p.Control).ToList();
+            Assert.That(painted.Where(p => p.Color == Of(wrong)).Select(p => p.Control), Is.Empty, "no accent of the light palette on the dark player");
+            Assert.That(accents.Any(c => c.FindAncestorOfType<SeekBar>() is not null), Is.True, "the filled part of the seek bar");
+            Assert.That(accents.Any(c => c.FindAncestorOfType<Button>() is { Name: "FavoriteToggle" }), Is.True, "♥");
+            Assert.That(accents.OfType<Avalonia.Controls.Shapes.Shape>().Count(), Is.EqualTo(2), "the marks of shuffle and repeat");
+            Assert.That(accent.Contrast(Rgb.FromBytes(0x26, 0x2A, 0x33)), Is.GreaterThanOrEqualTo(4.4), "readable on the lightest surface of the player");
+        }
+        finally
+        {
+            app.RequestedThemeVariant = previousTheme;
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        static Color Of(Rgb color) => Color.FromUInt32(0xFF000000 | color.Packed);
+    }
+
     private static async Task CheckSearch(ThemeVariant theme, Action<string, ShellHarness, Visual, string> check)
     {
         var source = new FakeSource
