@@ -20,7 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
-- A track by several artists («A feat. B», «A, B и C») now belongs to each of them: it and its album are on the page of every artist, and the list of artists has no separate row for such a credit. The track still shows the credit as it is written, and names like «Crosby, Stills & Nash» stay whole. The collection you have is sorted out once in the background; its files do not change.
+- A track by several artists («A feat. B», «A, B и C») now belongs to each of them: it and its album are on the page of every artist, and the list of artists has no separate row for such a credit. The track still shows the credit as it is written, and names like «Crosby, Stills & Nash» stay whole. A number that got before a name («6. A») is dropped when you have tracks by «A». The collection you have is sorted out once in the background; its files do not change.
 - Hiding the track that plays starts the next one at once, and the hidden track leaves the queue and its history.
 - Radio, autoplay, smart shuffle, mixes and discoveries spread out tracks by the same artist and skip intros, outros, skits, interludes and tracks under a minute unless you gave them a heart.
 - Empty sections on Home take one line when there is an action you can take and stay hidden otherwise.

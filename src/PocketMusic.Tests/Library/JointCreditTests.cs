@@ -265,16 +265,28 @@ public sealed class JointCreditTests
         }
     }
 
-    [TestCase(6, "track.mp3", true)]
-    [TestCase(null, "06 - Title.mp3", true)]
-    [TestCase(5, "track.mp3", false)]
-    public async Task TheNumberOfTheTrackLeavesTheArtist(int? number, string file, bool dropped)
+    [TestCase("6. Schokk", null, "track.mp3", true)]
+    [TestCase("6) Schokk", 5, "track.mp3", true)]
+    [TestCase("6 - Schokk", 6, "track.mp3", true)]
+    [TestCase("6 - Schokk", null, "06 - Title.mp3", true)]
+    [TestCase("6 - Schokk", 5, "track.mp3", false)]
+    public async Task TheNumberOfTheTrackLeavesTheArtist(string credit, int? number, string file, bool dropped)
     {
-        var track = await Add("6. Schokk", number: number, file: file);
-        Assert.That(await Artists(), Is.EqualTo(new[] { "6. Schokk" }));
+        var track = await Add(credit, number: number, file: file);
+        Assert.That(await Artists(), Is.EqualTo(new[] { credit }));
         await Add("SCHOKK");
-        Assert.That(await Artists(), Is.EqualTo(dropped ? ["SCHOKK"] : new[] { "6. Schokk", "SCHOKK" }));
-        Assert.That((await Row(track)).Subtitle, Is.EqualTo(dropped ? "SCHOKK" : "6. Schokk"));
+        Assert.That(await Artists(), Is.EqualTo(dropped ? ["SCHOKK"] : Sorted(credit, "SCHOKK")));
+        Assert.That((await Row(track)).Subtitle, Is.EqualTo(dropped ? "SCHOKK" : credit));
+    }
+
+    [Test]
+    public async Task ANumberWithoutAnArtistBehindItIsPartOfTheName()
+    {
+        await Add("2. Platz");
+        await Add("Platz Eins");
+        await Add("Kla$");
+        await Add("1.Kla$", mbid: "KLAS");
+        Assert.That(await Artists(), Is.EqualTo(Sorted("2. Platz", "Platz Eins", "Kla$", "1.Kla$")), "nobody is called Platz, and 1.Kla$ has an identifier of his own");
     }
 
     [Test]
@@ -333,12 +345,14 @@ public sealed class JointCreditTests
         {
             c.Execute("""
                 INSERT INTO artist (id, name, name_norm, sort_name, mbid) VALUES (1, 'Dessar', 'dessar', '1dessar', NULL), (2, 'Последний критерий, Dessar', 'последний критерий, dessar', '0п', NULL),
-                    (3, 'A', 'a', '1a', 'A-ID'), (4, 'Crosby, Stills & Nash', 'crosby, stills & nash', '1c', NULL);
+                    (3, 'A', 'a', '1a', 'A-ID'), (4, 'Crosby, Stills & Nash', 'crosby, stills & nash', '1c', NULL),
+                    (5, '6. Schokk', '6. schokk', '26', NULL), (6, 'SCHOKK', 'schokk', '1s', NULL);
                 INSERT INTO artist_name (name_norm, artist_id, name, basis, translit_key) VALUES ('a & b', 3, 'A & B', 'mbid', 'a & b');
-                INSERT INTO recording (id, title) VALUES (1, 'one'), (2, 'two'), (3, 'three'), (4, 'four'), (5, 'five');
+                INSERT INTO recording (id, title) VALUES (1, 'one'), (2, 'two'), (3, 'three'), (4, 'four'), (5, 'five'), (6, 'six'), (7, 'seven');
                 INSERT INTO recording_artist (recording_id, artist_id, role, position, credit_norm) VALUES (1, 1, 'primary', 0, 'dessar'), (2, 2, 'primary', 0, 'последний критерий, dessar'),
-                    (3, 3, 'primary', 0, 'a'), (4, 3, 'primary', 0, 'a & b'), (5, 4, 'primary', 0, 'crosby, stills & nash');
-                INSERT INTO track (id, recording_id, title_norm, added_at) VALUES (1, 1, 'one', 1), (2, 2, 'two', 1), (3, 3, 'three', 1), (4, 4, 'four', 1), (5, 5, 'five', 1);
+                    (3, 3, 'primary', 0, 'a'), (4, 3, 'primary', 0, 'a & b'), (5, 4, 'primary', 0, 'crosby, stills & nash'),
+                    (6, 5, 'primary', 0, '6. schokk'), (7, 6, 'primary', 0, 'schokk');
+                INSERT INTO track (id, recording_id, title_norm, added_at) VALUES (1, 1, 'one', 1), (2, 2, 'two', 1), (3, 3, 'three', 1), (4, 4, 'four', 1), (5, 5, 'five', 1), (6, 6, 'six', 1), (7, 7, 'seven', 1);
                 INSERT INTO feedback (target_type, target_id, kind, created_at_utc, surface) VALUES ('recording', 2, 'like', 1, 'x');
                 INSERT INTO credit_pending SELECT id FROM artist;
                 DELETE FROM search_dirty WHERE kind = 'artist-credit';
@@ -348,8 +362,9 @@ public sealed class JointCreditTests
 
         await _lib.ScanAsync();
 
-        Assert.That(await Artists(), Is.EqualTo(Sorted("Dessar", "Последний критерий", "A", "B", "Crosby, Stills & Nash")));
+        Assert.That(await Artists(), Is.EqualTo(Sorted("Dessar", "Последний критерий", "A", "B", "Crosby, Stills & Nash", "SCHOKK")));
         Assert.That((await Row(4)).Subtitle, Is.EqualTo("A & B"));
+        Assert.That((await Row(6)).Subtitle, Is.EqualTo("SCHOKK"));
         Assert.That(_lib.Count("SELECT count(*) FROM credit_pending"), Is.Zero);
         Assert.That(_lib.Count("SELECT target_id FROM feedback"), Is.EqualTo(2));
         Assert.That(_lib.Count("SELECT count(*) FROM pragma_foreign_key_check"), Is.Zero);

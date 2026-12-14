@@ -134,11 +134,11 @@ internal static partial class CreditText
     /// The credit.
     /// </param>
     /// <returns>
-    /// The number and the name, or <see langword="null"/>.
+    /// The number, the name, and whether a dot or a bracket stands between them as in a list; or <see langword="null"/>.
     /// </returns>
-    internal static (int Number, string Name)? Numbered(string credit) =>
+    internal static (int Number, string Name, bool Listed)? Numbered(string credit) =>
         LeadingNumber().Match(credit) is { Success: true } match
-            ? (int.Parse(match.Groups["number"].Value, System.Globalization.CultureInfo.InvariantCulture), match.Groups["name"].Value.Trim()) : null;
+            ? (int.Parse(match.Groups["number"].Value, System.Globalization.CultureInfo.InvariantCulture), match.Groups["name"].Value.Trim(), match.Groups["listed"].Success) : null;
 
     /// <summary>
     /// Whether a part stands for nobody in particular: «Artist &amp; Friends» is one credit.
@@ -168,7 +168,7 @@ internal static partial class CreditText
     [GeneratedRegex(@"\s*(?:(?<!\d),|,(?!\d)|;|/)\s*(?:(?:&|[aA]nd|и)\s+)?|\s+(?:&|[aA][nN][dD]|[иИ]|x|х|×)\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Separator();
 
-    [GeneratedRegex(@"^\s*(?<number>[0-9]{1,3})(?:[.)]\s*|\s*[-_]\s+)(?<name>\S.*)$")]
+    [GeneratedRegex(@"^\s*(?<number>[0-9]{1,3})(?:(?<listed>[.)])\s*|\s*[-_]\s+)(?<name>\S.*)$")]
     private static partial Regex LeadingNumber();
 
     [GeneratedRegex(@"^\s*(?:(?:his|her|the|его|её|ее)\s+)?(?:friends|others|co\.?|company|band|orchestra|друзья|друзей|др\.?|другие|компания|оркестр)\s*$",

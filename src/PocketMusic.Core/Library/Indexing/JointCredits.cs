@@ -350,9 +350,11 @@ internal static class JointCredits
             return;
         }
 
-        if (CreditText.Numbered(artist.Name) is var (number, rest) && Own(c, NameNormalizer.Normalize(rest)) is { } numbered && numbered != id && IsTrackNumber(c, id, number))
+        if (artist.Mbid is null && CreditText.Numbered(artist.Name) is var (number, rest, listed) && Own(c, NameNormalizer.Normalize(rest)) is { } numbered && numbered != id
+            && (listed && HasTracks(c, numbered) || IsTrackNumber(c, id, number)))
         {
-            // The number of the track got into the tag. The artist is found by this spelling from now on.
+            // The number of a track or of a list got into the tag: «6. Artist» beside the tracks of «Artist», or the very number of the track. A
+            // name with an identifier of its own is a name. The artist is found by this spelling from now on.
             changed.UnionWith(TracksOf(c, id));
             ArtistMerge.Merge(c, id, numbered, "mbid", null);
             return;
@@ -458,6 +460,9 @@ internal static class JointCredits
 
     private static bool IsAlias(SqliteConnection c, string mbid, string norm) =>
         c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM artist_alias WHERE mbid = @m AND name_norm = @n)", ("@m", mbid), ("@n", norm)) != 0;
+
+    private static bool HasTracks(SqliteConnection c, long artist) => c.Scalar<long>(
+        "SELECT EXISTS (SELECT 1 FROM recording_artist ra JOIN track t ON t.recording_id = ra.recording_id WHERE ra.artist_id = @id AND t.state = 'active')", ("@id", artist)) != 0;
 
     private static bool IsTrackNumber(SqliteConnection c, long id, int number)
     {

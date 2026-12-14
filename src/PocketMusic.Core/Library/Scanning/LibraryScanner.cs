@@ -107,7 +107,8 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 {
     private static readonly string[] CoverNames = ["cover", "folder", "front"];
     private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
-    private const int CreditsPortion = 200;
+    // Each portion is one transaction: what the user does meanwhile must not wait long for it.
+    private const int CreditsPortion = 50;
     private const long MaxCoverBytes = 20 * 1024 * 1024;
 
     private readonly IPublishFileSystem _files;
