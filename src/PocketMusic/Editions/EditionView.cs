@@ -199,6 +199,7 @@ public sealed class EditionView : UserControl
             track.SetInlineControl(new NetworkTrackButtons(actions, id, row.Title, surface));
         }
 
+        _covers.Show(track, row.Cover, image => track.ArtworkSource = image);
         return track;
     }
 

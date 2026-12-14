@@ -681,7 +681,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             }
             else if (item is { Network: { } stream, Shown: { } json, Number: { } number, Track: null } && JsonSerializer.Deserialize(json, RecommendationJson.Default.NetworkSnapshot) is { } shown)
             {
-                rows.Add(new EditionRow(item.Position, number, null, item.Reason) { NetworkId = stream, Playable = true, Title = shown.Title, Artist = shown.Artist, DurationMs = shown.DurationMs });
+                rows.Add(new EditionRow(item.Position, number, null, item.Reason)
+                {
+                    NetworkId = stream, Playable = true, Title = shown.Title, Artist = shown.Artist, DurationMs = shown.DurationMs,
+                    Cover = NetworkTrackTable.Read(connection, [number]).Select(NetworkCovers.KeyOf).FirstOrDefault(),
+                });
             }
             else if (item.Offer is { } offer)
             {

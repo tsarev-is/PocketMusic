@@ -37,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
 - «Восстановление из копии» shows the backups as choices with the details of the chosen one on a card, and the first-run step «Где музыка» says what the search does and what skipping it means.
 - «Статистика» shows the covers of albums and tracks, the artist beside a track and the time heard in large figures. «Подборки» has a picture for every list, «Желаемое» for every wish.
+- Tracks from the network show their covers in «Сейчас играет», the queue, the mixes, the notification and the widget. The picture comes from the service the track plays from, under the same settings as its sound.
 - Choosing several albums keeps their covers and artists in the list, and the bar with the actions stands apart from it.
 - Every list, page and sheet has the same thin scroll line, only while it moves; the queue no longer shows a wide scroll bar with arrows. The rows of sheets stand level with the heading, and «Таймер сна» and «Скорость» mark the value in use.
 
