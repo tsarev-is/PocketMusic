@@ -70,6 +70,30 @@ internal static class Ui
         MinHeight = 56,
     };
 
+    /// <summary>
+    /// A row of a sheet: its label stands level with the heading, its press fill reaches the sides. The chosen one of several values is
+    /// marked by the accent and a check.
+    /// </summary>
+    internal static ItemSurface SheetRow(string label, Action click, bool chosen = false)
+    {
+        var row = Row(label, click);
+        row.Margin = new Thickness(-BottomSheet.Inset, 0);
+        row.Padding = new Thickness(BottomSheet.Inset, 4);
+        if (!chosen)
+            return row;
+
+        var content = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16 };
+        var text = Text(label, "Body", 2);
+        var check = new PmIcon { Text = Icons.Check };
+        content.Place(text, 0);
+        content.Place(check, 1);
+        foreach (var part in new[] { text, check })
+            part.Role(TextBlock.ForegroundProperty, "Accent");
+        row.Content = content;
+        AutomationProperties.SetName(row, string.Format(Strings.ActionState, label, Strings.Controls_Selected));
+        return row;
+    }
+
     internal static CheckBox CheckRow(string label, bool isChecked) => new()
     {
         Content = label,
@@ -112,30 +136,45 @@ internal static class Ui
         return button;
     }
 
+    /// <summary>
+    /// A button that stands over a picture: the sign is white on a dark circle, so it is seen over any cover in both themes.
+    /// </summary>
+    internal static Button PictureButton(string glyph, string name, Action click)
+    {
+        var button = IconButton(glyph, name, click);
+        button.Classes.Add("on-picture");
+        return button;
+    }
+
     internal static void Role(this StyledElement element, AvaloniaProperty property, string key) =>
         element.Bind(property, element.GetResourceObservable(key));
-
-    /// <summary>
-    /// Brings the children to the wanted ones by the smallest changes. A child that stays is never out of the tree: one that leaves it and
-    /// comes back loses the focus, and its cover for a moment.
-    /// </summary>
-    internal static void Arrange(this Avalonia.Controls.Controls children, IReadOnlyList<Control> next)
-    {
-        children.RemoveAll(children.Except(next).ToList());
-        for (var i = 0; i < next.Count; i++)
-        {
-            var now = children.IndexOf(next[i]);
-            if (now < 0)
-                children.Insert(i, next[i]);
-            else if (now != i)
-                children.Move(now, i);
-        }
-    }
 
     internal static void Place(this Grid grid, Control control, int column, int row = 0)
     {
         Grid.SetColumn(control, column);
         Grid.SetRow(control, row);
         grid.Children.Add(control);
+    }
+
+    /// <summary>
+    /// Gives a panel its children in an order. A control that stays keeps its place in the tree, so its picture, a press and the focus
+    /// survive the change.
+    /// </summary>
+    internal static void SetChildren(this Panel panel, IReadOnlyList<Control> desired)
+    {
+        var children = panel.Children;
+        if (children.SequenceEqual(desired))
+            return;
+        children.RemoveAll(children.Except(desired).ToList());
+        for (var i = 0; i < desired.Count; i++)
+        {
+            if (i < children.Count && ReferenceEquals(children[i], desired[i]))
+                continue;
+            var at = children.IndexOf(desired[i]);
+            if (at >= 0)
+                children.Move(at, i);
+            else
+                children.Insert(i, desired[i]);
+        }
     }
 }

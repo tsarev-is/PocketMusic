@@ -196,6 +196,19 @@ public sealed class AboutTrackSheetTests
         finally { window.Close(); }
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AFileOfSoulseekNamesItsUserAndItsFile_NeverTheEncodedReference(bool readable)
+    {
+        var hit = new Core.Sources.Soulseek.SoulseekHit(new("Слушатель 13", true, 0, 0), new(@"music\SCHOKK\2024 - Disscography\13 - до тла.mp3", 4_800_000));
+        var id = readable ? Core.Sources.Soulseek.SoulseekReference.Id(hit) : "&&&";
+        var info = TrackInfo.Build(Download with { OriginId = "Soulseek:" + id, OriginUrl = Core.Sources.Soulseek.SoulseekReference.Address(hit) }, null, LoudnessMode.Off);
+
+        var shown = info.Provenance.Select(line => line.Label + ": " + line.Value).ToList();
+        Assert.That(shown, readable ? Does.Contain("Пользователь: Слушатель 13").And.Contains("Исходное имя: 13 - до тла.mp3") : Has.None.Contains("Пользователь"));
+        Assert.That(shown, Has.None.Contains(id).And.None.StartsWith("Идентификатор"));
+    }
+
     [TestCase("inbox", "Из папки Inbox")]
     [TestCase("picker", "Добавлен из файлов")]
     [TestCase("folder_copy", "Скопирован из папки телефона")]
@@ -395,6 +408,7 @@ public sealed class AboutTrackSheetTests
 
         Assert.That(section.GetVisualDescendants().OfType<Button>().Select(b => AutomationProperties.GetName(b)), Is.EqualTo(new[] { "Radiohead: музыка" }),
             "only a person the library has a page for is a link");
+        Assert.That(shell.Credits.Lookups, Is.EqualTo(1), "one question for all the people");
         shell.Pump();
         var link = Named<Button>(section, "CreditArtist5");
         var plain = section.GetVisualDescendants().OfType<ContentControl>().First(c => c is not Button && AutomationProperties.GetName(c) == "Thom Yorke: слова");
@@ -443,7 +457,7 @@ public sealed class AboutTrackSheetTests
         Assert.That(Named<TextBlock>(section, "NotInPlaylists").Text, Is.EqualTo("Нет в плейлистах"));
         var add = Named<Button>(section, "AboutAddToPlaylist");
         Assert.That(AutomationProperties.GetName(add), Is.EqualTo("В плейлист…"));
-        var accent = add.FindResource("Accent");
+        var accent = add.FindResource(add.ActualThemeVariant, "Accent");
         Assert.That(((TextBlock)add.Content!).Foreground, Is.SameAs(accent), "a link in the colour of «Искать снова», not body text");
 
         shell.Click(add);

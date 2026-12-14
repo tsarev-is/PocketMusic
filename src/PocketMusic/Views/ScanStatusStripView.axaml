@@ -4,9 +4,9 @@
              xmlns:views="using:PocketMusic.Views"
              x:Class="PocketMusic.Views.ScanStatusStripView"
              x:DataType="vm:ScanStatusStripViewModel">
-    <!-- Most screens reserve the strip height here. Library health hides the whole strip and reserves its space in the footer. -->
+    <!-- The roots of the tabs reserve the line: it stands in the empty space under the title, so a scan moves nothing. -->
     <!-- The screen reader hears only the start and the end (announcements), never the changing count. -->
-    <Border MinHeight="{StaticResource Space.32}" Padding="{StaticResource Screen.Padding}">
+    <Border MinHeight="18" Padding="{StaticResource Screen.Padding}">
         <views:UnspokenTextBlock x:Name="StripText"
                    Classes="TextCaption"
                    Foreground="{DynamicResource Text.Secondary}"

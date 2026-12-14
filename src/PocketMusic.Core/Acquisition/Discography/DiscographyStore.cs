@@ -15,6 +15,10 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
     // This value belongs to the catalog preference, not the library's MBID columns.
     private const string YouTubeChoice = "youtube";
 
+    // The orders of the releases the owner can choose in place of the default one, the newest first.
+    private const int ByName = 1;
+    private const int OldestFirst = 2;
+
     /// <summary>
     /// The release group whose preferred edition was changed by the listener.
     /// </summary>
@@ -76,7 +80,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
     private static DiscographyOptions? ReadOptions(SqliteConnection c, string key) => c.Query("""
         SELECT artist_mbid, sort_by_name, include_unofficial, types FROM discography_preference WHERE artist_key=@key
         """, r => new DiscographyOptions(r.GetStringOrNull(0) is YouTubeChoice ? null : r.GetStringOrNull(0),
-            r.GetBoolean(1), r.GetBoolean(2), (ReleaseTypes)r.GetInt32(3), r.GetStringOrNull(0) == YouTubeChoice),
+            r.GetInt32(1) == ByName, r.GetBoolean(2), (ReleaseTypes)r.GetInt32(3), r.GetStringOrNull(0) == YouTubeChoice, r.GetInt32(1) == OldestFirst),
         ("@key", key)).FirstOrDefault();
 
     public async Task SaveOptionsAsync(DiscographyArtist artist, DiscographyOptions options)
@@ -91,7 +95,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
                 VALUES(@key,@mbid,@sort,@all,@types,@name)
                 ON CONFLICT(artist_key) DO UPDATE SET artist_mbid=excluded.artist_mbid, sort_by_name=excluded.sort_by_name,
                     include_unofficial=excluded.include_unofficial, types=excluded.types, network_name=excluded.network_name
-                """, ("@key", artist.Key), ("@mbid", options.UseYouTube ? YouTubeChoice : options.ArtistMbid), ("@sort", options.ByName),
+                """, ("@key", artist.Key), ("@mbid", options.UseYouTube ? YouTubeChoice : options.ArtistMbid), ("@sort", Sort(options)),
                 ("@all", options.IncludeUnofficial), ("@types", (int)options.Types), ("@name", network ? name : null));
             if (name.Length > 0)
                 c.Execute("""
@@ -99,9 +103,11 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
                     VALUES(@key,@sort,@all,@types)
                     ON CONFLICT(artist_key) DO UPDATE SET sort_by_name=excluded.sort_by_name,
                         include_unofficial=excluded.include_unofficial, types=excluded.types
-                    """, ("@key", "choice:" + name), ("@sort", options.ByName), ("@all", options.IncludeUnofficial), ("@types", (int)options.Types));
+                    """, ("@key", "choice:" + name), ("@sort", Sort(options)), ("@all", options.IncludeUnofficial), ("@types", (int)options.Types));
         }).ConfigureAwait(false);
     }
+
+    private static int Sort(DiscographyOptions options) => options.ByName ? ByName : options.OldestFirst ? OldestFirst : 0;
 
     public async Task<string?> SelectedEditionAsync(string group)
     {

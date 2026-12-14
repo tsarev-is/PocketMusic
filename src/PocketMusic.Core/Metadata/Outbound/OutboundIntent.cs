@@ -70,6 +70,11 @@ public sealed class OutboundIntent
     }
 
     /// <summary>
+    /// The time the requests may spend in all on the pauses of a service that asks to slow down; <see langword="null"/> keeps every pause.
+    /// </summary>
+    internal RepeatAllowance? Repeats { get; private set; }
+
+    /// <summary>
     /// Whether the owner waits for the answer: the address of a track they started to play. Such a request goes first in the queue of its
     /// source (<see cref="OutboundTurns"/>).
     /// </summary>
@@ -283,6 +288,23 @@ public sealed class OutboundIntent
     public static OutboundIntent SelectedDownload(bool wifiOnly) => new(OutboundOperation.Download, wifiOnly);
 
     /// <summary>
+    /// The requests of <see cref="ArtistDiscography"/> an open screen waits for: in all they spend about four seconds on the pauses of a
+    /// service that asks to slow down. The same requests of automatic work keep the long pauses.
+    /// </summary>
+    public static OutboundIntent OpenScreen
+    {
+        get
+        {
+            var intent = ArtistDiscography;
+            if (CurrentAutomatic is null)
+                intent.Repeats = new(ScreenRepeats);
+            return intent;
+        }
+    }
+
+    private static readonly TimeSpan ScreenRepeats = TimeSpan.FromSeconds(4);
+
+    /// <summary>
     /// A preview the owner explicitly started, or the fragment of a candidate the night search hears under its own operation.
     /// </summary>
     public static OutboundIntent SelectedPreview => CurrentAutomatic?.Intent ?? new(OutboundOperation.Preview);
@@ -297,9 +319,9 @@ public sealed class OutboundIntent
 
     /// <summary>
     /// Lyrics or credits of one track the owner asked for («Найти текст», «Загрузить кредиты»): the same operation as the enrichment
-    /// after import, started by a tap.
+    /// after import, started by a tap; the owner waits, so it is not repeated for long.
     /// </summary>
-    public static OutboundIntent TrackDetails => new(OutboundOperation.FileEnrichment);
+    public static OutboundIntent TrackDetails => new(OutboundOperation.FileEnrichment) { Repeats = new(ScreenRepeats) };
 
     /// <summary>
     /// The daily batch of «Похожесть и новые релизы»: over Wi-Fi only, and not while music plays, so that the time of a request does not

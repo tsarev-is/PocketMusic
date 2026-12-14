@@ -36,6 +36,17 @@ public interface INetworkPlayback
     bool CanPlay(string id);
 
     /// <summary>
+    /// Tells whether the whole stream of the track is on the phone. It asks nothing of the system: a list asks it for every row.
+    /// </summary>
+    /// <param name="id">
+    /// The stable ID.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the track plays without a network.
+    /// </returns>
+    bool IsWhole(string id) => CanPlay(id);
+
+    /// <summary>
     /// Takes the track that plays and the one after it: the cache keeps both, and the address of the next one is found.
     /// </summary>
     /// <param name="current">
@@ -239,6 +250,9 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
     /// The address asked for ahead of a press, for the tests.
     /// </summary>
     internal Task Intended { get; private set; } = Task.CompletedTask;
+
+    /// <inheritdoc />
+    public bool IsWhole(string id) => _cache.IsWhole(id);
 
     /// <inheritdoc />
     public bool CanPlay(string id)

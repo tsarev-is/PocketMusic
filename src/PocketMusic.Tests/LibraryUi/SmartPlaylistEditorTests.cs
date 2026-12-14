@@ -197,7 +197,7 @@ public sealed class SmartPlaylistEditorTests
             var sheetFill = h.Window.FindResource(theme, "Surface.OnSheet");
             Assert.That(unselected.Background, Is.SameAs(sheetFill));
             Assert.That(add.Background, Is.SameAs(sheetFill));
-            Assert.That(selected.Background, Is.EqualTo(h.Window.FindResource("Accent")));
+            Assert.That(selected.Background, Is.EqualTo(h.Window.FindResource(h.Window.ActualThemeVariant, "Accent")));
             Assert.That(sheetFill, Is.Not.EqualTo(sheet.Background));
             var pressedFill = h.Window.FindResource(theme, "Surface.OnSheet.Pressed");
             foreach (var button in new Button[] { unselected, add })
@@ -261,8 +261,6 @@ public sealed class SmartPlaylistEditorTests
         var sheet = h.View.Sheets.Current!;
         ShellHarness.RunUntil(() => Math.Abs(h.BoundsInWindow(sheet).Top - 56) <= 1);
         Assert.That(sheet.Body.Extent.Height, Is.GreaterThan(sheet.Body.Viewport.Height));
-        sheet.Body.AllowAutoHide = false;
-        h.Pump();
         var scrollBar = sheet.Body.GetVisualDescendants().OfType<ScrollBar>()
             .Single(bar => bar.TemplatedParent == sheet.Body && bar.Orientation == Avalonia.Layout.Orientation.Vertical);
         Assert.That(scrollBar.Bounds.Width, Is.GreaterThan(0));

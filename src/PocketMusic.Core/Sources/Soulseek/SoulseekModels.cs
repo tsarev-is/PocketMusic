@@ -173,12 +173,21 @@ public static class SoulseekReference
     public static SoulseekHit? Read(string? address)
     {
         if (address?.Split(':') is not ["soulseek", var id, var length] ||
-            !long.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out var size) ||
-            id.Split('.') is not [var peer, var path])
+            !long.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out var size) || ReadId(id) is not { } file)
+            return null;
+        return new(new(file.Peer, false, 0, 0), new(file.Path, size));
+    }
+
+    /// <summary>
+    /// Reads the name of the user and the path of their file from an ID.
+    /// </summary>
+    public static (string Peer, string Path)? ReadId(string id)
+    {
+        if (id.Split('.') is not [var peer, var path])
             return null;
         try
         {
-            return new(new(Decode(peer), false, 0, 0), new(Decode(path), size));
+            return (Decode(peer), Decode(path));
         }
         catch (FormatException)
         {

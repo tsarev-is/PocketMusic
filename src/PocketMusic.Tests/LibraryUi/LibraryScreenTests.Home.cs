@@ -319,9 +319,10 @@ public sealed partial class LibraryScreenTests
     public async Task HomeRadioPageRequiresRecommendationServices()
     {
         await using var h = Start();
-        EditionPages.Register(h.Navigator.Pages, services);
-        Assert.That(h.Navigator.Pages.CanCreate(new MyRadioRef()), Is.False);
-        Assert.That(h.Navigator.Pages.CanCreate(new EditionsRef()), Is.True);
+        var pages = new PageRegistry();
+        EditionPages.Register(pages, services);
+        Assert.That(pages.CanCreate(new MyRadioRef()), Is.False);
+        Assert.That(pages.CanCreate(new EditionsRef()), Is.True);
     }
 
     [AvaloniaTest]

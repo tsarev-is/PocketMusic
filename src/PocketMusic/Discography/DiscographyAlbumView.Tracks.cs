@@ -59,6 +59,7 @@ internal sealed partial class DiscographyAlbumView
             RowVariant.Album, UnavailableReason: hidden ? Strings.LibHiddenTrack : null, AlbumArtist: edition.Artist, Number: track.Number, Badges: !owned && status is null ? [DiscographyText.Missing] : [])
             { Status = status, CanQueue = owned };
         row.SetOwned(owned && !hidden);
+        row.TrackId = Owned(track)?.Id;
         row.SetFullAlbumTrackTitle(closed);
         AutomationProperties.SetName(row, $"{track.Title} · {mark}");
         // «Дополнить альбом»: a missing track that can be downloaded has «Скачать» on its row, not only in its menu.

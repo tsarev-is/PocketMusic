@@ -22,4 +22,9 @@ public sealed class ChipStrip : ScrollViewer
         row.Children.AddRange(chips);
         Content = row;
     }
+
+    /// <summary>
+    /// Replaces the chips; the line stays scrolled to where the owner left it.
+    /// </summary>
+    internal void SetChips(IReadOnlyList<Control> chips) => ((StackPanel)Content!).SetChildren(chips);
 }

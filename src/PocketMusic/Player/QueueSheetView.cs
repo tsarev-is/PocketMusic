@@ -24,6 +24,7 @@ namespace PocketMusic.Player;
 public sealed class QueueSheetView : ItemsControl
 {
     private readonly QueueSheetViewModel _model;
+    private readonly SharedCovers _covers;
     private readonly QueueDragTracker _drag = new();
     private readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly System.Diagnostics.Stopwatch _autoScrollClock = new();
@@ -43,7 +44,11 @@ public sealed class QueueSheetView : ItemsControl
     public QueueSheetView(QueueSheetViewModel model)
     {
         _model = model;
+        _covers = new(this, model.Covers);
         Name = "QueueList";
+
+        // The rows reach past the list to the sides of the sheet.
+        ClipToBounds = false;
         DataContext = model;
         ItemsSource = model.Rows;
         ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
@@ -52,6 +57,7 @@ public sealed class QueueSheetView : ItemsControl
         ViewLifetime.While(this, () => model.ScrollToRequested += ScrollTo, () => model.ScrollToRequested -= ScrollTo);
         ViewLifetime.While(this, () => model.FocusRequested += FocusRow, () => model.FocusRequested -= FocusRow);
         ViewLifetime.While(this, WatchInput, UnwatchInput);
+        ViewLifetime.While(this, () => model.Opened(this), () => model.Closed(this));
         DetachedFromVisualTree += (_, _) => CancelDrag();
     }
 
@@ -360,6 +366,9 @@ public sealed class QueueSheetView : ItemsControl
             _owner = owner;
             _row = row;
             Name = "QueueRow" + row.EntryId;
+
+            // The press fill reaches the sides of the sheet, the cover stands level with its heading.
+            Margin = new Thickness(-BottomSheet.Inset, 0);
             var title = Ui.Text(row.Text, "Body");
             if (row.Kind == QueueRowKind.Current)
             {
@@ -378,22 +387,36 @@ public sealed class QueueSheetView : ItemsControl
                 heading = marked;
             }
 
-            var face = new StackPanel
-            {
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4),
-                Children = { heading, artist },
-            };
+            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading, artist } };
             if (row.IsInserted)
             {
                 var mark = Ui.Badge(EditionTexts.Inserted);
                 mark.Name = "QueueInserted";
-                face.Children.Add(mark);
+                labels.Children.Add(mark);
             }
 
             var network = row is { IsNetwork: true, Entry: { } entry } && (row.IsUpcoming || row.Kind == QueueRowKind.Current) && model.Network is { } tracks
                 ? new NetworkTrackButtons(tracks, entry.TrackId, row.Text, PlaybackSurfaces.QueueManual) : null;
             var actions = row.IsUpcoming || network is not null ? new StackPanel { Orientation = Orientation.Horizontal } : null;
-            if (network is not null) actions!.Children.Add(network);
+            if (network is not null)
+            {
+                // Beside the cover, the handle and «⋮» a second button would leave no room for the title: ♥ of a row of «Далее» is in its menu.
+                network.Favorite.IsVisible = !row.IsUpcoming;
+                actions!.Children.Add(network);
+            }
+
+            if (actions is not null) actions.Margin = new Thickness(0, 0, BottomSheet.Inset, 0);
+
+            // Only the rows around the screen exist, and a cover loads when its row does.
+            var cover = new Artwork { Fallback = row.Placeholder };
+            owner._covers.Show(cover, row.Cover, image => cover.Source = image);
+            var face = new Grid
+            {
+                ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12,
+                Margin = new Thickness(BottomSheet.Inset, 4, actions is null ? BottomSheet.Inset : 0, 4),
+            };
+            face.Place(cover, 0);
+            face.Place(labels, 1);
             var line = new ItemRow(string.Join(", ", new[] { row.Text, row.Secondary, row.IsNetwork ? NetworkTrackTexts.FromNetwork : null, row.IsInserted ? EditionTexts.Inserted : null }.Where(part => !string.IsNullOrEmpty(part))),
                 () => model.Tap(row), face, actions);
             line.Surface.Name = "QueuePlay";

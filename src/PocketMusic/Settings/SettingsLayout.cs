@@ -109,11 +109,8 @@ internal static class SettingsLayout
         return PageWithList(title, new ScrollViewer { Content = list });
     }
 
-    internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false)
-    {
-        ScrollIndicator.ShowWhileScrolling(scroller);
-        return PageWithContent(title, scroller, statusAtBottom);
-    }
+    internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false) =>
+        PageWithContent(title, scroller, statusAtBottom);
 
     /// <summary>
     /// The scrolling list of a page: only the rows in sight exist, each is built once for its item.

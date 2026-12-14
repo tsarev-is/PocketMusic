@@ -103,7 +103,7 @@ public sealed class MiniPlayerView : Border
             _open.StopHold();
         };
 
-        Swipe.Allows = swipe => swipe != TrackSwipe.Next || _model.Session.CanSkipNext;
+        Swipe.Allows = swipe => swipe == TrackSwipe.Next ? _model.Session.CanSkipNext : _model.Session.CanSkipPrevious;
 
         // One gesture wins a pointer sequence: a swipe that took the pointer ends the long press, a long press that fired ends
         // the swipe.

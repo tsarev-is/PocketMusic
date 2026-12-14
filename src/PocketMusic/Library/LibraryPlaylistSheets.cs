@@ -54,6 +54,7 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
         var list = new ItemsControl
         {
             ItemsSource = items,
+            ClipToBounds = false,
             ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
         };
         list.ItemTemplate = new FuncDataTemplate<ListSlot>((slot, _) =>

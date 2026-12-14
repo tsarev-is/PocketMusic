@@ -94,7 +94,6 @@ public sealed partial class SearchView : Grid
 
         _content.Role(MarginProperty, "Search.ContentMargin");
         _scroll.Content = _content;
-        ScrollIndicator.ShowWhileScrolling(_scroll);
         _scroll.ScrollChanged += OnScrolled;
         this.Place(_scroll, 0, 5);
 
@@ -657,6 +656,7 @@ public sealed partial class SearchView : Grid
     {
         var row = new TrackRow
         {
+            TrackId = track.Id,
             Model = new TrackRowModel(track.Title, track.Artist, track.Album, TimeSpan.FromMilliseconds(track.DurationMs),
                 RowVariant.Library, UnavailableReason: track.IsMissing ? Strings.FileMissing : null),
         };

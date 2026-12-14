@@ -4,6 +4,9 @@
         <ResourceInclude x:Key="Light" Source="Themes/Light.axaml" />
     </ResourceDictionary.ThemeDictionaries>
     <SolidColorBrush x:Key="OnMedia" Color="#F2F3F5" />
+    <!-- The circle under a sign that stands over a picture, light or dark. -->
+    <SolidColorBrush x:Key="OnMedia.Backing" Color="#99000000" />
+    <SolidColorBrush x:Key="OnMedia.Backing.Pressed" Color="#CC000000" />
     <x:Double x:Key="Space.4">4</x:Double>
     <x:Double x:Key="Space.8">8</x:Double>
     <x:Double x:Key="Space.12">12</x:Double>

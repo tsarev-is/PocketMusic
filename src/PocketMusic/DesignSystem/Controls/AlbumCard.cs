@@ -13,6 +13,8 @@ namespace PocketMusic.DesignSystem.Controls;
 public sealed class AlbumCard : MediaCard
 {
     private readonly Grid layout = new();
+    private readonly TextBlock titleLabel = Ui.Text("");
+    private readonly TextBlock subtitleLabel = Ui.Text("", "Subhead");
     private bool? isWide;
 
     /// <summary>
@@ -42,9 +44,8 @@ public sealed class AlbumCard : MediaCard
             AutomationProperties.SetName(this, string.Format(Strings.NewAlbum, title));
         }
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        var labels = new StackPanel { Children = { Ui.Text(title) } };
-        if (!string.IsNullOrWhiteSpace(subtitle))
-            labels.Children.Add(Ui.Text(subtitle, "Subhead"));
+        var labels = new StackPanel { Children = { titleLabel, subtitleLabel } };
+        SetText(title, subtitle);
         layout.Children.AddRange([art, labels]);
         Content = layout;
         SetWide(false);
@@ -55,12 +56,29 @@ public sealed class AlbumCard : MediaCard
     /// </summary>
     internal void SetPicture(Control picture) => ((Grid)layout.Children[0]).Children[0] = picture;
 
-    internal void AddBadge(string text) => ((StackPanel)layout.Children[1]).Children.Add(Ui.Badge(text));
+    internal void SetText(string title, string subtitle)
+    {
+        titleLabel.Text = title;
+        subtitleLabel.Text = subtitle;
+        subtitleLabel.IsVisible = !string.IsNullOrWhiteSpace(subtitle);
+    }
+
+    internal void AddBadge(string text) => AddLine(Ui.Badge(text));
+
+    /// <summary>
+    /// Puts a line of a page under the labels: the state of a download, a choice, the sources of the release.
+    /// </summary>
+    internal void AddLine(Control line) => ((StackPanel)layout.Children[1]).Children.Add(line);
+
+    /// <summary>
+    /// Puts a sign of a page over the cover: the ring of a download.
+    /// </summary>
+    internal void AddOverlay(Control sign) => ((Grid)layout.Children[0]).Children.Add(sign);
 
     internal Control WithMenu(Action show)
     {
         MenuRequested += show;
-        var more = Ui.IconButton(Icons.MoreVert, Texts.ShellTexts.More, show);
+        var more = Ui.PictureButton(Icons.MoreVert, Texts.ShellTexts.More, show);
         more.HorizontalAlignment = HorizontalAlignment.Right;
         more.VerticalAlignment = VerticalAlignment.Top;
         var cell = new Grid { Margin = Margin, Children = { this, more } };

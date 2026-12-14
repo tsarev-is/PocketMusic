@@ -98,9 +98,8 @@ public sealed class LyricsScreenTests
     [AvaloniaTest]
     public async Task TheFilledButtonOfTheDarkPage_KeepsItsLabelReadable_UnderTheAccentOfALightApp()
     {
-        // The app keeps its accent for the light theme at the top (ThemeService.Global): the page is dark, so its label is dark.
+        // An accent for a light surface over the whole app: the page is dark and keeps one of its own.
         var app = Avalonia.Application.Current!;
-        var had = app.Resources.TryGetResource("Accent", null, out var previous);
         app.Resources["Accent"] = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(0x2F, 0x5F, 0xD0));
         try
         {
@@ -112,14 +111,7 @@ public sealed class LyricsScreenTests
         }
         finally
         {
-            if (had)
-            {
-                app.Resources["Accent"] = previous;
-            }
-            else
-            {
-                app.Resources.Remove("Accent");
-            }
+            app.Resources.Remove("Accent");
         }
     }
 

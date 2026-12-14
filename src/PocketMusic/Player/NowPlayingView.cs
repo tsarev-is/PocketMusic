@@ -159,7 +159,7 @@ public sealed class NowPlayingView : Grid
         _heart.IsHitTestVisible = false;
         AutomationProperties.SetName(coverHost, ShellTexts.NowPlaying);
         CoverSwipe = new SwipeGesture(coverHost, _cover, .3, 1000);
-        CoverSwipe.Allows = swipe => swipe != TrackSwipe.Next || model.Session.CanSkipNext;
+        CoverSwipe.Allows = swipe => swipe == TrackSwipe.Next ? model.Session.CanSkipNext : model.Session.CanSkipPrevious;
         CoverSwipe.Swiped += swipe =>
         {
             _entering = swipe;
@@ -625,11 +625,11 @@ public sealed class NowPlayingView : Grid
             return;
         var list = new StackPanel();
         foreach (var value in Enumerable.Range(8, 13))
-            list.Children.Add(new SettingsRow(SpeedLabel(value), PocketMusic.Resources.Strings.SettingsChoice, () =>
+            list.Children.Add(PlayerSheets.Row(SpeedLabel(value), () =>
             {
                 host.TryCloseTop();
                 _ = player.EpisodeSpeed(value);
-            }));
+            }, chosen: _model.Session.State.Episode?.Speed == value));
         host.Show(new BottomSheet(PlayerSheets.Header(Strings.Player_Speed), list));
     }
 
@@ -665,7 +665,7 @@ public sealed class NowPlayingView : Grid
         _radioWish.IsVisible = _model.CanAddRadioSong;
         if (on)
             _thumbs.IsVisible = _excluded.IsVisible = false;
-        _previous.IsEnabled = radio?.CanSkip ?? true;
+        _previous.IsEnabled = _model.Session.CanSkipPrevious;
         _next.IsEnabled = _model.Session.CanSkipNext;
         if (radio is null)
             return;
@@ -1033,10 +1033,10 @@ public sealed class NowPlayingView : Grid
             action();
             return null;
         }, applicable);
-        // A station has no track: only what does not belong to one (the car, the equalizer).
+        // A station has no track, and a preview that loads is not the track of the queue: only what does not belong to one (the car, the equalizer).
         MenuAction[] general =
         [
-            .. OpenCarMode is { } car ? [Go(CarModeTexts.Title, Icons.Bluetooth, car, true)] : Array.Empty<MenuAction>(),
+            .. OpenCarMode is { } car ? [Go(CarModeTexts.Title, Icons.DirectionsCar, car, true)] : Array.Empty<MenuAction>(),
             .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
         ];
         MenuAction[] own =
@@ -1052,7 +1052,7 @@ public sealed class NowPlayingView : Grid
             Go(ShellTexts.Lyrics, Icons.Lyrics, () => LyricsRequested?.Invoke(), true),
             Go(ShellTexts.AboutTrack, Icons.Info, () => model.OpenLayer(NowPlayingLayer.About), true),
         ];
-        IEnumerable<IEnumerable<MenuAction>> actions = model.IsRadio || model.Session.State.Episode is not null ? [general] :
+        IEnumerable<IEnumerable<MenuAction>> actions = model.IsRadio || model.Session.IsPreviewPending || model.Session.State.Episode is not null ? [general] :
         [
             .. outside ?? [own],
             .. model.Why is not null ? [[Go(RecommendationTexts.WhyTitle, Icons.Info, ShowWhy, true)]] : Array.Empty<IEnumerable<MenuAction>>(),
@@ -1062,7 +1062,7 @@ public sealed class NowPlayingView : Grid
             ],
             [
                 .. model.Recommendations is { } recommendations ? [recommendations.SessionItem()] : Array.Empty<MenuAction>(),
-                .. OpenCarMode is { } openCar ? [Go(CarModeTexts.Title, Icons.Bluetooth, openCar, true)] : Array.Empty<MenuAction>(),
+                .. OpenCarMode is { } openCar ? [Go(CarModeTexts.Title, Icons.DirectionsCar, openCar, true)] : Array.Empty<MenuAction>(),
                 .. model.Equalizer is not null ? [Go(EqualizerTexts.Title, Icons.GraphicEq, ShowEqualizer, true)] : Array.Empty<MenuAction>(),
             ],
         ];

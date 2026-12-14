@@ -1,3 +1,4 @@
+using System.Globalization;
 using PocketMusic.Core.Sources;
 using Avalonia;
 using Avalonia.Automation;
@@ -32,8 +33,17 @@ internal sealed class DiscographySection : StackPanel
     private readonly DispatcherTimer _presence = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer _visibleCovers = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private readonly DispatcherTimer _newExpiry = new();
-    private readonly Dictionary<string, ReleaseTile> _cards = [];
+    // The lines and the controls above the releases are made anew when something changes; the tiles of the releases and their grids stay,
+    // so a cover is not decoded again and the releases do not move.
+    private readonly TextBlock _completing = Ui.Text(DiscographyText.Completing, "Subhead");
+    private readonly ChipStrip _filters = new([]) { Name = "DiscographyTypes" };
+    private readonly StackPanel _head = new() { Spacing = 8 };
+    private readonly StackPanel _releases = new() { Spacing = 8 };
+    private readonly Dictionary<ReleaseTypes, ReleaseGroup> _groups = [];
+    private Dictionary<string, ReleaseTile> _cards = [];
     private Button? _downloadMissing;
+    private bool _wide;
+    private string? _language;
     private ScrollViewer? _scroll;
 
     internal DiscographySection(DiscographyViewModel model, DiscographyPages pages, Control anchor)
@@ -43,6 +53,16 @@ internal sealed class DiscographySection : StackPanel
         _anchor = anchor;
         Name = "ArtistDiscography";
         Spacing = 8;
+        var heading = Ui.Text(DiscographyText.Title, "Title2");
+        AutomationProperties.SetHeadingLevel(heading, 2);
+        AutomationProperties.SetLiveSetting(_completing, AutomationLiveSetting.Polite);
+        _completing.Name = "DiscographyCompleting";
+        _completing.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        var title = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
+        title.Place(heading, 0);
+        title.Place(_completing, 1);
+        Children.AddRange([title, _head, _releases]);
+        this.Role(FontScaleProperty, "Font.Scale");
         _progress.Tick += (_, _) => { _progress.Stop(); _ = model.RefreshJobsAsync(); };
         _presence.Tick += (_, _) => { _presence.Stop(); _ = model.RefreshLocalAsync(); };
         _visibleCovers.Tick += (_, _) => { _visibleCovers.Stop(); LoadVisibleCovers(); };
@@ -64,13 +84,29 @@ internal sealed class DiscographySection : StackPanel
         };
         ViewLifetime.Observe(this, model, property =>
         {
-            if (string.IsNullOrEmpty(property) || property == nameof(model.Selecting))
+            // The page that comes back has no layout yet and returns to its place by itself.
+            if (property is null)
+                Build();
+            else if (property.Length == 0 || property == nameof(model.Selecting))
                 Render();
         });
         anchor.AttachedToVisualTree += (_, _) => Attach();
         anchor.DetachedFromVisualTree += (_, _) => Detach();
         if (anchor.IsAttachedToVisualTree())
             Attach();
+        Build();
+    }
+
+    private static readonly StyledProperty<double> FontScaleProperty = AvaloniaProperty.Register<DiscographySection, double>("FontScale", 1);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != FontScaleProperty || _wide == change.GetNewValue<double>() >= 1.5)
+            return;
+        // At a large font a card is a row with the cover at its side, as in the library.
+        _wide = !_wide;
+        _cards.Clear();
         Render();
     }
 
@@ -175,9 +211,39 @@ internal sealed class DiscographySection : StackPanel
         foreach (var row in rows)
             if (_cards.TryGetValue(row.Release.Id, out var card))
                 card.Update(row);
-        if (_downloadMissing is not null)
-            _downloadMissing.IsVisible = _model.HasMissingAlbums;
+        if (_downloadMissing is { } missing && missing.IsEnabled != _model.HasMissingAlbums)
+            KeepPlace(() => UpdateMissing(missing));
     }
+
+    // The button holds its place while it is not known yet which albums there are and what the collection has.
+    private void UpdateMissing(Button button)
+    {
+        button.IsEnabled = _model.HasMissingAlbums;
+        button.IsVisible = button.IsEnabled || _model.LoadingPresence || _model.Loading;
+    }
+
+    // Something above the releases changes its height, or a release moves: the first release on the screen stays where the owner sees it.
+    // A page that is not scrolled stays at its beginning.
+    private void KeepPlace(Action change)
+    {
+        var seen = _scroll is null or { Offset.Y: <= 0 } ? [] : _cards.Values.Select(card => (Card: card, Top: TopOf(card)))
+            .Where(place => place.Top is { } top && top + place.Card.Bounds.Height > 0 && top < _scroll.Bounds.Height)
+            .OrderBy(place => place.Top < 0).ThenBy(place => place.Top).ToList();
+        change();
+        if (_scroll is not { } scroll || seen.Count == 0)
+            return;
+        scroll.UpdateLayout();
+        foreach (var (card, before) in seen)
+        {
+            if (TopOf(card) is not { } now)
+                continue;
+            if (Math.Abs(now - before!.Value) > .5)
+                scroll.Offset = scroll.Offset.WithY(Math.Max(0, scroll.Offset.Y + now - before.Value));
+            return;
+        }
+    }
+
+    private double? TopOf(ReleaseTile card) => _scroll is null || !card.IsAttachedToVisualTree() ? null : card.TranslatePoint(default, _scroll)?.Y;
 
     private void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
@@ -200,100 +266,108 @@ internal sealed class DiscographySection : StackPanel
         }
     });
 
-    private void Render()
+    private void Render() => KeepPlace(Build);
+
+    private void Build()
     {
-        Children.Clear();
-        _cards.Clear();
+        _head.Children.Clear();
         _downloadMissing = null;
-        var heading = Ui.Text(DiscographyText.Title, "Title2");
-        AutomationProperties.SetHeadingLevel(heading, 2);
-        Children.Add(heading);
-        if (_model.Loading)
+        // The kept tiles and groups hold labels of the language they were made in.
+        if (_language != CultureInfo.CurrentUICulture.Name)
         {
-            Children.Add(new Skeleton { Name = "DiscographyLoading" });
-            Children.Add(new Skeleton());
+            _language = CultureInfo.CurrentUICulture.Name;
+            _cards.Clear();
+            _groups.Clear();
         }
+        var shown = RenderHead();
+        _head.IsVisible = _head.Children.Count > 0;
+        RenderReleases(shown ? _model.Shown : []);
+    }
+
+    // Builds what stands above the releases. Returns whether the releases are shown under it.
+    private bool RenderHead()
+    {
+        var waiting = _model.Loading;
+        if (waiting && _model.Rows.Count == 0)
+        {
+            _head.Children.Add(new Skeleton { Name = "DiscographyLoading" });
+            _head.Children.Add(new Skeleton());
+        }
+
+        // The mark stands beside the heading, so the releases do not move when it comes and goes.
+        _completing.Text = DiscographyText.Completing;
+        _completing.IsVisible = waiting && _model.Rows.Count > 0;
+
         if (_model.MissingPage)
         {
-            Children.Add(NetworkPageParts.Notice("BandcampPageMissing", Icons.CloudOff, OnlineSearchTexts.BandcampPageMissing,
+            _head.Children.Add(NetworkPageParts.Notice("BandcampPageMissing", Icons.CloudOff, OnlineSearchTexts.BandcampPageMissing,
                 OnlineSearchTexts.BandcampPageMoved, OnlineSearchTexts.BackToSearch, () => _pages.Shell?.HandleBack()));
-            return;
+            return false;
         }
         if (_model.Failed)
         {
             var message = _model.Disabled ? Strings.Discography_SourceDisabled : _model.CatalogFailure is { } failure
                 ? OnlineSearchTexts.BandcampFailure(failure) : Strings.Discography_NoNetwork;
-            Children.Add(Ui.Paragraph(message, "Subhead"));
-            Children.Add(Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text"));
+            AddStatus(message, "DiscographyFailed", Retry());
         }
         if (_model.Catalog is not { } catalog)
-            return;
+            return false;
+        // The releases of the sources stay under the button until the owner chooses the artist.
         if (catalog.Choices.Count > 0)
-        {
-            Children.Add(Ui.Button(Strings.Discography_ChooseArtist, () => ShowArtists(catalog.Choices), "secondary"));
-            return;
-        }
+            _head.Children.Add(Ui.Button(Strings.Discography_ChooseArtist, () => ShowArtists(catalog.Choices), "secondary"));
         if (catalog.Releases.Count == 0)
         {
+            if (catalog.Choices.Count > 0)
+                return false;
             // Nothing in any catalog: MusicBrainz switched off and the services that did not answer are the reason, each with its action.
             var empty = Ui.Text(Strings.Discography_NoReleases, "Subhead");
             empty.Name = "DiscographyEmpty";
-            Children.Add(empty);
+            _head.Children.Add(empty);
             if (catalog.MusicBrainzDisabled)
                 AddMusicBrainzOff(DiscographyText.MusicBrainzOff);
             var unanswered = (catalog.MusicBrainzUnavailable ? [DiscographyText.MusicBrainz] : Array.Empty<string>())
                 .Concat(catalog.FailedSources).ToList();
             if (unanswered.Count > 0)
+                AddStatus(_model.Offline ? Strings.Discography_NoNetwork : DiscographyText.Unanswered(unanswered), "DiscographyEmptyReason", Retry());
+            return false;
+        }
+
+        // One line above the buttons in every state of the page: the filters of MusicBrainz, or what the catalog without it is made of.
+        if (!OneList(catalog))
+            AddFilters();
+        else if (catalog.Choices.Count == 0)
+        {
+            if (catalog.MusicBrainzDisabled)
+                AddMusicBrainzOff(DiscographyText.MusicBrainzFallback(catalog, disabled: true));
+            else if (catalog.MusicBrainzUnavailable)
+                AddStatus(DiscographyText.MusicBrainzFallback(catalog, disabled: false), "DiscographyMusicBrainzUnavailable", Retry("DiscographyMusicBrainzRetry"));
+            else if (catalog.YouTube)
+                AddStatus(DiscographyText.CatalogLine(catalog), "DiscographyCatalog");
+            // A catalog that did not answer is named: the page shows the part the others gave.
+            foreach (var failed in catalog.Completing ? [] : catalog.FailedSources)
             {
-                var reason = Ui.Paragraph(_model.Offline ? Strings.Discography_NoNetwork : DiscographyText.Unanswered(unanswered), "Subhead");
-                reason.Name = "DiscographyEmptyReason";
-                Children.Add(reason);
-                Children.Add(Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text"));
+                var partial = Ui.Paragraph(DiscographyText.PartialCatalog(failed), "Subhead");
+                partial.Name = "DiscographyPartial";
+                _head.Children.Add(partial);
             }
-            return;
-        }
-        if (catalog.MusicBrainzDisabled)
-            AddMusicBrainzOff(DiscographyText.MusicBrainzFallback(catalog, disabled: true));
-        else if (catalog.MusicBrainzUnavailable)
-        {
-            // MusicBrainz that did not answer is said with a retry; the catalogs of the sources are shown below.
-            var unavailable = Ui.Paragraph(DiscographyText.MusicBrainzFallback(catalog, disabled: false), "Subhead");
-            unavailable.Name = "DiscographyMusicBrainzUnavailable";
-            Children.Add(unavailable);
-            var retry = Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text");
-            retry.Name = "DiscographyMusicBrainzRetry";
-            Children.Add(retry);
-        }
-        else if (catalog.YouTube)
-            Children.Add(Ui.Text(DiscographyText.CatalogLine(catalog), "Subhead"));
-        // A catalog that did not answer is named: the page shows the part the others gave.
-        foreach (var failed in catalog.FailedSources)
-        {
-            var partial = Ui.Paragraph(DiscographyText.PartialCatalog(failed), "Subhead");
-            partial.Name = "DiscographyPartial";
-            Children.Add(partial);
         }
         if (catalog.Total > catalog.Releases.Count)
         {
             var count = Loc.Format(Strings.Discography_Loaded, catalog.Releases.Count, catalog.Total);
-            Children.Add(catalog.Capped ? Ui.Text(count, "Subhead")
+            _head.Children.Add(catalog.Capped ? Ui.Text(count, "Subhead")
                 : Ui.Button(count + " · " + DiscographyText.Retry, () => _ = _model.LoadAsync(), "text"));
         }
 
-        if (!catalog.YouTube && catalog.Source != SourceIds.Bandcamp)
-            AddFilters();
-        if (_model.LoadingPresence)
-            Children.Add(new Skeleton { Name = "DiscographyPresenceLoading", MinHeight = 32 });
         var actions = new WrapPanel();
-        if (!catalog.YouTube && catalog.Source != SourceIds.Bandcamp && !_model.Selecting)
+        if ((!OneList(catalog) || catalog.Completing && waiting) && !_model.Selecting)
         {
             _downloadMissing = Ui.Button(Strings.Discography_DownloadAllMissing, () => _ = _model.SelectAllAsync(true, true), "primary");
-            _downloadMissing.IsVisible = _model.HasMissingAlbums;
+            UpdateMissing(_downloadMissing);
             actions.Children.Add(_downloadMissing);
         }
         if (_model.Selecting)
         {
-            if (catalog.YouTube || catalog.Source == SourceIds.Bandcamp)
+            if (OneList(catalog))
                 actions.Children.Add(Ui.Button(Strings.Discography_SelectAll, () => _ = _model.SelectAllAsync(false, false, _model.Shown), "secondary"));
             else
                 actions.Children.Add(Ui.Button(Strings.Discography_SelectMissing, () => _ = _model.SelectAllAsync(false, true), "secondary"));
@@ -301,159 +375,228 @@ internal sealed class DiscographySection : StackPanel
         }
         else
             actions.Children.Add(Ui.Button(Strings.Discography_Select, _model.EnterSelection, "secondary"));
-        Children.Add(actions);
+        _head.Children.Add(actions);
+        return true;
+    }
 
-        if (catalog.YouTube || catalog.Source == SourceIds.Bandcamp)
+    // The catalogs of the sources do not tell the categories well enough for the filters: their releases are one list.
+    private static bool OneList(ArtistCatalog catalog) => catalog.YouTube || catalog.Source == SourceIds.Bandcamp;
+
+    private void RenderReleases(IReadOnlyList<DiscographyRow> shown)
+    {
+        var tiles = new Dictionary<string, ReleaseTile>();
+        var groups = new List<Control>();
+        if (shown.Count > 0 && _model.Catalog is { } catalog)
         {
-            var mixed = catalog.Releases.SelectMany(DiscographyText.SourcesOf).Distinct().Count() > 1;
-            AddCards(_model.Shown, showSource: mixed);
-            return;
+            if (OneList(catalog))
+            {
+                var mixed = catalog.Releases.SelectMany(DiscographyText.SourcesOf).Distinct().Count() > 1;
+                groups.Add(Group(ReleaseTypes.None, Strings.Discography_Releases, shown, _ => mixed));
+            }
+            else
+            {
+                foreach (var (type, label) in DiscographyText.Types)
+                {
+                    var rows = shown.Where(row => DiscographyText.Types.First(t => (t.Type & _model.Options.Types & row.Release.Category) != 0).Type == type).ToList();
+                    // A release MusicBrainz does not know names the source it is from.
+                    if (rows.Count > 0)
+                        groups.Add(Group(type, label, rows, row => !row.Release.IsMusicBrainz));
+                }
+            }
         }
-        var shown = _model.Shown;
-        foreach (var (type, label) in DiscographyText.Types)
+
+        _cards = tiles;
+        _releases.SetChildren(groups);
+        _releases.IsVisible = groups.Count > 0;
+        ScheduleCovers();
+
+        ReleaseGroup Group(ReleaseTypes type, string label, IReadOnlyList<DiscographyRow> rows, Func<DiscographyRow, bool> showSource)
         {
-            var rows = shown.Where(row => DiscographyText.Types.First(t => (t.Type & _model.Options.Types & row.Release.Types) != 0).Type == type).ToList();
-            if (rows.Count == 0)
-                continue;
-            var section = Ui.Text(label, "Headline");
-            AutomationProperties.SetHeadingLevel(section, 3);
-            Children.Add(section);
-            if (_model.Selecting)
-                Children.Add(Ui.Button(Strings.Discography_SelectAllInSection, () => _ = _model.SelectAllAsync(false, false, rows), "secondary"));
-            AddCards(rows);
+            if (!_groups.TryGetValue(type, out var group))
+                _groups[type] = group = new ReleaseGroup(label, () => _ = _model.SelectAllAsync(false, false, _groups[type].Rows));
+            group.Show(rows, _model.Selecting && type != ReleaseTypes.None, rows.Select(row => Tile(row, showSource(row))).ToList());
+            return group;
         }
+
+        // A release that came under another ID keeps its tile.
+        ReleaseTile Tile(DiscographyRow row, bool showSource)
+        {
+            ReleaseTile? tile = null;
+            foreach (var id in row.Release.AllIds)
+                if (_cards.Remove(id, out tile))
+                    break;
+            tile ??= new ReleaseTile(this, row.Release.Id, _wide);
+            tile.Show(row, showSource);
+            tiles[row.Release.Id] = tile;
+            return tile;
+        }
+    }
+
+    // The releases of one category with their heading, or all of them.
+    private sealed class ReleaseGroup : StackPanel
+    {
+        private readonly AdaptiveGridPanel _grid = new() { Name = "DiscographyReleases", ColumnSpacing = 16, RowSpacing = 16 };
+        private readonly Button _selectAll;
+
+        internal IReadOnlyList<DiscographyRow> Rows { get; private set; } = [];
+
+        internal ReleaseGroup(string label, Action selectAll)
+        {
+            Spacing = 8;
+            var heading = Ui.Text(label, "Headline");
+            AutomationProperties.SetHeadingLevel(heading, 3);
+            _selectAll = Ui.Button(Strings.Discography_SelectAllInSection, selectAll, "secondary");
+            Children.AddRange([heading, _selectAll, _grid]);
+        }
+
+        internal void Show(IReadOnlyList<DiscographyRow> rows, bool selectable, IReadOnlyList<ReleaseTile> tiles)
+        {
+            Rows = rows;
+            _selectAll.IsVisible = selectable;
+            foreach (var tile in tiles)
+                if (tile.Parent is Panel other && other != _grid)
+                    other.Children.Remove(tile);
+            _grid.SetChildren(tiles);
+        }
+    }
+
+    // A line about the catalog, with what the owner can do about it at its end. It takes the same height with and without the button, so
+    // the releases under it stay in their place when one line follows another.
+    private void AddStatus(string text, string name, Button? action = null)
+    {
+        var line = Ui.Paragraph(text, "Subhead");
+        line.Name = name;
+        var row = new Grid { ColumnDefinitions = new("*,Auto"), MinHeight = 48 };
+        row.Place(line, 0);
+        if (action is not null)
+            row.Place(action, 1);
+        _head.Children.Add(row);
+    }
+
+    private Button Retry(string? name = null)
+    {
+        var retry = Ui.Button(DiscographyText.Retry, () => _ = _model.LoadAsync(), "text");
+        if (name is not null)
+            retry.Name = name;
+        retry.IsEnabled = !_model.Loading;
+        return retry;
     }
 
     // MusicBrainz switched off in «Внешние сервисы»: the line and «Включить», which switches it on and opens the discography again.
     private void AddMusicBrainzOff(string text)
     {
-        var line = Ui.Paragraph(text, "Subhead");
-        line.Name = "DiscographyMusicBrainzOff";
-        Children.Add(line);
         var enable = Ui.Button(DiscographyText.EnableMusicBrainz, () => _ = _model.EnableMusicBrainzAsync(), "text");
         enable.Name = "DiscographyMusicBrainzEnable";
-        Children.Add(enable);
+        AddStatus(text, "DiscographyMusicBrainzOff", enable);
     }
 
-    private void AddCards(IReadOnlyList<DiscographyRow> rows, bool showSource = false)
-    {
-        var cards = new AdaptiveGridPanel { Name = "DiscographyReleases" };
-        foreach (var row in rows)
-        {
-            var card = new ReleaseTile(this, row, showSource);
-            _cards[row.Release.Id] = card;
-            cards.Children.Add(card);
-        }
-        Children.Add(cards);
-        ScheduleCovers();
-    }
-
+    // The order, the categories and the rest of the choices in one line that scrolls sideways.
     private void AddFilters()
     {
-        var chips = new List<Control>();
+        var chips = new List<Control>
+        {
+            new ChoiceChip(Sorts.First(sort => sort.Set(_model.Options) == _model.Options).Label, ShowSort) { Name = "DiscographySort" },
+        };
         foreach (var (type, label) in DiscographyText.Types)
         {
-            var count = _model.Rows.Count(r => (r.Release.Types & type) != 0);
+            var count = _model.Rows.Count(r => (r.Release.Category & type) != 0);
             if (count == 0)
                 continue;
             var chip = new Chip($"{label} {count}", (_model.Options.Types & type) != 0) { Name = "DiscographyType." + type };
             chip.SelectionChanged += selected => _ = _model.SetOptionsAsync(_model.Options with { Types = _model.Options.Types ^ type });
             chips.Add(chip);
         }
-        Children.Add(new ChipStrip(chips) { Name = "DiscographyTypes" });
-        var filters = new WrapPanel();
-        filters.Children.Add(new ChoiceChip(_model.Options.ByName ? Strings.Discography_ByName : Strings.Discography_ByYear, ShowSort) { Name = "DiscographySort" });
-        filters.Children.Add(Ui.Button(Strings.Discography_OtherArtist, () => _ = _model.LoadAsync(chooseAgain: true), "secondary"));
-        Children.Add(filters);
-        Children.Add(new SettingsRow(Strings.Discography_ShowUnofficial, Strings.SettingsSwitch,
-            () => _ = _model.SetOptionsAsync(_model.Options with { IncludeUnofficial = !_model.Options.IncludeUnofficial }, reload: true),
-            Strings.SettingsOn, Strings.SettingsOff) { IsOn = _model.Options.IncludeUnofficial });
+        var unofficial = new Chip(Strings.Discography_Unofficial, _model.Options.IncludeUnofficial) { Name = "DiscographyUnofficial" };
+        unofficial.SelectionChanged += selected => _ = _model.SetOptionsAsync(_model.Options with { IncludeUnofficial = selected }, reload: true);
+        chips.Add(unofficial);
+        chips.Add(Ui.Button(Strings.Discography_OtherArtist, () => _ = _model.LoadAsync(chooseAgain: true), "chip"));
+        _filters.SetChips(chips);
+        _head.Children.Add(_filters);
     }
+
+    private static (string Label, Func<DiscographyOptions, DiscographyOptions> Set)[] Sorts =>
+    [
+        (Strings.Discography_NewestFirst, options => options with { ByName = false, OldestFirst = false }),
+        (Strings.Discography_OldestFirst, options => options with { ByName = false, OldestFirst = true }),
+        (Strings.Discography_ByName, options => options with { ByName = true, OldestFirst = false }),
+    ];
 
     private void ShowSort()
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } host)
             return;
         var choices = new StackPanel();
-        foreach (var (label, byName) in new[] { (Strings.Discography_ByYear, false), (Strings.Discography_ByName, true) })
-            choices.Children.Add(Ui.Row(label, () =>
+        foreach (var (label, set) in Sorts)
+            choices.Children.Add(Ui.SheetRow(label, () =>
             {
                 host.TryCloseTop();
-                _ = _model.SetOptionsAsync(_model.Options with { ByName = byName });
+                _ = _model.SetOptionsAsync(set(_model.Options));
             }));
         host.Show(new BottomSheet(Ui.Text(Strings.Discography_Sort, "Title2"), choices, Ui.Button(Strings.Discography_Back, () => host.TryCloseTop(), "secondary")));
     }
 
-    private sealed class ReleaseTile : StackPanel
+    // A release on the shared card of an album, with its state on it and the actions of a failed download under it.
+    private sealed class ReleaseTile : Grid
     {
         private readonly DiscographySection _section;
-        private readonly Button _open;
+        private readonly AlbumCard _card = new("", "", DateTimeOffset.MinValue, TimeProvider.System);
         private readonly Button _retry;
         private readonly Button _wish;
         private readonly Button _missing;
+        private readonly TextBlock _sources = Ui.Text("", "Caption", 2);
+        private readonly TextBlock _check = Ui.Text(DiscographyText.Review, "Caption");
         private readonly TextBlock _mark = Ui.Text("", "Subhead", 3);
         private readonly CollectionMark _collectionMark = new();
         private readonly Grid _status = new() { ColumnDefinitions = new("Auto,*") };
         private readonly TextBlock _new = Ui.Text(Texts.FollowTexts.NewMark, "Caption", 1);
         private readonly TextBlock _selection = Ui.Text("", "Subhead", 2);
         private readonly AlbumProgressRing _progress = new();
-        private readonly CoverPicture _cover = new(144, decode: false);
+        private readonly CoverPicture _cover;
 
-        internal DiscographyRow Row { get; private set; }
+        internal DiscographyRow Row { get; private set; } = null!;
         internal void KeepCoverDecoded(bool decode) => _cover.SetDecode(decode);
 
-        internal ReleaseTile(DiscographySection section, DiscographyRow row, bool showSource)
+        internal ReleaseTile(DiscographySection section, string release, bool wide)
         {
             _section = section;
-            Row = row;
-            _cover.Art.FillWidth();
-            _cover.Art.MaxWidth = double.PositiveInfinity;
-            _cover.Art.Fallback = ArtworkPlaceholders.ForAlbum(row.Release.Artist ?? section._model.Artist.Name, row.Release.Title);
-            var content = new StackPanel
-            {
-                Spacing = 4, Margin = new Thickness(0, 0, 0, 8),
-                Children = { new Grid { Children = { _cover.Art, _progress } }, Ui.Text(row.Release.Title, "Headline", 2) },
-            };
-            // A release of several catalogs names every source; one that matches another catalog only without the note of its edition says
-            // so and is not taken for one release.
-            if (showSource)
-            {
-                var sources = Ui.Text(DiscographyText.Sources(row.Release), "Caption", 2);
-                sources.Name = "DiscographySources";
-                content.Children.Add(sources);
-            }
-            if (row.Release.CheckEdition)
-            {
-                var check = Ui.Text(DiscographyText.Review, "Caption");
-                check.Name = "DiscographyCheckEdition";
-                content.Children.Add(check);
-            }
-            if (row.Release.Artist is { } artist)
-                content.Children.Add(Ui.Text(artist, "Subhead", 2));
-            if (row.Release.Date is { Length: >= 4 } date)
-                content.Children.Add(Ui.Text(date[..4], "Caption"));
+            _card.Name = "DiscographyRelease." + release;
+            _cover = new CoverPicture(_card.Cover, 144, decode: false);
+            _card.AddOverlay(_progress);
+            _sources.Name = "DiscographySources";
+            _check.Name = "DiscographyCheckEdition";
             _new.Name = "DiscographyNew";
             _new.Role(TextBlock.ForegroundProperty, "Accent");
-            content.Children.Add(_new);
             _mark.Role(TextBlock.ForegroundProperty, "Text.Secondary");
             _status.Place(_collectionMark, 0);
             _status.Place(_mark, 1);
-            content.Children.Add(_status);
-            content.Children.Add(_selection);
-            _open = new MediaCard(row.Release.Title)
-            {
-                Content = content, Name = "DiscographyRelease." + row.Release.Id, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = default, Margin = new Thickness(4),
-            };
-            _open.Click += (_, _) => _section.Open(Row);
+            foreach (var line in new Control[] { _sources, _check, _new, _status, _selection })
+                _card.AddLine(line);
+            if (wide)
+                _card.UseLargeTypeRow();
+            else
+                _card.FillGridCell();
+            _card.Click += (_, _) => _section.Open(Row);
             _retry = Ui.Button(Strings.Discography_TryAgain, () => { if (Row.Job is { } job) _ = _section._pages.RetryAsync(job); }, "text");
             _wish = Ui.Button(OnlineSearchTexts.AddToWishlist, () => { if (Row.Job is { } job) _ = _section._pages.WishAsync(job); }, "text");
             _missing = Ui.Button(Strings.Discography_DownloadMissing,
                 () => { if (Row.Job is { } job) _ = _section._pages.RetryAsync(job, missingTracks: true); }, "text");
-            Children.Add(_open);
-            Children.Add(_retry);
-            Children.Add(_wish);
-            Children.Add(_missing);
+            // The cards of one line of the grid are equally high.
+            RowDefinitions = new("*,Auto");
+            this.Place(_card, 0);
+            this.Place(new StackPanel { Children = { _retry, _wish, _missing } }, 0, 1);
+        }
+
+        internal void Show(DiscographyRow row, bool showSource)
+        {
+            var release = row.Release;
+            _card.SetText(release.Title, string.Join(" · ", new[] { release.Artist, release.Date is { Length: >= 4 } date ? date[..4] : null }
+                .Where(part => !string.IsNullOrEmpty(part))));
+            _card.Cover.Fallback = ArtworkPlaceholders.ForAlbum(release.Artist ?? _section._model.Artist.Name, release.Title);
+            // A release of several catalogs names every source; one that matches another catalog only without the note of its edition says
+            // so and is not taken for one release.
+            _sources.Text = DiscographyText.Sources(release);
+            _sources.IsVisible = showSource;
+            _check.IsVisible = release.CheckEdition;
             Update(row);
         }
 
@@ -476,7 +619,7 @@ internal sealed class DiscographySection : StackPanel
             _progress.IsVisible = row.Job?.State == DownloadState.Downloading;
             _progress.Set(row.Job is { Discography.EstimatedBytes: > 0 } running
                 ? (double)running.BytesDone / running.Discography.EstimatedBytes : 0);
-            AutomationProperties.SetName(_open, string.Join(" · ", new[]
+            AutomationProperties.SetName(_card, string.Join(" · ", new[]
             {
                 row.Release.Title, row.Release.KnownSources.Count > 1 ? DiscographyText.Sources(row.Release) : "",
                 row.Release.CheckEdition && mark != DiscographyText.Review ? DiscographyText.Review : "", fresh ? Texts.FollowTexts.NewMark : "",
@@ -522,13 +665,22 @@ internal sealed class DiscographySection : StackPanel
 
         internal Artwork Art { get; }
 
-        internal CoverPicture(double size, bool decode = true)
+        internal CoverPicture(double size) : this(new Artwork(size, 10) { MaxWidth = size, HorizontalAlignment = HorizontalAlignment.Center }, size)
+        {
+        }
+
+        internal CoverPicture(Artwork art, double size, bool decode = true)
         {
             _width = (int)Math.Ceiling(size * 2);
             _decode = decode;
-            Art = new Artwork(size, 10) { MaxWidth = size, HorizontalAlignment = HorizontalAlignment.Center };
+            Art = art;
             Art.AttachedToVisualTree += (_, _) => _ = LoadAsync();
-            Art.DetachedFromVisualTree += (_, _) => Clear();
+            // A tile that only moves to another place on the page is back at once: its picture stays, so it does not blink.
+            Art.DetachedFromVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (!Art.IsAttachedToVisualTree())
+                    Clear();
+            });
         }
 
         internal void Set(string? path)
@@ -562,7 +714,7 @@ internal sealed class DiscographySection : StackPanel
 
         private async Task LoadAsync()
         {
-            if (!_decode || _path is not { } path)
+            if (!_decode || _path is not { } path || Art.Source is not null)
                 return;
             var version = ++_version;
             Bitmap? bitmap;
@@ -657,12 +809,13 @@ internal sealed class DiscographySection : StackPanel
                 Children = { Ui.Text(artist.Name, "Headline", 2), Ui.Text(description, "Subhead", 2), covers },
             };
             var option = new ItemSurface { Content = contents, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56, Padding = new Thickness(12, 8) };
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56,
+                Margin = new Thickness(-BottomSheet.Inset, 0), Padding = new Thickness(BottomSheet.Inset, 8) };
             AutomationProperties.SetName(option, artist.Name + " · " + description);
             option.Click += (_, _) => Select(choice);
             list.Children.Add(option);
         }
-        list.Children.Add(Ui.Row(Strings.Discography_NotListed, () => Select(null)));
+        list.Children.Add(Ui.SheetRow(Strings.Discography_NotListed, () => Select(null)));
         var sheet = new BottomSheet(Ui.Text(Strings.Discography_ChooseArtistTitle, "Title2"), list, Ui.Button(Strings.Discography_Back, () => host.TryCloseTop(), "text"))
         {
             Name = "DiscographyArtistChoice",

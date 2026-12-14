@@ -6,6 +6,7 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.DesignSystem.Controls;
@@ -401,7 +402,7 @@ public sealed class QueueSheetViewTests
         var content = shell.BoundsInWindow(sheet).Right - sheet.Padding.Right;
 
         Assert.That(clear.Classes, Does.Contain("text"));
-        Assert.That(((Avalonia.Media.ISolidColorBrush)clear.Foreground!).Color, Is.EqualTo(((Avalonia.Media.ISolidColorBrush)shell.Window.FindResource("Accent")!).Color));
+        Assert.That(((Avalonia.Media.ISolidColorBrush)clear.Foreground!).Color, Is.EqualTo(((Avalonia.Media.ISolidColorBrush)shell.Window.FindResource(shell.Window.ActualThemeVariant, "Accent")!).Color));
         Assert.That(clear.Bounds.Height, Is.GreaterThanOrEqualTo(48));
         Assert.That(label.Right, Is.EqualTo(content).Within(1), "the label ends at the content edge of the sheet");
         var summary = shell.BoundsInWindow(total);
@@ -446,11 +447,132 @@ public sealed class QueueSheetViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheRowsAreBuiltOnlyWhileTheSheetIsOpen_AndOnlyWhenTheQueueChanges()
+    {
+        await using var shell = ShellHarness.Create(tracks: 40);
+        shell.StartAlbum();
+        var built = 0;
+        shell.Queue.PropertyChanged += (_, e) => built += e.PropertyName == nameof(QueueSheetViewModel.CanSave) ? 1 : 0;
+
+        void Tick()
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                shell.Playback.Player.PositionMs += 100;
+                shell.Playback.Engine.Tick();
+                shell.Playback.RaiseState();
+            }
+
+            shell.Pump();
+        }
+
+        Tick();
+        shell.Playback.Engine.Next();
+        shell.Pump();
+        Assert.That((built, shell.Queue.Rows.Count), Is.EqualTo((0, 0)), "nobody looks at a closed queue");
+
+        var reads = shell.TrackInfo.Reads;
+        OpenQueue(shell);
+        Assert.That((built, shell.TrackInfo.Reads - reads), Is.EqualTo((2, 1)), "once at the opening and once with the titles of the tracks, read together");
+
+        Tick();
+        Assert.That((built, shell.TrackInfo.Reads - reads), Is.EqualTo((2, 1)), "a tick of the position shows nothing new");
+
+        shell.Playback.Engine.Next();
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Single(r => r.Kind == QueueRowKind.Current).Text == "Трек 3");
+        Assert.That(built, Is.EqualTo(3));
+
+        shell.View.HandleBack();
+        ShellHarness.RunUntil(() => shell.Find<QueueSheetView>("QueueList") is null);
+        built = 0;
+        shell.Playback.Engine.Next();
+        shell.Pump();
+        Assert.That(built, Is.Zero, "closed again");
+
+        shell.Click("QueueButton");
+        Assert.That(shell.Queue.Rows.Single(r => r.Kind == QueueRowKind.Current).Text, Is.EqualTo("Трек 4"), "the next opening shows the queue as it is");
+    }
+
+    [AvaloniaTest]
+    public async Task NewTagsOfATrackReachTheOpenQueue_WithoutAnEmptyRowMeanwhile()
+    {
+        await using var shell = ShellHarness.Create(tracks: 4);
+        shell.StartAlbum();
+        var events = new LibraryEvents();
+        using var session = new PlaybackSession(shell.Playback, shell.TrackInfo, shell.Playback.Clock, events);
+        using var queue = new QueueSheetViewModel(session);
+        queue.Opened(shell);
+        ShellHarness.PumpUntil(() => queue.Rows.Where(r => r.IsTrack).All(r => r.Text.Length > 0));
+        var empty = false;
+        queue.Rows.CollectionChanged += (_, _) => empty |= queue.Rows.Any(r => r.IsTrack && r.Text.Length == 0);
+
+        shell.Playback.Catalogue.Labels[3] = ("Новое имя", "Исполнитель");
+        events.Raise(new LibraryChange([3], LibraryChangeKind.Updated));
+        ShellHarness.PumpUntil(() => queue.Rows.Any(r => r.Text == "Новое имя"));
+
+        Assert.That((queue.Rows.Count(r => r.Text == "Новое имя"), empty), Is.EqualTo((1, false)));
+    }
+
+    [AvaloniaTest]
+    public async Task ADownloadedTrackWithTheSameTitleLosesTheMarkAndTheButtonsOfTheNetwork()
+    {
+        await using var shell = ShellHarness.Create(network: true);
+        shell.Network!.Add("Чужая песня", "Чужой");
+        shell.Playback.Catalogue.Labels[-1] = shell.Playback.Catalogue.Labels[5] = ("Чужая песня", "Чужой");
+        shell.Playback.Engine.PlayContext(new(new(Core.Recommendations.RecommendationSurfaces.MyRadio, null, "Моё радио"), [1, -1, 2]));
+        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 1);
+        OpenQueue(shell);
+        shell.Pump();
+        var row = shell.Queue.Rows.Single(r => r.Text == "Чужая песня");
+        var other = Row(shell, shell.Queue.Rows.Last(r => r.IsUpcoming).EntryId);
+        Assert.That(Buttons(), Does.Contain("NetworkDownload"));
+
+        // The new track was read before: the row is not emptied on the way, only its track changes.
+        await shell.Session.EnsureTracksAsync([5]);
+        shell.Playback.Engine.OnNetworkTrackAdopted(-1, 5);
+        ShellHarness.PumpUntil(() => shell.Queue.Rows.Single(r => r.EntryId == row.EntryId).Entry!.TrackId == 5);
+        shell.Pump();
+
+        Assert.That(Buttons(), Does.Not.Contain("NetworkDownload").And.Not.Contain("NetworkFavorite").And.Contain("QueueRowMenu"));
+        Assert.That(Row(shell, row.EntryId).GetVisualDescendants().OfType<PmIcon>().Any(i => i.Name == "NetworkMark"), Is.False);
+        Assert.That(shell.Queue.Rows.Single(r => r.EntryId == row.EntryId).Entry!.TrackId, Is.EqualTo(5));
+        Assert.That(Row(shell, shell.Queue.Rows.Last(r => r.IsUpcoming).EntryId), Is.SameAs(other), "the other rows keep their controls");
+
+        string?[] Buttons() => [.. Row(shell, row.EntryId).GetVisualDescendants().OfType<Button>().Select(b => b.Name)];
+    }
+
+    [AvaloniaTest]
+    public async Task RowsShowTheirCovers_LoadedOnlyAroundTheScreen_AndTheNextTrackDoesNotBlink()
+    {
+        await using var shell = ShellHarness.Create(tracks: 60);
+        shell.Playback.Catalogue.WithArtwork = true;
+        shell.StartAlbum();
+        OpenQueue(shell);
+        Artwork Cover(QueueRow row) => Row(shell, row.EntryId).GetVisualDescendants().OfType<Artwork>().Single();
+        var next = shell.Queue.Rows.First(r => r.IsUpcoming);
+        ShellHarness.PumpUntil(() => Cover(next).Source is not null);
+
+        Assert.That(Cover(next).Source, Is.Not.Null);
+        Assert.That(shell.TrackInfo.Loaded, Has.Count.LessThan(30), "the rows far below are not loaded");
+        var heading = shell.View.Sheets.Current!.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Очередь");
+        Assert.That(shell.BoundsInWindow(Cover(next)).Left, Is.EqualTo(shell.BoundsInWindow(heading).Left).Within(.5));
+
+        // No other cover can load from here on: the row of the new current track takes the picture the list already has.
+        shell.TrackInfo.CoverGate = new TaskCompletionSource();
+        shell.Playback.Engine.Next();
+        shell.Pump();
+        var current = shell.Queue.Rows.Single(r => r.Kind == QueueRowKind.Current);
+        Assert.That(current.EntryId, Is.EqualTo(next.EntryId));
+        Assert.That(Cover(current).Source, Is.Not.Null);
+        shell.TrackInfo.CoverGate.SetResult();
+    }
+
+    [AvaloniaTest]
     public async Task ARadioHasNoAutoplay_AndInsertedTracksAreMarked()
     {
         await using var shell = ShellHarness.Create(tracks: 4, recommendations: true);
         shell.Playback.Engine.PlayContext(new QueueContext(new QueueSource("playlist", "5", "Дорога"), [1, 2, 3], ExposureIds: [0, 7, 0], Order: QueueOrder.App, Inserts: [1]));
-        ShellHarness.PumpUntil(() => shell.Queue.Rows.Count(r => r.IsTrack) == 3 && shell.Session.Track(3) is not null);
+        ShellHarness.PumpUntil(() => shell.Session.HasCurrent);
         OpenQueue(shell);
         var inserted = shell.Queue.Rows.Single(r => r.IsInserted);
         var row = Row(shell, inserted.EntryId);
@@ -459,6 +581,7 @@ public sealed class QueueSheetViewTests
         OpenMenu(shell, inserted.EntryId);
         Assert.That(shell.View.LastQueueRowMenu!.GetLogicalDescendants().OfType<Button>().Select(AutomationProperties.GetName), Does.Contain("Почему этот трек"));
         shell.View.CloseTopSheet();
+        shell.Pump();
 
         shell.Playback.Engine.PlayContext(new QueueContext(new QueueSource("my_radio", Title: "Моё радио"), [1, 2]));
         ShellHarness.PumpUntil(() => shell.Queue.Rows.Count(r => r.IsTrack) == 2);

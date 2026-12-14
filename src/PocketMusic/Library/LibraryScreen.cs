@@ -117,8 +117,6 @@ public sealed partial class LibraryScreen : Grid
         list.TemplateApplied += (_, e) =>
         {
             listScroller = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer");
-            if (listScroller is { } scroll)
-                ScrollIndicator.ShowWhileScrolling(scroll);
         };
         AutomationProperties.SetHeadingLevel(title, 1);
         this.Place(top, 0);
@@ -335,7 +333,7 @@ public sealed partial class LibraryScreen : Grid
         }
         else
         {
-            var header = titleBar = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), Margin = new(4, 0) };
+            var header = titleBar = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), Margin = new(4, 8, 4, 0) };
             header.Place(Ui.IconButton(Icons.ArrowBack, Strings.LibBack, () => actions.Shell?.HandleBack()), 0);
             title = Ui.Text("", "Title1", 2);
             AutomationProperties.SetHeadingLevel(title, 1);

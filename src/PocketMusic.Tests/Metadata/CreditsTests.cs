@@ -460,11 +460,12 @@ public sealed class CreditsTests
         var credits = (await rig.Credits.GetAsync(trackId)).Credits!.Credits;
         var radiohead = rig.Library.Read(c => c.Scalar<long>("SELECT id FROM artist WHERE name = 'Radiohead'"));
 
-        Assert.Multiple(async () =>
-        {
-            Assert.That(await rig.Credits.FindArtistAsync(credits.First(c => c.Name == "Radiohead")), Is.EqualTo(radiohead));
-            Assert.That(await rig.Credits.FindArtistAsync(new MbRecordingCredit(CreditGroup.Performers, "performer", "RADIOHEAD", null, [])), Is.EqualTo(radiohead), "by name without an MBID");
-            Assert.That(await rig.Credits.FindArtistAsync(credits.First(c => c.Name == "Nigel Godrich")), Is.Null, "the producer has no page in the library");
-        });
+        var named = credits.First(c => c.Name == "Radiohead");
+        var spelled = new MbRecordingCredit(CreditGroup.Performers, "performer", "RADIOHEAD", null, []);
+
+        var found = await rig.Credits.FindArtistsAsync([named, spelled, .. credits.Where(c => c.Name == "Nigel Godrich")]);
+
+        Assert.That(found, Is.EquivalentTo(new Dictionary<MbRecordingCredit, long> { [named] = radiohead, [spelled] = radiohead }),
+            "by MBID and by name without one; the producer has no page in the library");
     }
 }

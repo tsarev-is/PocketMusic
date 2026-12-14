@@ -174,6 +174,9 @@ public sealed class SearchGoldenTests
     [TestCase("ьгыу", "Muse")]
     [TestCase("radiohed", "Radiohead")]
     [TestCase("земфра", "Земфира")]
+    [TestCase("zepelin", "Led Zeppelin")]
+    [TestCase("beatels", "The Beatles")]
+    [TestCase("наутилс", "Наутилус Помпилиус")]
     [TestCase("head", "Radiohead")]
     public async Task Artist_IsFoundByNormalisedTranslitLayoutTypoAndSubstringQueries(string query, string artist)
     {

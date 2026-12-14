@@ -81,7 +81,7 @@ public static class ActionMenu
             }
             foreach (var action in group)
             {
-                var row = Ui.Row(action.Label, () =>
+                var row = Ui.SheetRow(action.Label, () =>
                 {
                     if (!host.TryCloseTop()) return;
                     if (action.Execute() is { } result) messages.Show(result);
