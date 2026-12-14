@@ -13,6 +13,7 @@ using Avalonia.Threading;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Text;
+using PocketMusic.Player;
 using PocketMusic.Resources;
 
 namespace PocketMusic.DesignSystem.Controls;
@@ -33,6 +34,10 @@ public sealed class TrackRow : TemplatedControl
     private readonly StackPanel badges = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly Artwork artwork = new();
     private readonly Equalizer equalizer = new();
+    private readonly Border sign;
+    private PlaybackSession? player;
+    private long? trackId;
+    private TrackState? playing;
     private readonly Button more;
     private readonly Border stripe = new();
     private readonly TranslateTransform translate = new();
@@ -114,6 +119,25 @@ public sealed class TrackRow : TemplatedControl
     public TrackRowModel Model { get => GetValue(ModelProperty); set => SetValue(ModelProperty, value); }
 
     /// <summary>
+    /// Gets or sets the track the row stands for, a negative number for one outside the collection. With it the row marks itself while the
+    /// track plays or stands paused, so the list neither follows the playback nor is built again for it.
+    /// </summary>
+    public long? TrackId
+    {
+        get => trackId;
+        set
+        {
+            trackId = value;
+            FollowPlayer();
+        }
+    }
+
+    /// <summary>
+    /// Gets whether the track plays, for the sign, the title and the spoken name.
+    /// </summary>
+    internal TrackState State => playing ?? Model.State;
+
+    /// <summary>
     /// Controls whether playback and row menu actions are available.
     /// </summary>
     public bool ShowActions
@@ -186,7 +210,8 @@ public sealed class TrackRow : TemplatedControl
         time.Margin = new Thickness(8, 0);
         time.Name = "TrackDuration";
         more = Ui.IconButton(Icons.MoreVert, "", () => MenuRequested?.Invoke());
-        foreach (var leading in new Control[] { artwork, number, equalizer })
+        sign = new Border { Child = equalizer, CornerRadius = artwork.CornerRadius, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var leading in new Control[] { artwork, number, sign })
         {
             leading.Margin = new Thickness(0, 0, 12, 0);
             layout.Place(leading, 1);
@@ -215,7 +240,7 @@ public sealed class TrackRow : TemplatedControl
             layout.Height = double.NaN;
             layout.RowDefinitions = new("*,Auto,Auto,Auto,*");
             layout.RowDefinitions[0].MinHeight = layout.RowDefinitions[4].MinHeight = 8;
-            foreach (var visual in new Control[] { play, stripe, number, artwork, equalizer, more })
+            foreach (var visual in new Control[] { play, stripe, number, artwork, sign, more })
                 Grid.SetRowSpan(visual, 5);
             title.Name = "AlbumTrackTitle";
             title.MaxLines = 2;
@@ -225,7 +250,7 @@ public sealed class TrackRow : TemplatedControl
         layout.Place(more, 6);
         Grid.SetRowSpan(timing, layout.RowDefinitions.Count);
         Grid.SetRowSpan(more, layout.RowDefinitions.Count);
-        foreach (var visual in new Control[] { title, subtitle, badges, time, number, equalizer, artwork })
+        foreach (var visual in new Control[] { title, subtitle, badges, time, number, sign, artwork })
         {
             visual.IsHitTestVisible = false;
             if (visual != time) visual.RenderTransform = translate;
@@ -239,7 +264,20 @@ public sealed class TrackRow : TemplatedControl
         play.AddHandler(PointerMovedEvent, Move, RoutingStrategies.Tunnel);
         play.AddHandler(PointerReleasedEvent, Release, RoutingStrategies.Tunnel);
         play.PointerCaptureLost += (_, _) => Cancel();
-        DetachedFromVisualTree += (_, _) => { Cancel(); ResetPosition(); };
+        AttachedToVisualTree += (_, _) =>
+        {
+            player = Ui.Service<PlaybackSession>();
+            if (player is null) return;
+            player.PlayingChanged += FollowPlayer;
+            FollowPlayer();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            Cancel();
+            ResetPosition();
+            player?.PlayingChanged -= FollowPlayer;
+            player = null;
+        };
         Refresh();
     }
 
@@ -380,7 +418,6 @@ public sealed class TrackRow : TemplatedControl
         time.Text = time.IsVisible ? TextFormat.TrackTime(model.Duration) : "";
         number.Text = TextFormat.Number(model.Number);
         artwork.IsVisible = model.Variant != RowVariant.Album;
-        number.IsVisible = !artwork.IsVisible && model.State == TrackState.Idle;
         if (handle == null && model.Variant == RowVariant.Queue)
         {
             handle = Ui.IconButton(Icons.DragHandle, Strings.QueueHandle, () => ReorderRequested?.Invoke());
@@ -390,9 +427,32 @@ public sealed class TrackRow : TemplatedControl
         }
         if (handle != null) handle.IsVisible = model.Variant == RowVariant.Queue;
         (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
-        equalizer.State = model.State;
         Opacity = model.UnavailableReason == null ? 1 : .5;
-        bool active = model.State != TrackState.Idle;
+        AutomationProperties.SetName(more, string.Format(Strings.More, model.Title));
+        ShowState();
+    }
+
+    // Every row on the screen hears of a new track; only the one that stops and the one that starts change.
+    private void FollowPlayer()
+    {
+        var next = player is null ? playing : trackId is { } id ? player.StateOf(id) : (TrackState?)null;
+        if (next == playing) return;
+        playing = next;
+        ShowState();
+    }
+
+    // The sign takes the place of the number, or lies over the cover on a shade that keeps it readable.
+    private void ShowState()
+    {
+        var overCover = artwork.IsVisible;
+        bool active = State != TrackState.Idle;
+        number.IsVisible = !overCover && !active;
+        sign.IsVisible = active;
+        sign.Width = overCover ? artwork.Width : number.Width;
+        sign.Height = overCover ? artwork.Height : double.NaN;
+        sign.Background = overCover ? CoverShade : null;
+        equalizer.OverCover = overCover;
+        equalizer.State = State;
         if (activeTitle != active)
         {
             titleBrush?.Dispose();
@@ -400,11 +460,15 @@ public sealed class TrackRow : TemplatedControl
             activeTitle = active;
         }
         UpdatePlayName();
-        AutomationProperties.SetName(more, string.Format(Strings.More, model.Title));
     }
 
-    private void UpdatePlayName() =>
-        AutomationProperties.SetName(play, collectionMark?.IsMarked == true ? $"{Model.Speech}, {CollectionMark.AccessibleName}" : Model.Speech);
+    private static readonly IBrush CoverShade = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)).ToImmutable();
+
+    private void UpdatePlayName()
+    {
+        var speech = (playing is null ? Model : Model with { State = State }).Speech;
+        AutomationProperties.SetName(play, collectionMark?.IsMarked == true ? $"{speech}, {CollectionMark.AccessibleName}" : speech);
+    }
 
     private void Press(object? sender, PointerPressedEventArgs args)
     {

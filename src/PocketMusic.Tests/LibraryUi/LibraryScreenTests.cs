@@ -391,7 +391,7 @@ public sealed partial class LibraryScreenTests
         list.ScrollIntoView(list.ItemCount - 1);
         h.Pump();
         var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
-        ShellHarness.RunUntil(() => scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Hidden);
+        ShellHarness.RunUntil(() => !ScrollIndicatorTests.Shown(scroll));
         var line = (ScaleTransform)h.Get<Border>("MiniProgress").RenderTransform!;
         var changes = 0;
         line.PropertyChanged += (_, _) => changes++;
@@ -440,12 +440,41 @@ public sealed partial class LibraryScreenTests
         h.Pump();
         Assert.That(small.IsVisible, Is.True);
         var scrollViewer = list.GetVisualDescendants().OfType<ScrollViewer>().First();
-        Assert.That(scrollViewer.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Auto), "the bar shows while the list scrolls");
-        ShellHarness.RunUntil(() => scrollViewer.VerticalScrollBarVisibility == ScrollBarVisibility.Hidden);
-        Assert.That(scrollViewer.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
+        Assert.That(ScrollIndicatorTests.Shown(scrollViewer), Is.True, "the bar shows while the list scrolls");
+        ShellHarness.RunUntil(() => !ScrollIndicatorTests.Shown(scrollViewer));
         h.Click(Button(root, "Ещё"));
         h.Click(Button(h.View.Sheets, "Выбрать"));
         Assert.That(root.Model.Selecting, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task TheAlbumMarksTheTrackThatPlays_AndMovesTheMarkWithoutRebuildingTheList()
+    {
+        await using var h = Start(height: 1400);
+        var original = App.Services;
+        using var provider = new ServiceCollection().AddSingleton(h.Session).BuildServiceProvider();
+        App.Services = provider;
+        try
+        {
+            h.Navigator.Open(new AlbumRef(1));
+            Rendered(h, "Album 1");
+            h.View.FinishTransitions();
+            h.Pump();
+            var rows = Screen(h).GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.TrackRow>().ToList();
+            var ids = rows.Select(r => ((ListRow)r.Tag!).Id).ToArray();
+            Assert.That(ids, Has.Length.GreaterThan(1));
+
+            h.Playback.Engine.PlayContext(new(new("album", "1", "Album 1"), ids));
+            h.Pump();
+            Assert.That(Playing(), Is.EqualTo(new[] { ids[0] }));
+            h.Playback.Engine.Next();
+            h.Pump();
+            Assert.That(Playing(), Is.EqualTo(new[] { ids[1] }));
+            Assert.That(Screen(h).GetVisualDescendants().OfType<PocketMusic.DesignSystem.Controls.TrackRow>(), Is.EqualTo(rows), "the same rows");
+
+            long[] Playing() => [.. rows.Where(r => r.State == Core.Presentation.TrackState.Playing).Select(r => ((ListRow)r.Tag!).Id)];
+        }
+        finally { App.Services = original; }
     }
 
     [AvaloniaTest]
@@ -1408,7 +1437,7 @@ public sealed partial class LibraryScreenTests
         h.Navigator.Open(new AlbumRef(1));
         var heart = (PmIcon)Button(Screen(h), PocketMusic.Resources.Strings.FavoriteRemoveAction).Content!;
         Assert.That((heart.Text, heart.IsFilled), Is.EqualTo((Icons.Favorite, true)));
-        Assert.That(heart.Foreground, Is.EqualTo(heart.FindResource("Accent")));
+        Assert.That(heart.Foreground, Is.EqualTo(heart.FindResource(heart.ActualThemeVariant, "Accent")));
     }
 
     [AvaloniaTest]

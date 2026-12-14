@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On a mobile network with «Только по Wi-Fi» on, a download asks at once: «Скачать сейчас», «Подождать Wi-Fi» or always over the mobile network. Before, it looked started and waited silently in «Загрузки». A touch on a waiting track asks again.
 - «Поделиться» in «Сейчас играет» and in the track menus sends a track to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
 - Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
+- The track that plays now is marked in every list of tracks: its title takes the accent and small bars stand in place of the number or over the cover. The rows of «Очередь» show the covers.
 
 ### Changed
 
@@ -24,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.
 - The search for new artists no longer waits for the next night when the phone had no Wi-Fi between three and six: it also runs by day while the app is closed.
 - The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
+- Every list, page and sheet has the same thin scroll line, only while it moves; the queue no longer shows a wide scroll bar with arrows. The rows of sheets stand level with the heading, and «Таймер сна» and «Скорость» mark the value in use.
 
 ### Fixed
 
@@ -34,6 +36,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A touch on the artist, the title or the source in «Сейчас играет» and on the artist of an album is marked by a rectangle around the text instead of a large circle.
 - Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
 - A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
+- While a preview is being loaded, pause cancels it, and the buttons and swipes no longer switch the music that plays under it.
+- A track in the queue that has just been downloaded loses the mark and the buttons of a track from the network at once.
+- In the light theme the seek bar, ♥ and the other marks of «Сейчас играет» had a dark accent on its dark background. «О треке» names the user and the file of a track from Soulseek instead of a long code.
 
 ## [0.13.0] - 2026-12-13
 

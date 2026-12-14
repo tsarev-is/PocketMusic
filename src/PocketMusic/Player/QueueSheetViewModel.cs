@@ -4,8 +4,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
 
 namespace PocketMusic.Player;
@@ -104,20 +106,51 @@ public sealed record QueueRow(QueueRowKind Kind, string Text, string? Secondary 
     public bool CanMoveDown { get; set; }
 
     /// <summary>
-    /// Gets whether two rows show the same thing, wherever they stand.
+    /// Gets what the row is, whatever it shows.
+    /// </summary>
+    internal (QueueRowKind Kind, long EntryId) Key => (Kind, EntryId);
+
+    /// <summary>
+    /// Gets what the row shows and which track its buttons work on, without its position: a downloaded track keeps its entry and its
+    /// title, and still is another track without the mark and the buttons of the network.
+    /// </summary>
+    private (string Text, string? Secondary, long? TrackId, bool IsNetwork, bool IsInserted, string? Cover, PlaceholderArt? Placeholder) Content =>
+        (Text, Secondary, Entry?.TrackId, IsNetwork, IsInserted, Cover, Placeholder);
+
+    /// <summary>
+    /// Gets whether one control can show both rows, wherever they stand.
     /// </summary>
     /// <param name="other">
     /// The other row.
     /// </param>
     /// <returns>
-    /// <see langword="true"/> when one control can show both.
+    /// <see langword="true"/> when the rows look the same.
     /// </returns>
-    public bool ShowsTheSame(QueueRow other) => Key == other.Key;
+    internal bool LooksLike(QueueRow other) => Content == other.Content;
 
     /// <summary>
-    /// Gets what the row shows, without its position.
+    /// Takes over the place of a row that looks the same.
     /// </summary>
-    internal (QueueRowKind Kind, string Text, string? Secondary, long EntryId) Key => (Kind, Text, Secondary, EntryId);
+    /// <param name="other">
+    /// The new row.
+    /// </param>
+    internal void TakePlaceOf(QueueRow other)
+    {
+        Entry = other.Entry;
+        UpcomingIndex = other.UpcomingIndex;
+        CanMoveUp = other.CanMoveUp;
+        CanMoveDown = other.CanMoveDown;
+    }
+
+    /// <summary>
+    /// Gets the hash of the cover of a track row, if its album has one.
+    /// </summary>
+    internal string? Cover { get; init; }
+
+    /// <summary>
+    /// Gets the picture that stands in for the cover.
+    /// </summary>
+    internal PlaceholderArt? Placeholder { get; init; }
 
     /// <summary>
     /// Gets whether the row is a track.
@@ -132,7 +165,7 @@ public sealed record QueueRow(QueueRowKind Kind, string Text, string? Secondary 
     /// <summary>
     /// The entry of a track row, for the reason the app chose it.
     /// </summary>
-    internal QueueEntry? Entry { get; init; }
+    internal QueueEntry? Entry { get; set; }
 
     /// <summary>
     /// Gets whether the track is outside the collection and plays by a stream.
@@ -168,6 +201,12 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     private (long Removed, long Neighbour)? _focusAfterRemove;
     private List<long>? _dragOrder;
     private NetworkTrackRefusal _refusal;
+    private readonly Dictionary<long, PlaybackTrack> _seen = [];
+    private PlaybackQueue? _shown;
+    private object? _viewer;
+    private bool _loading;
+    private bool _loadAgain;
+    private bool _factsChanged;
 
     [ObservableProperty]
     private bool _isHistoryExpanded;
@@ -207,13 +246,6 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
         _announcer = announcer;
         _haptics = haptics;
         Save = save;
-        session.PropertyChanged += OnSessionChanged;
-        if (network is not null)
-        {
-            network.Changed += OnNetworkChanged;
-        }
-
-        Rebuild();
     }
 
     /// <summary>
@@ -253,14 +285,47 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     public int CurrentRowIndex => Rows.Select((row, index) => (row, index)).FirstOrDefault(pair => pair.row.Kind == QueueRowKind.Current, (null!, 0)).Item2;
 
     /// <summary>
-    /// The sheet was opened: collapse «Было» and show the current row.
+    /// Gets the source of the covers of the rows.
     /// </summary>
-    public void Opened()
+    internal ITrackInfoSource Covers => _session.Tracks;
+
+    /// <summary>
+    /// A list of the queue came on the screen: collapse «Было», show the current row and follow the queue until <see cref="Closed"/>.
+    /// </summary>
+    /// <param name="viewer">
+    /// The list.
+    /// </param>
+    internal void Opened(object viewer)
     {
+        if (_viewer is null)
+        {
+            _session.PropertyChanged += OnSessionChanged;
+            _session.TracksChanged += OnTracksChanged;
+            if (Network is not null)
+            {
+                Network.Changed += OnNetworkChanged;
+            }
+        }
+
+        _viewer = viewer;
         IsHistoryExpanded = false;
         Rebuild();
         _ = LoadTracksAsync();
         ScrollToRequested?.Invoke(CurrentRowIndex);
+    }
+
+    /// <summary>
+    /// The list left the screen: nobody looks at the rows, so the queue is not followed any more and the next opening builds them anew.
+    /// </summary>
+    /// <param name="viewer">
+    /// The list; one that a newer list replaced changes nothing.
+    /// </param>
+    internal void Closed(object viewer)
+    {
+        if (ReferenceEquals(_viewer, viewer))
+        {
+            Dispose();
+        }
     }
 
     /// <summary>
@@ -409,11 +474,17 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        _viewer = null;
         _session.PropertyChanged -= OnSessionChanged;
+        _session.TracksChanged -= OnTracksChanged;
         if (Network is not null)
         {
             Network.Changed -= OnNetworkChanged;
         }
+
+        _seen.Clear();
+        _announceEntry = null;
+        _focusAfterRemove = null;
     }
 
     // Only a lost or returned network changes the rows; their buttons follow ♥ and the downloads themselves.
@@ -429,7 +500,8 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
 
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(PlaybackSession.State))
+        // The state comes with every tick of the position; the rows show only the queue.
+        if (e.PropertyName == nameof(PlaybackSession.State) && !ReferenceEquals(_shown, _session.Queue))
         {
             Rebuild();
             AnnounceMove(_session.Queue.Upcoming.ToList());
@@ -438,36 +510,85 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
         }
     }
 
+    // New tags or a cover of a track: the row keeps what it shows until the new facts are read.
+    private void OnTracksChanged(IReadOnlyCollection<long> tracks)
+    {
+        if (tracks.Any(_seen.ContainsKey))
+        {
+            _factsChanged = true;
+            _ = LoadTracksAsync();
+        }
+    }
+
     private async Task LoadTracksAsync()
     {
-        var queue = _session.Queue;
-        var ids = queue.History.TakeLast(IsHistoryExpanded ? HistoryLimit : 0).Concat(queue.Entries.Skip(Math.Max(0, queue.CurrentIndex)))
-            .Select(entry => entry.TrackId).Where(id => _session.Track(id) is null).ToList();
-        if (ids.Count == 0)
+        // One read at a time: what changed meanwhile is read after it.
+        _loadAgain = true;
+        if (_loading)
         {
             return;
         }
 
-        await _session.EnsureTracksAsync(ids);
-        Avalonia.Threading.Dispatcher.UIThread.Post(Rebuild);
+        _loading = true;
+        try
+        {
+            while (_loadAgain && _viewer is not null)
+            {
+                _loadAgain = false;
+                var changed = _factsChanged;
+                _factsChanged = false;
+                var queue = _session.Queue;
+                var ids = queue.History.TakeLast(IsHistoryExpanded ? HistoryLimit : 0).Concat(queue.Entries.Skip(Math.Max(0, queue.CurrentIndex)))
+                    .Select(entry => entry.TrackId).Where(id => _session.Track(id) is null).ToList();
+                if (ids.Count == 0 && !changed)
+                {
+                    continue;
+                }
+
+                await _session.EnsureTracksAsync(ids);
+                if (_viewer is not null)
+                {
+                    Rebuild();
+                }
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private PlaybackTrack? Facts(long trackId)
+    {
+        if (_session.Track(trackId) is not { } track)
+        {
+            return _seen.GetValueOrDefault(trackId);
+        }
+
+        _seen[trackId] = track;
+        return track;
     }
 
     private QueueRow Track(QueueEntry entry, QueueRowKind kind, int upcomingIndex = -1, bool up = false, bool down = false)
     {
-        var track = _session.Track(entry.TrackId);
+        var track = Facts(entry.TrackId);
         var artist = track?.Artist;
         if (entry.IsNetwork && kind != QueueRowKind.History && NetworkTrackTexts.Refusal(_refusal) is { } refusal && !(track?.NetworkId is { } id && Network?.IsReady(id) == true))
         {
             artist = string.IsNullOrEmpty(artist) ? refusal : artist + " · " + refusal;
         }
 
-        return new(kind, track?.Title ?? string.Empty, artist, entry.EntryId) { Entry = entry, UpcomingIndex = upcomingIndex, CanMoveUp = up, CanMoveDown = down };
+        return new(kind, track?.Title ?? string.Empty, artist, entry.EntryId)
+        {
+            Entry = entry, UpcomingIndex = upcomingIndex, CanMoveUp = up, CanMoveDown = down,
+            Cover = track?.ArtworkHash, Placeholder = track is null ? null : ArtworkPlaceholders.ForTrack(entry.TrackId, track.ReleaseId),
+        };
     }
 
     private void Rebuild()
     {
         _refusal = Network?.Refusal ?? NetworkTrackRefusal.None;
-        var queue = _session.Queue;
+        var queue = _shown = _session.Queue;
         var rows = new List<QueueRow>();
         var history = queue.History.ToList();
         if (history.Count > 0)
@@ -521,11 +642,12 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
                 queue.CanMoveUp(queue.CurrentIndex + 1 + own + i), queue.CanMoveDown(queue.CurrentIndex + 1 + own + i))));
         }
 
-        Replace(rows);
+        // A row that still shows the same thing keeps its control; a move touches one row, not the whole tail.
+        KeyedRows.Apply(Rows, rows, row => row.Key, (shown, next) => shown.LooksLike(next), (shown, next) => shown.TakePlaceOf(next));
         IsAutoplayOn = queue.Autoplay;
         CanClear = own > 0;
         var remaining = queue.Entries.Skip(Math.Max(0, queue.CurrentIndex)).Take(queue.Current is null ? 0 : own + 1).ToList();
-        var duration = TimeSpan.FromMilliseconds(remaining.Sum(entry => _session.Track(entry.TrackId)?.DurationMs ?? 0));
+        var duration = TimeSpan.FromMilliseconds(remaining.Sum(entry => Facts(entry.TrackId)?.DurationMs ?? 0));
         TotalText = remaining.Count == 0 ? string.Empty : ShellTexts.QueueTotal(remaining.Count, duration);
         OnPropertyChanged(nameof(CanSave));
     }
@@ -557,58 +679,5 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
         _announceEntry = null;
         _announcer?.Announce(ShellTexts.QueuePosition(position + 1, upcoming.Count));
         FocusRequested?.Invoke(entryId);
-    }
-
-    /// <summary>
-    /// Brings <see cref="Rows"/> to the new rows by entries: a row that still shows the same thing keeps its place in the
-    /// collection and so its control, only its position data follow; a move touches one row, not the whole tail.
-    /// </summary>
-    /// <param name="rows">
-    /// The new rows.
-    /// </param>
-    private void Replace(List<QueueRow> rows)
-    {
-        var kept = rows.Select(row => row.Key).ToHashSet();
-        for (var i = Rows.Count - 1; i >= 0; i--)
-        {
-            if (!kept.Contains(Rows[i].Key))
-            {
-                Rows.RemoveAt(i);
-            }
-        }
-
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var row = rows[i];
-            var at = -1;
-            for (var j = i; j < Rows.Count; j++)
-            {
-                if (Rows[j].ShowsTheSame(row))
-                {
-                    at = j;
-                    break;
-                }
-            }
-
-            if (at < 0)
-            {
-                Rows.Insert(i, row);
-                continue;
-            }
-
-            if (at != i)
-            {
-                Rows.Move(at, i);
-            }
-
-            Rows[i].UpcomingIndex = row.UpcomingIndex;
-            Rows[i].CanMoveUp = row.CanMoveUp;
-            Rows[i].CanMoveDown = row.CanMoveDown;
-        }
-
-        while (Rows.Count > rows.Count)
-        {
-            Rows.RemoveAt(Rows.Count - 1);
-        }
     }
 }

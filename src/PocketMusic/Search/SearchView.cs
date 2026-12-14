@@ -715,6 +715,7 @@ public sealed partial class SearchView : Grid
     {
         var row = new TrackRow
         {
+            TrackId = track.Id,
             Model = new TrackRowModel(track.Title, track.Artist, track.Album, TimeSpan.FromMilliseconds(track.DurationMs),
                 RowVariant.Library, UnavailableReason: track.IsMissing ? Strings.FileMissing : null),
         };

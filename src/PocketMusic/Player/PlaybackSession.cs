@@ -43,6 +43,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private (string Ref, string Path)? _previewCover;
     private readonly Core.Preview.PreviewController? _previews;
     private (string Title, string Artist)? _pending;
+    private (long? TrackId, TrackState State) _playing;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCurrent), nameof(IsPlaying), nameof(IsLoading), nameof(ShowsPause), nameof(Queue), nameof(IsPreview), nameof(IsRadio), nameof(Radio), nameof(Title), nameof(Artist), nameof(ArtistLine), nameof(DurationMs), nameof(Progress))]
@@ -119,6 +120,16 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     public event Action<bool>? TrackChanged;
 
     /// <summary>
+    /// Raised when another track of the queue sounds, or the same one starts or pauses: the rows of the lists ask <see cref="StateOf"/> again.
+    /// </summary>
+    public event Action? PlayingChanged;
+
+    /// <summary>
+    /// Raised when the library changed tracks: what was read about them before is out of date.
+    /// </summary>
+    public event Action<IReadOnlyCollection<long>>? TracksChanged;
+
+    /// <summary>
     /// Raised on the UI thread for every playback message.
     /// </summary>
     public event Action<PlaybackMessage>? Message;
@@ -129,6 +140,11 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     public IPlaybackService Playback { get; }
 
     /// <summary>
+    /// Gets the source of the facts and the covers of tracks.
+    /// </summary>
+    internal ITrackInfoSource Tracks => _tracks;
+
+    /// <summary>
     /// Gets whether a track is selected (the queue is not empty).
     /// </summary>
     public bool HasCurrent => _pending is not null || State.Episode is not null || State.Queue.Current is not null || State.Preview is not null || State.Radio is not null;
@@ -137,6 +153,11 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <see langword="true"/> while a fragment of a found copy plays instead of the queue (the queue itself is untouched).
     /// </summary>
     public bool IsPreview => State.Preview is not null;
+
+    /// <summary>
+    /// <see langword="true"/> while a pressed preview still looks for its stream: the players show it, and the music under it goes on.
+    /// </summary>
+    public bool IsPreviewPending => _pending is not null;
 
     /// <summary>
     /// <see langword="true"/> while a station plays instead of the queue (the queue itself is kept for later).
@@ -170,10 +191,16 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     public bool ShowsPause => _pending is not null || (State.Radio is { } radio ? radio.Wanted : State.IsPlaying || State.IsLoading);
 
     /// <summary>
-    /// Gets whether «следующий» does anything: at the end of an album without autoplay or repeat nothing follows.
+    /// Gets whether «следующий» does anything: at the end of an album without autoplay or repeat nothing follows, and a preview that
+    /// loads has nothing after it either.
     /// </summary>
-    public bool CanSkipNext => _pending is not null || State.Episode is not null || State.Preview is not null
-        || (State.Radio is { } radio ? radio.CanSkip : State.Queue.CanSkipNext);
+    public bool CanSkipNext => _pending is null && (State.Episode is not null || State.Preview is not null
+        || (State.Radio is { } radio ? radio.CanSkip : State.Queue.CanSkipNext));
+
+    /// <summary>
+    /// Gets whether «предыдущий» does anything.
+    /// </summary>
+    public bool CanSkipPrevious => _pending is null && (State.Radio?.CanSkip ?? true);
 
     /// <summary>
     /// Gets the queue.
@@ -204,6 +231,47 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// Set before a switch by a swipe or a button, so the next track change is not taken for an automatic one.
     /// </summary>
     internal bool ManualChangePending { get; set; }
+
+    /// <summary>
+    /// Gets whether a track is the one the queue plays now. During a preview, a station or an episode no track of the queue is.
+    /// </summary>
+    /// <param name="trackId">
+    /// Track ID.
+    /// </param>
+    /// <returns>
+    /// The state to mark its rows with.
+    /// </returns>
+    public TrackState StateOf(long trackId) => _playing.TrackId == trackId ? _playing.State : TrackState.Idle;
+
+    /// <summary>
+    /// The button «играть/пауза» of every player: a preview that still loads is cancelled, anything else plays or pauses.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the command is sent.
+    /// </returns>
+    public Task TogglePlaybackAsync() =>
+        _pending is not null ? _previews!.CloseAsync() : ShowsPause ? Playback.Pause() : Playback.Play();
+
+    /// <summary>
+    /// The buttons and the swipes «следующий» and «предыдущий». While a preview loads they do nothing: the queue under it is not what the
+    /// player shows.
+    /// </summary>
+    /// <param name="next">
+    /// The direction.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the command is sent.
+    /// </returns>
+    public Task SkipAsync(bool next)
+    {
+        if (_pending is not null)
+        {
+            return Task.CompletedTask;
+        }
+
+        ManualChangePending = true;
+        return next ? Playback.Next() : Playback.Previous();
+    }
 
     /// <summary>
     /// Gets a known track by ID.
@@ -323,6 +391,8 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
                 _changedAt[id] = _libraryRevision;
             }
 
+            TracksChanged?.Invoke(change.TrackIds);
+
             // During a preview the queue's cover comes back when the preview ends, read afresh then.
             if (State.Episode is null && State.Preview is null && State.Radio is null && State.Queue.Current?.TrackId is { } current && change.TrackIds.Contains(current))
             {
@@ -346,6 +416,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         State = state;
         PositionMs = state.PositionMs;
         UpdatePoll();
+        UpdatePlaying();
 
         if (withoutCover)
         {
@@ -387,6 +458,17 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             TrackChanged?.Invoke(!initial && !manual);
 
         ReadCurrent(id);
+    }
+
+    private void UpdatePlaying()
+    {
+        var track = State.Preview is null && State.Radio is null && State.Episode is null ? State.Queue.Current?.TrackId : null;
+        var playing = (track, track is null ? TrackState.Idle : State.IsPlaying || State.IsLoading ? TrackState.Playing : TrackState.Paused);
+        if (_playing != playing)
+        {
+            _playing = playing;
+            PlayingChanged?.Invoke();
+        }
     }
 
     private void ReadCurrent(long trackId)

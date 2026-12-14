@@ -264,7 +264,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Gets the negative number of the current track when it is outside the collection and plays by a stream.
     /// </summary>
-    public long? NetworkTrack => !Session.IsRadio && !Session.IsPreview && Session.State.Episode is null && Session.Queue.Current is { IsNetwork: true } current ? current.TrackId : null;
+    public long? NetworkTrack => !Session.IsRadio && !Session.IsPreview && !Session.IsPreviewPending && Session.State.Episode is null && Session.Queue.Current is { IsNetwork: true } current ? current.TrackId : null;
 
     /// <summary>
     /// <see langword="true"/> while a station plays: «В эфире» replaces the seek bar, the controls of a queue are hidden.
@@ -363,28 +363,17 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Plays or pauses.
     /// </summary>
-    public void PlayPause()
-    {
-        _ = Session.ShowsPause ? Session.Playback.Pause() : Session.Playback.Play();
-    }
+    public void PlayPause() => _ = Session.TogglePlaybackAsync();
 
     /// <summary>
     /// The button or the swipe «следующий».
     /// </summary>
-    public void Next()
-    {
-        Session.ManualChangePending = true;
-        _ = Session.Playback.Next();
-    }
+    public void Next() => _ = Session.SkipAsync(next: true);
 
     /// <summary>
     /// The button or the swipe «предыдущий».
     /// </summary>
-    public void Previous()
-    {
-        Session.ManualChangePending = true;
-        _ = Session.Playback.Previous();
-    }
+    public void Previous() => _ = Session.SkipAsync(next: false);
 
     /// <summary>
     /// A swipe over the cover past the threshold.
@@ -394,15 +383,13 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </param>
     public void Swiped(bool next)
     {
+        if (Session.IsPreviewPending)
+        {
+            return;
+        }
+
         _haptics?.Perform(Haptic.Confirm);
-        if (next)
-        {
-            Next();
-        }
-        else
-        {
-            Previous();
-        }
+        _ = Session.SkipAsync(next);
     }
 
     /// <summary>
@@ -413,8 +400,8 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </returns>
     public Task DoubleTapCoverAsync()
     {
-        // A station is no track: the saved track of the queue behind it is not touched.
-        if (IsRadio || Session.State.Episode is not null)
+        // A station or a preview that loads is no track of the queue: the one behind it is not touched.
+        if (IsRadio || Session.IsPreviewPending || Session.State.Episode is not null)
             return Task.CompletedTask;
         HeartRequested?.Invoke();
         return Favorite.AddFromDoubleTapAsync();
@@ -531,11 +518,6 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </param>
     public void OpenLayer(NowPlayingLayer layer)
     {
-        if (layer == NowPlayingLayer.Queue)
-        {
-            Queue.Opened();
-        }
-
         LayerRequested?.Invoke(layer, Session.Queue.Current?.TrackId);
     }
 

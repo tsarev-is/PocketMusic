@@ -1323,7 +1323,6 @@ public sealed class ShellView : UserControl, IShellSurface
                 var list = new QueueSheetView(nowPlaying.Queue);
                 list.RowMenuRequested += (row, source) => ShowQueueRowMenu(nowPlaying, row, source);
                 _sheets.Show(PlayerSheets.Queue(nowPlaying.Queue, _sheets, list), _nowPlaying?.FindControl<Button>("QueueButton"));
-                nowPlaying.Queue.Opened();
                 break;
             }
 
@@ -1519,8 +1518,8 @@ public sealed class ShellView : UserControl, IShellSurface
         var title = new SheetTitle(Ui.Text(CarModeTexts.Question, "Title2"), Ui.Text(question.Name, "Body", 2),
             $"{CarModeTexts.Question} {question.Name}");
         var choices = new StackPanel();
-        choices.Children.Add(Ui.Row(CarModeTexts.Yes, () => _ = controller.AnswerAsync(question, true)));
-        choices.Children.Add(Ui.Row(CarModeTexts.No, () => _ = controller.AnswerAsync(question, false)));
+        choices.Children.Add(Ui.SheetRow(CarModeTexts.Yes, () => _ = controller.AnswerAsync(question, true)));
+        choices.Children.Add(Ui.SheetRow(CarModeTexts.No, () => _ = controller.AnswerAsync(question, false)));
         _carQuestion = new BottomSheet(title, choices) { Name = "CarQuestion" };
         _sheets.Show(_carQuestion);
     }

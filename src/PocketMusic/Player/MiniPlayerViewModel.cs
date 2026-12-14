@@ -122,24 +122,20 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Plays or pauses.
     /// </summary>
-    public void PlayPause()
-    {
-        _ = Session.ShowsPause ? Session.Playback.Pause() : Session.Playback.Play();
-    }
+    public void PlayPause() => _ = Session.TogglePlaybackAsync();
 
     /// <summary>
     /// The button «следующий».
     /// </summary>
     public void Next()
     {
-        if (Session.IsPreview)
+        if (Session is { IsPreview: true, IsPreviewPending: false })
         {
             DownloadPreview();
             return;
         }
 
-        Session.ManualChangePending = true;
-        _ = Session.Playback.Next();
+        _ = Session.SkipAsync(next: true);
     }
 
     /// <summary>
@@ -150,14 +146,13 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </param>
     public void Swiped(bool next)
     {
-        if (Session.IsPreview)
+        if (Session.IsPreview || Session.IsPreviewPending)
         {
             return;
         }
 
         _haptics?.Perform(Haptic.Confirm);
-        Session.ManualChangePending = true;
-        _ = next ? Session.Playback.Next() : Session.Playback.Previous();
+        _ = Session.SkipAsync(next);
     }
 
     /// <summary>
@@ -178,7 +173,7 @@ public sealed partial class MiniPlayerViewModel : ObservableObject, IDisposable
     /// </summary>
     public void ShowMenu()
     {
-        if (_menu is not null && !Session.IsPreview && !Session.IsRadio && Session.State.Episode is null && Session.Queue.Current is { } current)
+        if (_menu is not null && !Session.IsPreview && !Session.IsPreviewPending && !Session.IsRadio && Session.State.Episode is null && Session.Queue.Current is { } current)
         {
             _menu.Show(current.TrackId, TrackMenuContext.NowPlaying);
         }

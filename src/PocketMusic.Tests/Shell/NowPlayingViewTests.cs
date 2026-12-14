@@ -222,12 +222,13 @@ public sealed class NowPlayingViewTests
         var control = shell.Get<Control>("QueueRow" + row.EntryId);
         Assert.That(AutomationProperties.GetName(control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueuePlay")), Is.EqualTo("Трек сети 1, Чужой, из сети"));
         Assert.That(control.GetVisualDescendants().OfType<PmIcon>().Any(i => i.Name == "NetworkMark"), Is.True);
-        Assert.That(control.GetVisualDescendants().OfType<Button>().Select(b => b.Name), Is.SupersetOf(new[] { "NetworkFavorite", "NetworkDownload", "QueueRowMenu" }));
+        Assert.That(control.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Name),
+            Is.SupersetOf(new[] { "NetworkDownload", "QueueRowMenu" }).And.None.EqualTo("NetworkFavorite"), "♥ is in the menu: the title needs the room");
         Assert.That(shell.Window.GetVisualDescendants().OfType<PmIcon>().Count(i => i.Name == "NetworkMark" && i.IsEffectivelyVisible), Is.EqualTo(1));
 
         shell.Click(control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "QueueRowMenu"));
         ShellHarness.PumpUntil(() => shell.View.IsQueueRowMenuOpen);
-        Assert.That(shell.View.LastQueueRowMenu!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName), Is.SupersetOf(new[] { "Скачать", "В желаемое", "Не сейчас" }));
+        Assert.That(shell.View.LastQueueRowMenu!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName), Is.SupersetOf(new[] { "Добавить в любимое", "Скачать", "В желаемое", "Не сейчас" }));
 
         shell.Network.Access.Set(Core.NetworkTracks.NetworkTrackRefusal.NoNetwork);
         ShellHarness.PumpUntil(() => shell.Queue.Rows.Any(r => r.Secondary == "Чужой · Нужна сеть"));
@@ -908,6 +909,18 @@ public sealed class NowPlayingViewTests
 
         shell.Click("TimerButton");
         Assert.That(shell.Find<Button>("TimerOff"), Is.Not.Null);
+        var sheet = shell.View.Sheets.Current!;
+        var rows = sheet.GetVisualDescendants().OfType<ItemSurface>().ToList();
+        Assert.That(rows.Select(r => AutomationProperties.GetName(r)), Is.EqualTo(new[] { "15 мин", "30 мин, выбрано", "45 мин", "60 мин", "До конца трека", "Выключить таймер" }));
+        Assert.That(rows.Where(r => r.GetVisualDescendants().OfType<PmIcon>().Any(i => i.Text == Icons.Check)).Select(r => r.Name), Is.EqualTo(new[] { "Timer30" }), "the value in use carries a check");
+        var heading = shell.BoundsInWindow(sheet.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Таймер сна")).Left;
+        foreach (var row in rows)
+        {
+            var label = row.GetVisualDescendants().OfType<TextBlock>().First();
+            Assert.That(shell.BoundsInWindow(label).Left, Is.EqualTo(heading).Within(.5), label.Text);
+            Assert.That(shell.BoundsInWindow(row).Width, Is.EqualTo(shell.BoundsInWindow(sheet).Width).Within(.5), "the press fill reaches the sides");
+        }
+
         shell.Click("TimerOff");
         ShellHarness.PumpUntil(() => !shell.NowPlaying.IsTimerActive);
         Assert.That(shell.Playback.Calls, Does.Contain("CancelSleepTimer"));
@@ -1135,7 +1148,7 @@ public sealed class NowPlayingViewTests
         }
 
         var scroller = body.FindAncestorOfType<ScrollViewer>()!;
-        Assert.That(scroller.VerticalScrollBarVisibility, Is.EqualTo(Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden), "no bar at rest");
+        Assert.That(ScrollIndicatorTests.Shown(scroller), Is.False, "no bar at rest");
         Assert.That(TrackInfo.OwnerFolder("/sdcard/Music"), Is.EqualTo("Music"));
     }
 
