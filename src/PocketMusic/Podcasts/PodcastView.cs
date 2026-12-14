@@ -351,7 +351,7 @@ internal sealed class PodcastView : UserControl
     {
         if (Host is not { } host)
             return;
-        var link = new TextBox { Name = "PodcastAddress", PlaceholderText = Strings.Podcasts_FeedAddress, MinHeight = 48 };
+        var link = new TextBox { Name = "PodcastAddress", PlaceholderText = Strings.Podcasts_FeedAddress };
         AutomationProperties.SetName(link, Strings.Podcasts_FeedAddress);
         var add = SettingsLayout.Button(Strings.Podcasts_Subscribe, () =>
         {
