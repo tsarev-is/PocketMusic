@@ -5,7 +5,9 @@ using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Settings;
 using PocketMusic.Tests.Settings;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Extractor;
@@ -233,8 +235,8 @@ public sealed class AnalysisViewTests
             async Task EnterAndSave(string key)
             {
                 input.Text = key;
-                ShellHarness.PumpUntil(() => model.KeyInput == key);
-                await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)save.Command!).ExecuteAsync(null);
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)save.Command!).ExecutionTask!;
             }
 
             await EnterAndSave("has spaces");

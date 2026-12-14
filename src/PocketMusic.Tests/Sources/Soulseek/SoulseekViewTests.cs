@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Input;
+using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Sources.Soulseek;
@@ -34,7 +35,7 @@ public sealed class SoulseekViewTests
             Assert.That(name.IsFocused, Is.True);
             name.Text = "fake-owner";
             fields.Single(field => field.Name == "SoulseekPassword").Text = "fake-pass";
-            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.That(page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SoulseekSignIn").IsEnabled, Is.True);
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             await DownloadHarness.WaitUntilAsync(() => page.GetVisualDescendants().OfType<TextBlock>()
                 .Any(label => label.Text?.StartsWith("Неверный пароль Soulseek", StringComparison.Ordinal) == true), "login error");
@@ -45,6 +46,33 @@ public sealed class SoulseekViewTests
         {
             window.Close();
         }
+    }
+
+    [AvaloniaTest]
+    public async Task DoneAppliesTheTypedLimit()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+        var page = new SoulseekSettingsView(new SoulseekSettingsViewModel(fixture.Session, fixture.Coordinator));
+        var host = new SheetHost { Page = page };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            var slots = page.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Label == "Одновременные отдачи");
+            Click((Button)slots.FocusTarget);
+            window.UpdateLayout();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var box = host.Current!.GetVisualDescendants().OfType<TextBox>().Single();
+            Assert.That(box.IsFocused, Is.True);
+            Assert.That(box.Bounds.Height, Is.GreaterThanOrEqualTo(48));
+            Assert.That(TextInputOptions.GetReturnKeyType(box), Is.EqualTo(TextInputReturnKeyType.Done));
+            box.Text = "4";
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await DownloadHarness.WaitUntilAsync(() => !host.IsOpen, "saved limit");
+            Assert.That(fixture.Session.Preferences.Slots, Is.EqualTo(4));
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaTest]

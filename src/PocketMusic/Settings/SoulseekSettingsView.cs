@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Input.TextInput;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -133,8 +134,8 @@ public sealed class SoulseekSettingsView : UserControl
         Content = SettingsLayout.CardPage("Soulseek", new SettingsCard(enabled, status, signOut), name, password, enter, message, retry,
             new SettingsCard(share, sharing, slots, speed));
 
-        name.TextChanged += (_, _) => Render();
-        password.TextChanged += (_, _) => Render();
+        name.TextChanging += (_, _) => Render();
+        password.TextChanging += (_, _) => Render();
         AttachedToVisualTree += async (_, _) =>
         {
             if (lifetime.IsCancellationRequested)
@@ -216,6 +217,7 @@ public sealed class SoulseekSettingsView : UserControl
             {
                 if (e.NameScope.Find<TextBox>("PART_TextBox") is not { } field) return;
                 AutomationProperties.SetName(field, AutomationProperties.GetName(value));
+                TextInputOptions.SetReturnKeyType(field, TextInputReturnKeyType.Done);
                 field.FocusOnOpen();
             };
             // NumericUpDown first commits the number and handles Enter itself if the input is invalid.
