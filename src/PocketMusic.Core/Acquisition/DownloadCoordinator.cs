@@ -424,7 +424,7 @@ public sealed class DownloadCoordinator
             await _store.UpdateAsync(job.Id, j => j with { WifiOnly = WifiOnly }, notify: false).ConfigureAwait(false);
     }
 
-    private async Task<int> WithdrawAsync(IReadOnlyList<long> ids)
+    internal async Task<int> WithdrawAsync(IReadOnlyList<long> ids)
     {
         var cancelled = new List<DownloadJob>();
         foreach (var id in ids)

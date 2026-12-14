@@ -118,7 +118,7 @@ public sealed partial record SoulseekQuery(string? Artist, string Title, string?
         return new(parts.Length == 2 ? parts[0] : null, parts[^1]);
     }
 
-    internal IEnumerable<(string Text, Func<SoulseekTrack, SoulseekFile, bool> Matches)> Steps()
+    internal IEnumerable<(IReadOnlyList<string> Spellings, Func<SoulseekTrack, SoulseekFile, bool> Matches)> Steps()
     {
         var artist = Normalize(Artist, keepShort: true);
         var title = Normalize(Title);
@@ -127,26 +127,57 @@ public sealed partial record SoulseekQuery(string? Artist, string Title, string?
         bool MatchesVersion(SoulseekTrack track) =>
             ((RecordingMatcher.VersionOf(track.Title) | RecordingMatcher.VersionOf(track.Album)) & ~RecordingVersion.Remaster) == requested;
 
-        yield return (string.Join(' ', new[] { artist, title }.Where(text => text.Length > 0)),
+        yield return (Spellings(Artist, Title),
             (track, file) => MatchesVersion(track) && MatchesWords(artist, track.Artist, file.Path) && MatchesWords(title, track.Title, file.Path));
         if (artist.Length > 0 && title.Length > 0)
         {
-            yield return (artist, (track, file) => MatchesVersion(track) && MatchesWords(title, track.Title, file.Path));
-            yield return (title, (track, file) => MatchesVersion(track) && MatchesWords(artist, track.Artist, file.Path));
+            yield return (Spellings(Artist, null), (track, file) => MatchesVersion(track) && MatchesWords(title, track.Title, file.Path));
+            yield return (Spellings(null, Title), (track, file) => MatchesVersion(track) && MatchesWords(artist, track.Artist, file.Path));
         }
         if (album.Length > 0)
-            yield return (album, (track, file) => MatchesVersion(track) && MatchesWords(title, track.Title, file.Path));
+            yield return (Spellings(null, Album), (track, file) => MatchesVersion(track) && MatchesWords(title, track.Title, file.Path));
     }
 
-    internal static IReadOnlyList<string> Variants(string text) => Transliterations(FromText(text).Steps().First().Text);
+    internal static IReadOnlyList<string> Variants(string text) => FromText(text).Steps().First().Spellings;
 
-    internal static IReadOnlyList<string> Transliterations(string normalized) =>
-        TranslitKey.HasCyrillic(normalized) ? [normalized, TranslitKey.Romanize(normalized)] : normalized.Length > 0 ? [normalized] : [];
+    // A peer compares the words as they are written in its files, so «Trümmerkönig» does not answer to «trummerkonig» and the other way
+    // round: both are asked for, and a Cyrillic name in Latin letters too.
+    private static IReadOnlyList<string> Spellings(string? artist, string? title)
+    {
+        static string Join(string first, string second) => string.Join(' ', new[] { first, second }.Where(text => text.Length > 0));
+
+        var plain = Join(Normalize(artist, keepShort: true), Normalize(title));
+        if (plain.Length == 0)
+            return [];
+        var spellings = new List<string> { plain };
+        if (TranslitKey.HasCyrillic(plain))
+            spellings.Add(TranslitKey.Romanize(plain));
+        spellings.Add(Join(Filter(Written(artist), keepShort: true), Filter(Written(title))));
+        return [.. spellings.Distinct(StringComparer.Ordinal)];
+    }
+
+    // The words with the marks over their letters, in place of the plain letters of the search index.
+    private static string Written(string? text)
+    {
+        var clean = RecordingMatcher.CleanEdition(text ?? "").Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        var written = new StringBuilder(clean.Length);
+        foreach (var letter in clean)
+        {
+            if (letter is not ('\'' or '’' or '‘' or '`' or '"'))
+                written.Append(char.IsLetterOrDigit(letter) || char.GetUnicodeCategory(letter) == UnicodeCategory.NonSpacingMark ? letter : ' ');
+        }
+
+        return written.ToString();
+    }
 
     private static string Normalize(string? text, bool keepShort = false)
     {
-        var clean = RecordingMatcher.CleanEdition(text ?? "");
-        var words = TextNormalizer.Words(TextNormalizer.Normalize(clean));
+        return Filter(TextNormalizer.Normalize(RecordingMatcher.CleanEdition(text ?? "")), keepShort);
+    }
+
+    private static string Filter(string text, bool keepShort = false)
+    {
+        var words = TextNormalizer.Words(text);
         var filtered = words.Where(word => word.Length >= 3 || word.All(char.IsDigit)).ToArray();
         return string.Join(' ', keepShort && filtered.Length == 0 ? words : filtered);
     }

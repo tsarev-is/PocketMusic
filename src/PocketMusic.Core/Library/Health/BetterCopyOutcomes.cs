@@ -87,6 +87,7 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
             }
         });
         swaps.Keeping += RecordKept;
+        albums.Lost += () => AlbumLost?.Invoke();
         albums.Replaced += (swap, count) => Replaced?.Invoke(new CopyReplaced(swap, true) { Tracks = count });
         // The albums of an earlier start go on: a track staged before the process ended, or an album decided in «Нужна проверка».
         _ = Task.Run(async () =>
@@ -107,6 +108,11 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     /// Raised when a copy replaced a file («Копия заменена · Отменить») or an album («Альбом заменён · Отменить»), on any thread.
     /// </summary>
     public event Action<CopyReplaced>? Replaced;
+
+    /// <summary>
+    /// Raised when no track of the copy of an album could be downloaded («Альбом не заменён: копия не скачалась»), on any thread.
+    /// </summary>
+    public event Action? AlbumLost;
 
     /// <inheritdoc />
     public async Task<CandidateGate> BeforeSwapAsync(DownloadJob job, string staged, CancellationToken token)

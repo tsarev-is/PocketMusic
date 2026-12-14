@@ -215,7 +215,11 @@ internal sealed class BetterCopyBody : StackPanel
         var label = $"{choice.Candidate.Source} · {choice.Candidate.Quality.Caption}"
             + (choice.Candidate.Coverage is { } coverage ? " · " + coverage : "");
         // Two copies of one source and quality differ by the release they come from: without it the rows read the same.
-        var parts = new[] { reason, choice.Candidate.SourceAlbum is { Length: > 0 } album ? HealthTexts.FromAlbum(album) : null }
+        var parts = new[]
+            {
+                reason, choice.Candidate.SourceAlbum is { Length: > 0 } album ? HealthTexts.FromAlbum(album) : null,
+                HealthTexts.Delivery(choice.Candidate), choice.Candidate.IsPartial ? HealthTexts.OthersStay : null,
+            }
             .Where(part => !string.IsNullOrEmpty(part)).ToList();
         var row = new SettingsRow(label) { Description = parts.Count == 0 ? null : string.Join(" · ", parts) };
         row.SetAction(SettingsLayout.TextAction(HealthTexts.DownloadAndReplace, () => _replace(choice)));

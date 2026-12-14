@@ -141,6 +141,26 @@ public sealed class BetterCopyTests
     }
 
     [AvaloniaTest]
+    public void TheSheetTellsHowLongACopyTakesAndWhatAPartLeaves()
+    {
+        var copy = Candidate("Soulseek", "a", "mp3", 320) with
+        {
+            Coverage = "19/34", IsPartial = true, SizeBytes = 160_000_000, Peer = new Core.Sources.PeerState(false, 3, 49.4),
+        };
+        var choices = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [copy], new HashSet<string>());
+        var sheet = BetterCopySheet.Create(new BetterCopyView("Album", choices), _ => { }, () => { }, () => { });
+        var host = new SheetHost { Page = new Border() };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            host.Show(sheet);
+            var row = Row(sheet, "Soulseek · MP3 320 · 19/34");
+            Assert.That(row.Description, Does.EndWith($"{Core.Text.TextFormat.Size(160_000_000)} · очередь 3 · скорость 49 КБ/с · остальные треки не изменятся"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void WithoutNetworkTheSheetOffersRetryAndWithoutAGainTheWishlist()
     {
         var empty = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [], None);

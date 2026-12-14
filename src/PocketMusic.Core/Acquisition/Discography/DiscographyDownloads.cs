@@ -158,7 +158,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !token.IsCancellationRequested)
             {
             }
-            // The folders of peers (≥ 90 % of the tracklist in one format) join the other candidates and «Приоритет источников для
+            // The folders of peers (≥ 90 % of the tracklist in one format, less for an album of the library) join the other candidates and «Приоритет источников для
             // альбомов» orders them all: after the official albums for «официальные», by format for «качество»; among folders the most
             // available peer comes first.
             foreach (var (id, found) in results.Where(pair => pair.Value.Count > 0))

@@ -85,16 +85,24 @@ public sealed record AlbumReplacementStatus(long Id, AlbumReplacementState State
 public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swaps, DownloadJobStore jobs, IAppDirectories directories,
     ReplacementRejections rejections, TimeProvider time, ILogger<AlbumReplacement> logger)
 {
+    private static readonly TimeSpan LookDelay = TimeSpan.FromMilliseconds(500);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     // An album still downloading with fewer queued tracks than it has, made before this start, was cut off while it was queued.
     private readonly long _startedAt = time.GetUtcNow().ToUnixTimeMilliseconds();
     private int _listening;
+    private int _looking;
 
     /// <summary>
     /// Raised when an album was replaced: the group in the journal («Отменить» takes it) and how many tracks have a new file.
     /// </summary>
     public event Action<long, int>? Replaced;
+
+    /// <summary>
+    /// Raised when no track of a copy could be downloaded: the album keeps its files.
+    /// </summary>
+    public event Action? Lost;
 
     /// <summary>
     /// Whether an album candidate is offered for replacing an album: it holds the same edition with every track of the album.
@@ -196,6 +204,42 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
         logger.LogInformation("Album {Release}: {Queued} of {Tracks} tracks are replaced by {Candidate}.", releaseId, queued, tracks.Count, candidateKey);
         return id;
     }
+
+    /// <summary>
+    /// The downloads of another copy of the album that a copy chosen now takes the place of: those of its tracks that are not here yet.
+    /// </summary>
+    /// <param name="releaseId">
+    /// The album.
+    /// </param>
+    /// <param name="candidateKey">
+    /// The copy chosen now.
+    /// </param>
+    /// <param name="tracks">
+    /// The tracks it replaces.
+    /// </param>
+    /// <returns>
+    /// The jobs to stop; the rest of the other copy goes on.
+    /// </returns>
+    internal Task<IReadOnlyList<long>> OvertakenAsync(long releaseId, string candidateKey, IReadOnlyCollection<long> tracks) =>
+        writer.Database.ReadAsync<IReadOnlyList<long>>(c => [.. c.Query(
+            """
+            SELECT b.job_id, b.track_id FROM better_copy_job b JOIN album_replacement a ON a.id = b.album_id
+            WHERE a.release_id = @r AND a.state = 'downloading' AND a.candidate_key <> @k AND b.staged_path IS NULL ORDER BY b.job_id
+            """,
+            r => (Job: r.GetInt64(0), Track: r.GetInt64(1)), ("@r", releaseId), ("@k", candidateKey))
+            .Where(row => tracks.Contains(row.Track)).Select(row => row.Job)]);
+
+    /// <summary>
+    /// Whether a copy of an album is on its way.
+    /// </summary>
+    /// <param name="releaseId">
+    /// The album.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> while it downloads or is compared.
+    /// </returns>
+    internal Task<bool> IsOnItsWayAsync(long releaseId) => writer.Database.ReadAsync(c => c.Scalar<long>(
+        "SELECT EXISTS(SELECT 1 FROM album_replacement WHERE release_id = @r AND state IN ('downloading', 'submitted'))", ("@r", releaseId)) != 0);
 
     /// <summary>
     /// The reason of an album that did not start because a copy of one of its tracks was already queued on its own.
@@ -387,7 +431,14 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
             }
 
             // A track that could not be downloaded (or was stopped) keeps its file: the album goes on with the others.
-            var alive = downloads.Where(job => job.State is not (DownloadState.Failed or DownloadState.Cancelled)).Select(job => job.Id).ToHashSet();
+            // Nobody chooses another copy for one track of it.
+            foreach (var asking in downloads.Where(IsAsking))
+            {
+                await jobs.CancelReplacementAsync(asking.Id, DownloadReason.PeerUnavailable, check: false).ConfigureAwait(false);
+            }
+
+            var alive = downloads.Where(job => job.State is not (DownloadState.Failed or DownloadState.Cancelled) && !IsAsking(job))
+                .Select(job => job.Id).ToHashSet();
             if (alive.Count < members.Count)
             {
                 await DetachAsync(albumId, members.Where(member => !alive.Contains(member.Job)).Select(member => member.Job).ToList()).ConfigureAwait(false);
@@ -397,6 +448,12 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                     var changed = downloads.Any(job => job.Reason is DownloadReason.TargetChanged or DownloadReason.TargetRemoved);
                     await FinishAsync(albumId, changed ? AlbumReplacementState.Cancelled : AlbumReplacementState.Rejected,
                         changed ? FileSwapService.Changed : PublishCodes.Lost, null, null, []).ConfigureAwait(false);
+                    // An album stopped by the owner needs no message.
+                    if (!changed && downloads.Any(job => job.State != DownloadState.Cancelled || job.Reason == DownloadReason.PeerUnavailable))
+                    {
+                        Lost?.Invoke();
+                    }
+
                     return;
                 }
             }
@@ -436,8 +493,29 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
         if (Interlocked.Exchange(ref _listening, 1) == 0)
         {
             swaps.ReviewsChanged += () => Settle(() => ReconcileWaitingAsync());
+            jobs.Changed += () =>
+            {
+                // The changes come in a row: one look a moment later serves them all.
+                if (Interlocked.Exchange(ref _looking, 1) == 0)
+                {
+                    Settle(GoOnWithoutLostAsync);
+                }
+            };
         }
     }
+
+    // A track that will not come must not hold the others: the last one to end is not always one that was downloaded.
+    private async Task GoOnWithoutLostAsync()
+    {
+        await Task.Delay(LookDelay).ConfigureAwait(false);
+        Interlocked.Exchange(ref _looking, 0);
+        foreach (var id in await jobs.AlbumsWithLostTracksAsync().ConfigureAwait(false))
+        {
+            await SubmitAsync(id).ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsAsking(DownloadJob job) => job is { State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired };
 
     private async Task ReconcileWaitingAsync()
     {

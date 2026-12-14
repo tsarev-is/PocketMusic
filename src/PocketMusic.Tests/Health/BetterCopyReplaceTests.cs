@@ -397,15 +397,24 @@ public sealed class BetterCopyReplaceTests
             Pairs = edition.Tracks.ToDictionary(t => t.Position, t => album.Tracks[t.Position - 1].TrackId),
         };
 
-        var start = await albums.ReplaceAsync(album, found, choice);
+        // Another copy of the album waits for its peer: the one chosen now takes its tracks, the rest goes on.
+        var earlier = await rig.StartAlbumAsync([tracks[0], tracks[3]]);
+        var waiting = await rig.AlbumJobsAsync(earlier);
 
+        var start = await albums.ReplaceAsync(album, found, choice);
+        var again = await albums.ReplaceAsync(album, found, choice);
+
+        Assert.That((await rig.H.JobAsync(waiting[0].Id)).State, Is.EqualTo(DownloadState.Cancelled));
+        Assert.That((await rig.H.JobAsync(waiting[1].Id)).State, Is.EqualTo(DownloadState.Queued));
+        Assert.That(again, Is.EqualTo(BetterCopyStart.AlreadyQueued));
+        await DownloadHarness.WaitUntilAsync(() => rig.AlbumJobsAsync(earlier).Result.Count == 1, "the earlier copy goes on without the track");
         Assert.Multiple(() =>
         {
             Assert.That(album.Tracks.Select(t => t.TrackId), Is.EqualTo(new[] { tracks[0], tracks[2], tracks[3] }), "the hidden track is left alone");
             Assert.That(edition.Tracks.Select(t => t.Number), Is.EqualTo(new[] { 1, 5, 7 }));
             Assert.That(candidate.Coverage, Is.EqualTo("3/3"));
             Assert.That(start, Is.EqualTo(BetterCopyStart.Queued));
-            Assert.That(rig.H.Library.Read(c => c.Query("SELECT track_id FROM better_copy_job ORDER BY track_id", r => r.GetInt64(0))),
+            Assert.That(rig.H.Library.Read(c => c.Query("SELECT track_id FROM better_copy_job WHERE job_id > @j ORDER BY track_id", r => r.GetInt64(0), ("@j", waiting[1].Id))),
                 Is.EqualTo(new[] { tracks[0], tracks[2] }), "an MP3 320 is not downloaded for an MP3 320");
         });
     }
@@ -565,6 +574,109 @@ public sealed class BetterCopyReplaceTests
     }
 
     [Test]
+    public async Task AnAlbumWhosePeerLeft_TakesTheTracksItGot_AndAsksNothing()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда"), await rig.PublishAsync("Пачка сигарет") };
+        var versions = new List<FileSwapVersion>();
+        foreach (var track in tracks)
+            versions.Add(await rig.VersionAsync(track));
+        var told = new List<CopyReplaced>();
+        rig.Outcomes.Replaced += told.Add;
+
+        var album = await rig.StartAlbumAsync(tracks);
+        var members = await rig.AlbumJobsAsync(album);
+        rig.H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        rig.PeerIsAway(10);
+        await rig.H.RunAsync();
+
+        await DownloadHarness.WaitUntilAsync(() => told.Count == 1, "the album goes on without the lost tracks");
+        var ended = new List<DownloadJob>();
+        foreach (var member in members)
+            ended.Add(await rig.H.JobAsync(member.Id));
+        var lost = ended.Where(job => job.Reason != DownloadReason.ReviewReplaced).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(told[0].Tracks, Is.EqualTo(1));
+            Assert.That(tracks.Select(rig.PrimaryFile).Zip(versions).Count(pair => pair.First != pair.Second.FileId), Is.EqualTo(1));
+            Assert.That(lost, Has.Count.EqualTo(2));
+            Assert.That(lost.Select(job => (job.State, job.Reason)), Is.All.EqualTo((DownloadState.Cancelled, DownloadReason.PeerUnavailable)));
+            Assert.That(rig.H.Engine.Units, Has.Count.EqualTo(7), "each lost track is asked for three times");
+        });
+    }
+
+    [Test]
+    public async Task AnAlbumWhosePeerCameBack_IsReplacedWhole()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var told = new List<CopyReplaced>();
+        rig.Outcomes.Replaced += told.Add;
+
+        await rig.StartAlbumAsync(tracks);
+        rig.PeerIsAway(1);
+        for (var i = 0; i < tracks.Length; i++)
+            rig.H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        await rig.H.RunAsync();
+
+        await DownloadHarness.WaitUntilAsync(() => told.Count == 1, "the album");
+        Assert.That(told[0].Tracks, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task AnAlbumWithoutASingleTrackDownloaded_KeepsItsFiles_AndTheOwnerIsTold()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var versions = new List<FileSwapVersion>();
+        foreach (var track in tracks)
+            versions.Add(await rig.VersionAsync(track));
+        var lost = 0;
+        rig.Outcomes.AlbumLost += () => Interlocked.Increment(ref lost);
+
+        var album = await rig.StartAlbumAsync(tracks);
+        rig.PeerIsAway(10);
+        await rig.H.RunAsync();
+
+        await DownloadHarness.WaitUntilAsync(() => Volatile.Read(ref lost) == 1, "the message");
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Rejected));
+        Assert.That(tracks.Select(rig.PrimaryFile), Is.EqualTo(versions.Select(v => v.FileId)));
+    }
+
+    [Test]
+    public async Task AnAlbumStoppedByTheOwner_EndsWithoutAMessage()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var lost = 0;
+        rig.Outcomes.AlbumLost += () => Interlocked.Increment(ref lost);
+
+        var album = await rig.StartAlbumAsync(tracks);
+        foreach (var job in await rig.AlbumJobsAsync(album))
+            await rig.H.Coordinator.CancelAsync(job.Id);
+
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State == AlbumReplacementState.Rejected, "the end");
+        Assert.That(lost, Is.Zero);
+    }
+
+    [Test]
+    public async Task ATrackThatAskedForAnotherCopyBefore_NoLongerHoldsItsAlbum()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var album = await rig.StartAlbumAsync(tracks);
+        var members = await rig.AlbumJobsAsync(album);
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE download_job SET state='waiting_for_user', reason='choice_required' WHERE id=@id",
+            ("@id", members[1].Id)));
+
+        await rig.Albums.ReconcileAsync();
+
+        var asked = await rig.H.JobAsync(members[1].Id);
+        Assert.That((asked.State, asked.Reason), Is.EqualTo((DownloadState.Cancelled, DownloadReason.PeerUnavailable)));
+        Assert.That(await rig.AlbumJobsAsync(album), Has.Count.EqualTo(1), "the album goes on with the other track");
+    }
+
+    [Test]
     public async Task AnAlbumCutOffWhileQueued_IsCancelledAtTheNextStart()
     {
         await using var rig = await Rig.CreateAsync(verify: false);
@@ -712,6 +824,19 @@ public sealed class BetterCopyReplaceTests
                 H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
             await H.RunAsync();
             return album;
+        }
+
+        public void PeerIsAway(int times)
+        {
+            for (var i = 0; i < times; i++)
+                H.Engine.Scripts.Enqueue((unit, _, _) => Away(unit));
+        }
+
+        private static async IAsyncEnumerable<EngineEvent> Away(DownloadUnit unit)
+        {
+            await Task.Yield();
+            foreach (var track in unit.Tracks)
+                yield return new ItemFailed(EngineError.PeerUnavailable, "peer_unavailable") { SourceId = track.SourceId };
         }
 
         public async Task<IReadOnlyList<DownloadJob>> AlbumJobsAsync(long album)

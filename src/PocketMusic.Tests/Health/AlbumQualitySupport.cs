@@ -89,9 +89,9 @@ internal sealed class AlbumQualityRig : IAsyncDisposable
         return rig;
     }
 
-    public static AlbumCopyChoices Found(AlbumCopyFacts album, string codec, int kbps, bool failed = false) =>
+    public static AlbumCopyChoices Found(AlbumCopyFacts album, string codec, int kbps, bool failed = false, bool partial = false) =>
         new(BetterCopyChoices.Choose(album.Quality, null, [new CopyCandidate(new CandidateRef("Soulseek:" + codec + kbps), "Soulseek",
-                new QualityFacts(codec, kbps) { Evidence = QualityEvidence.Declared }) { Coverage = $"{album.Tracks.Count}/{album.Tracks.Count}" }], new HashSet<string>()),
+                new QualityFacts(codec, kbps) { Evidence = QualityEvidence.Declared }) { Coverage = $"{(partial ? 1 : album.Tracks.Count)}/{album.Tracks.Count}", IsPartial = partial }], new HashSet<string>()),
             Prepared(album, failed));
 
     public static AlbumCopyChoices Nothing(AlbumCopyFacts album, bool failed = false) =>

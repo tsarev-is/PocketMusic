@@ -1472,6 +1472,7 @@
   <data name="Editions.Wish" xml:space="preserve"><value>Add to Wishlist</value></data>
   <data name="Editions.Wished" xml:space="preserve"><value>In Wishlist</value></data>
   <data name="Health.AddFiles" xml:space="preserve"><value>Add files</value></data>
+  <data name="Health.AlbumLost" xml:space="preserve"><value>Album not replaced: the copy could not be downloaded</value></data>
   <data name="Health.AlbumNotInCatalog" xml:space="preserve"><value>Album not found in the artist's catalog</value></data>
   <data name="Health.AlbumReplaced" xml:space="preserve"><value>Album replaced</value></data>
   <data name="Health.AlbumTags" xml:space="preserve"><value>Album tags</value></data>
@@ -3122,4 +3123,5 @@
   <data name="Background.Later" xml:space="preserve"><value>“{0}”: the rest will follow later</value></data>
   <data name="Background.Failed" xml:space="preserve"><value>“{0}”: did not work</value></data>
   <data name="Background.ExtractorHint" xml:space="preserve"><value>Once a day on Wi-Fi. Without a fresh version, downloads may stop working</value></data>
+  <data name="Health.OthersStay" xml:space="preserve"><value>the other tracks stay as they are</value></data>
 </root>

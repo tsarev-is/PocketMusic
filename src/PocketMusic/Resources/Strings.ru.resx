@@ -1478,6 +1478,7 @@
   <data name="Editions.Wish" xml:space="preserve"><value>В желаемое</value></data>
   <data name="Editions.Wished" xml:space="preserve"><value>В желаемом</value></data>
   <data name="Health.AddFiles" xml:space="preserve"><value>Добавить файлы</value></data>
+  <data name="Health.AlbumLost" xml:space="preserve"><value>Альбом не заменён: копия не скачалась</value></data>
   <data name="Health.AlbumNotInCatalog" xml:space="preserve"><value>Альбом не найден в каталоге исполнителя</value></data>
   <data name="Health.AlbumReplaced" xml:space="preserve"><value>Альбом заменён</value></data>
   <data name="Health.AlbumTags" xml:space="preserve"><value>Теги альбома</value></data>
@@ -3154,4 +3155,5 @@
   <data name="Background.Later" xml:space="preserve"><value>„{0}“: остальное сделается позже само</value></data>
   <data name="Background.Failed" xml:space="preserve"><value>„{0}“: не получилось</value></data>
   <data name="Background.ExtractorHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi. Без свежей версии загрузки могут перестать работать</value></data>
+  <data name="Health.OthersStay" xml:space="preserve"><value>остальные треки не изменятся</value></data>
 </root>

@@ -38,6 +38,19 @@ public sealed class AlbumQualityCheckTests
     }
 
     [Test]
+    public async Task ACopyWithoutAllTracksIsNotOfferedByTheCheck()
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync();
+        rig.Answer = (album, _) => Task.FromResult(AlbumQualityRig.Found(album, "mp3", 320, partial: true));
+        await rig.AlbumAsync("Группа крови");
+
+        Assert.That(await rig.RunAsync(), Is.EqualTo(AlbumQualityOutcome.Done));
+
+        Assert.That(rig.Asked, Has.Count.EqualTo(1));
+        Assert.That(await rig.Offers.ListAsync(), Is.Empty);
+    }
+
+    [Test]
     public async Task OnlyDownloadedVisibleAlbumsThatCanSoundBetterAreAskedAbout()
     {
         await using var rig = await AlbumQualityRig.CreateAsync();

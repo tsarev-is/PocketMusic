@@ -25,6 +25,21 @@ public sealed record CopyCandidate(CandidateRef Ref, string Source, QualityFacts
     public string? Coverage { get; init; }
 
     /// <summary>
+    /// Whether the copy of an album lacks more than a track or two: only the tracks it has are replaced.
+    /// </summary>
+    public bool IsPartial { get; init; }
+
+    /// <summary>
+    /// The size of what would be downloaded, when the source tells it.
+    /// </summary>
+    public long? SizeBytes { get; init; }
+
+    /// <summary>
+    /// The slot, the queue and the speed of the peer who has the copy.
+    /// </summary>
+    public Sources.PeerState? Peer { get; init; }
+
+    /// <summary>
     /// The MusicBrainz recording the source names for the copy, passed to the copy check as a fact of the source.
     /// </summary>
     public string? RecordingMbid { get; init; }

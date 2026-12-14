@@ -97,6 +97,11 @@ public static class HealthTexts
     internal static string ReplaceChanged => Strings.Health_ReplaceChanged;
     internal static string ReplaceNoAccess => Strings.Health_ReplaceNoAccess;
     internal static string CopyReplaced => Strings.Health_CopyReplaced;
+
+    /// <summary>
+    /// «Альбом не заменён: копия не скачалась».
+    /// </summary>
+    internal static string AlbumLost => Strings.Health_AlbumLost;
     internal static string AlbumReplaced => Strings.Health_AlbumReplaced;
     internal static string AlbumNotInCatalog => Strings.Health_AlbumNotInCatalog;
     internal static string CatalogUnavailable => Strings.Health_CatalogUnavailable;
@@ -386,6 +391,24 @@ public static class HealthTexts
         var text = Loc.Format(forms.Form(found), TextFormat.Number(found));
         return missing == 0 ? text : text + " · " + Loc.Format(Strings.Health_NotFoundCount, TextFormat.Number(missing));
     }
+
+    /// <summary>
+    /// How much there is to download and how fast the peer is: «790 МБ · скорость 49 КБ/с».
+    /// </summary>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// The text; empty when the source tells neither.
+    /// </returns>
+    internal static string Delivery(CopyCandidate copy) => TextFormat.JoinParts(copy.SizeBytes is > 0 and var size ? TextFormat.Size(size) : null,
+        copy.Peer is { FreeSlot: false, QueueLength: > 0 and var queue } ? Search.OnlineSearchTexts.Queue(queue) : null,
+        copy.Peer is { SpeedKBps: >= 1 and var speed } ? Search.OnlineSearchTexts.Speed(speed) : null);
+
+    /// <summary>
+    /// Under a copy with a part of the album.
+    /// </summary>
+    internal static string OthersStay => Strings.Health_OthersStay;
 
     /// <summary>
     /// «альбом «Чёрный альбом»»: the release a copy of a source comes from.

@@ -130,6 +130,11 @@ public sealed class SoulseekTests
     [TestCase("AC/DC – Back in Black (Remastered)", "ac dc back black")]
     [TestCase("Studio 2 et Live", "studio 2 live")]
     [TestCase("Сплин Выхода нет", "сплин выхода нет|splin vykhoda net")]
+    [TestCase("Liquit Walker Trümmerkönig", "liquit walker trummerkonig|liquit walker trümmerkönig")]
+    [TestCase("Liquit Walker Tru\u0308mmerko\u0308nig", "liquit walker trummerkonig|liquit walker trümmerkönig")]
+    [TestCase("Beyoncé – Don’t Hurt Yourself (2016 Remaster)", "beyonce dont hurt yourself|beyoncé dont hurt yourself")]
+    [TestCase("Кино Ёлка", "кино елка|kino elka|кино ёлка")]
+    [TestCase("Don't Stop", "dont stop")]
     public void NormalizesQueries(string input, string expected) =>
         Assert.That(SoulseekQuery.Variants(input), Is.EqualTo(expected.Split('|')));
 
@@ -304,6 +309,32 @@ public sealed class SoulseekTests
         var parsed = SoulseekPaths.Parse(file, 60_000);
         Assert.That((parsed.Bitrate, parsed.Estimated, parsed.Suspicious), Is.EqualTo((128, true, true)));
         Assert.That(SoulseekPaths.Parse(file with { Size = 6_000_000 }, 60_000).Suspicious, Is.False);
+    }
+
+    [TestCase(12, 12)]
+    [TestCase(6, 6)]
+    [TestCase(3, 3)]
+    [TestCase(2, 0)]
+    public void AFolderWithAPartOfTheAlbumIsACopyForTheLibraryAlone(int files, int matched)
+    {
+        var peer = SoulseekFixture.Hit().Peer;
+
+        Assert.That(SoulseekAlbums.Match(Edition(), peer, Files(files), owned: true)?.Matches.Count ?? 0, Is.EqualTo(matched));
+        Assert.That(SoulseekAlbums.Match(Edition(), peer, Files(files)) is not null, Is.EqualTo(files == 12), "a new album is downloaded whole");
+    }
+
+    [TestCase(2_400_000, null, 320)]
+    [TestCase(2_340_000, null, 320)]
+    [TestCase(1_900_000, null, null)]
+    [TestCase(2_400_000, 319, 320)]
+    public void TheSizeTellsTheBitrateTheFolderDoesNot(int lastSize, int? lastBitrate, int? expected)
+    {
+        var files = Enumerable.Range(1, 12).Select(n => new SoulseekFile($@"Music\Artist\Album\{n:00} Track {n}.mp3", n == 12 ? lastSize : 2_400_000, null,
+            lastBitrate is null ? null : n == 12 ? lastBitrate : 320)).ToArray();
+
+        var copy = SoulseekAlbums.Match(Edition(), SoulseekFixture.Hit().Peer, files);
+
+        Assert.That(copy?.Copy.Format?.BitrateKbps, Is.EqualTo(expected));
     }
 
     [Test]
@@ -496,6 +527,24 @@ public sealed class SoulseekTests
         var result = await fixture.Search.AlbumsAsync(Edition(), CancellationToken.None);
         Assert.That(result, Has.Count.EqualTo(SoulseekSearch.AlbumFolderLimit));
         Assert.That(browsed, Is.EquivalentTo(new[] { "complete" }.Concat(Enumerable.Range(11, 9).Select(peer => $"peer-{peer}"))));
+    }
+
+    [Test]
+    public async Task AFolderNamedWithMarksOverItsLettersIsFound()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.Wire.Search = (text, found, _) =>
+        {
+            // The peer compares the words as they are.
+            if (text == "artist trümmerkönig")
+                found(new(new("peer", true, 0, 1), new(@"Music\Artist\Trümmerkönig (2017)\01 Title.mp3", 8_000_000, 200, 320)));
+            return Task.CompletedTask;
+        };
+        var hits = new List<SoulseekHit>();
+        await foreach (var (hit, _) in fixture.Search.FindAsync(new("Artist", "Trümmerkönig", "Trümmerkönig"), CancellationToken.None))
+            hits.Add(hit);
+        Assert.That(hits, Has.Count.EqualTo(1));
     }
 
     [Test]

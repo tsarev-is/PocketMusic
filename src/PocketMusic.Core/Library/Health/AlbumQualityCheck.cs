@@ -210,8 +210,8 @@ public sealed class AlbumQualityCheck(AlbumQualityOffers offers, AlbumBetterCopy
     private static CopyCandidate? Better(AlbumCopyFacts album, IReadOnlyList<CopyCandidate> candidates) =>
         Pick(BetterCopyChoices.Choose(album.Quality, null, candidates, new HashSet<string>()), null);
 
-    // The best row of the sheet; after «Не предлагать» only one that improves on the refused quality.
+    // The best row of the sheet that has the whole album; after «Не предлагать» only one that improves on the refused quality.
     private static CopyCandidate? Pick(BetterCopyChoices choices, QualityFacts? refused) => choices.State != BetterCopyState.Offered ? null
-        : choices.Offered.Where(choice => refused is null || Replacement.Decide(refused, choice.Candidate.Quality).Outcome > ReplacementOutcome.Tie)
+        : choices.Offered.Where(choice => !choice.Candidate.IsPartial && (refused is null || Replacement.Decide(refused, choice.Candidate.Quality).Outcome > ReplacementOutcome.Tie))
             .OrderByDescending(choice => choice.Decision.Outcome).FirstOrDefault()?.Candidate;
 }

@@ -296,7 +296,7 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
         if (soulseek?.OpenWire is not { WishlistInterval: { } interval } wire || SoulseekMarks.Wait(settings, interval, time) is not null)
             return [];
         var query = new SoulseekQuery(item.Artist, item.Title);
-        if (SoulseekQuery.Transliterations(query.Steps().First().Text).FirstOrDefault(text => !SoulseekShares.Excludes(soulseek.LatestPhrases, text)) is not { } phrase)
+        if (query.Steps().First().Spellings.FirstOrDefault(text => !SoulseekShares.Excludes(soulseek.LatestPhrases, text)) is not { } phrase)
             return [];
         try
         {

@@ -246,6 +246,38 @@ public sealed partial class DownloadJobStore
     }
 
     /// <summary>
+    /// Whether a job downloads one track of an album that is replaced whole.
+    /// </summary>
+    /// <param name="id">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> while the album waits for the track.
+    /// </returns>
+    internal async Task<bool> IsOfAlbumReplacementAsync(long id)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Scalar<long>(
+            "SELECT EXISTS(SELECT 1 FROM better_copy_job WHERE job_id=@id AND album_id IS NOT NULL)", ("@id", id)) != 0).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The albums still downloading that have a track which will not come on its own: it failed, was stopped or asks for another copy.
+    /// </summary>
+    /// <returns>
+    /// The album replacements.
+    /// </returns>
+    internal async Task<IReadOnlyList<long>> AlbumsWithLostTracksAsync()
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query("""
+            SELECT DISTINCT a.id FROM album_replacement a JOIN better_copy_job b ON b.album_id=a.id JOIN download_job d ON d.id=b.job_id
+            WHERE a.state='downloading' AND (d.state IN ('failed','cancelled') OR d.state=@user AND d.reason=@choice) ORDER BY a.id
+            """, r => r.GetInt64(0), ("@user", StateName(DownloadState.WaitingForUser)),
+            ("@choice", Snake(nameof(DownloadReason.ChoiceRequired))))).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Forgets the staged path of a finished candidate once its staging is deleted.
     /// </summary>
     /// <param name="id">

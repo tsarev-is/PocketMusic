@@ -510,8 +510,8 @@ public sealed class SoulseekMarks : IDisposable
                 if (UpgradeTrack.Read(c, id) is not { State: UpgradeTrackState.Below, Held: false } track)
                     continue;
                 var query = new SoulseekQuery(track.Facts.Artists.Count > 0 ? track.Facts.Artists[0] : null, track.Facts.Title);
-                // A Cyrillic name has a second spelling: the searches of the track take turns. A phrase the server excludes is never sent.
-                var spellings = SoulseekQuery.Transliterations(query.Steps().First().Text)
+                // A name in Cyrillic or with marks over its letters has more than one spelling: the searches of the track take turns. A phrase the server excludes is never sent.
+                var spellings = query.Steps().First().Spellings
                     .Where(text => !SoulseekShares.Excludes(_session.LatestPhrases, text)).ToList();
                 if (spellings.Count > 0)
                     return (track.Facts, spellings[searches % spellings.Count], query);

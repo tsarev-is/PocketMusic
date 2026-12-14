@@ -164,7 +164,7 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         // One track that did not fit does not refuse the copy of the album.
         var refused = refusals.Where(entry => entry.Value * 2 >= album.Tracks.Count).Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
 
-        return new AlbumCopyChoices(BetterCopyChoices.Choose(album.Quality, null, candidates, refused), prepared) { Pairs = pairs };
+        return new AlbumCopyChoices(BetterCopyChoices.Choose(album.Quality, null, Shown(candidates, refused), refused), prepared) { Pairs = pairs };
     }
 
     /// <summary>
@@ -267,9 +267,12 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
     {
         return copies
             .Where(OneToOne)
-            // An MP3 320 goes before a FLAC, which takes more space; of equal ones the copy with more tracks.
-            .OrderBy(copy => AlbumSourcePolicy.FormatOf(copy.Copy) is { } format && new QualityFacts(format.Codec, null).Lossless)
+            // A copy with nearly all the tracks first. Then an MP3 320 goes before a FLAC, which takes more space; of equal ones the copy with
+            // more tracks, then the one that comes faster.
+            .OrderBy(IsPartial)
+            .ThenBy(copy => AlbumSourcePolicy.FormatOf(copy.Copy) is { } format && new QualityFacts(format.Codec, null).Lossless)
             .ThenByDescending(copy => copy.Matches.Count)
+            .ThenByDescending(copy => copy.Copy.Availability)
             .Select(copy =>
             {
                 var format = AlbumSourcePolicy.FormatOf(copy.Copy);
@@ -277,9 +280,24 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
                     new QualityFacts(format?.Codec ?? "", format?.BitrateKbps) { Evidence = QualityEvidence.Declared, Officiality = copy.Copy.Officiality })
                 {
                     Coverage = $"{copy.Matches.Count}/{edition.Tracks.Count}",
+                    IsPartial = IsPartial(copy),
+                    SizeBytes = copy.Copy.Peer is null ? null : copy.Size,
+                    Peer = copy.Copy.Peer?.State,
                 };
             })
             .ToList();
+    }
+
+    private static bool IsPartial(AlbumCandidate copy) => copy.Matches.Count * 10 < copy.Total * 9;
+
+    /// <summary>
+    /// The copies worth showing: of those with a part of the album only the fullest of each quality, and none where a whole one sounds the same.
+    /// </summary>
+    internal static IReadOnlyList<CopyCandidate> Shown(IReadOnlyList<CopyCandidate> copies, IReadOnlySet<string> refused)
+    {
+        var open = copies.Where(copy => !refused.Contains(copy.Ref.Key)).ToList();
+        var seen = open.Where(copy => !copy.IsPartial).Select(copy => (copy.Source, copy.Quality.Caption)).ToHashSet();
+        return [.. copies.Where(copy => !copy.IsPartial || refused.Contains(copy.Ref.Key) || seen.Add((copy.Source, copy.Quality.Caption)))];
     }
 
     // Every track the copy has is one of its own.
@@ -344,13 +362,21 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
             return BetterCopyStart.Changed;
         }
 
+        // The owner chose this copy over the one still waiting for its peer.
+        await downloads.WithdrawAsync(await albums.OvertakenAsync(album.ReleaseId, choice.Candidate.Ref.Key,
+            copies.Select(copy => copy.TrackId).ToHashSet()).ConfigureAwait(false)).ConfigureAwait(false);
         var now = tracks.Now;
         var id = await albums.StartAsync(album.ReleaseId, choice.Candidate.Ref.Key, copies,
             (track, version, request, created) => downloads.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, request, created: created),
             (c, job, copy, albumId) => BetterCopySearch.Remember(c, job, copy.TrackId, copy.Candidate, albumId, now)).ConfigureAwait(false);
         logger.LogInformation("Album {Release}: replacement by {Candidate} {Started}.", album.ReleaseId, choice.Candidate.Ref.Key,
             id is null ? "not started" : "started");
-        return id is null ? BetterCopyStart.Changed : BetterCopyStart.Queued;
+        if (id is not null)
+        {
+            return BetterCopyStart.Queued;
+        }
+
+        return await albums.IsOnItsWayAsync(album.ReleaseId).ConfigureAwait(false) ? BetterCopyStart.AlreadyQueued : BetterCopyStart.Changed;
     }
 
     private static CandidateRef KeyOf(AlbumCopy copy) => CandidateRef.FromSource(copy.Source, copy.Id, null,

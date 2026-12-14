@@ -85,11 +85,11 @@ public sealed class SoulseekSearch(SoulseekSession session, TimeProvider clock) 
             var attempted = new HashSet<string>(StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var excluded = false;
-            foreach (var (text, match) in query.Steps())
+            foreach (var (spellings, match) in query.Steps())
             {
                 var phrases = session.LatestPhrases;
                 var variants = new List<string>();
-                foreach (var variant in SoulseekQuery.Transliterations(text).Distinct())
+                foreach (var variant in spellings)
                 {
                     if (!SoulseekShares.Excludes(phrases, variant))
                     {

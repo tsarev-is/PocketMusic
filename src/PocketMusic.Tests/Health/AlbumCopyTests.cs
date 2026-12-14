@@ -61,6 +61,35 @@ public sealed class AlbumCopyTests
     }
 
     [Test]
+    public void ACopyWithAPartOfTheAlbumIsOfferedAfterTheWholeOnes()
+    {
+        var album = Album(34, "opus", 130);
+        AlbumCandidate[] copies =
+        [
+            Peer(Copy(SourceIds.Soulseek, "lossless", 33, 34, new AudioFormat("flac", null)), 49),
+            Peer(Copy(SourceIds.Soulseek, "slow", 19, 34, new AudioFormat("mp3", 320)), 20),
+            Peer(Copy(SourceIds.Soulseek, "fast", 19, 34, new AudioFormat("mp3", 320)), 2512),
+            Peer(Copy(SourceIds.Soulseek, "few", 9, 34, new AudioFormat("mp3", 320)), 5000),
+            Peer(Copy(SourceIds.Soulseek, "lossless part", 12, 34, new AudioFormat("flac", null)), 5000),
+        ];
+        var candidates = AlbumBetterCopy.Candidates(album.Edition, copies);
+
+        Assert.That(Offered([]), Is.EqualTo(new[] { "lossless 33/34", "fast 19/34" }), "a part of what is there whole, and a smaller part, are of no use");
+        Assert.That(candidates.Single(c => c.Ref.Key == "Soulseek:fast"), Has.Property(nameof(CopyCandidate.IsPartial)).True
+            .And.Property(nameof(CopyCandidate.Peer)).EqualTo(new PeerState(true, 0, 2512)));
+        Assert.That(Offered(["Soulseek:fast"]), Is.EqualTo(new[] { "lossless 33/34", "slow 19/34" }), "a refused one leaves its place to the next");
+
+        string[] Offered(string[] refused) => [.. BetterCopyChoices.Choose(album.Quality, null, AlbumBetterCopy.Shown(candidates, refused.ToHashSet()), refused.ToHashSet())
+            .Offered.Select(c => c.Candidate.Ref.Key["Soulseek:".Length..] + " " + c.Candidate.Coverage)];
+
+        static AlbumCandidate Peer(AlbumCandidate copy, int speed)
+        {
+            var peer = new Core.Sources.Soulseek.SoulseekPeer("peer", true, 0, speed * 1024);
+            return copy with { Copy = copy.Copy with { Availability = peer.Availability, Peer = peer } };
+        }
+    }
+
+    [Test]
     public void TheAlbumIsAsGoodAsItsWeakestTrack()
     {
         var album = Album(3, "opus", 160) with { };

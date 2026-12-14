@@ -1267,7 +1267,7 @@ public sealed partial class DownloadRunner
         switch (error)
         {
             case EngineError.PeerUnavailable:
-                await NextSoulseekCopyAsync(track, DownloadReason.PeerUnavailable, code).ConfigureAwait(false);
+                await NextSoulseekCopyAsync(track, DownloadReason.PeerUnavailable, code, token).ConfigureAwait(false);
                 break;
             case EngineError.SoulseekConnectionLost:
                 if (NetworkPolicy.Blocker(track, _network) is var networkBlocker and not DownloadReason.None)
@@ -1355,11 +1355,22 @@ public sealed partial class DownloadRunner
         }
     }
 
-    private async Task NextSoulseekCopyAsync(DownloadJob track, DownloadReason reason, string? code)
+    private async Task NextSoulseekCopyAsync(DownloadJob track, DownloadReason reason, string? code, CancellationToken token)
     {
-        DeleteQuietly(TrackFolderOf(track));
         var options = Candidates(track);
         var next = options.SkipWhile(candidate => candidate.Url != track.Url).Skip(1).FirstOrDefault();
+        var ofAlbum = next is null && await _store.IsOfAlbumReplacementAsync(track.Id).ConfigureAwait(false);
+        if (ofAlbum && reason == DownloadReason.PeerUnavailable && track.Attempt < _tuning.MaxAttempts)
+        {
+            // The peer who has the whole album may be back in a moment.
+            await _store.ApplyAsync(track.Id, DownloadTrigger.TransferCondition, reason, j => j with { ErrorDetail = code, Speed = null })
+                .ConfigureAwait(false);
+            await Task.Delay(_tuning.RetryDelay * track.Attempt, _store.Time, token).ConfigureAwait(false);
+            await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: j => j with { ErrorDetail = code, Speed = null }).ConfigureAwait(false);
+            return;
+        }
+
+        DeleteQuietly(TrackFolderOf(track));
         DownloadJob Reset(DownloadJob job) =>
             job with { ErrorDetail = code, StagedFile = null, FormatId = null, BytesDone = 0, BytesTotal = null, Speed = null };
         if (next is { Url: { } url })
@@ -1368,6 +1379,11 @@ public sealed partial class DownloadRunner
             {
                 Url = url, CandidateRef = url, SourceId = DownloadCandidates.SourceIdOf(next), Attempt = 0,
             }).ConfigureAwait(false);
+        }
+        else if (ofAlbum)
+        {
+            // The owner chose the copy of the album, not of each track: the track keeps its file and nothing is asked about it.
+            await _store.ApplyAsync(track.Id, DownloadTrigger.Cancel, reason, Reset).ConfigureAwait(false);
         }
         else
         {
@@ -1472,7 +1488,7 @@ public sealed partial class DownloadRunner
                 _logger.LogInformation("Track {Job} did not pass the check ({Code}).", id, snippet ? "snippet" : verdict.Code);
                 if (job.Source == SourceIds.Soulseek)
                 {
-                    await NextSoulseekCopyAsync(job, DownloadReason.VerificationFailed, verdict.Code).ConfigureAwait(false);
+                    await NextSoulseekCopyAsync(job, DownloadReason.VerificationFailed, verdict.Code, token).ConfigureAwait(false);
                     return;
                 }
                 DeleteQuietly(TrackFolderOf(job));

@@ -492,6 +492,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
         return new CopyCandidate(reference, source, quality, VersionName(copy.Version))
         {
             RecordingMbid = copy.Mbid, SourceTitle = raw.Title, SourceAlbum = raw.Album,
+            SizeBytes = raw.Soulseek?.Hit.File.Size, Peer = raw.Soulseek?.Hit.Peer.State,
         };
     }
 
