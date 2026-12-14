@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-15
+
+### Fixed
+
+- «Загрузки» and «Хочу скачать» scroll evenly. Each row was built anew when it came into sight and its cover was read again; now the rows that left show the next downloads.
+- «Главная» scrolls evenly: its cards are drawn once and then only moved.
+- A better copy that could not be downloaded no longer leaves «Загрузки» without a word, as if it had replaced the file. The row stays for a week and says «Не заменён: копия не скачалась».
+
 ## [0.17.0] - 2026-12-14
 
 ### Added
