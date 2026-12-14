@@ -417,11 +417,8 @@ public sealed class OnlineRowViewTests
         scene.Until(() => scene.Row("vid00000001")!.Button.State == DownloadButtonState.Done);
     }
 
-    [AvaloniaTest]
-    public async Task SearchRefreshReadsAllActiveJobsInOneQueryAndRetiresFinishedOnes()
+    private static async Task<(TrackCard First, TrackCard Second, long One, long Two)> DownloadPairAsync(Scene scene)
     {
-        await using var downloads = await DownloadHarness.CreateAsync();
-        await using var scene = new Scene(downloads);
         scene.Source.Results = _ =>
         [
             Raws.Track("vid00000001", "Creep", "Radiohead", durationMs: 239_000),
@@ -435,6 +432,44 @@ public sealed class OnlineRowViewTests
         await scene.Actions.DownloadAsync(second.Primary);
         var one = scene.Actions.JobOf(first)!.Id;
         var two = scene.Actions.JobOf(second)!.Id;
+        return (first, second, one, two);
+    }
+
+    [AvaloniaTest]
+    public async Task SearchFollowsOnlyAttachedRowsAndCatchesUpOnReturn()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        TrackCard Card(string id) => new(id, ResultNormalizer.Normalize(Raws.Track(id, "Creep", "Radiohead")), [], false, new OwnedMark(OwnedState.No));
+        NetworkTrackRow Row(string id) => new(Card(id), scene.Actions, _ => { }, (_, _) => { });
+        var first = Row("vid00000001");
+        var second = Row("vid00000002");
+        var rows = new StackPanel { Children = { first, second } };
+        var window = new Window { Content = rows };
+        window.Show();
+        try
+        {
+            await scene.Actions.DownloadAsync(first.Card.Primary);
+            await scene.Actions.DownloadAsync(second.Card.Primary);
+            var one = scene.Actions.JobOf(first.Card)!.Id;
+            var two = scene.Actions.JobOf(second.Card)!.Id;
+            rows.Children.Remove(first);
+            await downloads.Store.ApplyAsync(one, DownloadTrigger.WaitForUser, DownloadReason.LowSpace);
+            await downloads.Store.ApplyAsync(two, DownloadTrigger.WaitForUser, DownloadReason.LowSpace);
+            scene.Until(() => scene.Actions.StateOf(second.Card).Phase == NetworkPhase.Blocked);
+            Assert.That(scene.Actions.JobOf(first.Card), Is.Null);
+            rows.Children.Add(first);
+            scene.Until(() => scene.Actions.StateOf(first.Card).Phase == NetworkPhase.Blocked);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task SearchRefreshReadsAllActiveJobsInOneQueryAndRetiresFinishedOnes()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        var (first, second, one, two) = await DownloadPairAsync(scene);
         var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using (var reader = downloads.Library.Database.OpenConnection())
         {
@@ -459,19 +494,7 @@ public sealed class OnlineRowViewTests
     {
         await using var downloads = await DownloadHarness.CreateAsync();
         await using var scene = new Scene(downloads);
-        scene.Source.Results = _ =>
-        [
-            Raws.Track("vid00000001", "Creep", "Radiohead", durationMs: 239_000),
-            Raws.Track("vid00000002", "Airbag", "Radiohead", durationMs: 284_000),
-        ];
-        await scene.SearchAsync();
-        scene.Until(() => scene.Row("vid00000002") is not null);
-        var first = scene.Row("vid00000001")!.Card;
-        var second = scene.Row("vid00000002")!.Card;
-        await scene.Actions.DownloadAsync(first.Primary);
-        await scene.Actions.DownloadAsync(second.Primary);
-        var one = scene.Actions.JobOf(first)!.Id;
-        var two = scene.Actions.JobOf(second)!.Id;
+        var (first, second, one, two) = await DownloadPairAsync(scene);
         await downloads.Store.ApplyAsync(one, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4242 });
         scene.Until(() => scene.Actions.StateOf(first).Phase == NetworkPhase.Done);
         await downloads.Store.RemoveAsync([one, two]);
