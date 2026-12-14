@@ -98,11 +98,6 @@ public sealed class TrackRow : TemplatedControl
     public event Action? QueueAtEndRequested;
 
     /// <summary>
-    /// Raised when the user activates the queue reorder handle.
-    /// </summary>
-    public event Action? ReorderRequested;
-
-    /// <summary>
     /// Gets or sets the image displayed in the row's artwork slot.
     /// </summary>
     public IImage? ArtworkSource { get => artwork.Source; set => artwork.Source = value; }
@@ -174,7 +169,6 @@ public sealed class TrackRow : TemplatedControl
         if (change.Property == ModelProperty) Refresh();
     }
 
-    private Button? handle;
     private Control? inline;
     private IDisposable? titleBrush;
     private bool? activeTitle;
@@ -344,8 +338,7 @@ public sealed class TrackRow : TemplatedControl
 
     private sealed class RowPeer(TrackRow row) : ControlAutomationPeer(row)
     {
-        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => !row.ShowActions ? [] : row.handle is { IsVisible: true }
-            ? [CreatePeerForElement(row.play), CreatePeerForElement(row.handle), CreatePeerForElement(row.more)]
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => !row.ShowActions ? []
             : row.inline is { IsVisible: true }
                 ? [CreatePeerForElement(row.play), CreatePeerForElement(row.inline), CreatePeerForElement(row.more)]
                 : [CreatePeerForElement(row.play), CreatePeerForElement(row.more)];
@@ -479,15 +472,6 @@ public sealed class TrackRow : TemplatedControl
         time.Text = time.IsVisible ? TextFormat.TrackTime(model.Duration) : "";
         number.Text = TextFormat.Number(model.Number);
         artwork.IsVisible = model.Variant != RowVariant.Album;
-        if (handle == null && model.Variant == RowVariant.Queue)
-        {
-            handle = Ui.IconButton(Icons.DragHandle, Strings.QueueHandle, () => ReorderRequested?.Invoke());
-            handle.RenderTransform = translate;
-            layout.Place(handle, collectionMark is null ? 5 : 4);
-            Grid.SetRowSpan(handle, layout.RowDefinitions.Count);
-        }
-        if (handle != null) handle.IsVisible = model.Variant == RowVariant.Queue;
-        (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
         Dim();
         AutomationProperties.SetName(more, string.Format(Strings.More, model.Title));
         ShowState();

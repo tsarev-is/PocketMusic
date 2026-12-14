@@ -354,7 +354,7 @@ public sealed class QueueSheetView : ItemsControl
     }
 
     /// <summary>
-    /// A track of the queue: touching plays it; no swipe.
+    /// A track in the queue. Only history and upcoming tracks can be played from here.
     /// </summary>
     private sealed class QueueTrackRow : Grid
     {
@@ -417,10 +417,21 @@ public sealed class QueueSheetView : ItemsControl
             };
             face.Place(cover, 0);
             face.Place(labels, 1);
-            var line = new ItemRow(string.Join(", ", new[] { row.Text, row.Secondary, row.IsNetwork ? NetworkTrackTexts.FromNetwork : null, row.IsInserted ? EditionTexts.Inserted : null }.Where(part => !string.IsNullOrEmpty(part))),
-                () => model.Tap(row), face, actions);
+            var name = string.Join(", ", new[] { row.Text, row.Secondary, row.IsNetwork ? NetworkTrackTexts.FromNetwork : null,
+                row.IsInserted ? EditionTexts.Inserted : null }.Where(part => !string.IsNullOrEmpty(part)));
+            if (row.Kind == QueueRowKind.Current)
+            {
+                ColumnDefinitions = new("*,Auto");
+                var info = new RowInfo { Child = face, MinHeight = 56 };
+                AutomationProperties.SetName(info, name);
+                this.Place(info, 0);
+                if (actions is not null) this.Place(actions, 1);
+                return;
+            }
+
+            var line = new ItemRow(name, () => model.Tap(row), face, actions);
             line.Surface.Name = "QueuePlay";
-            if (row is { IsNetwork: true, Kind: not QueueRowKind.Current, Entry: { } touched } && model.Network is { } intents)
+            if (row is { IsNetwork: true, Entry: { } touched } && model.Network is { } intents)
             {
                 // The address is asked for as the finger comes down: the tap that follows finds it.
                 line.Surface.AddHandler(PointerPressedEvent, (_, _) => intents.Intend(touched.TrackId), RoutingStrategies.Tunnel, handledEventsToo: true);

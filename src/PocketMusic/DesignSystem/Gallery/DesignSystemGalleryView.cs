@@ -148,7 +148,7 @@ public sealed class DesignSystemGalleryView : UserControl
         var track = new TrackRowModel("Karma Police", "Radiohead", "OK Computer", TimeSpan.FromSeconds(264));
         foreach (var model in new[]{track,track with { Title = "Paranoid Android", State = TrackState.Playing, Badges = ["LIVE","FLAC","♪"] },
             track with { Title = "Lucky", Variant = RowVariant.Album, AlbumArtist = "Radiohead", Number = 11, State = TrackState.Paused },
-            track with { Title = "Let Down",Variant = RowVariant.Queue },track with { UnavailableReason = Strings.FileMissing }})
+            track with { UnavailableReason = Strings.FileMissing }})
         {
             var row = new TrackRow { Model = model };
             row.PlayRequested += () => log.Text = Loc.Format(Strings.Gallery_PlayingNow, model.Title);

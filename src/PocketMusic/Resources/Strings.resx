@@ -31,7 +31,6 @@
   <data name="Play" xml:space="preserve"><value>Play</value></data>
   <data name="Pause" xml:space="preserve"><value>Pause</value></data>
   <data name="Dismiss" xml:space="preserve"><value>Close</value></data>
-  <data name="QueueHandle" xml:space="preserve"><value>Move track</value></data>
   <data name="Open" xml:space="preserve"><value>Open</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="RepeatOff" xml:space="preserve"><value>Repeat off</value></data>

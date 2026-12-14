@@ -69,7 +69,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A typing error in one word of a long name no longer hides the artist or the album in the search of the collection.
 - «Найти и скачать» offers «Найти „…“» for a text that is already typed. The menu sign of an album card is seen over a light cover, and the texts of empty screens stand in the middle.
 - While a preview is being loaded, pause cancels it, and the buttons and swipes no longer switch the music that plays under it.
-- A track in the queue that has just been downloaded loses the mark and the buttons of a track from the network at once.
+- A track in the queue that has just been downloaded loses the mark and the buttons of a track from the network at once. TalkBack reads the current track without offering a Play button that does nothing.
 - In the light theme the seek bar, ♥ and the other marks of «Сейчас играет» had a dark accent on its dark background. «О треке» names the user and the file of a track from Soulseek instead of a long code.
 
 ## [0.13.0] - 2026-12-13

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
@@ -555,6 +556,32 @@ public sealed class QueueSheetViewTests
         ShellHarness.PumpUntil(() => queue.Rows.Any(r => r.Text == "Новое имя"));
 
         Assert.That((queue.Rows.Count(r => r.Text == "Новое имя"), empty), Is.EqualTo((1, false)));
+    }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CurrentTrackIsReadAsTextAndNetworkActionsStayAvailable(bool network)
+    {
+        await using var shell = ShellHarness.Create(network: network, recommendations: network);
+        if (network)
+        {
+            shell.Network!.Add("Track", "Artist");
+            shell.Playback.Engine.PlayContext(new(new(Core.Recommendations.RecommendationSurfaces.MyRadio), [-1, 2]));
+        }
+        else shell.StartAlbum();
+        ShellHarness.PumpUntil(() => shell.Session.HasCurrent);
+        OpenQueue(shell);
+
+        var current = shell.Queue.Rows.Single(r => r.Kind == QueueRowKind.Current);
+        var row = Row(shell, current.EntryId);
+        var buttons = row.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Name);
+        Assert.That(buttons, Does.Not.Contain("QueuePlay"));
+        if (network) Assert.That(buttons, Does.Contain("NetworkDownload").And.Contain("NetworkFavorite"));
+        var info = row.GetVisualDescendants().OfType<RowInfo>().Single();
+        var peer = ControlAutomationPeer.CreatePeerForElement(info);
+        Assert.That(peer.GetAutomationControlType(), Is.EqualTo(AutomationControlType.Text));
+        Assert.That(peer.GetName(), Does.Contain(current.Text).And.Contain(current.Secondary!));
     }
 
     [AvaloniaTest]

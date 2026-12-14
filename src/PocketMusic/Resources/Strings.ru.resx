@@ -31,7 +31,6 @@
     <data name="Play" xml:space="preserve"><value>Играть</value></data>
     <data name="Pause" xml:space="preserve"><value>Приостановить</value></data>
     <data name="Dismiss" xml:space="preserve"><value>Закрыть</value></data>
-    <data name="QueueHandle" xml:space="preserve"><value>Переместить трек</value></data>
     <data name="Open" xml:space="preserve"><value>Открыть</value></data>
     <data name="Cancel" xml:space="preserve"><value>Отмена</value></data>
     <data name="RepeatOff" xml:space="preserve"><value>Повтор выключен</value></data>
