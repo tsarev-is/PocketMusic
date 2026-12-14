@@ -766,7 +766,19 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var reactions = HasFeedback(c);
         string Kept(string type) => reactions
             ? $" AND NOT EXISTS (SELECT 1 FROM feedback WHERE kind = 'never' AND target_type = '{type}' AND target_id = {type}.id)" : string.Empty;
-        c.Execute("DELETE FROM recording WHERE NOT EXISTS (SELECT 1 FROM track WHERE recording_id = recording.id)" + Kept("recording"));
+        var unused = "FROM recording WHERE NOT EXISTS (SELECT 1 FROM track WHERE recording_id = recording.id)" + Kept("recording");
+        if (reactions)
+        {
+            // A track may have left the recording while another one still stood on it, and its listens stayed there. The next recording can get
+            // the ID of the one that goes.
+            c.Execute(
+                $"""
+                UPDATE play_event SET recording_id = (SELECT recording_id FROM track WHERE id = play_event.track_id)
+                WHERE recording_id IN (SELECT id {unused}) AND EXISTS (SELECT 1 FROM track WHERE id = play_event.track_id)
+                """);
+        }
+
+        c.Execute("DELETE " + unused);
         if (HasLocalKeyColumn(c))
         {
             c.Execute(

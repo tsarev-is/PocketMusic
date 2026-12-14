@@ -223,6 +223,32 @@ public sealed class LibraryIndexerTests
         });
     }
 
+    [Test]
+    public async Task ListensLeaveARecordingBeforeItsIdGoesToAnotherOne()
+    {
+        TagSnapshot Of(string title, string recording, string album) => new() { Title = title, Artists = ["Artist"], Album = album, RecordingMbid = recording };
+        await _library.IndexAsync(_library.Lib("y.mp3"), Of("Y", "Y", "Third"));
+        var first = await _library.IndexAsync(_library.Lib("1.mp3"), Of("X", "X", "One"));
+        var second = await _library.IndexAsync(_library.Lib("2.mp3"), Of("X", "X", "Two"));
+        var old = _library.Count("SELECT id FROM recording WHERE mbid = 'X'");
+        await _library.Writer.ExecuteAsync(c => c.Execute(
+            $"""
+            INSERT INTO play_event (track_id, recording_id, session_id, started_at_utc, tz_offset_min, surface_type, initiated_by, route, last_checkpoint_at_utc)
+                VALUES ({first.TrackId}, {old}, 's', 1, 0, 'album', 'user', 'speaker', 1), ({second.TrackId}, {old}, 's', 2, 0, 'album', 'user', 'speaker', 2);
+            """));
+
+        await _library.IndexAsync(_library.Lib("1.mp3"), Of("Y", "Y", "One"));
+        await _library.IndexAsync(_library.Lib("2.mp3"), Of("Y", "Y", "Two"));
+        await _library.IndexAsync(_library.Lib("z.mp3"), Of("Z", "Z", "Four"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_library.Count("SELECT id FROM recording WHERE mbid = 'Z'"), Is.EqualTo(old), "the ID is used again");
+            Assert.That(_library.Count($"SELECT count(*) FROM play_event WHERE recording_id = {old}"), Is.Zero);
+            Assert.That(_library.Count("SELECT count(*) FROM play_event WHERE recording_id = (SELECT id FROM recording WHERE mbid = 'Y')"), Is.EqualTo(2));
+        });
+    }
+
     // Marks stay with the file in doubt: other tags over the same audio, a better copy, a longer version of the song.
     [TestCase("Other", "Band", "R2", 250_000, true)]
     [TestCase("Other", "Band", null, 250_000, true)]
