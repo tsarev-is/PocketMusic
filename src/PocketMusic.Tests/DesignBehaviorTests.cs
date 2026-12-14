@@ -116,6 +116,25 @@ public sealed class DesignBehaviorTests
     }
 
     [Test]
+    public void ASwipeGoesOnlyToTheSidesTheRowHasAnActionFor()
+    {
+        var swipe = new HorizontalSwipeTracker();
+        swipe.Start(200, 0, 100, toRight: false, toLeft: true); swipe.Move(240, 0);
+        Assert.That(swipe.Release(), Is.False);
+        swipe.Start(200, 0, 100, toLeft: true); swipe.Move(180, 0);
+        Assert.That((swipe.Horizontal, swipe.Offset), Is.EqualTo((true, -20)));
+        Assert.That(swipe.Move(165, 5), Is.True);
+        swipe.Move(250, 0);
+        Assert.That(swipe.Offset, Is.Zero, "the side does not change under the finger");
+        Assert.That(swipe.Move(160, 0), Is.False, "one vibration a gesture");
+        Assert.That(swipe.Release(), Is.True);
+        swipe.Start(200, 0, 100, toLeft: true); swipe.Move(250, 0);
+        Assert.That((swipe.Offset, swipe.Release()), Is.EqualTo((50, true)));
+        swipe.Start(0, 0, 100, new Edge(), toLeft: true); swipe.Move(-50, 0);
+        Assert.That(swipe.Release(), Is.False);
+    }
+
+    [Test]
     public void SeekFineModeIsRelativeClampedAndCancelable()
     {
         var seek = new SeekGesture();

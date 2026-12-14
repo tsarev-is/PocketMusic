@@ -318,6 +318,45 @@ public sealed class DesignControlTests
     }
 
     [AvaloniaTest]
+    public void ASwipeToTheLeftHasAHintOfItsOwnAndTheScreenReaderHasTheSwipesAsActions()
+    {
+        var feedback = new DesignBehaviorTests.Feedback();
+        var row = new TrackRow { Model = new("Трек", "Исполнитель", "Альбом", TimeSpan.FromMinutes(3)), Haptics = feedback };
+        int hidden = 0, queued = 0;
+        row.QueueAtEndRequested += () => queued++;
+        row.SetLeftSwipe("Скрыть", Icons.VisibilityOff, () => hidden++);
+        var window = DesignTestApp.Show(new StackPanel { Children = { row } });
+        try
+        {
+            var surface = row.GetVisualDescendants().OfType<ItemSurface>().Single();
+            string?[] Spoken() => RowActions.Of("com.app:id/" + AutomationProperties.GetAutomationId(surface)).Select(action => action.Label).ToArray();
+            Assert.That(Spoken(), Is.EqualTo(new[] { "В конец очереди", "Скрыть" }));
+            RowActions.Of(AutomationProperties.GetAutomationId(surface))[1].Run();
+            Assert.That(hidden, Is.EqualTo(1));
+
+            var width = row.Bounds.Width;
+            window.MouseDown(new(width * .8, 30), MouseButton.Left);
+            window.MouseMove(new(width * .4, 30));
+            window.UpdateLayout();
+            var hint = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Скрыть");
+            var stripe = hint.GetVisualAncestors().OfType<Border>().First();
+            Assert.That(stripe.Bounds.Right, Is.EqualTo(width).Within(1));
+            Assert.That(stripe.Bounds.Width, Is.EqualTo(width * .4).Within(1));
+            Assert.That(feedback.Events, Is.EqualTo(new[] { Haptic.Confirm }));
+            window.MouseUp(new(width * .4, 30), MouseButton.Left);
+            Assert.That((hidden, queued), Is.EqualTo((2, 0)));
+
+            row.Model = row.Model with { UnavailableReason = "Скрыт" };
+            row.SetLeftSwipe("Вернуть", Icons.Undo, () => hidden--);
+            Assert.That(Spoken(), Is.EqualTo(new[] { "Вернуть" }));
+            row.SetLeftSwipe(null);
+            Assert.That(Spoken(), Is.Empty);
+        }
+        finally { window.Close(); }
+        Assert.That(RowActions.Of("com.app:id/other"), Is.Empty);
+    }
+
+    [AvaloniaTest]
     public void TrackPressCoversTheFullRowIncludingTheOverflowAreaWithoutScaling()
     {
         var row = new TrackRow { Model = new("Трек", "Исполнитель", "Альбом", TimeSpan.FromMinutes(3)) };

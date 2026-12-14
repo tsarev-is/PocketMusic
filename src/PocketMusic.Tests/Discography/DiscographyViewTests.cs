@@ -10,6 +10,7 @@ using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Platform;
@@ -1439,6 +1440,38 @@ public sealed class DiscographyViewTests
             Assert.That(tree[0].Kind, Is.EqualTo(DownloadKind.Discography));
             Assert.That(tree.All(j => !j.WifiOnly), Is.True);
         });
+    }
+
+    [AvaloniaTest]
+    public async Task HiddenTracksOfANetworkAlbumNeitherPlayNorQueueNorDownload()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(3);
+        CatalogFixture(rig, [edition]);
+        await rig.SeedAlbumAsync(edition, 2);
+        await rig.Work.Library.Commands.HideTracksAsync([1, 2]);
+        // The second one lost its file: a library restored without its audio.
+        await rig.Work.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state='missing' WHERE id=(SELECT file_id FROM track_file WHERE track_id=2)"));
+        await using var view = new Screen(rig);
+        view.Shell.Navigator.Open(new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid));
+        view.WaitFor(() => view.HasButton("Скачать недостающие треки (1)"));
+
+        foreach (var position in new[] { 1, 2 })
+        {
+            var row = view.Controls<TrackRow>().Single(r => r.Name == "EditionTrack." + position);
+            Assert.That((row.Model.Subtitle, row.Opacity), Is.EqualTo(("Скрыт", .5)));
+            Assert.That(AutomationProperties.GetName(row), Does.EndWith(" · Скрыт"));
+            row.BringIntoView();
+            view.Shell.Pump();
+            view.Shell.Click(row.GetVisualDescendants().OfType<ItemSurface>().Single());
+            view.WaitFor(() => view.Sheet is not null && view.HasText("Скрыт"));
+            Assert.That(view.HasText("Играть следующим") || view.HasText("В конец очереди") || view.HasText("Скачать трек"), Is.False);
+            view.Shell.Shell.HandleBack();
+            view.WaitFor(() => view.Sheet is null);
+        }
+
+        Assert.That(view.Shell.Playback.Calls, Is.Empty);
+        Assert.That(RowActions.Of(AutomationProperties.GetAutomationId(view.Controls<TrackRow>().First().GetVisualDescendants().OfType<ItemSurface>().Single())), Is.Empty);
     }
 
     [AvaloniaTest]

@@ -450,7 +450,7 @@ public sealed partial class LibraryScreen : Grid
         else if (owner != null)
         {
             var extra = new List<MenuAction>();
-            if (model.Target is AlbumRef or ArtistRef or FavoritesRef)
+            if (model.Target is AlbumRef or ArtistRef or FavoritesRef && owner.Status != "hidden")
                 extra.Add(new(Strings.LibSelect, Icons.CheckCircle, () => { SelectRows(); return null; }));
             if (model.Target is ArtistRef)
                 extra.Add(new(Strings.LibSort, Icons.Sort, () => { options.ShowSort(); return null; }));
@@ -609,7 +609,8 @@ public sealed partial class LibraryScreen : Grid
             var spec = model.MakeSpec();
             var source = actions.Catalogue.List(spec);
             var total = await source.TotalsAsync();
-            var details = model.Target is { } target ? actions.ObjectAsync(target) : Task.FromResult<ListRow?>(null);
+            // The page of an album stays when its last track is hidden.
+            var details = model.Target is AlbumRef album ? AlbumAsync(album.ReleaseId) : model.Target is { } target ? actions.ObjectAsync(target) : Task.FromResult<ListRow?>(null);
             if (total.Count is > 0 and <= LibraryListSource.PageSize && model.Target is AlbumRef or ArtistRef or PlaylistRef)
                 await Task.WhenAll(details, source.GetPageAsync(0));
             var info = await details;
@@ -644,7 +645,10 @@ public sealed partial class LibraryScreen : Grid
             var albumGrid = spec.Section == Section.Albums && spec.State.Grid && !model.Selecting;
             layoutColumns = Columns;
             items.Add(source, spec, total.Count, albumGrid ? Columns : 1);
-            if (total.Count == 0 && !emptyPlaylistsShown && !model.Overview && (model.RootSection != Section.Playlists || playlistFolders == 0) && (model.Target is not FolderRef || nestedFolders == 0)) items.Add(Empty(spec));
+            if (model.Target is AlbumRef withHidden && info is not null && !model.Selecting && spec.Query.Length == 0) await AddHiddenTracks(items, withHidden);
+            // An album whose tracks are all hidden says so in its header.
+            var allHidden = model.Target is AlbumRef && info is { Status: "hidden" } && spec.Query.Length == 0;
+            if (total.Count == 0 && !allHidden && !emptyPlaylistsShown && !model.Overview && (model.RootSection != Section.Playlists || playlistFolders == 0) && (model.Target is not FolderRef || nestedFolders == 0)) items.Add(Empty(spec));
             if (model.Target is ArtistRef discographyArtist && info is not null && discographyPages is not null && !model.Selecting && !model.Searching)
             {
                 hasArtistDiscography ??= await actions.Catalogue.IsNormalArtistAsync(discographyArtist.ArtistId);
@@ -754,6 +758,9 @@ public sealed partial class LibraryScreen : Grid
         }
         finally { loading.Stop(); }
     }
+
+    private async Task<ListRow?> AlbumAsync(long release) =>
+        (await actions.Catalogue.List(new(Section.Albums, new(ListSort.Name), Album: release) { Hidden = true }).GetPageAsync(0)).FirstOrDefault();
 
     private (ListRow Row, ListSpec Spec, double Offset)? Anchor()
     {

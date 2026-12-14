@@ -137,6 +137,7 @@ public sealed partial class LibraryScreen
             }
             UpdateModel();
             screen.ShowReason(track, next);
+            OfferVisibility(next);
             if (attached && next.Status == "missing") screen.actions.FindingChanged += UpdateModel;
             track.ArtworkFallback = Fallback(next);
             // Album tracks display the track number in place of a cover.
@@ -145,6 +146,31 @@ public sealed partial class LibraryScreen
             ClearImage();
             cover = hash;
             LoadCover();
+        }
+
+        // On the page of an album a swipe to the left hides the track, and on a hidden one brings it back, as its button does.
+        private void OfferVisibility(ListRow next)
+        {
+            LibraryAction? action = screen.model.Target is not AlbumRef ? null : next.Status switch
+            {
+                "visible" => LibraryAction.Hide,
+                "hidden" => LibraryAction.Unhide,
+                _ => null,
+            };
+            if (action is not { } offered)
+            {
+                track.SetLeftSwipe(null);
+                return;
+            }
+
+            void Run() => screen.actions.Run(async () =>
+            {
+                await screen.actions.ExecuteAsync(offered, next, screen.model);
+                screen.RefreshCatalogue();
+            });
+            var label = LibraryLabels.Action(offered);
+            track.SetLeftSwipe(label, offered == LibraryAction.Hide ? Icons.VisibilityOff : Icons.Undo, Run);
+            if (offered == LibraryAction.Unhide) track.SetInlineAction(label, Run, bright: true);
         }
 
         private void ClearRow()
@@ -180,7 +206,9 @@ public sealed partial class LibraryScreen
                 "hidden" => Strings.LibHiddenTrack,
                 _ => null,
             };
-            track.Model = new(row.Title, row.Subtitle, row.Album, TimeSpan.FromMilliseconds(row.Duration),
+            // «Вернуть» stands in the place of the length.
+            var returns = row.Status == "hidden" && screen.model.Target is AlbumRef;
+            track.Model = new(row.Title, row.Subtitle, row.Album, returns ? TimeSpan.Zero : TimeSpan.FromMilliseconds(row.Duration),
                 spec?.Album != null ? RowVariant.Album : RowVariant.Library, UnavailableReason: reason,
                 AlbumArtist: row.AlbumArtist, Number: row.Number);
         }

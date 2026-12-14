@@ -31,6 +31,12 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     /// </summary>
     public bool Smart { get; internal set; }
     public bool Editing { get; internal set; }
+
+    /// <summary>
+    /// Whether the hidden tracks of the album are unfolded on its page.
+    /// </summary>
+    internal bool HiddenOpen { get; set; }
+
     public bool Searching { get; internal set; }
     public bool Selecting { get; internal set; } = target is AddTracksRef;
     public LibrarySelection Selection { get; } = new();

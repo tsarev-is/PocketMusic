@@ -16,9 +16,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - On a mobile network with «Только по Wi-Fi» on, a download asks at once: «Скачать сейчас», «Подождать Wi-Fi» or always over the mobile network. Before, it looked started and waited silently in «Загрузки». A touch on a waiting track asks again.
 - «Поделиться» in «Сейчас играет» and in the track menus sends a track to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
 - Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
+- Single tracks of an album can be hidden: by a swipe to the left on the page of the album, or with «Скрыть» and «Скрыть остальные треки» in the menu of a track. The hidden ones wait under the tracks in «Скрыто» with «Вернуть»; they are not played, not counted and not downloaded again.
 
 ### Changed
 
+- Hiding the track that plays starts the next one at once, and the hidden track leaves the queue and its history.
 - «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
 - The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
 - A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.

@@ -267,6 +267,12 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
     });
 
     /// <summary>
+    /// Whether the album itself is hidden, and not its tracks one by one.
+    /// </summary>
+    public Task<bool> IsAlbumHiddenAsync(long album) => database.ReadAsync(c =>
+        c.Scalar<long>("SELECT count(*) FROM release WHERE id=@id AND hidden_at IS NOT NULL", ("@id", album)) > 0);
+
+    /// <summary>
     /// Returns the credited album artist of an edition.
     /// </summary>
     public Task<long> AlbumArtistAsync(long album) => database.ReadAsync(c => c.Scalar<long>("SELECT album_artist_id FROM release WHERE id=@id", ("@id", album)));

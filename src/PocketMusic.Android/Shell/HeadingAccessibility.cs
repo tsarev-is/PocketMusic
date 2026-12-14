@@ -2,6 +2,7 @@ using Android.OS;
 using Android.Views;
 using Android.Views.Accessibility;
 using Avalonia.Android;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Android.Shell;
@@ -12,7 +13,8 @@ namespace PocketMusic.Android.Shell;
 /// <remarks>
 /// Avalonia's access helper copies each peer's automation id into <see cref="AccessibilityNodeInfo.ViewIdResourceName"/>.
 /// <see cref="HeadingMarker"/> gives every heading a marked automation id; this wrapper of the view's accessibility delegate
-/// marks those nodes as headings. Only public API: the delegate and the node provider are forwarded unchanged otherwise.
+/// marks those nodes as headings. The names of actions (<see cref="ActionMarker"/>) and the swipes of a row (<see cref="RowActions"/>)
+/// come the same way. Only public API: the delegate and the node provider are forwarded unchanged otherwise.
 /// </remarks>
 internal static class HeadingAccessibility
 {
@@ -101,6 +103,9 @@ internal static class HeadingAccessibility
 
     private sealed class HeadingProvider(AccessibilityNodeProvider inner) : AccessibilityNodeProvider
     {
+        // What a row does by a swipe, in the menu of actions of TalkBack. A row has two sides.
+        private static readonly int[] RowActionIds = [Resource.Id.row_action_first, Resource.Id.row_action_second];
+
         public AccessibilityNodeProvider Inner => inner;
 
         public override AccessibilityNodeInfo? CreateAccessibilityNodeInfo(int virtualViewId)
@@ -118,11 +123,32 @@ internal static class HeadingAccessibility
                 info.AddAction(new AccessibilityNodeInfo.AccessibilityAction((int)global::Android.Views.Accessibility.Action.Click, new Java.Lang.String(label)));
             }
 
+            if (info is not null)
+            {
+                foreach (var (id, action) in RowActionIds.Zip(RowActions.Of(info.ViewIdResourceName)))
+                {
+                    info.AddAction(new AccessibilityNodeInfo.AccessibilityAction(id, new Java.Lang.String(action.Label)));
+                }
+            }
+
             return info;
         }
 
-        public override bool PerformAction(int virtualViewId, global::Android.Views.Accessibility.Action action, Bundle? arguments) =>
-            inner.PerformAction(virtualViewId, action, arguments);
+        public override bool PerformAction(int virtualViewId, global::Android.Views.Accessibility.Action action, Bundle? arguments)
+        {
+            if (Array.IndexOf(RowActionIds, (int)action) is >= 0 and var index)
+            {
+                if (RowActions.Of(inner.CreateAccessibilityNodeInfo(virtualViewId)?.ViewIdResourceName).ElementAtOrDefault(index) is not { } chosen)
+                {
+                    return false;
+                }
+
+                chosen.Run();
+                return true;
+            }
+
+            return inner.PerformAction(virtualViewId, action, arguments);
+        }
 
         public override IList<AccessibilityNodeInfo>? FindAccessibilityNodeInfosByText(string? text, int virtualViewId) =>
             inner.FindAccessibilityNodeInfosByText(text, virtualViewId);
