@@ -1324,6 +1324,28 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public void EachVisibleAlphabetLabelSelectsItsOwnBucketAtLargeType()
+    {
+        var buckets = Enumerable.Range(0, 50).ToDictionary(i => i.ToString(), i => i);
+        var selected = -1;
+        var strip = new AlphabetScrubber(new ListBox(), buckets, i => selected = i, null) { Height = 400 };
+        var window = DesignTestApp.Show(strip, font: new DesignControlTests.Font(1.5));
+        try
+        {
+            var rail = Find<UniformGrid>(strip, _ => true)!;
+            Assert.That(rail.Children.Count, Is.InRange(2, 24));
+            foreach (var label in rail.Children.Cast<TextBlock>())
+            {
+                var point = label.TranslatePoint(new Point(label.Bounds.Width / 2, label.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Assert.That(selected, Is.EqualTo(buckets[label.Text!]), label.Text);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public async Task DenseAlphabetFitsAndBubbleFollowsPointer()
     {
         const string letters = "абвгдежзийклмнопрстуфхцчшщъыьэюяabcdefghijklmnopqrstuvwxyz";

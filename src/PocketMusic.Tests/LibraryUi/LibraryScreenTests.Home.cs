@@ -426,6 +426,33 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task HomeReflowsVisibleAlbumAndArtistLabelsWhenFontScaleChanges()
+    {
+        await using var h = StartEditions(home: true);
+        h.HomeSource.Snapshot = new(24, [], [FakeHomeSource.Album(1, "A long album title")], 0);
+        await h.Home.RefreshAsync();
+        foreach (var id in new long[] { 1, 2, 3 })
+            await new FeedbackRepository(h.Library.Writer).InsertAsync(FeedbackTargetType.Recording, id, FeedbackKind.Like,
+                h.Library.Time.GetUtcNow().ToUnixTimeMilliseconds(), "test", id);
+        h.Home.StopSurfaces();
+        h.Home.StartSurfaces();
+        var home = ShowHome(h);
+        ShellHarness.PumpUntil(() => h.Home.Slot(HomeSection.Artists).Artists.Count > 0);
+        home.Scroller.ScrollToEnd();
+        h.Pump();
+        TextBlock Album() => Find<TextBlock>(h.Get<Shelf>("RecentShelf"), t => t.Text == "A long album title")!;
+        TextBlock Artist() => Find<TextBlock>(h.Get<ArtistCard>("ArtistRadioCard"), t => t.Text == "Pearl Jam")!;
+        Assert.That((Album().MaxLines, Artist().MaxLines), Is.EqualTo((1, 1)));
+
+        home.Resources["Font.Scale"] = 1.5;
+        h.Pump();
+        Assert.That((Album().MaxLines, Artist().MaxLines), Is.EqualTo((0, 0)));
+        home.Resources["Font.Scale"] = 1.0;
+        h.Pump();
+        Assert.That((Album().MaxLines, Artist().MaxLines), Is.EqualTo((1, 1)));
+    }
+
+    [AvaloniaTest]
     public async Task HomeAtDoubleTypeWrapsLabelsAndKeepsTheNextCardVisible()
     {
         await using var h = StartEditions(home: true, scale: 2);
@@ -434,7 +461,7 @@ public sealed partial class LibraryScreenTests
         h.HomeSource.Snapshot = new(24, [FakeHomeSource.Item(1, "Длинное название для двух строк"), FakeHomeSource.Item(2, "Второй")], [], 0);
         await h.Home.RefreshAsync();
         ShowHome(h);
-        ShellHarness.PumpUntil(() => Cards(h).Length == 3);
+        ShellHarness.PumpUntil(() => h.Find<Shelf>("ForYouShelf") != null && Cards(h).Length == 3);
         h.Pump();
         Assert.That(h.Get<UniformGrid>("ContinueTiles").Columns, Is.EqualTo(1));
         Assert.That(h.BoundsInWindow(Cards(h)[2]).Left, Is.LessThan(360));

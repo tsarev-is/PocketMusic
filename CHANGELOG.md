@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Album and artist names on Home now wrap when you increase the text size. Touching a letter in a short alphabet strip takes you to the letter shown.
 - Downloads wait until you lift your finger before moving a finished track. Moving tracks and shuffling long queues takes less work.
 - Adding tracks to a playlist leaves the page you switched to open. Selecting a section of an artist’s releases skips albums that finished downloading while you were choosing.
 - If you return tracks from a hidden album and tap Undo, the album stays hidden, including tracks added later.

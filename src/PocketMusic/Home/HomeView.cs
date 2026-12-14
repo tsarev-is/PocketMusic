@@ -41,6 +41,7 @@ public sealed partial class HomeView : Grid
     private readonly PointerInteraction _recentInteraction;
     private readonly RecentAlbumOrder _recentOrder = new();
     private IReadOnlyList<RecentAlbum> _shownRecent = [];
+    private bool _recentLarge;
     private readonly Dictionary<(RecentAlbum Album, bool New, bool Large), Covered<AlbumCard>> _recentCards = [];
     private IReadOnlyList<ContinueItem> _shownContinue = [];
     private List<ResumeTile> _resumeTiles = [];
@@ -292,8 +293,9 @@ public sealed partial class HomeView : Grid
             return;
         }
         var failed = _model.Slot(HomeSection.Recent).State == SlotState.Error;
-        if (_recentFailed != failed || _recentPending != snapshot.RecentPending || !snapshot.Recent.SequenceEqual(_shownRecent))
+        if (_recentLarge != _large || _recentFailed != failed || _recentPending != snapshot.RecentPending || !snapshot.Recent.SequenceEqual(_shownRecent))
         {
+            _recentLarge = _large;
             _recentFailed = failed;
             _recentPending = snapshot.RecentPending;
             _shownRecent = snapshot.Recent;
@@ -467,9 +469,18 @@ public sealed partial class HomeView : Grid
         public void OnNext(object? value)
         {
             var scale = value is double d ? d : 1;
-            view._large = scale >= 1.5;
-            view._continueTiles.Columns = view._large ? 1 : 2;
+            var large = scale >= 1.5;
+            if (view._large == large) return;
+            view._large = large;
+            view._continueTiles.Columns = large ? 1 : 2;
             if (view._resumeTiles.Count > 0) view.UpdateContinue(view._shownContinue);
+            if (view._recentNear) view.UpdateRecent(view._model.Snapshot);
+            foreach (var (section, place) in view._places)
+            {
+                if (section == HomeSection.Radio || place.Shown?.State != SlotState.Data) continue;
+                place.Shown = null;
+                view.RefreshPlace(section);
+            }
         }
     }
 }
