@@ -386,6 +386,17 @@ public static class OnlineSearchTexts
     public static string FindInNetwork(string query) => Loc.Format(Strings.Search_OnlineFindInNetwork, query);
 
     /// <summary>
+    /// «Найти „…“» of the mode «Найти и скачать» for a text that is typed but not searched for.
+    /// </summary>
+    /// <param name="query">
+    /// The text.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    public static string FindQuery(string query) => Loc.Format(Strings.Search_FindQuery, query);
+
+    /// <summary>
     /// Gets the caption of the number of other copies of a card.
     /// </summary>
     /// <param name="count">

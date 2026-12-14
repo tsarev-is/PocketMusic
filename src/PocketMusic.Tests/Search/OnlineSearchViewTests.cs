@@ -138,6 +138,25 @@ public sealed class OnlineSearchViewTests
     }
 
     [AvaloniaTest]
+    public async Task ATextTypedForTheCollectionIsOfferedInTheOtherModeAndSentOnlyByATouch()
+    {
+        await using var s = new Setup(src => src.Results = Found, mode: null);
+        await s.TypeAsync(" radiohead ");
+
+        await s.Model.SelectModeAsync(SearchMode.FindAndDownload);
+        s.Clock.Advance(TimeSpan.FromSeconds(10));
+        s.Rig.Harness.Pump();
+        Assert.That(s.Source.Calls, Is.Empty);
+        Assert.That(s.HasText(OnlineSearchTexts.Hint), Is.False, "the text is long enough already");
+
+        var find = s.Find<EmptyState>("OnlineHint")!.GetVisualDescendants().OfType<Button>().Single();
+        Assert.That(find.Content, Is.EqualTo("Найти „radiohead“"));
+        s.Rig.Harness.Tap(find);
+        s.Until(() => s.Model.OnlineState == OnlineScreenState.Results);
+        Assert.That(s.Source.Calls, Has.Count.EqualTo(1));
+    }
+
+    [AvaloniaTest]
     public async Task APastedTextSendsNothingUntilFindIsPressed()
     {
         await using var s = new Setup(src => src.Results = Found);

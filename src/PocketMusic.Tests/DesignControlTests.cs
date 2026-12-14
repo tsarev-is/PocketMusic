@@ -661,6 +661,51 @@ public sealed class DesignControlTests
     }
 
     [AvaloniaTest]
+    public void TheMenuSignOfACardIsSeenOverALightAndADarkCover([Values("Light", "Dark")] string theme)
+    {
+        var card = new AlbumCard("А", "Б", DateTimeOffset.MinValue, TimeProvider.System);
+        var cell = card.WithMenu(() => { });
+        var window = DesignTestApp.Show(cell);
+        window.RequestedThemeVariant = theme == "Light" ? Avalonia.Styling.ThemeVariant.Light : Avalonia.Styling.ThemeVariant.Dark;
+        window.UpdateLayout();
+        try
+        {
+            var more = cell.GetVisualDescendants().OfType<Button>().Single(button => button != card);
+            var face = more.GetVisualDescendants().OfType<ContentPresenter>().Single(part => part.Name == "PART_ContentPresenter");
+            var sign = ((ISolidColorBrush)more.Foreground!).Color;
+            var backing = ((ISolidColorBrush)face.Background!).Color;
+            Assert.Multiple(() =>
+            {
+                Assert.That(Math.Min(more.Bounds.Width, more.Bounds.Height), Is.GreaterThanOrEqualTo(48));
+                Assert.That(face.Bounds.Width, Is.EqualTo(32));
+                // The lightest cover under the circle gives the weakest contrast.
+                var under = (byte)(255 * (255 - backing.A) / 255);
+                Assert.That(sign.R - under, Is.GreaterThan(120));
+                Assert.That(backing, Is.EqualTo(Color.FromArgb(backing.A, 0, 0, 0)));
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void AnEmptyStateHasItsSignTextsAndButtonsOnOneAxis()
+    {
+        var state = new EmptyState(Icons.Search, "Заголовок", "Короткий текст", "Найти", new CommunityToolkit.Mvvm.Input.RelayCommand(() => { }));
+        var window = DesignTestApp.Show(state);
+        try
+        {
+            var labels = state.Children.OfType<TextBlock>().ToList();
+            Assert.That(labels, Has.Count.EqualTo(2));
+            foreach (var label in labels)
+            {
+                var line = label.TextLayout.TextLines[0];
+                Assert.That(label.Bounds.X + line.Start + line.Width / 2, Is.EqualTo(state.Bounds.Width / 2).Within(1), label.Text);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void GalleryGridReflowsInPlaceAndUsesOneColumnAtLargeScale()
     {
         var grid = new AdaptiveGridPanel

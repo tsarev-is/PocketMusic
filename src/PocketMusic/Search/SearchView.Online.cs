@@ -105,6 +105,11 @@ public sealed partial class SearchView
             case OnlineScreenState.Idle:
                 _content.Children.Add(Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint));
                 break;
+            case OnlineScreenState.Hint when _model.Query.Trim() is { Length: >= 3 } query:
+                // A text typed for the collection is enough for a search here, but only a touch sends it.
+                _content.Children.Add(Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, "",
+                    OnlineSearchTexts.FindQuery(query), () => Run(_model.SubmitAsync)));
+                break;
             case OnlineScreenState.Hint:
                 _content.Children.Add(Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint,
                     OnlineSearchTexts.Find, () => Run(_model.SubmitAsync)));
@@ -342,7 +347,7 @@ public sealed partial class SearchView
             }));
         }
 
-        SyncChildren(_content, desired);
+        _content.SetChildren(desired);
         foreach (var stale in _onlineRows.Keys.Where(k => !used.Contains(k)).ToList())
         {
             _onlineRows.Remove(stale);
@@ -562,7 +567,7 @@ public sealed partial class SearchView
             };
         }
 
-        SyncChildren(_onlineShelfCards!, albums.Select(card =>
+        _onlineShelfCards!.SetChildren(albums.Select(card =>
             Keep(used, "albumcard:" + card.Key, AlbumVersion(card), () => OnlineAlbumTile(card))).ToList());
         return _onlineShelf;
     }
@@ -882,35 +887,8 @@ public sealed partial class SearchView
 
         var desired = new List<Control> { section.Children[0] };
         desired.AddRange(rowList);
-        SyncChildren(section, desired);
+        section.SetChildren(desired);
         return section;
-    }
-
-    private static void SyncChildren(Panel panel, IReadOnlyList<Control> desired)
-    {
-        var children = panel.Children;
-        for (var i = 0; i < desired.Count; i++)
-        {
-            if (i < children.Count && ReferenceEquals(children[i], desired[i]))
-            {
-                continue;
-            }
-
-            var at = children.IndexOf(desired[i]);
-            if (at >= 0)
-            {
-                children.Move(at, i);
-            }
-            else
-            {
-                children.Insert(i, desired[i]);
-            }
-        }
-
-        while (children.Count > desired.Count)
-        {
-            children.RemoveAt(children.Count - 1);
-        }
     }
 
     private static IEnumerable<Control> RowsOf(StackPanel section) =>
