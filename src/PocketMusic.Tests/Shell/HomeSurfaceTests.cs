@@ -58,6 +58,27 @@ public sealed class HomeSurfaceTests
             affinities: new(writer, library.Time, library.Log.For<AffinityStore>()), clock: library.Time, soundModel: soundModel);
 
     [AvaloniaTest]
+    public async Task EmptyShelvesTakeAtMostOneActionRow()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await UiCollection.Seed(library);
+        using var model = Model(library, library.Writer);
+        var view = new HomeView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            ShellHarness.PumpUntil(() => model.Slots.All(slot => slot.State != SlotState.Loading));
+            window.UpdateLayout();
+            foreach (var section in new[] { HomeSection.ForYou, HomeSection.Radar, HomeSection.Discoveries, HomeSection.Forgotten, HomeSection.Artists })
+            {
+                var place = ShellHarness.Find<Border>(view, "Home" + section)!;
+                Assert.That(!place.IsVisible || place.Bounds.Height <= 64, Is.True, section.ToString());
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public async Task HomeLocalizesTheSameSavedRadioAfterRecreationAndHidesTheUnavailableMoodCard()
     {
         await using var library = await TempLibrary.CreateAsync();
@@ -93,6 +114,11 @@ public sealed class HomeSurfaceTests
     {
         await using var library = await TempLibrary.CreateAsync();
         await SeedAsync(library);
+        await library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO generated_issue(generator, slot, issue_date, visible_from, visible_utc, state, created_at)
+            VALUES ('forgotten_favorites', 0, '2026-03-01', '2026-03-01T04:00', 0, 'ready', 0);
+            INSERT INTO generated_issue_item(issue_id,pos,track_id) VALUES (3,0,1);
+            """));
         using var model = Model(library, library.Writer);
         var view = new HomeView(model);
         var window = DesignTestApp.Show(view);
@@ -194,7 +220,8 @@ public sealed class HomeSurfaceTests
             window.UpdateLayout();
             Assert.That(model.Slot(HomeSection.Radar).State, Is.EqualTo(SlotState.Error));
             var mix = view.GetVisualDescendants().OfType<EditionCard>().Single();
-            var radar = ShellHarness.Find<Shelf>(view, "RadarShelf")!;
+            var radar = ShellHarness.Find<Border>(view, "HomeRadar")!;
+            Assert.That(radar.Bounds.Height, Is.InRange(48, 64));
             Assert.That(radar.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Не удалось открыть подборку"));
             await library.Writer.ExecuteAsync(c => c.Execute("UPDATE generated_issue SET issue_date='2026-02-27' WHERE id=2"));
             radar.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Повторить")

@@ -24,8 +24,12 @@ public sealed partial class HomeView
         internal SlotHost() => Interaction = new(this);
     }
 
-    // Beside the cards that always stand on the shelf: the first of them is in sight.
-    private const double NarrowHint = 240;
+    private static double ReservedHeight(HomeSection section) => section switch
+    {
+        HomeSection.Radio => RadioCard.ReservedHeight,
+        HomeSection.ForYou => 60 + EditionCard.ReservedHeight,
+        _ => 220,
+    };
 
     private readonly Dictionary<HomeSection, SlotHost> _places = [];
     private readonly HashSet<HomeSection> _near = [];
@@ -64,13 +68,7 @@ public sealed partial class HomeView
                     var place = new SlotHost
                     {
                         Name = "Home" + section,
-                        MinHeight = section switch
-                        {
-                            HomeSection.Radio => RadioCard.ReservedHeight,
-                            HomeSection.Artists => 220,
-                            HomeSection.ForYou => 60 + EditionCard.ReservedHeight,
-                            _ => 220,
-                        },
+                        MinHeight = ReservedHeight(section),
                     };
                     _places[section] = place;
                     _sections.Children.Add(place);
@@ -143,9 +141,13 @@ public sealed partial class HomeView
     private void RefreshPlace(HomeSection section)
     {
         var place = _places[section];
-        place.IsVisible = !_model.IsEmpty;
-        if (!place.IsVisible || !_near.Contains(section) || place.Interaction.IsActive) return;
+        if (place.Interaction.IsActive) return;
         var slot = _model.Slot(section);
+        var hint = slot.State is SlotState.Hint or SlotState.Error;
+        // Set the height even below the fold so preparing a hint cannot move the next shelf.
+        place.IsVisible = !_model.IsEmpty && !(slot.State == SlotState.Hint && section is HomeSection.Forgotten or HomeSection.Artists);
+        place.MinHeight = hint ? 48 : ReservedHeight(section);
+        if (!place.IsVisible || !_near.Contains(section)) return;
         if (section == HomeSection.Radio)
         {
             var covers = (slot.Artists.Count == 0 ? _model.Snapshot.Recent.Select(a => a.ArtworkId) :
@@ -161,17 +163,31 @@ public sealed partial class HomeView
 
         if (ReferenceEquals(place.Shown, slot)) return;
         place.Shown = slot;
+        var heading = section switch
+        {
+            HomeSection.ForYou => Strings.Home_ForYou,
+            HomeSection.Radar => Strings.Home_Radar,
+            HomeSection.Discoveries => Strings.Home_Discoveries,
+            HomeSection.Forgotten => EditionCatalog.ForgottenFavorites.Title,
+            _ => Strings.Home_ArtistsRadio,
+        };
+        if (hint)
+        {
+            place.Child = section switch
+            {
+                _ when slot.State == SlotState.Error => new ShelfHint(Strings.Home_MixFailed, Strings.Retry, () => _ = _model.ReadSectionAsync(section)),
+                HomeSection.ForYou => new ShelfHint(heading, HistoryImportTexts.HomeButton, _model.OpenHistoryImport, Strings.Home_ForYouHint),
+                HomeSection.Radar => new ShelfHint(heading, Strings.Home_Artists, _model.OpenArtists, Strings.Home_RadarHint),
+                _ => new ShelfHint(heading, EditionTexts.Open, _model.OpenDiscoveries, Strings.Home_DiscoveriesHint),
+            };
+            place.Padding = new(16, 0);
+            return;
+        }
+
+        place.Padding = default;
         var shelf = place.Child as Shelf;
         if (shelf is null)
         {
-            var heading = section switch
-            {
-                HomeSection.ForYou => Strings.Home_ForYou,
-                HomeSection.Radar => Strings.Home_Radar,
-                HomeSection.Discoveries => Strings.Home_Discoveries,
-                HomeSection.Forgotten => EditionCatalog.ForgottenFavorites.Title,
-                _ => Strings.Home_ArtistsRadio,
-            };
             shelf = new Shelf(heading, []) { Name = section + "Shelf" };
             shelf.AllRequested += () => _model.OpenShelf(section);
             place.Child = shelf;
@@ -181,8 +197,6 @@ public sealed partial class HomeView
         shelf.SetItems(slot.State switch
         {
             SlotState.Loading => Placeholders(slot),
-            SlotState.Error => [new ShelfHint(Strings.Home_MixFailed, Strings.Retry, () => _ = _model.ReadSectionAsync(section))],
-            SlotState.Hint => Empty(slot),
             _ when section == HomeSection.Artists => slot.Artists.Select(Artist),
             _ => EditionCatalog.All.SelectMany(list => slot.Awaited.Contains(list) ? [Awaited(list)]
                 : slot.Editions.Where(state => state.List == list).Select(Control (state) => Edition(state, slot.Today, section != HomeSection.ForYou))),
@@ -203,22 +217,6 @@ public sealed partial class HomeView
             yield return placeholder;
         }
     }
-
-    private IEnumerable<Control> Empty(HomeSlot slot)
-    {
-        var hint = HintFor(slot.Section);
-        if (slot.Awaited.Count > 0) hint.Width = NarrowHint;
-        return slot.Awaited.Select(Control (list) => Awaited(list)).Prepend(hint);
-    }
-
-    private Control HintFor(HomeSection section) => section switch
-    {
-        HomeSection.ForYou => new ShelfHint(Strings.Home_ForYouHint, HistoryImportTexts.HomeButton, _model.OpenHistoryImport, Icons.GraphicEq),
-        HomeSection.Radar => new ShelfHint(Strings.Home_RadarHint, Strings.Home_Artists, _model.OpenArtists),
-        HomeSection.Discoveries => new ShelfHint(Strings.Home_DiscoveriesHint, EditionTexts.Open, _model.OpenDiscoveries),
-        HomeSection.Forgotten => new ShelfHint(Strings.Home_ForgottenHint),
-        _ => new ShelfHint(Strings.Home_RadioHint),
-    };
 
     private RadioCard Radio(IReadOnlyList<RadioArtist> artists, long[] covers)
     {
