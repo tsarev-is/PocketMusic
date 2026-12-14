@@ -805,7 +805,7 @@ public sealed partial class SearchView
     // corrects the place by the row itself.
     private void KeepInPlace(WindowedRows rows, string key, double top)
     {
-        for (var pass = 0; pass < 3; pass++)
+        for (var pass = 0; pass < 8; pass++)
         {
             _scroll.UpdateLayout();
             var now = rows.ControlOf(key) is { } control && control.TranslatePoint(default, this) is { } shown ? shown.Y

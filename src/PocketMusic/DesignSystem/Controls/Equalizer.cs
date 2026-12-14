@@ -57,12 +57,17 @@ internal sealed class Equalizer : StackPanel
         DetachedFromVisualTree += (_, _) => { if (preferences != null) preferences.Changed -= Update; timer?.Stop(); };
     }
 
+    private readonly List<IDisposable> paints = [];
+
     private void Paint()
     {
+        // The accent follows the artwork of the track: a binding that is left would paint over the white at the next track.
+        foreach (var paint in paints) paint.Dispose();
+        paints.Clear();
         foreach (var bar in Children.OfType<Border>())
         {
             if (overCover) bar.Background = Brushes.White;
-            else bar.Role(Border.BackgroundProperty, "Accent");
+            else paints.Add(bar.Bind(Border.BackgroundProperty, bar.GetResourceObservable("Accent")));
         }
     }
 

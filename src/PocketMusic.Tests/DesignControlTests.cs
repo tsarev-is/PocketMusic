@@ -317,6 +317,21 @@ public sealed class DesignControlTests
         finally { window.Close(); }
     }
 
+    [AvaloniaTest]
+    public void TheBarsOverACoverStayWhiteWhenTheAccentFollowsANewTrack()
+    {
+        var equalizer = new Equalizer { State = TrackState.Playing };
+        var window = DesignTestApp.Show(equalizer);
+        try
+        {
+            equalizer.OverCover = true;
+            window.Resources["Accent"] = new SolidColorBrush(Colors.DarkBlue);
+            window.UpdateLayout();
+            Assert.That(equalizer.Children.OfType<Border>().Select(bar => bar.Background), Is.All.EqualTo(Brushes.White));
+        }
+        finally { window.Close(); }
+    }
+
     private sealed class TopAndSides : IGestureExclusion
     {
         public bool Contains(double x, double y) => y < 100 || x < 24 || x > 340;

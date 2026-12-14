@@ -40,7 +40,6 @@ public sealed partial class LibraryScreen : Grid
     private readonly StackPanel top = new() { Spacing = 4 };
     private ScrollViewer? listScroller;
     private TextBlock? pageHeading;
-    private Grid titleBar = new();
     private Button? letterButton;
     private long scrollRevision;
     private long lastScroll;
@@ -311,7 +310,6 @@ public sealed partial class LibraryScreen : Grid
         bool compact = offset >= 32;
         title.Classes.Set("TextTitle1", !compact);
         title.Classes.Set("TextHeadline", compact);
-        titleBar.MinHeight = model.Target == null && !compact ? 64 : 48;
         if (model.Target is ArtistRef or AlbumRef)
         {
             // Show the toolbar title once the large heading has scrolled past the viewport.
@@ -328,12 +326,11 @@ public sealed partial class LibraryScreen : Grid
         {
             rootHeader ??= new RootHeader(Strings.LibLibrary, "LibraryTitle", RootButtons());
             title = rootHeader.Title;
-            titleBar = (Grid)title.Parent!;
             top.Children.Add(rootHeader);
         }
         else
         {
-            var header = titleBar = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), Margin = new(4, 8, 4, 0) };
+            var header = new Grid { MinHeight = 48, ColumnDefinitions = new("Auto,*,Auto,Auto"), Margin = new(4, 8, 4, 0) };
             header.Place(Ui.IconButton(Icons.ArrowBack, Strings.LibBack, () => actions.Shell?.HandleBack()), 0);
             title = Ui.Text("", "Title1", 2);
             AutomationProperties.SetHeadingLevel(title, 1);

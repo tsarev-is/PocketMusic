@@ -859,11 +859,7 @@ public sealed partial class SearchView : Grid
             Content = new Grid { Children = { background, texts } },
         };
         tile.Click += (_, _) => _model.OpenGenre(genre);
-        if (genre.Covers.Count > 0)
-        {
-            _ = TintAsync(background, texts, genre, fallback);
-        }
-
+        _ = TintAsync(background, texts, genre, fallback);
         return tile;
     }
 
@@ -878,9 +874,10 @@ public sealed partial class SearchView : Grid
                 if (bitmap is not null) colors.Add(Average(bitmap));
             }
 
+            // A genre without covers has a color of its own, so the tiles look alike.
             if (colors.Count == 0)
             {
-                return;
+                colors.Add(Color.FromUInt32(0xff000000 | CardColor.Background(null, genre.Name).Packed));
             }
 
             var gradient = GenreGradient(colors[0], colors[^1]);

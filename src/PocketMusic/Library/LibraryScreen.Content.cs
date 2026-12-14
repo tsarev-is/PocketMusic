@@ -295,7 +295,8 @@ public sealed partial class LibraryScreen
     {
         if (Ui.Service<Core.Sources.Imports.AccountTransferService>() is not { } transfers)
             return;
-        var count = await transfers.ArtistCountAsync();
+        if (await transfers.ArtistCountAsync() is not (> 0 and var count))
+            return;
         var label = $"{AccountTransferTexts.ImportedArtists} ({TextFormat.Number(count)})";
         items.Add(new SettingsRow(label, Strings.SettingsOpen, () => actions.Open(new Imports.TransferredArtistsRef())));
     }
