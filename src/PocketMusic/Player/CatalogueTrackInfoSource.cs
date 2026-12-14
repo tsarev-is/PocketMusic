@@ -1,6 +1,7 @@
 using Avalonia.Media.Imaging;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Artwork;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 
 namespace PocketMusic.Player;
@@ -8,7 +9,8 @@ namespace PocketMusic.Player;
 /// <summary>
 /// Track facts from the playback catalogue and covers from the thumbnail cache.
 /// </summary>
-public sealed class CatalogueTrackInfoSource(IPlaybackCatalogue catalogue, ThumbnailCache thumbnails, ILogger<CatalogueTrackInfoSource> logger)
+public sealed class CatalogueTrackInfoSource(IPlaybackCatalogue catalogue, ThumbnailCache thumbnails, ILogger<CatalogueTrackInfoSource> logger,
+    NetworkCovers? network = null)
     : ITrackInfoSource
 {
     /// <inheritdoc />
@@ -35,7 +37,8 @@ public sealed class CatalogueTrackInfoSource(IPlaybackCatalogue catalogue, Thumb
     {
         try
         {
-            var path = await thumbnails.GetThumbnailAsync(artworkHash, size).ConfigureAwait(false);
+            var path = await thumbnails.GetThumbnailAsync(artworkHash, size).ConfigureAwait(false)
+                ?? (network is null ? null : await network.GetThumbnailAsync(artworkHash, size).ConfigureAwait(false));
             return path == null ? null : new Bitmap(path);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

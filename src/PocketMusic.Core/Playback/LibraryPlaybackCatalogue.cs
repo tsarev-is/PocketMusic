@@ -105,7 +105,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
             if (track.OwnedTrackId is { } owned && result.TryGetValue(owned, out var own))
                 result[track.TrackId] = own with { TrackId = track.TrackId };
             else if (track.OwnedTrackId is null)
-                result[track.TrackId] = new PlaybackTrack(track.TrackId, track.Title, NetworkTrackIds.UriOf(track.Id), null, track.Artist, track.Album,
+                result[track.TrackId] = new PlaybackTrack(track.TrackId, track.Title, NetworkTrackIds.UriOf(track.Id), null, track.Artist, track.Album, NetworkCovers.KeyOf(track),
                     DurationMs: track.DurationMs > 0 ? track.DurationMs : null, RecordingId: track.TrackId) { NetworkId = track.Id, IsRefused = track.Refused };
         }
 

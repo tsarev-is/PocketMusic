@@ -557,6 +557,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ILyricsSource>(sp => sp.GetRequiredService<LyricsRepository>());
         services.AddSingleton<LyricsIndexer>();
         services.AddSingleton<ITrackFacts, LibraryTrackFacts>();
+        services.AddSingleton(sp => new NetworkCovers(sp.GetRequiredService<PocketMusic.Core.Sources.IArtworkSource>(), sp.GetRequiredService<INetworkTrackAccess>(),
+            () => sp.GetRequiredService<NetworkTrackAccess>().WifiOnly, sp.GetRequiredService<ThumbnailCache>()));
         services.AddSingleton<ITrackInfoSource, CatalogueTrackInfoSource>();
         services.AddSingleton<PlaybackSession>();
         services.AddSingleton(sp => PocketMusic.Library.LibraryPages.Register(new PageRegistry(), sp));

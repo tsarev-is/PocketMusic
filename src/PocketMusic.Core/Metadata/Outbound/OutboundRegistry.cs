@@ -126,9 +126,10 @@ internal static class OutboundRegistry
              operation == OutboundOperation.ArtistCatalog && BandcampAddresses.IsArtwork(uri)))
             return OutboundProvider.Bandcamp;
 
-        // «Поток трека из сети»: the media servers of YouTube and nothing else; the address comes from yt-dlp.
+        // «Поток трека из сети»: the media servers of YouTube, whose address comes from yt-dlp, and the cover of the track from the same service.
         if (operation == OutboundOperation.NetworkTrackStream)
-            return method == HttpMethod.Get && uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal) ? OutboundProvider.YouTubeMusic : null;
+            return method == HttpMethod.Get && (uri.IdnHost.EndsWith(".googlevideo.com", StringComparison.Ordinal) ||
+                SearchArtworkProvider(uri, redirect) == OutboundProvider.YouTubeMusic) ? OutboundProvider.YouTubeMusic : null;
 
         // The night search hears a fragment of a candidate the way a preview plays one, under its own operation.
         if (operation is OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates && method == HttpMethod.Get)

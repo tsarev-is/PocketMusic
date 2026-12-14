@@ -175,6 +175,54 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
         return artwork == null ? null : await RenderAsync(artwork, size, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Keeps a picture that is not a cover of the library, such as that of a track from the network, beside the covers.
+    /// </summary>
+    /// <param name="key">
+    /// What the thumbnail is found by, in place of the hash of a cover.
+    /// </param>
+    /// <param name="size">
+    /// Thumbnail size.
+    /// </param>
+    /// <param name="bytes">
+    /// The encoded picture.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the rendering.
+    /// </param>
+    /// <returns>
+    /// The path, or <see langword="null"/> when the picture does not decode.
+    /// </returns>
+    internal async Task<string?> SaveAsync(string key, int size, byte[] bytes, CancellationToken cancellationToken)
+    {
+        var target = GetPath(key, size);
+        await _renderLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (File.Exists(target))
+            {
+                return target;
+            }
+
+            System.IO.Directory.CreateDirectory(Directory);
+            var temporary = target + ".tmp";
+            if (!_renderer.TryRender(bytes, size, temporary))
+            {
+                File.Delete(temporary);
+                return null;
+            }
+
+            File.Move(temporary, target, overwrite: true);
+        }
+        finally
+        {
+            _renderLock.Release();
+        }
+
+        Rendered?.Invoke(key);
+        return target;
+    }
+
     /// <inheritdoc />
     public void Enqueue(IEnumerable<string> artworkSha256)
     {
