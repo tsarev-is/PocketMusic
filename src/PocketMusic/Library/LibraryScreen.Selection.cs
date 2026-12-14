@@ -121,7 +121,11 @@ public sealed partial class LibraryScreen
             {
                 var ids = (await actions.Catalogue.List(model.MakeSpec() with { Query = "" }).IdsAsync()).Where(picked.Contains).ToList();
                 var result = await actions.Playlists.AddAsync(add.PlaylistId, ids);
-                actions.Shell?.SelectedTab.Stack.Pop();
+                var stack = actions.Shell?.SelectedTab.Stack;
+                if (result.Added > 0 && stack is { CanPop: true } && stack.Pages[^2].ViewModel is LibraryScreenModel previous &&
+                    previous.Target == new PlaylistRef(add.PlaylistId))
+                    previous.RevealAddedTracks = true;
+                stack?.Pop();
                 actions.PlaylistSheets.Added(add.PlaylistId, add.Name, result, true);
             }), "primary");
             button.IsEnabled = picked.Count > 0;

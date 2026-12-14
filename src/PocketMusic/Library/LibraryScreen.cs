@@ -750,7 +750,13 @@ public sealed partial class LibraryScreen : Grid
                     viewport.Children.Add(scrubber);
                 }
             }
-            if (position >= 0)
+            // The confirmation takes some height from the returning page. Reveal only what no longer fits.
+            if (model.RevealAddedTracks && total.Count > 0 && !ShowPlaylistTools(total.Count, spec))
+            {
+                list.UpdateLayout();
+                list.ScrollIntoView(start + total.Count - 1);
+            }
+            else if (position >= 0)
             {
                 list.UpdateLayout();
                 list.ScrollIntoView(position);
@@ -764,6 +770,7 @@ public sealed partial class LibraryScreen : Grid
                 list.UpdateLayout();
                 overviewScroll.Offset = offset;
             }
+            model.RevealAddedTracks = false;
         }
         finally { loading.Stop(); }
     }
