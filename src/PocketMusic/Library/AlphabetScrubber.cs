@@ -3,15 +3,18 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
-using Avalonia.Threading;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem.Controls;
 
 namespace PocketMusic.Library;
 
+/// <summary>
+/// The letters at the edge of a list. They are always there, in a strip of their own: the rows never move under a finger, and a touch on
+/// the button of a row never hits a letter.
+/// </summary>
 internal sealed class AlphabetScrubber : Grid
 {
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private const double RailWidth = 32;
     private readonly Border bubble;
     private readonly TextBlock letter = Ui.Text("", "Display");
     private readonly UniformGrid rail = new() { Columns = 1, Background = Avalonia.Media.Brushes.Transparent };
@@ -20,9 +23,9 @@ internal sealed class AlphabetScrubber : Grid
     private bool held;
     private int index = -1;
 
-    public AlphabetScrubber(Control list, IReadOnlyDictionary<string, int> buckets, Action<int> jump, IHaptics? feedback, ISystemGestureInsets? insets)
+    public AlphabetScrubber(Control list, IReadOnlyDictionary<string, int> buckets, Action<int> jump, IHaptics? feedback)
     {
-        ColumnDefinitions = new("64,48");
+        ColumnDefinitions = [new(64, GridUnitType.Pixel), new(RailWidth, GridUnitType.Pixel)];
         MinHeight = 64;
         HorizontalAlignment = HorizontalAlignment.Right;
         VerticalAlignment = VerticalAlignment.Center;
@@ -36,16 +39,8 @@ internal sealed class AlphabetScrubber : Grid
         sample.IsVisible = false;
         this.Place(sample, 0);
         this.Place(rail, 1);
-        void Insets(object? sender, EventArgs args)
-        {
-            // Reserve the touch area for the lifetime of the rail, including while its letters fade out.
-            var right = insets?.Current.Right ?? 0;
-            Margin = new(0, 0, right, 0);
-            list.Margin = new(0, 0, right + ColumnDefinitions[1].Width.Value, 0);
-        }
-        AttachedToVisualTree += (_, _) => { Insets(null, EventArgs.Empty); if (insets != null) insets.Changed += Insets; Reveal(); };
-        DetachedFromVisualTree += (_, _) => { timer.Stop(); if (insets != null) insets.Changed -= Insets; };
-        timer.Tick += (_, _) => { timer.Stop(); if (!held) IsVisible = false; };
+        // The finger moves along the edge, so the way back of the system, a swipe across it, does not take the touch.
+        list.Margin = new(0, 0, RailWidth, 0);
         void Move(double y)
         {
             var i = Math.Clamp((int)(y / Math.Max(1, rail.Bounds.Height) * keys.Length), 0, keys.Length - 1);
@@ -59,7 +54,7 @@ internal sealed class AlphabetScrubber : Grid
         rail.PointerPressed += (_, e) => { held = true; e.Pointer.Capture(rail); bubble.IsVisible = true; Move(e.GetPosition(rail).Y); e.Handled = true; };
         rail.PointerMoved += (_, e) => { if (held) Move(e.GetPosition(rail).Y); };
         rail.PointerReleased += (_, e) => e.Pointer.Capture(null);
-        rail.PointerCaptureLost += (_, _) => { held = false; index = -1; bubble.IsVisible = false; Reveal(); };
+        rail.PointerCaptureLost += (_, _) => { held = false; index = -1; bubble.IsVisible = false; };
     }
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -77,12 +72,11 @@ internal sealed class AlphabetScrubber : Grid
                 var label = Ui.Text(key, "Caption");
                 label.HorizontalAlignment = HorizontalAlignment.Center;
                 label.VerticalAlignment = VerticalAlignment.Center;
+                label.Role(TextBlock.ForegroundProperty, "Text.Secondary");
                 rail.Children.Add(label);
             }
         }
         rail.Height = Math.Max(64, count * lineHeight);
         return base.MeasureOverride(availableSize);
     }
-
-    public void Reveal() { IsVisible = true; timer.Stop(); timer.Start(); }
 }

@@ -98,7 +98,7 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     internal ListState Default(Section section) => Target switch
     {
         RecentlyPlayedRef => new(ListSort.LastPlayed, true),
-        ArtistRef => new(ListSort.Year, Grid: true),
+        ArtistRef => new(ListSort.Year, true, Grid: true),
         AlbumRef or PlaylistRef => new(ListSort.Position),
         FavoritesRef => new(ListSort.Liked, true, FavoriteAlbums),
         FolderRef => new(ListSort.Path),

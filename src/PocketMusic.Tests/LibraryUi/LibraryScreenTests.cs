@@ -1284,7 +1284,7 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task ScrubberFollowsLettersAndDisappearsWhenIdle()
+    public async Task ScrubberFollowsLettersInAStripOfItsOwn()
     {
         await using var h = Start(90, arrange: h => h.Library.Writer.ExecuteAsync(c => c.Execute("""
             UPDATE track SET title_norm=CASE WHEN id<=30 THEN 'ария' WHEN id<=60 THEN 'музыка' ELSE 'ритм' END||id
@@ -1304,17 +1304,13 @@ public sealed partial class LibraryScreenTests
         Button(h.View.Sheets, LibraryLabels.Action(LibraryAction.Next));
         h.View.Sheets.TryCloseTop();
         h.View.FinishTransitions();
-        scrubber.IsVisible = false;
-        h.Pump();
-        Assert.That(h.BoundsInWindow(menu), Is.EqualTo(menuBounds));
-        scrubber.Reveal();
         h.Pump();
         var first = new Point(bounds.Center.X, bounds.Y + bounds.Height / 6);
         h.Window.MouseDown(first, MouseButton.Left);
         h.Pump();
         var bubble = Find<Border>(scrubber, b => b.Parent is Canvas)!;
         var top = Canvas.GetTop(bubble);
-        Assert.That(bounds.Width, Is.EqualTo(48));
+        Assert.That(bounds.Width, Is.EqualTo(32));
         h.Window.MouseMove(new Point(bounds.Center.X, bounds.Bottom - 1));
         h.Pump();
         Assert.That(Canvas.GetTop(bubble), Is.GreaterThan(top));
@@ -1324,8 +1320,7 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(h.View.Sheets, "Р"));
         var list = Find<ListBox>(Screen(h), _ => true)!;
         Assert.That(list.GetRealizedContainers().Any(row => list.IndexFromContainer(row) == 60), Is.True);
-        ShellHarness.RunUntil(() => !scrubber.IsVisible);
-        Assert.That(scrubber.IsVisible, Is.False);
+        Assert.That(scrubber.IsVisible, Is.True);
     }
 
     [AvaloniaTest]

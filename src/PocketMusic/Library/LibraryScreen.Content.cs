@@ -367,10 +367,16 @@ public sealed partial class LibraryScreen
             var picks = await actions.Catalogue.ArtistPicksAsync(a.ArtistId);
             if (picks.Count > 0)
             {
-                items.Add(Ui.Text(Strings.LibArtistPicks, "Title2"));
+                var heading = Ui.Text(Strings.LibArtistPicks, "Title2");
+                items.Add(new Border { Padding = new(0, 16, 0, 4), Child = heading });
                 foreach (var id in picks)
                     if ((await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: id)).GetPageAsync(0)).FirstOrDefault() is { } pick)
-                        items.Add(Track(pick, LibraryScreenModel.Contents(a), 0));
+                    {
+                        var row = Track(pick, LibraryScreenModel.Contents(a), 0);
+                        // The row has the margins of the page itself, and its press runs from edge to edge.
+                        row.Margin = new(-16, 0);
+                        items.Add(row);
+                    }
             }
             var types = artistTypes;
             if (types.Count > 1)
@@ -402,13 +408,13 @@ public sealed partial class LibraryScreen
     private LibraryHeader ArtistHeader(ListRow info, string? cover)
     {
         var header = new LibraryHeader(this, info, Picture(info with { Cover = null }, 168, 84), "");
-        var buttons = new WrapPanel();
+        var buttons = new WrapPanel { ItemSpacing = 8, Margin = new(0, 8, 0, 0) };
         if (PocketMusic.Discography.ArtistFollowUi.Button(
                 () => new(info.Title, info.Id), () => discography, () => discographySection) is { } follow)
             buttons.Children.Add(follow);
         if (actions.Radio is not null)
         {
-            var radio = Ui.Button(EditionTexts.Radio, () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Radio, info, model)));
+            var radio = Ui.Button(EditionTexts.Radio, () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Radio, info, model)), "secondary");
             radio.Name = "ArtistRadio";
             buttons.Children.Add(radio);
         }
@@ -507,7 +513,7 @@ public sealed partial class LibraryScreen
                 if (model.Target is ArtistRef)
                 {
                     if (count <= LibraryListSource.PageSize) await tracks.GetPageAsync(0);
-                    items.Add(Ui.Text(Strings.LibAllTracks, "Title2"));
+                    items.Add(new Border { Padding = new(0, 16, 0, 4), Child = Ui.Text(Strings.LibAllTracks, "Title2") });
                 }
                 items.Add(tracks, spec, count);
             }
@@ -517,7 +523,7 @@ public sealed partial class LibraryScreen
             if (albumLabel is { } label) items.Add(Keep("label", label, () => Ui.Text(label, "Subhead")));
             var id = (await actions.Catalogue.AlbumArtistsAsync(album.ReleaseId)).Select(a => a.Id).FirstOrDefault();
             if (id > 0)
-                await AddShelf(items, Strings.LibMoreByArtist, new(Section.Albums, new(ListSort.Year), Artist: id), new ArtistRef(id), album.ReleaseId);
+                await AddShelf(items, Strings.LibMoreByArtist, new(Section.Albums, new(ListSort.Year, true), Artist: id), new ArtistRef(id), album.ReleaseId);
         }
     }
 

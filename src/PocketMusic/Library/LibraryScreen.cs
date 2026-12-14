@@ -143,7 +143,6 @@ public sealed partial class LibraryScreen : Grid
 #if DEBUG
                 RecordScrollInterval(lastScroll);
 #endif
-                scrubber?.Reveal();
             }
         });
         query.Box.FocusOnOpen(when: () => model.Searching);
@@ -757,7 +756,7 @@ public sealed partial class LibraryScreen : Grid
                 list.Margin = default;
                 if (letters.Count > 0)
                 {
-                    scrubber = new AlphabetScrubber(list, letters, Jump, actions.Haptics, Ui.Service<ISystemGestureInsets>());
+                    scrubber = new AlphabetScrubber(list, letters, Jump, actions.Haptics);
                     viewport.Children.Add(scrubber);
                 }
             }
