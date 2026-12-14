@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
@@ -36,6 +37,34 @@ public sealed class SearchScreenFindingsTests
     private const string Album = "Pablo Honey";
     private const string GroupId = "02d67752-8996-37de-acd7-5f07c092a75f";
     private const string SecondGroupId = "e6064ef6-48bf-43fc-9d6c-2059617abdb6";
+
+    [Test]
+    public void OnlineNoticesUseTheNetworkPagesAccessibleRetryControl()
+    {
+        var source = File.ReadAllText(RepositoryPaths.File("src", "PocketMusic", "Search", "SearchView.Online.cs"));
+        Assert.That(source, Does.Contain("NetworkPageParts.Notice(").And.Not.Contain("new EmptyState("));
+    }
+
+    [Test]
+    public void SearchDownloadsOnlyTrackCopiesAndLeavesCollectionsToTheirAlbumPage()
+    {
+        var downloads = typeof(NetworkSearchActions).GetMethods().Where(method => method.Name.StartsWith("Download", StringComparison.Ordinal));
+        Assert.That(downloads.Select(method => method.GetParameters().FirstOrDefault()?.ParameterType),
+            Is.EqualTo(new[] { typeof(NormalizedCopy) }));
+    }
+
+    [AvaloniaTest]
+    public async Task CachedThumbnailsArePreparedForDecodingOffTheUiThread()
+    {
+        var onUiThread = true;
+        using var bitmap = await NetworkThumbnail.DecodeAsync(Task.FromResult<byte[]?>(FakeArtwork.Png), 48, default, bytes =>
+        {
+            onUiThread = Dispatcher.UIThread.CheckAccess();
+            return bytes;
+        });
+        Assert.That(onUiThread, Is.False);
+        Assert.That(bitmap?.PixelSize.Width, Is.EqualTo(48));
+    }
 
     [AvaloniaTest]
     public async Task SoulseekTrackUsesTheSameCollectionCoverAsPlaybackEvenWithACopyThumbnail()

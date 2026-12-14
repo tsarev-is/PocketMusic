@@ -645,7 +645,7 @@ public sealed partial class SearchView
     }
 
     private Task<Bitmap?> ReadNetworkCoverAsync(string url, int size, bool cacheOnly, CancellationToken token, bool trimPadding = false) =>
-        NetworkThumbnail.DecodeAsync(_model.LoadArtworkAsync(url, size, token, cacheOnly), size, token, trimPadding);
+        NetworkThumbnail.DecodeAsync(_model.LoadArtworkAsync(url, size, token, cacheOnly), size, token, trimPadding ? ArtistImagePadding.Trim : null);
 
     private void LoadNetworkCover(Control visual, string? url, double sizeDp, Action<Bitmap?> set, bool trimPadding = false)
     {

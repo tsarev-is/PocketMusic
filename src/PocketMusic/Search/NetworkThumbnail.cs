@@ -25,7 +25,7 @@ internal static class NetworkThumbnail
             image => target.Source = image, lifetime: lifetime);
     }
 
-    internal static async Task<Bitmap?> DecodeAsync(Task<byte[]?> request, int width, CancellationToken token, bool trimPadding = false)
+    internal static async Task<Bitmap?> DecodeAsync(Task<byte[]?> request, int width, CancellationToken token, Func<byte[], byte[]>? prepare = null)
     {
         if (await request.ConfigureAwait(false) is not { } bytes)
             return null;
@@ -34,7 +34,7 @@ internal static class NetworkThumbnail
         {
             try
             {
-                using var stream = new MemoryStream(trimPadding ? ArtistImagePadding.Trim(bytes) : bytes);
+                using var stream = new MemoryStream(prepare is null ? bytes : prepare(bytes));
                 return Bitmap.DecodeToWidth(stream, width);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException or IOException)

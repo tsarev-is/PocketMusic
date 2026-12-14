@@ -387,7 +387,7 @@ public sealed class SoundCloudAccountView : Grid
     private readonly AvaloniaList<object> _rows = [];
     private readonly ItemsControl _list;
     private readonly ScrollViewer _scroll;
-    private CancellationTokenSource _life = new();
+    private CancellationTokenSource? _life;
 
     /// <summary>
     /// Creates the view.
@@ -421,8 +421,8 @@ public sealed class SoundCloudAccountView : Grid
         // The next page is read when the end of the list comes into view.
         _scroll.ScrollChanged += (_, _) =>
         {
-            if (_model.HasMore && _scroll.Offset.Y + _scroll.Viewport.Height >= _scroll.Extent.Height - 400)
-                _ = _model.LoadMoreAsync(_life.Token);
+            if (_life is { } life && _model.HasMore && _scroll.Offset.Y + _scroll.Viewport.Height >= _scroll.Extent.Height - 400)
+                _ = _model.LoadMoreAsync(life.Token);
         };
         _model.Tracks.CollectionChanged += (_, e) =>
         {
@@ -437,20 +437,25 @@ public sealed class SoundCloudAccountView : Grid
             else
                 Build();
         };
+        AttachedToVisualTree += (_, _) =>
+        {
+            _life = new CancellationTokenSource();
+            // A reading that the page cancelled when it went away starts again; a reading that runs is shared.
+            if (_model.State is SoundCloudAccountState.Loading or SoundCloudAccountState.Failed)
+                _ = _model.LoadAsync(_life.Token);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            var life = _life;
+            _life = null;
+            life?.Cancel();
+            life?.Dispose();
+        };
         ViewLifetime.Observe(this, model, property =>
         {
             if (property is null or nameof(SoundCloudAccountViewModel.State))
                 Build();
         });
-        AttachedToVisualTree += (_, _) =>
-        {
-            if (_life.IsCancellationRequested)
-                _life = new CancellationTokenSource();
-            // A reading that the page cancelled when it went away starts again; a reading that runs is shared.
-            if (_model.State is SoundCloudAccountState.Loading or SoundCloudAccountState.Failed)
-                _ = _model.LoadAsync(_life.Token);
-        };
-        DetachedFromVisualTree += (_, _) => _life.Cancel();
     }
 
     /// <summary>
@@ -619,5 +624,5 @@ public sealed class SoundCloudAccountView : Grid
     }
 
     private void Load(Artwork target, string? url, double sizeDp) =>
-        NetworkThumbnail.Bind(target, _artwork, _model.Intent, url, sizeDp, () => _life.Token);
+        NetworkThumbnail.Bind(target, _artwork, _model.Intent, url, sizeDp, () => _life?.Token ?? new CancellationToken(canceled: true));
 }
