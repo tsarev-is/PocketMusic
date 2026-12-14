@@ -74,6 +74,18 @@ public sealed class WidgetStateTests
     }
 
     [Test]
+    public async Task TheWidgetHeartAcceptsNetworkTrackIdsAndIgnoresAMissingId()
+    {
+        var favorites = new MemoryFavorites();
+        var widget = new WidgetContent(new CoordinatorPlayback.MemorySnapshots(), new CoordinatorPlayback.FakeCatalogue(), favorites);
+        await widget.SetFavoriteAsync(0, true);
+        await widget.SetFavoriteAsync(-7, true);
+        Assert.That(favorites.Tracks, Is.EquivalentTo(new[] { -7L }));
+        await widget.SetFavoriteAsync(-7, false);
+        Assert.That(favorites.Tracks, Is.Empty);
+    }
+
+    [Test]
     public async Task OutdatedAndRepeatedHeartActionsKeepTheRequestedState()
     {
         await using var rig = await TasteRig.CreateAsync();
@@ -97,6 +109,26 @@ public sealed class WidgetStateTests
         Assert.That(favorites.IsTrackFavorite(id), Is.True);
         await Task.WhenAll(widget.SetFavoriteAsync(id, false), widget.SetFavoriteAsync(id, false));
         Assert.That(favorites.IsTrackFavorite(id), Is.False);
+    }
+
+    [Test]
+    public async Task ABackgroundRefreshReportsItsFailureOnceAndTheSameStateCanRetry()
+    {
+        var clock = new FakeTimeProvider();
+        var reported = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        var error = new IOException("Launcher unavailable");
+        var updates = new WidgetUpdates(clock, _ => ++attempts == 1 ? Task.FromException(error) : Task.CompletedTask,
+            exception => reported.SetResult(exception));
+        _ = updates.UpdateAsync(WidgetState.Empty);
+        _ = updates.RefreshAsync();
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.That(await reported.Task.WaitAsync(TimeSpan.FromSeconds(5)), Is.SameAs(error));
+
+        var retry = updates.UpdateAsync(WidgetState.Empty);
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        await retry;
+        Assert.That(attempts, Is.EqualTo(2));
     }
 
     [Test]

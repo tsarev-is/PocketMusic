@@ -80,8 +80,9 @@ public sealed class WidgetActionReceiver : BroadcastReceiver
             _ = PlaybackWidgetProvider.RefreshAsync(GoAsync(), (services, token) =>
                 services.GetRequiredService<MediaControllerPlaybackService>().SkipFromWidgetAsync(next, token));
         }
-        else if (intent?.Action == Like && intent.HasExtra("liked") && intent.GetLongExtra("track", 0) is > 0 and var id)
+        else if (intent?.Action == Like && intent.HasExtra("liked"))
         {
+            var id = intent.GetLongExtra("track", 0);
             var liked = intent.GetBooleanExtra("liked", false);
             _ = PlaybackWidgetProvider.RefreshAsync(GoAsync(), (services, token) =>
                 services.GetRequiredService<WidgetContent>().SetFavoriteAsync(id, liked, token));

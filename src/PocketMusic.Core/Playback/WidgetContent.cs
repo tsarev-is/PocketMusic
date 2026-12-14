@@ -69,6 +69,10 @@ public sealed class WidgetContent(IPlaybackSnapshotStore store, IPlaybackCatalog
     /// </returns>
     public async Task SetFavoriteAsync(long trackId, bool liked, CancellationToken cancellationToken = default)
     {
+        // A missing widget extra is zero. Network tracks have negative IDs.
+        if (trackId == 0)
+            return;
+
         await favorites.EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         if (favorites.IsTrackFavorite(trackId) == liked)
             return;
