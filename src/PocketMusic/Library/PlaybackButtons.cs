@@ -12,18 +12,18 @@ namespace PocketMusic.Library;
 /// </summary>
 internal static class PlaybackButtons
 {
-    internal static Grid Create(bool stacked, Action<bool> play)
+    internal static Grid Create(bool stacked, Action<bool> play, bool compact = false)
     {
         var grid = new Grid
         {
             ColumnDefinitions = new(stacked ? "*" : "*,*"), RowDefinitions = new(stacked ? "Auto,Auto" : "Auto"), ColumnSpacing = 8, RowSpacing = 8,
         };
-        grid.Place(Button(false, play), 0);
-        grid.Place(Button(true, play), stacked ? 0 : 1, stacked ? 1 : 0);
+        grid.Place(Button(false, play, compact), 0);
+        grid.Place(Button(true, play, compact), stacked ? 0 : 1, stacked ? 1 : 0);
         return grid;
     }
 
-    private static Button Button(bool shuffle, Action<bool> play)
+    private static Button Button(bool shuffle, Action<bool> play, bool compact)
     {
         var label = shuffle ? Strings.LibActionShuffle : Strings.LibActionPlay;
         var button = Ui.Button(label, () => play(shuffle), shuffle ? "secondary" : "primary");
@@ -33,7 +33,8 @@ internal static class PlaybackButtons
         var text = Ui.Text(label);
         icon.Bind(TextBlock.ForegroundProperty, button.GetObservable(Avalonia.Controls.Button.ForegroundProperty));
         text.Bind(TextBlock.ForegroundProperty, button.GetObservable(Avalonia.Controls.Button.ForegroundProperty));
-        button.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { icon, text } };
+        button.Padding = new Thickness(4, 0);
+        button.Content = compact ? icon : new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { icon, text } };
         AutomationProperties.SetName(button, label);
         return button;
     }

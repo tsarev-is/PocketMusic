@@ -306,7 +306,7 @@ public sealed partial class LibraryScreen : Grid
         title.Classes.Set("TextTitle1", !compact);
         title.Classes.Set("TextHeadline", compact);
         titleBar.MinHeight = model.Target == null && !compact ? 64 : 48;
-        if (model.Target is ArtistRef or AlbumRef)
+        if (model.Target is ArtistRef or AlbumRef || model.Target is PlaylistRef && !model.Editing)
         {
             // Show the toolbar title once the large heading has scrolled past the viewport.
             bool headingVisible = scroll != null && pageHeading is { } heading &&
@@ -444,12 +444,23 @@ public sealed partial class LibraryScreen : Grid
         else if (owner != null)
         {
             var extra = new List<MenuAction>();
-            if (model.Target is AlbumRef or ArtistRef or FavoritesRef && owner.Status != "hidden")
+            if ((model.Target is AlbumRef or ArtistRef or FavoritesRef || model.Target is PlaylistRef && totals.Count <= 5) && owner.Status != "hidden")
                 extra.Add(new(Strings.LibSelect, Icons.CheckCircle, () => { SelectRows(); return null; }));
             if (model.Target is ArtistRef)
                 extra.Add(new(Strings.LibSort, Icons.Sort, () => { options.ShowSort(); return null; }));
             actions.Run(() => actions.MenuAsync(owner, model, extra: extra));
         }
+    }
+
+    private Grid PlaylistTools(ListSpec spec)
+    {
+        var line = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto"), ColumnSpacing = 4 };
+        var count = spec.State.Active.Count;
+        var label = count == 0 ? Strings.Filters : string.Format(Strings.FilterCount, count);
+        line.Place(Ui.Button(label, () => actions.Run(options.ShowFilters), "chip"), 0);
+        if (count > 0) line.Place(Ui.IconButton(Icons.Close, Strings.Reset, () => Change(spec.State with { Filters = new() })), 1);
+        line.Place(Ui.IconButton(Icons.CheckCircle, Strings.LibSelect, () => SelectRows()), 3);
+        return line;
     }
 
     private void BuildTools()
@@ -468,7 +479,7 @@ public sealed partial class LibraryScreen : Grid
             if (model.Target is not AddTracksRef) Add(Ui.Button(Strings.LibSelectAll, () => { model.Selection.SelectAll(); Reload(); }));
         }
         else if (model.Editing) Add(Ui.Button(Strings.LibDone, FinishEdit));
-        else
+        else if (model.Target is not PlaylistRef)
         {
             if (model.Target is null or PlaylistFolderRef && spec.Section != Section.Folders)
             {
@@ -478,7 +489,7 @@ public sealed partial class LibraryScreen : Grid
                 sort.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 Add(sort, true);
             }
-            if (model.Target is PlaylistRef || model.Target == null && spec.Section is Section.Albums or Section.Tracks)
+            if (model.Target == null && spec.Section is Section.Albums or Section.Tracks)
             {
                 var n = spec.State.Active.Count;
                 var label = n == 0 ? Strings.Filters : string.Format(Strings.FilterCount, n);
@@ -669,8 +680,8 @@ public sealed partial class LibraryScreen : Grid
             }
             await AddTail(items);
             await AddSimilarArtists(items);
-            // The album heading already shows the track count and duration.
-            if (spec.Section != Section.Playlists && !model.Selecting && model.Target is not (AddTracksRef or AlbumRef))
+            // Object headers already show the count.
+            if (spec.Section != Section.Playlists && !model.Selecting && model.Target is not (AddTracksRef or AlbumRef or ArtistRef or PlaylistRef))
                 items.Add(Ui.Text(total.Format(spec.Section), "Caption", 2));
             if (generation != version) return;
             if (model.Target is AddTracksRef add) existing = (await actions.Playlists.ItemsAsync(add.PlaylistId)).Select(x => x.Track).ToHashSet();

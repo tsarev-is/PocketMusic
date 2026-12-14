@@ -177,6 +177,7 @@
     <data name="LibShowHidden" xml:space="preserve"><value>Показывать скрытые</value></data>
     <data name="LibEmptyHint" xml:space="preserve"><value>Положите музыку в Music/&#x2060;PocketMusic или добавьте файлы</value></data>
     <data name="LibContinue" xml:space="preserve"><value>Продолжить</value></data>
+    <data name="LibContinueTrack" xml:space="preserve"><value>Продолжить: {0}</value></data>
     <data name="LibWithLyrics" xml:space="preserve"><value>С текстом</value></data>
     <data name="LibCompilation" xml:space="preserve"><value>Сборник</value></data>
     <data name="LibCompilations" xml:space="preserve"><value>Сборники</value></data>

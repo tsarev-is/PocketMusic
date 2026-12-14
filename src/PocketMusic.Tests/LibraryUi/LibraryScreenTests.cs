@@ -1453,6 +1453,49 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task AnAlbumKeepsTheHeartBesidePlaybackAndNamesTheSavedTrack()
+    {
+        await using var h = Start();
+        resume.Items = [new(ResumeObjectType.Album, 1, "Album 1", null, null, 4, 1500, false, 1)];
+        h.Navigator.Open(new AlbumRef(1));
+        var page = Screen(h);
+        var heart = Button(page, Resources.Strings.FavoriteAddAction);
+        var play = Button(page, Resources.Strings.LibActionPlay);
+        var shuffle = Button(page, Resources.Strings.LibActionShuffle);
+        h.View.FinishTransitions();
+        h.Pump();
+        Assert.That(h.BoundsInWindow(heart).Center.Y, Is.EqualTo(h.BoundsInWindow(play).Center.Y).Within(1));
+        Assert.That(h.BoundsInWindow(heart).Left, Is.GreaterThanOrEqualTo(h.BoundsInWindow(shuffle).Right));
+        var next = Button(page, "Продолжить: Song 000004");
+        Assert.That(h.BoundsInWindow(next).Top, Is.GreaterThanOrEqualTo(h.BoundsInWindow(play).Bottom));
+        h.Click(next);
+        Assert.That(resume.Resumed, Is.EqualTo(new[] { new ContinueObjectRef(ResumeObjectType.Album, 1) }));
+    }
+
+    [AvaloniaTest]
+    [TestCase(1)]
+    [TestCase(20)]
+    public async Task PlaylistToolsFollowTheHeaderOnlyForLongLists(int count)
+    {
+        await using var h = Start(height: 1100);
+        var id = await actions.Playlists.CreateAsync("Night", Enumerable.Range(1, count).Select(i => (long)i).ToArray());
+        h.Navigator.Open(new PlaylistRef(id));
+        Rendered(h, "Song 000001");
+        var page = Screen(h);
+        var filter = Find<Button>(page, b => Label(b) == "Фильтры");
+        Assert.That(filter is not null, Is.EqualTo(count > 5));
+        var title = Find<TextBlock>(page, t => t.Name == "PlaylistHeading")!;
+        var picture = Find<Artwork>(page, _ => true)!;
+        Assert.That(h.BoundsInWindow(title).Top - h.BoundsInWindow(picture).Bottom, Is.EqualTo(16).Within(1));
+        if (filter != null)
+        {
+            Assert.That(h.BoundsInWindow(filter).Top, Is.GreaterThanOrEqualTo(h.BoundsInWindow(Button(page, "Играть")).Bottom));
+            Assert.That(h.BoundsInWindow(filter).Bottom, Is.LessThanOrEqualTo(h.BoundsInWindow(Find<DesignSystem.Controls.TrackRow>(page, _ => true)!).Top));
+        }
+        else Assert.That(Shown(h, "1 трек · 1 мин"), Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task OpeningAnAlreadyLikedAlbumShowsTheFilledAccentHeart()
     {
         await using var h = Start(journal: true);
