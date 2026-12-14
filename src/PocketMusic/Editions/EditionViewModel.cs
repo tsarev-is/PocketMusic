@@ -204,6 +204,7 @@ public sealed class EditionViewModel : ObservableObject
         }
 
         _active = true;
+        _jobs = new Dictionary<long, DownloadJob>();
         _timer.Start();
         _store.Changed += Schedule;
         if (List == EditionCatalog.WeeklyMood && _soundModel is { MayDownload: false }) _soundModel.Changed += Schedule;
@@ -373,19 +374,19 @@ public sealed class EditionViewModel : ObservableObject
                 _progressed = false;
                 var pending = Items.OfType<OfferItem>().Where(i => i.State == OfferStatus.Queued).ToArray();
                 var previous = _jobs;
-                var progress = await JobsAsync(pending.Select(item => item.Offer));
+                var progress = await JobsAsync(pending.Select(item => item.Offer), refresh: true);
                 if (!_active || previous != _jobs) continue;
+                _jobs = progress;
                 foreach (var item in pending)
                 {
-                    var before = _jobs.GetValueOrDefault(item.Offer.Id);
-                    var now = progress.GetValueOrDefault(item.Offer.Id);
-                    if (Items.IndexOf(item) is not (>= 0 and var index)) continue;
-                    _jobs[item.Offer.Id] = now;
+                    if (item.Offer.JobId is not long id) continue;
+                    var before = previous.GetValueOrDefault(id);
+                    var now = progress.GetValueOrDefault(id);
                     if (now?.IsFinished == true && before?.IsFinished != true)
                     {
                         Schedule();
                     }
-                    else if (Offer(item.Key, item.Offer, item.ListId) is var row && !row.Equals(item))
+                    else if (Items.IndexOf(item) is >= 0 and var index && Offer(item.Key, item.Offer, item.ListId) is var row && !row.Equals(item))
                     {
                         Items[index] = row;
                     }
@@ -464,7 +465,7 @@ public sealed class EditionViewModel : ObservableObject
         }
     }
 
-    private Dictionary<long, DownloadJob?> _jobs = [];
+    private IReadOnlyDictionary<long, DownloadJob> _jobs = new Dictionary<long, DownloadJob>();
 
     private async Task<bool> ReadAsync()
     {
@@ -484,13 +485,13 @@ public sealed class EditionViewModel : ObservableObject
         return true;
     }
 
-    private async Task<Dictionary<long, DownloadJob?>> JobsAsync(IEnumerable<ReleaseOffer> offers)
+    private async Task<IReadOnlyDictionary<long, DownloadJob>> JobsAsync(IEnumerable<ReleaseOffer> offers, bool refresh = false)
     {
-        if (_offers is null) return [];
-        var requested = offers.Where(o => o.JobId.HasValue).DistinctBy(o => o.Id).ToArray();
-        if (requested.Length == 0) return [];
-        var jobs = await _offers.Offers.DownloadsAsync(requested.Select(o => o.JobId!.Value).Distinct().ToArray());
-        return requested.ToDictionary(o => o.Id, o => jobs.GetValueOrDefault(o.JobId!.Value));
+        var ids = offers.Where(o => o.Status == OfferStatus.Queued).Select(o => o.JobId).OfType<long>().Distinct().ToArray();
+        // Marking an edition seen publishes it again. The progress subscription already follows these jobs.
+        if (!refresh && ids.Length == _jobs.Count && ids.All(_jobs.ContainsKey)) return _jobs;
+        if (_offers is null || ids.Length == 0) return new Dictionary<long, DownloadJob>();
+        return await _offers.Offers.DownloadsAsync(ids);
     }
 
     private void ShowSkeletons()
@@ -575,6 +576,6 @@ public sealed class EditionViewModel : ObservableObject
         var busy = _offers?.BusyWith(offer);
         var reason = offer.Reason is { } why ? RecommendationTexts.Reason(why) : EditionTexts.NotInCollection;
         return new OfferItem(key, offer.Title ?? offer.Artist, offer.Title is null ? reason : offer.Artist + " · " + reason,
-            busy ?? EditionTexts.Status(offer, _jobs.GetValueOrDefault(offer.Id)), offer.Status, busy is not null, offer, list);
+            busy ?? EditionTexts.Status(offer, offer.JobId is long id ? _jobs.GetValueOrDefault(id) : null), offer.Status, busy is not null, offer, list);
     }
 }

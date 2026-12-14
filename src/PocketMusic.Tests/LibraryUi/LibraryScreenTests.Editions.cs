@@ -557,6 +557,26 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task TheRadarReadsAllQueuedReleasesTogetherOnOpenAndOnProgress()
+    {
+        await using var h = StartEditions();
+        DraftRow Release(int id) => new(new ExposureEntry("follow", id, null, Why), 0,
+            new ReleaseOffer(0, $"mbrg:g{id}", "Pearl Jam", $"Release {id}"));
+        await PublishAsync(EditionCatalog.ReleaseRadar, Day(27, 2), 0, [Release(1), Release(2), Row(5)]);
+        var ids = h.Library.Read(c => c.Query("SELECT id FROM release_offer", r => r.GetInt64(0)));
+        Assert.That(ids, Has.Count.EqualTo(2));
+        foreach (var id in ids) await offers.Store.MarkOfferAsync(id, OfferStatus.Queued, id + 77);
+        offers.Job = Job(DownloadState.Downloading, 40, 100);
+        var page = Open(h, new EditionRef(EditionCatalog.ReleaseRadar.Generator));
+        Assert.That(Texts(page).Count(label => label == "Скачивается 40\u00a0%"), Is.EqualTo(2));
+        Assert.That(offers.Looks, Is.EqualTo(1));
+        offers.Job = Job(DownloadState.Downloading, 60, 100);
+        offers.RaiseDownloads();
+        ShellHarness.RunUntil(() => Texts(page).Count(label => label == "Скачивается 60\u00a0%") == 2);
+        Assert.That(offers.Looks, Is.EqualTo(2));
+    }
+
+    [AvaloniaTest]
     public async Task AReleaseOfTheRadarThatIsNotDownloadedHasItsButtonsAndBecomesATrack()
     {
         await using var h = StartEditions();
