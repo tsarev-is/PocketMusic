@@ -353,8 +353,13 @@ public sealed partial class LibraryScreen : Grid
                 _ => owner?.Title ?? "",
             };
             header.Place(title, 1);
-            header.Place(SearchButton(), 2);
-            if (owner != null) header.Place(Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore), 3);
+            if (model.Editing)
+                header.Place(Ui.Button(Strings.LibDone, FinishEdit), 2);
+            else
+            {
+                if (model.Target is not AddTracksRef) header.Place(SearchButton(), 2);
+                if (owner != null) header.Place(Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore), 3);
+            }
             top.Children.Add(header);
         }
         UpdateTitle(listScroller);
@@ -476,8 +481,7 @@ public sealed partial class LibraryScreen : Grid
         {
             if (model.Target is not AddTracksRef) Add(Ui.Button(Strings.LibSelectAll, () => { model.Selection.SelectAll(); Reload(); }));
         }
-        else if (model.Editing) Add(Ui.Button(Strings.LibDone, FinishEdit));
-        else
+        else if (!model.Editing)
         {
             if (model.Target is null or PlaylistFolderRef && spec.Section != Section.Folders)
             {

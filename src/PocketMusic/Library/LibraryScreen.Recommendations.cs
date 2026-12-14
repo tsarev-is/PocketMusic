@@ -159,7 +159,7 @@ public sealed partial class LibraryScreen
         return rows;
     }
 
-    private void AddExcludeSwitch(StackPanel header, long playlist)
+    private void AddExcludeSwitch(SettingsCard header, long playlist)
     {
         if (actions.Recommendations is null)
         {

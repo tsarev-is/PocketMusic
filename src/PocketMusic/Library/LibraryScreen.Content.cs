@@ -333,8 +333,18 @@ public sealed partial class LibraryScreen
         switch (model.Target)
         {
             case PlaylistRef:
+                if (model.Editing)
+                {
+                    if (!keptRows.TryGetValue("playlistEditor", out var editor))
+                    {
+                        AddEditor(header, info, await Mosaic(info, 128));
+                        editor = (info.Id, header);
+                        keptRows["playlistEditor"] = editor;
+                    }
+                    items.Add(editor.Control);
+                    return;
+                }
                 header.Children.Add(await Mosaic(info, 144));
-                if (model.Editing) { AddEditor(header, info); break; }
                 if (info.Subtitle.Length > 0) header.Children.Add(Ui.Text(info.Subtitle, "Body", 4));
                 var date = new RelativeDate(actions.Time, TimeZoneInfo.Local).Format(DateTimeOffset.FromUnixTimeMilliseconds(info.Timestamp));
                 header.Children.Add(Ui.Text(string.Format(Strings.LibPlaylistMetadata, total.Format(Section.Tracks), date), "Subhead", 3));
@@ -710,10 +720,20 @@ public sealed partial class LibraryScreen
         BuildTop(); Reload();
     }
 
-    private void AddEditor(StackPanel header, ListRow info)
+    private void AddEditor(StackPanel header, ListRow info, Control artwork)
     {
+        header.Spacing = 12;
+        var cover = new ItemSurface(Strings.LibPickCover)
+        {
+            Name = "PlaylistCoverButton",
+            Content = artwork,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(12),
+        };
+        header.Children.Add(cover);
         nameField = new TextBox { Text = info.Title, PlaceholderText = Strings.LibSortName };
-        descriptionField = new TextBox { Text = info.Subtitle, PlaceholderText = Strings.LibDescription, AcceptsReturn = true };
+        descriptionField = new TextBox { Text = info.Subtitle, PlaceholderText = Strings.LibDescription, AcceptsReturn = true, MinLines = 2, MaxLines = 5 };
         AutomationProperties.SetName(nameField, Strings.LibSortName);
         AutomationProperties.SetName(descriptionField, Strings.LibDescription);
         nameField.FocusOnOpen();
@@ -721,21 +741,39 @@ public sealed partial class LibraryScreen
         descriptionField.OnSubmit(FinishEdit);
         nameField.TextChanged += (_, _) => actions.Run(() => SaveEdit(false));
         descriptionField.TextChanged += (_, _) => actions.Run(() => SaveEdit(false));
-        header.Children.Add(nameField); header.Children.Add(descriptionField);
-        header.Children.Add(Ui.Button(Strings.LibPickCover, () => actions.Run(async () =>
+        header.Children.Add(nameField);
+        header.Children.Add(descriptionField);
+        SettingsRow restore = null!;
+        restore = new SettingsRow(Strings.LibRestoreMosaic, activate: () => actions.Run(() => SaveCover(null)))
+        {
+            Icon = Icons.Restore,
+            IsEnabled = info.Cover is not null,
+        };
+        cover.Click += (_, _) => Choose();
+        var choose = new SettingsRow(Strings.LibPickCover, activate: Choose) { Icon = Icons.Album };
+        var options = new SettingsCard(choose, restore);
+        AddExcludeSwitch(options, info.Id);
+        header.Children.Add(options);
+
+        void Choose() => actions.Run(async () =>
         {
             if (await actions.Picker.PickCoverAsync(info.Id) is { } path) await SaveCover(path);
-        })));
-        header.Children.Add(Ui.Button(Strings.LibRestoreMosaic, () => actions.Run(() => SaveCover(null))));
-        AddExcludeSwitch(header, info.Id);
-    }
+        });
 
-    private async Task SaveCover(string? path)
-    {
-        if (owner == null) return;
-        await actions.Playlists.EditAsync(owner.Id, owner.Title, owner.Subtitle, path);
-        owner = owner with { Cover = path };
-        Reload(true);
+        async Task SaveCover(string? path)
+        {
+            if (!model.Editing || owner is not { } current) return;
+            metadataWrites++;
+            try
+            {
+                await actions.Playlists.EditAsync(current.Id, current.Title, current.Subtitle, path);
+                owner = owner with { Cover = path };
+                restore.IsEnabled = path is not null;
+                // Keep the text, caret and scroll position while the new artwork is read.
+                cover.Content = await Mosaic(owner, 128);
+            }
+            finally { metadataWrites--; }
+        }
     }
 
     private async Task SaveEdit(bool validate)
@@ -761,6 +799,10 @@ public sealed partial class LibraryScreen
 
     private void FinishEdit() => actions.Run(async () =>
     {
-        await SaveEdit(true); model.Editing = false; BuildTop(); Reload();
+        await SaveEdit(true);
+        model.Editing = false;
+        keptRows.Remove("playlistEditor");
+        BuildTop();
+        Reload();
     });
 }

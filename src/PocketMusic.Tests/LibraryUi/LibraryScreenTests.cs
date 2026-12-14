@@ -49,7 +49,13 @@ public sealed partial class LibraryScreenTests
     }
     private sealed class Picker : IImagePicker
     {
-        public Task<string?> PickCoverAsync(long playlist) => Task.FromResult<string?>(null);
+        public int Calls { get; private set; }
+
+        public Task<string?> PickCoverAsync(long playlist)
+        {
+            Calls++;
+            return Task.FromResult<string?>(null);
+        }
     }
 
     private LibraryActions actions = null!;
@@ -1127,7 +1133,14 @@ public sealed partial class LibraryScreenTests
         // would run before the screen is quiet.
         ShellHarness.RunUntil(() => Screen(h).Quiet);
         Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название"), Is.SameAs(name));
-        h.Click(Button(Screen(h), "Выбрать обложку"));
+        var cover = Find<Button>(Screen(h), button => button.Name == "PlaylistCoverButton")!;
+        Assert.That(AutomationProperties.GetName(cover), Is.EqualTo("Выбрать обложку"));
+        h.Tap(cover);
+        Assert.That(((Picker)actions.Picker).Calls, Is.EqualTo(1));
+        var choose = Find<SettingsRow>(Screen(h), row => row.Label == "Выбрать обложку")!;
+        Assert.That(choose.FindAncestorOfType<SettingsCard>(), Is.Not.Null);
+        h.Click((Button)choose.FocusTarget);
+        Assert.That(((Picker)actions.Picker).Calls, Is.EqualTo(2));
         Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Cover, Is.EqualTo("original.jpg"));
         name.Text = "  ";
         h.Click(Button(Screen(h), "Готово"));
