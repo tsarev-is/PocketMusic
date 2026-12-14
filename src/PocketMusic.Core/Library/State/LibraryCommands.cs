@@ -79,6 +79,11 @@ public interface ILibraryCommands
     Task UnhideTracksAsync(IReadOnlyList<long> trackIds);
 
     /// <summary>
+    /// Shows the chosen tracks and keeps the original album and track flags for one undo.
+    /// </summary>
+    Task<LibraryUndo> UnhideWithUndoAsync(IReadOnlyList<long> trackIds, long? releaseId);
+
+    /// <summary>
     /// «Вернуть» a hidden album.
     /// </summary>
     /// <param name="releaseId">
@@ -240,6 +245,53 @@ public sealed class LibraryCommands : ILibraryCommands
     public Task HideTracksAsync(IReadOnlyList<long> trackIds)
     {
         return UpdateTracksAsync(trackIds, "hidden_at = @now", "hidden_at IS NULL AND state <> 'deleted'", LibraryChangeKind.Hidden);
+    }
+
+    /// <inheritdoc />
+    public async Task<LibraryUndo> UnhideWithUndoAsync(IReadOnlyList<long> trackIds, long? releaseId)
+    {
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var result = await _writer.ExecuteAsync(c =>
+        {
+            var (list, parameters) = Sql.InList(trackIds);
+            var prior = c.Query($"SELECT id,hidden_at FROM track WHERE id IN {list} AND hidden_at IS NOT NULL",
+                r => (Id: r.GetInt64(0), Hidden: r.GetInt64(1)), parameters);
+            c.Execute($"UPDATE track SET hidden_at=NULL WHERE id IN {list} AND hidden_at IS NOT NULL", parameters);
+
+            long? albumHidden = null;
+            List<long> others = [];
+            IReadOnlyList<long> assembled = [];
+            if (releaseId is long album && c.Scalar<long?>("SELECT hidden_at FROM release WHERE id=@id", ("@id", album)) is long hidden)
+            {
+                albumHidden = hidden;
+                // Only tracks hidden by the album need a new flag when the album becomes visible.
+                others = c.Query($"""
+                    UPDATE track SET hidden_at=@now WHERE release_id=@id AND state='active'
+                        AND hidden_at IS NULL AND id NOT IN {list} RETURNING id
+                    """, r => r.GetInt64(0), [.. parameters, ("@id", album), ("@now", now)]);
+                c.Execute("UPDATE release SET hidden_at=NULL WHERE id=@id", ("@id", album));
+                assembled = AssembleShownAlbum(c, album, now);
+            }
+            return (prior, albumHidden, others, assembled);
+        }).ConfigureAwait(false);
+        _events.Raise(new(trackIds, LibraryChangeKind.Unhidden));
+        LibraryIndexer.RaiseAssembled(_events, result.assembled);
+        return new LibraryUndo(async () =>
+        {
+            await _writer.ExecuteAsync(c =>
+            {
+                if (result.albumHidden is long hidden)
+                {
+                    c.Execute("UPDATE release SET hidden_at=@hidden WHERE id=@id AND hidden_at IS NULL", ("@id", releaseId), ("@hidden", hidden));
+                    var (list, parameters) = Sql.InList(result.others);
+                    c.Execute($"UPDATE track SET hidden_at=NULL WHERE id IN {list} AND hidden_at=@now", [.. parameters, ("@now", now)]);
+                }
+                foreach (var (id, time) in result.prior)
+                    c.Execute("UPDATE track SET hidden_at=@time WHERE id=@id AND hidden_at IS NULL", ("@id", id), ("@time", time));
+                PinService.RemoveUnavailable(c);
+            }).ConfigureAwait(false);
+            _events.Raise(new(trackIds, LibraryChangeKind.Hidden));
+        });
     }
 
     /// <inheritdoc />

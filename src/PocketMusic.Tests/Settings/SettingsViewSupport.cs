@@ -215,6 +215,8 @@ internal sealed class RecordingLibraryCommands : ILibraryCommands
     public Task<FindFileResult> FindFileAsync(long id) => throw new NotSupportedException();
     public Task RemoveMissingAsync(long id) => throw new NotSupportedException();
     public Task TrashReleaseAsync(long id) => throw new NotSupportedException();
+    public Task<PocketMusic.Core.Library.Ui.LibraryUndo> UnhideWithUndoAsync(IReadOnlyList<long> trackIds, long? releaseId) => throw new NotSupportedException();
+
     public Task<PocketMusic.Core.Library.Ui.LibraryUndo> ChangeVisibilityAsync(IReadOnlyList<long> trackIds, bool trash, long? albumToHide = null) => throw new NotSupportedException();
 
     private Task Record(string action, long id)

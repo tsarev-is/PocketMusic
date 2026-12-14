@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- If you return tracks from a hidden album and tap Undo, the album stays hidden, including tracks added later.
 - Editing a playlist clears the selection from a search, so removing matches cannot remove the whole list. Closing the editor while it opens keeps the description.
 - Hearts, «Никогда» and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
 - A swipe over a track works on the phone again: the areas of the system gestures were looked up inside the row instead of the window.
