@@ -1,4 +1,6 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
@@ -15,19 +17,23 @@ using PocketMusic.Shell;
 namespace PocketMusic.Search;
 
 /// <summary>
-/// The button and the menu of a track from the network on a page of an artist: the actions of the search without the way to the artist.
+/// The button and menu of a track in search, on an artist page or in a SoundCloud account.
 /// </summary>
 internal static class NetworkTrackMenu
 {
     /// <summary>
     /// Does what the button of a row shows: downloads, plays the downloaded track, or opens what waits for the owner.
     /// </summary>
-    internal static void Act(Control anchor, TrackCard card, NetworkDownloadState state, NetworkSearchActions? network, SnackbarQueue messages, Action<long> play)
+    internal static void Act(Control anchor, TrackCard card, NetworkDownloadState state, NetworkSearchActions? network, SnackbarQueue? messages,
+        Func<long, Task> play, bool chooseInDownloads = false)
     {
         switch (state.Phase)
         {
             case NetworkPhase.Idle when network is not null && NetworkSearchActions.CanDownload(card.Primary):
                 Run(() => network.DownloadAsync(card.Primary, card.Alternatives), messages);
+                break;
+            case NetworkPhase.Choice when chooseInDownloads:
+                network?.OpenDownloads();
                 break;
             case NetworkPhase.Choice when network?.JobOf(card) is { } job && anchor.FindAncestorOfType<SheetHost>() is { } host:
                 host.Show(CandidateSheet.Create(host, card.Primary.Title, DownloadCandidates.Read(job.CandidatesJson), Ui.Service<ICandidatePreview>(),
@@ -40,7 +46,7 @@ internal static class NetworkTrackMenu
                 network?.OpenDownloads();
                 break;
             case NetworkPhase.Done when state.TrackId is { } track:
-                play(track);
+                Run(() => play(track), messages);
                 break;
         }
     }
@@ -48,69 +54,110 @@ internal static class NetworkTrackMenu
     /// <summary>
     /// Opens the menu of a copy of a track.
     /// </summary>
-    internal static void Show(Control anchor, TrackCard card, NormalizedCopy copy, NetworkSearchActions? network, ShellViewModel? shell, SnackbarQueue messages,
-        Action<Artwork>? loadCover = null)
+    internal static void Show(Control anchor, TrackCard card, NetworkSearchActions? network, ShellViewModel? shell, SnackbarQueue messages,
+        Action<Artwork, NormalizedCopy>? loadCover = null, Action<SheetHost, NormalizedCopy, List<MenuAction>>? addActions = null,
+        string? accountName = null)
     {
         if (anchor.FindAncestorOfType<SheetHost>() is not { } host)
             return;
-        var artist = copy.Artists.FirstOrDefault();
-        var owned = network?.StateOf(card) is { Phase: NetworkPhase.Done, TrackId: not null };
-        var soundCloud = copy.Raw.Source == SoundCloudParser.SourceName;
-        var actions = new List<MenuAction>
+        ShowCopy(card.Primary);
+
+        void ShowCopy(NormalizedCopy copy)
         {
-            Item(OnlineSearchTexts.Download, Icons.Download, () => Run(() => network!.DownloadAsync(copy, card.Alternatives), messages),
-                network is not null && !owned && NetworkSearchActions.CanDownload(copy)),
-            Item(OnlineSearchTexts.Preview, Icons.PlayArrow, () => Run(() => network!.PreviewCardAsync(card, copy), messages), network?.PreviewCopyOf(card, copy) is not null),
-            Item(OnlineSearchTexts.AddToWishlist, Icons.Favorite, () => Run(() => network!.AddToWishlistAsync(copy), messages), network is not null && !owned),
-            Item(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), Icons.LibraryMusic, () => ShowCopies(anchor, host, card, network, shell, messages),
-                card.Alternatives.Count > 0 && ReferenceEquals(copy, card.Primary)),
-            Item(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () => network!.OpenPage(copy.Raw.PageUrl),
-                network is not null && soundCloud && copy.Raw is { OriginalOnSite: true, PageUrl: not null }),
-            FindElsewhere.Action(FindElsewhere.ForResult(copy.Raw, artist, copy.Title), shell),
-        };
-        host.Show(ActionMenu.Create(copy.Title, string.Join(" · ", new[] { OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist }.Where(p => !string.IsNullOrEmpty(p))), null,
-            [actions], host, messages, fallback: NetworkTrackRow.Placeholder(copy.Raw), loadCover: loadCover));
+            // The chosen copy stays fixed, but a download may have finished while the list of copies was open.
+            var owned = network?.StateOf(card).Phase == NetworkPhase.Done;
+            var artist = copy.Artists.FirstOrDefault() ?? accountName;
+            var actions = new List<MenuAction>
+            {
+                Item(OnlineSearchTexts.Download, Icons.Download, () => Run(() => network!.DownloadAsync(copy, card.Alternatives), messages),
+                    network is not null && !owned && NetworkSearchActions.CanDownload(copy)),
+                Item(OnlineSearchTexts.Preview, Icons.PlayArrow, () => Run(() => network!.PreviewCardAsync(card, copy), messages),
+                    network?.PreviewCopyOf(card, copy) is not null),
+                Item(OnlineSearchTexts.AddToWishlist, Icons.Favorite, () => Run(() => network!.AddToWishlistAsync(copy), messages),
+                    accountName is null && network is not null && !owned),
+                Item(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), Icons.LibraryMusic, () => ShowCopies(host, card, ShowCopy),
+                    accountName is null && card.Alternatives.Count > 0 && ReferenceEquals(copy, card.Primary)),
+                Item(OnlineSearchTexts.OpenBandcamp, Icons.ChevronRight, () => network?.OpenSource(copy.Raw.ReleaseUrl ?? copy.Raw.Url),
+                    copy.Raw.Source == SourceIds.Bandcamp && copy.Raw.StreamAvailable == false && copy.Raw.Url is not null),
+                Item(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () => network?.OpenPage(copy.Raw.PageUrl),
+                    network is not null && copy.Raw.Source == SoundCloudParser.SourceName && copy.Raw is { OriginalOnSite: true, PageUrl: not null }),
+                FindElsewhere.Action(FindElsewhere.ForResult(copy.Raw, artist, copy.Title), shell),
+            };
+            addActions?.Invoke(host, copy, actions);
+            var subtitle = CopySubtitle(copy, accountName ?? artist);
+            if (OnlineSearchTexts.CopyOriginLabel(copy.Raw) is { } origin)
+                subtitle += " · " + origin;
+            host.Show(ActionMenu.Create(copy.Title, subtitle, null, [actions], host, messages,
+                fallback: NetworkTrackRow.Placeholder(copy.Raw), loadCover: loadCover is null ? null : art => loadCover(art, copy)));
+        }
     }
 
-    private static void Run(Func<Task> work, SnackbarQueue messages) => _ = GuardAsync(work, messages);
+    private static void Run(Func<Task> work, SnackbarQueue? messages) => _ = GuardAsync(work, messages);
 
-    private static async Task GuardAsync(Func<Task> work, SnackbarQueue messages)
+    private static async Task GuardAsync(Func<Task> work, SnackbarQueue? messages)
     {
         try
         {
             await work();
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            messages.Show(new SnackbarMessage(Strings.LibActionFailed));
+            messages?.Show(new SnackbarMessage(Strings.LibActionFailed));
             Ui.Service<ILoggerFactory>()?.CreateLogger(typeof(NetworkTrackMenu)).LogWarning(ex, "An action of a track from the network failed.");
         }
     }
 
-    private static void ShowCopies(Control anchor, SheetHost host, TrackCard card, NetworkSearchActions? network, ShellViewModel? shell, SnackbarQueue messages)
+    // The source and the artist (for Bandcamp, that a purchase is needed); for SoundCloud also why the copy cannot be had, or that the original of the uploader is on the site.
+    private static string CopySubtitle(NormalizedCopy copy, string? artist)
+    {
+        if (copy.Raw.Soulseek is { } soulseek)
+            return string.Join(" · ", new[] { SourceIds.Soulseek, artist, SoulseekResultDetails.Info(soulseek) }.OfType<string>());
+        var line = string.Join(" · ", new[]
+        {
+            OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist ?? "", copy.Raw.StreamAvailable == false ? OnlineSearchTexts.BandcampPurchase : "",
+        }.Where(p => p.Length > 0));
+        var note = OnlineSearchTexts.RestrictionText(copy.Raw.Restriction)
+            ?? (copy.Raw.Source == "SoundCloud" && copy.Raw.OriginalOnSite ? OnlineSearchTexts.OriginalOnSite : null);
+        return note is null ? line : line + "\n" + note;
+    }
+
+    private static void ShowCopies(SheetHost host, TrackCard card, Action<NormalizedCopy> select)
     {
         var body = new StackPanel { Name = "CopyList", Spacing = 4 };
         foreach (var copy in card.Alternatives)
         {
-            var facts = OnlineSearchTexts.CopyFacts(copy);
+            var item = copy;
+            var text = OnlineSearchTexts.CopyLine(item);
+            // The title line and the facts of the copy: the source, the format, the size, the duration, the slot or queue of a peer.
+            var facts = OnlineSearchTexts.CopyFacts(item);
+            var lines = new StackPanel { Children = { Ui.Text(text, "Body", 2), Ui.Text(facts, "Caption", 2) } };
+            text = text + ". " + facts;
+            if (OnlineSearchTexts.CopyOriginLabel(item.Raw) is { } origin)
+            {
+                lines.Children.Add(Ui.Text(origin, "Caption"));
+                text += ". " + origin;
+            }
             var option = new ItemSurface
             {
                 Name = "CopyOption",
-                Content = new StackPanel { Children = { Ui.Text(OnlineSearchTexts.CopyLine(copy), "Body", 2), Ui.Text(facts, "Caption", 2) } },
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                Content = lines,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 MinHeight = 56,
             };
-            Avalonia.Automation.AutomationProperties.SetName(option, OnlineSearchTexts.CopyLine(copy) + ". " + facts);
+            AutomationProperties.SetName(option, text);
             option.Click += (_, _) =>
             {
                 host.TryCloseTop();
-                Show(anchor, card, copy, network, shell, messages);
+                select(item);
             };
             body.Children.Add(option);
         }
 
-        host.Show(new BottomSheet(Ui.Text(OnlineSearchTexts.OtherCopiesTitle, "Title2"), body));
+        var heading = Ui.Text(OnlineSearchTexts.OtherCopiesTitle, "Title2");
+        heading.Name = "CopiesSheetTitle";
+        host.Show(new BottomSheet(heading, body));
     }
 
     private static MenuAction Item(string label, string glyph, Action act, bool shown) => new(label, glyph, () =>

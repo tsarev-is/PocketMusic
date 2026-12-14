@@ -592,26 +592,10 @@ public sealed class SoundCloudAccountView : Grid
         return row;
     }
 
-    // The button of a row acts by the state of its track, as in the search: a track the collection has plays, a download that waits for
-    // the owner opens «Загрузки», a track that is not there is downloaded.
-    private void Act(TrackCard card, NetworkDownloadState state)
-    {
-        switch (state.Phase)
-        {
-            case NetworkPhase.Idle when _actions is not null && NetworkSearchActions.CanDownload(card.Primary):
-                _ = _actions.DownloadAsync(card.Primary);
-                break;
-            case NetworkPhase.Done when state.TrackId is { } track:
-                _ = PlayAsync(track);
-                break;
-            case NetworkPhase.Held when state.JobId is { } held:
-                _actions?.AskMobile(held);
-                break;
-            case NetworkPhase.Choice or NetworkPhase.Blocked:
-                _actions?.OpenDownloads();
-                break;
-        }
-    }
+    private SnackbarQueue? Messages => _shell?.Snackbars ?? _services.GetService<SnackbarQueue>();
+
+    private void Act(TrackCard card, NetworkDownloadState state) =>
+        NetworkTrackMenu.Act(this, card, state, _actions, Messages, PlayAsync, chooseInDownloads: true);
 
     private async Task PlayAsync(long track)
     {
@@ -630,34 +614,8 @@ public sealed class SoundCloudAccountView : Grid
 
     private void ShowActions(TrackCard card)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host ||
-            (_shell?.Snackbars ?? _services.GetService<SnackbarQueue>()) is not { } messages)
-            return;
-        var actions = _actions;
-        var copy = card.Primary;
-        var available = NetworkSearchActions.CanDownload(copy);
-        var list = new List<MenuAction>
-        {
-            new(OnlineSearchTexts.Download, Icons.Download, () =>
-            {
-                _ = actions!.DownloadAsync(copy);
-                return null;
-            }, actions is not null && available && card.Owned.State != OwnedState.Yes),
-            new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
-            {
-                _ = actions!.PreviewAsync(copy);
-                return null;
-            }, actions?.CanPreview(copy) == true),
-            new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
-            {
-                actions!.OpenPage(copy.Raw.PageUrl);
-                return null;
-            }, actions is not null && copy.Raw.PageUrl is not null && copy.Raw.OriginalOnSite),
-            FindElsewhere.Action(FindElsewhere.ForResult(copy.Raw, copy.Artists.FirstOrDefault() ?? _model.Name, copy.Title), _shell),
-        };
-        var note = OnlineSearchTexts.RestrictionText(copy.Raw.Restriction) ?? (copy.Raw.OriginalOnSite ? OnlineSearchTexts.OriginalOnSite : null);
-        host.Show(ActionMenu.Create(copy.Title, "SoundCloud · " + _model.Name + (note is null ? "" : "\n" + note), null, [list], host, messages,
-            NetworkTrackRow.Placeholder(copy.Raw)));
+        if (Messages is { } messages)
+            NetworkTrackMenu.Show(this, card, _actions, _shell, messages, accountName: _model.Name);
     }
 
     private void Load(Artwork target, string? url, double sizeDp) =>

@@ -5,7 +5,10 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Preview;
+using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search;
@@ -154,6 +157,39 @@ public sealed class SoundCloudAccountPageTests
         var track = trackRow.Card.Primary;
         shell.Click(trackRow.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "NetworkTrackOpen"));
         Find(track.Raw, SearchIntent.Track(track.Artists.FirstOrDefault() ?? account.Name, track.Title), 2);
+    }
+
+    [AvaloniaTest]
+    public async Task AnImportedAccountTrackNoLongerOffersDownload()
+    {
+        await using var downloads = await Acquisition.DownloadHarness.CreateAsync();
+        await downloads.Coordinator.SetSoundCloudAsync(true);
+        var source = new FakeSource { Id = "SoundCloud", Provider = OutboundProvider.SoundCloud };
+        var rig = SearchRig.Start(golden: false, online: library => OnlineRig.Create(library, source));
+        await using var shell = rig.Harness;
+        using var preview = new PreviewController(shell.Playback, shell.Playback, new SoundCloudStreamResolver(_rig.Client, _rig.Services),
+            NullLogger<PreviewController>.Instance, services: _rig.Services);
+        using var services = new ServiceCollection().AddSingleton(shell.Shell).AddSingleton(shell.Snackbars)
+            .AddSingleton(sp => new NetworkSearchActions(downloads.Coordinator, preview, new WishlistStore(_rig.Library.Writer, _rig.Library.Time),
+                OnlineRig.Create(_rig.Library, source), shell.Snackbars, sp)).BuildServiceProvider();
+        var model = Model();
+        await model.LoadAsync();
+        // The recorded account has subscription-only streams. Give its first track a public stream.
+        var first = model.Tracks[0];
+        model.Tracks[0] = first with { Primary = first.Primary with { Raw = first.Primary.Raw with { Restriction = SourceRestriction.None } } };
+        shell.Navigator.Pages.Register<SoundCloudAccountRef>(_ => model, _ => new SoundCloudAccountView(model, services));
+        shell.Navigator.Open(model.Target);
+        shell.View.FinishTransitions();
+        await Settle(model);
+        var row = shell.View.GetVisualDescendants().OfType<NetworkTrackRow>().First(r => NetworkSearchActions.CanDownload(r.Card.Primary));
+        await services.GetRequiredService<NetworkSearchActions>().DownloadAsync(row.Card.Primary);
+        var job = (await downloads.Store.GetAllAsync()).Single();
+        await downloads.Store.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 42 });
+        await Until(() => row.Button.State == DownloadButtonState.Play);
+        shell.Click(row.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "NetworkTrackOpen"));
+        var labels = shell.View.Sheets.Current!.GetVisualDescendants().OfType<Button>().Select(AutomationProperties.GetName).ToList();
+        Assert.That(labels, Does.Contain(OnlineSearchTexts.FindElsewhere));
+        Assert.That(labels, Does.Not.Contain(OnlineSearchTexts.Download));
     }
 
     private sealed class AccountArtwork : IArtworkSource

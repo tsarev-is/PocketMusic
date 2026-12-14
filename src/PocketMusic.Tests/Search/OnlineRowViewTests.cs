@@ -648,6 +648,25 @@ public sealed class OnlineRowViewTests
     }
 
     [AvaloniaTest]
+    public async Task ReopeningTheMenuAfterImportHidesDownloadAndWishlist()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        await scene.SearchAsync();
+        scene.OpenMenu("vid00000001");
+        scene.Choose(OnlineSearchTexts.Download);
+        scene.Until(() => scene.Row("vid00000001")!.Button.State == DownloadButtonState.Waiting);
+        var job = (await downloads.Store.GetAllAsync()).Single();
+        await downloads.Store.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4242 });
+        scene.Until(() => scene.Row("vid00000001")!.Button.State == DownloadButtonState.Play);
+
+        scene.OpenMenu("vid00000001");
+        scene.Until(() => scene.MenuButton(OnlineSearchTexts.Preview) is not null);
+        Assert.That(scene.MenuButton(OnlineSearchTexts.Download), Is.Null);
+        Assert.That(scene.MenuButton(OnlineSearchTexts.AddToWishlist), Is.Null);
+    }
+
+    [AvaloniaTest]
     public async Task OtherCopiesShowSourceFormatSizeDurationAndTheSlotOfThePeer()
     {
         await using var downloads = await DownloadHarness.CreateAsync();
