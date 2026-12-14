@@ -80,7 +80,7 @@ public sealed class NetworkTrackRow : Grid
         titleLine.Place(title, 0);
         titleLine.Place(labels, 1);
         var artist = card.Primary.Artists.Count > 0 ? string.Join(", ", card.Primary.Artists) : "";
-        var line = string.Join(" · ", new[] { artist, card.Primary.Raw.Album ?? "" }.Where(p => p.Length > 0));
+        var line = TextFormat.JoinParts(artist, card.Primary.Raw.Album);
 
         // The sign of the source and the officiality are compact labels at the head of the second line: on a narrow screen they would take
         // the place of the title.

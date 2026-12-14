@@ -60,6 +60,12 @@ public static class TextFormat
     public static string Size(long bytes, bool preciseGigabytes = false) => Current.Size(bytes, preciseGigabytes);
 
     /// <summary>
+    /// Joins the available parts of a subtitle without leaving a separator beside a missing credit.
+    /// </summary>
+    public static string JoinParts(params string?[] parts) =>
+        string.Join(" · ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    /// <summary>
     /// A track position or duration: «3:45», «1:02:03»; the same in every language.
     /// </summary>
     /// <param name="time">

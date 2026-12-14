@@ -618,7 +618,7 @@ public sealed partial class LibraryScreen
             Section.Folders => Nouns.Track.Count(row.Tracks),
             Section.Playlists when row.Status == "smart" => Loc.Format(Strings.Library_SmartSubtitle, Nouns.Track.Count(row.Tracks)),
             Section.Playlists when row.Id != 0 => Nouns.Track.Count(row.Tracks),
-            Section.Albums => string.Join(" · ", new[] { row.Subtitle, Year(row.Date) }.Where(s => !string.IsNullOrEmpty(s))),
+            Section.Albums => TextFormat.JoinParts(row.Subtitle, Year(row.Date)),
             _ => row.Subtitle,
         };
         if (card && row.Kind == Section.Albums)

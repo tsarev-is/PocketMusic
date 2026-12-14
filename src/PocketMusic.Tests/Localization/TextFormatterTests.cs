@@ -67,6 +67,18 @@ public sealed class TextFormatterTests
         Assert.That(En.Size(1500), Is.EqualTo("1.5 KB"));
     }
 
+    [TestCase("K.R.A aka Kratos", "", false, "K.R.A aka Kratos")]
+    [TestCase(" ", "Album", false, "Album")]
+    [TestCase("", "  ", false, "")]
+    [TestCase("", "", true, "3:45")]
+    [TestCase("Artist", "Album", false, "Artist · Album")]
+    [TestCase("Artist", "Album", true, "Artist · 3:45")]
+    public void TrackSubtitleSeparatesOnlyPresentParts(string artist, string album, bool network, string expected)
+    {
+        var row = new TrackRowModel("Title", artist, album, TimeSpan.FromSeconds(225)) { FromNetwork = network };
+        Assert.That(row.Subtitle, Is.EqualTo(expected));
+    }
+
     [Test]
     public void DurationsInBothLanguages()
     {

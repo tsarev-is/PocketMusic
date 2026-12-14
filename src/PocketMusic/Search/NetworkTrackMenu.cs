@@ -8,6 +8,7 @@ using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.SoundCloud;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
@@ -86,7 +87,7 @@ internal static class NetworkTrackMenu
             addActions?.Invoke(host, copy, actions);
             var subtitle = CopySubtitle(copy, accountName ?? artist);
             if (OnlineSearchTexts.CopyOriginLabel(copy.Raw) is { } origin)
-                subtitle += " · " + origin;
+                subtitle = TextFormat.JoinParts(subtitle, origin);
             host.Show(ActionMenu.Create(copy.Title, subtitle, null, [actions], host, messages,
                 fallback: NetworkTrackRow.Placeholder(copy.Raw), loadCover: loadCover is null ? null : art => loadCover(art, copy)));
         }
@@ -112,11 +113,9 @@ internal static class NetworkTrackMenu
     private static string CopySubtitle(NormalizedCopy copy, string? artist)
     {
         if (copy.Raw.Soulseek is { } soulseek)
-            return string.Join(" · ", new[] { SourceIds.Soulseek, artist, SoulseekResultDetails.Info(soulseek) }.OfType<string>());
-        var line = string.Join(" · ", new[]
-        {
-            OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist ?? "", copy.Raw.StreamAvailable == false ? OnlineSearchTexts.BandcampPurchase : "",
-        }.Where(p => p.Length > 0));
+            return TextFormat.JoinParts(SourceIds.Soulseek, artist, SoulseekResultDetails.Info(soulseek));
+        var line = TextFormat.JoinParts(OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist,
+            copy.Raw.StreamAvailable == false ? OnlineSearchTexts.BandcampPurchase : null);
         var note = OnlineSearchTexts.RestrictionText(copy.Raw.Restriction)
             ?? (copy.Raw.Source == "SoundCloud" && copy.Raw.OriginalOnSite ? OnlineSearchTexts.OriginalOnSite : null);
         return note is null ? line : line + "\n" + note;

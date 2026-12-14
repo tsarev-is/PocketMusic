@@ -728,9 +728,9 @@ public static class OnlineSearchTexts
     public static string CopyLine(NormalizedCopy copy)
     {
         if (copy.Raw.Soulseek is { } soulseek)
-            return $"{copy.Title} · {SoulseekResultDetails.Info(soulseek)}";
+            return TextFormat.JoinParts(copy.Title, SoulseekResultDetails.Info(soulseek));
         var duration = copy.Raw.DurationMs is { } ms ? TextFormat.TrackTime(TimeSpan.FromMilliseconds(ms)) : DurationUnchecked;
-        return $"{copy.Title} · {string.Join(", ", copy.Artists)} · {duration} · {OfficialityCaption(copy.Raw.Officiality)}";
+        return TextFormat.JoinParts(copy.Title, string.Join(", ", copy.Artists), duration, OfficialityCaption(copy.Raw.Officiality));
     }
 
     /// <summary>
