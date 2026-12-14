@@ -631,6 +631,23 @@ public sealed class OnlineRowViewTests
     }
 
     [AvaloniaTest]
+    public async Task ADayLongRecordingShowsTotalHoursOnTheRowAndInBothCopyLines()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        scene.Source.Results = _ => [Raws.Track("vid00000001", "Live", "Radiohead", durationMs: 86_400_000)];
+        await scene.SearchAsync();
+        var row = scene.Row("vid00000001")!;
+        var length = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TrackDuration");
+        Assert.Multiple(() =>
+        {
+            Assert.That(length.Text, Is.EqualTo("24:00:00"));
+            Assert.That(OnlineSearchTexts.CopyLine(row.Card.Primary), Does.Contain("24:00:00"));
+            Assert.That(OnlineSearchTexts.CopyFacts(row.Card.Primary), Does.Contain("24:00:00"));
+        });
+    }
+
+    [AvaloniaTest]
     public async Task OtherCopiesShowSourceFormatSizeDurationAndTheSlotOfThePeer()
     {
         await using var downloads = await DownloadHarness.CreateAsync();

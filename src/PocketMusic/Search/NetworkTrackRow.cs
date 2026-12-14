@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 
@@ -89,7 +90,7 @@ public sealed class NetworkTrackRow : Grid
         var subtitle = Ui.Text(line, "Subhead", 1);
         sourceLine.Place(subtitle, 2);
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { titleLine, sourceLine } };
-        var duration = card.Primary.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : "";
+        var duration = card.Primary.Raw.DurationMs is { } ms ? TextFormat.TrackTime(TimeSpan.FromMilliseconds(ms)) : "";
 
         // The marks can wrap when the row is narrow.
         var marks = new WrapPanel { ItemSpacing = 8, ClipToBounds = true };

@@ -1,6 +1,7 @@
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 using PocketMusic.Texts;
@@ -728,7 +729,7 @@ public static class OnlineSearchTexts
     {
         if (copy.Raw.Soulseek is { } soulseek)
             return $"{copy.Title} · {SoulseekResultDetails.Info(soulseek)}";
-        var duration = copy.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : DurationUnchecked;
+        var duration = copy.Raw.DurationMs is { } ms ? TextFormat.TrackTime(TimeSpan.FromMilliseconds(ms)) : DurationUnchecked;
         return $"{copy.Title} · {string.Join(", ", copy.Artists)} · {duration} · {OfficialityCaption(copy.Raw.Officiality)}";
     }
 
@@ -743,7 +744,7 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string CopyFacts(NormalizedCopy copy)
     {
-        var duration = copy.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : DurationUnchecked;
+        var duration = copy.Raw.DurationMs is { } ms ? TextFormat.TrackTime(TimeSpan.FromMilliseconds(ms)) : DurationUnchecked;
         var peer = copy.Raw.Peer is { } state ? state.FreeSlot ? FreeSlot : Queue(state.QueueLength) : "";
         return string.Join(" · ", new[]
         {
