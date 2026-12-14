@@ -128,9 +128,9 @@ public sealed class DownloadsView : Grid
         var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
         if (model.Recheck is { } recheck)
             content.Children.Add(_recheck = WishlistRecheckControls.Header(recheck));
-        _findAll = Ui.Button(Strings.Wishlist_FindAll, () => _ = model.FindAllWishlistAsync(), "text");
+        _findAll = Ui.Button(Strings.Wishlist_FindAll, () => _ = model.FindAllWishlistAsync(), "link");
         _downloadAll = Ui.Button(Strings.Wishlist_DownloadAll, () => _ = DownloadAllWishedAsync(), "secondary");
-        _wishlistActions = new WrapPanel { Name = "WishlistActions", Margin = new Thickness(12, 0), Children = { _findAll, _downloadAll } };
+        _wishlistActions = new WrapPanel { Name = "WishlistActions", Margin = new Thickness(16, 0), ItemSpacing = 12, Children = { _findAll, _downloadAll } };
         // As the list of the downloads: only the rows in sight exist, and a nightly check of one wish changes its row alone.
         _wishlist = new ItemsControl
         {
@@ -237,7 +237,7 @@ public sealed class DownloadsView : Grid
             Margin = new Thickness(16, 4, 0, 0),
             Children = { title, subtitle, status },
         };
-        var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(row.Item), "text");
+        var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(row.Item), "link");
         find.Margin = new Thickness(16, 0, 0, 0);
         var more = Ui.IconButton(Icons.MoreVert, row.Title + ": " + PocketMusic.Search.OnlineSearchTexts.Actions, () => OpenWishlistMenu(row.Item));
         more.Name = "WishedMenu." + id;

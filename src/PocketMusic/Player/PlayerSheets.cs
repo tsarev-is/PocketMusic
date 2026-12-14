@@ -489,24 +489,22 @@ internal static class PlayerSheets
         total.Name = "QueueTotal";
         var clear = Ui.Button(ShellTexts.Clear, queue.Clear);
         clear.Name = "QueueClear";
-        var save = Ui.Button(ShellTexts.SaveAsPlaylist, () => ShowSave(queue, sheets));
+        clear.Classes.Add("link");
+        clear.HorizontalAlignment = HorizontalAlignment.Right;
+        clear.HorizontalContentAlignment = HorizontalAlignment.Right;
+        var save = Ui.Button(ShellTexts.SaveAsPlaylist, () => ShowSave(queue, sheets), "link");
         save.Name = "QueueSave";
         AutomationProperties.SetName(clear, ShellTexts.Clear);
         AutomationProperties.SetName(save, ShellTexts.SaveAsPlaylist);
-        // Give the total the full content width above the action buttons.
-        foreach (var action in new[] { save, clear })
-        {
-            action.Classes.Add("text");
-            action.Role(Button.ForegroundProperty, "Accent");
-            action.MinHeight = 48;
-            action.Padding = new Thickness(12, 0);
-        }
+        clear.Role(Button.ForegroundProperty, "Accent");
+        save.Role(Button.ForegroundProperty, "Accent");
 
         total.TextWrapping = TextWrapping.Wrap;
         total.TextTrimming = TextTrimming.None;
         total.MaxLines = 0;
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { save, clear } };
-        actions.Margin = new Thickness(0, 0, -12, 0);
+        var actions = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
+        actions.Place(save, 0);
+        actions.Place(clear, 1);
         var footer = new StackPanel { Children = { total, actions } };
         void Update()
         {

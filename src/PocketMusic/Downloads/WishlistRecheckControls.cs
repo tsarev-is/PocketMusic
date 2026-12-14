@@ -58,7 +58,7 @@ internal static class WishlistRecheckControls
             _ = model.AcceptAsync();
         }, "primary");
         accept.Name = "RecheckAccept";
-        var later = SettingsLayout.Button(RecheckTexts.NotNow, () => host.TryCloseTop());
+        var later = SettingsLayout.Button(RecheckTexts.NotNow, () => host.TryCloseTop(), "link");
         later.Name = "RecheckNotNow";
         return new BottomSheet(SettingsLayout.Heading(RecheckTexts.SheetTitle), body, new StackPanel { Spacing = 4, Children = { accept, later } });
     }

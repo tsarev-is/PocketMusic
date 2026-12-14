@@ -254,7 +254,7 @@ public sealed class SoulseekSettingsView : UserControl
         var confirm = new Button { Name = "SoulseekConfirmShare", Content = Strings.Settings_SoulseekConfirmShare, IsEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         confirm.Classes.Add("primary");
-        var cancel = SettingsLayout.Button(Strings.Settings_SoulseekNotNow, () => host.TryCloseTop());
+        var cancel = SettingsLayout.Button(Strings.Settings_SoulseekNotNow, () => host.TryCloseTop(), "link");
         var buttons = new StackPanel { Spacing = 4, Children = { confirm, cancel } };
         var sheet = new BottomSheet(SettingsLayout.Heading(ShareLabel), body, buttons);
         confirm.Click += async (_, _) =>

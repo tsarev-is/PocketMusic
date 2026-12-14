@@ -312,6 +312,10 @@ public sealed class QueueSheetViewTests
         shell.StartAlbum();
         OpenQueue(shell);
 
+        var action = shell.Get<Button>("QueueSave");
+        var label = action.GetVisualDescendants().OfType<TextBlock>().Single();
+        Assert.That(shell.BoundsInWindow(label).Left, Is.EqualTo(shell.BoundsInWindow(shell.Get<TextBlock>("QueueTotal")).Left).Within(1));
+        Assert.That(action.Bounds.Height, Is.GreaterThanOrEqualTo(48));
         shell.Click("QueueSave");
         var name = shell.Get<TextBox>("PlaylistNameBox");
         var save = shell.Get<Button>("PlaylistSaveButton");

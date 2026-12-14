@@ -87,7 +87,7 @@ internal static class RadioConsentControls
             _ = AcceptAsync();
         }, "primary");
         accept.Name = "RadioConsentAccept";
-        var later = SettingsLayout.Button(RadioTexts.NotNow, () => host.TryCloseTop());
+        var later = SettingsLayout.Button(RadioTexts.NotNow, () => host.TryCloseTop(), "link");
         later.Name = "RadioConsentNotNow";
         return new BottomSheet(SettingsLayout.Heading(RadioTexts.SheetTitle), body, new StackPanel { Spacing = 4, Children = { accept, later } });
 

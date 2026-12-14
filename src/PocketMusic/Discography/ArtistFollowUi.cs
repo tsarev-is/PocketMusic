@@ -294,7 +294,7 @@ internal static class ArtistFollowUi
                     host.TryCloseTop();
                     _ = FollowChosenAsync(anchor, target, automatic.IsOn ? FollowMode.AutoDownload : FollowMode.RadarOnly);
                 }, "primary"),
-                Ui.Button(FollowTexts.Later, () => host.TryCloseTop()),
+                Ui.Button(FollowTexts.Later, () => host.TryCloseTop(), "link"),
             },
         };
         host.Show(new BottomSheet(PlayerSheets.Header(FollowTexts.OfferTitle), body, footer) { Name = "FollowOfferSheet" });

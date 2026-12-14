@@ -211,7 +211,7 @@ public sealed class UpgradePilotView : UserControl
             _ = _model.AllowAsync();
         }, "primary");
         allow.Name = "PilotConsentAllow";
-        var later = SettingsLayout.Button(UpgradeTexts.NotNow, () => host.TryCloseTop());
+        var later = SettingsLayout.Button(UpgradeTexts.NotNow, () => host.TryCloseTop(), "link");
         host.Show(new BottomSheet(SettingsLayout.Heading(UpgradeTexts.ConsentTitle), body, new StackPanel { Spacing = 4, Children = { allow, later } }));
     }
 }

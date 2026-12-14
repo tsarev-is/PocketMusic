@@ -106,11 +106,11 @@ public sealed partial class LibraryScreen
                 AutomationProperties.SetName(create, Strings.CreatePlaylist);
                 return create;
             }));
-            if (!overview) items.Add(Ui.Row(SmartPlaylistEditor.Create, OpenSmartEditor));
+            if (!overview) items.Add(Ui.Button(SmartPlaylistEditor.Create, OpenSmartEditor, "link"));
         }
         if (!overview)
         {
-            items.Add(Ui.Row(Strings.Library_CreateFolder, () => actions.PlaylistSheets.FolderName()));
+            items.Add(Ui.Button(Strings.Library_CreateFolder, () => actions.PlaylistSheets.FolderName(), "link"));
         }
         if (overview && !itemsHaveMusic && likes == 0 && actions.Shell?.ImportEntry is { } entry)
             items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle, Strings.LibraryEmptyText, Strings.LibAddFiles, entry.AddFilesCommand));
@@ -364,8 +364,8 @@ public sealed partial class LibraryScreen
         }
         if (!model.Editing)
         {
-            var buttons = new WrapPanel();
-            void Action(string text, Func<Task> run) => buttons.Children.Add(Ui.Button(text, () => actions.Run(run)));
+            var buttons = new WrapPanel { ItemSpacing = 16 };
+            void Action(string text, Func<Task> run) => buttons.Children.Add(Ui.Button(text, () => actions.Run(run), "link"));
             var stacked = GetValue(FontScaleProperty) >= 1.5;
             header.Children.Add(PlaybackButtons.Create(stacked, shuffle => actions.Run(() => actions.PlayAsync(PlaySpec(), info.Title, shuffle: shuffle))));
             if (model.Target is PlaylistRef)
@@ -389,8 +389,8 @@ public sealed partial class LibraryScreen
             }
             else if (model.Target is PlaylistRef p && !model.Generated)
             {
-                buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit));
-                buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(p.PlaylistId, info.Title))));
+                buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit, "link"));
+                buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(p.PlaylistId, info.Title)), "link"));
             }
             header.Children.Add(buttons);
         }

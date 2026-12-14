@@ -42,7 +42,7 @@ public sealed class ExternalServicesView : UserControl
         var hint = SettingsLayout.Text(string.Empty, "Subhead");
         hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         var edit = new Button { Command = model.EditKeyCommand };
-        edit.Classes.Add("text");
+        edit.Classes.Add("link");
         var input = new TextBox { PasswordChar = '●', PlaceholderText = Strings.AcoustIdInput };
         AutomationProperties.SetName(input, Strings.AcoustIdInput);
         input.TextChanged += (_, _) => model.KeyInput = input.Text ?? string.Empty;

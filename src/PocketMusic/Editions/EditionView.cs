@@ -111,17 +111,17 @@ public sealed class EditionView : UserControl
         var playback = PlaybackButtons.Create(stacked, shuffle => Play(null, shuffle));
         playback.IsEnabled = item.CanPlay;
         header.Children.Add(playback);
-        var save = Ui.Button(EditionTexts.Save, Save);
+        var save = Ui.Button(EditionTexts.Save, Save, "link");
         save.Name = "EditionSave";
         save.IsEnabled = _model.Edition?.Rows.Any(r => r is { TrackId: not null, NetworkId: null }) == true;
-        var previous = Ui.Button(EditionTexts.Previous, OpenPrevious);
+        var previous = Ui.Button(EditionTexts.Previous, OpenPrevious, "link");
         previous.Name = "EditionPrevious";
         previous.IsVisible = item.HasPrevious;
-        var resume = Ui.Button(Strings.LibContinue, Resume);
+        var resume = Ui.Button(Strings.LibContinue, Resume, "link");
         resume.Name = "EditionContinue";
         resume.IsVisible = _canResume;
         if (_model.Edition is { } edition) _actions.Run(async () => resume.IsVisible = _canResume = await CanResumeAsync(edition.Id));
-        header.Children.Add(new WrapPanel { Children = { resume, save, previous } });
+        header.Children.Add(new WrapPanel { ItemSpacing = 16, Children = { resume, save, previous } });
         return header;
     }
 
