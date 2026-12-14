@@ -436,7 +436,7 @@ public sealed class SettingsViewTests
             Assert.That(Visible<RadioButton>(shell.View.Sheets).Single(radio => radio.IsChecked == true)
                 .GetValue(AutomationProperties.NameProperty), Is.EqualTo("Тёмная"));
             var accent = Row(shell.View.Sheets, "Цвет из обложки");
-            Assert.That(AutomationProperties.GetName(accent.FocusTarget), Is.EqualTo("Цвет из обложки, переключатель, включён, Фон, кнопки и переключатели в цвет обложки трека"));
+            Assert.That(AutomationProperties.GetName(accent.FocusTarget), Is.EqualTo("Цвет из обложки, переключатель, включён, Фон, кнопки и переключатели берут цвет из обложки трека"));
             shell.Click((Button)accent.FocusTarget);
             Assert.That(app.Theme.ArtworkEnabled, Is.False);
             Assert.That(shell.View.HandleBack(), Is.True);
@@ -762,6 +762,36 @@ public sealed class SettingsViewTests
             { Tracks = [.. fixture.Usage.Items.Tracks, new StoredTrack(98, "New", "Artist", null)] };
             Click(ButtonNamed(sheets, "Удалить"));
             Assert.That(commands.Calls, Is.EqualTo(new[] { ("purge", 17L), ("purge", 42L), ("purge", 51L) }));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AListThatCannotBeReadAtFirstOffersToTryAgain_AndALaterFailureKeepsItsRows(bool trash)
+    {
+        using var fixture = new SettingsViewFixture();
+        fixture.Usage.Items = new([new StoredTrack(1, "Песня", "Группа", fixture.Clock.GetUtcNow())], []);
+        fixture.Usage.ItemsFailure = new IOException("busy");
+        var model = Stored(fixture, new RecordingLibraryCommands());
+        var view = new StoredItemsView(model, trash);
+        var window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            ShellHarness.PumpUntil(() => view.GetVisualDescendants().OfType<ErrorState>().Any());
+            Assert.That(fixture.Messages.Current, Is.Null, "the page says it, not a message that goes away");
+
+            fixture.Usage.ItemsFailure = null;
+            view.GetVisualDescendants().OfType<ErrorState>().Single().GetVisualDescendants().OfType<Button>().Single().Command!.Execute(null);
+            ShellHarness.PumpUntil(() => VisibleText(view).Any(text => text.Text == "Песня"));
+            Assert.That(view.GetVisualDescendants().OfType<ErrorState>(), Is.Empty);
+
+            fixture.Usage.ItemsFailure = new IOException("busy");
+            await model.LoadAsync(trash);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(VisibleText(view).Select(text => text.Text), Does.Contain("Песня"));
+            Assert.That(fixture.Messages.Current?.Text, Is.EqualTo(Strings.SettingsFailed));
         }
         finally { window.Close(); }
     }

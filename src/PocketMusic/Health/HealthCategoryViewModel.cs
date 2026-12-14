@@ -72,6 +72,16 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     public bool Loaded { get; private set; }
 
     /// <summary>
+    /// Whether the first reading failed: there is no list to keep, so the page offers to read again.
+    /// </summary>
+    public bool Failed { get; private set; }
+
+    /// <summary>
+    /// Replaces the reading of the rows (tests of a failure).
+    /// </summary>
+    internal Func<Task<IReadOnlyList<HealthItem>>>? ReadOverride { get; set; }
+
+    /// <summary>
     /// The progress of the batch of the category, when one runs.
     /// </summary>
     public HealthBatchProgress? Batch { get; private set; }
@@ -157,6 +167,24 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     {
         _refresh.Cancel();
         var request = ++_request;
+        try
+        {
+            await ReadAsync(request);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && !Loaded)
+        {
+            // A message would go away and leave an empty page.
+            logger.LogWarning(exception, "A list of the library health report could not be read.");
+            if (request == _request)
+            {
+                Failed = true;
+                OnPropertyChanged(string.Empty);
+            }
+        }
+    });
+
+    private async Task ReadAsync(int request)
+    {
         IReadOnlyList<HealthItem> items = [];
         IReadOnlyList<DuplicateGroup> groups = [];
         if (Category == HealthCategory.Duplicates)
@@ -165,7 +193,7 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         }
         else
         {
-            items = await queries.ReadItemsAsync(Category);
+            items = await (ReadOverride?.Invoke() ?? queries.ReadItemsAsync(Category));
             if (Category == HealthCategory.Broken)
             {
                 items = await WithRecheckingAsync(items);
@@ -185,8 +213,9 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         Groups = groups;
         Batch = progress is { Finished: false } ? progress : null;
         Loaded = true;
+        Failed = false;
         OnPropertyChanged(string.Empty);
-    });
+    }
 
     /// <summary>
     /// «Изменить теги».

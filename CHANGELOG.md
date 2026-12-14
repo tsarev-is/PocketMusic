@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.
 - The search for new artists no longer waits for the next night when the phone had no Wi-Fi between three and six: it also runs by day while the app is closed.
 - The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
+- «Восстановление из копии» shows the backups as choices with the details of the chosen one on a card, and the first-run step «Где музыка» says what the search does and what skipping it means.
 
 ### Fixed
 
@@ -34,6 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A touch on the artist, the title or the source in «Сейчас играет» and on the artist of an album is marked by a rectangle around the text instead of a large circle.
 - Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
 - A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
+- Settings, Home, the trash, the hidden items and the lists of «Здоровье библиотеки» say when they cannot read their data and offer to try again, instead of staying empty or closing the app; a search for music on the phone that failed is no longer remembered as one that found nothing.
+- Restoring a backup keeps to the chosen one while the password is asked for, and the password is asked again after a touch beside its sheet.
 
 ## [0.13.0] - 2026-12-13
 

@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.VisualTree;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library;
@@ -32,6 +31,11 @@ public sealed class StoredItemsViewModel(IStorageSettings storage, ILibraryComma
     internal SnackbarQueue Messages => messages;
     internal StoredItems? Items { get; private set; }
 
+    /// <summary>
+    /// Whether the first reading failed: there is no list to keep, so the page offers to read again.
+    /// </summary>
+    internal bool Failed { get; private set; }
+
     internal void StartObserving(bool trash)
     {
         _trash = trash;
@@ -53,9 +57,21 @@ public sealed class StoredItemsViewModel(IStorageSettings storage, ILibraryComma
         var request = ++_request;
         await RunAsync(async () =>
         {
-            var items = await storage.ReadItemsAsync(trash);
+            StoredItems items;
+            try { items = await storage.ReadItemsAsync(trash); }
+            catch (Exception exception) when (exception is not OutOfMemoryException && Items is null)
+            {
+                // A message would go away and leave an empty page.
+                logger.LogWarning(exception, "The stored library items could not be read.");
+                if (request != _request) return;
+                Failed = true;
+                OnPropertyChanged(nameof(Items));
+                return;
+            }
+
             if (request != _request) return;
             Items = items;
+            Failed = false;
             OnPropertyChanged(nameof(Items));
         });
     }
@@ -160,6 +176,7 @@ public sealed class StoredItemsView : UserControl
     private enum RowKind
     {
         Empty,
+        Failed,
         Tracks,
         Albums,
         EmptyTrash,
@@ -172,14 +189,8 @@ public sealed class StoredItemsView : UserControl
     {
         _model = model;
         _trash = trash;
-        var list = new ItemsControl
-        {
-            ItemsSource = _rows,
-            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
-            ItemTemplate = new FuncDataTemplate<object>((row, _) => MakeRow(row), supportsRecycling: false),
-        };
-        var scroll = new ScrollViewer { Content = list, Margin = new Thickness(16, 8, 16, 0) };
-        Content = SettingsLayout.PageWithList(trash ? Strings.SettingsTrash : Strings.SettingsHidden, scroll);
+        Content = SettingsLayout.PageWithList(trash ? Strings.SettingsTrash : Strings.SettingsHidden,
+            SettingsLayout.VirtualRows(new ItemsControl { ItemsSource = _rows }, MakeRow));
         UpdateRows();
         AttachedToVisualTree += (_, _) =>
         {
@@ -200,7 +211,12 @@ public sealed class StoredItemsView : UserControl
 
     private void UpdateRows()
     {
-        if (_model.Items is not { } items) return;
+        if (_model.Items is not { } items)
+        {
+            if (_model.Failed && _rows.Count == 0) _rows.Add(RowKind.Failed);
+            return;
+        }
+
         var next = new List<object>(items.Tracks.Count + items.Albums.Count + items.PreviousCopies.Count + 2);
         if (items.Tracks.Count + items.Albums.Count + items.PreviousCopies.Count == 0) next.Add(RowKind.Empty);
         if (!_trash && items.Tracks.Count > 0) next.Add(RowKind.Tracks);
@@ -231,6 +247,7 @@ public sealed class StoredItemsView : UserControl
         RowKind.Tracks => SettingsLayout.Heading(Strings.SettingsTracks, "Title2", 2),
         RowKind.Albums => SettingsLayout.Heading(Strings.SettingsAlbums, "Title2", 2),
         RowKind.EmptyTrash => SettingsLayout.Button(Strings.SettingsEmptyTrash, ConfirmEmptyTrash),
+        RowKind.Failed => SettingsLayout.ReadError(() => _model.LoadAsync(_trash)),
         RowKind.Empty when _trash => new EmptyState(Icons.Delete, Strings.SettingsTrashEmpty, Strings.SettingsTrashHint),
         _ => new EmptyState(Icons.Block, Strings.SettingsHiddenEmpty, Strings.SettingsHiddenHint),
     };

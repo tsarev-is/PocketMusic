@@ -180,6 +180,31 @@ public sealed class HealthViewTests
     }
 
     [AvaloniaTest]
+    public async Task AListThatCannotBeReadAtFirst_OffersToTryAgain()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await library.TrackAsync("Song");
+        using var fixture = new Fixture(library);
+        var model = fixture.Category(HealthCategory.NoCover);
+        model.ReadOverride = () => Task.FromException<IReadOnlyList<HealthItem>>(new InvalidOperationException("closed"));
+        var view = new HealthCategoryView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Не удалось прочитать данные на телефоне."));
+            Assert.That(fixture.Messages.Current, Is.Null, "the page says it, not a message that goes away");
+
+            model.ReadOverride = null;
+            view.GetVisualDescendants().OfType<ErrorState>().Single().GetVisualDescendants().OfType<Button>().Single().Command!.Execute(null);
+            await fixture.SettleAsync();
+            Assert.That(view.GetVisualDescendants().OfType<ErrorState>(), Is.Empty);
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Album"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public async Task ASlowCountShowsSkeletonsOfTheSameRowsAndAFailureOffersRetry()
     {
         await using var library = await TempLibrary.CreateAsync();

@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Text;
@@ -23,6 +22,7 @@ public sealed class HealthCategoryView : UserControl
     private enum Header
     {
         Empty,
+        Failed,
         FindCovers,
         CoversDisabled,
         FindLyrics,
@@ -49,13 +49,7 @@ public sealed class HealthCategoryView : UserControl
     {
         _model = model;
         Name = "HealthCategory";
-        var list = new ItemsControl
-        {
-            ItemsSource = _rows,
-            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
-            ItemTemplate = new FuncDataTemplate<object>((row, _) => MakeRow(row), supportsRecycling: false),
-        };
-        Content = SettingsLayout.PageWithList(HealthTexts.Name(model.Category), new ScrollViewer { Content = list, Margin = new Thickness(16, 8, 16, 0) });
+        Content = SettingsLayout.PageWithList(HealthTexts.Name(model.Category), SettingsLayout.VirtualRows(new ItemsControl { ItemsSource = _rows }, MakeRow));
         Update();
         AttachedToVisualTree += (_, _) =>
         {
@@ -77,6 +71,7 @@ public sealed class HealthCategoryView : UserControl
     {
         if (!_model.Loaded)
         {
+            if (_model.Failed) Apply(_rows, [Header.Failed]);
             return;
         }
 
@@ -165,6 +160,7 @@ public sealed class HealthCategoryView : UserControl
     {
         HealthItem item => ItemRow(item),
         DuplicateGroup group => GroupRow(group),
+        Header.Failed => SettingsLayout.ReadError(_model.LoadAsync),
         Header.FindCovers => SettingsLayout.Button(HealthTexts.FindCovers, () => _ = _model.FindCoversAsync(), "secondary"),
         Header.CoversDisabled => CoversDisabled(),
         Header.FindLyrics => SettingsLayout.Button(HealthTexts.FindLyrics, () => _ = _model.FindLyricsAsync(), "secondary"),
