@@ -1398,11 +1398,10 @@ public sealed partial class LibraryScreenTests
         var shelf = Find<Shelf>(list, _ => true)!;
         var horizontal = Find<ScrollViewer>(shelf, _ => true)!;
         var title = Find<TextBlock>(Screen(h), t => t.Text == "Библиотека")!;
-        var expandedHeight = ((Grid)title.Parent!).Bounds.Height;
         vertical.Offset = new Vector(0, 60);
         h.Pump();
         Assert.That(title.Classes.Contains("TextHeadline"), Is.True);
-        Assert.That(((Grid)title.Parent!).Bounds.Height, Is.LessThan(expandedHeight));
+        Assert.That(((Grid)title.Parent!).Bounds.Height, Is.EqualTo(48), "the row of the buttons, at the top of the list too");
         horizontal.Offset = new Vector(100, 0);
         h.Pump();
         Assert.That(horizontal.Offset.X, Is.Positive);

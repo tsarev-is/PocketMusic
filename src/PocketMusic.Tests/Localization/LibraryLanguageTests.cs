@@ -37,17 +37,18 @@ public sealed class LibraryLanguageTests
 
         var smart = Text("Library.SmartSubtitle", language).Replace("{0}", "");
         ShellHarness.RunUntil(() => Find<TextBlock>(Screen(h), t => t.Text?.StartsWith(smart, StringComparison.Ordinal) == true) != null);
-        Assert.That(Button(Screen(h), Text("Library.CreateFolder", language)), Is.Not.Null);
-
-        h.Tap(Button(Screen(h), Text("Library.SmartCreate", language)));
         var sheets = h.View.Sheets;
+        h.Tap(Button(Screen(h), Text("LibCreate", language)));
+        Assert.That(Button(sheets, Text("Player.Folder", language)), Is.Not.Null);
+        h.Tap(Button(sheets, Text("Library.SmartPlaylist", language)));
+        ShellHarness.RunUntil(() => Find<TextBlock>(sheets, t => t.Text == Text("Library.SmartTemplates", language)) != null);
         Assert.Multiple(() =>
         {
             Assert.That(Find<TextBlock>(sheets, t => t.Text == Text("Library.SmartTemplates", language)), Is.Not.Null);
             Assert.That(Button(sheets, Text("Library.SmartTemplateForgottenLiked", language)).IsEnabled, Is.True);
             Assert.That(Button(sheets, Text("Library.SmartAddRule", language)).IsEnabled, Is.True);
         });
-        Distinct(language, "Library.SmartSubtitle", "Library.CreateFolder", "Library.SmartCreate", "Library.SmartTemplates",
+        Distinct(language, "Library.SmartSubtitle", "LibCreate", "Player.Folder", "Library.SmartPlaylist", "Library.SmartTemplates",
             "Library.SmartTemplateForgottenLiked", "Library.SmartAddRule");
     }
 

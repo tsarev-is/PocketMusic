@@ -6,7 +6,7 @@
              x:DataType="vm:ScanStatusStripViewModel">
     <!-- The roots of the tabs reserve the line: it stands in the empty space under the title, so a scan moves nothing. -->
     <!-- The screen reader hears only the start and the end (announcements), never the changing count. -->
-    <Border MinHeight="18" Padding="{StaticResource Screen.Padding}">
+    <Border MinHeight="{StaticResource Space.16}" Padding="{StaticResource Screen.Padding}">
         <views:UnspokenTextBlock x:Name="StripText"
                    Classes="TextCaption"
                    Foreground="{DynamicResource Text.Secondary}"

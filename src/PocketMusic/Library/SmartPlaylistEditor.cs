@@ -45,7 +45,6 @@ internal sealed partial class SmartPreview(SmartPlaylistService service, TimePro
 internal sealed class SmartPlaylistEditor
 {
     internal static string Empty => Strings.Library_SmartEmpty;
-    internal static string Create => Strings.Library_SmartCreate;
 
     private sealed record Template(Func<string> Name, params SmartRule[] Rules)
     {

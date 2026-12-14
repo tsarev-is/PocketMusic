@@ -314,7 +314,7 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(Screen(h), "Добавить треки"));
         Rendered(h, "Добавить треки");
         CheckBox? check = null;
-        ShellHarness.PumpUntil(() => (check = Find<CheckBox>(Screen(h), c => c.Content is string text && text.StartsWith("Song 000001"))) != null);
+        ShellHarness.PumpUntil(() => (check = Find<CheckBox>(Screen(h), c => c.Tag is ListRow { Title: "Song 000001" })) != null);
         check!.IsChecked = true;
         h.Click(Button(Screen(h), "Добавить (1)"));
         ShellHarness.PumpUntil(() => Screen(h).Model.Target is PlaylistRef);

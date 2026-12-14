@@ -1692,7 +1692,6 @@
   <data name="Library.SmartCheckValues" xml:space="preserve"><value>Проверьте значения</value></data>
   <data name="Library.SmartCondition" xml:space="preserve"><value>Условие</value></data>
   <data name="Library.SmartContains" xml:space="preserve"><value>Содержит</value></data>
-  <data name="Library.SmartCreate" xml:space="preserve"><value>Создать умный плейлист</value></data>
   <data name="Library.SmartDays" xml:space="preserve"><value>Дней</value></data>
   <data name="Library.SmartDeleteRule" xml:space="preserve"><value>Удалить правило {0}</value></data>
   <data name="Library.SmartEarlier" xml:space="preserve"><value>Раньше</value></data>

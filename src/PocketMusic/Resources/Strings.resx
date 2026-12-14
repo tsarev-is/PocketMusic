@@ -1682,7 +1682,6 @@
   <data name="Library.SmartCheckValues" xml:space="preserve"><value>Check the values</value></data>
   <data name="Library.SmartCondition" xml:space="preserve"><value>Condition</value></data>
   <data name="Library.SmartContains" xml:space="preserve"><value>Contains</value></data>
-  <data name="Library.SmartCreate" xml:space="preserve"><value>Create smart playlist</value></data>
   <data name="Library.SmartDays" xml:space="preserve"><value>Days</value></data>
   <data name="Library.SmartDeleteRule" xml:space="preserve"><value>Delete rule {0}</value></data>
   <data name="Library.SmartEarlier" xml:space="preserve"><value>Earlier</value></data>

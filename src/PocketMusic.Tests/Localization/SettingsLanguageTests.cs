@@ -88,7 +88,7 @@ public sealed class SettingsLanguageTests
         using var scene = new PodcastScene(rig, new PodcastsRef(), large: true);
         var texts = scene.All<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
         Assert.That(texts, Does.Contain(Text("Podcasts.Title", language)));
-        Assert.That(texts, Does.Contain(Text("Podcasts.EmptyNew", language)));
+        Assert.That(texts, Does.Contain(Text("Podcasts.EmptySubscriptions", language)));
         Assert.That(scene.Get<SettingsRow>("PodcastLink").Label, Is.EqualTo(Text("Podcasts.AddByLink", language)));
         Assert.That(scene.Get<SettingsRow>("PodcastSearch").Label, Is.EqualTo(Text("Podcasts.FindPodcast", language)));
         scene.View.Confirm([new Core.Podcasts.Subscription("Космос", new Uri("https://show.example/feed"))]);

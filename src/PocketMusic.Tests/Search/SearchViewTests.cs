@@ -237,20 +237,12 @@ public sealed class SearchViewTests
         foreach (var label in labels)
         {
             var text = RgbOf(((ISolidColorBrush)label.Foreground!).Color);
-            if (palette == "none")
-            {
-                Assert.That(text.Luminance > 0.5, Is.EqualTo(darkTheme));
-                Assert.That(text.Contrast(RgbOf(((ISolidColorBrush)background!).Color)), Is.GreaterThanOrEqualTo(4.5));
-            }
-            else
-            {
-                Assert.That(text.Luminance, Is.GreaterThan(0.8));
-                var stops = ((LinearGradientBrush)background!).GradientStops;
-                var first = RgbOf(stops[0].Color);
-                var last = RgbOf(stops[1].Color);
-                foreach (var step in Enumerable.Range(0, 101))
-                    Assert.That(text.Contrast(first.Mix(last, step / 100d)), Is.GreaterThanOrEqualTo(4.5));
-            }
+            Assert.That(text.Luminance, Is.GreaterThan(0.8));
+            var stops = ((LinearGradientBrush)background!).GradientStops;
+            var first = RgbOf(stops[0].Color);
+            var last = RgbOf(stops[1].Color);
+            foreach (var step in Enumerable.Range(0, 101))
+                Assert.That(text.Contrast(first.Mix(last, step / 100d)), Is.GreaterThanOrEqualTo(4.5));
         }
     }
 
