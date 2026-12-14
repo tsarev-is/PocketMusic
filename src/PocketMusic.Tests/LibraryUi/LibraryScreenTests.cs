@@ -50,11 +50,12 @@ public sealed partial class LibraryScreenTests
     private sealed class Picker : IImagePicker
     {
         public int Calls { get; private set; }
+        public string? Photo { get; set; }
 
         public Task<string?> PickCoverAsync(long playlist)
         {
             Calls++;
-            return Task.FromResult<string?>(null);
+            return Task.FromResult(Photo);
         }
     }
 
@@ -1147,6 +1148,44 @@ public sealed partial class LibraryScreenTests
         Rendered(h, "Дорога");
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Название не может быть пустым"));
         Assert.That(await actions.Playlists.FindByNameAsync("Дорога"), Is.EqualTo(id));
+    }
+
+    [AvaloniaTest]
+    public async Task TypingAsTheCoverIsSavedKeepsThePhotoAndDoneFinishesTheEdit()
+    {
+        await using var h = Start();
+        var id = await actions.Playlists.CreateAsync("Вечер", [1, 2, 3]);
+        h.Navigator.Open(new PlaylistRef(id));
+        h.Click(Button(Screen(h), "Изменить"));
+        TextBox? name = null;
+        ShellHarness.PumpUntil(() => (name = Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название"))?.IsFocused == true);
+        var restore = Find<SettingsRow>(Screen(h), row => row.Label == "Вернуть мозаику")!;
+        Assert.That(restore.IsEnabled, Is.False);
+        ((Picker)actions.Picker).Photo = "chosen.jpg";
+        using var release = new ManualResetEventSlim();
+        var pending = h.Library.Writer.ExecuteAsync(_ =>
+        {
+            if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+        });
+        try
+        {
+            h.Tap(Find<Button>(Screen(h), b => b.Name == "PlaylistCoverButton")!);
+            name!.Text = "Дорога";
+            h.Pump();
+        }
+        finally { release.Set(); }
+        await pending;
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Cover, Is.EqualTo("chosen.jpg"));
+        Assert.That(restore.IsEnabled, Is.True);
+        h.Click((Button)restore.FocusTarget);
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Cover, Is.Null);
+        Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название"), Is.SameAs(name));
+        name!.Focus();
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Rendered(h, "Дорога");
+        Assert.That(Screen(h).Model.Editing, Is.False);
     }
 
     [AvaloniaTest]

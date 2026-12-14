@@ -766,11 +766,13 @@ public sealed partial class LibraryScreen
             metadataWrites++;
             try
             {
+                // Each edit writes all three fields. Typing during this write must keep the new cover.
+                owner = current with { Cover = path };
                 await actions.Playlists.EditAsync(current.Id, current.Title, current.Subtitle, path);
-                owner = owner with { Cover = path };
+                if (!model.Editing || owner is null || owner.Cover != path) return;
                 restore.IsEnabled = path is not null;
-                // Keep the text, caret and scroll position while the new artwork is read.
-                cover.Content = await Mosaic(owner, 128);
+                var artwork = await Mosaic(owner, 128);
+                if (owner?.Cover == path) cover.Content = artwork;
             }
             finally { metadataWrites--; }
         }
