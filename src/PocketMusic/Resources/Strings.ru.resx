@@ -1260,7 +1260,6 @@
   <data name="Discography.ByName" xml:space="preserve"><value>По названию</value></data>
   <data name="Discography.ByYear" xml:space="preserve"><value>По году</value></data>
   <data name="Discography.Cancel" xml:space="preserve"><value>Отменить</value></data>
-  <data name="Discography.CandidatesTitle" xml:space="preserve"><value>Источники альбома</value></data>
   <data name="Discography.CatalogOf" xml:space="preserve"><value>Каталог {0}</value></data>
   <data name="Discography.CatalogYouTubeMusic" xml:space="preserve"><value>Каталог по YouTube Music, может быть неполным</value></data>
   <data name="Discography.CatalogsOf" xml:space="preserve"><value>Каталоги {0}</value></data>
@@ -1823,9 +1822,6 @@
   <data name="Search.OnlineActions" xml:space="preserve"><value>Действия</value></data>
   <data name="Search.OnlineAddToWishlist" xml:space="preserve"><value>В список желаний</value></data>
   <data name="Search.OnlineAddedToWishlist" xml:space="preserve"><value>Добавлено в список желаний</value></data>
-  <data name="Search.OnlineAlbumNothingFits" xml:space="preserve"><value>Подходящих копий треков альбома не нашлось</value></data>
-  <data name="Search.OnlineAlbumSourcesTitle" xml:space="preserve"><value>Источники альбома</value></data>
-  <data name="Search.OnlineAlbumStartedWithSkipped" xml:space="preserve"><value>Загрузка началась, без треков: {0}</value></data>
   <data name="Search.OnlineAlbums" xml:space="preserve"><value>Альбомы</value></data>
   <data name="Search.OnlineAlreadyInWishlist" xml:space="preserve"><value>Уже в списке желаний</value></data>
   <data name="Search.OnlineAlreadyOwned" xml:space="preserve"><value>Этот трек уже в коллекции</value></data>
@@ -1854,7 +1850,6 @@
   <data name="Search.OnlineDiscography" xml:space="preserve"><value>Дискография</value></data>
   <data name="Search.OnlineDownload" xml:space="preserve"><value>Скачать</value></data>
   <data name="Search.OnlineDownloadAlbum" xml:space="preserve"><value>Скачать альбом</value></data>
-  <data name="Search.OnlineDownloadPlaylist" xml:space="preserve"><value>Скачать плейлист</value></data>
   <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Добавлено в загрузки</value></data>
   <data name="Search.OnlineDurationDiffers" xml:space="preserve"><value>длительность отличается</value></data>
   <data name="Search.OnlineDurationUnchecked" xml:space="preserve"><value>длительность не проверена</value></data>

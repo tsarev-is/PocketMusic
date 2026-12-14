@@ -199,11 +199,6 @@ internal static class DiscographyText
     internal static string FreeSpace => Strings.Discography_FreeSpace;
 
     /// <summary>
-    /// The title of the list of the candidates of an album.
-    /// </summary>
-    internal static string CandidatesTitle => Strings.Discography_CandidatesTitle;
-
-    /// <summary>
     /// Gets the line of a candidate in the list: the source, the format, the size, the tracks and durations that agree and, for a peer, its
     /// queue and speed.
     /// </summary>

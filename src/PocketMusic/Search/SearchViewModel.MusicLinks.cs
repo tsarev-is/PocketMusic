@@ -37,10 +37,7 @@ public sealed partial class SearchViewModel
     {
         CancelMusicLink();
         if (Music is not null)
-        {
-            _onlineCancellation?.Cancel();
-            _online = null;
-        }
+            InvalidateOnline();
         Music = null;
     }
 
@@ -74,11 +71,8 @@ public sealed partial class SearchViewModel
         _searchIntent = null;
         ClearMusicLink();
         _searchCancellation?.Cancel();
-        _onlineCancellation?.Cancel();
-        _debounce?.Cancel();
-        _noNetwork = false;
+        InvalidateOnline();
         ShowSkeleton = false;
-        _online = null;
         Link = null;
         Chip = SearchChip.All;
         Music = new(link, MusicLinkStatus.Waiting);

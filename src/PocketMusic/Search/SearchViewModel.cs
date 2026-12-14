@@ -195,7 +195,14 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     public string Query
     {
         get => _query;
-        private set => SetProperty(ref _query, value);
+        private set
+        {
+            if (_query == value)
+                return;
+            // Both modes edit the same field. Invalidate before any observer can save the new text.
+            InvalidateOnline();
+            SetProperty(ref _query, value);
+        }
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 using PocketMusic.Core.Acquisition;
-using PocketMusic.Core.Playback;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 using PocketMusic.Texts;
@@ -298,22 +298,6 @@ public static class OnlineSearchTexts
     public static string DownloadStarted => Strings.Search_OnlineDownloadStarted;
 
     /// <summary>
-    /// The album has no track that a copy fits.
-    /// </summary>
-    public static string AlbumNothingFits => Strings.Search_OnlineAlbumNothingFits;
-
-    /// <summary>
-    /// The album started, and some of its tracks were left out.
-    /// </summary>
-    /// <param name="skipped">
-    /// The number of tracks that no copy fits.
-    /// </param>
-    /// <returns>
-    /// The text.
-    /// </returns>
-    public static string AlbumStartedWithSkipped(int skipped) => Loc.Format(Strings.Search_OnlineAlbumStartedWithSkipped, skipped);
-
-    /// <summary>
     /// The snackbar when the track is already in the collection.
     /// </summary>
     public static string AlreadyOwned => Strings.Search_OnlineAlreadyOwned;
@@ -477,11 +461,6 @@ public static class OnlineSearchTexts
     /// The action that opens the account of a SoundCloud copy.
     /// </summary>
     public static string ToAccount => Strings.Search_OnlineToAccount;
-
-    /// <summary>
-    /// The action that downloads a SoundCloud playlist.
-    /// </summary>
-    public static string DownloadPlaylist => Strings.Search_OnlineDownloadPlaylist;
 
     /// <summary>
     /// Gets the reason why a copy cannot be had, or <see langword="null"/>.
@@ -750,7 +729,7 @@ public static class OnlineSearchTexts
     {
         if (copy.Raw.Soulseek is { } soulseek)
             return $"{copy.Title} · {SoulseekResultDetails.Info(soulseek)}";
-        var duration = copy.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : DurationUnchecked;
+        var duration = copy.Raw.DurationMs is { } ms ? TextFormat.TrackTime(TimeSpan.FromMilliseconds(ms)) : DurationUnchecked;
         return $"{copy.Title} · {string.Join(", ", copy.Artists)} · {duration} · {OfficialityCaption(copy.Raw.Officiality)}";
     }
 
@@ -765,7 +744,7 @@ public static class OnlineSearchTexts
     /// </returns>
     public static string CopyFacts(NormalizedCopy copy)
     {
-        var duration = copy.Raw.DurationMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"m\:ss") : DurationUnchecked;
+        var duration = copy.Raw.DurationMs is { } ms ? TextFormat.TrackTime(TimeSpan.FromMilliseconds(ms)) : DurationUnchecked;
         var peer = copy.Raw.Peer is { } state ? state.FreeSlot ? FreeSlot : Queue(state.QueueLength) : "";
         return string.Join(" · ", new[]
         {
@@ -939,24 +918,7 @@ public static class OnlineSearchTexts
     public static string FilteredOutText => Strings.Search_OnlineFilteredOutText;
 
     /// <summary>
-    /// The title of the sheet of the sources of an album.
-    /// </summary>
-    public static string AlbumSourcesTitle => Strings.Search_OnlineAlbumSourcesTitle;
-
-    /// <summary>
     /// The name of the line of the sources for TalkBack.
     /// </summary>
     public static string SourcesStatusName => Strings.Search_OnlineSourcesStatusName;
-
-
-    /// <summary>
-    /// Gets the title of the mini-player in preview.
-    /// </summary>
-    /// <param name="info">
-    /// The preview.
-    /// </param>
-    /// <returns>
-    /// The title and the artist.
-    /// </returns>
-    public static string PreviewLine(PreviewInfo info) => string.IsNullOrEmpty(info.Artist) ? info.Title : $"{info.Title} · {info.Artist}";
 }

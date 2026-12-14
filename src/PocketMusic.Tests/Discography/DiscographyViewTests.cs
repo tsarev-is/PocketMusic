@@ -535,6 +535,92 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    public async Task ALateCoverCannotReplaceTheChosenEditionCover()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var view = new Screen(rig);
+        var first = Edition(1, Guid.NewGuid().ToString());
+        var next = Edition(2, Guid.NewGuid().ToString());
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        rig.Metadata.Network.Route(uri => uri.Host == "coverartarchive.org", request =>
+        {
+            if (request.RequestUri!.AbsolutePath.Contains(first.Id, StringComparison.Ordinal))
+            {
+                entered.TrySetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(15)))
+                    throw new TimeoutException("The first cover did not resume.");
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png"))),
+            };
+        });
+        var expected = await rig.Catalog.EditionCoverAsync(next, default);
+        Assert.That(expected, Is.Not.Null);
+        var model = new DiscographyAlbumModel(new(new(first.Artist), new(first.GroupId, first.Title, first.Types), first.ArtistMbid)
+            { Prepared = first }, view.Pages);
+        var initial = model.LoadAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await model.ChooseAsync(next);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await initial;
+        Assert.That(model.Edition, Is.EqualTo(next));
+        Assert.That(model.Cover, Is.EqualTo(expected));
+        Assert.That(await rig.Store.SelectedEditionAsync(first.GroupId), Is.EqualTo(next.Id));
+    }
+
+    [AvaloniaTest]
+    public async Task ALongAlbumKeepsOnlyNearbyRowsAndRetainsThemAcrossLibraryRefreshes()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await using var view = new Screen(rig, fontScale: 1.5);
+        var edition = Edition(160);
+        var target = new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, edition.Types), edition.ArtistMbid)
+            { Prepared = edition };
+        var model = new DiscographyAlbumModel(target, view.Pages);
+        var page = new DiscographyAlbumView(model, view.Pages);
+        var window = new Window { Content = page, Width = 380, Height = 800 };
+        window.Resources["Font.Scale"] = 1.5;
+        window.Show();
+        IEnumerable<TrackRow> Rows() => page.GetVisualDescendants().OfType<TrackRow>();
+        try
+        {
+            view.WaitFor(() => Rows().Any(r => r.Name == "EditionTrack.1"));
+            var first = Rows().Single(r => r.Name == "EditionTrack.1");
+            Assert.That(Rows().Count(), Is.LessThan(40));
+            await model.RefreshAsync();
+            view.Shell.Pump();
+            Assert.That(Rows(), Does.Contain(first));
+
+            var scroll = first.FindAncestorOfType<ScrollViewer>()!;
+            scroll.Offset = new Vector(0, scroll.Extent.Height);
+            view.WaitFor(() => Rows().Any(r => r.Name == "EditionTrack.160"));
+            Assert.That(Rows().Count(), Is.LessThan(40));
+            Assert.That(Rows(), Does.Not.Contain(first));
+
+            // An untagged album asks the owner to compare the two lists before linking them.
+            await rig.SeedAlbumAsync(edition, edition.Tracks.Count, tagged: false);
+            scroll.Offset = default;
+            view.WaitFor(() => model.Presence?.Review is not null);
+            var titles = page.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.Text?.StartsWith("Track ", StringComparison.Ordinal) == true);
+            view.WaitFor(() => titles.Any(text => text.Text == "Track 1"));
+            Assert.That(titles.Count(), Is.LessThan(80));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task OpenAlbumRowsFollowAlbumChildrenThroughProgressRetryCancellationAndPublication()
     {
         await using var rig = await DiscographyRig.CreateAsync();
@@ -1453,6 +1539,10 @@ public sealed class DiscographyViewTests
         view.Shell.Navigator.Open(new DiscographyAlbumRef(new(edition.Artist), new(edition.GroupId, edition.Title, ReleaseTypes.Album), edition.ArtistMbid));
         view.WaitFor(() => view.HasButton("Скачать недостающие треки (3)"));
 
+        // Move the cover out of the way so the window includes the last track as well as the first.
+        var scroll = view.Controls<TrackRow>().Single(row => row.Name == "EditionTrack.1").FindAncestorOfType<ScrollViewer>()!;
+        scroll.Offset = new Vector(0, 220);
+        view.WaitFor(() => view.Controls<TrackRow>().Any(row => row.Name == "EditionTrack.12"));
         var rows = view.Controls<TrackRow>().Where(row => row.Name?.StartsWith("EditionTrack.", StringComparison.Ordinal) == true).ToArray();
         var downloaded = rows.Single(row => row.Name == "EditionTrack.1");
         var missing = rows.Single(row => row.Name == "EditionTrack.10");

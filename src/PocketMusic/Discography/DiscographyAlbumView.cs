@@ -25,7 +25,9 @@ namespace PocketMusic.Discography;
 internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, DiscographyPages pages) : ObservableObject
 {
     private CancellationTokenSource? _loading;
+    private long _revision;
     private long _jobRefresh;
+    private long _presenceRefresh;
     internal DiscographyAlbumRef Target => target;
     internal DiscographyEdition? Edition { get; private set; }
     internal IReadOnlyList<DiscographyEdition> Editions { get; private set; } = [];
@@ -69,9 +71,9 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
     /// The copies, or none when the sources could not be asked.
     /// </returns>
     internal Task<IReadOnlyList<AlbumCandidate>> CompletionCopiesAsync(DiscographyEdition edition) =>
-        _completionCopies ??= LookUpCopiesAsync(edition);
+        _completionCopies ??= LookUpCopiesAsync(edition, _revision);
 
-    private async Task<IReadOnlyList<AlbumCandidate>> LookUpCopiesAsync(DiscographyEdition edition)
+    private async Task<IReadOnlyList<AlbumCandidate>> LookUpCopiesAsync(DiscographyEdition edition, long revision)
     {
         try
         {
@@ -81,57 +83,67 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
         catch (Exception ex) when (DiscographyViewModel.IsReadFailure(ex))
         {
             pages.Logger<DiscographyAlbumModel>().LogInformation("The copies of the album could not be looked up ({Error}).", ex.GetType().Name);
-            _completionCopies = null;
+            if (revision == _revision)
+                _completionCopies = null;
             return [];
         }
     }
 
-    internal async Task LoadAsync()
+    internal Task LoadAsync() => LoadAsync(null);
+
+    internal Task ChooseAsync(DiscographyEdition edition) => LoadAsync(edition);
+
+    private async Task LoadAsync(DiscographyEdition? choice)
     {
         Stop();
-        var operation = _loading = new CancellationTokenSource();
+        var revision = _revision;
+        using var operation = _loading = new CancellationTokenSource();
         var token = operation.Token;
         Loading = true;
-        Failed = false;
-        ServiceFailed = false;
-        MissingPage = false;
+        Failed = ServiceFailed = MissingPage = NeedsEdition = false;
+        Edition = null;
+        Presence = null;
+        Cover = null;
+        _completionCopies = null;
+        SetJobs([]);
         OnPropertyChanged(string.Empty);
-        // A page a shared link opened by itself reads its album and cover as part of the link's search.
-        using var reads = target.LinkSearch is { } search ? Core.Metadata.Outbound.OutboundIntent.BeginSearchReads(search) : null;
+        // Only the automatic opening belongs to the link search. Choosing an edition is an explicit action.
+        using var reads = choice is null && target.LinkSearch is { } search ? Core.Metadata.Outbound.OutboundIntent.BeginSearchReads(search) : null;
         try
         {
+            if (choice is not null)
+            {
+                await pages.Store.ChooseEditionAsync(choice);
+                token.ThrowIfCancellationRequested();
+                await LoadEditionAsync(choice, revision, token);
+                return;
+            }
+
             IReadOnlyList<DiscographyEdition> editions = target.Prepared is { } prepared ? [prepared]
                 : await pages.Catalog.EditionsAsync(target.Artist, target.Release, target.ArtistMbid, true, token);
             var edition = await pages.Catalog.SelectedEditionAsync(target.Release, editions);
             token.ThrowIfCancellationRequested();
-            Editions = editions;
             if (target.Completion is { } completion)
             {
-                // The edition of the library's album, when MusicBrainz names it; otherwise the owner chooses it (also the only one listed,
-                // the album may be another) before the tracklist counts and anything can be downloaded.
+                // A library album may belong to another edition even if the catalog only lists one.
                 var known = editions.FirstOrDefault(e => e.Id == completion.ReleaseMbid);
                 var chosen = target.Release.IsMusicBrainz ? await pages.Store.SelectedEditionAsync(target.Release.Id) : null;
+                token.ThrowIfCancellationRequested();
                 var picked = chosen is null ? null : editions.FirstOrDefault(e => e.Id == chosen);
                 NeedsEdition = known is null && picked is null && editions.Count > 0;
                 edition = NeedsEdition ? null : known ?? picked ?? edition;
             }
-            Edition = edition;
-            if (edition is not null)
-                Presence = await pages.Downloads.PresenceAsync(edition);
-            await RefreshJobAsync(token);
-            token.ThrowIfCancellationRequested();
-            Failed = edition is null && !NeedsEdition;
-            Loading = false;
-            OnPropertyChanged(string.Empty);
-            if (edition is not null)
-            {
-                pages.RememberNetworkTracks(edition);
-                Cover = await pages.Catalog.EditionCoverAsync(edition, token);
-            }
+            Editions = editions;
+            if (edition is null)
+                Failed = !NeedsEdition;
+            else
+                await LoadEditionAsync(edition, revision, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (DiscographyViewModel.IsReadFailure(ex))
         {
+            if (revision != _revision)
+                return;
             pages.Logger<DiscographyAlbumModel>().LogInformation("The album could not be opened ({Error}).", ex.GetType().Name);
             Failed = true;
             ServiceFailed = true;
@@ -142,35 +154,55 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
             if (_loading == operation)
             {
                 _loading = null;
-                Loading = false;
-                OnPropertyChanged(string.Empty);
+                if (Loading)
+                {
+                    Loading = false;
+                    OnPropertyChanged(string.Empty);
+                }
             }
-            operation.Dispose();
+        }
+    }
+
+    private async Task LoadEditionAsync(DiscographyEdition edition, long revision, CancellationToken token)
+    {
+        var presence = await pages.Downloads.PresenceAsync(edition);
+        token.ThrowIfCancellationRequested();
+        var jobs = await ReadJobsAsync(edition, token);
+        if (revision != _revision)
+            return;
+
+        // A position is meaningful only with the edition, ownership and download jobs that go together.
+        Edition = edition;
+        Presence = presence;
+        SetJobs(jobs ?? []);
+        Loading = false;
+        pages.RememberNetworkTracks(edition);
+        OnPropertyChanged(string.Empty);
+
+        try
+        {
+            var cover = await pages.Catalog.EditionCoverAsync(edition, token);
+            if (revision == _revision && cover is not null)
+            {
+                Cover = cover;
+                OnPropertyChanged(nameof(Cover));
+            }
+        }
+        catch (Exception ex) when (DiscographyViewModel.IsReadFailure(ex))
+        {
+            // A missing picture must not hide a playable track list.
+            pages.Logger<DiscographyAlbumModel>().LogInformation("The album cover was unavailable ({Error}).", ex.GetType().Name);
         }
     }
 
     internal void Stop()
     {
+        _revision++;
+        _jobRefresh++;
+        _presenceRefresh++;
         var active = _loading;
         _loading = null;
         active?.Cancel();
-    }
-
-    internal async Task ChooseAsync(DiscographyEdition edition)
-    {
-        NeedsEdition = false;
-        await pages.Store.ChooseEditionAsync(edition);
-        Edition = edition;
-        Cover = null;
-        _completionCopies = null;
-        await RefreshJobAsync();
-        await RefreshAsync();
-        var cover = await pages.Catalog.EditionCoverAsync(edition, CancellationToken.None);
-        if (Edition == edition)
-        {
-            Cover = cover;
-            OnPropertyChanged(string.Empty);
-        }
     }
 
     internal async Task BindAsync()
@@ -194,28 +226,38 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
         }
     }
 
-    internal async Task RefreshJobAsync(CancellationToken token = default)
+    private async Task<IReadOnlyList<DownloadJob>?> ReadJobsAsync(DiscographyEdition edition, CancellationToken token)
     {
-        if (Edition is not { } edition)
-            return;
         try
         {
-            var refresh = ++_jobRefresh;
-            var jobs = await pages.Jobs.GetEditionOverviewAsync(edition, token);
-            if (Edition == edition && refresh == _jobRefresh)
-            {
-                Job = jobs.LastOrDefault(j => j.Kind == DownloadKind.Album);
-                var positions = jobs.Where(j => j.Kind == DownloadKind.Track && j.Discography?.Position is not null)
-                    .GroupBy(j => j.Discography!.Position!.Value).ToList();
-                TrackJobs = positions.ToDictionary(g => g.Key, g => g.OrderByDescending(j => DownloadStateMachine.IsUnfinished(j.State))
-                        .ThenByDescending(j => DownloadStateMachine.IsActive(j.State)).ThenByDescending(j => j.Id).First());
-                PositionJobs = positions.ToDictionary(g => g.Key, g => (IReadOnlyList<DownloadJob>)g.OrderByDescending(j => j.Id).ToList());
-                OnPropertyChanged(nameof(Job));
-            }
+            return await pages.Jobs.GetEditionOverviewAsync(edition, token);
         }
         catch (Exception ex) when (DiscographyViewModel.IsReadFailure(ex))
         {
             pages.Logger<DiscographyAlbumModel>().LogInformation("The album's download state could not be read ({Error}).", ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private void SetJobs(IReadOnlyList<DownloadJob> jobs)
+    {
+        Job = jobs.LastOrDefault(j => j.Kind == DownloadKind.Album);
+        var positions = jobs.Where(j => j.Kind == DownloadKind.Track && j.Discography?.Position is not null)
+            .GroupBy(j => j.Discography!.Position!.Value).ToList();
+        TrackJobs = positions.ToDictionary(g => g.Key, g => g.OrderByDescending(j => DownloadStateMachine.IsUnfinished(j.State))
+            .ThenByDescending(j => DownloadStateMachine.IsActive(j.State)).ThenByDescending(j => j.Id).First());
+        PositionJobs = positions.ToDictionary(g => g.Key, g => (IReadOnlyList<DownloadJob>)g.OrderByDescending(j => j.Id).ToList());
+    }
+
+    internal async Task RefreshJobAsync()
+    {
+        if (Edition is not { } edition)
+            return;
+        var refresh = ++_jobRefresh;
+        if (await ReadJobsAsync(edition, default) is { } jobs && refresh == _jobRefresh)
+        {
+            SetJobs(jobs);
+            OnPropertyChanged(nameof(Job));
         }
     }
 
@@ -223,11 +265,12 @@ internal sealed class DiscographyAlbumModel(DiscographyAlbumRef target, Discogra
     {
         if (Edition is not { } edition)
             return;
+        var refresh = ++_presenceRefresh;
         var presence = await pages.Downloads.PresenceAsync(edition);
-        if (Edition == edition)
+        if (refresh == _presenceRefresh)
         {
             Presence = presence;
-            OnPropertyChanged(string.Empty);
+            OnPropertyChanged(nameof(Presence));
         }
     }
 }
@@ -240,7 +283,11 @@ internal sealed partial class DiscographyAlbumView : Grid
     private readonly DispatcherTimer _progress = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly TextBlock _jobStatus = Ui.Text("", "Subhead");
     private Button? _download;
-    private readonly Dictionary<int, TrackRow> _rows = [];
+    private readonly DiscographySection.CoverPicture _picture = new(220);
+    private readonly StackPanel _actions = new() { Spacing = 6 };
+    private (int Missing, bool HasTracks, string? ReviewTitle, int? ReviewCount)? _shownActions;
+    private readonly WindowedRows _reviewRows = new();
+    private readonly WindowedRows _rows = new() { Margin = new Thickness(-16, 0) };
     private CancellationTokenSource? _preview;
     private long? _awaitingChoice;
     private bool _askedEdition;
@@ -254,8 +301,26 @@ internal sealed partial class DiscographyAlbumView : Grid
         Name = "NetworkAlbum";
         RowDefinitions = new("Auto,*");
         this.Place(NetworkPageParts.Header(model.Target.Release.Title, pages.Shell, ShowAlbumMenu), 0);
-        this.Place(new ScrollViewer { Content = _body }, 0, 1);
-        ViewLifetime.Observe(this, model, property => { if (property == nameof(model.Job)) UpdateJob(); else Render(); });
+        var scroll = new ScrollViewer { Content = _body };
+        this.Place(scroll, 0, 1);
+        _rows.ShiftedAbove += ShiftAbove;
+        _reviewRows.ShiftedAbove += ShiftAbove;
+        void ShiftAbove(double shift)
+        {
+            if (scroll.Offset.Y >= 1)
+                scroll.Offset = scroll.Offset.WithY(Math.Max(0, scroll.Offset.Y + shift));
+        }
+        ViewLifetime.Observe(this, model, property =>
+        {
+            if (property == nameof(model.Job))
+                UpdateJob();
+            else if (property == nameof(model.Cover))
+                _picture.Set(model.Cover);
+            else if (property == nameof(model.Presence) && model.Edition is { } edition && model.Presence is { } presence)
+                UpdatePresence(edition, presence);
+            else
+                Render();
+        });
         var changes = pages.Store.Changes;
         var jobs = pages.Jobs;
         ViewLifetime.While(this, () => changes.Changed += OnLibrary, () => changes.Changed -= OnLibrary);
@@ -331,7 +396,10 @@ internal sealed partial class DiscographyAlbumView : Grid
 
     private void Render()
     {
-        _rows.Clear();
+        _rows.SetRows([]);
+        _reviewRows.SetRows([]);
+        _shownActions = null;
+        _actions.Children.Clear();
         _body.Children.Clear();
         _download = null;
         if (_model.Loading)
@@ -373,7 +441,9 @@ internal sealed partial class DiscographyAlbumView : Grid
         var metadata = Loc.Format(Strings.Discography_EditionMetadata, string.Join(" · ", new[] { edition.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture),
             Nouns.Track.Count(edition.Tracks.Count), TextFormat.TotalTime(TimeSpan.FromMilliseconds(edition.Tracks.Sum(t => t.DurationMs ?? 0))) }
             .Where(s => s is not null)));
-        AlbumHeading.Add(_body, DiscographySection.Picture(_model.Cover, 220, Placeholder(edition)), edition.Title, edition.Artist, metadata, null);
+        _picture.Art.Fallback = Placeholder(edition);
+        _picture.Set(_model.Cover);
+        AlbumHeading.Add(_body, _picture.Art, edition.Title, edition.Artist, metadata, null);
         if (edition.Source == SourceIds.Bandcamp)
         {
             var available = edition.Tracks.Count(track => track.StreamAvailable == true);
@@ -396,18 +466,43 @@ internal sealed partial class DiscographyAlbumView : Grid
         }
         if (_model.Editions.Count > 1)
             _body.Children.Add(Ui.Button(Strings.Discography_ChangeEdition, ShowEditions, "secondary"));
+        _body.Children.Add(_actions);
+        UpdatePresence(edition, presence);
+        _rows.SetRows(TrackRows(edition).ToList());
+        _body.Children.Add(_rows);
+    }
+
+    private void UpdatePresence(DiscographyEdition edition, EditionPresence presence)
+    {
+        var missing = edition.Tracks.Count(t => t.StreamAvailable != false && !presence.Tracks.ContainsKey(t.Position));
+        var actions = (missing, presence.Tracks.Count > 0, presence.Review?.Title, presence.Review?.Tracks.Count);
+        if (presence.Review is { } review)
+            _reviewRows.SetRows(review.Tracks.Select(track => new WindowedRow($"owned:{track.Id}", track.Title,
+                () => Ui.Text(track.Title, "Caption", 2))).ToList());
+        else if (_reviewRows.Rows.Count > 0)
+            _reviewRows.SetRows([]);
+        if (_shownActions != actions)
+        {
+            _shownActions = actions;
+            BuildActions(edition, presence, missing);
+        }
+        UpdateJob();
+    }
+
+    private void BuildActions(DiscographyEdition edition, EditionPresence presence, int missing)
+    {
+        _actions.Children.Clear();
+        _download = null;
         if (presence.Review is { } review)
         {
-            _body.Children.Add(Ui.Text(DiscographyText.Review, "Title2"));
-            _body.Children.Add(Ui.Text(Loc.Format(Strings.Discography_YourAlbum, review.Title, PocketMusic.Core.Text.Nouns.Track.Count(review.Tracks.Count)), "Subhead", 2));
-            foreach (var track in review.Tracks)
-                _body.Children.Add(Ui.Text(track.Title, "Caption", 2));
-            _body.Children.Add(Ui.Button(Strings.Discography_ThisIsIt, () => _ = _model.BindAsync(), "secondary"));
-            _body.Children.Add(Ui.Text(Strings.Discography_ThisEdition, "Headline"));
+            _actions.Children.Add(Ui.Text(DiscographyText.Review, "Title2"));
+            _actions.Children.Add(Ui.Text(Loc.Format(Strings.Discography_YourAlbum, review.Title, PocketMusic.Core.Text.Nouns.Track.Count(review.Tracks.Count)), "Subhead", 2));
+            _actions.Children.Add(_reviewRows);
+            _actions.Children.Add(Ui.Button(Strings.Discography_ThisIsIt, () => _ = _model.BindAsync(), "secondary"));
+            _actions.Children.Add(Ui.Text(Strings.Discography_ThisEdition, "Headline"));
         }
 
-        _body.Children.Add(_jobStatus);
-        var missing = edition.Tracks.Count(t => t.StreamAvailable != false && !presence.Tracks.ContainsKey(t.Position));
+        _actions.Children.Add(_jobStatus);
         if (missing > 0)
         {
             var text = presence.Review is not null ? Strings.Discography_DownloadEdition : presence.Tracks.Count == 0 ? Strings.Discography_DownloadAlbum
@@ -423,36 +518,54 @@ internal sealed partial class DiscographyAlbumView : Grid
                             : new(_model.Target.Release, edition, presence.Tracks.Count > 0)], true, () => { _completing = true; _summarized = _model.Job?.Id; });
             }, "primary");
             _download.Name = "DownloadAlbum";
-            _body.Children.Add(_download);
-            _body.Children.Add(Ui.Button(OnlineSearchTexts.AddToWishlist, () => _ = _pages.WishAsync(edition), "secondary"));
+            _actions.Children.Add(_download);
+            _actions.Children.Add(Ui.Button(OnlineSearchTexts.AddToWishlist, () => _ = _pages.WishAsync(edition), "secondary"));
         }
-        UpdateJob();
+    }
+
+    private IEnumerable<WindowedRow> TrackRows(DiscographyEdition edition)
+    {
         foreach (var disc in edition.Tracks.GroupBy(t => t.Disc))
         {
             if (edition.DiscCount > 1)
-                _body.Children.Add(Ui.Text(Loc.Format(Strings.Discography_Disc, disc.Key), "Headline"));
-            foreach (var track in disc)
             {
-                // The row's press highlight runs edge to edge, past the page's side margins.
-                var row = new TrackRow(showCollectionMark: true) { Name = $"EditionTrack.{track.Position}", Margin = new Thickness(-16, 0) };
-                row.PlayRequested += () => Activate(edition, track);
-                row.MenuRequested += () => ShowMenu(edition, track);
-                row.QueueAtEndRequested += () =>
+                var number = disc.Key;
+                yield return new($"disc:{number}", edition.Id, () =>
                 {
-                    if (Owned(track) is { } owned) Run(() => _pages.Playback.AddToEnd([owned.Id]));
-                };
-                _rows.Add(track.Position, row);
-                _body.Children.Add(row);
-                UpdateTrack(row, edition, track);
+                    var heading = Ui.Text(Loc.Format(Strings.Discography_Disc, number), "Headline");
+                    heading.Margin = new Thickness(16, 0, 16, 6);
+                    return heading;
+                });
             }
+
+            foreach (var track in disc)
+                yield return new($"track:{track.Position}", edition.Id, () => MakeRow(edition, track));
         }
+    }
+
+    private TrackRow MakeRow(DiscographyEdition edition, DiscographyTrack track)
+    {
+        var row = new TrackRow(showCollectionMark: true)
+        {
+            Name = $"EditionTrack.{track.Position}",
+            DataContext = track,
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        row.PlayRequested += () => Activate(edition, track);
+        row.MenuRequested += () => ShowMenu(edition, track);
+        row.QueueAtEndRequested += () =>
+        {
+            if (Owned(track) is { } owned) Run(() => _pages.Playback.AddToEnd([owned.Id]));
+        };
+        UpdateTrack(row, edition, track);
+        return row;
     }
 
     private void UpdateJob()
     {
         if (_model.Edition is { } edition)
-            foreach (var track in edition.Tracks)
-                if (_rows.TryGetValue(track.Position, out var control)) UpdateTrack(control, edition, track);
+            foreach (var control in _rows.Children.OfType<TrackRow>())
+                if (control.DataContext is DiscographyTrack track) UpdateTrack(control, edition, track);
         if (_awaitingChoice is { } id && _model.TrackJobs.Values.FirstOrDefault(j => j.Id == id) is { } job)
         {
             if (job.Reason == DownloadReason.ChoiceRequired && job.CandidatesJson is not null && this.FindAncestorOfType<SheetHost>() is { } host)
@@ -481,7 +594,7 @@ internal sealed partial class DiscographyAlbumView : Grid
     private async Task SummarizeAsync(DiscographyEdition edition)
     {
         await _model.RefreshAsync();
-        if (_model.Presence is not { } presence)
+        if (_model.Edition != edition || _model.Presence is not { } presence)
             return;
         var present = edition.Tracks.Count(track => presence.Tracks.ContainsKey(track.Position));
         var text = PocketMusic.Texts.HealthTexts.Completed(present, edition.Tracks.Count);
@@ -505,6 +618,7 @@ internal sealed partial class DiscographyAlbumView : Grid
                 host.TryCloseTop();
                 _preview?.Cancel();
                 _awaitingChoice = null;
+                _completing = false;
                 _ = _model.ChooseAsync(edition);
             }));
         }
