@@ -63,7 +63,7 @@ internal static class ArtistMerge
         return Create(c, credit.Name, norm, credit.Mbid);
     }
 
-    private static long Create(SqliteConnection c, string name, string norm, string? mbid) => c.Insert("""
+    internal static long Create(SqliteConnection c, string name, string norm, string? mbid) => c.Insert("""
         INSERT INTO artist(name,name_norm,sort_name,mbid) VALUES(@name,@n,@sort,@m)
         """, ("@name", name), ("@n", norm), ("@sort", SortName.Compute(name)), ("@m", mbid));
 

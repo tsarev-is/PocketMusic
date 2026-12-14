@@ -157,6 +157,34 @@ public sealed class JointCreditTests
     }
 
     [Test]
+    public async Task NamesakesBehindOneCreditKeepTheirOwnRecordings()
+    {
+        async Task<long> Duet(string nova, string album, string? file = null) => await Add("Nova & B", credited: [new("Nova", nova), new("B", "B")], album: album, file: file);
+        string[] Identifiers(long track) => _lib.Read(c => c.Query(
+            "SELECT a.mbid FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id JOIN artist a ON a.id = ra.artist_id WHERE t.id = @t ORDER BY ra.position",
+            r => r.GetString(0), ("@t", track))).ToArray();
+        var first = await Duet("N1", "One", "first.mp3");
+        var second = await Duet("N2", "Two", "second.mp3");
+        var third = await Duet("N1", "One");
+        var fourth = await Duet("N2", "Two");
+        var unknown = await Add("Nova & B", album: "Three");
+        await Duet("N1", "One", "first.mp3");
+        await Duet("N2", "Two", "second.mp3");
+        Assert.Multiple(async () =>
+        {
+            foreach (var (track, nova) in new[] { (first, "N1"), (second, "N2"), (third, "N1"), (fourth, "N2"), (unknown, "N1") })
+            {
+                Assert.That(Identifiers(track), Is.EqualTo(new[] { nova, "B" }));
+                Assert.That((await Row(track)).Subtitle, Is.EqualTo("Nova & B"));
+            }
+
+            Assert.That(_lib.Count("SELECT count(*) FROM artist WHERE name = 'Nova & B'"), Is.EqualTo(2), "one row for each of the two");
+            Assert.That(_lib.Count("SELECT count(*) FROM release"), Is.EqualTo(3));
+            Assert.That(await Artists(), Is.EqualTo(new[] { "B", "Nova", "Nova" }));
+        });
+    }
+
+    [Test]
     public async Task AKnownSingleArtistStaysWhole()
     {
         await Add("Fire");

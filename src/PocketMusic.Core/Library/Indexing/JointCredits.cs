@@ -58,7 +58,7 @@ internal static class JointCredits
     {
         if (credit.Parts.Count > 1)
         {
-            var id = ArtistMerge.Resolve(c, credit with { Mbid = null, Parts = [] });
+            var id = Named(c, credit);
             var guests = GuestNames(credit.Name);
             Apply(c, id, [.. credit.Parts.Select((part, i) => new Part(part.Name, i > 0 && guests.Contains(NameNormalizer.Normalize(part.Name)), Structured, part.Mbid))], null);
             return id;
@@ -88,6 +88,41 @@ internal static class JointCredits
         }
 
         return ArtistMerge.Resolve(c, credit);
+    }
+
+    // The row of a credit whose source names the artists. Namesakes may stand behind one and the same text («Nova & B» of two artists called
+    // Nova): each has a row of its own, and the recordings of the one known before keep their artists.
+    private static long Named(SqliteConnection c, ArtistRef credit)
+    {
+        var rows = c.Query("SELECT id FROM artist a WHERE name_norm = @n AND kind = 'normal' AND EXISTS (SELECT 1 FROM credit_part WHERE credit_id = a.id) ORDER BY id",
+            r => r.GetInt64(0), ("@n", credit.NameNorm)).ConvertAll(id => (Id: id, Parts: PartsOf(id)));
+        var identified = credit.Parts.Where(part => part.Mbid is not null).ToList();
+        if (identified.Count > 0 && rows.Find(row => !Contradicts(row.Parts)
+            && identified.TrueForAll(part => row.Parts.Exists(known => known.Norm == NameNormalizer.Normalize(part.Name) && known.Mbid == part.Mbid))) is { Id: > 0 } same)
+        {
+            return same.Id;
+        }
+
+        var id = ArtistMerge.Resolve(c, credit with { Mbid = null, Parts = [] });
+        if (!Contradicts(PartsOf(id)))
+        {
+            return id;
+        }
+
+        return rows.Find(row => row.Id != id && !Contradicts(row.Parts)) is { Id: > 0 } other ? other.Id : ArtistMerge.Create(c, credit.Name, credit.NameNorm, null);
+
+        List<(string Norm, string? Mbid, string Basis)> PartsOf(long id) => c.Query(
+            "SELECT p.name_norm, a.mbid, p.basis FROM credit_part p JOIN artist a ON a.id = p.artist_id WHERE p.credit_id = @id",
+            r => (r.GetString(0), r.GetStringOrNull(1), r.GetString(2)), ("@id", id));
+
+        // An artist of the name has another identifier, or the names are divided in another way than a source with identifiers did.
+        bool Contradicts(List<(string Norm, string? Mbid, string Basis)> known) => known.Exists(part =>
+        {
+            var named = credit.Parts.Where(p => NameNormalizer.Normalize(p.Name) == part.Norm).ToList();
+            return named.Count == 0
+                ? known.Exists(p => p.Basis == Structured && p.Mbid is not null)
+                : part.Mbid is not null && named.TrueForAll(p => p.Mbid is not null && p.Mbid != part.Mbid);
+        });
     }
 
     /// <summary>
