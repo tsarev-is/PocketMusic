@@ -39,6 +39,30 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task AlbumPlaybackReadsTheWholeSelectionInOneTrackQuery()
+    {
+        await using var h = Start();
+        Rendered(h, "Недавно добавлено");
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        var spec = new ListSpec(Section.Albums, new(ListSort.Year, Descending: true));
+        var expected = new List<long>();
+        foreach (var id in await actions.Catalogue.List(spec).IdsAsync())
+            expected.AddRange(await actions.Catalogue.List(LibraryScreenModel.Contents(new AlbumRef(id))).IdsAsync(true));
+        var reads = new ConcurrentQueue<string>();
+        using (var reader = h.Library.Database.OpenConnection())
+        {
+            SQLitePCL.raw.sqlite3_trace(reader.Handle, (object _, string sql) =>
+            {
+                if (sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) ||
+                    sql.TrimStart().StartsWith("WITH", StringComparison.OrdinalIgnoreCase)) reads.Enqueue(sql);
+            }, null);
+        }
+        Assert.That(await actions.PlayAsync(spec, "Albums"), Is.True);
+        Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(expected));
+        Assert.That(reads.Count, Is.EqualTo(2), "one read for album IDs and one for all their tracks");
+    }
+
+    [AvaloniaTest]
     public async Task ColdTrackPageReadsSqliteAndThumbnailsOffTheUiThread()
     {
         var covers = new CoverReads();

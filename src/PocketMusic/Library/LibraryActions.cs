@@ -353,12 +353,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     {
         var ids = await catalogue.List(spec).IdsAsync(true);
         if (spec.Section == Section.Albums)
-        {
-            var tracks = new List<long>();
-            foreach (var id in ids)
-                tracks.AddRange(await catalogue.List(LibraryScreenModel.Contents(new AlbumRef(id))).IdsAsync(true));
-            ids = tracks.Distinct().ToList();
-        }
+            ids = await catalogue.TrackIdsForAlbumsAsync(ids, playableOnly: true);
         if (ids.Count == 0) return false;
         var index = start == null ? 0 : ids.IndexOf(start.Value);
         if (index < 0) return false;

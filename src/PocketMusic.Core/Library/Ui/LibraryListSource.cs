@@ -169,6 +169,16 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
     public LibraryListSource List(ListSpec spec) => new(database, spec, time, SmartLists);
 
     /// <summary>
+    /// Expands the albums in display order. Unnumbered tracks follow the numbered tracks on their disc in ID order.
+    /// </summary>
+    public Task<List<long>> TrackIdsForAlbumsAsync(IReadOnlyList<long> albumIds, bool playableOnly) =>
+        albumIds.Count == 0 ? Task.FromResult(new List<long>()) : database.ReadAsync(c => c.Query($"""
+            SELECT t.id FROM json_each(@albums) a JOIN v_track_visible t ON t.release_id=a.value
+            {(playableOnly ? "JOIN v_track_playable_file f ON f.track_id=t.id" : "")}
+            ORDER BY a.key,coalesce(t.disc_no,1),CASE WHEN t.track_no>0 THEN t.track_no END NULLS LAST,t.id
+            """, r => r.GetInt64(0), ("@albums", Sql.IdArray(albumIds.Distinct()))));
+
+    /// <summary>
     /// Returns credited artists in credit order for a track.
     /// </summary>
     public Task<List<(long Id, string Name)>> ArtistsAsync(long track) => database.ReadAsync(c => c.Query("""

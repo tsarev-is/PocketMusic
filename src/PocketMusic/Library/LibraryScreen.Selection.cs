@@ -151,16 +151,10 @@ public sealed partial class LibraryScreen
     {
         if (main == null) return;
         var spec = model.MakeSpec();
-        var ids = (await main.IdsAsync(action is LibraryAction.Play or LibraryAction.Append or LibraryAction.Next))
-            .Where(model.Selection.Contains).ToList();
+        var playable = action is LibraryAction.Play or LibraryAction.Append or LibraryAction.Next;
+        var ids = (await main.IdsAsync(playable)).Where(model.Selection.Contains).ToList();
         if (spec.Section == Section.Albums)
-        {
-            var tracks = new List<long>();
-            foreach (var id in ids)
-                tracks.AddRange(await actions.Catalogue.List(LibraryScreenModel.Contents(new AlbumRef(id)))
-                    .IdsAsync(action is LibraryAction.Play or LibraryAction.Append or LibraryAction.Next));
-            ids = tracks.Distinct().ToList();
-        }
+            ids = await actions.Catalogue.TrackIdsForAlbumsAsync(ids, playable);
         await actions.BatchAsync(action, ids, model);
         model.Selection.Clear(); model.Selecting = false; BuildTop(); Reload();
     }

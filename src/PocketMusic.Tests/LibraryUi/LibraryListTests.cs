@@ -114,6 +114,25 @@ public sealed class LibraryListTests
         Assert.That(ids, Is.EqualTo(new[] { 5L, 2L, 8L, 11L }), "the album plays in the order it is shown");
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AlbumExpansionMatchesTheIndividualListsInTheirFirstOrder(bool playable)
+    {
+        await UiCollection.Seed(lib);
+        await lib.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE track SET track_no=NULL,disc_no=NULL WHERE id IN (2,4,10,14);
+            UPDATE track SET track_no=0 WHERE id=5;
+            UPDATE track SET hidden_at=1 WHERE id=11;
+            DELETE FROM track_file WHERE track_id=7;
+            UPDATE release SET hidden_at=1 WHERE id=3;
+            """));
+        long[] albums = [2, 1, 3, 1, 2];
+        var expected = new List<long>();
+        foreach (var album in albums)
+            expected.AddRange(await catalog.List(new(Section.Tracks, new(ListSort.Position), Album: album)).IdsAsync(playable));
+        Assert.That(await catalog.TrackIdsForAlbumsAsync(albums, playable), Is.EqualTo(expected.Distinct()));
+    }
+
     [Test]
     public async Task HiddenTracksOfAnAlbumAreAListOfTheirOwn_AndTheAlbumIsReadAlsoWithoutVisibleOnes()
     {
