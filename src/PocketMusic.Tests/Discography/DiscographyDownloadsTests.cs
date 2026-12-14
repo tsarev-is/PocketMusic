@@ -256,6 +256,42 @@ public sealed class DiscographyDownloadsTests
         Assert.That((await rig.Downloads.PresenceAsync(edition)).Complete, Is.True);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AHiddenTrackIsNotDownloadedAgainWhetherItsFileIsThereOrGone(bool hasFile)
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Work.Verifier.Probe = _ => new MediaProbe(true, 120_000);
+        var edition = BatchEdition("hidden", 4);
+        var release = await rig.SeedAlbumAsync(edition, 2);
+        var hidden = rig.Work.Library.Read(c => c.Scalar<long>("SELECT id FROM track WHERE release_id=@r AND track_no=2", ("@r", release)));
+        await rig.Work.Library.Commands.HideTracksAsync([hidden]);
+        if (!hasFile)
+            await rig.Work.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state='missing' WHERE id=(SELECT file_id FROM track_file WHERE track_id=@t)", ("@t", hidden)));
+
+        var presence = await rig.Downloads.PresenceAsync(edition);
+        Assert.Multiple(() =>
+        {
+            Assert.That(presence.Tracks.Keys, Is.EquivalentTo(hasFile ? new[] { 1, 2 } : [1]), "a file that is gone is not told as downloaded");
+            Assert.That((presence.Tracks.Count, presence.Wanted), Is.EqualTo(hasFile ? (2, 4) : (1, 3)));
+            Assert.That(edition.Tracks.Select(t => t.Position).Where(presence.IsMissing), Is.EqualTo(new[] { 3, 4 }));
+        });
+
+        // The first copy fails, the next one is tried: none of the two asks for the hidden track.
+        var ready = Prepare(edition, Copy(edition, "first"), Copy(edition, "next", officiality: 0.8));
+        Assert.That((ready with { Presence = presence }).Missing, Is.EqualTo(new[] { 3, 4 }));
+        rig.Work.Engine.Scripts.Enqueue((unit, _, token) => Unavailable(unit, token));
+        rig.Work.Engine.Scripts.Enqueue((unit, path, token) => Preferred(unit, path, token));
+        var id = await rig.Downloads.StartAsync(new(edition.Artist), null, [ready], false, true);
+        await rig.Work.RunAsync();
+
+        Assert.That(rig.Work.Engine.Units.Select(u => u.Tracks.Select(t => t.Discography!.Position)), Is.All.EqualTo(new int?[] { 3, 4 }));
+        Assert.That(rig.Work.Engine.Units, Has.Count.EqualTo(2));
+        Assert.That((await rig.Work.JobAsync(id!.Value)).State, Is.EqualTo(DownloadState.Imported));
+        Assert.That((await rig.Downloads.PresenceAsync(edition)).Complete, Is.True);
+        Assert.That(rig.Work.Library.Read(c => c.Scalar<long>("SELECT count(*) FROM track WHERE hidden_at IS NOT NULL")), Is.EqualTo(1));
+    }
+
     [Test]
     public async Task UnsuitableNextCandidateIsPassedOverForASuitableOneAfterIt()
     {

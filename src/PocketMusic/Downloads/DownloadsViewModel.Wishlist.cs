@@ -133,11 +133,6 @@ public sealed partial class DownloadsViewModel
         }
     }
 
-    /// <summary>
-    /// <see langword="true"/> when the segment «Желаемое» keeps a list.
-    /// </summary>
-    public bool HasWishlist => _wishlistStore is not null;
-
     internal void AttachWishlist(WishlistStore? store, WishlistDownloads? downloads)
     {
         _wishlistStore = store;

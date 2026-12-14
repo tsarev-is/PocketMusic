@@ -5,7 +5,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
-using CommunityToolkit.Mvvm.Input;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search;
@@ -14,7 +13,6 @@ using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
-using PocketMusic.Downloads;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -103,14 +101,14 @@ public sealed partial class SearchView
         switch (_model.OnlineState)
         {
             case OnlineScreenState.Idle:
-                _content.Children.Add(Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint));
+                _content.Children.Add(NetworkPageParts.Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint));
                 break;
             case OnlineScreenState.Hint:
-                _content.Children.Add(Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint,
+                _content.Children.Add(NetworkPageParts.Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint,
                     OnlineSearchTexts.Find, () => Run(_model.SubmitAsync)));
                 break;
             case OnlineScreenState.NoNetwork:
-                _content.Children.Add(Notice("OnlineNoNetwork", Icons.CloudOff, OnlineSearchTexts.NoNetworkTitle, OnlineSearchTexts.NoNetworkText,
+                _content.Children.Add(NetworkPageParts.Notice("OnlineNoNetwork", Icons.CloudOff, OnlineSearchTexts.NoNetworkTitle, OnlineSearchTexts.NoNetworkText,
                     OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 break;
             case OnlineScreenState.Searching:
@@ -131,27 +129,27 @@ public sealed partial class SearchView
                 break;
             case OnlineScreenState.NothingFound:
                 // Each source says what it found (none), and a source that failed says so.
-                _content.Children.Add(Notice("OnlineNothingFound", Icons.Search, OnlineSearchTexts.NothingFoundTitle, OnlineSearchTexts.NothingFoundText));
+                _content.Children.Add(NetworkPageParts.Notice("OnlineNothingFound", Icons.Search, OnlineSearchTexts.NothingFoundTitle, OnlineSearchTexts.NothingFoundText));
                 AddSourcesSummary();
                 break;
             case OnlineScreenState.Unreachable:
-                _content.Children.Add(Notice("OnlineUnreachable", Icons.CloudOff, FailureTitle(OnlineSearchTexts.Unreachable, OnlineSearchTexts.SourcesDidNotRespond), "",
+                _content.Children.Add(NetworkPageParts.Notice("OnlineUnreachable", Icons.CloudOff, FailureTitle(OnlineSearchTexts.Unreachable, OnlineSearchTexts.SourcesDidNotRespond), "",
                     OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 AddSourcesSummary();
                 break;
             case OnlineScreenState.Disabled:
-                _content.Children.Add(Notice("OnlineDisabled", Icons.Block, FailureTitle(), ""));
+                _content.Children.Add(NetworkPageParts.Notice("OnlineDisabled", Icons.Block, FailureTitle(), ""));
                 AddSourcesSummary();
                 break;
             case OnlineScreenState.Broken:
-                _content.Children.Add(Notice("OnlineBroken", Icons.Error, FailureTitle(OnlineSearchTexts.Broken, OnlineSearchTexts.SourcesFailed), "",
+                _content.Children.Add(NetworkPageParts.Notice("OnlineBroken", Icons.Error, FailureTitle(OnlineSearchTexts.Broken, OnlineSearchTexts.SourcesFailed), "",
                     OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 AddSourcesSummary();
                 break;
             case OnlineScreenState.FilteredOut:
                 // The filters hide every card that came: the chips stay, so the owner sees what is chosen, and «Сбросить» clears them.
                 _content.Children.Add(OnlineFilters(_model.Online!));
-                _content.Children.Add(Notice("OnlineFilteredOut", Icons.FilterList, OnlineSearchTexts.FilteredOut, OnlineSearchTexts.FilteredOutText,
+                _content.Children.Add(NetworkPageParts.Notice("OnlineFilteredOut", Icons.FilterList, OnlineSearchTexts.FilteredOut, OnlineSearchTexts.FilteredOutText,
                     OnlineSearchTexts.FilterReset, _model.ResetFilter));
                 break;
             default:
@@ -217,23 +215,6 @@ public sealed partial class SearchView
 
         lines.IsVisible = lines.Children.Count > 0;
         return lines;
-    }
-
-    private static Control Notice(string name, string glyph, string title, string text, string? action = null, Action? click = null)
-    {
-        var state = action is null || click is null
-            ? new EmptyState(glyph, title, text) { Name = name, Margin = new Thickness(24, 40) }
-            : new EmptyState(glyph, title, text, action, new RelayCommand(click)) { Name = name, Margin = new Thickness(24, 40) };
-        foreach (var button in state.Children.OfType<Button>())
-        {
-            button.HorizontalAlignment = HorizontalAlignment.Center;
-            if (button.Content is string label)
-            {
-                AutomationProperties.SetName(button, label);
-            }
-        }
-
-        return state;
     }
 
     // The cards of the results are kept between snapshots: a card that did not change stays the same control, so a press, the
@@ -379,8 +360,8 @@ public sealed partial class SearchView
     private Control OnlineTrackRow(TrackCard card)
     {
         var row = new NetworkTrackRow(card, _model.Network, ShowTrackActions, OnDownloadButton);
-        LoadNetworkCover(row, 48, (size, cacheOnly, token) => LoadTrackCoverAsync(card, size, cacheOnly, token),
-            image => row.Cover.Source = image, cancelOutsideViewport: true);
+        NetworkThumbnail.Bind(row, 48, (size, cacheOnly, token) => LoadTrackCoverAsync(card, size, cacheOnly, token),
+            image => row.Cover.Source = image, _model, cancelOutsideViewport: true);
         return row;
     }
 
@@ -663,160 +644,13 @@ public sealed partial class SearchView
         }, token);
     }
 
-    private async Task<Bitmap?> ReadNetworkCoverAsync(string url, int size, bool cacheOnly, CancellationToken token, bool trimPadding = false)
-    {
-        if (await _model.LoadArtworkAsync(url, size, token, cacheOnly) is not { } bytes)
-            return null;
-        return await Task.Run(() => Decode(bytes, trimPadding), token);
-    }
+    private Task<Bitmap?> ReadNetworkCoverAsync(string url, int size, bool cacheOnly, CancellationToken token, bool trimPadding = false) =>
+        NetworkThumbnail.DecodeAsync(_model.LoadArtworkAsync(url, size, token, cacheOnly), size, token, trimPadding ? ArtistImagePadding.Trim : null);
 
     private void LoadNetworkCover(Control visual, string? url, double sizeDp, Action<Bitmap?> set, bool trimPadding = false)
     {
         if (url is not null)
-            LoadNetworkCover(visual, sizeDp, (size, cacheOnly, token) => ReadNetworkCoverAsync(url, size, cacheOnly, token, trimPadding), set);
-    }
-
-    // Load artwork near the viewport and release the bitmap on detach.
-    private void LoadNetworkCover(Control visual, double sizeDp, Func<int, bool, CancellationToken, Task<Bitmap?>> read, Action<Bitmap?> set,
-        bool cancelOutsideViewport = false)
-    {
-        Bitmap? bitmap = null;
-        CancellationTokenSource? loading = null;
-        Rect? viewport = null;
-        var retryAfterLoad = false;
-        var builtForFilter = _model.Filter.Active;
-        var loadingCacheOnly = false;
-
-        async Task Load()
-        {
-            using var mine = new CancellationTokenSource();
-            loading = mine;
-            loadingCacheOnly = builtForFilter || _model.Filter.Active;
-            var scale = TopLevel.GetTopLevel(visual)?.RenderScaling ?? 1;
-            try
-            {
-                if (await read((int)Math.Ceiling(sizeDp * scale), loadingCacheOnly, mine.Token) is { } image)
-                {
-                    if (loading == mine && !mine.IsCancellationRequested)
-                    {
-                        bitmap = image;
-                        set(image);
-                    }
-                    else
-                    {
-                        image.Dispose();
-                    }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // The row left the screen or the search went away.
-            }
-            finally
-            {
-                if (loading == mine)
-                {
-                    loading = null;
-                    if (retryAfterLoad)
-                    {
-                        retryAfterLoad = false;
-                        TryLoad();
-                    }
-                }
-            }
-        }
-
-        void TryLoad(bool reconnected = false)
-        {
-            if (bitmap is not null || !visual.IsAttachedToVisualTree() || !visual.IsEffectivelyVisible ||
-                viewport is not { } current ||
-                !InArtworkViewport(current, visual.Bounds.Size, _model.HasRestoredResults))
-            {
-                return;
-            }
-
-            if (loading is null)
-            {
-                Run(Load);
-            }
-            else if (reconnected || loading.IsCancellationRequested)
-            {
-                // Retry a cancelled load after the row re-enters, or a cache-only load after reconnecting.
-                retryAfterLoad = true;
-            }
-        }
-
-        void OnNetworkRestored()
-        {
-            if (!builtForFilter && !_model.Filter.Active && _model.HasRestoredResults)
-            {
-                TryLoad(reconnected: true);
-            }
-        }
-
-        ViewLifetime.While(visual, () => _model.ArtworkNetworkRestored += OnNetworkRestored,
-            () => _model.ArtworkNetworkRestored -= OnNetworkRestored);
-        ViewLifetime.Observe(visual, _model, property =>
-        {
-            if (property == nameof(SearchViewModel.Filter) && _model.Filter.Active && !loadingCacheOnly && loading is { } active)
-            {
-                retryAfterLoad = true;
-                active.Cancel();
-            }
-        });
-        visual.EffectiveViewportChanged += (_, e) =>
-        {
-            viewport = e.EffectiveViewport;
-            if (cancelOutsideViewport && !InArtworkViewport(e.EffectiveViewport, visual.Bounds.Size, _model.HasRestoredResults))
-            {
-                retryAfterLoad = false;
-                loading?.Cancel();
-                return;
-            }
-            TryLoad();
-        };
-        visual.DetachedFromVisualTree += (_, _) =>
-        {
-            viewport = null;
-            retryAfterLoad = false;
-            var cancelled = loading;
-            loading = null;
-            cancelled?.Cancel();
-            set(null);
-            bitmap?.Dispose();
-            bitmap = null;
-        };
-    }
-
-    // Restored results load within the viewport. Fresh results prefetch one extra viewport around it.
-    private static bool InArtworkViewport(Rect viewport, Size size, bool visibleOnly)
-    {
-        if (visibleOnly)
-        {
-            return viewport.Width > 0 && viewport.Height > 0 && viewport.Intersects(new Rect(size));
-        }
-
-        if (viewport.Width <= 0 && viewport.Height <= 0)
-        {
-            return false;
-        }
-
-        var near = viewport.Inflate(new Thickness(viewport.Width, viewport.Height));
-        return near.Intersects(new Rect(new Point(0, 0), size)) || size == default && near.Contains(new Point(0, 0));
-    }
-
-    // The bytes come from a server: a picture that cannot be read leaves the placeholder.
-    private static Bitmap? Decode(byte[] bytes, bool trimPadding = false)
-    {
-        try
-        {
-            using var stream = new MemoryStream(trimPadding ? ArtistImagePadding.Trim(bytes) : bytes);
-            return new Bitmap(stream);
-        }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NotSupportedException or IOException)
-        {
-            return null;
-        }
+            NetworkThumbnail.Bind(visual, sizeDp, (size, cacheOnly, token) => ReadNetworkCoverAsync(url, size, cacheOnly, token, trimPadding), set, _model);
     }
 
     private static string TrackVersion(TrackCard card) =>
@@ -849,14 +683,7 @@ public sealed partial class SearchView
 
         if (!_onlineLists.TryGetValue(title, out var list))
         {
-            list = _onlineLists[title] = new WindowedRows { Name = "OnlineRows" };
-            list.ShiftedAbove += shift =>
-            {
-                if (list.IsAttachedToVisualTree() && _scroll.Offset.Y >= 1)
-                {
-                    _scroll.Offset = _scroll.Offset.WithY(Math.Max(0, _scroll.Offset.Y + shift));
-                }
-            };
+            list = _onlineLists[title] = CreateList("OnlineRows");
         }
 
         list.SetRows(rows.ToList());
@@ -1028,7 +855,9 @@ public sealed partial class SearchView
         var fallback = card.Placeholder;
         return ObjectRow(raw.Title, mark, phrase, null, true, () => _model.Host.Open(soundCloudOnly
             ? new SoundCloudAccountRef(raw.Id, raw.Title, raw.ThumbnailUrl) { ArtistPlaceholder = fallback }
-            : new NetworkArtistRef(anchor.Id, raw.Title, anchor.ThumbnailUrl ?? raw.ThumbnailUrl, anchor.Source, card.Mbid) { ArtistPlaceholder = fallback }),
+            // Disambiguated rows share the same source results. Only the MusicBrainz ID identifies the chosen artist.
+            : new NetworkArtistRef(card.Mbid is null ? anchor.Id : null, raw.Title, anchor.ThumbnailUrl ?? raw.ThumbnailUrl,
+                anchor.Source, card.Mbid) { ArtistPlaceholder = fallback }),
             networkCover: raw.ThumbnailUrl, fallback: fallback);
     }
 
@@ -1045,104 +874,38 @@ public sealed partial class SearchView
     private void OpenAlbum(RawResult raw) =>
         _model.Host.Open(new NetworkAlbumRef(raw.Id, raw.Title, raw.Artists.FirstOrDefault(), raw.Source, raw.ArtistId, raw.ThumbnailUrl));
 
-    // The button at the end of a card acts on the primary copy that the card shows at this moment.
     private void OnDownloadButton(TrackCard card, NetworkDownloadState state)
     {
-        switch (state.Phase)
-        {
-            case NetworkPhase.Idle when _model.Network is { } network:
-                var copy = card.Primary;
-                Run(() => network.DownloadAsync(copy, card.Alternatives));
-                break;
-            case NetworkPhase.Choice:
-                ShowChoice(card);
-                break;
-            case NetworkPhase.Held when state.JobId is { } held:
-                _model.Network?.AskMobile(held);
-                break;
-            case NetworkPhase.Blocked:
-                _model.Network?.OpenDownloads();
-                break;
-            case NetworkPhase.Done when state.TrackId is { } track:
-                Run(() => _model.PlayOwnedAsync(track));
-                break;
-        }
+        var shell = this.FindAncestorOfType<ShellView>()?.DataContext as ShellViewModel;
+        NetworkTrackMenu.Act(this, card, state, _model.Network, shell?.Snackbars ?? Ui.Service<SnackbarQueue>(), _model.PlayOwnedAsync);
     }
 
-    private void ShowChoice(TrackCard card)
-    {
-        if (_model.Network is not { } network || network.JobOf(card) is not { } job || this.FindAncestorOfType<SheetHost>() is not { } host)
-        {
-            return;
-        }
-
-        host.Show(CandidateSheet.Create(host, card.Primary.Title, DownloadCandidates.Read(job.CandidatesJson), Ui.Service<ICandidatePreview>(),
-            candidate => network.ChooseAsync(job.Id, candidate), () => network.RejectAsync(job.Id)));
-    }
-
-    private void ShowTrackActions(TrackCard card) => ShowCopyActions(card, card.Primary);
-
-    // The menu of a copy; the copy is the one the owner touched, not the one a later snapshot may prefer.
-    private void ShowCopyActions(TrackCard card, NormalizedCopy copy)
+    private void ShowTrackActions(TrackCard card)
     {
         var shell = this.FindAncestorOfType<ShellView>()?.DataContext as ShellViewModel;
-        if (this.FindAncestorOfType<SheetHost>() is not { } host || (shell?.Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } messages)
-        {
-            return;
-        }
+        if ((shell?.Snackbars ?? Ui.Service<SnackbarQueue>()) is { } messages)
+            NetworkTrackMenu.Show(this, card, _model.Network, shell, messages,
+                (artwork, copy) => LoadNetworkCover(artwork, copy.Raw.ThumbnailUrl, artwork.Width, image => artwork.Source = image),
+                addActions: AddSearchActions);
+    }
 
-        var network = _model.Network;
-        var owned = card.Owned.State == OwnedState.Yes;
+    private void AddSearchActions(SheetHost host, NormalizedCopy copy, List<MenuAction> actions)
+    {
         var artist = copy.Artists.FirstOrDefault();
         var soundCloud = copy.Raw.Source == "SoundCloud";
-        var available = NetworkSearchActions.CanDownload(copy);
-        var actions = new List<MenuAction>
-        {
-            new(OnlineSearchTexts.Download, Icons.Download, () =>
-            {
-                Run(() => network!.DownloadAsync(copy, card.Alternatives));
-                return null;
-            }, network is not null && !owned && available),
-            // Without a fragment of its own (Soulseek) the card plays the fragment of another copy of it, and says its source.
-            new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
-            {
-                Run(() => network!.PreviewCardAsync(card, copy));
-                return null;
-            }, network is not null && network.PreviewCopyOf(card, copy) is not null),
-            new(OnlineSearchTexts.AddToWishlist, Icons.Favorite, () =>
-            {
-                Run(() => network!.AddToWishlistAsync(copy));
-                return null;
-            }, network is not null && !owned),
-            new(OnlineSearchTexts.CopiesCaption(card.Alternatives.Count), Icons.LibraryMusic, () =>
-            {
-                ShowCopies(card);
-                return null;
-            }, card.Alternatives.Count > 0 && ReferenceEquals(copy, card.Primary)),
-            new(OnlineSearchTexts.OpenBandcamp, Icons.ChevronRight, () =>
-            {
-                network?.OpenSource(copy.Raw.ReleaseUrl ?? copy.Raw.Url);
-                return null;
-            }, copy.Raw.StreamAvailable == false && copy.Raw.Url is not null),
-            // The original of the uploader is only on the site, for a signed-in user: the page opens in the browser.
-            new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
-            {
-                network?.OpenPage(copy.Raw.PageUrl);
-                return null;
-            }, soundCloud && copy.Raw.OriginalOnSite && copy.Raw.PageUrl is not null),
-            FindElsewhere.Action(FindElsewhere.ForResult(copy.Raw, artist, copy.Title), shell),
-            new(soundCloud ? OnlineSearchTexts.ToAccount : OnlineSearchTexts.ToArtist, Icons.Person, () =>
+        actions.AddRange([
+            new MenuAction(soundCloud ? OnlineSearchTexts.ToAccount : OnlineSearchTexts.ToArtist, Icons.Person, () =>
             {
                 Run(() => _model.OpenCopyArtistAsync(copy.Raw, artist));
                 return null;
             }, copy.Raw.ArtistId is not null),
             // A channel upload or a reserve result has no page of the artist; the name that was recovered goes to the explicit search.
-            new(OnlineSearchTexts.FindArtist, Icons.Person, () =>
+            new MenuAction(OnlineSearchTexts.FindArtist, Icons.Person, () =>
             {
                 Run(() => _model.FindArtistAsync(artist));
                 return null;
             }, copy.Raw.ArtistId is null && !string.IsNullOrWhiteSpace(artist)),
-        };
+        ]);
         if (copy.Raw.Soulseek is { } soulseek)
         {
             actions.Add(new(Strings.Search_PeerFolder, Icons.LibraryMusic, () =>
@@ -1156,68 +919,5 @@ public sealed partial class SearchView
                 return null;
             }));
         }
-        var subtitle = CopySubtitle(copy, artist);
-        if (OnlineSearchTexts.CopyOriginLabel(copy.Raw) is { } origin)
-            subtitle += " · " + origin;
-        host.Show(ActionMenu.Create(copy.Title, subtitle, null, [actions], host, messages,
-            fallback: NetworkTrackRow.Placeholder(copy.Raw),
-            loadCover: artwork => LoadNetworkCover(artwork, copy.Raw.ThumbnailUrl, artwork.Width, image => artwork.Source = image)));
-    }
-
-    // The source and the artist (for Bandcamp, that a purchase is needed); for SoundCloud also why the copy cannot be had, or that the original of the uploader is on the site.
-    private static string CopySubtitle(NormalizedCopy copy, string? artist)
-    {
-        if (copy.Raw.Soulseek is { } soulseek)
-            return string.Join(" · ", new[] { SourceIds.Soulseek, artist, SoulseekResultDetails.Info(soulseek) }.OfType<string>());
-        var line = string.Join(" · ", new[]
-        {
-            OnlineSearchTexts.SourceLabel(copy.Raw.Source), artist ?? "", copy.Raw.StreamAvailable == false ? OnlineSearchTexts.BandcampPurchase : "",
-        }.Where(p => p.Length > 0));
-        var note = OnlineSearchTexts.RestrictionText(copy.Raw.Restriction)
-            ?? (copy.Raw.Source == "SoundCloud" && copy.Raw.OriginalOnSite ? OnlineSearchTexts.OriginalOnSite : null);
-        return note is null ? line : line + "\n" + note;
-    }
-
-    private void ShowCopies(TrackCard card)
-    {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host)
-        {
-            return;
-        }
-
-        var body = new StackPanel { Name = "CopyList", Spacing = 4 };
-        foreach (var copy in card.Alternatives)
-        {
-            var item = copy;
-            var text = OnlineSearchTexts.CopyLine(item);
-            // The title line and the facts of the copy: the source, the format, the size, the duration, the slot or queue of a peer.
-            var facts = OnlineSearchTexts.CopyFacts(item);
-            var lines = new StackPanel { Children = { Ui.Text(text, "Body", 2), Ui.Text(facts, "Caption", 2) } };
-            text = text + ". " + facts;
-            if (OnlineSearchTexts.CopyOriginLabel(item.Raw) is { } origin)
-            {
-                lines.Children.Add(Ui.Text(origin, "Caption"));
-                text += ". " + origin;
-            }
-            var option = new ItemSurface
-            {
-                Name = "CopyOption",
-                Content = lines,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                MinHeight = 56,
-            };
-            AutomationProperties.SetName(option, text);
-            option.Click += (_, _) =>
-            {
-                host.TryCloseTop();
-                ShowCopyActions(card, item);
-            };
-            body.Children.Add(option);
-        }
-
-        var heading = Ui.Text(OnlineSearchTexts.OtherCopiesTitle, "Title2");
-        heading.Name = "CopiesSheetTitle";
-        host.Show(new BottomSheet(heading, body));
     }
 }

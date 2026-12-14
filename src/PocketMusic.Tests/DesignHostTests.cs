@@ -386,6 +386,19 @@ public sealed class DesignHostTests
             Assert.That(announcements, Has.Count.EqualTo(1));
             progress.Focus(); progress.Report("Сканирование", 100, 100);
             Assert.That(announcements, Has.Count.EqualTo(3));
+
+            // The next operation of the same indicator starts after the last one was taken away.
+            announcements.Clear();
+            progress.IsVisible = false;
+            progress.IsVisible = true;
+            progress.ReportFraction("Копия", null);
+            progress.ReportFraction("Копия", .404);
+            Assert.That(AutomationProperties.GetName(progress), Is.EqualTo("Копия, 40%"));
+            var peer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(progress);
+            Assert.That((peer.GetName(), peer.IsContentElement(), peer.GetAutomationControlType()),
+                Is.EqualTo(("Копия, 40%", true, Avalonia.Automation.Peers.AutomationControlType.ProgressBar)));
+            progress.ReportFraction("Копия", 1);
+            Assert.That(announcements, Is.EqualTo(new[] { "Копия, Начато", "Копия, Завершено" }));
             DesignControlTests.Tap(window, Center(favorite, window));
             Assert.That(favorite.IsFavorite, Is.True);
             Assert.That(AutomationProperties.GetName(favorite), Is.EqualTo("Убрать из любимого, в любимом"));

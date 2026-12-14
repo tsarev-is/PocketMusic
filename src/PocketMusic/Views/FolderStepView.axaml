@@ -1,23 +1,36 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PocketMusic.ViewModels"
+             xmlns:ds="using:PocketMusic.DesignSystem.Controls"
              x:Class="PocketMusic.Views.FolderStepView"
              x:DataType="vm:FolderStepViewModel"
              IsVisible="{Binding IsVisible}"
              Background="{DynamicResource Bg.Base}">
-    <!-- Reading order equals the visual order: heading, the search or the result, the folders, the warning, the actions. -->
+    <!-- Reading order equals the visual order: heading, the search or the result, the folders, the warning, the actions.
+         Until there are folders to choose from, the step stands in the middle like the other steps of the first run. -->
+    <UserControl.Styles>
+        <Style Selector="StackPanel#Step">
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="StackPanel#Step.list">
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+    </UserControl.Styles>
     <ScrollViewer>
-        <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.12}">
+        <StackPanel x:Name="Step" Classes.list="{Binding ShowStart}" Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.16}">
             <TextBlock x:Name="TitleText"
                        Classes="TextTitle1"
                        Text="{Binding Title}"
                        TextWrapping="Wrap"
                        AutomationProperties.HeadingLevel="1"
                        Focusable="True" />
-            <StackPanel x:Name="SearchPanel" IsVisible="{Binding IsSearching}" Spacing="{StaticResource Space.8}">
-                <TextBlock x:Name="SearchingText" Classes="TextBody" Text="{Binding SearchingText}" TextWrapping="Wrap" />
-                <ProgressBar IsIndeterminate="True" />
-            </StackPanel>
+            <TextBlock x:Name="SearchHintText"
+                       Classes="TextBody"
+                       Text="{Binding SearchHintText}"
+                       IsVisible="{Binding AwaitingSearch}"
+                       TextWrapping="Wrap" />
+            <ds:ProgressIndicator x:Name="SearchProgress" IsVisible="{Binding IsSearching}" />
+            <ContentControl x:Name="ErrorSlot" IsVisible="{Binding SearchFailed}" />
             <TextBlock x:Name="NothingFoundText"
                        Classes="TextBody"
                        Text="{Binding NothingFoundText}"
@@ -63,11 +76,22 @@
                        Text="{Binding SpaceWarning}"
                        IsVisible="{Binding HasSpaceWarning}"
                        TextWrapping="Wrap" />
-            <Button Classes="primary" Content="{Binding FindMusicText}" Command="{Binding FindMusicCommand}"
-                    AutomationProperties.Name="{Binding FindMusicText}" IsVisible="{Binding AwaitingSearch}" />
+            <Button x:Name="FindMusicButton"
+                    Classes="primary"
+                    Content="{Binding FindMusicText}"
+                    Command="{Binding FindMusicCommand}"
+                    IsVisible="{Binding AwaitingSearch}"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{Binding FindMusicText}" />
             <TextBlock Classes="TextBody" Text="{Binding SearchDeniedText}"
                        IsVisible="{Binding ReadDenied}" TextWrapping="Wrap" />
-            <Button Classes="primary" Content="{Binding AddFilesText}" Command="{Binding PickFilesCommand}" IsVisible="{Binding ReadDenied}" />
+            <Button x:Name="AddFilesButton"
+                    Classes="primary"
+                    Content="{Binding AddFilesText}"
+                    Command="{Binding PickFilesCommand}"
+                    IsVisible="{Binding ReadDenied}"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{Binding AddFilesText}" />
             <Button x:Name="StartButton"
                     Classes="primary"
                     Content="{Binding StartText}"

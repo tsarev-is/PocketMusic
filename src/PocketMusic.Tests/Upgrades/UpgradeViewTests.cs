@@ -166,6 +166,24 @@ public sealed class UpgradeViewTests
     }
 
     [AvaloniaTest]
+    public async Task MarksThatCannotBeReadOfferToTryAgain()
+    {
+        using var rig = new MarksRig(await SoulseekFixture.CreateAsync());
+        await rig.TrackAsync("Кукушка");
+        await rig.MarkAllAsync();
+        await rig.Marks.Ready;
+        await rig.ExecuteAsync("ALTER TABLE upgrade_mark_find RENAME TO upgrade_mark_find_away");
+        using var page = Page.Show(new SoulseekMarksView(new SoulseekMarksViewModel(rig.Marks, NullLogger<SoulseekMarksViewModel>.Instance)));
+        await page.WaitAsync(() => page.Text.Contains("Не удалось прочитать данные на телефоне."), "the failure");
+        Assert.That(page.Text, Has.None.Contains("Отмеченных треков нет"));
+
+        await rig.ExecuteAsync("ALTER TABLE upgrade_mark_find_away RENAME TO upgrade_mark_find");
+        page.All<ErrorState>().Single().GetVisualDescendants().OfType<Button>().Single().Command!.Execute(null);
+        await page.WaitAsync(() => page.Text.Contains("Кукушка"), "the marked track");
+        Assert.That(page.Text, Has.None.Contains("Не удалось прочитать"));
+    }
+
+    [AvaloniaTest]
     public async Task TheMarksAskForTheirOwnConsent_AndListTheTracks()
     {
         using var rig = new MarksRig(await SoulseekFixture.CreateAsync());
@@ -252,6 +270,8 @@ public sealed class UpgradeViewTests
 
         public Downloads.DownloadsViewModel Downloads() => new(_fixture.Coordinator, new Navigation(), _fixture.Downloads.Settings, _fixture.Library.Storage,
             time: _fixture.Library.Time, marks: Marks);
+
+        public Task ExecuteAsync(string sql) => _fixture.Library.Writer.ExecuteAsync(c => c.Execute(sql));
 
         public Task MarkAllAsync() => _fixture.Library.Writer.ExecuteAsync(c => c.Execute(
             "INSERT INTO upgrade_mark (track_id, expected_file_id, created_at) SELECT track_id, file_id, track_id FROM track_file WHERE is_primary = 1"));

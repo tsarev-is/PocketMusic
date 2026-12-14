@@ -17,7 +17,7 @@ internal sealed record DiscographyRow(CatalogRelease Release, DiscographyEdition
     internal bool Complete => Presence?.Complete ?? Job?.State == DownloadState.Imported;
     internal bool Review => Presence?.Review is not null;
     internal bool Active => Job is { } job && DownloadStateMachine.IsUnfinished(job.State);
-    internal long Estimate => Edition?.Tracks.Where(t => Presence?.Tracks.ContainsKey(t.Position) != true)
+    internal long Estimate => Edition?.Tracks.Where(t => Presence?.IsMissing(t.Position) != false)
         .Sum(t => DiscographyMatching.TrackEstimate(t.DurationMs)) ?? 0;
 }
 
@@ -47,7 +47,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     internal PlaceholderArt ArtistPlaceholder { get; } = presetPlaceholder
         ?? ArtworkPlaceholders.ForArtist(artist.Name, presetMbid, artist.Source, artist.NetworkId);
 
-    internal DiscographyOptions Options { get; private set; } = new();
+    internal DiscographyOptions Options { get; private set; } = new(presetMbid);
     internal ArtistCatalog? Catalog { get; private set; }
     internal ArtistPage? NetworkPage { get; private set; }
     internal string? ArtistPicture { get; private set; }
@@ -132,7 +132,8 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
             if (presetMbid is not null && Options.ArtistMbid != presetMbid)
             {
                 Options = Options with { ArtistMbid = presetMbid, UseYouTube = false };
-                await store.SaveOptionsAsync(artist, Options);
+                if (!string.IsNullOrEmpty(artist.NetworkId))
+                    await store.SaveOptionsAsync(artist, Options);
             }
             var result = await catalog.OpenAsync(artist, Options, chooseAgain, token, NetworkPage);
             token.ThrowIfCancellationRequested();

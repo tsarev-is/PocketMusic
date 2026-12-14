@@ -36,7 +36,7 @@ internal sealed record SeedTracks(IReadOnlySet<long> TrackIds, IReadOnlyDictiona
             RadioSeedKind.Artist => ("SELECT t.id, t.recording_id FROM v_track_visible t JOIN recording_artist a ON a.recording_id = t.recording_id WHERE a.artist_id = @id OR a.credit_id = @id",
                 "SELECT name FROM artist WHERE id = @id"),
             RadioSeedKind.Album => ("SELECT id, recording_id FROM v_track_visible WHERE release_id = @id", "SELECT title FROM release WHERE id = @id"),
-            _ => ("SELECT t.id, t.recording_id FROM playlist_item i JOIN track t ON t.id = i.track_id WHERE i.playlist_id = @id", "SELECT name FROM playlist WHERE id = @id"),
+            _ => ("SELECT t.id, t.recording_id FROM playlist_item i JOIN v_track_visible t ON t.id = i.track_id WHERE i.playlist_id = @id", "SELECT name FROM playlist WHERE id = @id"),
         };
         var rows = connection.Query(tracks, r => (Track: r.GetInt64(0), Recording: r.GetInt64(1)), id);
         var result = Of(connection, rows, connection.Scalar<string>(name, id));

@@ -161,7 +161,7 @@ public sealed class AlbumCoverViewTests
         {
             var row = Find<SettingsRow>(view, "CoverStorageRow");
             var refresh = Find<Button>(view, "RefreshCovers");
-            var progress = Find<ProgressBar>(view, "CoverRefreshProgress");
+            var progress = Find<ProgressIndicator>(view, "CoverRefreshProgress");
             ShellHarness.PumpUntil(() => row.Value is not null);
             Assert.That(row.Value, Is.EqualTo("Без обложки: 1 · Маленьких: 1"));
             Assert.That(refresh, Is.SameAs(row.FocusTarget));

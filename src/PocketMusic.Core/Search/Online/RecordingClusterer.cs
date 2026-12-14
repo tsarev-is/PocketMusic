@@ -101,7 +101,7 @@ public static class RecordingClusterer
     }
 
     /// <summary>
-    /// Compares the artists of two copies: the best pair over every name each copy gives (tag, folder, file name).
+    /// Compares the credits of two copies. A folder or file name is an alternative to the whole credit.
     /// </summary>
     /// <param name="a">
     /// A copy.
@@ -114,11 +114,15 @@ public static class RecordingClusterer
     /// </returns>
     public static double ArtistSimilarity(NormalizedCopy a, NormalizedCopy b)
     {
-        var best = RecordingMatcher.ArtistSimilarity(a.Artists.Count > 0 ? a.Artists : a.AllArtistNames, b.Artists.Count > 0 ? b.Artists : b.AllArtistNames);
-        if (a.ArtistFields.Count == 0 && b.ArtistFields.Count == 0)
-            return best;
-        foreach (var name in a.AllArtistNames)
-            best = Math.Max(best, RecordingMatcher.ArtistSimilarity([name], b.AllArtistNames));
+        var best = RecordingMatcher.ArtistSimilarity(a.Artists, b.Artists);
+        foreach (var name in a.ArtistFields)
+        {
+            best = Math.Max(best, RecordingMatcher.ArtistSimilarity([name], b.Artists));
+            foreach (var other in b.ArtistFields)
+                best = Math.Max(best, RecordingMatcher.ArtistSimilarity([name], [other]));
+        }
+        foreach (var name in b.ArtistFields)
+            best = Math.Max(best, RecordingMatcher.ArtistSimilarity(a.Artists, [name]));
         return best;
     }
 }

@@ -361,19 +361,6 @@ public static class HistoryMatcher
         return core;
     }
 
-    /// <summary>
-    /// The wishlist identity. A titled row stays one row per artist and title; a path or a bare video keeps its own identity.
-    /// </summary>
-    public static string WishKey(string artist, string title, string? videoId, string? path)
-    {
-        if (!string.IsNullOrWhiteSpace(title))
-        {
-            return TextNormalizer.Normalize(artist) + "\n" + TextNormalizer.Normalize(title);
-        }
-
-        return Key(artist, title, videoId, path);
-    }
-
     private static PlannedPair MatchOne(
         string key,
         string artist,
@@ -503,7 +490,7 @@ public static class HistoryMatcher
                    COALESCE(f.duration_ms, rec.duration_ms), f.path, p.source_id, p.url, rec.version, rel.title
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
-            LEFT JOIN (SELECT recording_id, artist_id FROM recording_artist UNION SELECT recording_id, artist_id FROM recording_credit) ra ON ra.recording_id = rec.id
+            LEFT JOIN recording_credit ra ON ra.recording_id = rec.id
             LEFT JOIN artist a ON a.id = ra.artist_id
             LEFT JOIN track_file tf ON tf.track_id = t.id
             LEFT JOIN file f ON f.id = tf.file_id

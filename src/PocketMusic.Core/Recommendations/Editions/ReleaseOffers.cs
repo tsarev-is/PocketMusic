@@ -234,7 +234,7 @@ public sealed class ReleaseOffers(LibraryDbWriter writer, EditionStore store, Ex
         if (prepared.Presence.Complete)
         {
             // The edition the owner asked for is here whole: the row plays it from now on.
-            await store.MarkOwnedAsync(offer.Id, prepared.Presence.Tracks.MinBy(t => t.Key).Value.Id).ConfigureAwait(false);
+            await store.MarkOwnedAsync(offer.Id, prepared.Presence.Tracks.Concat(prepared.Presence.HiddenMissing).MinBy(t => t.Key).Value.Id).ConfigureAwait(false);
             return OfferOutcome.Owned;
         }
 

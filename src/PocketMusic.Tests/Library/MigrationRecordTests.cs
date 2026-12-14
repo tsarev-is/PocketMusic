@@ -62,7 +62,7 @@ public sealed class MigrationRecordTests
 
     // The script of podcasts.
     private static readonly (int Version, string Name)[] PodcastScripts = [(52, "podcasts")];
-    private static readonly (int Version, string Name)[] NetworkTrackScripts = [(53, "network_tracks")];
+    private static readonly (int Version, string Name)[] NetworkTrackScripts = [(53, "network_tracks"), (54, "network_search")];
     private static readonly (int Version, string Name)[] JointCreditScripts = [(55, "joint_credits")];
 
     [SetUp]

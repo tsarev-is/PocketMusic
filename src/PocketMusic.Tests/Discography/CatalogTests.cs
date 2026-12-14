@@ -73,6 +73,44 @@ public sealed class CatalogTests
     }
 
     [Test]
+    public async Task DifferentNetworkPagesShareFiltersButResolveNamesakesIndependently()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        ArtistFixtures(rig);
+        rig.Metadata.Network.Json(u => u.AbsolutePath == "/ws/2/release-group" && u.Query.Contains(BritishNirvana, StringComparison.Ordinal),
+            """{"release-groups":[{"id":"other","title":"The Story of Simon Simopath","primary-type":"Album"}]}""");
+        var us = new DiscographyArtist("Nirvana", NetworkId: "UC-us");
+        var uk = us with { NetworkId = "UC-uk" };
+        await rig.Catalog.ChooseArtistAsync(us, new(ByName: true), Nirvana);
+        var options = await rig.Store.OptionsAsync(uk);
+        Assert.That(options, Is.EqualTo(new DiscographyOptions(ByName: true)));
+        var network = new PocketMusic.Core.Sources.YouTube.ArtistPage("Nirvana",
+            [new("MPREb_story", "The Story of Simon Simopath", 1967, "Album")]);
+        var catalog = await rig.Catalog.OpenAsync(uk, options, false, default, network);
+        Assert.That(catalog.ArtistMbid, Is.EqualTo(BritishNirvana));
+        var local = await rig.Work.Library.Writer.ExecuteAsync(c => c.Insert("""
+            INSERT INTO artist(name,name_norm,sort_name,follow_source,follow_source_id)
+            VALUES('Nirvana','nirvana','nirvana','YouTubeMusic','UC-uk')
+            """));
+        Assert.That((await rig.Store.OptionsAsync(new("Nirvana", local))).ArtistMbid, Is.Null);
+        await rig.Catalog.ChooseArtistAsync(uk, options, BritishNirvana);
+        Assert.That((await rig.Store.OptionsAsync(new("Nirvana", local))).ArtistMbid, Is.EqualTo(BritishNirvana));
+        Assert.That((await rig.Store.OptionsAsync(us)).ArtistMbid, Is.EqualTo(Nirvana));
+        Assert.That((await rig.Store.OptionsAsync(uk)).ArtistMbid, Is.EqualTo(BritishNirvana));
+        Assert.That((await rig.Store.OptionsAsync(uk with { Source = "Bandcamp" })).ArtistMbid, Is.Null);
+    }
+
+    [Test]
+    public async Task LegacyNameChoiceKeepsFiltersWithoutAssigningAnUnknownNetworkPage()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await rig.Work.Library.Writer.ExecuteAsync(c => c.Execute(
+            "INSERT INTO discography_preference(artist_key,artist_mbid,sort_by_name) VALUES('choice:nirvana',@id,1)", ("@id", Nirvana)));
+        Assert.That(await rig.Store.OptionsAsync(new("Nirvana", NetworkId: "UC-uk")), Is.EqualTo(new DiscographyOptions(ByName: true)));
+        Assert.That((await rig.Store.OptionsAsync(new("Nirvana"))).ArtistMbid, Is.EqualTo(Nirvana));
+    }
+
+    [Test]
     public async Task NetworkChoiceIsRememberedWhenTheArtistIsLaterAddedToTheCollection()
     {
         await using var rig = await DiscographyRig.CreateAsync();

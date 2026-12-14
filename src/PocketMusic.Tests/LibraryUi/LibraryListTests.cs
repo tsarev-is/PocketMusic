@@ -1,3 +1,4 @@
+using PocketMusic.Core.Recommendations.Endless;
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.DataSafety;
@@ -111,6 +112,43 @@ public sealed class LibraryListTests
         Assert.That(await Read(2), Is.EqualTo(new[] { (5L, 1, 3), (2L, 1, 7), (8L, 1, 8), (11L, 1, 9) }));
         var ids = await new LibraryListSource(lib.Database, new(Section.Tracks, new(ListSort.Position), Album: 2)).IdsAsync();
         Assert.That(ids, Is.EqualTo(new[] { 5L, 2L, 8L, 11L }), "the album plays in the order it is shown");
+    }
+
+    [Test]
+    public async Task HiddenTracksOfAnAlbumAreAListOfTheirOwn_AndTheAlbumIsReadAlsoWithoutVisibleOnes()
+    {
+        await UiCollection.Seed(lib, 12, 3);
+        var visible = new ListSpec(Section.Tracks, new(ListSort.Position), Album: 1);
+        var hidden = visible with { Hidden = true };
+        var album = new ListSpec(Section.Albums, new(ListSort.Name), Album: 1);
+        Assert.That(await catalog.List(hidden).CountAsync(), Is.Zero);
+
+        await lib.Commands.HideTracksAsync([4, 7]);
+        await lib.Commands.TrashTracksAsync([10]);
+        var rows = await catalog.List(hidden).GetPageAsync(0);
+        Assert.That(rows.Select(row => (row.Id, row.Status, row.Disc, row.Number)), Is.EqualTo(new[] { (4L, "hidden", 1, 4), (7L, "hidden", 2, 7) }));
+        Assert.That(await catalog.List(visible).IdsAsync(), Is.EqualTo(new[] { 1L }));
+        var card = (await catalog.List(album).GetPageAsync(0)).Single();
+        Assert.That((card.Tracks, card.Status), Is.EqualTo((1, "visible")), "the card counts what is shown");
+        Assert.That((await catalog.AlbumFactsAsync(1)).Discs, Is.EqualTo(2));
+
+        await lib.Commands.HideTracksAsync([1]);
+        Assert.That(await catalog.List(album).GetPageAsync(0), Is.Empty, "the album leaves the library with its last visible track");
+        Assert.That((await catalog.List(album with { Hidden = true }).GetPageAsync(0)).Single().Status, Is.EqualTo("hidden"));
+        await lib.Commands.TrashTracksAsync([1, 4, 7]);
+        Assert.That(await catalog.List(album with { Hidden = true }).GetPageAsync(0), Is.Empty);
+        await lib.Commands.HideReleaseAsync(2);
+        Assert.That(await catalog.List(hidden with { Album = 2 }).CountAsync(), Is.EqualTo(4), "the tracks of an album hidden as a whole");
+    }
+
+    [Test]
+    public async Task TheRadioOfAPlaylistDoesNotStartFromItsHiddenTracks()
+    {
+        await UiCollection.Seed(lib, 4, 1);
+        var playlist = await new PlaylistService(lib.Writer, lib.Time).CreateAsync("Дорога", [1, 2, 3]);
+        await lib.Commands.HideTracksAsync([2]);
+        var seed = lib.Read(c => SeedTracks.Read(c, new RadioSeed(RadioSeedKind.Playlist, playlist)));
+        Assert.That(seed.TrackIds, Is.EquivalentTo(new[] { 1L, 3L }));
     }
 
     [Test]

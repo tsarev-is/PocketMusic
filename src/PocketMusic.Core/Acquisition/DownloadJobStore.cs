@@ -642,23 +642,36 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     /// </returns>
     public static string StateName(DownloadState state) => Snake(state.ToString());
 
-    internal static long? FindImportedTrack(SqliteConnection c, string provenanceId)
+    internal static long? FindImportedTrack(SqliteConnection c, string provenanceId) =>
+        FindImportedTracks(c, [provenanceId]).TryGetValue(provenanceId, out var track) ? track : null;
+
+    internal static Dictionary<string, long> FindImportedTracks(SqliteConnection c, IEnumerable<string> references)
     {
-        return c.Scalar<long?>(
-            """
-            SELECT tf.track_id FROM provenance p
+        static string Alias(string reference) => reference.Split(':', 2) switch
+        {
+            ["YouTubeMusic", var id] => "YouTube:" + id,
+            ["YouTube", var id] => "YouTubeMusic:" + id,
+            _ => reference,
+        };
+
+        var ids = references.SelectMany(id => new[] { id, Alias(id) }).Distinct().ToList();
+        var rows = c.Query("""
+            SELECT p.source_id,tf.track_id FROM provenance p
             JOIN file f ON f.id = p.file_id
             JOIN track_file tf ON tf.file_id = f.id
             JOIN track t ON t.id = tf.track_id
-            WHERE p.source = 'download' AND p.source_id IN (@sid, @alias) AND f.publish_state = 'published' AND t.state = 'active'
-            ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1
-            """,
-            ("@sid", provenanceId), ("@alias", provenanceId.Split(':', 2) switch
-            {
-                ["YouTubeMusic", var id] => "YouTube:" + id,
-                ["YouTube", var id] => "YouTubeMusic:" + id,
-                _ => provenanceId,
-            }));
+            WHERE p.source = 'download' AND p.source_id IN (SELECT value FROM json_each(@ids))
+                AND f.publish_state = 'published' AND t.state = 'active'
+            ORDER BY tf.is_primary DESC, tf.track_id
+            """, r => (Source: r.GetString(0), Track: r.GetInt64(1)),
+            ("@ids", JsonSerializer.Serialize(ids, Discography.DiscographyJson.Default.IReadOnlyListString)));
+        var matches = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            matches.TryAdd(row.Source, row.Track);
+            matches.TryAdd(Alias(row.Source), row.Track);
+        }
+        return matches;
     }
 
     /// <summary>

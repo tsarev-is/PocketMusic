@@ -34,6 +34,12 @@ public sealed record OnlineSearchTuning(TimeSpan SourceTimeout, TimeSpan Ranking
 public interface IRecordingIdentity
 {
     /// <summary>
+    /// Looks up copies for one search. The decisions may share a remembered answer.
+    /// </summary>
+    Func<NormalizedCopy, CancellationToken, Task<(string? Mbid, long? Length)>> CreateLookup() =>
+        async (copy, token) => (await MbidOfAsync(copy, token).ConfigureAwait(false), await CanonicalLengthAsync(copy, token).ConfigureAwait(false));
+
+    /// <summary>
     /// Looks the recording up in what the app remembers.
     /// </summary>
     /// <param name="copy">
@@ -245,6 +251,7 @@ public sealed class OnlineSearch(
         intent.OwnerCancellation = token;
         var sequence = Interlocked.Increment(ref _sequence);
         var builder = new OnlineResultsBuilder(sequence, query, openedFrom);
+        var lookup = identity?.CreateLookup();
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
         var running = 0;
         var channel = Channel.CreateUnbounded<Signal>();
@@ -301,6 +308,7 @@ public sealed class OnlineSearch(
             pending = null;
             while (channel.Reader.TryRead(out var more))
                 batch.Add(more);
+            var tracks = new List<(string Key, NormalizedCopy Copy)>();
             foreach (var signal in batch)
             {
                 // An answer of an earlier search never reaches the results of this one.
@@ -316,8 +324,21 @@ public sealed class OnlineSearch(
                         // Another artist may be one of the cards under another name: the names the phone knows are read for it once.
                         if (aliases is not null && builder.Names is null && raw.Kind == RawKind.Artist && builder.HasCards)
                             builder.Names = names ??= await SafeAsync(() => aliases.LoadAsync(token), ArtistNames.None).ConfigureAwait(false);
-                        if (await AddAsync(builder, raw, token).ConfigureAwait(false))
-                            found[result.Source.DisplayName] = found.GetValueOrDefault(result.Source.DisplayName) + 1;
+                        if (raw.Kind == RawKind.Track)
+                        {
+                            if (builder.ContainsTrack(raw.Ref))
+                                break;
+                            var copy = ResultNormalizer.Normalize(raw);
+                            if (lookup is not null)
+                            {
+                                var (mbid, length) = await SafeAsync(() => lookup(copy, token), default).ConfigureAwait(false);
+                                copy = copy.WithIdentity(mbid, length);
+                            }
+                            tracks.Add((builder.AddTrack(copy), copy));
+                        }
+                        else if (!await AddArtistOrAlbumAsync(builder, raw, token).ConfigureAwait(false))
+                            break;
+                        found[result.Source.DisplayName] = found.GetValueOrDefault(result.Source.DisplayName) + 1;
                         builder.SetSource(new SourceState(result.Source.DisplayName, SourceStatus.Searching, null, found.GetValueOrDefault(result.Source.DisplayName))
                             { Id = result.Source.Id });
                         break;
@@ -327,6 +348,14 @@ public sealed class OnlineSearch(
                             found.GetValueOrDefault(done.Source.DisplayName)) { Id = done.Source.Id });
                         break;
                 }
+            }
+
+            if (tracks.Count > 0)
+            {
+                var marks = await SafeAsync(() => collection.TracksAsync(tracks.Select(t => t.Copy).ToList(), token), []).ConfigureAwait(false);
+                foreach (var (key, copy) in tracks)
+                    if (marks.TryGetValue(copy.Ref, out var mark))
+                        builder.SetOwned(key, mark);
             }
 
             if (!shown && running > 0 && _tuning.RankingWindow > TimeSpan.Zero && builder.HasCards)
@@ -343,22 +372,9 @@ public sealed class OnlineSearch(
         await Task.WhenAll(pumps).ConfigureAwait(false);
     }
 
-    private async Task<bool> AddAsync(OnlineResultsBuilder builder, RawResult raw, CancellationToken token)
+    private async Task<bool> AddArtistOrAlbumAsync(OnlineResultsBuilder builder, RawResult raw, CancellationToken token)
     {
-        string? mbid = null;
-        long? canonical = null;
-        NormalizedCopy? copy = null;
-        if (raw.Kind == RawKind.Track)
-        {
-            copy = ResultNormalizer.Normalize(raw);
-            if (identity is not null)
-            {
-                mbid = await SafeAsync<string?>(() => identity.MbidOfAsync(copy, token), null).ConfigureAwait(false);
-                canonical = await SafeAsync(() => identity.CanonicalLengthAsync(copy, token), (long?)null).ConfigureAwait(false);
-            }
-        }
-
-        if (builder.Add(raw, mbid, canonical) is not { } key)
+        if (builder.Add(raw) is not { } key)
             return false;
         if (raw.Kind == RawKind.Artist)
         {
@@ -372,11 +388,7 @@ public sealed class OnlineSearch(
             return true;
         }
 
-        var mark = raw.Kind switch
-        {
-            RawKind.Track => await SafeAsync(() => collection.TrackAsync(copy! with { Mbid = mbid }, token), OwnedMark.None).ConfigureAwait(false),
-            _ => await SafeAsync(() => collection.AlbumAsync(raw, token), OwnedMark.None).ConfigureAwait(false),
-        };
+        var mark = await SafeAsync(() => collection.AlbumAsync(raw, token), OwnedMark.None).ConfigureAwait(false);
         if (mark.State != OwnedState.No)
             builder.SetOwned(key, mark);
         return true;

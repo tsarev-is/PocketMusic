@@ -53,6 +53,7 @@ internal sealed class SettingsViewFixture : IDisposable
         internal TaskCompletionSource<long>? CacheLoading { get; set; }
         internal long Cache { get; set; }
         internal StoredItems Items { get; set; } = new([], []);
+        internal Exception? ItemsFailure { get; set; }
         internal int UsageReads { get; private set; }
         internal int CacheReads { get; private set; }
         internal int ItemReads { get; private set; }
@@ -72,6 +73,7 @@ internal sealed class SettingsViewFixture : IDisposable
         public Task<StoredItems> ReadItemsAsync(bool trash)
         {
             ItemReads++;
+            if (ItemsFailure is { } failure) return Task.FromException<StoredItems>(failure);
             return Task.FromResult(trash ? Items with { Albums = [] } : Items);
         }
 

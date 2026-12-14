@@ -57,6 +57,22 @@ public sealed class RadioPlaybackTests
     }
 
     [Test]
+    public void ShuffleAndRepeatCannotReplaceTheStationWithTheSavedQueue()
+    {
+        var rig = new Rig();
+        rig.Engine.PlayContext(new(new("album"), [1, 2, 3], 0));
+        rig.Engine.StartRadio(Station(1));
+        var saved = rig.Engine.State.Queue;
+
+        rig.Engine.SetShuffle(true);
+        rig.Engine.SetRepeat(RepeatMode.One);
+
+        Assert.That(rig.Engine.State.Radio?.Station, Is.EqualTo(Station(1)));
+        Assert.That(rig.Engine.State.Queue, Is.SameAs(saved));
+        Assert.That(rig.Engine.Window.Items, Is.Empty);
+    }
+
+    [Test]
     public void AStation_IsOnAirWithTheTrackOfTheStreamAndNoProgress()
     {
         var rig = new Rig();

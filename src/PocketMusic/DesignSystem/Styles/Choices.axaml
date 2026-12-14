@@ -45,6 +45,9 @@
     <Style Selector="RadioButton.choice:checked /template/ Ellipse#Dot">
         <Setter Property="IsVisible" Value="True" />
     </Style>
+    <Style Selector="RadioButton.choice:disabled">
+        <Setter Property="Opacity" Value="0.38" />
+    </Style>
     <Style Selector="RadioButton.choice:pressed /template/ Border#Face">
         <Setter Property="Background" Value="{DynamicResource Surface3}" />
     </Style>

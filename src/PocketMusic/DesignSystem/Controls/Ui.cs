@@ -115,6 +115,23 @@ internal static class Ui
     internal static void Role(this StyledElement element, AvaloniaProperty property, string key) =>
         element.Bind(property, element.GetResourceObservable(key));
 
+    /// <summary>
+    /// Brings the children to the wanted ones by the smallest changes. A child that stays is never out of the tree: one that leaves it and
+    /// comes back loses the focus, and its cover for a moment.
+    /// </summary>
+    internal static void Arrange(this Avalonia.Controls.Controls children, IReadOnlyList<Control> next)
+    {
+        children.RemoveAll(children.Except(next).ToList());
+        for (var i = 0; i < next.Count; i++)
+        {
+            var now = children.IndexOf(next[i]);
+            if (now < 0)
+                children.Insert(i, next[i]);
+            else if (now != i)
+                children.Move(now, i);
+        }
+    }
+
     internal static void Place(this Grid grid, Control control, int column, int row = 0)
     {
         Grid.SetColumn(control, column);

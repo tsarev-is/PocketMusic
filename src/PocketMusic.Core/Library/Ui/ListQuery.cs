@@ -109,6 +109,11 @@ internal sealed class ListQuery
             conditions.Add("(t.hidden_at IS NULL AND r.hidden_at IS NULL OR NOT EXISTS (SELECT 1 FROM playlist rp WHERE rp.id=pi.playlist_id AND rp.kind='generated' AND rp.source LIKE '"
                 + Recommendations.Recaps.RecapNames.SourcePrefix + "%'))");
         }
+        else if (s.Hidden)
+        {
+            status = "'hidden'";
+            conditions.Add("t.state='active' AND (t.hidden_at IS NOT NULL OR r.hidden_at IS NOT NULL)");
+        }
         else if (s.Track == null) conditions.Add("t.state='active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL");
         else
         {
@@ -126,7 +131,7 @@ internal sealed class ListQuery
                  JOIN (SELECT id, CASE WHEN track_no>0 THEN track_no
                         ELSE max(0,coalesce(max(track_no) OVER (PARTITION BY coalesce(disc_no,1)),0))
                             + row_number() OVER (PARTITION BY coalesce(disc_no,1), coalesce(track_no,0)>0 ORDER BY id) END number
-                    FROM track WHERE release_id={album} AND state='active' AND hidden_at IS NULL) place ON place.id=t.id
+                    FROM track WHERE release_id={album} AND state='active'{(s.Hidden ? "" : " AND hidden_at IS NULL")}) place ON place.id=t.id
                 """;
             (disc, number) = ("coalesce(t.disc_no,1)", "place.number");
         }
@@ -194,7 +199,7 @@ internal sealed class ListQuery
     private const string Type = "CASE WHEN aa.kind='various' THEN 'compilation' WHEN lower(rg.primary_type) IN ('ep','single','compilation') THEN lower(rg.primary_type) ELSE 'album' END";
     private void Albums(ListSpec s)
     {
-        conditions.Add(VisibleAlbum);
+        conditions.Add(s.Hidden ? "EXISTS (SELECT 1 FROM track t WHERE t.release_id=r.id AND t.state='active')" : VisibleAlbum);
         if (s.State.Active.SavedInServices)
             conditions.Add("""
                 EXISTS (SELECT 1 FROM transfer_item i WHERE i.kind='album' AND i.local_ref=r.id AND i.state IN ('applied','observed'))
@@ -218,7 +223,7 @@ internal sealed class ListQuery
         Search(s, "r.id");
         var stamp = s.Favorites ? "fb.created_at_utc" : "(SELECT max(added_at) FROM v_track_visible WHERE release_id=r.id)";
         body = $"""
-            SELECT r.id,r.title,aa.name subtitle,'Albums' kind,0 duration,'visible' status,r.id release_id,
+            SELECT r.id,r.title,aa.name subtitle,'Albums' kind,0 duration,{(s.Hidden ? $"CASE WHEN {VisibleAlbum} THEN 'visible' ELSE 'hidden' END" : "'visible'")} status,r.id release_id,
                 r.title album,aa.name album_artist,0 disc,0 number,art.sha256 cover,
                 (SELECT count(*) FROM v_track_visible WHERE release_id=r.id) tracks,0 albums,NULL path,r.date,
                 {stamp} stamp,{(s.Favorites ? "fb.id" : "NULL")} like_id,{Type} release_type,r.sort_key,r.alpha_bucket, aa.sort_name artist_key,

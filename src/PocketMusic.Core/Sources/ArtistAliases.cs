@@ -55,7 +55,7 @@ public sealed class ArtistNames
         foreach (var (id, names) in artists.Where(a => a.Names.Count > 0))
         {
             var index = _artists.Count;
-            _artists.Add(names);
+            _artists.Add(names.Distinct(StringComparer.Ordinal).ToList());
             if (id is { } known)
             {
                 _byId[known] = index;

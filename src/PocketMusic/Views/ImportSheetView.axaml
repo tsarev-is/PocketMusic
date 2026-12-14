@@ -1,10 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ds="using:PocketMusic.DesignSystem.Controls"
              xmlns:vm="using:PocketMusic.ViewModels"
              x:Class="PocketMusic.Views.ImportSheetView"
              x:DataType="vm:ImportSheetViewModel">
-    <!-- A line uses the same action as its trailing button whenever an action is available. -->
     <StackPanel>
         <TextBlock x:Name="EmptyText"
                    Classes="TextBody"
@@ -12,41 +10,7 @@
                    Text="{Binding EmptyText}"
                    IsVisible="{Binding IsEmpty}"
                    Margin="{StaticResource Space.M}" />
-        <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}">
-            <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:ImportRowViewModel">
-                    <Grid ColumnDefinitions="*,Auto" MinHeight="{StaticResource Size.TrackRow}" ColumnSpacing="{StaticResource Space.8}">
-                        <ds:ItemSurface Grid.ColumnSpan="2" IsVisible="{Binding CanActivate}"
-                                Command="{Binding ActivateCommand}" AutomationProperties.Name="{Binding AccessibleName}" />
-                        <StackPanel x:Name="RowText"
-                                    VerticalAlignment="Center"
-                                    IsHitTestVisible="False"
-                                    Focusable="{Binding !CanActivate}"
-                                    AutomationProperties.Name="{Binding AccessibleName}">
-                            <TextBlock Classes="TextBody" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Classes="TextCaption"
-                                       Foreground="{DynamicResource Text.Secondary}"
-                                       Text="{Binding StatusText}"
-                                       TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Button x:Name="RetryButton"
-                                Grid.Column="1"
-                                Classes="text"
-                                Content="{Binding RetryText}"
-                                Command="{Binding RetryCommand}"
-                                IsVisible="{Binding CanRetry}"
-                                AutomationProperties.Name="{Binding RetryText}" />
-                        <Button x:Name="OpenButton"
-                                Grid.Column="1"
-                                Classes="text"
-                                Content="{Binding OpenText}"
-                                Command="{Binding OpenCommand}"
-                                IsVisible="{Binding CanOpen}"
-                                AutomationProperties.Name="{Binding OpenText}" />
-                    </Grid>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" />
         <TextBlock x:Name="MoreText"
                    Classes="TextCaption"
                    Foreground="{DynamicResource Text.Secondary}"

@@ -17,6 +17,7 @@ public sealed class ErrorState : EmptyState
         : base(Icons.Error, title, explanation, remedyLabel, remedy)
     {
         if (retryCommand != null) Children.Add(new Button { Content = Strings.Retry, Command = retryCommand });
+        if (string.IsNullOrEmpty(details)) return;
         var technical = new TextBlock { Text = details, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
         Children.Add(Ui.Button(Strings.Details, () => technical.IsVisible = !technical.IsVisible));
         Children.Add(technical);

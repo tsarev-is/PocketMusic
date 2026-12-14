@@ -60,7 +60,7 @@ public sealed partial class PlaybackCoordinator
     private OutputDevice _output = new(OutputKind.Speaker);
     private float _volume = 1;
     private Task<bool>? _queueWrite;
-    private Task _lastCheckpoint = Task.CompletedTask;
+    private Task<bool> _queueCheckpoint = Task.FromResult(true);
     private readonly Func<bool>? _autoplay;
     private long _skips;
     private int _crossfadeSeconds;
@@ -101,6 +101,10 @@ public sealed partial class PlaybackCoordinator
     /// Gets the latest published state.
     /// </summary>
     public PlaybackState State { get; private set; } = PlaybackState.Empty;
+
+    // A command can change the source before it publishes the next state.
+    private bool IsQueueActive => PlaybackState.PlaysQueue(IsPreviewing, IsRadio, _episode is not null);
+
     /// <summary>
     /// Gets the current window sent to the player.
     /// </summary>
@@ -119,9 +123,10 @@ public sealed partial class PlaybackCoordinator
     /// <summary>
     /// Indicates whether playback, an active timer, or a queue write needs periodic attention.
     /// </summary>
-    public bool NeedsTick => _player.WantsPlayback || _timer.Choice != SleepChoice.Off ||
-        _queueWrite is { IsCompleted: false } || RetryQueueWrite || _radio?.RetryFrom is not null;
+    public bool NeedsTick => _player.WantsPlayback || _timer.Choice != SleepChoice.Off || _radio?.RetryFrom is not null ||
+        IsQueueActive && (!_queueCheckpoint.IsCompleted || RetryCheckpoint);
 
+    private bool RetryCheckpoint => _queueCheckpoint is { IsCompletedSuccessfully: true, Result: false };
     private bool RetryQueueWrite => _queueWrite is { IsCompletedSuccessfully: true, Result: false };
     private bool NativeRepeatOne => !_queue.StopAfterCurrent &&
         (_queue.Repeat == RepeatMode.One || _queue.RepeatsSingleEntry);
@@ -147,9 +152,10 @@ public sealed partial class PlaybackCoordinator
     public void Restore(PlaybackSnapshot snapshot, bool installWindow = true)
     {
         var lastId = snapshot.Queue.Entries.Select(entry => entry.EntryId).DefaultIfEmpty().Max();
+        // What was hidden while the app was closed, or while a station or an episode played, does not come back, also not as the current track.
         _queue = (snapshot.Queue with { LastEntryId = Math.Max(snapshot.Queue.LastEntryId, lastId) })
-            .RemoveUpcoming(ExcludedTracks());
-        _position = snapshot.PositionMs;
+            .Remove(ExcludedTracks());
+        _position = _queue.Current?.EntryId == snapshot.Queue.Current?.EntryId ? snapshot.PositionMs : 0;
         _ended = snapshot.Ended;
         _allMissing = false;
         _repairBlocked = null;
@@ -186,7 +192,7 @@ public sealed partial class PlaybackCoordinator
     public PlaybackWindow PrepareResumption()
     {
         // A station is opened only by the owner: resumption by the system does not start its stream.
-        if (_episode is not null || _radio is not null || _queue.Current is null || !_catalogue.CanReadFiles)
+        if (!IsQueueActive || _queue.Current is null || !_catalogue.CanReadFiles)
             return PlaybackWindow.Empty;
 
         var old = _queue.Current;
@@ -348,7 +354,7 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void Refill(QueueRefill refill)
     {
-        if (_episode is not null || _preview is not null || _radio is not null)
+        if (!IsQueueActive)
             return;
         if (refill.OnSkip)
         {
@@ -417,7 +423,10 @@ public sealed partial class PlaybackCoordinator
     /// <summary>
     /// Waits for the latest checkpoint, including skips that only change the current entry and position.
     /// </summary>
-    public Task WaitForPendingWritesAsync() => _lastCheckpoint;
+    /// <returns>
+    /// Whether the checkpoint was saved.
+    /// </returns>
+    public Task<bool> WaitForPendingWritesAsync() => _episodeCheckpoint ?? _queueCheckpoint;
 
     /// <summary>
     /// Restores the edit identified by an undo token; a removal stays undoable after later edits of the same queue.
@@ -438,7 +447,10 @@ public sealed partial class PlaybackCoordinator
             _undoable.Clear();
         if (_undo == undo)
             _undo = null;
-        _queue = queue.RemoveUpcoming(ExcludedTracks());
+        // A track hidden meanwhile does not come back with an edit; one in the trash that still plays goes on.
+        _queue = queue.Remove(ExcludedTracks(), keep: old.Current?.EntryId);
+        if (position.HasValue && _queue.Current?.EntryId != queue.Current?.EntryId)
+            position = 0;
         if (position.HasValue || _queue.Current?.EntryId != old.Current?.EntryId)
         {
             if (_queue.Current?.EntryId != old.Current?.EntryId)
@@ -509,7 +521,7 @@ public sealed partial class PlaybackCoordinator
     public void SkipForReaction(long entryId)
     {
         Commanded();
-        if (_episode is not null || _preview is not null || _radio is not null || _queue.Current?.EntryId != entryId)
+        if (!IsQueueActive || _queue.Current?.EntryId != entryId)
             return;
         OnMediaTransition();
         if (_queue.Current?.EntryId == entryId)
@@ -521,13 +533,18 @@ public sealed partial class PlaybackCoordinator
     private void Skip(JournalTransitionIntent intent)
     {
         var before = _queue;
+        TakeSkipRefill();
+        Advance(automatic: false, intent: intent);
+        if (!_queue.Entries.Equals(before.Entries))
+            Save(writeQueue: true);
+    }
+
+    private void TakeSkipRefill()
+    {
         if (_onSkip is { } refill && PositionMs < Recommendations.Taste.TasteTuning.EarlySkipMs &&
             _queue.Refill(refill, ExcludedTracks()) is var updated && updated.Upcoming.Any())
             _queue = updated;
         _onSkip = null;
-        Advance(automatic: false, intent: intent);
-        if (!_queue.Entries.Equals(before.Entries))
-            Save(writeQueue: true);
     }
 
     /// <summary>
@@ -731,7 +748,8 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void SetShuffle(bool enabled)
     {
-        LeavePreview();
+        if (!IsQueueActive)
+            return;
         OnMediaTransition();
         var updated = _queue.SetShuffle(enabled, Random.Shared.Next());
         if (updated == _queue)
@@ -747,7 +765,8 @@ public sealed partial class PlaybackCoordinator
     /// </summary>
     public void SetRepeat(RepeatMode repeat)
     {
-        LeavePreview();
+        if (!IsQueueActive)
+            return;
         OnMediaTransition();
         if (_queue.Repeat == repeat)
             return;
@@ -1201,8 +1220,18 @@ public sealed partial class PlaybackCoordinator
             _excludedTracks = null;
         var before = _queue;
         var reopenPath = change.ReplacedPath;
-        if (change.Kind is LibraryChangeKind.Hidden or LibraryChangeKind.Trashed or LibraryChangeKind.Deleted)
+        if (change.Kind is LibraryChangeKind.Trashed or LibraryChangeKind.Deleted)
             _queue = _queue.RemoveUpcoming(affected);
+        else if (change.Kind == LibraryChangeKind.Hidden)
+        {
+            if (_queue.Current is { } current && affected.Contains(current.TrackId))
+            {
+                LeaveHiddenTrack(affected);
+                return;
+            }
+
+            _queue = _queue.Remove(affected);
+        }
 
         foreach (var entry in _queue.Entries.Where(entry => affected.Contains(entry.TrackId)))
         {
@@ -1231,6 +1260,33 @@ public sealed partial class PlaybackCoordinator
         Publish();
     }
 
+    // The owner hid the track that plays: the next one starts at once, and a paused queue stays paused. Nothing leads back to the hidden one.
+    private void LeaveHiddenTrack(IReadOnlySet<long> hidden)
+    {
+        if (_episode is not null || _preview is not null || _radio is not null)
+        {
+            // Something else plays now: the queue comes back at the beginning of the track that takes the place.
+            _queue = _queue.Remove(hidden);
+            _position = 0;
+            if (_preview is { } preview)
+                _preview = preview with { PositionMs = 0 };
+            Publish();
+            return;
+        }
+
+        var position = PositionMs;
+        TakeSkipRefill();
+        var ends = _queue.EndsWithout(hidden);
+        _queue = _queue.Remove(hidden);
+        _journal?.Transition(ends ? null : _queue.Current, JournalTransitionIntent.Reaction, finalPositionMs: position);
+        _skips++;
+        StartCurrent(0, !ends && _player.WantsPlayback);
+        // At the end of the queue the music stops, as after its last track; «Играть» begins what is left.
+        _ended |= ends && _queue.Current is not null;
+        Save(writeQueue: true, skipResumePoint: ends);
+        Publish();
+    }
+
     /// <summary>
     /// Requests a rescan of the collection.
     /// </summary>
@@ -1253,12 +1309,14 @@ public sealed partial class PlaybackCoordinator
             : _issues.Clear();
         _reported.Clear();
         _allMissing = false;
-        if (_pausedForAccess && _episode is null && _radio is null)
+        if (_pausedForAccess)
         {
+            // A preview will restore the queue itself. A later scan must not pause the music again.
             _pausedForAccess = false;
-            StartCurrent(_position, play: false);
+            if (IsQueueActive)
+                StartCurrent(_position, play: false);
         }
-        else if (!_player.IsPlaying && _window.Items.IsEmpty && _episode is null && _radio is null)
+        else if (IsQueueActive && !_player.IsPlaying && _window.Items.IsEmpty)
         {
             PrimeWindow();
             Install(PlaybackWindow.Create(_queue, Resolve), _position, reset: true);
@@ -1282,7 +1340,7 @@ public sealed partial class PlaybackCoordinator
         TickRadio();
         TickNetwork();
         if (_player.IsPlaying) CheckpointEpisode(false);
-        if (_player.IsPlaying && _preview is null && _episode is null && _radio is null)
+        if (_player.IsPlaying && IsQueueActive)
         {
             if (_lastJournalTick == 0 || _clock.GetElapsedTime(_lastJournalTick) >= TimeSpan.FromMilliseconds(900))
             {
@@ -1290,12 +1348,12 @@ public sealed partial class PlaybackCoordinator
                 _journal?.Tick(PositionMs, _player.DurationMs);
             }
         }
-        else if (_preview is null && _episode is null && _radio is null)
+        else if (IsQueueActive)
         {
             _journal?.CheckPauseTimeout();
         }
 
-        if ((_player.IsPlaying || RetryQueueWrite) && _clock.GetElapsedTime(_lastWrite) >= PlaybackTuning.PositionCheckpoint)
+        if (IsQueueActive && (_player.IsPlaying || RetryCheckpoint) && _clock.GetElapsedTime(_lastWrite) >= PlaybackTuning.PositionCheckpoint)
             Save();
 
         UpdateTimer();
@@ -1532,7 +1590,7 @@ public sealed partial class PlaybackCoordinator
 
     private void RefreshWindow(string? replacedPath = null, bool keepNext = false)
     {
-        if (_episode is not null || _preview is not null || _radio is not null || !_catalogue.CanReadFiles || _queue.Current is null)
+        if (!IsQueueActive || !_catalogue.CanReadFiles || _queue.Current is null)
             return;
         PrimeWindow();
         // Keep the exact current MediaItem so a catalogue change cannot replace the playing stream; what the library learnt about it
@@ -1650,7 +1708,7 @@ public sealed partial class PlaybackCoordinator
     {
         if (_fileLeases is null || _installingWindow) return;
         if (_fadingPath is not null && !_player.IsCrossfading) _fadingPath = null;
-        if (_episode is not null || _preview is not null || _radio is not null) _fileLeases.Clear();
+        if (!IsQueueActive) _fileLeases.Clear();
         else _fileLeases.Update(CurrentPlayerItem()?.Track.Path, NextPlayerItem()?.Track.Path, _fadingPath);
     }
 
@@ -1787,26 +1845,27 @@ public sealed partial class PlaybackCoordinator
     private void Save(bool writeQueue = false, bool skipResumePoint = false)
     {
         _lastWrite = _clock.GetTimestamp();
-        if (_episode is not null || _preview is not null || _radio is not null)
+        if (!IsQueueActive)
             return; // the saved queue is the one before the preview or the station
         var snapshot = new PlaybackSnapshot(_queue, PositionMs, _ended);
         if (_queueHasSounded && !skipResumePoint && !_ended)
             _resumePoints?.OnSnapshotSaved(snapshot);
         var updateQueue = writeQueue || RetryQueueWrite;
-        // The library writer serializes checkpoints. Only full queue writes need retry tracking.
-        var write = SaveCore(snapshot, updateQueue);
-        _lastCheckpoint = write;
+        // A saved index is useful only if the queue it refers to was also written.
+        var write = SaveCore(() => _store.SaveAsync(snapshot, updateQueue), updateQueue ? null : _queueWrite);
+        _episodeCheckpoint = null;
+        _queueCheckpoint = write;
         if (updateQueue)
             _queueWrite = write;
     }
 
-    private async Task<bool> SaveCore(PlaybackSnapshot snapshot, bool writeQueue)
+    private async Task<bool> SaveCore(Func<Task> save, Task<bool>? queueWrite = null)
     {
         // Only the result crosses threads. The coordinator reads and replaces the task on the application thread.
         try
         {
-            await _store.SaveAsync(snapshot, writeQueue).ConfigureAwait(false);
-            return true;
+            await save().ConfigureAwait(false);
+            return queueWrite is null || await queueWrite.ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -1831,7 +1890,7 @@ public sealed partial class PlaybackCoordinator
             Radio = RadioState,
             Episode = _episode,
             Skips = _skips,
-            LyricsOffsetMs = _preview is null && _episode is null && _radio is null
+            LyricsOffsetMs = IsQueueActive
                 ? _player.CurrentLyricsOffsetMs ?? CurrentPlayerItem()?.Track.LyricsOffsetMs ?? 0 : 0,
             IsLoading = IsLoading,
         };
@@ -1853,7 +1912,7 @@ public sealed partial class PlaybackCoordinator
 
     private TransitionPlan PlanTransition()
     {
-        if (_episode is not null || _preview is not null || CurrentPlayerItem() is not { } current || current.Entry.EntryId != _queue.Current?.EntryId)
+        if (!IsQueueActive || CurrentPlayerItem() is not { } current || current.Entry.EntryId != _queue.Current?.EntryId)
             return TransitionPlan.None;
 
         var next = NextPlayerItem();

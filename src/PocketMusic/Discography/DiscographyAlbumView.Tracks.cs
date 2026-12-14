@@ -22,10 +22,12 @@ namespace PocketMusic.Discography;
 
 internal sealed partial class DiscographyAlbumView
 {
-    private sealed record RowState(bool Owned, bool Closed, long? JobId, DownloadState? State, DownloadReason? Reason,
-        StopKind? Stop, string? Error, string? Source, int? Percent);
+    private sealed record RowState(bool Owned, bool Hidden, bool Closed, long? JobId, DownloadState? State, DownloadReason? Reason,
+        StopKind? Stop, string? Error, string? Source, int? Percent, bool CanDownload);
 
-    private OwnedTrack? Owned(DiscographyTrack track) => _model.Presence?.Tracks.GetValueOrDefault(track.Position);
+    // The track of the library at this position, also a hidden one whose file is gone.
+    private OwnedTrack? Owned(DiscographyTrack track) =>
+        _model.Presence?.Tracks.GetValueOrDefault(track.Position) ?? _model.Presence?.HiddenMissing.GetValueOrDefault(track.Position);
 
     private static string Restriction(DiscographyEdition edition, DiscographyTrack track) =>
         edition.Source == SourceIds.Bandcamp ? OnlineSearchTexts.BandcampPurchase :
@@ -34,11 +36,14 @@ internal sealed partial class DiscographyAlbumView
     private void UpdateTrack(TrackRow row, DiscographyEdition edition, DiscographyTrack track)
     {
         var job = _model.TrackJobs.GetValueOrDefault(track.Position);
-        var owned = Owned(track) is not null;
+        var local = Owned(track);
+        var hidden = local is { Hidden: true };
+        var owned = local is not null;
         var closed = !owned && track.StreamAvailable == false;
         int? percent = job is { State: DownloadState.Downloading, BytesTotal: > 0 }
             ? (int)Math.Round(Math.Clamp(100d * job.BytesDone / job.BytesTotal.Value, 0, 100)) : null;
-        var state = new RowState(owned, closed, job?.Id, job?.State, job?.Reason, job?.StopKind, job?.ErrorDetail, job?.Source, percent);
+        var state = new RowState(owned, hidden, closed, job?.Id, job?.State, job?.Reason, job?.StopKind, job?.ErrorDetail, job?.Source, percent,
+            CanDownload(edition, track, job));
         if (row.Tag is RowState previous && previous == state)
             return;
         row.Tag = state;
@@ -49,15 +54,15 @@ internal sealed partial class DiscographyAlbumView
             null or { State: DownloadState.Cancelled or DownloadState.Imported } => null,
             _ => DownloadTexts.Status(job),
         };
-        var mark = status ?? (owned ? CollectionMark.AccessibleName : DiscographyText.Missing);
+        var mark = hidden ? Strings.LibHiddenTrack : status ?? (owned ? CollectionMark.AccessibleName : DiscographyText.Missing);
         row.Model = new(track.Title, track.Artist ?? edition.Artist, edition.Title, TimeSpan.FromMilliseconds(track.DurationMs ?? 0),
-            RowVariant.Album, AlbumArtist: edition.Artist, Number: track.Number, Badges: !owned && status is null ? [DiscographyText.Missing] : [])
+            RowVariant.Album, UnavailableReason: hidden ? Strings.LibHiddenTrack : null, AlbumArtist: edition.Artist, Number: track.Number, Badges: !owned && status is null ? [DiscographyText.Missing] : [])
             { Status = status, CanQueue = owned };
-        row.SetOwned(owned);
+        row.SetOwned(owned && !hidden);
         row.SetFullAlbumTrackTitle(closed);
         AutomationProperties.SetName(row, $"{track.Title} · {mark}");
         // «Дополнить альбом»: a missing track that can be downloaded has «Скачать» on its row, not only in its menu.
-        row.SetInlineAction(CanDownload(edition, track, job) ? DiscographyText.Download : null, () => Run(() => DownloadTrackAsync(edition, track)), Icons.Download);
+        row.SetInlineAction(state.CanDownload ? DiscographyText.Download : null, () => Run(() => DownloadTrackAsync(edition, track)), Icons.Download);
     }
 
     private bool CanDownload(DiscographyEdition edition, DiscographyTrack track, DownloadJob? job) =>
@@ -68,6 +73,8 @@ internal sealed partial class DiscographyAlbumView
     // «Скачать трек»: «Дополнить альбом» takes it from the copy the album came from (its Soulseek folder, its MP3 320) when that copy has it.
     private async Task DownloadTrackAsync(DiscographyEdition edition, DiscographyTrack track)
     {
+        if (_model.Edition != edition)
+            return;
         var found = _model.Found.GetValueOrDefault((edition.Id, track.Position));
         AlbumCandidate? from = null;
         if (_model.Target.Completion is { } completion)
@@ -75,7 +82,9 @@ internal sealed partial class DiscographyAlbumView
             from = PocketMusic.Core.Library.Health.AlbumCompletion.TrackCopy(await _model.CompletionCopiesAsync(edition), completion, track.Position);
         }
 
-        if (await _pages.Downloads.StartTrackAsync(edition, track.Position, found, _model.Cover, from) is { } id)
+        if (_model.Edition != edition || !this.IsAttachedToVisualTree())
+            return;
+        if (await _pages.Downloads.StartTrackAsync(edition, track.Position, found, _model.Cover, from) is { } id && _model.Edition == edition)
         {
             _pages.Message(Strings.Discography_TrackAdded, OnlineSearchTexts.Open, () => _pages.Shell?.SelectTab(TabId.Downloads));
             _awaitingChoice = id;
@@ -184,7 +193,9 @@ internal sealed partial class DiscographyAlbumView
 
         var owned = Owned(track);
         var closed = track.StreamAvailable == false || track.SoundCloudCopy is { Restriction: not SourceRestriction.None };
-        if (owned is { } local)
+        if (owned is { Hidden: true })
+            subtitle = Strings.LibHiddenTrack;
+        else if (owned is { } local)
         {
             Add(Strings.Discography_PlayNext, Icons.PlayArrow, () => _pages.Playback.PlayNext([local.Id], track.Title));
             Add(Strings.Discography_AddToEnd, Icons.PlaylistAdd, () => _pages.Playback.AddToEnd([local.Id]));
@@ -225,7 +236,7 @@ internal sealed partial class DiscographyAlbumView
         actions.Add(FindElsewhere.Action(SearchIntent.Track(track.Artist ?? edition.Artist, track.Title, origin), _pages.Shell));
 
         var cover = await MenuCoverAsync();
-        if (!this.IsAttachedToVisualTree())
+        if (!this.IsAttachedToVisualTree() || _model.Edition != edition)
         {
             cover?.Dispose();
             return;

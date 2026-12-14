@@ -300,51 +300,38 @@ public sealed partial class LibraryScreen
         items.Add(new SettingsRow(label, Strings.SettingsOpen, () => actions.Open(new Imports.TransferredArtistsRef())));
     }
 
-    private async Task AddKnownAlbumDownload(StackPanel header, AlbumRef album, ListRow info)
+    private async Task<(Core.Acquisition.Discography.DiscographyEdition Edition, int Missing, Action Download)?> KnownAlbumDownload(AlbumRef album, ListRow info)
     {
         if (Ui.Service<PocketMusic.Discography.DiscographyPages>() is not { } pages)
-            return;
+            return null;
         var identity = await actions.Catalogue.AlbumIdentityAsync(album.ReleaseId);
         if (identity.GroupMbid is not { } group)
-            return;
+            return null;
         var artist = new Core.Acquisition.Discography.DiscographyArtist(info.AlbumArtist, identity.Artist);
         var release = new Core.Acquisition.Discography.CatalogRelease(group, info.Title, Core.Acquisition.Discography.ReleaseTypes.Album);
         var cached = await pages.Catalog.EditionsAsync(artist, release, identity.ArtistMbid, fetch: false, default);
         var edition = identity.ReleaseMbid is { } mbid ? cached.FirstOrDefault(e => e.Id == mbid) :
             await pages.Catalog.SelectedEditionAsync(release, cached);
         if (edition is null)
-            return;
+            return null;
         var presence = await pages.Downloads.PresenceAsync(edition);
-        var missing = edition.Tracks.Count - presence.Tracks.Count;
-        if (missing > 0)
-            header.Children.Add(Ui.Button(Loc.Format(Strings.Library_DownloadMissing, TextFormat.Number(missing)),
-                () => pages.ShowConfirmation(this, artist, identity.ArtistMbid, [new(release, edition, MissingSingles: true)],
-                    albumOnly: true, () => { })));
+        var missing = presence.Wanted - presence.Tracks.Count;
+        return missing <= 0 ? null : (edition, missing, () => pages.ShowConfirmation(this, artist, identity.ArtistMbid,
+            [new(release, edition, MissingSingles: true)], albumOnly: true, () => { }));
     }
 
     private async Task AddHeader(PagedItems items, ListSpec spec, ListTotals total, ListRow? info)
     {
         if (info == null) return;
+        if (model.Target is AlbumRef album)
+        {
+            await AddAlbumHeader(items, album, total, info);
+            return;
+        }
+
         var header = new StackPanel { Spacing = 6 };
         switch (model.Target)
         {
-            case AlbumRef album:
-                var facts = await actions.Catalogue.AlbumFactsAsync(album.ReleaseId);
-                discs = facts.Discs;
-                albumLabel = facts.Label;
-                TrackHeading(AlbumHeading.Add(header, Picture(info, 220, 12), info.Title, info.AlbumArtist,
-                    string.Join(" · ", new[] { LibraryLabels.ReleaseType(info.ReleaseType), info.Date,
-                        total.Format(Section.Tracks), facts.Format }.Where(x => !string.IsNullOrEmpty(x))),
-                    () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Artist, info, model))));
-                if (Ui.Service<Core.Sources.Imports.AccountTransferService>() is { } transfers)
-                {
-                    var sources = await transfers.AlbumSourcesAsync(album.ReleaseId);
-                    foreach (var source in sources)
-                        header.Children.Add(Ui.Text(AccountTransferTexts.SavedIn(source), "Subhead"));
-                    if (sources.Count > 0)
-                        await AddKnownAlbumDownload(header, album, info);
-                }
-                break;
             case PlaylistRef:
                 header.Children.Add(await Mosaic(info, 144));
                 if (model.Editing) { AddEditor(header, info); break; }
@@ -371,23 +358,11 @@ public sealed partial class LibraryScreen
             void Action(string text, Func<Task> run) => buttons.Children.Add(Ui.Button(text, () => actions.Run(run)));
             var stacked = GetValue(FontScaleProperty) >= 1.5;
             header.Children.Add(PlaybackButtons.Create(stacked, shuffle => actions.Run(() => actions.PlayAsync(PlaySpec(), info.Title, shuffle: shuffle))));
-            if (model.Target is AlbumRef or PlaylistRef)
+            if (model.Target is PlaylistRef)
             {
-                var type = model.Target is AlbumRef ? ResumeObjectType.Album : ResumeObjectType.Playlist;
                 var recent = await actions.Resume.GetRecentAsync();
-                if (recent.Any(x => x.ObjectType == type && x.ObjectId == info.Id && !x.Finished))
-                    Action(Strings.LibContinue, () => actions.Resume.ResumeAsync(new(type, info.Id)));
-            }
-            if (model.Target is AlbumRef)
-            {
-                await actions.Favorites.EnsureLoadedAsync();
-                var liked = actions.Favorites.IsReleaseFavorite(info.Id);
-                var heart = Ui.IconButton(Icons.Favorite, liked ? Strings.FavoriteRemoveAction : Strings.FavoriteAddAction,
-                    () => actions.Run(() => actions.ExecuteAsync(liked ? LibraryAction.Unlike : LibraryAction.Like, info, model)));
-                var icon = (PmIcon)heart.Content!;
-                icon.IsFilled = liked;
-                icon.Role(TextBlock.ForegroundProperty, liked ? "Accent" : "Text.Primary");
-                buttons.Children.Add(heart);
+                if (recent.Any(x => x.ObjectType == ResumeObjectType.Playlist && x.ObjectId == info.Id && !x.Finished))
+                    Action(Strings.LibContinue, () => actions.Resume.ResumeAsync(new(ResumeObjectType.Playlist, info.Id)));
             }
             if (model.Target is ArtistRef followed && PocketMusic.Discography.ArtistFollowUi.Button(
                     () => new(info.Title, followed.ArtistId), () => discography, () => discographySection) is { } follow)
@@ -409,7 +384,7 @@ public sealed partial class LibraryScreen
             }
             header.Children.Add(buttons);
         }
-        if (model.Target is AlbumRef or ArtistRef)
+        if (model.Target is ArtistRef)
         {
             var cover = info.Cover ?? (await actions.Catalogue.CoversAsync(info.Id, info.Kind)).FirstOrDefault();
             ApplyHeaderColor(header, cover);
@@ -499,7 +474,7 @@ public sealed partial class LibraryScreen
         }
         if (model.Target is AlbumRef album && owner != null)
         {
-            if (albumLabel != null) items.Add(Ui.Text(albumLabel, "Subhead"));
+            if (albumLabel is { } label) items.Add(Keep("label", label, () => Ui.Text(label, "Subhead")));
             var id = (await actions.Catalogue.AlbumArtistsAsync(album.ReleaseId)).Select(a => a.Id).FirstOrDefault();
             if (id > 0)
                 await AddShelf(items, Strings.LibMoreByArtist, new(Section.Albums, new(ListSort.Year), Artist: id), new ArtistRef(id), album.ReleaseId);

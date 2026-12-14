@@ -40,7 +40,7 @@ public sealed class HomeAndLyricsViewTests
         await UiCollection.Seed(library, tracks: 1, albums: 1);
         await library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state='missing' WHERE id=1"));
         var resume = new DelayedContinue();
-        using var source = new LibraryHomeSource(new(library.Database), resume, new MemoryFavorites(), library.Events,
+        using var source = new LibraryHomeSource(new(library.Database), resume, new MemoryFavorites(), new(library.Database), library.Events,
             library.Thumbnails, library.Writer);
         var first = new TaskCompletionSource<HomeSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource<HomeSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -388,6 +388,73 @@ public sealed class HomeAndLyricsViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheCoverOfACardThatLeftTheHomeIsReleased_AndTheOneOfACardThatStaysIsNot()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        using var picture = new SkiaSharp.SKBitmap(32, 32);
+        using var png = picture.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var path = Path.Combine(library.Root, "cover.png");
+        await File.WriteAllBytesAsync(path, png.ToArray());
+        ContinueItem tile = FakeHomeSource.Item(1, "Альбом А") with { ArtworkId = 11 }, goingTile = FakeHomeSource.Item(2, "Альбом Б") with { ArtworkId = 12 };
+        Core.Library.RecentAlbum album = FakeHomeSource.Album(3, "Альбом В") with { ArtworkId = 13 }, goingAlbum = FakeHomeSource.Album(4, "Альбом Г") with { ArtworkId = 14 };
+        var source = new FakeHomeSource { Thumbnail = path, Snapshot = new(10, [tile, goingTile], [album, goingAlbum], 0) };
+        using var model = new HomeViewModel(source, new ShellNavigator(ShellPages.All()));
+        var window = DesignTestApp.Show(new HomeView(model));
+        try
+        {
+            Artwork[] Covers() => [.. window.GetVisualDescendants().OfType<ContinueTile>().Select(t => t.Cover), .. window.GetVisualDescendants().OfType<AlbumCard>().Select(c => c.Cover)];
+            ShellHarness.PumpUntil(() => { window.UpdateLayout(); return Covers() is { Length: 4 } shown && shown.All(cover => cover.Source is not null); });
+            var pictures = Covers().Select(cover => (Avalonia.Media.Imaging.Bitmap)cover.Source!).ToArray();
+
+            source.Snapshot = source.Snapshot with { Continue = [tile], Recent = [album] };
+            await model.RefreshAsync();
+            window.UpdateLayout();
+            Assert.That(pictures.Select(Released), Is.EqualTo(new[] { false, true, false, true }), "only the cards that left");
+
+            source.Snapshot = source.Snapshot with { Continue = [tile with { ArtworkId = 15 }] };
+            await model.RefreshAsync();
+            ShellHarness.PumpUntil(() => Released(pictures[0]));
+            Assert.That(Covers()[0].Source, Is.Not.Null.And.Not.SameAs(pictures[0]), "a replaced cover goes when the next one is there");
+            Assert.That(Released(pictures[2]), Is.False);
+        }
+        finally { window.Close(); }
+
+        static bool Released(Avalonia.Media.Imaging.Bitmap bitmap)
+        {
+            try { _ = bitmap.Size; return false; }
+            catch (ObjectDisposedException) { return true; }
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AFirstReadThatFailsOffersToTryAgain_AndALaterFailureKeepsWhatIsShown()
+    {
+        var source = new FakeHomeSource { Snapshot = new(10, [FakeHomeSource.Item(1, "Альбом А")], [FakeHomeSource.Album(2, "Альбом Б")], 5), Failure = new IOException("busy") };
+        using var model = new HomeViewModel(source, new ShellNavigator(ShellPages.All()));
+        var window = DesignTestApp.Show(new HomeView(model));
+        try
+        {
+            Button? Retry() => window.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.IsEffectivelyVisible && b.Content as string == "Повторить");
+            string?[] Texts() => [.. window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text)];
+            ShellHarness.PumpUntil(() => { window.UpdateLayout(); return Retry() is not null; });
+            Assert.That(Texts(), Does.Contain("Не удалось прочитать данные на телефоне."));
+            Assert.That(window.GetVisualDescendants().OfType<Skeleton>().Where(s => s.IsEffectivelyVisible), Is.Empty);
+
+            source.Failure = null;
+            Retry()!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ShellHarness.PumpUntil(() => { window.UpdateLayout(); return model.IsLoaded && Retry() is null; });
+            Assert.That(Texts(), Does.Contain("Альбом А").And.Contain("Альбом Б"));
+
+            source.Failure = new IOException("busy");
+            await model.RefreshAsync();
+            window.UpdateLayout();
+            Assert.That(Retry(), Is.Null);
+            Assert.That(Texts(), Does.Contain("Альбом А").And.Contain("Альбом Б"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public async Task RecentAlbumsStayWhenATrackIsDownloadedIntoOneOfThem()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -416,7 +483,7 @@ public sealed class HomeAndLyricsViewTests
     {
         await using var library = await TempLibrary.CreateAsync();
         var resume = new ReportingContinue();
-        using var source = new LibraryHomeSource(new(library.Database), resume, new MemoryFavorites(), library.Events, library.Thumbnails);
+        using var source = new LibraryHomeSource(new(library.Database), resume, new MemoryFavorites(), new(library.Database), library.Events, library.Thumbnails);
         var changes = 0;
         source.Changed += (_, _) => changes++;
         var item = FakeHomeSource.Item(1, "Альбом");
@@ -584,6 +651,34 @@ public sealed class HomeAndLyricsViewTests
 
         Assert.That(shell.NowPlaying.IsLyricsOpen, Is.False);
         Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task OpenLyrics_AreThereInTheShellOfARecreatedActivity()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Facts.Lyrics[1] = new LyricsText("Строка", null);
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
+        shell.Click("LyricsButton");
+        ShellHarness.PumpUntil(() => shell.NowPlaying.IsLyricsOpen);
+        shell.View.FinishTransitions();
+
+        shell.Window.Content = null;
+        shell.Pump();
+        Assert.That(shell.NowPlaying.IsLyricsOpen, Is.True, "the model of the lyrics lives on");
+        var again = new ShellView { DataContext = shell.Shell };
+        shell.Window.Content = again;
+        shell.Pump();
+
+        var page = again.GetVisualDescendants().OfType<LyricsView>().SingleOrDefault();
+        Assert.That(page, Is.Not.Null);
+        Assert.That(page!.IsEffectivelyVisible, Is.True);
+        Assert.That(again.HandleBack(), Is.True);
+        again.FinishTransitions();
+        Assert.That(shell.NowPlaying.IsLyricsOpen, Is.False);
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.True, "«назад» closes the lyrics only");
     }
 
     [AvaloniaTest]

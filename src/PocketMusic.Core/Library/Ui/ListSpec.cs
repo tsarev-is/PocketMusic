@@ -20,7 +20,13 @@ public sealed record ListState(ListSort Sort, bool Descending = false, bool Grid
 public sealed record ListSpec(Section Section, ListState State, string Query = "", long? Album = null,
     long? Artist = null, long? Playlist = null, bool Favorites = false, string? Folder = null,
     bool Recursive = false, string? ReleaseType = null, long? Track = null, int? Limit = null, string? Genre = null,
-    long? PlaylistFolder = null, bool EditablePlaylists = false);
+    long? PlaylistFolder = null, bool EditablePlaylists = false)
+{
+    /// <summary>
+    /// Of the tracks of an album only the hidden ones; an album itself also when all its tracks are hidden.
+    /// </summary>
+    public bool Hidden { get; init; }
+}
 
 public static class SortCatalog
 {

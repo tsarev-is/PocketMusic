@@ -153,6 +153,55 @@ public sealed class MusicBrainzQueueTests
     }
 
     [Test]
+    public async Task CancellationWhileWaitingDoesNotDependOnTheRequestInFront()
+    {
+        using var cancel = new CancellationTokenSource();
+        var gate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = _queue.SendAsync(_ => gate.Task);
+        var waiting = _queue.SendAsync(Answer("waiting"), cancel.Token);
+        try
+        {
+            cancel.Cancel();
+            Assert.CatchAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            gate.SetResult(new HttpResponseMessage());
+            (await first).Dispose();
+        }
+    }
+
+    [Test]
+    public async Task ShutdownInterruptsCooldownAndClosesAdmission()
+    {
+        var queue = new MusicBrainzQueue(MetadataTuning.Default, _time, NullLogger<MusicBrainzQueue>.Instance);
+        var busy = queue.SendAsync(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)), repeat: false);
+        Assert.ThrowsAsync<MetadataUnavailableException>(() => busy);
+        var waiting = queue.SendAsync(Answer("waiting"));
+        var stopping = queue.DisposeAsync().AsTask();
+        var late = queue.SendAsync(Answer("late"));
+        await stopping.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.CatchAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.CatchAsync<OperationCanceledException>(() => late.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.That(Starts, Is.Empty);
+    }
+
+    [Test]
+    public async Task ResponseArrivingAfterCallerCancellationIsDisposed()
+    {
+        using var cancel = new CancellationTokenSource();
+        var response = new HttpResponseMessage { Content = new StringContent("late") };
+        var result = _queue.SendAsync(_ =>
+        {
+            cancel.Cancel();
+            return Task.FromResult(response);
+        }, cancel.Token);
+        Assert.CatchAsync<OperationCanceledException>(() => result);
+        using var next = await _queue.SendAsync(_ => Task.FromResult(new HttpResponseMessage()));
+        Assert.Throws<ObjectDisposedException>(() => response.Content.ReadAsStream());
+    }
+
+    [Test]
     public async Task Answer429_IsRepeatedLikeA503()
     {
         using var response = await RunAsync(_queue.SendAsync(Answer("limited", HttpStatusCode.TooManyRequests, HttpStatusCode.OK)));

@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Text;
@@ -68,7 +70,7 @@ public sealed class CollectionMatcher(LibraryDatabase database, AlbumTotals tota
     /// </summary>
     public const long DurationToleranceMs = 3000;
 
-    private sealed record LocalTrack(long Id, long? DurationMs, string? Mbid, string Artists);
+    private sealed record LocalTrack(long Id, long? DurationMs, string? Mbid, string Title, string[] Artists);
 
     internal sealed record LocalArtist(string Name, string? Mbid)
     {
@@ -89,47 +91,75 @@ public sealed class CollectionMatcher(LibraryDatabase database, AlbumTotals tota
     /// </returns>
     public async Task<OwnedMark> TrackAsync(NormalizedCopy copy, CancellationToken token = default)
     {
-        var titleKey = NameNormalizer.Normalize(copy.Title);
-        var translit = TranslitKey.Compute(titleKey);
-        return await database.ReadAsync(c =>
+        var marks = await TracksAsync([copy], token).ConfigureAwait(false);
+        return marks.GetValueOrDefault(copy.Ref, OwnedMark.None);
+    }
+
+    // One snapshot for the portion that just arrived. Resolve stronger evidence first, before reading any title matches.
+    internal Task<Dictionary<string, OwnedMark>> TracksAsync(IReadOnlyList<NormalizedCopy> copies, CancellationToken token) =>
+        database.ReadAsync(c =>
         {
-            if (DownloadJobStore.FindImportedTrack(c, copy.Ref) is { } downloaded)
-                return new OwnedMark(OwnedState.Yes, downloaded);
-            if (copy.Mbid is not null
-                && c.Scalar<long?>("SELECT t.id FROM track t JOIN recording r ON r.id = t.recording_id WHERE r.mbid = @mbid AND t.state = 'active' LIMIT 1",
-                    ("@mbid", copy.Mbid)) is { } known)
-                return new OwnedMark(OwnedState.Yes, known);
-            var candidates = c.Query(
-                """
-                SELECT t.id, COALESCE(f.duration_ms, r.duration_ms), r.mbid,
-                    (SELECT group_concat(a.name, '|') FROM artist a WHERE a.id IN (SELECT artist_id FROM recording_artist WHERE recording_id = r.id
-                        UNION SELECT credit_id FROM recording_artist WHERE recording_id = r.id))
-                FROM track t
-                JOIN recording r ON r.id = t.recording_id
-                LEFT JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1
-                LEFT JOIN file f ON f.id = tf.file_id
-                WHERE t.state = 'active' AND (t.title_norm = @title OR pm_translit(t.title_norm) = @translit)
-                """,
-                r => new LocalTrack(r.GetInt64(0), r.IsDBNull(1) ? null : r.GetInt64(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? string.Empty : r.GetString(3)),
-                ("@title", titleKey), ("@translit", translit));
-            foreach (var local in candidates)
+            var marks = new Dictionary<string, OwnedMark>(StringComparer.Ordinal);
+            var downloads = DownloadJobStore.FindImportedTracks(c, copies.Select(copy => copy.Ref));
+            foreach (var copy in copies)
+                if (downloads.TryGetValue(copy.Ref, out var downloaded))
+                    marks[copy.Ref] = new(OwnedState.Yes, downloaded);
+
+            var mbids = copies.Where(copy => !marks.ContainsKey(copy.Ref)).Select(copy => copy.Mbid).OfType<string>().Distinct().ToList();
+            if (mbids.Count > 0)
             {
-                // Another recording of the MusicBrainz is another track, whatever the title says.
-                if (copy.Mbid is not null && local.Mbid is not null && local.Mbid != copy.Mbid)
-                    continue;
-                // The title alone is not evidence: the artist and the length must both be known and agree.
-                var names = local.Artists.Split('|', StringSplitOptions.RemoveEmptyEntries);
-                if (copy.Artists.Count == 0 || names.Length == 0
-                    || RecordingMatcher.ArtistSimilarity(copy.Artists, names) < RecordingClusterer.ArtistThreshold)
-                    continue;
-                if (copy.Raw.DurationMs is not { } wanted || local.DurationMs is not { } found || Math.Abs(wanted - found) > DurationToleranceMs)
-                    continue;
-                return new OwnedMark(OwnedState.Yes, local.Id);
+                var known = c.Query("""
+                    SELECT r.mbid,min(t.id) FROM recording r JOIN track t ON t.recording_id=r.id
+                    WHERE r.mbid IN (SELECT value FROM json_each(@ids)) AND t.state='active' GROUP BY r.mbid
+                    """, r => (Mbid: r.GetString(0), Track: r.GetInt64(1)), ("@ids", Keys(mbids))).ToDictionary(row => row.Mbid, row => row.Track);
+                foreach (var copy in copies)
+                    if (copy.Mbid is { } mbid && known.TryGetValue(mbid, out var id))
+                        marks.TryAdd(copy.Ref, new(OwnedState.Yes, id));
             }
 
-            return OwnedMark.None;
-        }, token).ConfigureAwait(false);
-    }
+            var wanted = copies.Where(copy => !marks.ContainsKey(copy.Ref) && copy.Artists.Count > 0 && copy.Raw.DurationMs.HasValue)
+                .ToLookup(copy => NameNormalizer.Normalize(copy.Title));
+            if (wanted.Count == 0)
+                return marks;
+            // One pass over the titles for the whole portion. Equal titles have equal transliterations.
+            var candidates = c.Query("""
+                SELECT t.id,COALESCE(f.duration_ms,r.duration_ms),r.mbid,t.title_norm,
+                    (SELECT group_concat(a.name, '|' ORDER BY ra.position) FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+                        WHERE ra.recording_id=r.id)
+                FROM track t
+                JOIN recording r ON r.id=t.recording_id
+                LEFT JOIN track_file tf ON tf.track_id=t.id AND tf.is_primary=1
+                LEFT JOIN file f ON f.id=tf.file_id
+                WHERE t.state='active' AND pm_translit(t.title_norm) IN (SELECT value FROM json_each(@translit))
+                ORDER BY t.id
+                """, r => new LocalTrack(r.GetInt64(0), r.GetInt64OrNull(1), r.GetStringOrNull(2), r.GetString(3),
+                    r.GetStringOrNull(4)?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? []),
+                ("@translit", Keys(wanted.Select(g => TranslitKey.Compute(g.Key)).Distinct().ToList())));
+            var byTitle = candidates.ToLookup(t => TranslitKey.Compute(t.Title));
+            foreach (var group in wanted)
+            {
+                token.ThrowIfCancellationRequested();
+                var locals = byTitle[TranslitKey.Compute(group.Key)];
+                foreach (var copy in group)
+                {
+                    foreach (var local in locals)
+                    {
+                        if (copy.Mbid is not null && local.Mbid is not null && local.Mbid != copy.Mbid)
+                            continue;
+                        if (local.DurationMs is not { } found || Math.Abs(copy.Raw.DurationMs!.Value - found) > DurationToleranceMs)
+                            continue;
+                        if (RecordingMatcher.ArtistSimilarity(copy.Artists, local.Artists) < RecordingClusterer.ArtistThreshold)
+                            continue;
+                        marks[copy.Ref] = new(OwnedState.Yes, local.Id);
+                        break;
+                    }
+                }
+            }
+            return marks;
+        }, token);
+
+    private static string Keys(IReadOnlyList<string> values) =>
+        JsonSerializer.Serialize(values, DiscographyJson.Default.IReadOnlyListString);
 
     /// <summary>
     /// Checks an album against the tracklist of its edition.

@@ -88,7 +88,7 @@ public sealed class SoundViewTests
         await using var page = await Page.OpenAsync();
         for (var i = 1; i <= 2; i++) await page.Rig.AddAsync(i, analyzed: true);
         Assert.That((page.Status, page.ActionLabel), Is.EqualTo(("Модель не установлена", "Скачать модель (≈ 600 КБ)")));
-        Assert.That(page.Get<ProgressBar>("SoundModelProgress").IsVisible, Is.False);
+        Assert.That(page.Get<ProgressIndicator>("SoundModelProgress").IsVisible, Is.False);
         Assert.That(page.Get<TextBlock>("SoundProgress").IsVisible, Is.False);
         Assert.That(page.Rig.Server.Requests, Is.Empty, "opening the page asks for nothing");
 
@@ -96,8 +96,8 @@ public sealed class SoundViewTests
         page.Click();
         ShellHarness.PumpUntil(() => page.Status == "Скачивание: 150 КБ из 600 КБ");
         Assert.That(page.ActionLabel, Is.EqualTo("Отменить"));
-        Assert.That(page.Get<ProgressBar>("SoundModelProgress").IsVisible, Is.True);
-        Assert.That(page.Get<ProgressBar>("SoundModelProgress").Value, Is.EqualTo(0.25).Within(0.001));
+        Assert.That(page.Get<ProgressIndicator>("SoundModelProgress").IsVisible, Is.True);
+        Assert.That(page.Get<ProgressIndicator>("SoundModelProgress").GetVisualDescendants().OfType<ProgressBar>().Single().Value, Is.EqualTo(0.25).Within(0.001));
         page.Click();
         page.Until("Модель не установлена");
 

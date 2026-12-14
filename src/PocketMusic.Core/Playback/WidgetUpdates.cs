@@ -9,7 +9,10 @@ namespace PocketMusic.Core.Playback;
 /// <param name="render">
 /// Draws the latest live state, or reads the saved queue when given null.
 /// </param>
-public sealed class WidgetUpdates(TimeProvider clock, Func<WidgetState?, Task> render)
+/// <param name="reportFailure">
+/// Reports failures even when a background update has no caller waiting for it.
+/// </param>
+public sealed class WidgetUpdates(TimeProvider clock, Func<WidgetState?, Task> render, Action<Exception>? reportFailure = null)
 {
     private readonly Lock _gate = new();
     private WidgetState? _live;
@@ -54,6 +57,10 @@ public sealed class WidgetUpdates(TimeProvider clock, Func<WidgetState?, Task> r
         {
             _scheduled = true;
             _running = RunAsync(_running);
+            // Observe each batch once, leaving the task faulted so an identical update can retry it.
+            if (reportFailure is not null)
+                _ = _running.ContinueWith(t => reportFailure(t.Exception!.GetBaseException()),
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }
         return _running;
     }

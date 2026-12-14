@@ -25,24 +25,52 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
         await writer.Ready.ConfigureAwait(false);
         return await writer.Database.ReadAsync(c =>
         {
-            var choice = ReadOptions(c, PreferenceKey(c, artist)) ?? ReadOptions(c, artist.Key) ?? new();
-            if (choice.ArtistMbid is not null || choice.UseYouTube)
-                return choice;
-
             var name = Text.NameNormalizer.Normalize(artist.Name);
-            var ids = c.Query("""
-                SELECT mbid FROM artist WHERE (@id IS NOT NULL AND id=@id) OR
-                    (@id IS NULL AND id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@name)) LIMIT 2
-                """, r => r.GetStringOrNull(0), ("@id", artist.LocalId), ("@name", name));
-            return ids.Count == 1 && ids[0] is { } mbid ? choice with { ArtistMbid = mbid } : choice;
+            var shared = name.Length == 0 ? null : ReadOptions(c, "choice:" + name);
+            var own = ReadOptions(c, artist.Key);
+            var filters = shared ?? own ?? new();
+            var choice = own is { ArtistMbid: not null } or { UseYouTube: true } ? own : RelatedChoice(c, artist, name, shared);
+            return filters with { ArtistMbid = choice?.ArtistMbid, UseYouTube = choice?.UseYouTube == true };
         }).ConfigureAwait(false);
     }
 
-    private static string PreferenceKey(SqliteConnection c, DiscographyArtist artist)
+    private static DiscographyOptions? RelatedChoice(SqliteConnection c, DiscographyArtist artist, string name, DiscographyOptions? shared)
     {
-        var name = Text.NameNormalizer.Normalize(artist.Name);
-        var ambiguous = c.Scalar<long>("SELECT count(*) FROM artist_spelling WHERE name_norm=@name", ("@name", name)) > 1;
-        return name.Length == 0 || ambiguous ? artist.Key : "choice:" + name;
+        var locals = c.Query("""
+            SELECT id,mbid,follow_source,follow_source_id FROM artist
+            WHERE id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@name) LIMIT 2
+            """, r => (Id: r.GetInt64(0), Mbid: r.GetStringOrNull(1), Source: r.GetStringOrNull(2), Page: r.GetStringOrNull(3)),
+            ("@name", name));
+        var pages = c.Query("""
+            SELECT artist_key FROM discography_preference WHERE network_name=@name AND artist_mbid IS NOT NULL LIMIT 2
+            """, r => r.GetString(0), ("@name", name));
+        if (artist.LocalId is null && artist.NetworkId is { Length: > 0 })
+        {
+            // A name alone cannot tell which page an old choice belonged to.
+            if (locals.Count != 1)
+                return null;
+            var local = locals[0];
+            var saved = ReadOptions(c, new DiscographyArtist(artist.Name, local.Id).Key);
+            if (local.Page is not null)
+                return local.Page == artist.NetworkId && local.Source == artist.Source ? saved ?? new(local.Mbid) : null;
+            return pages.Count == 0 ? saved : null;
+        }
+
+        if (locals.Count == 1 && locals[0] is { Source: { } source, Page: { } page } linked
+            && (artist.LocalId is null || linked.Id == artist.LocalId))
+        {
+            var network = new DiscographyArtist(artist.Name, NetworkId: page, Source: source);
+            return ReadOptions(c, network.Key) ?? new(linked.Mbid);
+        }
+        if (locals.Count <= 1 && shared is { ArtistMbid: not null } or { UseYouTube: true })
+            return shared;
+        var mbid = artist.LocalId is { } id
+            ? c.Scalar<string>("SELECT mbid FROM artist WHERE id=@id", ("@id", id))
+            : locals.Count == 1 ? locals[0].Mbid : null;
+        if (mbid is not null)
+            return new(mbid);
+        // A single untagged library artist can inherit the one page chosen before the first download.
+        return locals.Count == 1 && pages.Count == 1 ? ReadOptions(c, pages[0]) : null;
     }
 
     private static DiscographyOptions? ReadOptions(SqliteConnection c, string key) => c.Query("""
@@ -54,16 +82,26 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
     public async Task SaveOptionsAsync(DiscographyArtist artist, DiscographyOptions options)
     {
         await writer.Ready.ConfigureAwait(false);
-        await writer.ExecuteAsync(c => WriteOptions(c, PreferenceKey(c, artist), options)).ConfigureAwait(false);
+        await writer.ExecuteAsync(c =>
+        {
+            var name = Text.NameNormalizer.Normalize(artist.Name);
+            var network = artist.LocalId is null && artist.NetworkId is { Length: > 0 };
+            c.Execute("""
+                INSERT INTO discography_preference(artist_key,artist_mbid,sort_by_name,include_unofficial,types,network_name)
+                VALUES(@key,@mbid,@sort,@all,@types,@name)
+                ON CONFLICT(artist_key) DO UPDATE SET artist_mbid=excluded.artist_mbid, sort_by_name=excluded.sort_by_name,
+                    include_unofficial=excluded.include_unofficial, types=excluded.types, network_name=excluded.network_name
+                """, ("@key", artist.Key), ("@mbid", options.UseYouTube ? YouTubeChoice : options.ArtistMbid), ("@sort", options.ByName),
+                ("@all", options.IncludeUnofficial), ("@types", (int)options.Types), ("@name", network ? name : null));
+            if (name.Length > 0)
+                c.Execute("""
+                    INSERT INTO discography_preference(artist_key,sort_by_name,include_unofficial,types)
+                    VALUES(@key,@sort,@all,@types)
+                    ON CONFLICT(artist_key) DO UPDATE SET sort_by_name=excluded.sort_by_name,
+                        include_unofficial=excluded.include_unofficial, types=excluded.types
+                    """, ("@key", "choice:" + name), ("@sort", options.ByName), ("@all", options.IncludeUnofficial), ("@types", (int)options.Types));
+        }).ConfigureAwait(false);
     }
-
-    private static int WriteOptions(SqliteConnection c, string key, DiscographyOptions options) => c.Execute("""
-        INSERT INTO discography_preference(artist_key, artist_mbid, sort_by_name, include_unofficial, types)
-        VALUES(@key,@mbid,@sort,@all,@types)
-        ON CONFLICT(artist_key) DO UPDATE SET artist_mbid=excluded.artist_mbid, sort_by_name=excluded.sort_by_name,
-            include_unofficial=excluded.include_unofficial, types=excluded.types
-        """, ("@key", key), ("@mbid", options.UseYouTube ? YouTubeChoice : options.ArtistMbid), ("@sort", options.ByName),
-        ("@all", options.IncludeUnofficial), ("@types", (int)options.Types));
 
     public async Task<string?> SelectedEditionAsync(string group)
     {
@@ -132,36 +170,43 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
     public async Task<IReadOnlyList<OwnedAlbum>> CollectionAsync(string artist, string? mbid = null, string? group = null, IReadOnlyList<string>? additionalArtists = null)
     {
         await writer.Ready.ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c =>
-        {
-            // An album of several artists is owned by each of them.
-            var rows = c.Query("""
-                WITH named(id) AS (
-                    SELECT id FROM artist WHERE mbid=@mbid UNION SELECT artist_id FROM artist_spelling
-                    WHERE name_norm=@name OR name_norm IN (SELECT value FROM json_each(@artists)))
-                SELECT al.id,a.name,al.title,al.mbid,g.mbid,t.id,coalesce(t.title_override,r.title),
-                       coalesce(f.duration_ms,r.duration_ms),r.mbid,f.codec,
-                       CASE WHEN f.codec='opus' AND f.duration_ms>0 AND f.bitrate<32
-                            THEN CAST(round(8.0*f.size/f.duration_ms) AS INTEGER) ELSE f.bitrate END,
-                       (SELECT p.source_id FROM provenance p WHERE p.file_id=f.id AND p.source='download' LIMIT 1), al.source_edition, coalesce(t.disc_no,1),t.track_no
-                FROM artist a JOIN release al ON al.album_artist_id=a.id JOIN track t ON t.release_id=al.id
-                JOIN recording r ON r.id=t.recording_id
-                LEFT JOIN release_group g ON g.id=al.release_group_id
-                JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
-                WHERE (g.mbid=@group OR al.album_artist_id IN (
-                        SELECT id FROM named UNION SELECT p.credit_id FROM credit_part p WHERE p.artist_id IN (SELECT id FROM named)))
-                      AND t.state='active' AND f.publish_state='published'
-                ORDER BY tf.is_primary DESC, f.bitrate DESC, t.id, f.id
-                """, r => (Id: r.GetInt64(0), Artist: r.GetString(1), Title: r.GetString(2), Release: r.GetStringOrNull(3), Group: r.GetStringOrNull(4), SourceEdition: r.GetStringOrNull(12),
-                Track: new OwnedTrack(r.GetInt64(5), r.GetString(6), r.GetInt64OrNull(7), r.GetStringOrNull(8),
-                    Format(r.GetString(9), r.GetInt32OrNull(10)), r.GetStringOrNull(11), r.GetInt32(13), r.GetInt32OrNull(14))),
-                ("@name", Text.NameNormalizer.Normalize(artist)), ("@mbid", mbid), ("@group", group),
-                ("@artists", additionalArtists is null ? null : System.Text.Json.JsonSerializer.Serialize(
-                    additionalArtists.Select(Text.NameNormalizer.Normalize).Distinct().ToList(), DiscographyJson.Default.IReadOnlyListString)));
-            return rows.GroupBy(r => (r.Id, r.Artist, r.Title, r.Release, r.Group, r.SourceEdition))
-                .Select(g => new OwnedAlbum(g.Key.Id, g.Key.Artist, g.Key.Title, g.Key.Release, g.Key.Group,
-                    g.Select(r => r.Track).DistinctBy(t => t.Id).ToList(), g.Key.SourceEdition)).ToList();
-        }).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => Collection(c, artist, mbid, group, additionalArtists)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The albums of the artist or of the release group: the tracks that have a file, and the hidden ones also without it.
+    /// </summary>
+    internal static IReadOnlyList<OwnedAlbum> Collection(SqliteConnection c, string artist, string? mbid, string? group, IReadOnlyList<string>? additionalArtists = null)
+    {
+        // An album of several artists is owned by each of them.
+        var rows = c.Query("""
+            WITH named(id) AS (
+                SELECT id FROM artist WHERE mbid=@mbid UNION SELECT artist_id FROM artist_spelling
+                WHERE name_norm=@name OR name_norm IN (SELECT value FROM json_each(@artists)))
+            SELECT al.id,a.name,al.title,al.mbid,g.mbid,t.id,coalesce(t.title_override,r.title),
+                   coalesce(f.duration_ms,r.duration_ms),r.mbid,f.codec,
+                   CASE WHEN f.codec='opus' AND f.duration_ms>0 AND f.bitrate<32
+                        THEN CAST(round(8.0*f.size/f.duration_ms) AS INTEGER) ELSE f.bitrate END,
+                   (SELECT p.source_id FROM provenance p WHERE p.file_id=f.id AND p.source='download' LIMIT 1), al.source_edition, coalesce(t.disc_no,1),t.track_no,
+                   t.hidden_at IS NOT NULL OR al.hidden_at IS NOT NULL, f.publish_state='published'
+            FROM artist a JOIN release al ON al.album_artist_id=a.id JOIN track t ON t.release_id=al.id
+            JOIN recording r ON r.id=t.recording_id
+            LEFT JOIN release_group g ON g.id=al.release_group_id
+            JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
+            WHERE (g.mbid=@group OR al.album_artist_id IN (
+                    SELECT id FROM named UNION SELECT credit_id FROM credit_part WHERE artist_id IN (SELECT id FROM named)))
+                  AND t.state='active' AND (f.publish_state='published'
+                      OR f.publish_state='missing' AND (t.hidden_at IS NOT NULL OR al.hidden_at IS NOT NULL))
+            ORDER BY f.publish_state='published' DESC, tf.is_primary DESC, f.bitrate DESC, t.id, f.id
+            """, r => (Id: r.GetInt64(0), Artist: r.GetString(1), Title: r.GetString(2), Release: r.GetStringOrNull(3), Group: r.GetStringOrNull(4), SourceEdition: r.GetStringOrNull(12),
+            Track: new OwnedTrack(r.GetInt64(5), r.GetString(6), r.GetInt64OrNull(7), r.GetStringOrNull(8),
+                Format(r.GetString(9), r.GetInt32OrNull(10)), r.GetStringOrNull(11), r.GetInt32(13), r.GetInt32OrNull(14)) { Hidden = r.GetBoolean(15), HasFile = r.GetBoolean(16) }),
+            ("@name", Text.NameNormalizer.Normalize(artist)), ("@mbid", mbid), ("@group", group),
+            ("@artists", additionalArtists is null ? null : System.Text.Json.JsonSerializer.Serialize(
+                additionalArtists.Select(Text.NameNormalizer.Normalize).Distinct().ToList(), DiscographyJson.Default.IReadOnlyListString)));
+        return rows.GroupBy(r => (r.Id, r.Artist, r.Title, r.Release, r.Group, r.SourceEdition))
+            .Select(g => new OwnedAlbum(g.Key.Id, g.Key.Artist, g.Key.Title, g.Key.Release, g.Key.Group,
+                g.Select(r => r.Track).DistinctBy(t => t.Id).ToList(), g.Key.SourceEdition)).ToList();
     }
 
     private static string Format(string codec, int? bitrate)

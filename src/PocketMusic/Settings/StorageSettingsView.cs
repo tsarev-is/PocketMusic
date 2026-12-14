@@ -19,7 +19,7 @@ internal sealed class StorageSettingsView : SettingsPageView
     private readonly SettingsRow _folderAccess, _cache, _covers, _trash, _charging;
     private readonly Button _clearCache;
     private readonly TextBlock _analysisProgress;
-    private readonly ProgressBar _coverProgress = new() { Name = "CoverRefreshProgress", Maximum = 1 };
+    private readonly ProgressIndicator _coverProgress = new() { Name = "CoverRefreshProgress", ShowsLabel = false };
     private readonly Skeleton _cacheSkeleton = new()
     {
         Width = 72, Height = 14, MinHeight = 14, IsHitTestVisible = false,
@@ -44,7 +44,6 @@ internal sealed class StorageSettingsView : SettingsPageView
             Name = "CoverStorageRow", PlaceValueBelowLabel = true,
         };
         _covers.FocusTarget.Name = "RefreshCovers";
-        AutomationProperties.SetName(_coverProgress, Strings.CoverStorageRefresh);
         _charging = Toggle(Strings.AnalysisCharging, () => model.AnalysisOnlyCharging = !model.AnalysisOnlyCharging);
         _analysisProgress = SettingsLayout.Text(string.Empty);
         _analysisProgress.Margin = new Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 8);
@@ -95,8 +94,8 @@ internal sealed class StorageSettingsView : SettingsPageView
         _covers.SetRowActionLabel(Model.CoverRefreshEnabled ? Strings.CoverStorageRefresh : Strings.PrivacyServicesTitle);
         _covers.FocusTarget.IsEnabled = !Model.CoverRefreshEnabled || Model.CanRefreshCovers;
         _coverProgress.IsVisible = Model.RefreshingCovers;
-        _coverProgress.IsIndeterminate = Model.CoverProgress is null;
-        _coverProgress.Value = Model.CoverProgress is { Total: > 0 } value ? (double)value.Done / value.Total : 0;
+        if (Model.RefreshingCovers)
+            _coverProgress.ReportFraction(Strings.CoverStorageTitle, Model.CoverProgress is { Total: > 0 } value ? (double)value.Done / value.Total : null);
 
         _charging.IsOn = Model.AnalysisOnlyCharging;
         _analysisProgress.Text = Model.AnalysisProgress;

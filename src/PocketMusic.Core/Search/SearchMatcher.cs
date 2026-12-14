@@ -127,7 +127,7 @@ internal static class SearchMatcher
                 break;
             case SearchKind.Album:
                 yield return $"SELECT {Id} AS id{score} FROM {list} WHERE {Kind} = {(int)SearchKind.Album}";
-                yield return $"SELECT r.id AS id{score} FROM {list} CROSS JOIN release r ON r.album_artist_id = {Id} WHERE {Kind} = {(int)SearchKind.Artist}";
+                yield return $"SELECT r.id AS id{score} FROM {list} CROSS JOIN release r ON r.album_artist_id = {Id} OR r.album_artist_id IN (SELECT credit_id FROM credit_part WHERE artist_id = {Id}) WHERE {Kind} = {(int)SearchKind.Artist}";
                 break;
             default:
                 yield return $"SELECT t.id AS id{score} FROM {list} CROSS JOIN track t ON t.release_id = {Id} WHERE {Kind} = {(int)SearchKind.Album}";

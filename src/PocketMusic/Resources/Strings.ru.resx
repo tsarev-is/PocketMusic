@@ -102,6 +102,7 @@
     <data name="LibActionDetails" xml:space="preserve"><value>Подробнее о треке</value></data>
     <data name="LibActionRemove" xml:space="preserve"><value>Убрать из плейлиста</value></data>
     <data name="LibActionHide" xml:space="preserve"><value>Скрыть</value></data>
+  <data name="LibActionHideOthers" xml:space="preserve"><value>Скрыть остальные треки</value></data>
     <data name="LibActionTrash" xml:space="preserve"><value>В корзину</value></data>
     <data name="LibActionFind" xml:space="preserve"><value>Найти файл</value></data>
     <data name="LibActionRemoveMissing" xml:space="preserve"><value>Убрать из библиотеки</value></data>
@@ -184,6 +185,9 @@
     <data name="LibSingles" xml:space="preserve"><value>Синглы</value></data>
     <data name="LibHiddenTrack" xml:space="preserve"><value>Скрыт</value></data>
     <data name="LibHidden" xml:space="preserve"><value>Скрыто</value></data>
+  <data name="LibHiddenCount" xml:space="preserve"><value>Скрыто: {0}</value></data>
+  <data name="LibUnhideAll" xml:space="preserve"><value>Вернуть все</value></data>
+  <data name="LibAllHidden" xml:space="preserve"><value>Все треки скрыты</value></data>
     <data name="LibCreate" xml:space="preserve"><value>Создать</value></data>
     <data name="LibSort" xml:space="preserve"><value>Сортировка</value></data>
     <data name="LibOnlyFavorites" xml:space="preserve"><value>Только любимое</value></data>
@@ -1260,7 +1264,6 @@
   <data name="Discography.ByName" xml:space="preserve"><value>По названию</value></data>
   <data name="Discography.ByYear" xml:space="preserve"><value>По году</value></data>
   <data name="Discography.Cancel" xml:space="preserve"><value>Отменить</value></data>
-  <data name="Discography.CandidatesTitle" xml:space="preserve"><value>Источники альбома</value></data>
   <data name="Discography.CatalogOf" xml:space="preserve"><value>Каталог {0}</value></data>
   <data name="Discography.CatalogYouTubeMusic" xml:space="preserve"><value>Каталог по YouTube Music, может быть неполным</value></data>
   <data name="Discography.CatalogsOf" xml:space="preserve"><value>Каталоги {0}</value></data>
@@ -1739,6 +1742,12 @@
   <data name="Library.SmartWithinDays" xml:space="preserve"><value>За последние дни</value></data>
   <data name="Library.SmartYes" xml:space="preserve"><value>Да</value></data>
   <data name="Library.ToFolder" xml:space="preserve"><value>В папку…</value></data>
+  <data name="Library.TracksHidden.Few" xml:space="preserve"><value>Скрыто {0}</value></data>
+  <data name="Library.TracksHidden.Many" xml:space="preserve"><value>Скрыто {0}</value></data>
+  <data name="Library.TracksHidden.One" xml:space="preserve"><value>Скрыт {0}</value></data>
+  <data name="Library.TracksReturned.Few" xml:space="preserve"><value>Возвращено {0}</value></data>
+  <data name="Library.TracksReturned.Many" xml:space="preserve"><value>Возвращено {0}</value></data>
+  <data name="Library.TracksReturned.One" xml:space="preserve"><value>Возвращён {0}</value></data>
   <data name="Links.Channel" xml:space="preserve"><value>Исполнитель YouTube Music</value></data>
   <data name="Links.FailedSearching" xml:space="preserve"><value>Не удалось прочитать ссылку {0}. Ищем по тексту ссылки</value></data>
   <data name="Links.FailedTryAgain" xml:space="preserve"><value>Не удалось прочитать ссылку {0}. Попробуйте ещё раз</value></data>
@@ -1823,9 +1832,6 @@
   <data name="Search.OnlineActions" xml:space="preserve"><value>Действия</value></data>
   <data name="Search.OnlineAddToWishlist" xml:space="preserve"><value>В список желаний</value></data>
   <data name="Search.OnlineAddedToWishlist" xml:space="preserve"><value>Добавлено в список желаний</value></data>
-  <data name="Search.OnlineAlbumNothingFits" xml:space="preserve"><value>Подходящих копий треков альбома не нашлось</value></data>
-  <data name="Search.OnlineAlbumSourcesTitle" xml:space="preserve"><value>Источники альбома</value></data>
-  <data name="Search.OnlineAlbumStartedWithSkipped" xml:space="preserve"><value>Загрузка началась, без треков: {0}</value></data>
   <data name="Search.OnlineAlbums" xml:space="preserve"><value>Альбомы</value></data>
   <data name="Search.OnlineAlreadyInWishlist" xml:space="preserve"><value>Уже в списке желаний</value></data>
   <data name="Search.OnlineAlreadyOwned" xml:space="preserve"><value>Этот трек уже в коллекции</value></data>
@@ -1854,7 +1860,6 @@
   <data name="Search.OnlineDiscography" xml:space="preserve"><value>Дискография</value></data>
   <data name="Search.OnlineDownload" xml:space="preserve"><value>Скачать</value></data>
   <data name="Search.OnlineDownloadAlbum" xml:space="preserve"><value>Скачать альбом</value></data>
-  <data name="Search.OnlineDownloadPlaylist" xml:space="preserve"><value>Скачать плейлист</value></data>
   <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Добавлено в загрузки</value></data>
   <data name="Search.OnlineDurationDiffers" xml:space="preserve"><value>длительность отличается</value></data>
   <data name="Search.OnlineDurationUnchecked" xml:space="preserve"><value>длительность не проверена</value></data>
@@ -2167,6 +2172,8 @@
   <data name="Import.ReasonZipEncrypted" xml:space="preserve"><value>Архив защищён паролем</value></data>
   <data name="Import.ReasonZipLimits" xml:space="preserve"><value>Архив превышает ограничения</value></data>
   <data name="Import.Retry" xml:space="preserve"><value>Повторить</value></data>
+  <data name="Import.SearchFailed" xml:space="preserve"><value>Не удалось просмотреть папки телефона</value></data>
+  <data name="Import.SearchHint" xml:space="preserve"><value>Поиск покажет папки с музыкой вне коллекции; если пропустить, его можно запустить позже в настройках.</value></data>
   <data name="Import.Searching" xml:space="preserve"><value>Ищем музыку на телефоне…</value></data>
   <data name="Import.SheetEmpty" xml:space="preserve"><value>Импортов пока нет</value></data>
   <data name="Import.SheetTitle" xml:space="preserve"><value>Импорт</value></data>

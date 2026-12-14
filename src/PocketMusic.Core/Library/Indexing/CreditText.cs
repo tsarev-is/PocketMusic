@@ -168,7 +168,7 @@ internal static partial class CreditText
     [GeneratedRegex(@"\s*(?:(?<!\d),|,(?!\d)|;|/)\s*(?:(?:&|[aA]nd|и)\s+)?|\s+(?:&|[aA][nN][dD]|[иИ]|x|х|×)\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Separator();
 
-    [GeneratedRegex(@"^\s*(?<number>\d{1,3})(?:[.)]\s*|\s*[-_]\s+)(?<name>\S.*)$")]
+    [GeneratedRegex(@"^\s*(?<number>[0-9]{1,3})(?:[.)]\s*|\s*[-_]\s+)(?<name>\S.*)$")]
     private static partial Regex LeadingNumber();
 
     [GeneratedRegex(@"^\s*(?:(?:his|her|the|его|её|ее)\s+)?(?:friends|others|co\.?|company|band|orchestra|друзья|друзей|др\.?|другие|компания|оркестр)\s*$",

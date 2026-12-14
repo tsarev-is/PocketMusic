@@ -67,10 +67,16 @@ internal static class SettingsText
         return $"{day}, {local:HH:mm}";
     }
 
-    internal static string SnapshotLabel(SnapshotEntry entry, TimeZoneInfo zone)
+    internal static string SnapshotLabel(SnapshotEntry entry, TimeZoneInfo zone) => $"{SnapshotDate(entry, zone)} · {SnapshotDetails(entry)}";
+
+    internal static string SnapshotDate(SnapshotEntry entry, TimeZoneInfo zone)
     {
         var created = TimeZoneInfo.ConvertTime(entry.CreatedAt, zone);
-        var date = $"{TextFormat.Current.Date(created.DateTime, withYear: true)}, {created:HH:mm}";
+        return $"{TextFormat.Current.Date(created.DateTime, withYear: true)}, {created:HH:mm}";
+    }
+
+    internal static string SnapshotDetails(SnapshotEntry entry)
+    {
         var known = new[] { entry.Open, entry.Private }.OfType<PartInfo>().ToArray();
         var size = known.Length > 0 && known.All(part => part.SizeBytes is not null)
             ? Size(known.Sum(part => part.SizeBytes.GetValueOrDefault())) : Strings.SettingsSnapshotUnknownSize;
@@ -82,6 +88,6 @@ internal static class SettingsText
             PartStatus.NewerVersion => $" ({Strings.SettingsNewerSnapshot})",
             _ => "",
         };
-        return $"{date} · {size} · {tracks}{note}";
+        return $"{size} · {tracks}{note}";
     }
 }

@@ -199,14 +199,14 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             var menu = TrackMenuBuilder.Build(row.Status, favorites.IsTrackFavorite(row.Id), await catalogue.HasLyricsAsync(row.Id),
                 model is { Target: PlaylistRef, Generated: false, Smart: false }, model?.Target is AlbumRef || row.ReleaseId == null,
                 artists.Count == 0 || (model?.Target is ArtistRef a && artists.Count == 1 && artists[0].Id == a.ArtistId),
-                recommendations is not null);
+                recommendations is not null, await HasOthersAsync(row, model));
             if (model?.Editing == true) menu.Insert(0, [Up, Down]);
             groups = menu.ToArray();
         }
         else
         {
             groups = ObjectMenuBuilder.Build(row.Kind, (await pins.ReadAsync()).Any(p => p.Target == PinOf(row)),
-                favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0, recommendations is not null, row.Status == "generated", row.Status == "smart");
+                favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0, recommendations is not null, row.Status == "generated", row.Status == "smart", row.Status == "hidden");
             excluded = row.Kind == Section.Playlists && row.Id != 0 && recommendations is not null && await playlists.IsExcludedAsync(row.Id);
         }
         var items = groups.Select(group => group.Select(action =>
@@ -289,13 +289,14 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         LibraryAction.Pin or Unpin => Icons.PushPin,
         LibraryAction.Album => Icons.Album,
         LibraryAction.Artist => Icons.Person,
+        Unhide => Icons.Undo,
         Next or Append or Replace => Icons.QueueMusic,
         ToFolder => Icons.Folder,
         EditRules => Icons.Settings,
         CopyPlaylist or ToPlaylist => Icons.PlaylistAdd,
         Lyrics => Icons.Lyrics,
         LessLike => Icons.Remove,
-        Hide or Never or ExcludeFromRecommendations => Icons.Block,
+        Hide or HideOthers or Never or ExcludeFromRecommendations => Icons.Block,
         _ => Icons.ChevronRight,
     }, () => { Run(execute); return null; }, IsDestructive: action is Trash or Delete);
 
@@ -410,11 +411,18 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 lyricsOrigin = (row.Id, spec, row.Title);
                 Open(new TrackLyricsRef(row.Id));
                 return;
+            case HideOthers:
+                if (row.ReleaseId is long own)
+                {
+                    var others = await catalogue.List(LibraryScreenModel.Contents(new AlbumRef(own))).IdsAsync();
+                    others.Remove(row.Id);
+                    await BatchAsync(Hide, others, model);
+                }
+                return;
             case Restore: await commands.RestoreTracksAsync([row.Id]); return;
             case Unhide:
-                await commands.UnhideTracksAsync([row.Id]);
-                if (row.ReleaseId is long release && (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: row.Id)).GetPageAsync(0)).FirstOrDefault()?.Status == "hidden")
-                    await commands.UnhideReleaseAsync(release);
+                if (track) await UnhideAsync([row.Id], row.ReleaseId);
+                else await UnhideAlbumAsync(row.Id);
                 return;
             case Find:
                 SearchingFile = row.Id;
@@ -487,6 +495,38 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         }
     }
 
+    private async Task<bool> HasOthersAsync(ListRow track, LibraryScreenModel? model) =>
+        model?.Target is AlbumRef album && album.ReleaseId == track.ReleaseId
+        && await catalogue.List(LibraryScreenModel.Contents(album)).CountAsync() > 1;
+
+    private static ListSpec HiddenOf(long release) => LibraryScreenModel.Contents(new AlbumRef(release)) with { Hidden = true };
+
+    /// <summary>
+    /// «Вернуть все»: the hidden tracks of an album come back with one undo.
+    /// </summary>
+    internal async Task UnhideAlbumAsync(long release) => await UnhideAsync(await catalogue.List(HiddenOf(release)).IdsAsync(), release);
+
+    /// <summary>
+    /// Returns hidden tracks to the library with one undo.
+    /// </summary>
+    /// <param name="ids">
+    /// The tracks.
+    /// </param>
+    /// <param name="release">
+    /// Their album. When it was hidden as a whole, its other tracks stay hidden one by one.
+    /// </param>
+    internal async Task UnhideAsync(IReadOnlyList<long> ids, long? release)
+    {
+        if (ids.Count == 0) return;
+        var whole = release is long id && await catalogue.IsAlbumHiddenAsync(id);
+        if (whole) await commands.HideTracksAsync([.. (await catalogue.List(HiddenOf(release!.Value)).IdsAsync()).Except(ids)]);
+        await commands.UnhideTracksAsync(ids);
+        if (whole) await commands.UnhideReleaseAsync(release!.Value);
+        Notice(ids.Count == 1 ? Strings.SettingsReturned : Counted("Library.TracksReturned", ids.Count), new(() => commands.HideTracksAsync(ids)));
+    }
+
+    private static string Counted(string key, int tracks) => Loc.Format(Loc.Plural(key).Form(tracks), Nouns.Track.Count(tracks));
+
     internal async Task SetExcludedAsync(long playlist, bool excluded)
     {
         await playlists.SetExcludedAsync(playlist, excluded);
@@ -522,7 +562,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 var undo = await commands.ChangeVisibilityAsync(ids, action == Trash, album && action == Hide ? row!.Id : null);
                 var label = action == Hide ? Strings.LibHidden : Strings.LibMovedToTrash;
                 if (album) label = string.Format(action == Hide ? Strings.LibAlbumHidden : Strings.LibAlbumTrashed, row!.Title);
-                else if (ids.Count > 1) label += " " + Nouns.Track.Count(ids.Count);
+                else if (ids.Count > 1) label = action == Hide ? Counted("Library.TracksHidden", ids.Count) : label + " " + Nouns.Track.Count(ids.Count);
                 Notice(label, undo);
                 break;
             case Remove when model?.Target is PlaylistRef p:

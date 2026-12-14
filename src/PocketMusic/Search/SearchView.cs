@@ -30,9 +30,6 @@ namespace PocketMusic.Search;
 /// </summary>
 public sealed partial class SearchView : Grid
 {
-    // Rows of a type-chip list that are kept around the visible ones.
-    private const int WindowMargin = 12;
-
     private readonly SearchViewModel _model;
     private readonly RootHeader _header = new(ShellTexts.Search, "RootHeader");
     private readonly SearchField _field;
@@ -41,11 +38,8 @@ public sealed partial class SearchView : Grid
     private readonly Border _sourceStatus = new();
     private readonly Control _chipStrip;
     private readonly Chip[] _chips;
-    private readonly List<Func<Control>> _items = [];
-    private readonly Dictionary<int, Control> _realized = [];
-    private readonly Border _topSpacer = new() { Name = "ListTop" };
-    private readonly Border _bottomSpacer = new() { Name = "ListBottom" };
-    private double _rowHeight;
+    private WindowedRows? _collectionRows;
+    private SearchResults? _shownCollection;
     private UniformGrid? _genreGrid;
     private bool _dirty;
     private bool _quiet;
@@ -192,7 +186,7 @@ public sealed partial class SearchView : Grid
             _model.Host.HideKeyboard();
         }
 
-        UpdateWindow();
+        LoadMoreIfNearEnd();
     }
 
     // The chips in their order; «Папки» has no chip (its full list opens by «Показать все»).
@@ -256,10 +250,22 @@ public sealed partial class SearchView : Grid
             return;
         }
 
+        if (!_model.InOnline && !_model.ShowSkeleton && _model.State == SearchScreenState.Results &&
+            _model.Results is { } results && _collectionRows is { } rows && _shownCollection is { } previous &&
+            results.Chip == previous.Chip && results.Query == previous.Query && results.IndexBuilding == previous.IndexBuilding)
+        {
+            if (!ReferenceEquals(results, previous))
+            {
+                _shownCollection = results;
+                rows.SetRows(CollectionRows(results));
+            }
+            return;
+        }
+
         _onlineResultsShown = false;
         _quiet = true;
-        _items.Clear();
-        _realized.Clear();
+        _collectionRows = null;
+        _shownCollection = null;
         _genreGrid = null;
         _content.Children.Clear();
         if (_model.ShowSkeleton)
@@ -317,14 +323,13 @@ public sealed partial class SearchView : Grid
             }
         }
 
-        BuildWindow();
         var offset = _model.InOnline ? _model.OnlineState == OnlineScreenState.Results ? _model.ScrollOffset : 0
             : _model.State == SearchScreenState.Results || _model.State == SearchScreenState.Recent ? _model.ScrollOffset : 0;
         Dispatcher.UIThread.Post(() =>
         {
             _scroll.Offset = new Vector(0, offset);
             RestoreOnlineAnchor();
-            UpdateWindow();
+            LoadMoreIfNearEnd();
             Dispatcher.UIThread.Post(() => _quiet = false, DispatcherPriority.Background);
         }, DispatcherPriority.Loaded);
     }
@@ -411,7 +416,10 @@ public sealed partial class SearchView : Grid
 
         if (results.Chip != SearchChip.All)
         {
-            BuildChipList(results);
+            _shownCollection = results;
+            _collectionRows = CreateList("CollectionRows");
+            _collectionRows.SetRows(CollectionRows(results));
+            _content.Children.Add(_collectionRows);
             return;
         }
 
@@ -432,7 +440,7 @@ public sealed partial class SearchView : Grid
 
         if (results.Tracks.Count > 0)
         {
-            _content.Children.Add(Section(SearchTexts.ChipTracks, results.MoreTracks, SearchChip.Tracks, [.. results.Tracks.Select(t => TrackRow(t, results.Tracks))]));
+            _content.Children.Add(Section(SearchTexts.ChipTracks, results.MoreTracks, SearchChip.Tracks, [.. results.Tracks.Select(TrackRow)]));
         }
 
         if (results.Playlists.Count > 0)
@@ -460,100 +468,33 @@ public sealed partial class SearchView : Grid
         }
     }
 
-    private void BuildChipList(SearchResults results)
+    private WindowedRows CreateList(string name)
     {
-        switch (results.Chip)
+        var list = new WindowedRows { Name = name };
+        list.ShiftedAbove += shift =>
         {
-            case SearchChip.Artists:
-                _items.AddRange(results.Artists.Select(item => (Func<Control>)(() => ArtistRow(item))));
-                break;
-            case SearchChip.Albums:
-                _items.AddRange(results.Albums.Select(item => (Func<Control>)(() => AlbumRow(item))));
-                break;
-            case SearchChip.Tracks:
-                _items.AddRange(results.Tracks.Select(item => (Func<Control>)(() => TrackRow(item, results.Tracks))));
-                break;
-            case SearchChip.Folders:
-                _items.AddRange(results.Folders.Select(item => (Func<Control>)(() => FolderRow(item))));
-                break;
-            case SearchChip.Lyrics:
-                _items.AddRange(results.Lyrics.Select(item => (Func<Control>)(() => LyricsRow(item))));
-                break;
-            default:
-                _items.AddRange(results.Playlists.Select(item => (Func<Control>)(() => PlaylistRow(item))));
-                break;
-        }
+            if (list.IsAttachedToVisualTree() && _scroll.Offset.Y >= 1)
+                _scroll.Offset = _scroll.Offset.WithY(Math.Max(0, _scroll.Offset.Y + shift));
+        };
+        return list;
     }
 
-    // A long list is realised around the visible rows only; two spacers keep the height of the whole list, so the scroll position
-    // survives a rebuild, a return from another page and the loading of the next page, and rows far away release their covers.
-    private void BuildWindow()
+    private IReadOnlyList<WindowedRow> CollectionRows(SearchResults results) => results.Chip switch
     {
-        if (_items.Count == 0)
-        {
-            return;
-        }
+        SearchChip.Artists => results.Artists.Select(item => new WindowedRow($"artist:{item.Id}", item.ToString(), () => ArtistRow(item))).ToList(),
+        SearchChip.Albums => results.Albums.Select(item => new WindowedRow($"album:{item.Id}", item.ToString(), () => AlbumRow(item))).ToList(),
+        SearchChip.Tracks => results.Tracks.Select(item => new WindowedRow($"track:{item.Id}", item.ToString(), () => TrackRow(item))).ToList(),
+        SearchChip.Folders => results.Folders.Select(item => new WindowedRow($"folder:{item.Id}", item.ToString(), () => FolderRow(item))).ToList(),
+        SearchChip.Lyrics => results.Lyrics.Select(hit => new WindowedRow($"lyrics:{hit.Track.Id}:{hit.LineIndex}",
+            $"{hit.Track}|{hit.Line}|{hit.TimeMs}|{string.Join(',', hit.Matches)}", () => LyricsRow(hit))).ToList(),
+        _ => results.Playlists.Select(item => new WindowedRow($"playlist:{item.Id}", item.ToString(), () => PlaylistRow(item))).ToList(),
+    };
 
-        if (_rowHeight <= 0)
-        {
-            _rowHeight = Math.Max(56, 64 * _fontScale);
-        }
-
-        _content.Children.Add(_topSpacer);
-        _content.Children.Add(_bottomSpacer);
-        _content.Spacing = 0;
-        UpdateWindow();
-    }
-
-    private void UpdateWindow()
+    private void LoadMoreIfNearEnd()
     {
-        if (_items.Count == 0 || _topSpacer.Parent is null)
-        {
-            return;
-        }
-
-        var viewport = _scroll.Viewport.Height > 0 ? _scroll.Viewport.Height : 800;
-        var start = _topSpacer.Bounds.Top;
-        if (_realized.Count > 0)
-        {
-            var measured = _realized.Values.Min(c => c.Bounds.Height);
-            if (measured > 1)
-            {
-                _rowHeight = measured;
-            }
-        }
-
-        var first = Math.Max(0, (int)((_scroll.Offset.Y - start) / _rowHeight) - WindowMargin);
-        var last = Math.Min(_items.Count - 1, (int)((_scroll.Offset.Y + viewport - start) / _rowHeight) + WindowMargin);
-        if (first > last)
-        {
-            first = Math.Max(0, last - 2 * WindowMargin);
-        }
-
-        if (_realized.Count != last - first + 1 || !_realized.ContainsKey(first) || !_realized.ContainsKey(last))
-        {
-            foreach (var index in _realized.Keys.Where(i => i < first || i > last).ToArray())
-            {
-                _content.Children.Remove(_realized[index]);
-                _realized.Remove(index);
-            }
-
-            var at = _content.Children.IndexOf(_topSpacer) + 1;
-            for (var index = first; index <= last; index++)
-            {
-                if (_realized.ContainsKey(index)) continue;
-                var row = _items[index]();
-                _realized[index] = row;
-                _content.Children.Insert(at + index - first, row);
-            }
-        }
-
-        _topSpacer.Height = first * _rowHeight;
-        _bottomSpacer.Height = Math.Max(0, (_items.Count - 1 - last) * _rowHeight);
-        if (last >= _items.Count - WindowMargin && _model.Results is { } results && SearchViewModel.HasMore(results))
-        {
+        if (_shownCollection is { } shown && ReferenceEquals(shown, _model.Results) && SearchViewModel.HasMore(shown) &&
+            _scroll.Viewport.Height > 0 && _scroll.Extent.Height - _scroll.Offset.Y <= _scroll.Viewport.Height * 2)
             Run(_model.LoadMoreAsync);
-        }
     }
 
     private StackPanel Section(string title, bool more, SearchChip? chip, params Control[] rows) =>
@@ -712,7 +653,7 @@ public sealed partial class SearchView : Grid
         return section;
     }
 
-    private Control TrackRow(SearchTrack track, IReadOnlyList<SearchTrack> shown)
+    private Control TrackRow(SearchTrack track)
     {
         var row = new TrackRow
         {
@@ -730,7 +671,8 @@ public sealed partial class SearchView : Grid
             LoadCover(row, track.Cover, 160, image => row.ArtworkSource = image);
         }
 
-        row.PlayRequested += () => Run(() => _model.PlayTrackAsync(track, shown));
+        // The row can outlive the page of results that first contained it.
+        row.PlayRequested += () => Run(() => _model.PlayTrackAsync(track, _model.Results?.Tracks ?? []));
         row.MenuRequested += () => _model.ShowTrackMenu(track);
         row.QueueAtEndRequested += () => Run(() => _model.AddToEndAsync(track));
         return row;

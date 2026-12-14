@@ -102,6 +102,7 @@
   <data name="LibActionDetails" xml:space="preserve"><value>Track details</value></data>
   <data name="LibActionRemove" xml:space="preserve"><value>Remove from playlist</value></data>
   <data name="LibActionHide" xml:space="preserve"><value>Hide</value></data>
+  <data name="LibActionHideOthers" xml:space="preserve"><value>Hide other tracks</value></data>
   <data name="LibActionTrash" xml:space="preserve"><value>Move to trash</value></data>
   <data name="LibActionFind" xml:space="preserve"><value>Find file</value></data>
   <data name="LibActionRemoveMissing" xml:space="preserve"><value>Remove from library</value></data>
@@ -184,6 +185,9 @@
   <data name="LibSingles" xml:space="preserve"><value>Singles</value></data>
   <data name="LibHiddenTrack" xml:space="preserve"><value>Hidden</value></data>
   <data name="LibHidden" xml:space="preserve"><value>Hidden</value></data>
+  <data name="LibHiddenCount" xml:space="preserve"><value>Hidden: {0}</value></data>
+  <data name="LibUnhideAll" xml:space="preserve"><value>Unhide all</value></data>
+  <data name="LibAllHidden" xml:space="preserve"><value>All tracks are hidden</value></data>
   <data name="LibCreate" xml:space="preserve"><value>Create</value></data>
   <data name="LibSort" xml:space="preserve"><value>Sort</value></data>
   <data name="LibOnlyFavorites" xml:space="preserve"><value>Liked only</value></data>
@@ -1254,7 +1258,6 @@
   <data name="Discography.ByName" xml:space="preserve"><value>By title</value></data>
   <data name="Discography.ByYear" xml:space="preserve"><value>By year</value></data>
   <data name="Discography.Cancel" xml:space="preserve"><value>Cancel</value></data>
-  <data name="Discography.CandidatesTitle" xml:space="preserve"><value>Album sources</value></data>
   <data name="Discography.CatalogOf" xml:space="preserve"><value>{0} catalog</value></data>
   <data name="Discography.CatalogYouTubeMusic" xml:space="preserve"><value>Catalog from YouTube Music, may be incomplete</value></data>
   <data name="Discography.CatalogsOf" xml:space="preserve"><value>{0} catalogs</value></data>
@@ -1729,6 +1732,10 @@
   <data name="Library.SmartWithinDays" xml:space="preserve"><value>In the last days</value></data>
   <data name="Library.SmartYes" xml:space="preserve"><value>Yes</value></data>
   <data name="Library.ToFolder" xml:space="preserve"><value>Move to folder…</value></data>
+  <data name="Library.TracksHidden.One" xml:space="preserve"><value>{0} hidden</value></data>
+  <data name="Library.TracksHidden.Other" xml:space="preserve"><value>{0} hidden</value></data>
+  <data name="Library.TracksReturned.One" xml:space="preserve"><value>{0} unhidden</value></data>
+  <data name="Library.TracksReturned.Other" xml:space="preserve"><value>{0} unhidden</value></data>
   <data name="Links.Channel" xml:space="preserve"><value>YouTube Music artist</value></data>
   <data name="Links.FailedSearching" xml:space="preserve"><value>Couldn't read the {0} link. Searching by the link text</value></data>
   <data name="Links.FailedTryAgain" xml:space="preserve"><value>Couldn't read the {0} link. Try again</value></data>
@@ -1812,9 +1819,6 @@
   <data name="Search.OnlineActions" xml:space="preserve"><value>Actions</value></data>
   <data name="Search.OnlineAddToWishlist" xml:space="preserve"><value>Add to Wishlist</value></data>
   <data name="Search.OnlineAddedToWishlist" xml:space="preserve"><value>Added to Wishlist</value></data>
-  <data name="Search.OnlineAlbumNothingFits" xml:space="preserve"><value>No suitable copies of the album tracks found</value></data>
-  <data name="Search.OnlineAlbumSourcesTitle" xml:space="preserve"><value>Album sources</value></data>
-  <data name="Search.OnlineAlbumStartedWithSkipped" xml:space="preserve"><value>Download started, tracks skipped: {0}</value></data>
   <data name="Search.OnlineAlbums" xml:space="preserve"><value>Albums</value></data>
   <data name="Search.OnlineAlreadyInWishlist" xml:space="preserve"><value>Already in Wishlist</value></data>
   <data name="Search.OnlineAlreadyOwned" xml:space="preserve"><value>This track is already in the collection</value></data>
@@ -1843,7 +1847,6 @@
   <data name="Search.OnlineDiscography" xml:space="preserve"><value>Discography</value></data>
   <data name="Search.OnlineDownload" xml:space="preserve"><value>Download</value></data>
   <data name="Search.OnlineDownloadAlbum" xml:space="preserve"><value>Download album</value></data>
-  <data name="Search.OnlineDownloadPlaylist" xml:space="preserve"><value>Download playlist</value></data>
   <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Added to downloads</value></data>
   <data name="Search.OnlineDurationDiffers" xml:space="preserve"><value>duration differs</value></data>
   <data name="Search.OnlineDurationUnchecked" xml:space="preserve"><value>duration not checked</value></data>
@@ -2150,6 +2153,8 @@
   <data name="Import.ReasonZipEncrypted" xml:space="preserve"><value>Archive is password-protected</value></data>
   <data name="Import.ReasonZipLimits" xml:space="preserve"><value>Archive exceeds the limits</value></data>
   <data name="Import.Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Import.SearchFailed" xml:space="preserve"><value>Couldn't look through the folders of the phone</value></data>
+  <data name="Import.SearchHint" xml:space="preserve"><value>The search shows folders with music outside your collection; if you skip it, you can run it later in Settings.</value></data>
   <data name="Import.Searching" xml:space="preserve"><value>Looking for music on the phone…</value></data>
   <data name="Import.SheetEmpty" xml:space="preserve"><value>No imports yet</value></data>
   <data name="Import.SheetTitle" xml:space="preserve"><value>Import</value></data>

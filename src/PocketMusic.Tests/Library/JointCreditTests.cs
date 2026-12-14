@@ -174,6 +174,33 @@ public sealed class JointCreditTests
     }
 
     [Test]
+    public async Task AGroupIsKnownByTheTracksOfItsAlbums()
+    {
+        const string group = "Nick Cave & The Bad Seeds";
+        await Add("Nick Cave");
+        for (var i = 1; i <= 2; i++)
+        {
+            await Add(group, album: "Tender Prey", albumArtist: group, number: i);
+        }
+
+        Assert.That(await Artists(), Is.EqualTo(Sorted("Nick Cave", group)));
+
+        // The second track goes to another album: one track is no album of a group.
+        await _lib.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET release_id = NULL WHERE track_no = 2"));
+        Assert.That(await Artists(), Is.EqualTo(Sorted("Nick Cave", "The Bad Seeds")));
+        await _lib.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET release_id = (SELECT id FROM release) WHERE track_no = 2"));
+        Assert.That(await Artists(), Is.EqualTo(Sorted("Nick Cave", group)));
+    }
+
+    [Test]
+    public async Task ANumberInOtherDigitsIsPartOfTheName()
+    {
+        await Add("\u0666. Schokk", number: 6);
+        await Add("Schokk");
+        Assert.That(await Artists(), Is.EqualTo(Sorted("\u0666. Schokk", "Schokk")));
+    }
+
+    [Test]
     public async Task AnIdentifierOfTheWholeTakesTheDecisionBack()
     {
         await Add("Fire");

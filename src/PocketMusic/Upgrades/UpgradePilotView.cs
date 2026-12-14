@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem.Controls;
@@ -34,14 +33,9 @@ public sealed class UpgradePilotView : UserControl
         _model = model;
         _chosen.Name = "PilotChosen";
         AutomationProperties.SetLiveSetting(_chosen, AutomationLiveSetting.Polite);
-        _rows = new ItemsControl
-        {
-            Name = "PilotRows",
-            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
-            ItemTemplate = new FuncDataTemplate<object>((row, _) => MakeRow(row), supportsRecycling: false),
-        };
+        _rows = new ItemsControl { Name = "PilotRows" };
         DockPanel.SetDock(_footer, Dock.Bottom);
-        var scroll = new ScrollViewer { Content = _rows, Margin = new Thickness(16, 8, 16, 0) };
+        var scroll = SettingsLayout.VirtualRows(_rows, MakeRow);
         Player.ScrollIndicator.ShowWhileScrolling(scroll);
         Content = SettingsLayout.PageWithContent(UpgradeTexts.Pilot, new DockPanel { Children = { _footer, scroll } });
         ViewLifetime.Observe(this, model, Update);

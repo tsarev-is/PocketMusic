@@ -33,6 +33,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     private readonly IAppSettings? _settings;
     private string? _savedLayout;
     private int _generation;
+    private volatile bool _readFailed;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEmpty))]
@@ -227,6 +228,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     public async Task RefreshAsync()
     {
         var generation = Interlocked.Increment(ref _generation);
+        SetReadFailed(false);
         try
         {
             void ShowStartupSection(HomeSnapshot section) => UiThread.Run(() =>
@@ -265,6 +267,11 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning(exception, "The home screen could not be read.");
+            UiThread.Run(() =>
+            {
+                // What was read before stays; only a screen that has nothing yet says so.
+                if (generation == Volatile.Read(ref _generation) && !IsLoaded) SetReadFailed(true);
+            });
         }
 
         if (_accountTransfers is not null)
@@ -296,6 +303,13 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
                 _logger.LogWarning(exception, "The interrupted history import could not be read.");
             }
         }
+    }
+
+    private void SetReadFailed(bool failed)
+    {
+        if (_readFailed == failed) return;
+        _readFailed = failed;
+        UiThread.Run(UpdateCollectionSlots);
     }
 
     /// <summary>

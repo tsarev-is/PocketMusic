@@ -11,7 +11,7 @@ namespace PocketMusic.Core.Search.Online;
 /// The result as the source gave it.
 /// </param>
 /// <param name="Title">
-/// The title without noise («Official Video», hashtags, emoji); version marks stay.
+/// The title without noise or the version notes shown as labels.
 /// </param>
 /// <param name="Artists">
 /// The artists, with the guests of «feat.» moved in from the title.
@@ -51,6 +51,12 @@ public sealed record NormalizedCopy(RawResult Raw, string Title, IReadOnlyList<s
     [System.Text.Json.Serialization.JsonIgnore]
     public bool DurationDiffers => CanonicalDurationMs is > 0 && Raw.DurationMs is { } ms &&
         Math.Abs(ms - CanonicalDurationMs.Value) > CanonicalDurationMs.Value * ResultNormalizer.DurationDifference;
+
+    internal NormalizedCopy WithIdentity(string? mbid, long? canonicalMs)
+    {
+        var copy = this with { Mbid = mbid, CanonicalDurationMs = canonicalMs };
+        return copy.DurationDiffers ? copy with { Mbid = null } : copy;
+    }
 
     /// <summary>
     /// The names stage 1 compares: <see cref="ArtistFields"/> and the cleaned artists.
@@ -219,7 +225,7 @@ public static partial class ResultNormalizer
 
     // The marks a label shows go from the title: a bracket or a dashed tail that is a version («(Live)», « - Live at Glastonbury»). A
     // change of speed stays, its label does not tell slowed from sped up.
-    private static string WithoutVersionMarks(string title)
+    internal static string WithoutVersionMarks(string title)
     {
         var text = Brackets().Replace(title, m => Shown(m.Groups["inner"].Value) ? string.Empty : m.Value);
         var tail = DashedTail().Match(text);

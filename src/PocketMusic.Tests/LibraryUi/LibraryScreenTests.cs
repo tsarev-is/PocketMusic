@@ -590,6 +590,31 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task AReplacedLibraryRootLeavesSectionRequestsToTheVisibleView()
+    {
+        await using var h = Start();
+        var model = new LibraryScreenModel(actions);
+        var window = new Window { Content = new LibraryScreen(model), Width = 360, Height = 800 };
+        window.Show();
+        try
+        {
+            window.Content = null;
+            model.ShowSection(Section.Albums);
+            Assert.That(model.RootSection, Is.EqualTo(Section.Albums));
+            var current = new LibraryScreen(model);
+            window.Content = current;
+            ShellHarness.PumpUntil(() => current.LoadsFinished > 0 && current.Quiet);
+            model.ShowSection(Section.Tracks);
+            ShellHarness.PumpUntil(() => current.Quiet);
+            Assert.That(current.GetVisualDescendants().OfType<DesignSystem.Controls.TrackRow>(), Is.Not.Empty);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task RootSectionTogglesAndBackReturnsThroughOverview()
     {
         await using var h = Start();

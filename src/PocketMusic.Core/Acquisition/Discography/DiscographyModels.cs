@@ -173,13 +173,40 @@ public sealed record DiscographyEdition(string Id, string GroupId, string Title,
     public int? Year => Date is { Length: >= 4 } && int.TryParse(Date.AsSpan(0, 4), out var year) ? year : null;
 }
 
-public sealed record OwnedTrack(long Id, string Title, long? DurationMs, string? RecordingMbid, string? Format, string? Provenance, int? Disc = null, int? Number = null);
+public sealed record OwnedTrack(long Id, string Title, long? DurationMs, string? RecordingMbid, string? Format, string? Provenance, int? Disc = null, int? Number = null)
+{
+    /// <summary>
+    /// The owner hid the track or its album: it is not played from a page of the network, and not downloaded again.
+    /// </summary>
+    public bool Hidden { get; init; }
+
+    /// <summary>
+    /// Whether the track has a file. Only a hidden one is read without it (a library restored without its audio).
+    /// </summary>
+    public bool HasFile { get; init; } = true;
+}
 public sealed record OwnedAlbum(long Id, string Artist, string Title, string? ReleaseMbid, string? GroupMbid, IReadOnlyList<OwnedTrack> Tracks, string? SourceEdition = null);
 
 public sealed record EditionPresence(IReadOnlyDictionary<int, OwnedTrack> Tracks, int Total, OwnedAlbum? Review = null)
 {
-    public bool Complete => Total > 0 && Tracks.Count == Total;
-    public string? Format => Complete && Tracks.Values.Select(t => t.Format).Distinct().Count() == 1 ? Tracks.Values.First().Format : null;
+    /// <summary>
+    /// The positions the owner hid whose files are gone: they are neither downloaded nor counted as downloaded.
+    /// </summary>
+    public IReadOnlyDictionary<int, OwnedTrack> HiddenMissing { get; init; } = new Dictionary<int, OwnedTrack>();
+
+    /// <summary>
+    /// The tracks of the edition the owner wants: all but the hidden ones without a file.
+    /// </summary>
+    public int Wanted => Total - HiddenMissing.Count;
+
+    public bool Complete => Total > 0 && Tracks.Count == Wanted;
+
+    /// <summary>
+    /// Whether the position is to be downloaded.
+    /// </summary>
+    public bool IsMissing(int position) => !Tracks.ContainsKey(position) && !HiddenMissing.ContainsKey(position);
+
+    public string? Format => Complete && Tracks.Count > 0 && Tracks.Values.Select(t => t.Format).Distinct().Count() == 1 ? Tracks.Values.First().Format : null;
 }
 
 public sealed record AlbumCopyTrack(int Index, string Id, string Title, long? DurationMs, long? Size = null, string? Url = null)
@@ -251,7 +278,7 @@ public sealed record PreparedAlbum(DiscographyEdition Edition, EditionPresence P
     public IReadOnlyList<AlbumCandidate> Partial { get; init; } = [];
 
     public AlbumCandidate? Candidate => Candidates.ElementAtOrDefault(Selected);
-    public IEnumerable<int> Missing => Edition.Tracks.Select(t => t.Position).Where(p => !Presence.Tracks.ContainsKey(p));
+    public IEnumerable<int> Missing => Edition.Tracks.Select(t => t.Position).Where(Presence.IsMissing);
     public long Estimate => Candidate?.Estimate(Missing) ?? Singles?.Values.Sum(r => r.Item.ExpectedSize ?? 0) ?? 0;
 }
 
@@ -308,6 +335,21 @@ public static partial class DiscographyMatching
 
     public static EditionPresence Presence(DiscographyEdition edition, IReadOnlyList<OwnedAlbum> albums)
     {
+        IReadOnlyList<OwnedAlbum> Having(bool file) => albums.Select(a => a with { Tracks = a.Tracks.Where(t => t.HasFile == file).ToList() })
+            .Where(a => a.Tracks.Count > 0).ToList();
+        var owned = Having(file: true);
+        var found = Match(edition, owned, edition.Tracks);
+        var hidden = Match(edition, Having(file: false), edition.Tracks.Where(t => !found.ContainsKey(t.Position)));
+        var review = edition.IsMusicBrainz && found.Count + hidden.Count < edition.Tracks.Count
+            ? owned.FirstOrDefault(a => a.ReleaseMbid is null && a.GroupMbid is null &&
+                AlbumKey(a.Artist) == AlbumKey(edition.Artist) && AlbumKey(a.Title) == AlbumKey(edition.Title) &&
+                Math.Abs(a.Tracks.Count - edition.Tracks.Count) <= 1)
+            : null;
+        return new(found, edition.Tracks.Count, review) { HiddenMissing = hidden };
+    }
+
+    private static Dictionary<int, OwnedTrack> Match(DiscographyEdition edition, IReadOnlyList<OwnedAlbum> albums, IEnumerable<DiscographyTrack> targets)
+    {
         var tracks = new Dictionary<int, OwnedTrack>();
         albums = albums.Where(a => edition.IsMusicBrainz || a.SourceEdition is null || a.SourceEdition == edition.SourceEdition || a.SourceEdition == edition.PreviousSourceEdition).ToList();
         var candidates = albums.Where(a => !edition.IsMusicBrainz || a.ReleaseMbid == edition.Id || a.GroupMbid == edition.GroupId ||
@@ -315,7 +357,7 @@ public static partial class DiscographyMatching
         var positioned = albums.Where(a => a.SourceEdition is not null && !edition.IsMusicBrainz)
             .SelectMany(a => a.Tracks).ToLookup(t => (t.Disc, t.Number));
         var used = new HashSet<long>();
-        foreach (var target in edition.Tracks)
+        foreach (var target in targets)
         {
             var known = positioned[(target.Disc, target.Number)].FirstOrDefault(t => !used.Contains(t.Id) && TrackKey(t.Title) == TrackKey(target.Title))
                 ?? albums.Where(a => edition.IsMusicBrainz || a.SourceEdition is null).SelectMany(a => a.Tracks).FirstOrDefault(t => !used.Contains(t.Id) &&
@@ -333,12 +375,7 @@ public static partial class DiscographyMatching
             }
         }
 
-        var review = edition.IsMusicBrainz && tracks.Count < edition.Tracks.Count
-            ? albums.FirstOrDefault(a => a.ReleaseMbid is null && a.GroupMbid is null &&
-                AlbumKey(a.Artist) == AlbumKey(edition.Artist) && AlbumKey(a.Title) == AlbumKey(edition.Title) &&
-                Math.Abs(a.Tracks.Count - edition.Tracks.Count) <= 1)
-            : null;
-        return new(tracks, edition.Tracks.Count, review);
+        return tracks;
     }
 
     public static IReadOnlyList<AlbumCandidate> Rank(DiscographyEdition edition, IEnumerable<AlbumCopy> copies) =>
@@ -386,25 +423,26 @@ public static partial class DiscographyMatching
             foreach (var target in edition.Tracks)
             {
                 var wanted = target.Artist ?? edition.Artist;
-                var query = new MatchQuery(target.Title, [wanted], target.DurationMs);
+                var query = new MatchQuery(ResultNormalizer.WithoutVersionMarks(target.Title), [wanted], target.DurationMs)
+                    { Version = RecordingMatcher.VersionOf(target.Title) };
                 var options = copy.Tracks.Where(t => !used.Contains(t.Index) &&
                     (MatchesDuration(target, t.DurationMs) ||
                      target.DurationMs is null && target.VideoId == t.Id ||
                      copy.Files && t.DurationMs is null)).ToList();
-                var match = options.FirstOrDefault(t => target.VideoId == t.Id);
+                var evidence = options.Select(t =>
+                {
+                    var separator = t.Title.IndexOf(" - ", StringComparison.Ordinal);
+                    var credited = copy.IsPlaylist && separator > 0 && AlbumKey(t.Title[..separator]) == AlbumKey(copy.Artist);
+                    var normalized = ResultNormalizer.Normalize(new(RawKind.Track, copy.Source, t.Id, t.Title, [copy.Artist], null,
+                        t.DurationMs, copy.Officiality) { ArtistIsChannel = credited, FilePath = copy.Files ? t.Title : null });
+                    var duration = t.DurationMs is null ? null : DurationMatches(target.DurationMs, t.DurationMs) ? t.DurationMs
+                        : target.DurationMs; // The recording duration already matched in the eligibility check.
+                    return new MatchCandidate<AlbumCopyTrack>(t, normalized.Title, normalized.Artists, duration) { Version = normalized.Version };
+                }).ToList();
+                var match = evidence.FirstOrDefault(c => target.VideoId == c.Item.Id && RecordingMatcher.Score(query, c).Identity > 0)?.Item;
                 if (match is null)
                 {
-                    var evidence = options.Select(t =>
-                    {
-                        var separator = t.Title.IndexOf(" - ", StringComparison.Ordinal);
-                        var credited = copy.IsPlaylist && separator > 0 && AlbumKey(t.Title[..separator]) == AlbumKey(copy.Artist);
-                        var normalized = ResultNormalizer.Normalize(new(RawKind.Track, copy.Source, t.Id, t.Title, [copy.Artist], null,
-                            t.DurationMs, copy.Officiality) { ArtistIsChannel = credited, FilePath = copy.Files ? t.Title : null });
-                        var duration = t.DurationMs is null ? null : DurationMatches(target.DurationMs, t.DurationMs) ? t.DurationMs
-                            : target.DurationMs; // The recording duration already matched in the eligibility check.
-                        return new MatchCandidate<AlbumCopyTrack>(t, normalized.Title, normalized.Artists, duration);
-                    }).ToList();
-                    var exact = evidence.Where(c => TrackKey(c.Title) == TrackKey(target.Title) &&
+                    var exact = evidence.Where(c => TrackKey(c.Title) == TrackKey(query.Title) &&
                         RecordingMatcher.ArtistSimilarity(query.Artists, c.Artists) >= 0.95 && RecordingMatcher.Score(query, c).Identity > 0)
                         .OrderBy(c => Math.Abs((c.Item.DurationMs ?? 0) - (target.DurationMs ?? target.RecordingDurationMs ?? 0)))
                         .ThenBy(c => c.Item.Index).FirstOrDefault();

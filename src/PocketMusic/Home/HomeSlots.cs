@@ -68,7 +68,7 @@ public sealed partial class HomeViewModel
     private void UpdateCollectionSlots()
     {
         void Update(HomeSection section, bool pending, bool present) =>
-            Publish(new(section, pending ? SlotState.Loading : present ? SlotState.Data : SlotState.Hint));
+            Publish(new(section, pending ? _readFailed ? SlotState.Error : SlotState.Loading : present ? SlotState.Data : SlotState.Hint));
         Update(HomeSection.Continue, Snapshot.ContinuePending, HasContinue);
         Update(HomeSection.Recent, Snapshot.RecentPending, HasRecent);
         Update(HomeSection.Favorites, !IsLoaded, HasFavorites);

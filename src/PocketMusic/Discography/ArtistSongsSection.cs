@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
-using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Playback;
@@ -166,9 +165,9 @@ internal sealed class ArtistSongsSection : StackPanel
     {
         var network = _pages.Network;
         var row = new NetworkTrackRow(card, network,
-            shown => NetworkTrackMenu.Show(this, shown, shown.Primary, network, _pages.Shell, _pages.Messages,
-                art => LoadCover(art, shown.Primary.Raw.ThumbnailUrl, art.Width)),
-            (shown, state) => NetworkTrackMenu.Act(this, shown, state, network, _pages.Messages, track => _ = PlayAsync(track, shown.Primary.Title)));
+            shown => NetworkTrackMenu.Show(this, shown, network, _pages.Shell, _pages.Messages,
+                (art, copy) => LoadCover(art, copy.Raw.ThumbnailUrl, art.Width)),
+            (shown, state) => NetworkTrackMenu.Act(this, shown, state, network, _pages.Messages, track => PlayAsync(track, shown.Primary.Title)));
         LoadCover(row.Cover, card.Primary.Raw.ThumbnailUrl, 48);
         return row;
     }
@@ -186,42 +185,6 @@ internal sealed class ArtistSongsSection : StackPanel
         }
     }
 
-    // The picture is read while its row is on the screen and let go with it.
-    private void LoadCover(Artwork target, string? url, double sizeDp)
-    {
-        if (url is null || _artwork is not { } artwork)
-            return;
-        CancellationTokenSource? loading = null;
-        target.AttachedToVisualTree += async (_, _) =>
-        {
-            loading?.Cancel();
-            var current = loading = new CancellationTokenSource();
-            var size = (int)Math.Ceiling(sizeDp * (TopLevel.GetTopLevel(target)?.RenderScaling ?? 1));
-            try
-            {
-                if (await artwork.LoadAsync(_pictures, url, size, current.Token) is not { } bytes)
-                    return;
-                var picture = await Task.Run(() =>
-                {
-                    using var stream = new MemoryStream(bytes);
-                    return Bitmap.DecodeToWidth(stream, size);
-                }, current.Token);
-                if (current.IsCancellationRequested)
-                    picture.Dispose();
-                else
-                    target.Source = picture;
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or ArgumentException or InvalidOperationException or NotSupportedException or IOException)
-            {
-                // The placeholder stays.
-            }
-        };
-        target.DetachedFromVisualTree += (_, _) =>
-        {
-            loading?.Cancel();
-            var picture = target.Source as IDisposable;
-            target.Source = null;
-            picture?.Dispose();
-        };
-    }
+    private void LoadCover(Artwork target, string? url, double sizeDp) =>
+        NetworkThumbnail.Bind(target, _artwork, _pictures, url, sizeDp);
 }

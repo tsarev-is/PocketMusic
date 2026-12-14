@@ -29,6 +29,7 @@ public sealed partial class HomeView
 
     private readonly Dictionary<HomeSection, SlotHost> _places = [];
     private readonly HashSet<HomeSection> _near = [];
+    private readonly Dictionary<(RadioArtist Artist, bool Large), Covered<ArtistCard>> _artistCards = [];
     private bool _large;
     private bool _recentNear;
     private bool _startupDelayElapsed;
@@ -178,12 +179,17 @@ public sealed partial class HomeView
         }
         shelf.ConfigureCards(section == HomeSection.ForYou ? 4 : 12,
             section is not HomeSection.Artists && slot.State == SlotState.Data);
+        if (section == HomeSection.Artists && slot.State == SlotState.Data)
+        {
+            SetCards(shelf, _artistCards, slot.Artists, Artist, artist => (artist, _large));
+            return;
+        }
+
         shelf.SetItems(slot.State switch
         {
             SlotState.Loading => Placeholders(slot),
             SlotState.Error => [new ShelfHint(Strings.Home_MixFailed, Strings.Retry, () => _ = _model.ReadSectionAsync(section))],
             SlotState.Hint => Empty(slot),
-            _ when section == HomeSection.Artists => slot.Artists.Select(Artist),
             _ => EditionCatalog.All.SelectMany(list => slot.Awaited.Contains(list) ? [Awaited(list)]
                 : slot.Editions.Where(state => state.List == list).Select(Control (state) => Edition(state, slot.Today, section != HomeSection.ForYou))),
         });
@@ -230,16 +236,19 @@ public sealed partial class HomeView
         return card;
     }
 
-    private ArtistCard Artist(RadioArtist artist)
+    private Covered<ArtistCard> Artist(RadioArtist artist)
     {
         var card = new ArtistCard(artist.Name, wrap: _large) { Width = 120, Name = "ArtistRadioCard" };
         AutomationProperties.SetName(card, Loc.Format(Strings.Home_ArtistRadio, artist.Name));
         card.Click += (_, _) => _model.PlayArtist(artist);
-        if (artist.ArtworkId is { } id) _ = LoadAsync(card.Picture, id);
-        card.MenuRequested += () => Menu(card, artist.Name, EditionTexts.Radio, picture => picture.Source = card.Picture.Source,
+        // The card may leave the shelf under the open menu: the menu reads a picture of its own.
+        card.MenuRequested += () => Menu(card, artist.Name, EditionTexts.Radio, picture =>
+            {
+                if (artist.ArtworkId is { } artwork) HomeArtwork.Bind(picture, () => ReadCoverAsync(artwork), bitmap => picture.Source = bitmap);
+            },
             Command(Strings.Home_PlayRadio, Icons.GraphicEq, () => _model.PlayArtist(artist)),
             Command(Strings.Home_OpenArtist, Icons.Person, () => _model.OpenArtist(artist)));
-        return card;
+        return Cover(card, card.Picture, artist.ArtworkId);
     }
 
     private EditionCard Edition(EditionState state, DateOnly today, bool wide)

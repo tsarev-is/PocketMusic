@@ -110,6 +110,36 @@ public sealed class ArtistFollowsTests
     }
 
     [Test]
+    public async Task DifferentMusicBrainzArtistsSharingAPageHaveIndependentSubscriptions()
+    {
+        await using var rig = await FollowRig.CreateAsync();
+        var first = new FollowTarget("Nirvana", Mbid: "us", Source: "YouTubeMusic", SourceId: "shared");
+        var second = first with { Mbid = "uk" };
+        var us = await rig.Follows.FollowAsync(first);
+        Assert.That(rig.Follows.Find(second), Is.Null);
+        var uk = await rig.Follows.FollowAsync(second);
+        Assert.That(uk.Id, Is.Not.EqualTo(us.Id));
+        Assert.That(uk.Mbid, Is.EqualTo("uk"));
+        Assert.That(uk.SourceId, Is.Null);
+        Assert.That(rig.Follows.Find(first)?.Id, Is.EqualTo(us.Id));
+        Assert.That(rig.Follows.Find(second)?.Id, Is.EqualTo(uk.Id));
+        Assert.That((await rig.Follows.FollowAsync(first with { Mbid = null })).Id, Is.EqualTo(us.Id));
+    }
+
+    [Test]
+    public async Task TransferredChannelCannotOverrideAConflictingMusicBrainzArtist()
+    {
+        await using var rig = await FollowRig.CreateAsync();
+        var first = await rig.Follows.FollowAsync(new FollowTarget("Nirvana", Mbid: "us"));
+        await rig.Metadata.Library.Writer.ExecuteAsync(c => c.Execute(
+            "INSERT INTO transfer_follow_channel VALUES(@id,'shared')", ("@id", first.Id)));
+        var second = await rig.Follows.FollowAsync(new FollowTarget("Nirvana", Mbid: "uk", Source: "YouTubeMusic", SourceId: "shared"));
+        Assert.That(second.Id, Is.Not.EqualTo(first.Id));
+        Assert.That(second.Mbid, Is.EqualTo("uk"));
+        Assert.That(second.SourceId, Is.Null);
+    }
+
+    [Test]
     public async Task ArtistsOfOneNameWithOtherIdentifiersAreDistinctSubscriptions()
     {
         await using var rig = await FollowRig.CreateAsync();

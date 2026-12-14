@@ -5,7 +5,6 @@ using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
-using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
@@ -388,7 +387,7 @@ public sealed class SoundCloudAccountView : Grid
     private readonly AvaloniaList<object> _rows = [];
     private readonly ItemsControl _list;
     private readonly ScrollViewer _scroll;
-    private CancellationTokenSource _life = new();
+    private CancellationTokenSource? _life;
 
     /// <summary>
     /// Creates the view.
@@ -422,8 +421,8 @@ public sealed class SoundCloudAccountView : Grid
         // The next page is read when the end of the list comes into view.
         _scroll.ScrollChanged += (_, _) =>
         {
-            if (_model.HasMore && _scroll.Offset.Y + _scroll.Viewport.Height >= _scroll.Extent.Height - 400)
-                _ = _model.LoadMoreAsync(_life.Token);
+            if (_life is { } life && _model.HasMore && _scroll.Offset.Y + _scroll.Viewport.Height >= _scroll.Extent.Height - 400)
+                _ = _model.LoadMoreAsync(life.Token);
         };
         _model.Tracks.CollectionChanged += (_, e) =>
         {
@@ -438,20 +437,25 @@ public sealed class SoundCloudAccountView : Grid
             else
                 Build();
         };
+        AttachedToVisualTree += (_, _) =>
+        {
+            _life = new CancellationTokenSource();
+            // A reading that the page cancelled when it went away starts again; a reading that runs is shared.
+            if (_model.State is SoundCloudAccountState.Loading or SoundCloudAccountState.Failed)
+                _ = _model.LoadAsync(_life.Token);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            var life = _life;
+            _life = null;
+            life?.Cancel();
+            life?.Dispose();
+        };
         ViewLifetime.Observe(this, model, property =>
         {
             if (property is null or nameof(SoundCloudAccountViewModel.State))
                 Build();
         });
-        AttachedToVisualTree += (_, _) =>
-        {
-            if (_life.IsCancellationRequested)
-                _life = new CancellationTokenSource();
-            // A reading that the page cancelled when it went away starts again; a reading that runs is shared.
-            if (_model.State is SoundCloudAccountState.Loading or SoundCloudAccountState.Failed)
-                _ = _model.LoadAsync(_life.Token);
-        };
-        DetachedFromVisualTree += (_, _) => _life.Cancel();
     }
 
     /// <summary>
@@ -593,26 +597,10 @@ public sealed class SoundCloudAccountView : Grid
         return row;
     }
 
-    // The button of a row acts by the state of its track, as in the search: a track the collection has plays, a download that waits for
-    // the owner opens «Загрузки», a track that is not there is downloaded.
-    private void Act(TrackCard card, NetworkDownloadState state)
-    {
-        switch (state.Phase)
-        {
-            case NetworkPhase.Idle when _actions is not null && NetworkSearchActions.CanDownload(card.Primary):
-                _ = _actions.DownloadAsync(card.Primary);
-                break;
-            case NetworkPhase.Done when state.TrackId is { } track:
-                _ = PlayAsync(track);
-                break;
-            case NetworkPhase.Held when state.JobId is { } held:
-                _actions?.AskMobile(held);
-                break;
-            case NetworkPhase.Choice or NetworkPhase.Blocked:
-                _actions?.OpenDownloads();
-                break;
-        }
-    }
+    private SnackbarQueue? Messages => _shell?.Snackbars ?? _services.GetService<SnackbarQueue>();
+
+    private void Act(TrackCard card, NetworkDownloadState state) =>
+        NetworkTrackMenu.Act(this, card, state, _actions, Messages, PlayAsync, chooseInDownloads: true);
 
     private async Task PlayAsync(long track)
     {
@@ -631,74 +619,10 @@ public sealed class SoundCloudAccountView : Grid
 
     private void ShowActions(TrackCard card)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host ||
-            (_shell?.Snackbars ?? _services.GetService<SnackbarQueue>()) is not { } messages)
-            return;
-        var actions = _actions;
-        var copy = card.Primary;
-        var available = NetworkSearchActions.CanDownload(copy);
-        var list = new List<MenuAction>
-        {
-            new(OnlineSearchTexts.Download, Icons.Download, () =>
-            {
-                _ = actions!.DownloadAsync(copy);
-                return null;
-            }, actions is not null && available && card.Owned.State != OwnedState.Yes),
-            new(OnlineSearchTexts.Preview, Icons.PlayArrow, () =>
-            {
-                _ = actions!.PreviewAsync(copy);
-                return null;
-            }, actions?.CanPreview(copy) == true),
-            new(OnlineSearchTexts.OpenInSoundCloud, Icons.Share, () =>
-            {
-                actions!.OpenPage(copy.Raw.PageUrl);
-                return null;
-            }, actions is not null && copy.Raw.PageUrl is not null && copy.Raw.OriginalOnSite),
-            FindElsewhere.Action(FindElsewhere.ForResult(copy.Raw, copy.Artists.FirstOrDefault() ?? _model.Name, copy.Title), _shell),
-        };
-        var note = OnlineSearchTexts.RestrictionText(copy.Raw.Restriction) ?? (copy.Raw.OriginalOnSite ? OnlineSearchTexts.OriginalOnSite : null);
-        host.Show(ActionMenu.Create(copy.Title, "SoundCloud · " + _model.Name + (note is null ? "" : "\n" + note), null, [list], host, messages,
-            NetworkTrackRow.Placeholder(copy.Raw)));
+        if (Messages is { } messages)
+            NetworkTrackMenu.Show(this, card, _actions, _shell, messages, accountName: _model.Name);
     }
 
-    // The picture of a realized row: read when the row is shown, released when the list lets the row go.
-    private void Load(Artwork target, string? url, double sizeDp)
-    {
-        if (url is null || _artwork is null)
-            return;
-        CancellationTokenSource? loading = null;
-        target.AttachedToVisualTree += async (_, _) =>
-        {
-            loading?.Cancel();
-            var current = loading = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
-            try
-            {
-                var scale = TopLevel.GetTopLevel(target)?.RenderScaling ?? 1;
-                if (await _artwork.LoadAsync(_model.Intent, url, (int)Math.Ceiling(sizeDp * scale), current.Token) is not { } bytes
-                    || current.IsCancellationRequested)
-                    return;
-                using var stream = new MemoryStream(bytes);
-                Release(target);
-                target.Source = new Bitmap(stream);
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or ArgumentException or InvalidOperationException or NotSupportedException or IOException)
-            {
-                // The placeholder stays.
-            }
-        };
-        target.DetachedFromVisualTree += (_, _) =>
-        {
-            loading?.Cancel();
-            Release(target);
-        };
-    }
-
-    private static void Release(Artwork target)
-    {
-        if (target.Source is Bitmap bitmap)
-        {
-            target.Source = null;
-            bitmap.Dispose();
-        }
-    }
+    private void Load(Artwork target, string? url, double sizeDp) =>
+        NetworkThumbnail.Bind(target, _artwork, _model.Intent, url, sizeDp, () => _life?.Token ?? new CancellationToken(canceled: true));
 }

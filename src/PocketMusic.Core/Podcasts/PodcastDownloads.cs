@@ -103,15 +103,33 @@ public sealed class PodcastDownloads
     public async Task<bool> EnqueueAsync(Episode item)
     {
         var grant = _services.Podcasts.Start(OutboundOperation.PodcastEpisode) ?? throw new OutboundServiceDisabledException();
-        await _store.Writer.ExecuteAsync(c =>
+        var queued = await _store.Writer.ExecuteAsync(c =>
         {
             if (!_services.Podcasts.IsCurrent(c, grant.GrantEpoch))
                 throw new OutboundServiceDisabledException();
+            // The screen may still have the episode from before the last download finished.
+            var completed = c.Scalar<string>("SELECT path FROM podcast_download WHERE episode_id=@id AND state='done'", ("@id", item.Id));
+            if (completed is not null)
+            {
+                try
+                {
+                    if (!Directory.Exists(_store.DirectoryPath) || AtomicRename.DestinationExists(completed))
+                        return false;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Storage trouble is not evidence that the file was removed.
+                    return false;
+                }
+                c.Execute("DELETE FROM podcast_download WHERE episode_id=@id AND state='done'", ("@id", item.Id));
+            }
             return c.Execute("""
                 INSERT INTO podcast_download VALUES(@id,@path,0,'queued',NULL,@epoch,NULL)
-                ON CONFLICT(episode_id) DO UPDATE SET state='queued' WHERE state IN ('paused','failed') AND grant_epoch=@epoch
-                """, ("@id", item.Id), ("@path", PathOf(item)), ("@epoch", grant.GrantEpoch));
+                ON CONFLICT(episode_id) DO UPDATE SET state='queued' WHERE state IN ('paused','failed','queued') AND grant_epoch=@epoch
+                """, ("@id", item.Id), ("@path", PathOf(item)), ("@epoch", grant.GrantEpoch)) == 1;
         }).ConfigureAwait(false);
+        if (!queued)
+            return false;
         Changed?.Invoke();
         return _work is null || _work.ScheduleDownloads(Wifi ? DownloadNetwork.Unmetered : DownloadNetwork.Any, item.Size) == ScheduleResult.Accepted;
     }

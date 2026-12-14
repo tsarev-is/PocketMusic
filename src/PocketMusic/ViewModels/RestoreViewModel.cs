@@ -13,13 +13,48 @@ namespace PocketMusic.ViewModels;
 /// <summary>
 /// One snapshot in the list of the restore screen.
 /// </summary>
-/// <param name="Entry">
+/// <param name="entry">
 /// The snapshot.
 /// </param>
-/// <param name="Label">
-/// Date, number of tracks and the state of the snapshot.
+/// <param name="choose">
+/// Called when the owner chooses it.
 /// </param>
-public sealed record SnapshotItem(SnapshotEntry Entry, string Label);
+public sealed class SnapshotItem(SnapshotEntry entry, Action<SnapshotItem> choose) : ObservableObject
+{
+    private bool _isChosen;
+
+    /// <summary>
+    /// The snapshot.
+    /// </summary>
+    public SnapshotEntry Entry => entry;
+
+    /// <summary>
+    /// When it was made.
+    /// </summary>
+    public string Title { get; } = SettingsText.SnapshotDate(entry, TimeZoneInfo.Local);
+
+    /// <summary>
+    /// Its size, the number of tracks and, when it cannot be used, the reason.
+    /// </summary>
+    public string Details { get; } = SettingsText.SnapshotDetails(entry);
+
+    /// <summary>
+    /// Both lines as one, for a screen reader.
+    /// </summary>
+    public string Label { get; } = SettingsText.SnapshotLabel(entry, TimeZoneInfo.Local);
+
+    /// <summary>
+    /// Whether this is the snapshot to restore.
+    /// </summary>
+    public bool IsChosen
+    {
+        get => _isChosen;
+        set
+        {
+            if (SetProperty(ref _isChosen, value) && value) choose(this);
+        }
+    }
+}
 
 /// <summary>
 /// The restore screen: the choice of a snapshot, the preview, the password sheet, the progress and the errors. Nothing is
@@ -32,17 +67,21 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
     private readonly ILogger<RestoreViewModel> _logger;
     private int _previewVersion;
 
+    // The snapshot the password is asked for: the answer belongs to it, whatever is selected by then.
+    private SnapshotItem? _passwordFor;
+
     [ObservableProperty]
     private bool _isOpen;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRestore))]
+    [NotifyPropertyChangedFor(nameof(CanRestore), nameof(CanChoose))]
     private bool _isBusy;
 
     [ObservableProperty]
     private bool _isLoading;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanChoose))]
     private bool _isPasswordSheetOpen;
 
     [ObservableProperty]
@@ -119,6 +158,11 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
     /// </summary>
     public bool CanRestore => !IsBusy && Selected?.Entry.Open is { IsOk: true } && PreviewMatchesSelection;
 
+    /// <summary>
+    /// Whether another snapshot can be chosen: not while one is being restored or waits for its password.
+    /// </summary>
+    public bool CanChoose => !IsBusy && !IsPasswordSheetOpen;
+
     private bool PreviewMatchesSelection => Preview is { } preview && Selected is { } selected && preview.Snapshot.Id == selected.Entry.Id;
 
     /// <summary>
@@ -150,13 +194,14 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
         IsOpen = true;
         IsLoading = true;
         ErrorText = null;
+        Selected = null;
         Snapshots.Clear();
         try
         {
             var entries = listed ?? await _service.FindSnapshotsAsync();
             foreach (var entry in entries)
             {
-                Snapshots.Add(new SnapshotItem(entry, LabelOf(entry)));
+                Snapshots.Add(new SnapshotItem(entry, item => Selected = item));
             }
 
             var pick = preferred is null
@@ -210,6 +255,11 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
 
     partial void OnSelectedChanged(SnapshotItem? value)
     {
+        foreach (var item in Snapshots)
+        {
+            item.IsChosen = item == value;
+        }
+
         // The numbers and warnings of the previous choice go at once: until the new preview is in, nothing can be restored.
         ClearPreview();
         _ = LoadPreviewAsync(value);
@@ -219,6 +269,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
     {
         if (!value)
         {
+            _passwordFor = null;
             IsHistoryWarningVisible = false;
         }
     }
@@ -226,18 +277,25 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
     [RelayCommand]
     private Task RestoreAsync()
     {
-        return RunAsync(password: null, includeHistory: Preview?.HasPrivatePart == true);
+        return Selected is { } selected && PreviewMatchesSelection
+            ? RunAsync(selected, password: null, includeHistory: Preview!.HasPrivatePart)
+            : Task.CompletedTask;
     }
 
     [RelayCommand]
     private Task SubmitPasswordAsync(string? password)
     {
-        return string.IsNullOrEmpty(password) ? Task.CompletedTask : RunAsync(password, includeHistory: true);
+        return string.IsNullOrEmpty(password) || _passwordFor is not { } item ? Task.CompletedTask : RunAsync(item, password, includeHistory: true);
     }
 
     [RelayCommand]
     private Task RestoreWithoutHistoryAsync()
     {
+        if (_passwordFor is not { } item)
+        {
+            return Task.CompletedTask;
+        }
+
         if (!IsHistoryWarningVisible)
         {
             // The first press only says what is lost; the second one restores.
@@ -248,7 +306,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
         IsHistoryWarningVisible = false;
         IsPasswordSheetOpen = false;
         PasswordError = null;
-        return RunAsync(password: null, includeHistory: false);
+        return RunAsync(item, password: null, includeHistory: false);
     }
 
     [RelayCommand]
@@ -264,9 +322,9 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
         HandleBack();
     }
 
-    private async Task RunAsync(string? password, bool includeHistory)
+    private async Task RunAsync(SnapshotItem item, string? password, bool includeHistory)
     {
-        if (Selected is not { } selected || IsBusy || !PreviewMatchesSelection)
+        if (IsBusy)
         {
             return;
         }
@@ -279,7 +337,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
         RestoreStatus status;
         try
         {
-            status = await _service.RestoreAsync(selected.Entry, password, includeHistory, progress);
+            status = await _service.RestoreAsync(item.Entry, password, includeHistory, progress);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -305,10 +363,12 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
                 break;
             case RestoreStatus.PasswordRequired:
                 PasswordError = null;
+                _passwordFor = item;
                 IsPasswordSheetOpen = true;
                 break;
             case RestoreStatus.WrongPassword:
                 PasswordError = DataSafetyTexts.WrongPassword;
+                _passwordFor = item;
                 IsPasswordSheetOpen = true;
                 break;
             case RestoreStatus.Corrupt:
@@ -378,10 +438,14 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
         catch (Exception exception) when (exception is BackupCorruptException or IOException or UnauthorizedAccessException)
         {
             _logger.LogWarning(exception, "The preview could not be built.");
+            if (version != _previewVersion)
+            {
+                return;
+            }
+
             ClearPreview();
             Warnings.Add(DataSafetyTexts.Corrupt);
         }
-
     }
 
     private void ClearPreview()
@@ -405,8 +469,6 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
             _ => DataSafetyTexts.StageSwitching,
         };
     }
-
-    private static string LabelOf(SnapshotEntry entry) => SettingsText.SnapshotLabel(entry, TimeZoneInfo.Local);
 
     private sealed class SynchronousProgress(Action<RestoreProgress> handler) : IProgress<RestoreProgress>
     {

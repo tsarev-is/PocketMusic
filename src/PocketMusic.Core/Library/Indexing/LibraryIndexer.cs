@@ -856,21 +856,23 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// <summary>
     /// The track a new file is another copy of: same key and at least one copy still available. A track whose every
     /// file is missing, or vanished in the running scan, is not a copy target: a non-identical file with its key is a
-    /// new track (the old one keeps «файл отсутствует»).
+    /// new track (the old one keeps «файл отсутствует»). A hidden track is: the owner hid this place of the album, and a
+    /// new file must not bring it back to the lists.
     /// </summary>
     private static long? FindTrack(SqliteConnection c, long? releaseId, TrackDescriptor descriptor, TagSnapshot tags, long fileId, IReadOnlyCollection<long>? vanished)
     {
         if (releaseId is { } release)
         {
-            return CopyTargets(c, "t.release_id = @r AND coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t", fileId, vanished,
-                ("@r", release), ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm))
-                .Select(t => (long?)t.Track).FirstOrDefault();
+            return Attachable(c,
+                CopyTargets(c, "t.release_id = @r AND coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t", fileId, vanished,
+                    ("@r", release), ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm)),
+                targets => targets.Select(t => (long?)t.Track).FirstOrDefault());
         }
 
-        return SameSong(
+        return Attachable(c,
             CopyTargets(c, $"t.release_id IS NULL AND t.title_norm = @t AND {OfFirstArtist(c)}", fileId, vanished,
                 ("@t", descriptor.TitleNorm), ("@a", descriptor.Artists[0].NameNorm)),
-            descriptor, tags);
+            targets => SameSong(targets, descriptor, tags));
     }
 
     /// <summary>
@@ -879,7 +881,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// </summary>
     private static long? FindTrackByFacts(SqliteConnection c, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long fileId, IReadOnlyCollection<long>? vanished)
     {
-        return SameSong(
+        return Attachable(c,
             CopyTargets(c,
                 $"""
                 coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t AND {OfFirstArtist(c)}
@@ -889,29 +891,52 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 """, fileId, vanished,
                 ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm), ("@a", descriptor.Artists[0].NameNorm),
                 ("@al", facts.AlbumNorm)),
-            descriptor, tags);
+            targets => SameSong(targets, descriptor, tags));
     }
 
-    // The tracks with the key that still have another file, with the identifiers of the song and of its first artist.
-    private static List<(long Track, string? Recording, string? Artist)> CopyTargets(
+    // A track with the key of a new file, with the identifiers of the song and of its first artist.
+    private sealed record CopyTarget(long Track, string? Recording, string? Artist, bool Available, bool Hidden);
+
+    private static List<CopyTarget> CopyTargets(
         SqliteConnection c, string condition, long fileId, IReadOnlyCollection<long>? vanished, params (string, object?)[] parameters) =>
         c.Query(
             $"""
-            SELECT t.id, rec.mbid, a.mbid, cf.id FROM track t
+            SELECT t.id, rec.mbid, a.mbid, t.hidden_at IS NOT NULL, cf.id FROM track t
             JOIN recording rec ON rec.id = t.recording_id
             LEFT JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary' AND ra.position = 0
             LEFT JOIN artist a ON a.id = ra.artist_id
-            JOIN track_file ctf ON ctf.track_id = t.id JOIN file cf ON cf.id = ctf.file_id
-            WHERE t.state = 'active' AND cf.publish_state = 'published' AND cf.id <> @f AND {condition}
+            LEFT JOIN track_file ctf ON ctf.track_id = t.id AND ctf.file_id <> @f
+            LEFT JOIN file cf ON cf.id = ctf.file_id AND cf.publish_state = 'published'
+            WHERE t.state = 'active' AND {condition}
             ORDER BY t.id
             """,
-            r => (Track: r.GetInt64(0), Recording: r.GetStringOrNull(1), Artist: r.GetStringOrNull(2), File: r.GetInt64(3)),
+            r => (Track: r.GetInt64(0), Recording: r.GetStringOrNull(1), Artist: r.GetStringOrNull(2), Hidden: r.GetBoolean(3), File: r.GetInt64OrNull(4)),
             [.. parameters, ("@f", fileId)])
-            .Where(t => vanished?.Contains(t.File) != true).Select(t => (t.Track, t.Recording, t.Artist)).Distinct().ToList();
+            .GroupBy(t => t.Track)
+            .Select(g => new CopyTarget(g.Key, g.First().Recording, g.First().Artist, g.Any(t => t.File is { } file && vanished?.Contains(file) != true), g.First().Hidden))
+            .ToList();
+
+    // A track that still has a file, else a hidden one. Which of several fits is chosen by the caller.
+    private static long? Attachable(SqliteConnection c, List<CopyTarget> targets, Func<IReadOnlyList<CopyTarget>, long?> choose)
+    {
+        if (choose(targets.Where(t => t.Available).ToList()) is { } available)
+        {
+            return available;
+        }
+
+        if (choose(targets.Where(t => t.Hidden).ToList()) is not { } hidden)
+        {
+            return null;
+        }
+
+        // Its own files are gone: the new one takes their place.
+        c.Execute("UPDATE track_file SET is_primary = 0 WHERE track_id = @t", ("@t", hidden));
+        return hidden;
+    }
 
     // The name of an artist and of a song is no identity: two groups of one name may have songs of one name. A known identifier decides,
     // and a file that fits several artists of the name is a track of its own.
-    private static long? SameSong(List<(long Track, string? Recording, string? Artist)> targets, TrackDescriptor descriptor, TagSnapshot tags)
+    private static long? SameSong(IReadOnlyList<CopyTarget> targets, TrackDescriptor descriptor, TagSnapshot tags)
     {
         static bool Conflict(string? a, string? b) => a is not null && b is not null && a != b;
         var artist = descriptor.Artists[0].Mbid;

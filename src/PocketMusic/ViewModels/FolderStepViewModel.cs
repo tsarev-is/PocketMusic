@@ -34,6 +34,13 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowNothingFound))]
     private bool _awaitingSearch;
 
+    /// <summary>
+    /// Whether the search broke off before it found anything: the step stays and offers to try again.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowNothingFound), nameof(ShowDone))]
+    private bool _searchFailed;
+
     private bool _firstRunChecked;
 
     [ObservableProperty]
@@ -112,9 +119,9 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     public string Title => ImportTexts.FoldersTitle;
 
     /// <summary>
-    /// «Ищем музыку на телефоне...».
+    /// What the search does and what skipping it means, shown before it starts.
     /// </summary>
-    public string SearchingText => ImportTexts.Searching;
+    public string SearchHintText => ImportTexts.SearchHint;
 
     /// <summary>
     /// The line over the list of folders.
@@ -144,7 +151,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Whether the search ended and found nothing; the first run leaves the step by itself then.
     /// </summary>
-    public bool ShowNothingFound => IsVisible && !AwaitingSearch && !IsSearching && !ReadDenied && Folders.Count == 0;
+    public bool ShowNothingFound => IsVisible && !AwaitingSearch && !IsSearching && !ReadDenied && !SearchFailed && Folders.Count == 0;
 
     /// <summary>
     /// Whether «Готово» is shown: the rescan found nothing.
@@ -282,6 +289,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         _search?.Dispose();
         _search = new CancellationTokenSource();
         ReadDenied = false;
+        SearchFailed = false;
         Folders.Clear();
         SpaceWarning = string.Empty;
         CanStart = false;
@@ -289,6 +297,12 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         IsSearching = !AwaitingSearch;
         IsVisible = true;
         if (!AwaitingSearch) _ = SearchAsync(_search.Token);
+    }
+
+    [RelayCommand]
+    private void Retry()
+    {
+        if (SearchFailed) Begin();
     }
 
     [RelayCommand]
@@ -326,6 +340,8 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogError(exception, "The search for music failed.");
+            UiThread.Post(() => SearchBroke(token));
+            return;
         }
 
         // Posted, never run in place: when the search finished before the awaiting code got here, this continuation is on the UI
@@ -345,6 +361,19 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowHint));
         OnPropertyChanged(nameof(ShowNothingFound));
         OnPropertyChanged(nameof(ShowDone));
+    }
+
+    // Nothing found by a search that failed is no answer: the first run must not remember it. The folders found before the failure
+    // can be imported as usual.
+    private void SearchBroke(CancellationToken token)
+    {
+        if (token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        SearchFailed = Folders.Count == 0;
+        IsSearching = false;
     }
 
     private void SearchEnded(CancellationToken token)

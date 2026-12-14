@@ -60,6 +60,19 @@ END;
 CREATE TRIGGER joint_credit_release_removed AFTER DELETE ON release BEGIN
     INSERT OR IGNORE INTO search_dirty (kind, id) VALUES ('artist-credit', OLD.album_artist_id);
 END;
+-- The number of tracks on its own albums tells a group from a joint credit.
+CREATE TRIGGER joint_credit_track AFTER INSERT ON track WHEN NEW.release_id IS NOT NULL BEGIN
+    INSERT OR IGNORE INTO search_dirty (kind, id) SELECT 'artist-credit', album_artist_id FROM release
+        WHERE id = NEW.release_id AND album_artist_id IN (SELECT credit_id FROM credit_name);
+END;
+CREATE TRIGGER joint_credit_track_changed AFTER UPDATE OF release_id, state ON track WHEN NEW.release_id IS NOT OLD.release_id OR NEW.state <> OLD.state BEGIN
+    INSERT OR IGNORE INTO search_dirty (kind, id) SELECT 'artist-credit', album_artist_id FROM release
+        WHERE id IN (NEW.release_id, OLD.release_id) AND album_artist_id IN (SELECT credit_id FROM credit_name);
+END;
+CREATE TRIGGER joint_credit_track_removed AFTER DELETE ON track WHEN OLD.release_id IS NOT NULL BEGIN
+    INSERT OR IGNORE INTO search_dirty (kind, id) SELECT 'artist-credit', album_artist_id FROM release
+        WHERE id = OLD.release_id AND album_artist_id IN (SELECT credit_id FROM credit_name);
+END;
 CREATE TRIGGER joint_credit_alias AFTER INSERT ON artist_alias BEGIN
     INSERT OR IGNORE INTO search_dirty (kind, id) SELECT 'artist-credit', id FROM artist WHERE mbid = NEW.mbid;
 END;

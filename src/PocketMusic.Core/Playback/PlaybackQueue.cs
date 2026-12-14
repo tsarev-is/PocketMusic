@@ -219,6 +219,47 @@ public sealed record PlaybackQueue
     }
 
     /// <summary>
+    /// Removes every occurrence of the supplied tracks: from the history, from the upcoming entries and the current one.
+    /// </summary>
+    /// <param name="tracks">
+    /// The track IDs.
+    /// </param>
+    /// <param name="keep">
+    /// The entry that stays even when its track is one of them.
+    /// </param>
+    /// <returns>
+    /// The queue. When its current entry is removed, the next one takes its place, or the first one of a queue that repeats; at the end of the
+    /// queue the last one left before it.
+    /// </returns>
+    public PlaybackQueue Remove(IReadOnlySet<long> tracks, long? keep = null)
+    {
+        bool Stays(QueueEntry entry) => entry.EntryId == keep || !tracks.Contains(entry.TrackId);
+        if (Entries.All(Stays))
+            return this;
+
+        var entries = Entries.Where(Stays).ToImmutableArray();
+        var index = History.Count(Stays);
+        if (CurrentIndex < 0 || Stays(Entries[CurrentIndex]))
+            return this with { Entries = entries, CurrentIndex = CurrentIndex < 0 ? CurrentIndex : index };
+
+        return this with
+        {
+            Entries = entries,
+            CurrentIndex = index < entries.Length ? index : EndsWithout(tracks) ? entries.Length - 1 : 0,
+            Source = entries.IsEmpty ? null : Source,
+            StopAfterCurrent = false,
+            UserSelectedEntryId = null,
+        };
+    }
+
+    /// <summary>
+    /// Whether nothing is left to play after the current entry once these tracks are removed.
+    /// </summary>
+    internal bool EndsWithout(IReadOnlySet<long> tracks) =>
+        !Upcoming.Any(entry => !tracks.Contains(entry.TrackId)) &&
+        (StopAfterCurrent || Repeat != RepeatMode.All || Entries.All(entry => tracks.Contains(entry.TrackId)));
+
+    /// <summary>
     /// Moves an upcoming entry and adopts the destination part.
     /// </summary>
     public PlaybackQueue Move(int from, int to)

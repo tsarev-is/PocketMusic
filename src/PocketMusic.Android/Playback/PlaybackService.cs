@@ -441,6 +441,17 @@ public sealed class PlaybackService : PlaybackLibraryService
         _widgetStart = startId;
         _handler.RemoveCallbacks(_widgetStartCheck);
         _handler.PostDelayed(_widgetStartCheck, (long)WidgetStartLimit.TotalMilliseconds);
+        // Pausing a station releases its media item. Only an explicit press can reopen it, never system resumption.
+        if (_restored && _engine.State.Radio is { } radio && Lead.MediaItemCount == 0)
+        {
+            _fader.Drop();
+            if (radio.Wanted)
+                _engine.Pause();
+            else
+                _engine.Play();
+            return StartCommandResult.NotSticky;
+        }
+
         using var key = new global::Android.Views.KeyEvent(global::Android.Views.KeyEventActions.Down, global::Android.Views.Keycode.MediaPlayPause);
         using var press = new Intent(this, typeof(PlaybackService)).SetAction(Intent.ActionMediaButton)!.PutExtra(Intent.ExtraKeyEvent, key);
         return base.OnStartCommand(press, flags, startId);
@@ -567,16 +578,21 @@ public sealed class PlaybackService : PlaybackLibraryService
         base.OnDestroy();
     }
 
-    internal Task HandleCommandAsync(PlaybackSessionCommand command, Bundle args) =>
-        WithSnapshot(() =>
+    internal Task<bool> HandleCommandAsync(PlaybackSessionCommand command, Bundle args)
+    {
+        // A cold start can await several reads. Order choices by the press, before any of them can finish.
+        var selection = command.BeginSelection(_requests);
+        return WithSnapshot(() =>
         {
+            if (selection.IsCancellationRequested)
+                return Task.FromResult(true);
             // A skip, a seek or a pause still waiting for its soft fade belongs to the queue these commands replace.
-            if (command is PlaybackSessionCommand.PlayContext or PlaybackSessionCommand.ReplaceQueue or PlaybackSessionCommand.Reset
-                or PlaybackSessionCommand.JumpTo or PlaybackSessionCommand.StartPreview or PlaybackSessionCommand.EndPreview
-                or PlaybackSessionCommand.Undo)
+            if (selection.CanBeCanceled && command != PlaybackSessionCommand.StartEpisode ||
+                command is PlaybackSessionCommand.Reset or PlaybackSessionCommand.EndPreview or PlaybackSessionCommand.Undo)
                 _fader.Drop();
-            return HandleCommandCoreAsync(command, args);
+            return HandleCommandCoreAsync(command, args, selection);
         }).Unwrap();
+    }
 
     private static PreviewItem ReadPreview(Bundle args)
     {
@@ -620,7 +636,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         };
     }
 
-    private async Task HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args)
+    private async Task<bool> HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args, CancellationToken selection)
     {
         var entry = args.GetLong("entry");
         var tracks = args.GetLongArray("tracks") ?? [];
@@ -635,11 +651,9 @@ public sealed class PlaybackService : PlaybackLibraryService
                     _engine.Next();
                 else
                     _engine.Previous();
-                await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
-                break;
+                return await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
             case PlaybackSessionCommand.PlayContext:
             case PlaybackSessionCommand.ReplaceQueue:
-                _requests.Supersede();
                 var source = new QueueSource(args.GetString("sourceType") ?? "tracks", args.GetString("sourceId"), args.GetString("sourceTitle"));
                 _engine.PlayContext(
                     new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle"), args.GetLong("positionMs"), args.GetString("originSurface"), args.GetIntArray("sourceIndices"),
@@ -672,22 +686,19 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _engine.SetAutoplay(args.GetBoolean("enabled"));
                 break;
             case PlaybackSessionCommand.Reset:
-                _requests.Supersede();
                 _engine.Reset();
-                await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
+                var saved = await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
                 await _journal.FlushAsync().ConfigureAwait(false);
                 await _resumePoints.FlushAsync().ConfigureAwait(false);
-                break;
+                return saved;
             case PlaybackSessionCommand.SkipForReaction:
                 // «Не нравится» skips like the next button: with the soft fade, and only if the track still plays when it ends.
                 Fade(SoftFadeKind.Skip, engine => engine.SkipForReaction(entry));
                 break;
             case PlaybackSessionCommand.JumpTo:
-                _requests.Supersede();
                 _engine.JumpTo(entry);
                 break;
             case PlaybackSessionCommand.StartPreview:
-                _requests.Supersede();
                 _engine.StartPreview(ReadPreview(args));
                 break;
             case PlaybackSessionCommand.ReplacePreview:
@@ -699,10 +710,19 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.StartEpisode:
                 var episodeId = args.GetString("episode");
                 var segment = (PodcastSegment)args.GetInt("segment");
-                var episodes = await _podcasts.EpisodesAsync().ConfigureAwait(false);
+                List<Episode> episodes;
+                try
+                {
+                    episodes = await _podcasts.EpisodesAsync(selection).ConfigureAwait(false);
+                }
+                catch (System.OperationCanceledException) when (selection.IsCancellationRequested)
+                {
+                    break;
+                }
                 await OnMain(() =>
                 {
-                    if (episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected && (_consents.Podcasts.Enabled || selected.Downloaded))
+                    if (!selection.IsCancellationRequested && episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected &&
+                        (_consents.Podcasts.Enabled || selected.Downloaded))
                     {
                         _fader.Drop();
                         _engine.StartEpisode(selected, EpisodeQueue.For(episodes, segment, selected.PodcastId)
@@ -788,6 +808,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             default:
                 throw new ArgumentOutOfRangeException(nameof(command));
         }
+        return true;
     }
 
     internal Task<MediaSession.MediaItemsWithStartPosition> ResumeAsync(bool isForPlayback) =>
@@ -925,6 +946,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         if (_session is null || _buttons == buttons)
             return;
         _buttons = buttons;
+        if (!buttons.CanChangeModes)
+        {
+            SessionButtons.Clear(_session);
+            return;
+        }
         SessionButtons.Show(_session, buttons.CanLike, buttons.Liked, buttons.Liked ? CarTexts.Unlike : CarTexts.Like,
             buttons.Shuffle, buttons.Shuffle ? CarTexts.ShuffleOff : CarTexts.ShuffleOn,
             (int)buttons.Repeat, state.Queue.NextRepeat() switch
@@ -1065,8 +1091,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     {
         foreach (var forwarding in _forwarding)
         {
-            forwarding.UpdateModes(state.Queue.Shuffle, (int)state.Queue.Repeat);
-            forwarding.UpdateStationSkips(state.Episode is not null || state.Radio is { CanSkip: true });
+            forwarding.UpdateModes(state.IsQueueActive, state.Queue.Shuffle, (int)state.Queue.Repeat,
+                state.Episode is not null || state.Radio is { CanSkip: true });
         }
         ShowButtons(state);
         _stream.Publish(sender, state);

@@ -15,7 +15,7 @@ internal sealed class SoundAnalysisView : UserControl
 {
     private readonly SoundAnalysisViewModel _model;
     private readonly SettingsRow _status = new(SoundTexts.Model) { Name = "SoundModelStatus", PlaceValueBelowLabel = true };
-    private readonly ProgressBar _received = new() { Name = "SoundModelProgress", Maximum = 1 };
+    private readonly ProgressIndicator _received = new() { Name = "SoundModelProgress", ShowsLabel = false };
     private readonly TextBlock _progress = SettingsLayout.Text(string.Empty);
     private readonly ContentControl _action = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
 
@@ -24,7 +24,6 @@ internal sealed class SoundAnalysisView : UserControl
         _model = model;
         Name = "SoundAnalysis";
         _progress.Name = "SoundProgress";
-        AutomationProperties.SetName(_received, SoundTexts.Operation);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         Content = SettingsLayout.CardPage(SoundTexts.Title, SettingsLayout.Text(SoundTexts.About),
             new StackPanel { Spacing = 8, Children = { new SettingsCard(_status), _received, _action, _progress } }, SettingsLayout.Text(SoundTexts.Sources, "Subhead"));
@@ -37,7 +36,7 @@ internal sealed class SoundAnalysisView : UserControl
     {
         _status.Value = _model.Status;
         _received.IsVisible = _model.IsDownloading;
-        _received.Value = _model.Received;
+        if (_model.IsDownloading) _received.ReportFraction(SoundTexts.Operation, _model.Received);
         _progress.Text = _model.Progress;
         _progress.IsVisible = _model.Progress is not null;
         var label = _model.Action;

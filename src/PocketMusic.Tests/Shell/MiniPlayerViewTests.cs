@@ -49,6 +49,20 @@ public sealed class MiniPlayerViewTests
     }
 
     [AvaloniaTest]
+    public async Task HidingEveryTrackOfTheQueue_ClosesNowPlaying_AndTakesTheMiniPlayerAway()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        shell.Shell.OpenNowPlaying();
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
+
+        shell.Playback.Engine.OnLibraryChange(new([.. shell.Session.Queue.Entries.Select(entry => entry.TrackId)], PocketMusic.Core.Library.LibraryChangeKind.Hidden));
+        ShellHarness.PumpUntil(() => !shell.Shell.IsNowPlayingOpen);
+
+        Assert.That((shell.Shell.IsNowPlayingOpen, shell.Shell.MiniPlayer!.IsVisible), Is.EqualTo((false, false)));
+    }
+
+    [AvaloniaTest]
     public async Task PlayPause_MorphsTheButton_AndSendsTheCommand()
     {
         await using var shell = ShellHarness.Create();
@@ -346,6 +360,30 @@ public sealed class MiniPlayerViewTests
         message.Action!();
         ShellHarness.PumpUntil(() => shell.Playback.Calls.Contains("Rescan"));
         Assert.That(shell.Playback.Calls, Does.Contain("Rescan"));
+    }
+
+    [AvaloniaTest]
+    public void PreviewErrorsDoNotInterruptRecoveryOrShowAQueueSnackbar()
+    {
+        var playback = new CoordinatorPlayback(3);
+        playback.StartAlbum(1);
+        playback.Player.PositionMs = 12_000;
+        using var session = new PlaybackSession(playback, new MemoryTrackInfo(playback.Catalogue), playback.Clock);
+        using var snackbars = new SnackbarQueue(playback.Clock, new DesignBehaviorTests.Timeout());
+        using var presenter = new PlaybackMessagePresenter(session, snackbars);
+        var notices = new List<PlaybackMessageKind>();
+        playback.Message += (_, message) => notices.Add(message.Kind);
+
+        foreach (var issue in new[] { PlaybackIssue.StreamExpired, PlaybackIssue.StreamRestricted, PlaybackIssue.DecodeFailed })
+        {
+            playback.Engine.StartPreview(new("copy", "https://stream.example/a", new Dictionary<string, string>(), "Preview", null, null));
+            playback.Engine.OnPlayerError(issue);
+            Assert.That(playback.Engine.IsPreviewing, Is.EqualTo(issue == PlaybackIssue.StreamExpired));
+            Assert.That(snackbars.Current, Is.Null);
+        }
+
+        Assert.That(notices, Is.EqualTo(new[] { PlaybackMessageKind.PreviewStreamExpired, PlaybackMessageKind.PreviewRestricted, PlaybackMessageKind.PreviewFailed }));
+        Assert.That((playback.State.Queue.Current!.TrackId, playback.PositionMs), Is.EqualTo((2L, 12_000L)));
     }
 
     [AvaloniaTest]

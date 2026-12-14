@@ -416,7 +416,16 @@ internal sealed class MemoryTrackFacts : ITrackFacts
     public Task<IReadOnlyList<TrackPlaylist>> GetPlaylistsAsync(long trackId) =>
         Task.FromResult(Playlists.GetValueOrDefault(trackId, []));
 
-    public Task<TrackFileDetails?> GetDetailsAsync(long trackId) => Task.FromResult(Details.GetValueOrDefault(trackId));
+    public async Task<TrackFileDetails?> GetDetailsAsync(long trackId)
+    {
+        if (DetailsGate is { } gate) await gate.Task;
+        return Details.GetValueOrDefault(trackId);
+    }
+
+    /// <summary>
+    /// Gets or sets a gate the next reads of the details wait for.
+    /// </summary>
+    public TaskCompletionSource? DetailsGate { get; set; }
 
     public Task<long?> GetArtistIdAsync(long trackId) => Task.FromResult(Artists.TryGetValue(trackId, out var id) ? id : (long?)null);
 

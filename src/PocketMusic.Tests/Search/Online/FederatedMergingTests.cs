@@ -31,6 +31,35 @@ public sealed class FederatedMergingTests
 
     // ---------- Recordings ----------
 
+    [TestCase("A, B")]
+    [TestCase("A & B")]
+    [TestCase("A feat. B")]
+    public void CompleteCreditsMatchInEitherOrderOfArrival(string joined)
+    {
+        var first = Track("YouTubeMusic", "y", "Signal", "A") with { Artists = ["A", "B"] };
+        var second = Track("SoundCloud", "s", "Signal", joined);
+        Assert.That(RecordingMatcher.ArtistSimilarity(first.Artists, second.Artists), Is.EqualTo(1));
+        Assert.That(RecordingMatcher.ArtistSimilarity(second.Artists, first.Artists), Is.EqualTo(1));
+        foreach (var (a, b) in new[] { (first, second), (second, first) })
+        {
+            var builder = new OnlineResultsBuilder(1, "signal");
+            builder.Add(a);
+            builder.Add(b);
+            Assert.That(builder.Publish().Tracks, Has.Count.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public void SharingOnlyAGuestCannotJoinTwoRecordings()
+    {
+        var a = ResultNormalizer.Normalize(Track("YouTubeMusic", "y", "Signal", "A") with { Artists = ["A", "Shared guest"] });
+        var b = ResultNormalizer.Normalize(Track("SoundCloud", "s", "Signal", "C") with { Artists = ["C", "Shared guest"] });
+        Assert.That(RecordingClusterer.SameRecording(a, b), Is.False);
+        Assert.That(RecordingClusterer.SameRecording(b, a), Is.False);
+        Assert.That(RecordingMatcher.ArtistSimilarity(a.Artists, ["Shared guest"]), Is.LessThan(RecordingClusterer.ArtistThreshold));
+        Assert.That(RecordingClusterer.SameRecording(a with { ArtistFields = ["Folder"] }, b), Is.False);
+    }
+
     [Test]
     public void OneRecordingOfThreeSourcesIsOneCardWithTwoOtherCopies()
     {
