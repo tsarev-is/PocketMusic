@@ -14,7 +14,6 @@ public sealed class Artwork : Border
 {
     private readonly Image image = new() { Stretch = Stretch.UniformToFill };
     private readonly Image fallbackImage = new() { Name = "ArtworkFallback", Stretch = Stretch.UniformToFill, IsVisible = false };
-    private readonly bool animateSource = true;
     private int fallbackVersion;
 
     /// <summary>
@@ -54,6 +53,11 @@ public sealed class Artwork : Border
     internal IImage? FallbackSource => fallbackImage.Source;
 
     /// <summary>
+    /// Whether a cover comes in slowly. In a list that scrolls it does not: the covers of a row would be blended at every frame.
+    /// </summary>
+    internal bool Fades { get; set; } = true;
+
+    /// <summary>
     /// Whether a source that takes the place of another one fades in as the first one does; the slot is empty at the start of that fade.
     /// </summary>
     internal bool FadesReplacement { get; init; } = true;
@@ -66,7 +70,7 @@ public sealed class Artwork : Border
         if (change.Property == SourceProperty)
         {
             image.Source = Source;
-            var fadeIn = Source != null && animateSource && (FadesReplacement || change.OldValue is null) && Ui.Animations;
+            var fadeIn = Source != null && Fades && (FadesReplacement || change.OldValue is null) && Ui.Animations;
             if (fadeIn) Motion.Motion.Animate(image, "Opacity", Motion.Motion.Short, 0, 1);
             UpdateFallback(fadeIn);
         }
@@ -167,7 +171,7 @@ public sealed class Artwork : Border
     { ArtworkSize.MiniPlayer or ArtworkSize.Row => 6, ArtworkSize.AlbumCard or ArtworkSize.Pin => 10, _ => 12 })
     {
         // A scrolling list can bind several thumbnails per frame.
-        animateSource = usage != ArtworkSize.Row;
+        Fades = usage != ArtworkSize.Row;
         if (usage != ArtworkSize.NowPlaying) return;
         fitWidth = true;
         Width = Height = double.NaN;

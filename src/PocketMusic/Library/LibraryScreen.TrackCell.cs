@@ -14,21 +14,8 @@ namespace PocketMusic.Library;
 
 public sealed partial class LibraryScreen
 {
-    internal Control Realize(ListSlot slot, ref LibraryTrackCell? reusable)
-    {
-#if DEBUG
-        preparedSlots++;
-#endif
-        if (slot.Spec?.Section != Section.Tracks || model.Editing || (model.Selecting && slot.Source == main))
-            return Realize(slot);
-
-        reusable ??= new LibraryTrackCell(this);
-        reusable.Bind(slot);
-        return reusable;
-    }
-
     // One gesture surface and one control tree per realized track, including on cold page reads.
-    internal sealed class LibraryTrackCell : DockPanel
+    internal sealed class LibraryTrackCell : DockPanel, IRecycledRow
     {
         private readonly LibraryScreen screen;
         private readonly TrackRow track = new();
@@ -37,8 +24,8 @@ public sealed partial class LibraryScreen
         private TextBlock? discHeading;
         private Skeleton? placeholder;
         private string? cover;
-        private CoverImage? image;
-        private int binding, imageRequest;
+        private IDisposable? shownCover;
+        private int binding;
         private bool attached;
 
         public LibraryTrackCell(LibraryScreen screen)
@@ -81,6 +68,17 @@ public sealed partial class LibraryScreen
                 actions.FindingChanged -= UpdateModel;
                 ClearImage();
             };
+        }
+
+        public void Park()
+        {
+            binding++;
+            screen.actions.FindingChanged -= UpdateModel;
+            row = null;
+            track.Tag = null;
+            track.Park();
+            cover = null;
+            ClearImage();
         }
 
         public void Bind(ListSlot slot)
@@ -217,22 +215,14 @@ public sealed partial class LibraryScreen
         private void LoadCover()
         {
             if (!attached || cover == null) return;
-            int request = ++imageRequest;
-            screen.actions.Run(async () =>
-            {
-                var bitmap = await screen.ReadCover(cover, 160);
-                if (request != imageRequest) { bitmap?.Dispose(); return; }
-                image = bitmap == null ? null : new CoverImage(bitmap);
-                track.ArtworkSource = image;
-            });
+            ClearImage();
+            shownCover = screen.rowCovers.Show(cover, image => track.ArtworkSource = image);
         }
 
         private void ClearImage()
         {
-            imageRequest++;
-            track.ArtworkSource = null;
-            image?.Dispose();
-            image = null;
+            shownCover?.Dispose();
+            shownCover = null;
         }
     }
 }

@@ -63,8 +63,16 @@ internal sealed class DiscographySection : StackPanel
         title.Place(_completing, 1);
         Children.AddRange([title, _head, _releases]);
         this.Role(FontScaleProperty, "Font.Scale");
-        _progress.Tick += (_, _) => { _progress.Stop(); _ = model.RefreshJobsAsync(); };
-        _presence.Tick += (_, _) => { _presence.Stop(); _ = model.RefreshLocalAsync(); };
+        _progress.Tick += (_, _) =>
+        {
+            _progress.Stop();
+            Ui.AtRest(_progress, () => _ = model.RefreshJobsAsync());
+        };
+        _presence.Tick += (_, _) =>
+        {
+            _presence.Stop();
+            Ui.AtRest(_presence, () => _ = model.RefreshLocalAsync());
+        };
         _visibleCovers.Tick += (_, _) => { _visibleCovers.Stop(); LoadVisibleCovers(); };
         _newExpiry.Tick += (_, _) => RefreshNew();
         LayoutUpdated += (_, _) => ScheduleCovers();

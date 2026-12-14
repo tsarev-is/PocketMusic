@@ -205,9 +205,9 @@ public sealed partial class LibraryScreenTests
         h.Pump();
         var cards = Screen(h).GetVisualDescendants().OfType<AlbumCard>().Where(card => card.Tag is ListRow).ToList();
         var left = cards.First();
-        var line = left.FindAncestorOfType<ListBoxItem>()!;
-        Assert.That(cards.Count(card => card.FindAncestorOfType<ListBoxItem>() == line), Is.EqualTo(2), "two cards share the grid line");
-        var right = cards.Single(card => card != left && card.FindAncestorOfType<ListBoxItem>() == line);
+        var line = left.FindAncestorOfType<RowPlace>()!;
+        Assert.That(cards.Count(card => card.FindAncestorOfType<RowPlace>() == line), Is.EqualTo(2), "two cards share the grid line");
+        var right = cards.Single(card => card != left && card.FindAncestorOfType<RowPlace>() == line);
         var point = h.BoundsInWindow(left).Center;
         var leftFeedback = left.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ItemFeedback");
         var rightFeedback = right.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "ItemFeedback");
@@ -220,15 +220,10 @@ public sealed partial class LibraryScreenTests
             Assert.That(leftFeedback.Bounds.Size, Is.EqualTo(left.Bounds.Size));
             Assert.That(leftFeedback.Opacity, Is.GreaterThan(0), "the pressed card shows its feedback");
             Assert.That(rightFeedback.Opacity, Is.Zero, "the adjacent card stays unlit");
-            var presenter = line.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
-                .First(p => p.TemplatedParent == line);
             var lit = line.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
                 .Where(p => p.Background is Avalonia.Media.ISolidColorBrush { Color.A: > 0 } && p.Bounds.Width >= line.Bounds.Width - 1)
                 .Select(p => p.Name + " of " + p.TemplatedParent?.GetType().Name + " " + p.Background).ToList();
             Assert.That(lit, Is.Empty, "nothing as wide as the grid line is lit behind both cards");
-            Assert.That(presenter.Background is null or Avalonia.Media.ISolidColorBrush { Color.A: 0 }, Is.True,
-                "the grid line behind both cards stays unlit: " + presenter.Background);
-            Assert.That(line.Background is null or Avalonia.Media.ISolidColorBrush { Color.A: 0 }, Is.True);
         }
         finally
         {

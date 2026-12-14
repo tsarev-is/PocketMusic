@@ -42,6 +42,11 @@ public partial class App : Application
     public DesignSystem.Motion.MotionPreferences Motion { get; private set; } = null!;
 
     /// <summary>
+    /// Gets what knows whether a list of the application moves now.
+    /// </summary>
+    internal ScrollActivity Scrolling { get; } = new();
+
+    /// <summary>
     /// Gets the theme service for the running application.
     /// </summary>
     public ThemeService Theme { get; private set; } = null!;

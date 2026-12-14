@@ -597,7 +597,8 @@ public sealed class DiscographyViewTests
         var window = new Window { Content = page, Width = 380, Height = 800 };
         window.Resources["Font.Scale"] = 1.5;
         window.Show();
-        IEnumerable<TrackRow> Rows() => page.GetVisualDescendants().OfType<TrackRow>();
+        // The rows that left lately wait hidden.
+        IEnumerable<TrackRow> Rows() => page.GetVisualDescendants().OfType<TrackRow>().Where(row => row.IsEffectivelyVisible);
         try
         {
             view.WaitFor(() => Rows().Any(r => r.Name == "EditionTrack.1"));
@@ -618,7 +619,7 @@ public sealed class DiscographyViewTests
             scroll.Offset = default;
             view.WaitFor(() => model.Presence?.Review is not null);
             var titles = page.GetVisualDescendants().OfType<TextBlock>()
-                .Where(text => text.Text?.StartsWith("Track ", StringComparison.Ordinal) == true);
+                .Where(text => text.IsEffectivelyVisible && text.Text?.StartsWith("Track ", StringComparison.Ordinal) == true);
             view.WaitFor(() => titles.Any(text => text.Text == "Track 1"));
             Assert.That(titles.Count(), Is.LessThan(80));
         }

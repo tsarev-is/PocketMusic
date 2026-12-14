@@ -22,6 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Lists scroll more evenly. A row that comes into sight takes the place of one that left instead of being built or styled anew: the library, the mixes, the queue and the search make up to twenty times less garbage on the way. Covers seen a moment ago are there at once, and while a list stands still the next rows of the mixes, the queue and the search are prepared.
+- What changes by itself no longer interrupts a fling. The progress of downloads was worked into the whole list several times a second on every page; it now waits until the list stands still, as do Home, the answers of the sources in the search and the strip of the scan.
 - New music for the mixes and the radio is received ahead again. The phone was too slow to find the addresses in the background, the app took that for a refusal and rested for six hours, so the storage stayed empty. The addresses now come from one short request in place of half a minute of full processor load per track.
 - Soulseek is also asked for names as they are written, «Trümmerkönig» and not only «trummerkonig»: many answer to nothing else, so copies of anything with ü, é or ё in its name were missed. An MP3 320 folder whose owner does not tell the bitrate is recognised by the size of its files.
 - When the owner of an album copy leaves Soulseek, the app tries a few more times and goes on without the tracks it did not get; they keep their files. Before, the replacement stopped for good and asked to choose another version for every track.

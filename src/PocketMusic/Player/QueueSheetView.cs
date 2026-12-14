@@ -25,6 +25,7 @@ public sealed class QueueSheetView : ItemsControl
 {
     private readonly QueueSheetViewModel _model;
     private readonly SharedCovers _covers;
+    private readonly KeptRows _rows;
     private readonly QueueDragTracker _drag = new();
     private readonly DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly System.Diagnostics.Stopwatch _autoScrollClock = new();
@@ -51,8 +52,9 @@ public sealed class QueueSheetView : ItemsControl
         ClipToBounds = false;
         DataContext = model;
         ItemsSource = model.Rows;
-        ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
-        ItemTemplate = new FuncDataTemplate<QueueRow>((row, _) => row is null ? new Panel() : CreateRow(row), supportsRecycling: false);
+        _rows = new(this, LogicalChildren, item => item is QueueRow { Kind: QueueRowKind.History or QueueRowKind.Current or QueueRowKind.Manual
+            or QueueRowKind.Source or QueueRowKind.Autoplay }, item => CreateRow((QueueRow)item));
+        ItemsPanel = new FuncTemplate<Panel?>(_rows.CreatePanel);
         _autoScroll.Tick += (_, _) => AutoScroll();
         ViewLifetime.While(this, () => model.ScrollToRequested += ScrollTo, () => model.ScrollToRequested -= ScrollTo);
         ViewLifetime.While(this, () => model.FocusRequested += FocusRow, () => model.FocusRequested -= FocusRow);
@@ -73,6 +75,37 @@ public sealed class QueueSheetView : ItemsControl
 
     /// <inheritdoc />
     protected override Type StyleKeyOverride => typeof(ItemsControl);
+
+    /// <inheritdoc />
+    protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey)
+    {
+        recycleKey = _rows.KeyOf(item);
+        return true;
+    }
+
+    /// <inheritdoc />
+    protected override Control CreateContainerForItemOverride(object? item, int index, object? recycleKey) => _rows.Create(recycleKey);
+
+    /// <inheritdoc />
+    protected override void PrepareContainerForItemOverride(Control container, object? item, int index)
+    {
+        _rows.Prepare(container, item, index);
+        base.PrepareContainerForItemOverride(container, item, index);
+    }
+
+    /// <inheritdoc />
+    protected override void ContainerIndexChangedOverride(Control container, int oldIndex, int newIndex)
+    {
+        base.ContainerIndexChangedOverride(container, oldIndex, newIndex);
+        if (container is RowPlace place) place.Index = newIndex;
+    }
+
+    /// <inheritdoc />
+    protected override void ClearContainerForItemOverride(Control container)
+    {
+        (container as RowPlace)?.Release();
+        base.ClearContainerForItemOverride(container);
+    }
 
     private ScrollViewer? Scroller => Sheet?.Body ?? this.FindAncestorOfType<ScrollViewer>();
 

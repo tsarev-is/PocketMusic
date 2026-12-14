@@ -81,13 +81,18 @@ internal sealed class AndroidCoverPicker(ILogger<AndroidCoverPicker> logger) : I
         using var scaled = DrawCover(bitmap, ReadOrientation(resolver, uri));
         var directory = Path.Combine(context.FilesDir!.AbsolutePath, "playlist-covers");
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, playlist + ".jpg");
+        // A new picture has a new name: what shows or keeps the old one knows it by its path.
+        var earlier = Directory.EnumerateFiles(directory, playlist + "-*.jpg").Append(Path.Combine(directory, playlist + ".jpg"))
+            .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).ToList();
+        var path = Path.Combine(directory, playlist + "-" + Guid.NewGuid().ToString("N") + ".jpg");
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             using (var output = File.Create(temp))
                 if (!scaled.Compress(Bitmap.CompressFormat.Jpeg!, 90, output)) throw new IOException("Unable to store the playlist cover.");
             File.Move(temp, path, true);
+            // The last one is still the cover of the playlist until this one is saved.
+            foreach (var old in earlier.Skip(1)) File.Delete(old);
             return path;
         }
         finally { File.Delete(temp); }

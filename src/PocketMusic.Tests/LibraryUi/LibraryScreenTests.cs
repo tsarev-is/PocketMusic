@@ -388,7 +388,7 @@ public sealed partial class LibraryScreenTests
         var cardTitle = Find<TextBlock>(card, text => text.Text == albumName)!;
         Assert.That(cardTitle.TextTrimming, Is.EqualTo(TextTrimming.CharacterEllipsis));
         DesignControlTests.AssertInside(cardTitle, card);
-        var neighbor = card.FindAncestorOfType<ListBoxItem>()!.GetVisualDescendants().OfType<AlbumCard>().FirstOrDefault(other => other != card);
+        var neighbor = card.FindAncestorOfType<RowPlace>()!.GetVisualDescendants().OfType<AlbumCard>().FirstOrDefault(other => other != card && other.IsVisible);
         if (neighbor is not null)
             Assert.That(h.BoundsInWindow(card).Intersects(h.BoundsInWindow(neighbor)), Is.False);
         DesignResourceTests.AssertSharedRows(root);
@@ -884,7 +884,7 @@ public sealed partial class LibraryScreenTests
         Rendered(h, "3 альбома");
         h.Pump();
         var list = Find<ListBox>(Screen(h), _ => true)!;
-        Assert.That(list.ItemsPanelRoot, Is.TypeOf<VirtualizingStackPanel>());
+        Assert.That(list.ItemsPanelRoot, Is.InstanceOf<VirtualizingStackPanel>());
         Assert.That(((ListSlot)list.Items[0]!).Columns, Is.EqualTo(columns));
         var cards = list.GetVisualDescendants().OfType<AlbumCard>().ToList();
         var peer = ControlAutomationPeer.CreatePeerForElement(cards[0]);
@@ -1156,7 +1156,7 @@ public sealed partial class LibraryScreenTests
             await h.Library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE ui_list_state RENAME TO broken"));
             await ready.MigrateAsync(new MigrationRunner());
             Rendered(h, "Не удалось открыть список. Повторите.");
-            Assert.That(Find<ListBox>(Screen(h), _ => true)!.ItemsPanelRoot, Is.TypeOf<VirtualizingStackPanel>());
+            Assert.That(Find<ListBox>(Screen(h), _ => true)!.ItemsPanelRoot, Is.InstanceOf<VirtualizingStackPanel>());
             Assert.That(h.Snackbars.Current, Is.Null);
             await h.Library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE broken RENAME TO ui_list_state"));
             h.Tap(Button(Screen(h), "Повторить"));
@@ -1478,6 +1478,8 @@ public sealed partial class LibraryScreenTests
         var row = Find<TextBlock>(list, t => t.Text == "Song 000069")!;
         var y = h.BoundsInWindow(row).Y;
         h.Library.Progress.Report(new(ScanPhase.Hashing, 0, 100, true));
+        // The list moved a moment ago: the strip leaves once it stands still.
+        ShellHarness.RunUntil(() => !strip.IsVisible);
         h.Pump();
         Assert.That(strip.IsVisible, Is.False);
         Assert.That(h.BoundsInWindow(row).Y, Is.EqualTo(y).Within(2));

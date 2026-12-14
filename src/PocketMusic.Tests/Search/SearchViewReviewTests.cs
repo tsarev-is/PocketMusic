@@ -169,11 +169,12 @@ public sealed class SearchViewReviewTests
         var height = All<TrackRow>(rig).First().Bounds.Height;
         rig.View.Scroller.Offset = new Vector(0, 20 * height);
         rig.Harness.Pump();
-        var rows = All<TrackRow>(rig).ToArray();
+        TrackRow[] Shown() => All<TrackRow>(rig).Where(row => row.IsEffectivelyVisible).ToArray();
+        var rows = Shown();
         var middle = rows[rows.Length / 2];
         rig.View.Scroller.Offset = new Vector(0, 18 * height);
         rig.Harness.Pump();
-        var scrolled = All<TrackRow>(rig).ToArray();
+        var scrolled = Shown();
         Assert.That(scrolled, Does.Contain(middle));
         Assert.That(scrolled.Select(row => row.Model.Title), Is.Ordered.Using<string>(StringComparer.Ordinal));
         Assert.That(scrolled, Has.Length.LessThan(60));

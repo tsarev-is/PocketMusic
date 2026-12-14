@@ -187,9 +187,12 @@ public sealed class FederatedSearchViewTests
         gate.SetResult();
         s.Until(() => s.Model.Online?.Searching == false);
         await submit;
+        // The list moved a moment ago: what arrived is shown once it stands still.
+        NetworkTrackRow? Again() => s.Rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().SingleOrDefault(r => r.Card.ClusterId == id && r.IsEffectivelyVisible);
+        ShellHarness.RunUntil(() => Again() is { } row && row != anchor);
         s.Rig.Harness.Pump();
 
-        var again = s.Rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().Single(r => r.Card.ClusterId == id);
+        var again = Again()!;
         Assert.That(again.Card.Alternatives.Select(c => c.Raw.Id), Does.Contain("sc-copy"));
         Assert.That(again.TranslatePoint(default, s.Rig.View.Scroller)!.Value.Y, Is.EqualTo(top).Within(1));
     }

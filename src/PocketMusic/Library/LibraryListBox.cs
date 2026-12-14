@@ -1,34 +1,69 @@
-using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using PocketMusic.DesignSystem.Controls;
 
 namespace PocketMusic.Library;
 
-// Each row exposes its own actions, text and selection state. Its recycling container is only layout.
+/// <summary>
+/// The list of a library page: rows of one kind are used again, everything else is shown as it is.
+/// </summary>
 internal sealed class LibraryListBox(LibraryScreen screen) : ListBox
 {
+    /// <inheritdoc />
     protected override Type StyleKeyOverride => typeof(ListBox);
 
-    protected override Control CreateContainerForItemOverride(object? item, int index, object? recycleKey)
-        => new RowContainer { Focusable = false, Classes = { "row-host" } };
+    /// <inheritdoc />
+    protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey)
+    {
+        recycleKey = item is ListSlot slot ? screen.KindOf(slot) : null;
+        return true;
+    }
 
+    /// <inheritdoc />
+    protected override Control CreateContainerForItemOverride(object? item, int index, object? recycleKey) => new RowPlace(LogicalChildren);
+
+    /// <inheritdoc />
     protected override void PrepareContainerForItemOverride(Control container, object? item, int index)
     {
-        if (container is RowContainer row && item is ListSlot slot)
-            row.Content = screen.Realize(slot, ref row.TrackCell);
+        if (container is RowPlace place && item is ListSlot slot)
+        {
+            place.Index = index;
+            if (screen.KindOf(slot) is { } kind)
+            {
+                place.Fill(() => screen.NewRow(kind));
+                screen.Bind(place.Kept!, slot);
+            }
+            else
+            {
+                place.Show(screen.Realize(slot));
+            }
+        }
+
         base.PrepareContainerForItemOverride(container, item, index);
     }
 
-    private sealed class RowContainer : ListBoxItem
+    /// <inheritdoc />
+    protected override void ContainerIndexChangedOverride(Control container, int oldIndex, int newIndex)
     {
-        // Avalonia clears Content when pooling a ListBoxItem. Keep its expensive track subtree with it.
-        internal LibraryScreen.LibraryTrackCell? TrackCell;
-        protected override Type StyleKeyOverride => typeof(ListBoxItem);
-
-        protected override AutomationPeer OnCreateAutomationPeer() => new RowPeer(this);
+        base.ContainerIndexChangedOverride(container, oldIndex, newIndex);
+        if (container is RowPlace place) place.Index = newIndex;
     }
 
-    private sealed class RowPeer(RowContainer owner) : ControlAutomationPeer(owner)
+    /// <inheritdoc />
+    protected override void ClearContainerForItemOverride(Control container)
     {
-        protected override string GetNameCore() => string.Empty;
+        base.ClearContainerForItemOverride(container);
+        if (container is not RowPlace place)
+        {
+            return;
+        }
+
+        place.ReleaseTouch();
+        place.Release();
+        (place.Kept as IRecycledRow)?.Park();
+        // A panel that builds all its rows throws its containers away.
+        if (ItemsPanelRoot is not RecyclingRowsPanel)
+        {
+            place.Drop();
+        }
     }
 }

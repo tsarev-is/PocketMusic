@@ -21,6 +21,7 @@ using PocketMusic.Player;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
+using ResultFilter = PocketMusic.Core.Search.Online.ResultFilter;
 
 namespace PocketMusic.Search;
 
@@ -41,7 +42,8 @@ public sealed partial class SearchView : Grid
     private WindowedRows? _collectionRows;
     private SearchResults? _shownCollection;
     private UniformGrid? _genreGrid;
-    private bool _dirty;
+    private bool _dirty, _late;
+    private (bool, string, SearchChip, ResultFilter, OnlineScreenState, bool) _shownSearch;
     private bool _quiet;
     private double _fontScale = 1;
 
@@ -203,6 +205,11 @@ public sealed partial class SearchView : Grid
     {
         // The field is written once, when the view appears; afterwards only by QueryReplaced. A write on every change of the model
         // would overwrite text the owner typed after the model last looked (the IME delivers key events while results update).
+        if (property is nameof(SearchViewModel.ScrollOffset))
+        {
+            return;
+        }
+
         if (property is null)
         {
             _field.SetText(_model.Query);
@@ -215,28 +222,42 @@ public sealed partial class SearchView : Grid
         _chipStrip.IsVisible = _model.InOnline
             ? _model.ShowOnlineChips
             : _model.State is not (SearchScreenState.Recent or SearchScreenState.Link);
-        if (property is nameof(SearchViewModel.ScrollOffset))
-        {
-            return;
-        }
-
         Invalidate();
     }
 
     // Several properties change together; the content is built once per batch of changes.
     private void Invalidate()
     {
-        if (_dirty)
+        // The answers of the sources come one by one: what they change waits until the list under the finger stands still. Another search,
+        // another chip and the collection are shown at once.
+        var late = _model.InOnline && _onlineResultsShown && _shownSearch.Equals(Search());
+        if (_dirty && (late || !_late))
         {
             return;
         }
 
         _dirty = true;
+        _late = late;
         Dispatcher.UIThread.Post(() =>
         {
-            _dirty = false;
-            Rebuild();
+            if (_late) Ui.AtRest(this, Refresh);
+            else Refresh();
         }, DispatcherPriority.Render);
+
+        void Refresh()
+        {
+            if (!_dirty)
+            {
+                return;
+            }
+
+            _dirty = _late = false;
+            _shownSearch = Search();
+            Rebuild();
+        }
+
+        (bool, string, SearchChip, ResultFilter, OnlineScreenState, bool) Search() =>
+            (_model.InOnline, _model.Query, _model.Chip, _model.Filter, _model.OnlineState, _model.ShowSkeleton);
     }
 
     private void Rebuild()

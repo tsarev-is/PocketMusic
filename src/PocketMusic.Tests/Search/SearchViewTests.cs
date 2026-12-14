@@ -532,7 +532,7 @@ public sealed class SearchViewTests
         shell.Pump();
         Assert.That(row.IsKeyboardFocusWithin, Is.True);
         Assert.That(All<TrackRow>(rig), Does.Contain(row));
-        Assert.That(All<TrackRow>(rig).Count(), Is.LessThan(40));
+        Assert.That(All<TrackRow>(rig).Count(shown => shown.IsEffectivelyVisible), Is.LessThan(40));
 
         rig.View.Scroller.Offset = default;
         shell.Pump();

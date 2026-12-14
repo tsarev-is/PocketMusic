@@ -13,6 +13,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Text;
@@ -35,6 +36,8 @@ public sealed partial class LibraryScreen : Grid
     private Discography.DiscographySection? discographySection;
     private Control? artistSongs;
     private const int MostWholeRows = 80;
+    // The pictures of the rows that left last: two or three screens of albums, under eight megabytes.
+    private const int SpareCovers = 64;
     private ITemplate<Panel?>? wholePanel;
     private bool? hasArtistDiscography;
     private Task pendingListState = Task.CompletedTask;
@@ -49,6 +52,7 @@ public sealed partial class LibraryScreen : Grid
     private RootHeader? rootHeader;
     private readonly Grid viewport = new();
     private readonly LibraryListBox list;
+    private readonly SharedCovers rowCovers;
     private readonly ContentControl bottom = new();
     private readonly SearchField query = new("ListQuery", Strings.LibListSearch);
     private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -122,8 +126,9 @@ public sealed partial class LibraryScreen : Grid
             refreshOnRelease = false;
             RefreshCatalogue();
         };
+        rowCovers = new(list, cover => ReadCover(cover, ThumbnailSizes.Small), SpareCovers);
         // Prepare one newly visible row at a time. A half-viewport buffer realizes rows in bursts.
-        list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+        list.ItemsPanel = new FuncTemplate<Panel?>(() => new RecyclingRowsPanel());
         list.Background = Brushes.Transparent;
         list.BorderThickness = new(0);
         list.Padding = new(0);
@@ -233,6 +238,13 @@ public sealed partial class LibraryScreen : Grid
     {
         if (strip == null || actions.Shell == null || e.PropertyName != nameof(ViewModels.ScanStatusStripViewModel.IsVisible)) return;
         if (!actions.Shell.ScanStatus.IsVisible && model.Overview) Schedule();
+        // The strip pushes the list down and the page moves it back, which takes a layout of its own.
+        Ui.AtRest(top, ShowScanStatus);
+    }
+
+    private void ShowScanStatus()
+    {
+        if (strip == null || actions.Shell == null || strip.IsVisible == actions.Shell.ScanStatus.IsVisible) return;
         var scroll = listScroller;
         var before = list.TranslatePoint(default, this);
         strip.IsVisible = actions.Shell.ScanStatus.IsVisible;

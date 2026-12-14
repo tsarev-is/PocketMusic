@@ -61,7 +61,7 @@ public sealed partial class LibraryScreen
             if (!model.Selecting || model.Target is AddTracksRef || e.Source is not Visual v) return;
             var check = v as CheckBox ?? v.FindAncestorOfType<CheckBox>();
             if (check == null || e.GetPosition(check).X > 48 || check.Tag is not ListRow) return;
-            if (check.FindAncestorOfType<ListBoxItem>()?.DataContext is not ListSlot slot) return;
+            if (check.FindAncestorOfType<RowPlace>()?.DataContext is not ListSlot slot) return;
             pointer = e.Pointer;
             first = check;
             origin = e.GetPosition(list);

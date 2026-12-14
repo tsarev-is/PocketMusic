@@ -15,6 +15,25 @@ internal static class Ui
 {
     internal static T? Service<T>() where T : class => App.Services?.GetService<T>();
     internal static IMotionPreferences? Preferences => (Application.Current as App)?.Motion;
+    /// <summary>
+    /// Whether a list of the application moves now.
+    /// </summary>
+    internal static bool Scrolling => (Application.Current as App)?.Scrolling.IsActive == true;
+
+    /// <summary>
+    /// Whether the application is out of sight: nothing is prepared for a finger then.
+    /// </summary>
+    internal static bool InBackground => Service<AppPresence>()?.IsVisible == false;
+
+    /// <summary>
+    /// Runs an update of the screen now, or as soon as no list moves; without an application it runs at once.
+    /// </summary>
+    internal static void AtRest(object key, Action update)
+    {
+        if ((Application.Current as App)?.Scrolling is { } scrolling) scrolling.AtRest(key, update);
+        else update();
+    }
+
     internal static AmbientColors? Ambient => (Application.Current as App)?.Theme?.Ambient;
     internal static bool Animations => Preferences?.AnimationsEnabled ?? true;
 

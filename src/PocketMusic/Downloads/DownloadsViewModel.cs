@@ -521,6 +521,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
                 _expanded.Add(row.Id);
             }
 
+            // A touch is answered at once, also right after a fling.
+            _touched = true;
             Apply(_pendingJobs ?? _snapshot.Values.ToArray());
         }
         else
@@ -1082,20 +1084,36 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     // Two tabs can show the same downloads. Keep only the latest update until the finger lifts.
     internal HashSet<PointerInteraction> Interactions { get; } = [];
     private IReadOnlyList<DownloadJob>? _pendingJobs;
+    private bool _touched;
 
     internal void ResumeUpdates()
     {
         if (_pendingJobs != null) Apply(_pendingJobs);
     }
 
-    private void Apply(IReadOnlyList<DownloadJob> jobs)
+    private void Apply(IReadOnlyList<DownloadJob> jobs, bool atRest = false)
     {
         if (_disposed) return;
+        // The number on the button, and where the page opens by it, do not wait.
+        // A copy whose time to decide is over only says so: there is nothing to check any more.
+        AttentionCount = DownloadAggregation.CountForOwner(jobs) + _reviews.Count(review => review.Status.State != "expired") + _finds.Count + _offers.Count;
         if (Interactions.Any(interaction => interaction.IsActive))
         {
             _pendingJobs = jobs;
             return;
         }
+        if (!atRest && !_touched)
+        {
+            // The latest state waits for the end of a fling: the list is compared and its rows are written anew for it.
+            _pendingJobs = jobs;
+            Ui.AtRest(this, () =>
+            {
+                if (_pendingJobs is { } latest) Apply(latest, atRest: true);
+            });
+            return;
+        }
+
+        _touched = false;
         _pendingJobs = null;
         var previous = _snapshot;
         _snapshot = jobs.ToDictionary(j => j.Id);
@@ -1149,8 +1167,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         }
 
         KeyedRows.Apply(Items, items, item => item, Equals);
-        // A copy whose time to decide is over only says so: there is nothing to check any more.
-        AttentionCount = DownloadAggregation.CountForOwner(jobs) + _reviews.Count(review => review.Status.State != "expired") + _finds.Count + _offers.Count;
         var tracks = jobs.Where(j => j.IsWorkItem).ToList();
         HasStopBanner = tracks.Any(j => j.State == DownloadState.Paused && j.StopKind == StopKind.UserStop);
         CanPauseAll = tracks.Any(j => DownloadStateMachine.Transitions.ContainsKey((j.State, DownloadTrigger.Pause)));
@@ -1429,8 +1445,21 @@ public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
     /// </returns>
     public static string LabelOf(DownloadAction action) => DownloadTexts.ActionLabel(action);
 
+    private (DownloadJob, string?, int?, DownloadProgress?, bool, bool, int, bool, bool, bool, string) _shown;
+
+    // A job read again holds new copies of the same lists: its plan is compared by what a row shows of it.
+    private static DownloadJob Shown(DownloadJob job) => job.Discography is not { } plan ? job : job with
+    {
+        Discography = plan with { Edition = null, Candidates = null, Track = null },
+    };
+
     internal void Update(DownloadJob job, DownloadProgress? progress, bool hasChildren, bool expanded, int depth, bool canWishlist, bool hasRetryableTracks = false)
     {
+        // A download in progress reads the whole list again several times a second; the rows of the others show the same.
+        var shown = (Shown(job), job.Discography?.Edition?.Id, job.Discography?.Candidates?.Count, progress, hasChildren, expanded, depth, canWishlist, hasRetryableTracks, _owner.OffersFollow(job),
+            System.Globalization.CultureInfo.CurrentUICulture.Name);
+        if (_shown.Equals(shown)) return;
+        _shown = shown;
         var stateChanged = Job.State != job.State;
         Job = job;
         Depth = depth;
@@ -1471,7 +1500,7 @@ public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
             actions.Insert(0, DownloadAction.Follow);
         }
 
-        Actions = actions;
+        if (!actions.SequenceEqual(Actions)) Actions = actions;
         AccessibleName = DownloadTexts.RowName(job, progress);
         if (job.CoverMissing)
             AccessibleName += ". " + PocketMusic.Resources.Strings.DownloadCoverMissing;

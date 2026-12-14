@@ -31,7 +31,7 @@ public sealed class EditionView : UserControl
     private readonly LibraryActions _actions;
     private readonly IHealthNavigation? _find;
     private readonly RowWatcher _watcher;
-    private readonly RowListBox _list;
+    private readonly KeptRowsList _list;
     private readonly SharedCovers _covers;
     private readonly Control _error;
     private bool _canResume;
@@ -53,7 +53,7 @@ public sealed class EditionView : UserControl
         _model = model;
         _actions = actions;
         _find = find;
-        _list = new RowListBox
+        _list = new KeptRowsList(item => item is TrackItem or OfferItem)
         {
             Name = "EditionRows", ItemsSource = model.Items,
             ItemTemplate = new FuncDataTemplate<EditionItem>((item, _) => item is null ? null : Row(item)),

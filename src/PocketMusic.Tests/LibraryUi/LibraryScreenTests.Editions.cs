@@ -370,7 +370,7 @@ public sealed partial class LibraryScreenTests
                 return Find<Panel>(view, p => p.Name == "EditionSkeleton") is not null;
             });
             window.UpdateLayout();
-            double[] Tops<T>(string name) where T : Control => view.GetVisualDescendants().OfType<T>().Where(c => c.Name == name).Select(c => c.TranslatePoint(default, view)!.Value.Y).Order().Take(6).ToArray();
+            double[] Tops<T>(string name) where T : Control => view.GetVisualDescendants().OfType<T>().Where(c => c.Name == name && c.IsEffectivelyVisible).Select(c => c.TranslatePoint(default, view)!.Value.Y).Order().Take(6).ToArray();
             var expected = Tops<Panel>("EditionSkeleton");
             Assert.That(expected, Has.Length.EqualTo(6));
             Assert.That(Button(view, "Играть").IsEffectivelyEnabled, Is.False);

@@ -621,7 +621,7 @@ public sealed partial class LibraryScreen
         visual.DetachedFromVisualTree += (_, _) => { ++load; set(null); bitmap?.Dispose(); bitmap = null; };
     }
 
-    private Control Realize(ListSlot slot)
+    internal Control Realize(ListSlot slot)
     {
         if (slot.Content is { } content)
         {

@@ -135,7 +135,12 @@ public sealed partial class HomeView : Grid
         Children.Add(_header);
         _header.SizeChanged += (_, _) => _sections.Margin = new Thickness(0, _header.Bounds.Height + 16, 0, 24);
 
-        ViewLifetime.Observe(this, model, OnModelChanged);
+        ViewLifetime.Observe(this, model, property =>
+        {
+            // The first state is shown at once; a later one waits until the page stands still, and is then read whole.
+            if (property is null) OnModelChanged(null);
+            else if (_updates.Add(property)) Ui.AtRest(_updates, ApplyUpdates);
+        });
         ViewLifetime.While(this, () => model.ScrollToTopRequested += ScrollToTop, () => model.ScrollToTopRequested -= ScrollToTop);
         IDisposable? watch = null;
         ViewLifetime.While(this, () => watch = model.Source.WatchClock(), () => watch?.Dispose());
@@ -211,6 +216,16 @@ public sealed partial class HomeView : Grid
     {
         if (_refreshWhenVisible && IsEffectivelyVisible) OnModelChanged(null);
         return base.MeasureOverride(availableSize);
+    }
+
+    private readonly HashSet<string> _updates = [];
+
+    private void ApplyUpdates()
+    {
+        if (_updates.Count == 0) return;
+        var property = _updates.Count == 1 ? _updates.First() : null;
+        _updates.Clear();
+        OnModelChanged(property);
     }
 
     private void OnModelChanged(string? property)

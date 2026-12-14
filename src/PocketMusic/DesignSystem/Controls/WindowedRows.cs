@@ -1,7 +1,11 @@
+using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace PocketMusic.DesignSystem.Controls;
 
@@ -27,14 +31,27 @@ internal sealed class WindowedRows : Panel
 {
     private const double FirstEstimate = 88;
 
+    // The rows that left last stay built, hidden: the way back over them builds nothing.
+    private const int Spare = 32;
+
+    // While the page stands still, the rows of this many screens below are built one by one: a fling finds them ready.
+    private const double ScreensAhead = 2;
+
     private readonly Dictionary<string, double> _heights = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Version, Control Control)> _live = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Version, Control Control)> _parked = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _parkedOrder = new();
+    private readonly DispatcherTimer _ahead = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private IReadOnlyList<WindowedRow> _rows = [];
     private Rect? _viewport;
     private double _width;
     private double _estimate = FirstEstimate;
     private double _shift;
     private bool _updating;
+    private bool _stale = true;
+    private (int First, int Last) _window = (0, -1);
+    private double _builtTo;
+    private IPointer? _touch;
 
     /// <summary>
     /// Creates an empty column.
@@ -48,9 +65,16 @@ internal sealed class WindowedRows : Panel
             {
                 _viewport = e.EffectiveViewport;
                 Realize();
+                _ahead.Start();
             }
         };
         LayoutUpdated += (_, _) => ReportShift();
+        _ahead.Tick += (_, _) =>
+        {
+            if (!Ui.Scrolling) BuildAhead();
+        };
+        AddHandler(PointerPressedEvent, (_, e) => _touch = e.Pointer, RoutingStrategies.Tunnel, handledEventsToo: true);
+        DetachedFromVisualTree += (_, _) => _ahead.Stop();
     }
 
     /// <summary>
@@ -83,8 +107,16 @@ internal sealed class WindowedRows : Panel
 
         foreach (var key in _live.Where(live => versions.GetValueOrDefault(live.Key) != live.Value.Version).Select(live => live.Key).ToList())
         {
-            Remove(key);
+            Remove(key, park: false);
         }
+
+        foreach (var key in _parked.Where(row => versions.GetValueOrDefault(row.Key) != row.Value.Version).Select(row => row.Key).ToList())
+        {
+            Drop(key);
+        }
+
+        _stale = true;
+        _builtTo = 0;
 
         foreach (var key in _heights.Keys.Where(key => !versions.ContainsKey(key)).ToList())
         {
@@ -93,6 +125,7 @@ internal sealed class WindowedRows : Panel
 
         Realize();
         InvalidateMeasure();
+        _ahead.Start();
     }
 
     /// <summary>
@@ -237,7 +270,8 @@ internal sealed class WindowedRows : Panel
         var viewport = _viewport is { Height: > 0 } known ? known : new Rect(0, 0, 0, 800);
         var margin = Math.Clamp(viewport.Height * 0.75, 400, 1000);
         var from = viewport.Top - margin;
-        var to = viewport.Bottom + margin;
+        // What was built at rest stays while it is near: the window must not build at its far end during a fling.
+        var to = Math.Max(viewport.Bottom + margin, Math.Min(_builtTo, viewport.Bottom + margin + viewport.Height * ScreensAhead));
         int first = _rows.Count, last = -1;
         var top = 0.0;
         for (var i = 0; i < _rows.Count && top <= to; i++)
@@ -262,10 +296,18 @@ internal sealed class WindowedRows : Panel
             return;
         }
 
+        // Most steps of a scroll change nothing here.
+        var (first, last) = Window();
+        if (!_stale && _window == (first, last) && _live.Count >= last - first + 1)
+        {
+            return;
+        }
+
         _updating = true;
         try
         {
-            var (first, last) = Window();
+            _stale = false;
+            _window = (first, last);
             var wanted = new HashSet<string>(StringComparer.Ordinal);
             for (var i = first; i <= last; i++)
             {
@@ -275,7 +317,7 @@ internal sealed class WindowedRows : Panel
             // The row under the finger or the focus stays: without it the press and the place of the screen reader would be lost.
             foreach (var key in _live.Where(live => !wanted.Contains(live.Key) && !live.Value.Control.IsKeyboardFocusWithin).Select(live => live.Key).ToList())
             {
-                Remove(key);
+                Remove(key, park: true);
             }
 
             for (var i = first; i <= last; i++)
@@ -283,7 +325,7 @@ internal sealed class WindowedRows : Panel
                 var row = _rows[i];
                 if (!_live.ContainsKey(row.Key))
                 {
-                    var control = row.Make();
+                    var control = Unpark(row.Key) ?? row.Make();
                     _live[row.Key] = (row.Version, control);
                     Children.Insert(PlaceOf(i), control);
                 }
@@ -325,11 +367,117 @@ internal sealed class WindowedRows : Panel
         return 0;
     }
 
-    private void Remove(string key)
+    // One row at a time: a touch that comes now waits for one row at most.
+    private void BuildAhead()
     {
-        if (_live.Remove(key, out var live))
+        if (_viewport is not { Height: > 0 } viewport || _window.Last < 0 || _window.Last >= _rows.Count - 1 || !IsEffectivelyVisible || !this.IsAttachedToVisualTree() || Ui.InBackground)
+        {
+            _ahead.Stop();
+            return;
+        }
+
+        var end = 0.0;
+        for (var i = 0; i <= _window.Last; i++)
+        {
+            end += HeightOf(_rows[i].Key);
+        }
+
+        var margin = Math.Clamp(viewport.Height * 0.75, 400, 1000);
+        if (end >= viewport.Bottom + margin + viewport.Height * ScreensAhead)
+        {
+            _ahead.Stop();
+            return;
+        }
+
+        _builtTo = end + 1;
+        Realize();
+    }
+
+    /// <inheritdoc />
+    protected override void ChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        switch (e)
+        {
+            // A row put aside stays in the tree: it comes back without its styles being applied anew.
+            case { Action: NotifyCollectionChangedAction.Remove, OldItems: [Control { IsVisible: false } row] } when _parking == row:
+                return;
+            case { Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move, NewItems: [Control row] }:
+            {
+                var now = VisualChildren.IndexOf(row);
+                // The hidden rows stand between the others: the place is that after the row before.
+                var after = e.NewStartingIndex == 0 ? -1 : VisualChildren.IndexOf(Children[e.NewStartingIndex - 1]);
+                if (now < 0)
+                {
+                    LogicalChildren.Add(row);
+                    VisualChildren.Insert(after + 1, row);
+                    InvalidateMeasure();
+                }
+                else
+                {
+                    VisualChildren.Move(now, now <= after ? after : after + 1);
+                }
+
+                return;
+            }
+
+            default:
+                base.ChildrenChanged(sender, e);
+                return;
+        }
+    }
+
+    private Control? _parking;
+
+    private void Remove(string key, bool park)
+    {
+        if (!_live.Remove(key, out var live))
+        {
+            return;
+        }
+
+        if (!park)
         {
             Children.Remove(live.Control);
+            return;
+        }
+
+        // A press or a hold that began on the row ends here.
+        if (_touch?.Captured is Visual held && (held == live.Control || live.Control.IsVisualAncestorOf(held)))
+        {
+            _touch.Capture(null);
+        }
+
+        live.Control.IsVisible = false;
+        _parking = live.Control;
+        Children.Remove(live.Control);
+        _parking = null;
+        _parked[key] = live;
+        _parkedOrder.AddLast(key);
+        if (_parkedOrder.Count > Spare)
+        {
+            Drop(_parkedOrder.First!.Value);
+        }
+    }
+
+    private Control? Unpark(string key)
+    {
+        if (!_parked.Remove(key, out var row))
+        {
+            return null;
+        }
+
+        _parkedOrder.Remove(key);
+        row.Control.IsVisible = true;
+        return row.Control;
+    }
+
+    private void Drop(string key)
+    {
+        if (_parked.Remove(key, out var row))
+        {
+            _parkedOrder.Remove(key);
+            VisualChildren.Remove(row.Control);
+            LogicalChildren.Remove(row.Control);
         }
     }
 }

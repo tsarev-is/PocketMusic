@@ -18,6 +18,7 @@ using PocketMusic.Player;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Shell;
 using PocketMusic.Texts;
+using AlbumCard = PocketMusic.DesignSystem.Controls.AlbumCard;
 using TrackRow = PocketMusic.DesignSystem.Controls.TrackRow;
 using ItemRow = PocketMusic.DesignSystem.Controls.ItemRow;
 
@@ -178,6 +179,68 @@ public sealed partial class LibraryScreenTests
         TestContext.Out.WriteLine($"Track controls observed: {rowsSeen.Count}, rebindings: {rebindings}.");
         Assert.That(rebindings, Is.Positive);
         Assert.That(covers.Calls.Any(c => c.Hash == "numbered-track"), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task AlbumCardsAreUsedAgainWithTheTextsAndTheCoversOfTheirOwnAlbums()
+    {
+        var covers = new CoverReads(hash => Task.FromResult<Bitmap?>(new RowBitmap()));
+        await using var h = Start(300, height: 640, artwork: covers, arrange: host => host.Library.Writer.ExecuteAsync(c => c.Execute("""
+            WITH RECURSIVE n(i) AS (SELECT 4 UNION ALL SELECT i+1 FROM n WHERE i<80)
+            INSERT INTO release(id,title,title_norm,album_artist_id,date,created_at) SELECT i,'Album '||i,'album '||i,1,'2001',i FROM n;
+            UPDATE track SET release_id=1+id%80;
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime) SELECT id,'cover-'||id,'embedded','song','image/jpeg' FROM release WHERE id%2=0;
+            UPDATE release SET artwork_id=id WHERE id%2=0;
+            """)).GetAwaiter().GetResult());
+        h.Click(Button(Screen(h), "Альбомы"));
+        ShellHarness.PumpUntil(() => Cards().Any());
+        var list = Find<ListBox>(Screen(h), _ => true)!;
+        var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var built = new HashSet<AlbumCard>();
+        foreach (var y in new[] { 0, 700, 1600, 5000, 900, 0 })
+        {
+            scroll.Offset = new(0, y);
+            h.Pump();
+            var shown = Cards().ToList();
+            Assert.That(shown, Is.Not.Empty);
+            foreach (var card in shown)
+            {
+                built.Add(card);
+                var row = (ListRow)card.Tag!;
+                Assert.That(card.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text), Does.Contain(row.Title));
+                Assert.That(Avalonia.Automation.AutomationProperties.GetName(card), Does.Contain(row.Title));
+                Assert.That(card.Cover.Source is not null, Is.EqualTo(row.Id % 2 == 0), row.Title);
+            }
+
+            Assert.That(shown.Select(card => ((ListRow)card.Tag!).Id), Is.Unique);
+        }
+
+        Assert.That(built, Has.Count.LessThan(40), "a screen of cards and a few more serve the whole list");
+
+        IEnumerable<AlbumCard> Cards() => Screen(h).GetVisualDescendants().OfType<AlbumCard>().Where(card => card.Tag is ListRow && card.IsEffectivelyVisible);
+    }
+
+    [AvaloniaTest]
+    public async Task APressThatBeganOnOneTrackDoesNotEndOnTheNextOneInItsRow()
+    {
+        await using var h = Start(200, height: 640);
+        h.Click(Button(Screen(h), "Треки"));
+        Rendered(h, "Song 000003");
+        var list = Find<ListBox>(Screen(h), _ => true)!;
+        var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var row = list.GetVisualDescendants().OfType<TrackRow>().First(shown => shown.IsEffectivelyVisible && ((ListRow)shown.Tag!).Title == "Song 000003");
+        var point = h.BoundsInWindow(row).Center;
+        var calls = h.Playback.Calls.Count;
+
+        h.Window.MouseDown(point, MouseButton.Left);
+        h.Pump();
+        // The list shows other rows under the finger, as after a search that has just found something.
+        scroll.Offset = new(0, 4000);
+        h.Pump();
+        h.Window.MouseUp(point, MouseButton.Left);
+        h.Pump();
+
+        Assert.That(h.Playback.Calls, Has.Count.EqualTo(calls));
     }
 
     private sealed class CoverFiles : LocalFileSystem
@@ -345,7 +408,7 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task RebindingARowDropsThePreviousCoverEvenWhenItArrivesLast()
+    public async Task RebindingARowNeverShowsThePreviousCover_AndTheCoversGoWithTheList()
     {
         var oldRead = new TaskCompletionSource<Bitmap?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var newRead = new TaskCompletionSource<Bitmap?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -365,12 +428,16 @@ public sealed partial class LibraryScreenTests
             ShellHarness.PumpUntil(() => row.ArtworkSource != null);
             var late = new RowBitmap();
             oldRead.SetResult(late);
-            ShellHarness.PumpUntil(() => late.Released);
-            Assert.That(late.Released, Is.True);
+            h.Pump();
             Assert.That((row.ArtworkSource as CoverImage)?.Bitmap, Is.SameAs(latest));
             Assert.That(((ListRow)row.Tag!).Id, Is.EqualTo(2));
+            cell.Park();
+            Assert.That(row.ArtworkSource, Is.Null);
+            cell.Show(new(2, "Second", "", Section.Tracks, Cover: "new"), spec);
+            Assert.That((row.ArtworkSource as CoverImage)?.Bitmap, Is.SameAs(latest), "a cover seen lately is there at once");
             window.Content = null;
-            Assert.That(latest.Released, Is.True);
+            h.Window.Content = null;
+            Assert.That((late.Released, latest.Released), Is.EqualTo((true, true)));
         }
         finally { window.Close(); }
     }

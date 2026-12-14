@@ -15,6 +15,7 @@ public sealed class AlbumCard : MediaCard
     private readonly Grid layout = new();
     private readonly TextBlock titleLabel = Ui.Text("");
     private readonly TextBlock subtitleLabel = Ui.Text("", "Subhead");
+    private Border? newDot;
     private bool? isWide;
 
     /// <summary>
@@ -28,9 +29,32 @@ public sealed class AlbumCard : MediaCard
     public AlbumCard(string title, string subtitle, DateTimeOffset addedAt, TimeProvider clock) : base(title)
     {
         var art = new Grid { Children = { Cover } };
-        if (TrackBadges.IsNew(addedAt, clock.GetUtcNow()))
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        var labels = new StackPanel { Children = { titleLabel, subtitleLabel } };
+        SetText(title, subtitle);
+        layout.Children.AddRange([art, labels]);
+        Content = layout;
+        SetWide(false);
+        MarkNew(title, addedAt, clock);
+    }
+
+    /// <summary>
+    /// Shows another album in the card of a list.
+    /// </summary>
+    internal void Show(string title, string subtitle, DateTimeOffset addedAt, TimeProvider clock)
+    {
+        AutomationProperties.SetName(this, title);
+        SetText(title, subtitle);
+        MarkNew(title, addedAt, clock);
+    }
+
+    // The dot of an album added lately.
+    private void MarkNew(string title, DateTimeOffset addedAt, TimeProvider clock)
+    {
+        var isNew = TrackBadges.IsNew(addedAt, clock.GetUtcNow());
+        if (isNew && newDot is null)
         {
-            var dot = new Border
+            newDot = new Border
             {
                 Width = 8,
                 Height = 8,
@@ -39,16 +63,12 @@ public sealed class AlbumCard : MediaCard
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top
             };
-            dot.Role(Border.BackgroundProperty, "Accent");
-            art.Children.Add(dot);
-            AutomationProperties.SetName(this, string.Format(Strings.NewAlbum, title));
+            newDot.Role(Border.BackgroundProperty, "Accent");
+            AddOverlay(newDot);
         }
-        HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        var labels = new StackPanel { Children = { titleLabel, subtitleLabel } };
-        SetText(title, subtitle);
-        layout.Children.AddRange([art, labels]);
-        Content = layout;
-        SetWide(false);
+
+        newDot?.IsVisible = isNew;
+        if (isNew) AutomationProperties.SetName(this, string.Format(Strings.NewAlbum, title));
     }
 
     /// <summary>

@@ -653,5 +653,16 @@ public sealed class TrackRow : TemplatedControl
         stripe.Width = Math.Abs(translate.X);
     }
 
+    /// <summary>
+    /// Lets go of the finger and of the playback: the list puts the row aside until it shows another track.
+    /// </summary>
+    internal void Park()
+    {
+        Cancel();
+        ResetPosition();
+        trackId = null;
+        if (State != TrackState.Idle) FollowPlayer();
+    }
+
     private void ResetPosition() { springTimer?.Stop(); SetOffset(0); stripe.IsVisible = false; }
 }

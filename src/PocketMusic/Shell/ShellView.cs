@@ -124,6 +124,11 @@ public sealed class ShellView : UserControl, IShellSurface
         SizeChanged += (_, _) => ApplyInsets();
         _content.AddHandler(GotFocusEvent, (_, _) => BringFocusIntoView(), RoutingStrategies.Bubble);
         _content.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) => KeepAboveSnackbar(e), RoutingStrategies.Bubble);
+        // The pages and the sheets over them.
+        AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
+        {
+            if (e.OffsetDelta != default) (Application.Current as App)?.Scrolling.Moved();
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     /// <summary>

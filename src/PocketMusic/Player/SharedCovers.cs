@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using PocketMusic.Core.Library.Artwork;
 
 namespace PocketMusic.Player;
@@ -13,7 +14,8 @@ internal sealed class SharedCovers
     // A few screens of rows, each of another album.
     private const int Spare = 32;
 
-    private readonly ITrackInfoSource _source;
+    private readonly Func<string, Task<Bitmap?>> _read;
+    private readonly int _spare;
     private readonly Dictionary<string, Cover> _covers = [];
     private readonly LinkedList<string> _unused = new();
 
@@ -27,8 +29,26 @@ internal sealed class SharedCovers
     /// Reads the covers.
     /// </param>
     internal SharedCovers(Control list, ITrackInfoSource source)
+        : this(list, hash => source.LoadCoverAsync(hash, ThumbnailSizes.Small), Spare)
     {
-        _source = source;
+    }
+
+    /// <summary>
+    /// Creates the covers of a list that reads them its own way.
+    /// </summary>
+    /// <param name="list">
+    /// The list.
+    /// </param>
+    /// <param name="read">
+    /// Reads a cover by its name.
+    /// </param>
+    /// <param name="spare">
+    /// How many pictures no row shows are kept.
+    /// </param>
+    internal SharedCovers(Control list, Func<string, Task<Bitmap?>> read, int spare)
+    {
+        _read = read;
+        _spare = spare;
         list.DetachedFromVisualTree += (_, _) =>
         {
             foreach (var cover in _covers.Values)
@@ -60,32 +80,72 @@ internal sealed class SharedCovers
             return;
         }
 
-        Cover? taken = null;
-        row.AttachedToVisualTree += async (_, _) =>
+        IDisposable? taken = null;
+        row.AttachedToVisualTree += (_, _) =>
         {
-            var cover = taken = Take(hash);
-            var image = await cover.Image;
-            if (taken == cover)
-            {
-                set(image);
-            }
+            taken?.Dispose();
+            taken = Show(hash, set);
         };
         row.DetachedFromVisualTree += (_, _) =>
         {
-            set(null);
-            if (taken is { } cover)
-            {
-                taken = null;
-                Return(hash, cover);
-            }
+            taken?.Dispose();
+            taken = null;
         };
     }
 
-    private Cover Take(string hash)
+    /// <summary>
+    /// Shows a cover until the caller lets it go. A picture that is kept is there at once.
+    /// </summary>
+    /// <param name="hash">
+    /// The cover.
+    /// </param>
+    /// <param name="set">
+    /// Puts the picture into the row, or takes it out.
+    /// </param>
+    /// <param name="read">
+    /// Reads the picture, when it is not a cover of the source.
+    /// </param>
+    /// <returns>
+    /// Takes the picture out of the row when disposed.
+    /// </returns>
+    internal IDisposable Show(string hash, Action<IImage?> set, Func<Task<Bitmap?>>? read = null)
+    {
+        var shown = new Shown(this, hash, Take(hash, read), set);
+        shown.Start();
+        return shown;
+    }
+
+    private sealed class Shown(SharedCovers covers, string hash, Cover cover, Action<IImage?> set) : IDisposable
+    {
+        private bool _gone;
+
+        internal async void Start()
+        {
+            var image = await cover.Image;
+            if (!_gone)
+            {
+                set(image);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_gone)
+            {
+                return;
+            }
+
+            _gone = true;
+            set(null);
+            covers.Return(hash, cover);
+        }
+    }
+
+    private Cover Take(string hash, Func<Task<Bitmap?>>? read)
     {
         if (!_covers.TryGetValue(hash, out var cover))
         {
-            _covers[hash] = cover = new(LoadAsync(hash));
+            _covers[hash] = cover = new(LoadAsync(read ?? (() => _read(hash))));
         }
 
         if (cover.Rows++ == 0)
@@ -105,7 +165,7 @@ internal sealed class SharedCovers
         }
 
         _unused.AddLast(hash);
-        if (_unused.Count > Spare)
+        if (_unused.Count > _spare)
         {
             var oldest = _unused.First!.Value;
             _unused.RemoveFirst();
@@ -114,11 +174,11 @@ internal sealed class SharedCovers
         }
     }
 
-    private async Task<CoverImage?> LoadAsync(string hash)
+    private static async Task<CoverImage?> LoadAsync(Func<Task<Bitmap?>> read)
     {
         try
         {
-            return await _source.LoadCoverAsync(hash, ThumbnailSizes.Small) is { } bitmap ? new CoverImage(bitmap) : null;
+            return await read() is { } bitmap ? new CoverImage(bitmap) : null;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

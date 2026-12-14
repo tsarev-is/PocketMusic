@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests;
 
@@ -47,6 +49,60 @@ public sealed class WindowedRowsTests
         var shown = rows.Children.Where(row => row.TranslatePoint(default, scroll) is { } at && at.Y < 800 && at.Y + row.Bounds.Height > 0).ToList();
         Assert.That(shown.Sum(row => row.Bounds.Height), Is.GreaterThanOrEqualTo(800), "no hole in the visible part");
         Assert.That(rows.Children.Select(row => (int)row.Tag!), Is.Ordered, "the screen reader goes through them in order");
+        window.Close();
+    }
+
+    [AvaloniaTest]
+    public void ARowThatComesBackIsTheSameControl_AndOnlyTheLastOnesAreKept()
+    {
+        var (rows, scroll, window) = Show(2000);
+        var first = rows.ControlOf("row0")!;
+        scroll.Offset = new Vector(0, 1500);
+        Pump(window);
+        Assert.That(rows.ControlOf("row0"), Is.Null);
+        Assert.That(first.IsVisible, Is.False);
+
+        scroll.Offset = default;
+        Pump(window);
+        Assert.That(rows.ControlOf("row0"), Is.SameAs(first));
+        Assert.That(first.IsEffectivelyVisible, Is.True);
+        Assert.That(rows.Children.Select(row => (int)row.Tag!), Is.Ordered);
+        Assert.That(rows.GetVisualChildren().OfType<Border>().Where(row => row.IsVisible), Is.EqualTo(rows.Children), "the screen reader reads the tree");
+
+        for (var y = 0; y < 20_000; y += 400)
+        {
+            scroll.Offset = new Vector(0, y);
+            Pump(window);
+        }
+
+        Assert.That(first.GetVisualParent(), Is.Null);
+        Assert.That(rows.GetVisualChildren().Count(), Is.LessThan(90));
+        window.Close();
+    }
+
+    [AvaloniaTest]
+    public void ARowPutAsideIsBuiltAnewWhenItShowsSomethingElse()
+    {
+        var (rows, scroll, window) = Show(200);
+        var first = rows.ControlOf("row0")!;
+        scroll.Offset = new Vector(0, 3000);
+        Pump(window);
+        rows.SetRows(Enumerable.Range(0, 200).Select(i => Row(i, i == 0 ? "2" : "1")).ToList());
+        scroll.Offset = default;
+        Pump(window);
+
+        Assert.That(rows.ControlOf("row0"), Is.Not.Null.And.Not.SameAs(first));
+        window.Close();
+    }
+
+    [AvaloniaTest]
+    public void TheRowsBelowAreBuiltWhileTheListStandsStill()
+    {
+        var (rows, _, window) = Show(500);
+        var before = rows.Children.Count;
+        ShellHarness.RunUntil(() => rows.Children.Count > before + 10);
+        ShellHarness.Wait(TimeSpan.FromSeconds(2));
+        Assert.That(rows.Children, Has.Count.LessThan(60), "a few screens, not the whole list");
         window.Close();
     }
 
