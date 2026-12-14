@@ -20,6 +20,7 @@ using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
+using PocketMusic.Search;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Library;
@@ -50,7 +51,7 @@ public sealed partial class LibraryScreen : Grid
     private readonly Grid viewport = new();
     private readonly LibraryListBox list;
     private readonly ContentControl bottom = new();
-    private readonly TextBox query = new() { PlaceholderText = Strings.LibListSearch };
+    private readonly SearchField query = new("ListQuery", Strings.LibListSearch);
     private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool attached;
     private int generation;
@@ -142,10 +143,10 @@ public sealed partial class LibraryScreen : Grid
                 scrubber?.Reveal();
             }
         });
-        query.TextChanged += (_, _) =>
+        query.Box.TextChanged += (_, _) =>
         {
-            if (model.Query == (query.Text ?? "")) return;
-            model.Query = query.Text ?? "";
+            if (model.Query == (query.Box.Text ?? "")) return;
+            model.Query = query.Box.Text ?? "";
             if (model.Selecting) model.Selection.Clear();
             Reload();
         };
@@ -276,7 +277,7 @@ public sealed partial class LibraryScreen : Grid
     {
         if (model.Selecting && model.Target is not AddTracksRef) { model.Selecting = false; model.Selection.Clear(); }
         else if (model.Editing) { FinishEdit(); return; }
-        else if (model.Searching) { model.Searching = false; model.Query = ""; query.Text = ""; }
+        else if (model.Searching) { model.Searching = false; model.Query = ""; query.SetText(""); }
         else { Select(null); return; }
         BuildTop();
         Reload();
@@ -295,7 +296,7 @@ public sealed partial class LibraryScreen : Grid
         model.Searching = model.Selecting = false;
         model.Selection.Clear();
         model.Query = "";
-        query.Text = "";
+        query.SetText("");
         model.AnchorId = null;
         BuildTop();
         Reload();
@@ -391,8 +392,7 @@ public sealed partial class LibraryScreen : Grid
             BuildTools();
             if (model.Searching || model.Target is AddTracksRef)
             {
-                query.Margin = new(16, 0);
-                query.Text = model.Query;
+                query.SetText(model.Query);
                 top.Children.Add(query);
             }
         }
@@ -431,7 +431,7 @@ public sealed partial class LibraryScreen : Grid
     {
         model.Searching = true;
         BuildTop();
-        query.Focus();
+        query.Focus(false);
     });
 
     private void SelectRows(long? first = null)

@@ -117,6 +117,7 @@ public sealed class RadioViewTests
         var hold = new TaskCompletionSource();
         scene.Transport.Hold = hold;
 
+        Assert.That(scene.Get<PocketMusic.Search.SearchField>("SearchField").Box, Is.SameAs(scene.Get<TextBox>("RadioSearch")));
         scene.Get<TextBox>("RadioSearch").Text = "jazz";
         scene.Settle();
         Assert.That(scene.Transport.Requests.Count(r => r.AbsolutePath == "/json/stations/search"), Is.Zero, "the search waits 400 ms after the last letter");

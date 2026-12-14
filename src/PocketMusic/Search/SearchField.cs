@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.TextInput;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PocketMusic.DesignSystem.Controls;
@@ -19,16 +20,13 @@ public sealed class SearchField : Border
 {
     private readonly TextBox _box = new()
     {
-        Name = "SearchQuery",
-        BorderThickness = new Thickness(0),
-        Background = Brushes.Transparent,
-        VerticalContentAlignment = VerticalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
         AcceptsReturn = false,
     };
 
     private readonly Button _clear;
-    private readonly Button _voice;
+    private readonly Button? _voice;
+    private readonly string? _placeholder;
     private bool _listening;
     private bool _online;
     private readonly TextBlock _hint = Ui.Text("");
@@ -42,17 +40,25 @@ public sealed class SearchField : Border
     /// <param name="voice">
     /// Called by the microphone button.
     /// </param>
-    public SearchField(Action clear, Action voice)
+    public SearchField(Action clear, Action voice) : this("SearchQuery", null, clear, voice)
     {
+    }
+
+    internal SearchField(string name, string placeholder) : this(name, placeholder, null, null)
+    {
+    }
+
+    private SearchField(string name, string? placeholder, Action? clear, Action? voice)
+    {
+        _placeholder = placeholder;
+        _box.Name = name;
+        TextInputOptions.SetReturnKeyType(_box, TextInputReturnKeyType.Search);
         Name = "SearchField";
         MinHeight = 48;
         CornerRadius = new CornerRadius(24);
         Margin = new Thickness(16, 0);
-        this.Role(BackgroundProperty, "Surface2");
-        BorderThickness = new Thickness(2);
+        BorderThickness = new Thickness(1);
         BorderBrush = Brushes.Transparent;
-        BareBox(_box);
-        _box.Role(TextBox.FontSizeProperty, "FontSize.Body");
 
         // The pill alone shows focus, with the outline of the design system; the box inside has no border and no background.
         _box.GotFocus += (_, _) => this.Role(BorderBrushProperty, "Accent");
@@ -71,7 +77,7 @@ public sealed class SearchField : Border
                 UpdatePlaceholder();
         };
         UpdatePlaceholder();
-        AutomationProperties.SetName(_box, SearchTexts.FieldName);
+        AutomationProperties.SetName(_box, placeholder ?? SearchTexts.FieldName);
         _box.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -82,11 +88,12 @@ public sealed class SearchField : Border
         };
         // The paste is done here, not by the box: the box reads the clipboard after the event, so a change of the text between the
         // two could be taken for the paste. The text is inserted, and reported as pasted, in one step.
-        _box.PastingFromClipboard += (_, e) =>
-        {
-            e.Handled = true;
-            _ = PasteAsync();
-        };
+        if (placeholder is null)
+            _box.PastingFromClipboard += (_, e) =>
+            {
+                e.Handled = true;
+                _ = PasteAsync();
+            };
         _box.TextChanged += (_, _) =>
         {
             Update();
@@ -97,35 +104,24 @@ public sealed class SearchField : Border
 
             TextEdited?.Invoke(_box.Text ?? "");
         };
-        _clear = Ui.IconButton(Icons.Close, SearchTexts.Clear, clear);
+        _clear = Ui.IconButton(Icons.Close, SearchTexts.Clear, clear ?? (() => { _box.Clear(); _box.Focus(); }));
         _clear.Name = "SearchClear";
-        _voice = Ui.IconButton(Icons.Mic, SearchTexts.Voice, voice);
-        _voice.Name = "SearchVoice";
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _clear } };
+        if (voice is not null)
+        {
+            _voice = Ui.IconButton(Icons.Mic, SearchTexts.Voice, voice);
+            _voice.Name = "SearchVoice";
+            actions.Children.Add(_voice);
+        }
         var magnifier = new PmIcon { Text = Icons.Search, Margin = new Thickness(16, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        var row = new Grid { ColumnDefinitions = new("Auto,*,Auto") };
+        // The outline sits inside the 48 dp target.
+        var row = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Margin = new Thickness(-1) };
         row.Place(magnifier, 0);
         // The text box scrolls its contents horizontally. Keep the visual hint constrained by the input column.
         row.Place(new Grid { Children = { _box, _hint } }, 1);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _clear, _voice } };
         row.Place(actions, 2);
         Child = row;
         Update();
-    }
-
-    // The Fluent template draws a border and a background in every state (rest, pointer over, focus); these resources are theirs.
-    private static void BareBox(TextBox box)
-    {
-        foreach (var key in new[]
-        {
-            "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled",
-            "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused", "TextControlBorderBrushDisabled",
-        })
-        {
-            box.Resources[key] = Brushes.Transparent;
-        }
-
-        box.Resources["TextControlBorderThemeThickness"] = new Thickness(0);
-        box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
     }
 
     /// <summary>
@@ -289,6 +285,11 @@ public sealed class SearchField : Border
 
     private void UpdatePlaceholder()
     {
+        if (_placeholder is not null)
+        {
+            _box.PlaceholderText = _placeholder;
+            return;
+        }
         var hint = _listening ? SearchTexts.Listening : _online ? OnlineSearchTexts.Placeholder : SearchTexts.Placeholder;
         var width = Math.Max(0, _box.Bounds.Width - _box.Padding.Left - _box.Padding.Right);
         if (!_listening && !_online && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == UiLanguage.Russian && width > 0)
@@ -308,6 +309,6 @@ public sealed class SearchField : Border
         var hasText = !string.IsNullOrEmpty(_box.Text);
         _hint.IsVisible = !hasText;
         _clear.IsVisible = hasText;
-        _voice.IsVisible = !hasText && CanListen;
+        if (_voice is not null) _voice.IsVisible = !hasText && CanListen;
     }
 }

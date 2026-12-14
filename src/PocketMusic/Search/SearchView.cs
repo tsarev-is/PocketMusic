@@ -62,7 +62,6 @@ public sealed partial class SearchView : Grid
         this.Place(_header, 0, 0);
 
         _field = new SearchField(() => Run(model.ClearQueryAsync), () => Run(model.ListenAsync)) { CanListen = model.CanListen };
-        Avalonia.Input.TextInput.TextInputOptions.SetReturnKeyType(_field.Box, Avalonia.Input.TextInput.TextInputReturnKeyType.Search);
         _field.TextEdited += text => Run(() => model.SetQueryAsync(text));
         _field.TextPasted += text => Run(() => model.SetQueryAsync(text, SearchInput.Pasted));
         _field.Submitted += () => Run(model.SubmitAsync);

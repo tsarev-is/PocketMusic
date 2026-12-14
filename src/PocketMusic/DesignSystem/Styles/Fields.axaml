@@ -1,0 +1,52 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:PocketMusic.DesignSystem.Controls" xmlns:search="using:PocketMusic.Search">
+    <Style Selector="TextBox">
+        <Setter Property="MinHeight" Value="{StaticResource Size.Touch}" />
+        <Setter Property="Padding" Value="14,6" />
+        <Setter Property="Background" Value="{DynamicResource Surface2}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.Hero}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FontSize" Value="{DynamicResource FontSize.Body}" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource Text.Secondary}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="search|SearchField">
+        <Setter Property="Background" Value="{DynamicResource Surface2}" />
+    </Style>
+    <Style Selector="c|BottomSheet search|SearchField">
+        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+    </Style>
+    <Style Selector="c|BottomSheet TextBox">
+        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+    </Style>
+    <Style Selector="TextBox[AcceptsReturn=true]">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Padding" Value="14,10" />
+    </Style>
+    <Style Selector="TextBox:focus">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="TextBox.error, TextBox:error">
+        <Setter Property="BorderBrush" Value="{DynamicResource State.Error}" />
+    </Style>
+    <!-- Let the control own the fill and outline even while the Fluent template changes state. -->
+    <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement, TextBox:focus /template/ Border#PART_BorderElement, TextBox:disabled /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{ReflectionBinding Background, RelativeSource={RelativeSource TemplatedParent}}" />
+        <Setter Property="BorderBrush" Value="{ReflectionBinding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+        <Setter Property="BorderThickness" Value="{ReflectionBinding BorderThickness, RelativeSource={RelativeSource TemplatedParent}}" />
+    </Style>
+    <Style Selector="TextBox /template/ TextBlock#PART_Placeholder[IsVisible=true]">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <!-- Search supplies its own pill, focus outline and single-line hint. -->
+    <Style Selector="TextBox.search-query">
+        <Setter Property="Padding" Value="0,6" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.search-query /template/ TextBlock#PART_Placeholder">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+</Styles>

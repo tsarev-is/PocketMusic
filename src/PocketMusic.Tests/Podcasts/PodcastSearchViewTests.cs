@@ -17,6 +17,7 @@ public sealed class PodcastSearchViewTests
         await using var rig = await CreateAsync(search: true);
         using var scene = new PodcastScene(rig, new PodcastSearchRef(), large: true);
         var query = scene.Get<TextBox>("PodcastQuery");
+        Assert.That(scene.All<PocketMusic.Search.SearchField>().Single().Box, Is.SameAs(query));
         query.Text = "космос";
         rig.Library.Time.Advance(TimeSpan.FromMinutes(2));
         scene.Pump();

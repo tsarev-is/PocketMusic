@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
+- Text fields now have a rounded background and a subtle focus outline in both themes. Search fields in playlists, podcasts and radio have the same clear button as the main search.
 - Hiding the track that plays starts the next one at once, and the hidden track leaves the queue and its history.
 - «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
 - The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.

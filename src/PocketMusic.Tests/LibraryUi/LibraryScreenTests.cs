@@ -663,6 +663,7 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(h.View.Sheets, "S"));
         h.Click(Button(Screen(h), "Поиск в списке"));
         var query = Find<TextBox>(Screen(h), t => t.PlaceholderText == "Поиск в списке")!;
+        Assert.That(query.FindAncestorOfType<PocketMusic.Search.SearchField>(), Is.Not.Null);
         query.Text = "Song 000014";
         Rendered(h, "1 трек · 1 мин");
         h.Click(Button(Screen(h), "Выбрать"));

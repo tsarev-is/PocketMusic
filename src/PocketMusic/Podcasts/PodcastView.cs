@@ -15,6 +15,7 @@ using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
+using PocketMusic.Search;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -25,7 +26,7 @@ internal sealed class PodcastView : UserControl
 {
     private readonly PodcastViewModel _model;
     private readonly RowListBox _list = new() { Name = "PodcastRows" };
-    private readonly TextBox _query = new() { Name = "PodcastQuery", IsUndoEnabled = false, MinHeight = 48, PlaceholderText = Strings.Podcasts_QueryName };
+    private readonly SearchField _query = new("PodcastQuery", Strings.Podcasts_QueryName) { Margin = new Thickness(0) };
     private readonly StackPanel _top = new() { Margin = new Thickness(16, 8), Spacing = 6 };
     private readonly ProgressIndicator _loading = new() { Name = "PodcastLoading" };
     private readonly TextBlock _message = Ui.Paragraph("");
@@ -40,15 +41,8 @@ internal sealed class PodcastView : UserControl
         if (model.Show is not null)
             _segment = PodcastSegment.Show;
         _message.Name = "PodcastMessage";
-        AutomationProperties.SetName(_query, Strings.Podcasts_QueryName);
-        _query.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter)
-            {
-                e.Handled = true;
-                Find();
-            }
-        };
+        _query.Box.IsUndoEnabled = false;
+        _query.Submitted += Find;
         _list.ItemTemplate = new FuncDataTemplate<object>((item, _) => item switch
         {
             Podcast show => ShowRow(show),
@@ -84,7 +78,7 @@ internal sealed class PodcastView : UserControl
             model.PropertyChanged -= Changed;
             model.EpisodeChanged -= UpdateEpisode;
             model.Leave();
-            _query.Text = "";
+            _query.SetText("");
             _list.ItemsSource = null;
         };
     }
@@ -98,7 +92,7 @@ internal sealed class PodcastView : UserControl
         var rows = new List<object>();
         if (!model.Consent.Main.Enabled)
         {
-            _query.Text = "";
+            _query.SetText("");
             rows.Add(Inset(Ui.Paragraph(PodcastConsent.Explanation)));
             var button = SettingsLayout.Button(Strings.Podcasts_EnablePodcasts, () => model.Consent.Ask(this, model.Consent.Main), "primary");
             button.Name = "PodcastEnable";
@@ -113,7 +107,7 @@ internal sealed class PodcastView : UserControl
         {
             if (!model.SearchingAllowed)
             {
-                _query.Text = "";
+                _query.SetText("");
                 rows.Add(Inset(SettingsLayout.Button(Strings.Podcasts_FindPodcast, AskSearch)));
             }
             else
@@ -228,7 +222,7 @@ internal sealed class PodcastView : UserControl
             _model.Open(new PodcastSearchRef());
     });
 
-    private void Find() => _ = _model.FindAsync(_query.Text ?? "");
+    private void Find() => _ = _model.FindAsync(_query.Box.Text ?? "");
 
     private ItemRow HitRow(PodcastHit hit)
     {

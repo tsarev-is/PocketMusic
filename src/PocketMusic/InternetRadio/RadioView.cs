@@ -13,6 +13,7 @@ using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
+using PocketMusic.Search;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -35,7 +36,7 @@ internal sealed class RadioView : UserControl
     private readonly Action? _openSettings;
     private readonly StackPanel _off;
     private readonly DockPanel _on;
-    private readonly TextBox _search = new() { Name = "RadioSearch", PlaceholderText = RadioTexts.Search, Margin = new Thickness(16, 0), MinHeight = 48 };
+    private readonly SearchField _search = new("RadioSearch", RadioTexts.Search);
     private readonly ContentControl _genres = new() { Name = "RadioGenres" };
     private readonly SettingsRow _country;
     private readonly ContentControl _segments = new() { Name = "RadioSegments" };
@@ -75,8 +76,12 @@ internal sealed class RadioView : UserControl
         turnOn.Name = "RadioTurnOn";
         _off = new StackPanel { Name = "RadioOff", Spacing = 16, Margin = new Thickness(16, 8), Children = { explanation, turnOn } };
 
-        AutomationProperties.SetName(_search, RadioTexts.Search);
-        _search.TextChanged += (_, _) => model.SetQuery(_search.Text ?? "");
+        _search.Box.TextChanged += (_, _) => model.SetQuery(_search.Box.Text ?? "");
+        _search.Submitted += () =>
+        {
+            model.SetQuery(_search.Box.Text ?? "");
+            _ = model.SearchAsync();
+        };
         _country = new SettingsRow(RadioTexts.Country, Strings.SettingsChoice, ShowCountries) { Name = "RadioCountry" };
         var add = new SettingsRow(RadioTexts.AddByLink, Strings.SettingsOpen, ShowAddLink) { Name = "RadioAddByLink", IsVisible = model.CanAddLink };
         _unavailable = new EmptyState(Icons.CloudOff, RadioTexts.CatalogUnavailable, "", RadioTexts.Retry, new RelayCommand(() => _ = model.RetryAsync()))
@@ -153,8 +158,7 @@ internal sealed class RadioView : UserControl
             return;
         }
 
-        if ((_search.Text ?? "") != _model.Query)
-            _search.Text = _model.Query;
+        _search.SetText(_model.Query);
         var genres = string.Join('\n', _model.Tags.Take(GenreChips).Select(t => t.Name)) + "\n=" + _model.Genre;
         if (genres != _genreState)
         {

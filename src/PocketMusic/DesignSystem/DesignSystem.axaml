@@ -9,9 +9,7 @@
     <StyleInclude Source="Styles/Typography.axaml" />
     <StyleInclude Source="Styles/Buttons.axaml" />
     <StyleInclude Source="Styles/Choices.axaml" />
-    <Style Selector="TextBox.search-query /template/ TextBlock#PART_Placeholder">
-        <Setter Property="IsVisible" Value="False" />
-    </Style>
+    <StyleInclude Source="Styles/Fields.axaml" />
     <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_LineUpButton">
         <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineUp}" />
     </Style>
