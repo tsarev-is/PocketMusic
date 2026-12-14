@@ -149,6 +149,16 @@ public sealed record TagSnapshot
     public string? AlbumArtistMbid { get; init; }
 
     /// <summary>
+    /// The identifiers of the track artists as they stand in one field of the file.
+    /// </summary>
+    internal string? ArtistMbidField { get; init; }
+
+    /// <summary>
+    /// The identifiers of the album artists as they stand in one field of the file.
+    /// </summary>
+    internal string? AlbumArtistMbidField { get; init; }
+
+    /// <summary>
     /// ISRC.
     /// </summary>
     public string? Isrc { get; init; }
@@ -287,4 +297,19 @@ public sealed record TagSnapshot
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }
+
+    /// <summary>
+    /// The digest the versions before the separate artists of a joint credit gave to these tags: a library from before has it until the file
+    /// is read again.
+    /// </summary>
+    /// <returns>
+    /// Lower-case hex digest.
+    /// </returns>
+    internal string EarlierDigest() => (this with
+    {
+        CreditedArtists = [],
+        CreditedAlbumArtists = [],
+        ArtistMbid = ArtistMbidField ?? ArtistMbid,
+        AlbumArtistMbid = AlbumArtistMbidField ?? AlbumArtistMbid,
+    }).Digest();
 }

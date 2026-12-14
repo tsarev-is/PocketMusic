@@ -279,7 +279,33 @@ public sealed class FileRewriter
     /// <param name="FromCatalogue">
     /// Whether <paramref name="Before"/> comes from the catalogue because the file cannot be read.
     /// </param>
-    internal sealed record OwnerPlan(ApplyResult Result, TagSnapshot? Before, bool FromCatalogue);
+    internal sealed record OwnerPlan(ApplyResult Result, TagSnapshot? Before, bool FromCatalogue)
+    {
+        internal WaitingEdit? Waiting { get; init; }
+    }
+
+    /// <summary>
+    /// An owner edit saved without its file, with what is needed to take it back while the file has none of it.
+    /// </summary>
+    /// <param name="Written">
+    /// The edit as it waits.
+    /// </param>
+    /// <param name="Earlier">
+    /// The edit that waited before it.
+    /// </param>
+    /// <param name="EarlierState">
+    /// The state of the earlier edit.
+    /// </param>
+    /// <param name="Digest">
+    /// The digest of the tags the library read from the file.
+    /// </param>
+    /// <param name="Facts">
+    /// The file.
+    /// </param>
+    /// <param name="Sha">
+    /// The SHA-256 of the file.
+    /// </param>
+    internal sealed record WaitingEdit(string Written, string? Earlier, string? EarlierState, string? Digest, FileFacts Facts, string? Sha);
 
     /// <summary>
     /// Saves the owner's tags («Изменить теги») in the library at once and queues the write into the file: the same safe rewrite and folder template as the tags of the enrichment, and the file is no longer enriched on its own.
@@ -303,10 +329,10 @@ public sealed class FileRewriter
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var pending = await _writer.Database.ReadAsync(c => c.Scalar<string>(
-                "SELECT write_tags FROM enrichment_item WHERE file_id = @f AND write_tags IS NOT NULL AND (write_state = 'pending' OR write_state IS NULL)",
-                ("@f", fileId)), token).ConfigureAwait(false) is { } json
-                ? JsonSerializer.Deserialize(json, TagEditJson.Default.TagEdit) : null;
+            var earlier = await _writer.Database.ReadAsync(c => c.Query(
+                "SELECT write_tags, write_state FROM enrichment_item WHERE file_id = @f AND write_tags IS NOT NULL AND (write_state = 'pending' OR write_state IS NULL)",
+                r => (Json: r.GetString(0), State: r.GetStringOrNull(1)), ("@f", fileId)).FirstOrDefault(), token).ConfigureAwait(false);
+            var pending = earlier.Json is { } json ? JsonSerializer.Deserialize(json, TagEditJson.Default.TagEdit) : null;
             var merged = pending is null ? edit : TagEdit.Merge(pending, edit);
             var fromCatalogue = !StorageReady;
             EditPlan plan;
@@ -330,8 +356,10 @@ public sealed class FileRewriter
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             var writable = TagWriter.CanWrite(plan.Request.Facts.Container.Container);
             var mergedJson = JsonSerializer.Serialize(merged, TagEditJson.Default.TagEdit);
+            var digest = default(string);
             var (outcome, assembled) = await _writer.ExecuteAsync(c =>
             {
+                digest = c.Scalar<string>("SELECT tag_digest FROM file WHERE id = @f", ("@f", fileId));
                 c.Execute("INSERT OR IGNORE INTO enrichment_item(file_id,outcome,created_at,updated_at) VALUES(@file,'kept',@now,@now)",
                     ("@file", fileId), ("@now", now));
                 var indexed = EnrichmentStore.Reindex(c, plan.Request, fileId, now);
@@ -349,7 +377,66 @@ public sealed class FileRewriter
             LibraryIndexer.RaiseEvents(_events, [outcome]);
             LibraryIndexer.RaiseAssembled(_events, assembled);
             var result = !writable ? ApplyResult.CatalogueOnly : fromCatalogue ? ApplyResult.Waiting : ApplyResult.Write;
-            return new OwnerPlan(result, before, fromCatalogue);
+            return new OwnerPlan(result, before, fromCatalogue)
+            {
+                Waiting = fromCatalogue ? new WaitingEdit(mergedJson, earlier.Json, earlier.State, digest, plan.Request.Facts, plan.Request.Sha256) : null,
+            };
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Takes back an owner edit that was saved without its file, while it still waits: the library has the tags of before again and the edit
+    /// that waited before it, and the file, which has none of it, is not written at all.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="plan">
+    /// The plan of the edit.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when the edit does not wait any more, or the file or the edit changed since: it has to be undone by another edit.
+    /// </returns>
+    internal async Task<bool> WithdrawOwnerEditAsync(long fileId, OwnerPlan plan)
+    {
+        if (plan is not { Waiting: { } waiting, Before: { } before })
+        {
+            return false;
+        }
+
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            var restored = await _writer.ExecuteAsync(c =>
+            {
+                if (c.Scalar<long>(
+                    """
+                    SELECT EXISTS (SELECT 1 FROM enrichment_item e JOIN file f ON f.id = e.file_id WHERE f.id = @f AND e.write_tags = @written
+                        AND (e.write_state = 'pending' OR e.write_state IS NULL) AND f.path = @path AND f.size = @size AND f.mtime = @mtime)
+                    """, ("@f", fileId), ("@written", waiting.Written), ("@path", waiting.Facts.Path), ("@size", waiting.Facts.Size), ("@mtime", waiting.Facts.MtimeMs)) == 0)
+                {
+                    return ((IndexOutcome Outcome, IReadOnlyList<long> Assembled)?)null;
+                }
+
+                var indexed = EnrichmentStore.Reindex(c, new IndexRequest(waiting.Facts, before, waiting.Sha, Provenance.LocalScan), fileId, now);
+                c.Execute("UPDATE file SET tag_digest = @digest WHERE id = @f", ("@digest", waiting.Digest), ("@f", fileId));
+                c.Execute("UPDATE enrichment_item SET write_state = @state, write_tags = @t, write_failures = 0, updated_at = @now WHERE file_id = @f",
+                    ("@state", waiting.EarlierState), ("@t", waiting.Earlier), ("@now", now), ("@f", fileId));
+                return indexed;
+            }).ConfigureAwait(false);
+            if (restored is not { } done)
+            {
+                return false;
+            }
+
+            LibraryIndexer.RaiseEvents(_events, [done.Outcome]);
+            LibraryIndexer.RaiseAssembled(_events, done.Assembled);
+            return true;
         }
         finally
         {

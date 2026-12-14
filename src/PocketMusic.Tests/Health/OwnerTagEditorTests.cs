@@ -269,6 +269,50 @@ public sealed class OwnerTagEditorTests
         Assert.That(_rig.TagsOf(PathOf(fileId)).Title, Is.EqualTo("Song"), "the undone edit never reaches the file");
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AnUndoneEditMadeWithoutAccessKeepsTheArtistsOfTheCreditInTheFileAndInTheLibrary(bool written)
+    {
+        CreditedArtist[] artists = [new("A", "A-ID"), new("B", "B-ID")];
+        var (fileId, trackId, path) = await _rig.ImportAsync("Song", "A & B", album: "Album");
+        new TagWriter(NullLogger<TagWriter>.Instance, _rig.Files).Write(path,
+            new TagEdit { AlbumArtist = "A & B", CreditedArtists = artists, CreditedAlbumArtists = artists });
+        await _rig.Library.ScanAsync();
+        var bytes = File.ReadAllBytes(PathOf(fileId));
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        _rig.Library.Storage.HasCollectionAccess = false;
+        await editor.SaveTrackAsync(trackId, form.Tags with { Genre = "Rock" }, form.Tags);
+        form = (await editor.ReadAsync(trackId))!;
+        var waiting = await editor.SaveTrackAsync(trackId, form.Tags with { Artist = "C", AlbumArtist = "C" }, form.Tags);
+        if (written)
+        {
+            _rig.Library.Storage.HasCollectionAccess = true;
+            await _rig.Rewriter.RunWaitingAsync(default);
+            Assert.That(_rig.TagsOf(PathOf(fileId)).ArtistMbid, Is.Null);
+        }
+
+        await waiting.Undo.UndoAsync();
+        Assert.That(_rig.Library.Read(c => c.Query(
+            "SELECT a.name, a.mbid FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id JOIN artist a ON a.id = ra.artist_id WHERE t.id = @t ORDER BY ra.position",
+            r => new CreditedArtist(r.GetString(0), r.GetStringOrNull(1)), ("@t", trackId))), Is.EqualTo(artists));
+        if (!written)
+        {
+            Assert.That(File.ReadAllBytes(PathOf(fileId)), Is.EqualTo(bytes));
+            _rig.Library.Storage.HasCollectionAccess = true;
+            await _rig.Rewriter.RunWaitingAsync(default);
+        }
+
+        var tags = _rig.TagsOf(PathOf(fileId));
+        Assert.Multiple(() =>
+        {
+            Assert.That(tags.Artists, Is.EqualTo(new[] { "A & B" }));
+            Assert.That(tags.CreditedArtists, Is.EqualTo(artists));
+            Assert.That(tags.CreditedAlbumArtists, Is.EqualTo(artists));
+            Assert.That(tags.Genres, Is.EqualTo(new[] { "Rock" }), "the edit before the undone one still reaches the file");
+        });
+    }
+
     [Test]
     public async Task TwoEditsOfThePlayingTrackBothReachTheFile()
     {

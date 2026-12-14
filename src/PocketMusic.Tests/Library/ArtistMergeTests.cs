@@ -354,6 +354,25 @@ public sealed class ArtistMergeTests
         Assert.That(excluded, Is.EqualTo(before is null ? ["Zemfira", "Земфира"] : new[] { before }));
     }
 
+    [TestCase("Земфира", 1)]
+    [TestCase("Zemfira", 2)]
+    public async Task AnExclusionFromATrackStaysWithTheArtistOfTheTrack(string name, int number)
+    {
+        await _lib.IndexAsync(_lib.Lib("0.mp3"), new TagSnapshot { Artists = ["Other"], Title = "x" });
+        await Add(1, "Земфира");
+        await Add(2, "Zemfira");
+        var track = _lib.Count($"SELECT tf.track_id FROM track_file tf JOIN file f ON f.id=tf.file_id WHERE f.path LIKE '%{number}.mp3'");
+        await _lib.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO feedback(target_type,target_id,kind,created_at_utc,surface,context_track_id) SELECT 'artist',artist_id,'never',5,'x',@track FROM artist_name WHERE name=@n
+            """, ("@n", name), ("@track", track)));
+
+        await Add(1, "Земфира", "A");
+        await Add(2, "Zemfira", "B");
+
+        var excluded = _lib.Read(c => c.Query("SELECT a.name FROM feedback f JOIN artist a ON a.id=f.target_id", r => r.GetString(0)));
+        Assert.That(excluded, Is.EqualTo(new[] { name }));
+    }
+
     [Test]
     public async Task DiscographyChoicesFollowAMergeButNotAReusedArtistId()
     {

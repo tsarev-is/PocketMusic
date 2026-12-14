@@ -223,6 +223,71 @@ public sealed class LibraryIndexerTests
         });
     }
 
+    [Test]
+    public async Task ListensLeaveARecordingBeforeItsIdGoesToAnotherOne()
+    {
+        TagSnapshot Of(string title, string recording, string album) => new() { Title = title, Artists = ["Artist"], Album = album, RecordingMbid = recording };
+        await _library.IndexAsync(_library.Lib("y.mp3"), Of("Y", "Y", "Third"));
+        var first = await _library.IndexAsync(_library.Lib("1.mp3"), Of("X", "X", "One"));
+        var second = await _library.IndexAsync(_library.Lib("2.mp3"), Of("X", "X", "Two"));
+        var old = _library.Count("SELECT id FROM recording WHERE mbid = 'X'");
+        await _library.Writer.ExecuteAsync(c => c.Execute(
+            $"""
+            INSERT INTO play_event (track_id, recording_id, session_id, started_at_utc, tz_offset_min, surface_type, initiated_by, route, last_checkpoint_at_utc)
+                VALUES ({first.TrackId}, {old}, 's', 1, 0, 'album', 'user', 'speaker', 1), ({second.TrackId}, {old}, 's', 2, 0, 'album', 'user', 'speaker', 2);
+            """));
+
+        await _library.IndexAsync(_library.Lib("1.mp3"), Of("Y", "Y", "One"));
+        await _library.IndexAsync(_library.Lib("2.mp3"), Of("Y", "Y", "Two"));
+        await _library.IndexAsync(_library.Lib("z.mp3"), Of("Z", "Z", "Four"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_library.Count("SELECT id FROM recording WHERE mbid = 'Z'"), Is.EqualTo(old), "the ID is used again");
+            Assert.That(_library.Count($"SELECT count(*) FROM play_event WHERE recording_id = {old}"), Is.Zero);
+            Assert.That(_library.Count("SELECT count(*) FROM play_event WHERE recording_id = (SELECT id FROM recording WHERE mbid = 'Y')"), Is.EqualTo(2));
+        });
+    }
+
+    // Marks stay with the file in doubt: other tags over the same audio, a better copy, a longer version of the song.
+    [TestCase("Other", "Band", "R2", 250_000, true)]
+    [TestCase("Other", "Band", null, 250_000, true)]
+    [TestCase("Song", "Artist", "R2", 250_000, true)]
+    [TestCase("Other", "Band", "R2", 200_000, false)]
+    [TestCase("Other", "Band", null, 201_000, false)]
+    [TestCase("Song (Live)", "Artist", null, 250_000, false)]
+    [TestCase("Other", "Band", "R1", 250_000, false)]
+    public async Task AnotherSongUnderTheNameOfAFileIsATrackOfItsOwn(string title, string artist, string? mbid, int duration, bool own)
+    {
+        var path = _library.Lib("A", "01.mp3");
+        var old = Song() with { RecordingMbid = "R1", DurationMs = 200_000, Bitrate = 320 };
+        var song = await _library.IndexAsync(path, old, sha256: "old");
+        var recording = _library.Count($"SELECT recording_id FROM track WHERE id = {song.TrackId}");
+        await _library.Writer.ExecuteAsync(c => c.Execute(
+            $"""
+            INSERT INTO feedback (target_type, target_id, kind, created_at_utc, surface) VALUES ('recording', {recording}, 'like', 5, 'x'), ('recording', {recording}, 'never', 6, 'x');
+            INSERT INTO play_event (track_id, recording_id, session_id, started_at_utc, tz_offset_min, surface_type, initiated_by, route, last_checkpoint_at_utc)
+                VALUES ({song.TrackId}, {recording}, 's', 1, 0, 'album', 'user', 'speaker', 1);
+            """));
+
+        var now = await _library.IndexAsync(path, old with { Title = title, Artists = [artist], RecordingMbid = mbid, DurationMs = duration }, sha256: null);
+
+        var current = _library.Count($"SELECT recording_id FROM track WHERE id = {now.TrackId}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(now.TrackId != song.TrackId, Is.EqualTo(own));
+            Assert.That(_library.Count($"SELECT count(*) FROM feedback WHERE target_type = 'recording' AND target_id = {current}"), Is.EqualTo(own ? 0 : 2));
+            Assert.That(_library.Count($"SELECT count(*) FROM play_event p JOIN track t ON t.id = p.track_id AND t.recording_id = p.recording_id WHERE t.id = {song.TrackId}"), Is.EqualTo(1));
+            Assert.That(_library.Changes.Any(c => c.Kind == PocketMusic.Core.Library.LibraryChangeKind.Missing && c.TrackIds.Contains(song.TrackId!.Value)), Is.EqualTo(own));
+        });
+        if (own)
+        {
+            var back = await _library.IndexAsync(_library.Lib("A", "02.mp3"), old, sha256: "old");
+            Assert.That(back.TrackId, Is.EqualTo(song.TrackId), "the file of before finds its track again");
+            Assert.That(_library.Count($"SELECT count(*) FROM feedback WHERE target_type = 'recording' AND target_id = {recording}"), Is.EqualTo(2));
+        }
+    }
+
     [TestCase(null)]
     [TestCase("Mix")]
     public async Task ASongOfANamesakeIsNotACopy(string? album)

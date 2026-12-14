@@ -296,6 +296,8 @@ public sealed class TagReader
             ReleaseType = FirstValue(Extra("musicbrainzalbumtype", "releasetype")),
             ArtistMbid = artistIds.FirstOrDefault(),
             AlbumArtistMbid = albumArtistIds.FirstOrDefault(),
+            ArtistMbidField = FirstValue(Extra("musicbrainzartistid")),
+            AlbumArtistMbidField = FirstValue(Extra("musicbrainzalbumartistid")),
             Isrc = Clean(track.ISRC) ?? Extra("isrc", "tsrc"),
             RgTrackGain = trackGain,
             RgTrackPeak = ParseNumber(Extra("replaygaintrackpeak")),

@@ -381,7 +381,11 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         var previous = Previous(edit, plan.Before, path, pictures);
         async Task Restore()
         {
-            await rewriter.PlanOwnerEditAsync(fileId, previous, default).ConfigureAwait(false);
+            if (!await rewriter.WithdrawOwnerEditAsync(fileId, plan).ConfigureAwait(false))
+            {
+                await rewriter.PlanOwnerEditAsync(fileId, previous, default).ConfigureAwait(false);
+            }
+
             await rewriter.RunAsync(fileId, default).ConfigureAwait(false);
         }
 
