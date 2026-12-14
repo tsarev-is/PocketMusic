@@ -34,7 +34,9 @@ public sealed class SmartPlaylistEditorTests
     {
         await using var h = harness.Start(scale: 2, height: 1100);
         h.Click(Button(Screen(h), "Плейлисты"));
-        h.Tap(Button(Screen(h), "Создать умный плейлист"));
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        h.Tap(Button(Screen(h), "Создать"));
+        h.Tap(Button(h.View.Sheets, "Умный плейлист"));
         var sheets = h.View.Sheets;
         foreach (var template in new[] { "Добавлено за 30 дней", "Любимое, которое давно не звучало", "Ни разу не слушал", "Быстрое: от 120 BPM" })
             Assert.That(Button(sheets, template).IsEnabled, Is.True);

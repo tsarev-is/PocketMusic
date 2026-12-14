@@ -498,9 +498,10 @@ public sealed partial class LibraryScreenTests
         try
         {
             actions.Refresh();
-            SettingsRow? entry = null;
-            ShellHarness.RunUntil(() => (entry = Find<SettingsRow>(Screen(h), r => r.Name == "EditionsEntry")) is not null);
-            h.Click((Button)entry!.FocusTarget);
+            ItemRow? entry = null;
+            ShellHarness.RunUntil(() => (entry = Find<ItemRow>(Screen(h), r => r.Name == "EditionsEntry")) is not null);
+            Assert.That(Find<Artwork>(entry!, _ => true)!.Width, Is.EqualTo(48));
+            h.Click(entry!.Surface);
         }
         finally
         {

@@ -315,8 +315,10 @@ public sealed partial class LibraryScreenTests
         var title = Find<TextBlock>(root, t => t.Text == "Библиотека")!;
         var shelf = Find<TextBlock>(root, t => t.Text == "Недавно добавлено")!;
         Assert.That(h.BoundsInWindow(shelf).X, Is.EqualTo(h.BoundsInWindow(title).X).Within(1));
-        var create = Button(root, "Новый плейлист");
-        Assert.That(create.MinHeight, Is.EqualTo(64));
+        var create = Button(root, "Создать");
+        Assert.That(create.Bounds.Height, Is.GreaterThanOrEqualTo(48));
+        var heading = Find<TextBlock>(root, t => t.Text == "Плейлисты" && AutomationProperties.GetHeadingLevel(t) == 2)!;
+        Assert.That(h.BoundsInWindow(heading).Top - h.BoundsInWindow(Find<Shelf>(root, _ => true)!).Bottom, Is.GreaterThanOrEqualTo(16));
         Assert.That(Find<PmIcon>(create, icon => icon.Text == Icons.Add), Is.Not.Null);
         Assert.That(Find<ChipStrip>(root, _ => true)!.Bounds.Width, Is.EqualTo(root.Bounds.Width));
         h.Click(Button(root, "Альбомы"));
@@ -718,28 +720,17 @@ public sealed partial class LibraryScreenTests
             shell.ImportEntry = new ImportEntryViewModel(import.Service, new Import.FakePicker(), folders, NullLogger<ImportEntryViewModel>.Instance);
         });
         h.Click(Button(Screen(h), "Плейлисты"));
-        var emptyTitle = tracks == 0 ? "Плейлистов пока нет" : "Своих плейлистов пока нет";
-        Rendered(h, emptyTitle);
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        Rendered(h, "Своих плейлистов пока нет");
         Rendered(h, "Любимое");
-        var empty = Find<EmptyState>(Screen(h), state => state.Children.OfType<TextBlock>().Any(label => label.Text == emptyTitle))!;
-        var labels = empty.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
-        var buttons = empty.Children.OfType<Button>().Select(button => button.Content).ToArray();
-        if (tracks == 0)
-        {
-            Assert.That(labels, Does.Contain(Resources.Strings.LibEmptyHint));
-            Assert.That(buttons, Is.EqualTo(new[] { "Добавить файлы" }));
-        }
-        else
-        {
-            Assert.That(labels, Is.EqualTo(new[] { emptyTitle }));
-            Assert.That(buttons, Is.EqualTo(new[] { "Новый плейлист", "Создать умный плейлист" }));
-            Assert.That(Find<Button>(Screen(h), button => Label(button) == "Добавить файлы"), Is.Null);
-            h.Tap(Button(empty, "Новый плейлист"));
-            Assert.That(h.View.Sheets.IsOpen, Is.True);
-            h.View.Sheets.TryCloseTop();
-            h.Tap(Button(empty, "Создать умный плейлист"));
-            ShellHarness.RunUntil(() => h.View.Sheets.Current?.Name == "SmartEditor");
-        }
+        Assert.That(Find<EmptyState>(Screen(h), _ => true), Is.Null);
+        Assert.That(Shown(h, "0 плейлистов"), Is.False);
+        h.Tap(Button(Screen(h), "Создать"));
+        var sheet = h.View.Sheets.Current!;
+        Assert.That(sheet.GetVisualDescendants().OfType<ItemSurface>().Select(Label),
+            Is.EqualTo(new[] { "Плейлист", "Умный плейлист", "Папка" }));
+        h.Tap(Button(sheet, "Умный плейлист"));
+        ShellHarness.RunUntil(() => h.View.Sheets.Current?.Name == "SmartEditor");
     }
 
     [AvaloniaTest]
@@ -747,8 +738,10 @@ public sealed partial class LibraryScreenTests
     {
         await using var h = Start(0);
         h.Click(Button(Screen(h), "Плейлисты"));
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
         Rendered(h, "Пока пусто");
-        h.Click(Button(Screen(h), "Новый плейлист"));
+        h.Click(Button(Screen(h), "Создать"));
+        h.Click(Button(h.View.Sheets, "Плейлист"));
         var name = Find<TextBox>(h.View.Sheets, _ => true)!;
         var create = Button(h.View.Sheets, "Создать");
         name.Text = "  ";
@@ -771,7 +764,8 @@ public sealed partial class LibraryScreenTests
         Assert.That(h.Shell.HandleBack(), Is.True);
         Assert.That(h.View.Sheets.IsOpen, Is.False);
         Assert.That(await actions.Playlists.FindByNameAsync("Дорога"), Is.Null);
-        h.Click(Button(Screen(h), "Новый плейлист"));
+        h.Click(Button(Screen(h), "Создать"));
+        h.Click(Button(h.View.Sheets, "Плейлист"));
         Find<TextBox>(h.View.Sheets, _ => true)!.Text = "Дорога";
         h.Click(Button(h.View.Sheets, "Создать"));
         ShellHarness.PumpUntil(() => h.Shell.SelectedTab.Stack.Top.Target is PlaylistRef);

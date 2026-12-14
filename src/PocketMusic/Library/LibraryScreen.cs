@@ -670,7 +670,7 @@ public sealed partial class LibraryScreen : Grid
             await AddTail(items);
             await AddSimilarArtists(items);
             // The album heading already shows the track count and duration.
-            if (!model.Overview && !model.Selecting && model.Target is not (AddTracksRef or AlbumRef))
+            if (spec.Section != Section.Playlists && !model.Selecting && model.Target is not (AddTracksRef or AlbumRef))
                 items.Add(Ui.Text(total.Format(spec.Section), "Caption", 2));
             if (generation != version) return;
             if (model.Target is AddTracksRef add) existing = (await actions.Playlists.ItemsAsync(add.PlaylistId)).Select(x => x.Track).ToHashSet();
