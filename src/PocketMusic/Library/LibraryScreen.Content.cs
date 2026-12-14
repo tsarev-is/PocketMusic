@@ -573,6 +573,7 @@ public sealed partial class LibraryScreen
     private Artwork Picture(ListRow row, double size, double radius)
     {
         var art = new Artwork(size, radius) { HorizontalAlignment = HorizontalAlignment.Center, Fallback = Fallback(row) };
+        if (row.Kind == Section.Folders) art.Placeholder.Text = Icons.Folder;
         if (row.Cover != null && row.Kind != Section.Artists) LoadArt(art, row.Cover, size > 104 ? 480 : 160, image => art.Source = image);
         return art;
     }
