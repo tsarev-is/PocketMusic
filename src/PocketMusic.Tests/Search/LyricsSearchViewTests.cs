@@ -275,6 +275,41 @@ public sealed class LyricsSearchViewTests
     }
 
     [AvaloniaTest]
+    public async Task ScrollingBackOverWrappedLyricsKeepsTheVisibleLineInPlace()
+    {
+        var rig = SearchRig.Start(golden: false, scale: 1.5, arrange: library =>
+        {
+            LibraryUi.UiCollection.Seed(library, 80).GetAwaiter().GetResult();
+            library.Writer.ExecuteAsync(c =>
+            {
+                for (var id = 1; id <= 80; id++)
+                {
+                    var line = id % 3 == 0 ? "morning" : "In the morning the sky was clear and we could see the hills across the river";
+                    LyricsRepository.SaveLookup(c, id, LyricsOutcome.Plain, new LyricsText(line, null), "query", 1, null);
+                }
+            }).GetAwaiter().GetResult();
+        });
+        await using var shell = rig.Harness;
+        Type(rig, "morning");
+        await rig.Model.SelectChipAsync(SearchChip.Lyrics);
+        shell.Pump();
+        var scroll = rig.View.Scroller;
+        scroll.Offset = new Vector(0, scroll.Extent.Height / 2);
+        shell.Pump();
+        var list = All<WindowedRows>(rig).Single();
+        Assert.That(list.Rows.Count, Is.EqualTo(80));
+        Assert.That(list.Children.Select(row => row.Bounds.Height).Distinct().Count(), Is.GreaterThan(1));
+        for (var step = 0; step < 8; step++)
+        {
+            var row = list.Children.First(control => control.TranslatePoint(default, scroll) is { Y: > 0 });
+            var before = row.TranslatePoint(default, scroll)!.Value.Y;
+            scroll.Offset = scroll.Offset.WithY(scroll.Offset.Y - 120);
+            shell.Pump();
+            Assert.That(row.TranslatePoint(default, scroll)!.Value.Y, Is.EqualTo(before + 120).Within(2));
+        }
+    }
+
+    [AvaloniaTest]
     public async Task AtDoubleFontSize_TheFoundLineWraps_InsteadOfBeingCutAtTheMatch()
     {
         var longLine = "А это очень длинная строка песни, в которой где-то в самом конце спрятаны слова группа крови на рукаве";
