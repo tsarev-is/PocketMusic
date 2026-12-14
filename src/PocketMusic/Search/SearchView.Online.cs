@@ -831,14 +831,7 @@ public sealed partial class SearchView
 
         if (!_onlineLists.TryGetValue(title, out var list))
         {
-            list = _onlineLists[title] = new WindowedRows { Name = "OnlineRows" };
-            list.ShiftedAbove += shift =>
-            {
-                if (list.IsAttachedToVisualTree() && _scroll.Offset.Y >= 1)
-                {
-                    _scroll.Offset = _scroll.Offset.WithY(Math.Max(0, _scroll.Offset.Y + shift));
-                }
-            };
+            list = _onlineLists[title] = CreateList("OnlineRows");
         }
 
         list.SetRows(rows.ToList());

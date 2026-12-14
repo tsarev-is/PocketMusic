@@ -525,6 +525,32 @@ public sealed class SearchViewTests
     // Действия
 
     [AvaloniaTest]
+    public async Task AppendingACollectionPageKeepsFocusAndPlaysTheExtendedQueue()
+    {
+        var rig = SearchRig.Start(golden: false, arrange: library => LibraryUi.UiCollection.Seed(library, 130).GetAwaiter().GetResult());
+        await using var shell = rig.Harness;
+        Show(rig, "song", SearchChip.Tracks);
+        var row = All<TrackRow>(rig).First();
+        var button = Find<Button>(rig, b => AutomationProperties.GetName(b) == row.Model.Speech)!;
+        Assert.That(button.Focus(), Is.True);
+        Assert.That(rig.Model.Results!.MoreTracks, Is.True);
+
+        rig.View.Scroller.Offset = new Vector(0, rig.View.Scroller.Extent.Height);
+        Await(rig, () => rig.Model.Results!.Tracks.Count == 130);
+        shell.Pump();
+        Assert.That(row.IsKeyboardFocusWithin, Is.True);
+        Assert.That(All<TrackRow>(rig), Does.Contain(row));
+        Assert.That(All<TrackRow>(rig).Count(), Is.LessThan(40));
+
+        rig.View.Scroller.Offset = default;
+        shell.Pump();
+        shell.Click(button);
+        ShellHarness.PumpUntil(() => shell.Playback.Calls.Contains("PlayContext(search)"));
+        Assert.That(shell.Playback.Engine.State.Queue.Entries.Select(e => e.TrackId),
+            Is.EqualTo(rig.Model.Results!.Tracks.Select(track => track.Id)));
+    }
+
+    [AvaloniaTest]
     public async Task TrackTouch_StartsTheFoundTracksFromTheTouchedOne()
     {
         await using var h = new Disposer(SearchRig.Start());
