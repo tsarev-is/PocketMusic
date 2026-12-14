@@ -29,6 +29,7 @@ public sealed partial class LibraryScreen
     {
         internal TextBlock Facts { get; }
         internal Grid Playback { get; }
+        internal Button? Heart { get; }
 
         internal LibraryHeader(LibraryScreen screen, ListRow info, Control picture, string metadata, SavedPlace? saved = null,
             Button? heart = null, Action? openArtist = null)
@@ -49,6 +50,7 @@ public sealed partial class LibraryScreen
             Playback = PlaybackButtons.Create(false, shuffle => screen.actions.Run(() =>
                 screen.actions.PlayAsync(screen.PlaySpec(), info.Title, shuffle: shuffle)), screen.CompactPlayback);
             row.Place(Playback, 0);
+            Heart = heart;
             if (heart != null) row.Place(heart, 1);
             Children.Add(row);
             if (saved != null)

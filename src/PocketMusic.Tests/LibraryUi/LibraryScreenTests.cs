@@ -1441,8 +1441,11 @@ public sealed partial class LibraryScreenTests
         await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET codec='mp3',bitrate=320"));
         h.Navigator.Open(new AlbumRef(1));
         Rendered(h, "Альбом · 2001 · 8 треков · 8 мин · MP3 320");
+        var cover = Find<Artwork>(Screen(h), art => art.Width == 220);
         h.Click(Button(Screen(h), PocketMusic.Resources.Strings.FavoriteAddAction));
-        ShellHarness.PumpUntil(() => actions.Favorites.IsReleaseFavorite(1));
+        ShellHarness.RunUntil(() => Find<Button>(Screen(h), b => Label(b) == Resources.Strings.FavoriteRemoveAction) != null);
+        Assert.That(actions.Favorites.IsReleaseFavorite(1), Is.True);
+        Assert.That(Find<Artwork>(Screen(h), art => art.Width == 220), Is.SameAs(cover));
         h.Navigator.Open(new FavoritesRef());
         h.Click(Button(Screen(h), "Альбомы"));
         Rendered(h, "1 альбом");

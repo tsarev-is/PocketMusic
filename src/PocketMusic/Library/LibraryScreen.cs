@@ -444,13 +444,16 @@ public sealed partial class LibraryScreen : Grid
         else if (owner != null)
         {
             var extra = new List<MenuAction>();
-            if ((model.Target is AlbumRef or ArtistRef or FavoritesRef || model.Target is PlaylistRef && totals.Count <= 5) && owner.Status != "hidden")
+            if ((model.Target is AlbumRef or ArtistRef or FavoritesRef || model.Target is PlaylistRef && !ShowPlaylistTools(totals.Count, model.MakeSpec())) && owner.Status != "hidden")
                 extra.Add(new(Strings.LibSelect, Icons.CheckCircle, () => { SelectRows(); return null; }));
             if (model.Target is ArtistRef)
                 extra.Add(new(Strings.LibSort, Icons.Sort, () => { options.ShowSort(); return null; }));
             actions.Run(() => actions.MenuAsync(owner, model, extra: extra));
         }
     }
+
+    // A short playlist fits on screen. Keep the reset button if filters made it short.
+    private static bool ShowPlaylistTools(int count, ListSpec spec) => count > 5 || spec.State.Active.Count > 0;
 
     private Grid PlaylistTools(ListSpec spec)
     {
