@@ -33,10 +33,28 @@ public class MaintenanceJobService : JobService
             return false;
 
         var run = new MaintenanceRun();
+        var before = Task.CompletedTask;
         lock (_jobs)
-            _jobs.Add(parameters.JobId, run);
+        {
+            // A job scheduled again while the system was still starting it comes twice: the new run takes over, and the stop of the old one
+            // arrives after it.
+            if (_jobs.TryGetValue(parameters.JobId, out var earlier))
+            {
+                earlier.Stopping = Task.WhenAll(earlier.Cancellation.CancelAsync(), earlier.ActiveFile.CancelAsync());
+                run.StopsOwed = earlier.StopsOwed + 1;
+                before = earlier.Worker;
+            }
 
-        _ = Task.Run(() => RunAsync(parameters, run));
+            _jobs[parameters.JobId] = run;
+
+            // Two runs of one job never work side by side: they share the saved cursor and the marks of the work.
+            run.Worker = Task.Run(async () =>
+            {
+                await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await RunAsync(parameters, run).ConfigureAwait(false);
+            });
+        }
+
         return true;
     }
 
@@ -45,6 +63,13 @@ public class MaintenanceJobService : JobService
     {
         lock (_jobs)
         {
+            if (parameters is not null && _jobs.TryGetValue(parameters.JobId, out var current) && current.StopsOwed > 0
+                && (StopReason)parameters.StopReason == StopReason.CancelledByApp)
+            {
+                current.StopsOwed--;
+                return false;
+            }
+
             if (parameters is not null && _jobs.Remove(parameters.JobId, out var run))
             {
                 bool finishFile = parameters.JobId is AnalysisJobs.Imports or AnalysisJobs.Collection or AnalysisJobs.Sound &&
@@ -216,6 +241,10 @@ public class MaintenanceJobService : JobService
         public CancellationTokenSource Cancellation { get; } = new();
         public CancellationTokenSource ActiveFile { get; } = new();
         public Task Stopping { get; set; } = Task.CompletedTask;
+        public Task Worker { get; set; } = Task.CompletedTask;
+
+        // Stops of the runs this one replaced that the system has not sent yet.
+        public int StopsOwed { get; set; }
     }
 
     private bool IsUnmeteredWifi()
