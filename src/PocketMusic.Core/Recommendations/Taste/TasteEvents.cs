@@ -48,6 +48,18 @@ internal static class TasteEvents
             AND NOT ({row}.surface_type = 'playlist' AND {row}.surface_id IN (SELECT CAST(id AS TEXT) FROM playlist WHERE exclude_from_recs = 1))
         """;
 
+    private const string ImportedSkip = "e.end_reason IN ('skip_next', 'skip_prev')";
+
+    // Older exports can lack a saved weight. The importer gives a listen with no duration half weight.
+    private const string ImportedWeight =
+        "coalesce(e.import_weight, CASE WHEN e.duration_ms > 0 AND e.played_ms > 0 THEN min(1.0, 1.0 * e.played_ms / e.duration_ms) ELSE 0.5 END)";
+
+    internal static double CompletedListens(SqliteConnection connection, long now) => connection.Scalar<double>(
+        $"""
+        SELECT total(CASE WHEN e.surface_type <> 'import' THEN 1 WHEN {ImportedSkip} THEN 0 ELSE {ImportedWeight} END)
+        FROM play_event e WHERE (e.counted = 1 OR e.surface_type = 'import') AND e.started_at_utc <= @now
+        """, ("@now", now));
+
     private static string Signals(Func<string, string> among) =>
         $"""
         SELECT e.recording_id, CASE
@@ -61,8 +73,8 @@ internal static class TasteEvents
         FROM play_event e WHERE e.outcome IN ('finished', 'repeat', 'late_skip', 'early_skip') AND {CountedListen}
             AND NOT (e.reaction_skip = 1 AND e.outcome IN ('late_skip', 'early_skip')) AND {among("e.recording_id")}
         UNION ALL
-        SELECT e.recording_id, CASE WHEN e.end_reason IN ('skip_next', 'skip_prev') THEN 'EarlySkipManual' ELSE 'Finished' END,
-            e.started_at_utc, coalesce(e.import_weight, 0)
+        SELECT e.recording_id, CASE WHEN {ImportedSkip} THEN 'EarlySkipManual' ELSE 'Finished' END,
+            e.started_at_utc, {ImportedWeight}
         FROM play_event e WHERE e.surface_type = 'import' AND {among("e.recording_id")}
         UNION ALL
         SELECT f.target_id, 'Like', f.created_at_utc, 1 FROM feedback f

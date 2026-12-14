@@ -115,17 +115,25 @@ public sealed class FileBinder
             database.Execute("UPDATE file SET path = @path WHERE id = @id", ("@path", "\0moving:" + id.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("@id", id));
         }
 
+        // A missing file can also occupy a destination. Its placeholder must not claim another file's path.
+        var reserved = rows.Select(row => row.Path).ToHashSet(StringComparer.Ordinal);
+        reserved.UnionWith(claimed);
+        foreach (var (id, path) in missingRows)
+        {
+            var placeholder = path;
+            if (claimed.Contains(path))
+            {
+                placeholder += ".missing-" + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                while (!reserved.Add(placeholder)) placeholder += ".missing";
+            }
+
+            database.Execute("UPDATE file SET publish_state = 'missing', missing_since = @now, path = @path WHERE id = @id",
+                ("@now", now), ("@path", placeholder), ("@id", id));
+        }
+
         foreach (var (id, path) in assignments)
         {
             database.Execute("UPDATE file SET path = @path WHERE id = @id", ("@path", path), ("@id", id));
-        }
-
-        foreach (var (id, path) in missingRows)
-        {
-            var taken = claimed.Contains(path);
-            database.Execute(
-                "UPDATE file SET publish_state = 'missing', missing_since = @now, path = CASE WHEN @taken = 1 THEN path || '.missing-' || id ELSE path END WHERE id = @id",
-                ("@now", now), ("@taken", taken ? 1 : 0), ("@id", id));
         }
 
         transaction.Commit();

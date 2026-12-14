@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Changed
 
 - Hiding the track that plays starts the next one at once, and the hidden track leaves the queue and its history.
+- Radio, autoplay, smart shuffle, mixes and discoveries spread out tracks by the same artist and skip intros, outros, skits, interludes and tracks under a minute unless you gave them a heart.
+- Empty sections on Home take one line when there is an action you can take and stay hidden otherwise.
 - «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
 - The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
 - A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.

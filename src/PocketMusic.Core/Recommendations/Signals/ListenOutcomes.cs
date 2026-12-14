@@ -37,7 +37,7 @@ public enum ListenOutcome
 
 /// <summary>
 /// Classifies closed listens inside the transaction that closes them. The share is the one of the unique positions that sounded, so
-/// a seek to the end does not finish a track. Imported listens carry their own weights (<see cref="ImportTaste"/>) and stay as they are.
+/// a seek to the end does not finish a track. Imported listens carry their own weights and stay as they are.
 /// </summary>
 internal static class ListenOutcomes
 {

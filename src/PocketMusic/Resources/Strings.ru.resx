@@ -2754,7 +2754,6 @@
   <data name="Home.DiscoveriesHint" xml:space="preserve"><value>Здесь появятся треки, которые вы ещё не слушали</value></data>
   <data name="Home.ForYou" xml:space="preserve"><value>Подборки для вас</value></data>
   <data name="Home.ForYouHint" xml:space="preserve"><value>Послушайте немного, и здесь появятся миксы</value></data>
-  <data name="Home.ForgottenHint" xml:space="preserve"><value>Появится, когда накопится история за несколько месяцев</value></data>
   <data name="Home.MixFailed" xml:space="preserve"><value>Не удалось открыть подборку</value></data>
   <data name="Home.New" xml:space="preserve"><value>новый</value></data>
   <data name="Home.OpenItem" xml:space="preserve"><value>{0} „{1}“, открыть</value></data>
@@ -2765,7 +2764,6 @@
   <data name="Home.RadioFromCollection" xml:space="preserve"><value>На основе вашей коллекции</value></data>
   <data name="Home.RadioFromOne" xml:space="preserve"><value>На основе {0} и других</value></data>
   <data name="Home.RadioFromTwo" xml:space="preserve"><value>На основе {0}, {1} и других</value></data>
-  <data name="Home.RadioHint" xml:space="preserve"><value>Здесь появятся радио ваших исполнителей</value></data>
   <data name="Home.TypeAlbum" xml:space="preserve"><value>Альбом</value></data>
   <data name="Home.TypeEdition" xml:space="preserve"><value>Подборка</value></data>
   <data name="Home.TypePlaylist" xml:space="preserve"><value>Плейлист</value></data>

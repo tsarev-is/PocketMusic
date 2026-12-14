@@ -80,7 +80,12 @@ public sealed record ReactionTargets(NeverTarget Track, IReadOnlyList<NeverTarge
 /// <param name="Never">
 /// The record of «Никогда», or <see langword="null"/> when the target was excluded before.
 /// </param>
-public sealed record ReactionReceipt(TasteReaction Reaction, string ActionId, NeverTarget? Target = null, FeedbackRecord? Never = null);
+public sealed record ReactionReceipt(TasteReaction Reaction, string ActionId, NeverTarget? Target = null, FeedbackRecord? Never = null)
+{
+    internal IReadOnlyList<ThumbSignal> Previous { get; init; } = [];
+}
+
+internal sealed record ThumbSignal(string Action, string Kind, string Type, long Target, string? Style, long At, string Surface, long Track);
 
 /// <summary>
 /// Where the library shows a track.
@@ -213,13 +218,8 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
     {
         var reaction = receipt.Reaction;
         var kind = reaction switch { TasteReaction.MoreLike => "more_like", TasteReaction.LessLike => "less_like", _ => "not_now" };
-        void Write(FeedbackTargetType kindOf, long id, string? style) => c.Execute(
-            """
-            INSERT INTO taste_signal (action_id, kind, target_type, target_id, style_key, created_at_utc, surface, context_track_id)
-            VALUES (@action, @kind, @type, @id, @style, @now, @surface, @track)
-            """,
-            ("@action", receipt.ActionId), ("@kind", kind), ("@type", style is null ? NetworkTracks.NetworkTrackTable.SignalType(kindOf, id) : "style"), ("@id", id), ("@style", style), ("@now", now),
-            ("@surface", surface), ("@track", trackId));
+        void Write(FeedbackTargetType kindOf, long id, string? style) => WriteSignal(c, new ThumbSignal(receipt.ActionId, kind,
+            style is null ? NetworkTracks.NetworkTrackTable.SignalType(kindOf, id) : "style", id, style, now, surface, trackId));
         if (reaction != TasteReaction.MoreLike)
         {
             Write(FeedbackTargetType.Recording, targets.Track.Id, null);
@@ -238,6 +238,14 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
             }
         }
     }
+
+    private static void WriteSignal(SqliteConnection c, ThumbSignal signal) => c.Execute(
+        """
+        INSERT INTO taste_signal (action_id, kind, target_type, target_id, style_key, created_at_utc, surface, context_track_id)
+        VALUES (@action, @kind, @type, @id, @style, @now, @surface, @track)
+        """,
+        ("@action", signal.Action), ("@kind", signal.Kind), ("@type", signal.Type), ("@id", signal.Target), ("@style", signal.Style),
+        ("@now", signal.At), ("@surface", signal.Surface), ("@track", signal.Track));
 
     /// <summary>
     /// A thumb of a track: a track has one answer. The same answer again takes it back, the other one replaces it.
@@ -264,31 +272,39 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
             return null;
         }
 
-        var receipt = new ReactionReceipt(reaction, Guid.NewGuid().ToString("N"));
         var now = Now;
         var given = await writer.ExecuteAsync(c =>
         {
-            var before = Given(c, trackId);
-            // The menus may have written the same answer more than once.
+            // Menus can leave several actions. Preserve their order even when their timestamps are equal.
+            var before = c.Query(
+                """
+                SELECT action_id, kind, target_type, target_id, style_key, created_at_utc, surface, context_track_id
+                FROM taste_signal WHERE context_track_id = @track AND kind IN ('more_like', 'less_like')
+                ORDER BY created_at_utc, id
+                """, r => new ThumbSignal(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetStringOrNull(4), r.GetInt64(5), r.GetString(6), r.GetInt64(7)),
+                ("@track", trackId));
             c.Execute("DELETE FROM taste_signal WHERE context_track_id = @track AND kind IN ('more_like', 'less_like')", ("@track", trackId));
-            if (before?.Reaction == reaction)
+            if (before.Count > 0 && Reaction(before[^1].Kind) == reaction)
             {
-                return false;
+                return null;
             }
 
+            var receipt = new ReactionReceipt(reaction, Guid.NewGuid().ToString("N")) { Previous = before };
             Insert(c, trackId, targets, receipt, surface, now);
-            return true;
+            return receipt;
         }, cancellationToken).ConfigureAwait(false);
         Changed?.Invoke();
-        return given ? receipt : null;
+        return given;
     }
+
+    private static TasteReaction Reaction(string kind) => kind == "more_like" ? TasteReaction.MoreLike : TasteReaction.LessLike;
 
     private static ReactionReceipt? Given(SqliteConnection c, long trackId) => c.Query(
         """
         SELECT kind, action_id FROM taste_signal WHERE context_track_id = @track AND kind IN ('more_like', 'less_like')
         ORDER BY created_at_utc DESC, id DESC LIMIT 1
         """,
-        r => new ReactionReceipt(r.GetString(0) == "more_like" ? TasteReaction.MoreLike : TasteReaction.LessLike, r.GetString(1)),
+        r => new ReactionReceipt(Reaction(r.GetString(0)), r.GetString(1)),
         ("@track", trackId)).FirstOrDefault();
 
     /// <summary>
@@ -359,7 +375,13 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
         {
             if (receipt.ActionId.Length > 0)
             {
+                // A later thumb may already have replaced this one, or the owner may have withdrawn it.
+                var restore = receipt.Previous.Count > 0 && Given(c, receipt.Previous[0].Track)?.ActionId == receipt.ActionId;
                 c.Execute("DELETE FROM taste_signal WHERE action_id = @action", ("@action", receipt.ActionId));
+                if (restore)
+                {
+                    foreach (var signal in receipt.Previous) WriteSignal(c, signal);
+                }
             }
 
             if (receipt.Never is { } never)

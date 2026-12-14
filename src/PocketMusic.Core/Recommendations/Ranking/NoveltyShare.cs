@@ -52,7 +52,7 @@ internal sealed class NoveltyShare
         var wanted = target > fresh;
         if (_fromCollection && Placed == 0)
         {
-            return wanted ? [own, familiar] : [familiar, own];
+            return [t => !t.Track.Network];
         }
 
         return (IsNetworkDue(target, _recent.Count(t => t.Network)), wanted) switch

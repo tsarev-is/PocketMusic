@@ -19,6 +19,40 @@ namespace PocketMusic.Tests.Recommendations;
 /// </summary>
 public sealed class ReactionTests
 {
+    [TestCase(TasteReaction.MoreLike, TasteReaction.LessLike)]
+    [TestCase(TasteReaction.LessLike, TasteReaction.MoreLike)]
+    public async Task UndoSwitchingThumbsRestoresEveryPreviousSignal(TasteReaction first, TasteReaction second)
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.TrackAsync("Track", "Band", ["Rock"]);
+        await rig.Reactions.ReactAsync(track, first, "menu");
+        var previous = await rig.Reactions.ReactAsync(track, first, "why");
+        rig.Library.Time.Advance(TimeSpan.FromDays(2));
+        async Task<(double, double, double)> Taste() => (await rig.OfAsync(track), await rig.OfArtistAsync("Band"), await rig.OfStyleAsync("Rock"));
+        var before = await Taste();
+
+        var replacement = await rig.Reactions.ToggleAsync(track, second, "radio");
+        await rig.Reactions.UndoAsync(replacement!);
+
+        Assert.That(await rig.Reactions.GivenAsync(track), Is.EqualTo(previous));
+        Assert.That(await Taste(), Is.EqualTo(before));
+    }
+
+    [Test]
+    public async Task DelayedUndoCannotBringBackASupersededThumb()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.TrackAsync("Track", "Band", ["Rock"]);
+        await rig.Reactions.ToggleAsync(track, TasteReaction.MoreLike, "radio");
+        var replacement = await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "radio");
+        var latest = await rig.Reactions.ToggleAsync(track, TasteReaction.MoreLike, "radio");
+        await rig.Reactions.UndoAsync(replacement!);
+        Assert.That((await rig.Reactions.GivenAsync(track))?.ActionId, Is.EqualTo(latest!.ActionId));
+        await rig.Reactions.ToggleAsync(track, TasteReaction.MoreLike, "radio");
+        await rig.Reactions.UndoAsync(replacement!);
+        Assert.That(await rig.Reactions.GivenAsync(track), Is.Null);
+    }
+
     [Test]
     public async Task LessLikeThisLowersTheTrackMostAndUndoBringsEverythingBack()
     {

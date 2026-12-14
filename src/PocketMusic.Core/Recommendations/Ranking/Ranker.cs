@@ -144,6 +144,19 @@ internal static class Ranker
 
     private const double MaxSeedWeight = 10;
 
+    // Keep the ranking within each group. A heart can let a short track into the list without making it the opener.
+    internal static void ChooseOpener(List<RankedTrack> ranked, TasteProfile profile, bool cold = false)
+    {
+        var first = ranked.Where(r => !r.Track.Network && !r.Track.Filler)
+            .MaxBy(r => (r.Track.Liked, r.Track.Heard && r.Parts.Affinity >= 0.7,
+                cold ? r.Track.ArtistIds.Select(id => profile.Artist(id).Value).DefaultIfEmpty(0.5).Max() : 0));
+        if (first is not null && first != ranked[0])
+        {
+            ranked.Remove(first);
+            ranked.Insert(0, first);
+        }
+    }
+
     internal static List<RankedTrack> Rank(IReadOnlyList<TrackCandidate> tracks, RankingContext context, CancellationToken cancellationToken = default)
     {
         var seeds = Seeds(context);

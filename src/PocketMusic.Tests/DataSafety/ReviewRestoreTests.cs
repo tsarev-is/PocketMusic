@@ -36,10 +36,10 @@ public sealed class ReviewRestoreTests
         var existing = Write("Группа/a.mp3", "AAAA");
         var moved = Write("Группа/b.mp3", "BBBB");
         using var database = Database();
-        // Row 1 keeps its path; row 2 was at b.mp3 in the copy but is now at c.mp3; row 3 sits at a path nobody has.
+        // The file of row 2 now occupies the old path of the missing row 3.
         Insert(database, 1, existing, 4, Sha("AAAA"));
         Insert(database, 2, Path.Combine(_library, "Группа", "elsewhere.mp3"), 4, Sha("BBBB"));
-        Insert(database, 3, Path.Combine(_library, "Группа", "gone.mp3"), 7, "00");
+        Insert(database, 3, moved, 7, "00");
 
         var result = new FileBinder(new LocalFileSystem()).Bind(database, _library, 100, CancellationToken.None);
 
@@ -52,6 +52,23 @@ public sealed class ReviewRestoreTests
             Assert.That(Text(database, "SELECT publish_state FROM file WHERE id = 3"), Is.EqualTo("missing"));
             Assert.That(Text(database, "SELECT COUNT(DISTINCT path) FROM file"), Is.EqualTo("3"));
         });
+    }
+
+    [Test]
+    public void ThreeFilesCanExchangeTheirPaths()
+    {
+        var a = Write("a.mp3", "CCC");
+        var b = Write("b.mp3", "A");
+        var c = Write("c.mp3", "BB");
+        using var database = Database();
+        Insert(database, 1, a, 1, Sha("A"));
+        Insert(database, 2, b, 2, Sha("BB"));
+        Insert(database, 3, c, 3, Sha("CCC"));
+
+        var result = new FileBinder(new LocalFileSystem()).Bind(database, _library, 100, CancellationToken.None);
+
+        Assert.That(result.Moved, Is.EqualTo(3));
+        Assert.That(database.Query("SELECT path FROM file ORDER BY id", r => r.GetString(0)), Is.EqualTo(new[] { b, c, a }));
     }
 
     [Test]

@@ -2723,7 +2723,6 @@
   <data name="Home.DiscoveriesHint" xml:space="preserve"><value>Tracks you haven't heard yet will appear here</value></data>
   <data name="Home.ForYou" xml:space="preserve"><value>Mixes for you</value></data>
   <data name="Home.ForYouHint" xml:space="preserve"><value>Listen for a while and mixes will appear here</value></data>
-  <data name="Home.ForgottenHint" xml:space="preserve"><value>Appears once you have a few months of history</value></data>
   <data name="Home.MixFailed" xml:space="preserve"><value>Couldn't open the mix</value></data>
   <data name="Home.New" xml:space="preserve"><value>new</value></data>
   <data name="Home.OpenItem" xml:space="preserve"><value>{0} “{1}”, open</value></data>
@@ -2734,7 +2733,6 @@
   <data name="Home.RadioFromCollection" xml:space="preserve"><value>Based on your collection</value></data>
   <data name="Home.RadioFromOne" xml:space="preserve"><value>Based on {0} and others</value></data>
   <data name="Home.RadioFromTwo" xml:space="preserve"><value>Based on {0}, {1} and others</value></data>
-  <data name="Home.RadioHint" xml:space="preserve"><value>Radio of your artists will appear here</value></data>
   <data name="Home.TypeAlbum" xml:space="preserve"><value>Album</value></data>
   <data name="Home.TypeEdition" xml:space="preserve"><value>Mix</value></data>
   <data name="Home.TypePlaylist" xml:space="preserve"><value>Playlist</value></data>

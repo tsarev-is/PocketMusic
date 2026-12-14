@@ -4,6 +4,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Evaluation;
+using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Settings;
 
 namespace PocketMusic.Core.Recommendations.Endless;
@@ -236,6 +237,7 @@ public sealed class EndlessQueue : IDisposable
             Recent = own ? [0] : [],
             Route = Route,
         }, cancellationToken).ConfigureAwait(false);
+        own &= result.Source?.ContainsKey(seed.Id) != false;
         if (result.Tracks.Count == 0 && !(own && result.Outcome == RecommendationOutcome.OnlySameArtist))
         {
             return (result.Outcome == RecommendationOutcome.Ready ? RecommendationOutcome.NoCandidates : result.Outcome, null);
@@ -283,8 +285,11 @@ public sealed class EndlessQueue : IDisposable
             Except = trackIds,
             Route = Route,
         }, cancellationToken).ConfigureAwait(false);
-        var order = Enumerable.Range(0, trackIds.Count).ToArray();
-        (random ?? Random.Shared).Shuffle(order);
+        if (result.Source is not { Count: > 0 } candidates) return 0;
+        var order = Enumerable.Range(0, trackIds.Count).Where(i => candidates.ContainsKey(trackIds[i])).ToArray();
+        var places = Math.Max(1, order.Length / step);
+        if (result.Tracks.Count > places) result = result with { Tracks = result.Tracks.Take(places).ToArray() };
+        order = Diversifier.Shuffle(order, i => candidates[trackIds[i]], result.Tracks, step, random ?? Random.Shared);
         Forget(RecommendationSurfaces.SmartShuffle);
         var (list, rows, ids) = await RecordAsync(RecommendationSurfaces.SmartShuffle, result, cancellationToken).ConfigureAwait(false);
         List<long> tracks = [], exposures = [];
@@ -540,9 +545,12 @@ public sealed class EndlessQueue : IDisposable
             Route = Route,
             Seed = need.Seed,
             SeedTracks = need.Seed is null ? need.Base : null,
+            Starts = need.Seed is null && current.Part != QueuePart.Autoplay && !kept.Any(e => e.Part == QueuePart.Autoplay),
             Except = need.Queue.History.TakeLast(RememberedHistory).Append(current).Concat(kept).Concat(broken).Select(e => e.TrackId).Distinct().ToArray(),
             Recent = [.. sounded.Concat(kept.Where(e => e.Part == part)).Select(e => e.EffectiveOrigin.ExposureId ?? 0)],
-            Session = need.Seed is null ? [] : sounded.Concat(kept.Where(e => e.Part == part)).Select(e => e.TrackId).ToArray(),
+            Session = need.Seed is null
+                ? need.Queue.History.Append(current).Concat(kept).TakeLast(Diversifier.ArtistGap + 1).Select(e => e.TrackId).ToArray()
+                : sounded.Concat(kept.Where(e => e.Part == part)).Select(e => e.TrackId).ToArray(),
             SessionLists = sounded.Select(e => e.EffectiveOrigin.ListId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray(),
             PreviousTrackId = before.TrackId,
             SkippedTrackId = need.OnSkip ? current.TrackId : null,

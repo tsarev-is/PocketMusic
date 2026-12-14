@@ -3,11 +3,95 @@ using PocketMusic.Core.Recommendations.Facets;
 namespace PocketMusic.Core.Recommendations.Ranking;
 
 /// <summary>
-/// The simple variety of v1: never two tracks of one artist in a row, and quotas for an artist and an album. When the pool cannot keep
-/// the rule, the list gets shorter. «Моё радио» keeps the facets of the taste near their shares as well, as far as the pool allows.
+/// Spreads artists across a list and across queue refills. With fewer artists, relax the spacing one track at a time.
+/// The album and artist limits of the surface still apply.
 /// </summary>
 internal static class Diversifier
 {
+    internal const int ArtistGap = 3;
+
+    internal static int ArtistLimit(int count) => (int)Math.Ceiling(count / 5.0);
+
+    // Return how many tracks would come between this artist and their last appearance.
+    internal static int Gap(IReadOnlyList<IReadOnlyList<long>> recent, IReadOnlyList<long> artists)
+    {
+        for (var i = 0; i < Math.Min(recent.Count, ArtistGap + 1); i++)
+        {
+            var previous = recent[^(i + 1)];
+            for (var j = 0; j < artists.Count; j++)
+            {
+                if (previous.Contains(artists[j])) return i;
+            }
+        }
+
+        return ArtistGap + 1;
+    }
+
+    // Shuffle the source indices, keeping each track's identity in the playlist. The app suggestions have fixed places.
+    internal static int[] Shuffle(int[] indices, Func<int, TrackCandidate> track, IReadOnlyList<RankedTrack> suggestions, int step, Random random)
+    {
+        random.Shuffle(indices);
+        TrackCandidate At(int index) => track(indices[index]);
+        var first = Enumerable.Range(0, indices.Length).MaxBy(i => (!At(i).Filler, At(i).Liked, At(i).Heard));
+        (indices[first], indices[0]) = (indices[0], indices[first]);
+
+        // Only the next track of each artist competes for a place, even in a long playlist of just one artist.
+        var waiting = new SortedDictionary<int, Queue<int>>();
+        foreach (var group in Enumerable.Range(0, indices.Length).GroupBy(i => At(i).ArtistIds.FirstOrDefault()))
+            waiting.Add(group.First(), new Queue<int>(group));
+
+        var order = new int[indices.Length];
+        var recent = new List<IReadOnlyList<long>>();
+        for (var i = 0; i < order.Length; i++)
+        {
+            var until = Math.Min(step - i % step, order.Length - i) - 1;
+            var next = i / step;
+            var upcoming = next < suggestions.Count && until < ArtistGap ? suggestions[next].Track.ArtistIds : null;
+            var (best, gap) = (0, -1);
+            foreach (var index in waiting.Keys)
+            {
+                var distance = Distance(At(index).ArtistIds);
+                if (distance > gap) (best, gap) = (index, distance);
+                if (gap >= ArtistGap) break;
+            }
+
+            var queue = waiting[best];
+            waiting.Remove(best);
+            order[i] = indices[queue.Dequeue()];
+            if (queue.TryPeek(out var following)) waiting.Add(following, queue);
+
+            // The final few tracks can be boxed in by a suggestion. Exchange with an earlier source track
+            // only if both positions then have a full gap. Leave the opener and every suggestion in place.
+            var chosen = At(best).ArtistIds;
+            for (var j = i - ArtistGap - 1; gap < ArtistGap && j >= Math.Max(1, i - 4 * ArtistGap); j--)
+            {
+                var place = j + Math.Min(j / step, suggestions.Count);
+                if (Distance(recent[place]) < ArtistGap) continue;
+                var fits = true;
+                for (var k = Math.Max(0, place - ArtistGap); k <= place + ArtistGap; k++)
+                {
+                    if (k != place && chosen.Any(recent[k].Contains)) fits = false;
+                }
+                if (!fits) continue;
+
+                (order[i], order[j]) = (order[j], order[i]);
+                (chosen, recent[place]) = (recent[place], chosen);
+                break;
+            }
+
+            recent.Add(chosen);
+            if (until == 0 && upcoming is not null) recent.Add(upcoming);
+
+            int Distance(IReadOnlyList<long> artists)
+            {
+                var distance = Gap(recent, artists);
+                return upcoming is not null && artists.Any(upcoming.Contains) ? Math.Min(distance, until) : distance;
+            }
+        }
+
+        return order;
+    }
+
     // So many artists of a facet are looked at when its place is kept free: with more of them one always fits.
     private const int ComparedArtists = 8;
 
@@ -35,26 +119,35 @@ internal static class Diversifier
     /// <param name="share">
     /// The share of the new, or <see langword="null"/> when nobody counts it. It goes before the facets.
     /// </param>
+    /// <param name="history">
+    /// The last artists already in the queue, oldest first.
+    /// </param>
     /// <returns>
     /// The list in the order it plays.
     /// </returns>
     internal static List<RankedTrack> Arrange(IReadOnlyList<RankedTrack> ranked, int count, int perArtist = int.MaxValue, int perAlbum = int.MaxValue,
-        IReadOnlyList<long>? previousArtists = null, FacetBalance? balance = null, NoveltyShare? share = null)
+        IReadOnlyList<long>? previousArtists = null, FacetBalance? balance = null, NoveltyShare? share = null,
+        IReadOnlyList<IReadOnlyList<long>>? history = null)
     {
         var left = new LinkedList<RankedTrack>(ranked);
         var artists = new Dictionary<long, int>();
         var albums = new Dictionary<long, int>();
         var result = new List<RankedTrack>(Math.Min(count, ranked.Count));
-        var previous = previousArtists ?? [];
-        while (result.Count < count)
+        var recent = history?.ToList() ?? [];
+        if (previousArtists is not null) recent.Add(previousArtists);
+        var limit = ArtistLimit(Math.Min(count, ranked.Count));
+        var gap = 0;
+        while (result.Count < count && left.Count > 0)
         {
             LinkedListNode<RankedTrack>? node = null;
-            foreach (var kind in share?.Next() ?? [_ => true])
+            var kinds = share?.Next() ?? [_ => true];
+            // A fourth place between artists keeps even one-track refills close to a fifth per artist.
+            for (gap = ArtistGap + 1; gap > 0 && node is null; gap--)
             {
-                node = balance is null ? Find(kind) : Balanced(balance, kind) ?? Find(kind);
-                if (node is not null)
+                foreach (var kind in kinds)
                 {
-                    break;
+                    node = balance is null ? Find(kind) : Balanced(balance, kind) ?? Find(kind);
+                    if (node is not null) break;
                 }
             }
 
@@ -84,20 +177,23 @@ internal static class Diversifier
             result.Add(node.Value);
             balance?.Add(node.Value.Facet);
             share?.Add(track);
-            previous = track.ArtistIds;
+            recent.Add(track.ArtistIds);
         }
 
         return result;
 
-        LinkedListNode<RankedTrack>? Find(Func<RankedTrack, bool> wanted)
+        LinkedListNode<RankedTrack>? Find(Func<RankedTrack, bool> wanted, int? minimum = null)
         {
             var node = left.First;
-            while (node is not null && (node.Value.Track.ArtistIds.Any(previous.Contains) || !wanted(node.Value)))
+            while (node is not null)
             {
+                var ids = node.Value.Track.ArtistIds;
+                if (Gap(recent, ids) >= (minimum ?? gap) && (minimum.HasValue || gap <= ArtistGap || !ids.Any(id => artists.GetValueOrDefault(id) >= limit)) && wanted(node.Value))
+                    return node;
                 node = node.Next;
             }
 
-            return node;
+            return null;
         }
 
         LinkedListNode<RankedTrack>? Balanced(FacetBalance shares, Func<RankedTrack, bool> kind)
@@ -118,11 +214,13 @@ internal static class Diversifier
 
             var waiting = shares.Waiting(choices.Keys.ToHashSet());
             var due = waiting.Take(FacetBalance.Tight(waiting)).Select(w => w.Facet).ToArray();
-            foreach (var facet in due)
+            // The last place for a rare sound can have just one artist. Keep the widest gap that still lets it in.
+            for (var distance = gap; distance > 0 && due.Length > 0; distance--)
             {
-                if (Find(r => r.Facet == facet && kind(r) && Keeps(r)) is { } node)
+                foreach (var facet in due)
                 {
-                    return node;
+                    if (Find(r => r.Facet == facet && kind(r) && Keeps(r), distance) is { } node)
+                        return node;
                 }
             }
 

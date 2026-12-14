@@ -24,6 +24,25 @@ namespace PocketMusic.Tests.Recommendations;
 public sealed class DiscoveryShelfTests
 {
     [Test]
+    public async Task ADiscoveryOfferSkipsShortAndInstrumentalPreviews()
+    {
+        await using var rig = await ShelfRig.CreateAsync(neighbours: 0);
+        var shortTrack = Release("1", "Short", "Band A");
+        var outro = Release("2", "Second", "Band B");
+        var instrumental = Release("3", "Third", "Band C");
+        rig.Styles.Releases = [
+            shortTrack with { Track = shortTrack.Track with { DurationMs = 15_000 } },
+            outro with { Track = outro.Track with { Title = "Outro" } },
+            instrumental with { Track = instrumental.Track with { Title = "Home [Instrumental]" } },
+            Release("4", "Full", "Band D"),
+        ];
+
+        await rig.Shelf.RunAsync(default);
+
+        Assert.That((await rig.ShownAsync()).Offers.Select(o => o.Title), Is.EqualTo(new[] { "Full" }));
+    }
+
+    [Test]
     public async Task TheSearchSendsOnlyTheNamesOfArtistsOutsideTheCollectionAndStyles()
     {
         await using var rig = await ShelfRig.CreateAsync(neighbours: 3);

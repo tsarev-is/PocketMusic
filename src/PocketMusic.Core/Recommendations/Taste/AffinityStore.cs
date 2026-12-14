@@ -189,6 +189,21 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
         return result;
     }
 
+    internal static void Invalidate(SqliteConnection connection)
+    {
+        using var transaction = connection.BeginTransaction();
+        connection.Execute($"""
+            DELETE FROM affinity_cache;
+            INSERT OR IGNORE INTO affinity_dirty SELECT DISTINCT recording_id FROM play_event;
+            INSERT OR IGNORE INTO affinity_dirty SELECT target_id FROM feedback WHERE target_type = 'recording' AND kind = 'like';
+            INSERT OR IGNORE INTO affinity_dirty SELECT target_id FROM taste_signal WHERE target_type IN {NetworkTracks.NetworkTrackTable.TrackSignals};
+            INSERT OR IGNORE INTO affinity_dirty SELECT t.recording_id FROM playlist_item i JOIN track t ON t.id = i.track_id;
+            INSERT OR IGNORE INTO affinity_dirty SELECT recording_id FROM track WHERE state <> 'active';
+            INSERT INTO graph_stale VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET version = version + 1;
+            """);
+        transaction.Commit();
+    }
+
     private static bool HasWork(SqliteConnection connection) => connection.Scalar<long>(
         """
         SELECT EXISTS (SELECT 1 FROM affinity_dirty)

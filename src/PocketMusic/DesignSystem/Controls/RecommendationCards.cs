@@ -174,32 +174,23 @@ internal sealed class RadioCard : Grid
     }
 }
 
-internal sealed class ShelfHint : Border
+internal sealed class ShelfHint : Grid
 {
-    internal ShelfHint(string text, string? action = null, Action? click = null, string? glyph = null)
+    internal ShelfHint(string text, string action, Action click, string? help = null)
     {
-        CornerRadius = new(10);
-        Padding = new(16);
-        MinHeight = glyph is null ? 160 : EditionCard.ReservedHeight;
-        this.Role(BackgroundProperty, "Surface.Card");
-        var content = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        if (glyph is not null)
+        ColumnDefinitions = new("*,Auto");
+        ColumnSpacing = 8;
+        var label = Ui.Paragraph(text, "Headline");
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.MaxLines = 1;
+        label.TextTrimming = TextTrimming.CharacterEllipsis;
+        this.Place(label, 0);
+        var button = Ui.Button(action, click, "chip");
+        if (help is not null)
         {
-            var icon = new PmIcon { Text = glyph, FontSize = 48 };
-            icon.Role(TextBlock.ForegroundProperty, "Accent");
-            var circle = new Border { Width = 64, Height = 64, CornerRadius = new(32), HorizontalAlignment = HorizontalAlignment.Center, Child = icon };
-            circle.Role(BackgroundProperty, "Surface2");
-            content.Children.Add(circle);
+            AutomationProperties.SetHeadingLevel(label, 2);
+            AutomationProperties.SetHelpText(button, help);
         }
-        var label = Ui.Paragraph(text);
-        label.TextAlignment = TextAlignment.Center;
-        content.Children.Add(label);
-        if (action is not null && click is not null)
-        {
-            var button = Ui.Button(action, click, "secondary");
-            button.HorizontalAlignment = HorizontalAlignment.Center;
-            content.Children.Add(button);
-        }
-        Child = content;
+        this.Place(button, 1);
     }
 }
