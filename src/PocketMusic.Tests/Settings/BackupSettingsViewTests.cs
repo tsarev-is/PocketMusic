@@ -125,6 +125,7 @@ public sealed class BackupSettingsViewTests
             var sheet = Visible<BottomSheet>(host).Last();
             var fields = Visible<TextBox>(sheet).ToArray();
             Assert.That(fields, Has.Length.EqualTo(2));
+            Assert.That(fields[0].IsFocused, Is.True);
             Assert.That(fields.All(field => field.PasswordChar != '\0'), Is.True);
             Assert.That(VisibleText(sheet).Select(label => label.Text), Does.Contain("Забытый пароль не восстановить: без него закрытые копии восстановить нельзя"));
             var save = ButtonNamed(sheet, "Сохранить");

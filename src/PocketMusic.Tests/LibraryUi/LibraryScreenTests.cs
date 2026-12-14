@@ -728,9 +728,14 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(Screen(h), "Новый плейлист"));
         var name = Find<TextBox>(h.View.Sheets, _ => true)!;
         var create = Button(h.View.Sheets, "Создать");
+        Assert.That(name.IsFocused, Is.True);
+        Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Text == "Введите название"), Is.Null);
         name.Text = "  ";
         h.Pump();
         Assert.That(create.IsEnabled, Is.False);
+        Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Text == "Введите название"), Is.Null);
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        h.Pump();
         Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Text == "Введите название"), Is.Not.Null);
         name.Text = "Дорога";
         h.Pump();
@@ -750,7 +755,8 @@ public sealed partial class LibraryScreenTests
         Assert.That(await actions.Playlists.FindByNameAsync("Дорога"), Is.Null);
         h.Click(Button(Screen(h), "Новый плейлист"));
         Find<TextBox>(h.View.Sheets, _ => true)!.Text = "Дорога";
-        h.Click(Button(h.View.Sheets, "Создать"));
+        h.Pump();
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         ShellHarness.PumpUntil(() => h.Shell.SelectedTab.Stack.Top.Target is PlaylistRef);
         Rendered(h, "Плейлист пока пуст");
         Assert.That(Button(Screen(h), "Добавить треки").IsEnabled, Is.True);

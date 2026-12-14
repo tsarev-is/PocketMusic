@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Forms open with the first field ready for typing. The keyboard can now create a playlist, and the name prompt waits until you try to save.
 - If a preview fails, the player returns to the saved queue, and rescanning the collection leaves a paused preview in place.
 - The home screen widget shows the station playing and lets you like tracks from the network.
 - Search clears old results as soon as you edit the query and stops offering to download tracks you just saved. Switching album editions now shows the cover and track list for the edition you chose.

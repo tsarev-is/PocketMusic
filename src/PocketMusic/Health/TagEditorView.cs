@@ -124,6 +124,8 @@ public sealed class TagEditorView : UserControl
             var box = new TextBox { Text = _model.Value(field), Name = "TagField" + field };
             AutomationProperties.SetName(box, Label(field));
             AutomationProperties.SetLabeledBy(box, label);
+            if (_inputs.Count == 0) box.FocusOnOpen();
+            box.SubmitWith(_save);
             var hint = SettingsLayout.Text(string.Empty, "Subhead");
             hint.Name = "TagHint" + field;
             hint.Role(TextBlock.ForegroundProperty, "State.Error");
@@ -158,7 +160,7 @@ public sealed class TagEditorView : UserControl
             var error = _model.Error(field);
             hint.Text = error;
             hint.IsVisible = error is not null;
-            AutomationProperties.SetHelpText(box, error);
+            box.Error(error);
         }
 
         _cover.Text = _model.CoverChosen ? HealthTexts.CoverChosen : string.Empty;

@@ -105,6 +105,9 @@ public sealed class SoulseekSettingsView : UserControl
                 password.Text = "";
         }, "primary");
         enter.Name = "SoulseekSignIn";
+        name.FocusOnOpen();
+        name.SubmitWith(enter);
+        password.SubmitWith(enter);
         var retry = SettingsLayout.Button(Strings.Settings_SoulseekRetry, () =>
         {
             if (session.SignedIn)
@@ -209,6 +212,19 @@ public sealed class SoulseekSettingsView : UserControl
                 await model.LimitsAsync(slots ? (int)selected : current.Slots, slots ? current.Speed : (int)selected);
                 host.TryCloseTop();
             }, "primary");
+            value.TemplateApplied += (_, e) =>
+            {
+                if (e.NameScope.Find<TextBox>("PART_TextBox") is not { } field) return;
+                AutomationProperties.SetName(field, AutomationProperties.GetName(value));
+                field.FocusOnOpen();
+            };
+            // NumericUpDown first commits the number and handles Enter itself if the input is invalid.
+            value.KeyDown += (_, e) =>
+            {
+                if (e.Key != Avalonia.Input.Key.Enter || !save.IsEffectivelyEnabled) return;
+                e.Handled = true;
+                save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            };
             var body = new StackPanel { Spacing = 8, Children = { value } };
             if (!slots)
                 body.Children.Add(new SettingsRow(Strings.Settings_SoulseekNoLimit, activate: async () =>

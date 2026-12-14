@@ -317,6 +317,8 @@ public sealed class QueueSheetViewTests
         var save = shell.Get<Button>("PlaylistSaveButton");
         Assert.That(save.IsEnabled, Is.False);
         Assert.That(name.PlaceholderText, Is.EqualTo("Название"));
+        Assert.That(name.IsFocused, Is.True);
+        Assert.That(shell.Get<TextBlock>("PlaylistNameHint").IsVisible, Is.False);
 
         name.Text = "   ";
         shell.Pump();
@@ -325,7 +327,7 @@ public sealed class QueueSheetViewTests
         name.Text = "Дорога";
         shell.Pump();
         Assert.That(save.IsEnabled, Is.True);
-        shell.Click(save);
+        shell.Window.KeyPress(Avalonia.Input.Key.Enter, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Enter, null);
         ShellHarness.PumpUntil(() => shell.Snackbars.Current?.ActionLabel == "Открыть");
 
         Assert.That(shell.Playback.Calls, Does.Contain("SaveQueueAsPlaylist(Дорога)"));

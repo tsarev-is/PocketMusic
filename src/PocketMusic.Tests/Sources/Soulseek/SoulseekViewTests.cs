@@ -1,6 +1,8 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Sources.Soulseek;
@@ -28,9 +30,12 @@ public sealed class SoulseekViewTests
         {
             var fields = page.GetVisualDescendants().OfType<TextBox>().ToList();
             var name = fields.Single(field => field.Name == "SoulseekName");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.That(name.IsFocused, Is.True);
             name.Text = "fake-owner";
             fields.Single(field => field.Name == "SoulseekPassword").Text = "fake-pass";
-            Click(page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SoulseekSignIn"));
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             await DownloadHarness.WaitUntilAsync(() => page.GetVisualDescendants().OfType<TextBlock>()
                 .Any(label => label.Text?.StartsWith("Неверный пароль Soulseek", StringComparison.Ordinal) == true), "login error");
             Assert.That(name.Text, Is.EqualTo("fake-owner"));

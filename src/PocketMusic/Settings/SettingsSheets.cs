@@ -159,7 +159,10 @@ internal static class SettingsSheets
         show.IsOn = false;
         Refresh();
         host.Closed += Closed;
+        password.SubmitWith(save);
+        confirmation.SubmitWith(save);
         host.Show(sheet, source);
+        password.Focus();
         return sheet;
 
         void Refresh()
@@ -176,6 +179,8 @@ internal static class SettingsSheets
                 minimumError = tooShort;
             }
             mismatch.IsVisible = model.Confirmation.Length > 0 && model.Validation == PasswordResult.Mismatch;
+            password.Error(tooShort ? minimum.Text : model.Error);
+            confirmation.Error(mismatch.IsVisible ? mismatch.Text : null);
             failure.IsVisible = model.Error is not null;
             failure.Text = model.Error;
             progress.IsVisible = model.IsBusy;

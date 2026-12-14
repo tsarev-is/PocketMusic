@@ -553,20 +553,15 @@ internal static class PlayerSheets
 
         model.Reset();
         var field = new TextBox { Name = "PlaylistNameBox", PlaceholderText = ShellTexts.PlaylistName, MaxLength = 200 };
-        AutomationProperties.SetName(field, ShellTexts.PlaylistName);
-        var hint = Ui.Text(ShellTexts.EnterName, "Caption");
-        hint.Name = "PlaylistNameHint";
-        hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         var save = new Button { Name = "PlaylistSaveButton", Content = ShellTexts.Save, HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false };
         save.Classes.Add("primary");
         AutomationProperties.SetName(save, ShellTexts.Save);
-        AutomationProperties.SetHelpText(save, ShellTexts.EnterName);
-        field.TextChanged += (_, _) =>
+        var hint = field.RequiredName(save, ShellTexts.EnterName);
+        hint.Name = "PlaylistNameHint";
+        field.TextChanging += (_, _) =>
         {
             model.Name = field.Text ?? string.Empty;
             save.IsEnabled = model.CanSave;
-            hint.IsVisible = !model.CanSave;
-            AutomationProperties.SetHelpText(save, model.Hint);
         };
         save.Click += (_, _) => _ = model.SaveAsync();
         void OnClosed() => sheets.TryCloseTop();

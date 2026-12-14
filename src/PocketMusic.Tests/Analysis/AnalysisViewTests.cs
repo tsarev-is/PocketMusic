@@ -228,6 +228,7 @@ public sealed class AnalysisViewTests
             SettingsViewTests.ButtonNamed(view, "Добавить ключ").Command!.Execute(null);
             var input = view.GetVisualDescendants().OfType<TextBox>().Single();
             Assert.That(input.IsVisible, Is.True);
+            Assert.That(input.IsFocused, Is.True);
             var save = SettingsViewTests.ButtonNamed(view, "Сохранить");
             async Task EnterAndSave(string key)
             {

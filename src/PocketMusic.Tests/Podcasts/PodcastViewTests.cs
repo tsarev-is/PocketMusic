@@ -1,6 +1,8 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -97,8 +99,10 @@ public sealed class PodcastViewTests
         scene.Click(scene.Get<Button>("PodcastSearchConsentLater"));
         Assert.That(rig.Http.Calls, Is.Empty);
         scene.Click((Button)scene.Get<SettingsRow>("PodcastLink").FocusTarget);
-        scene.Get<TextBox>("PodcastAddress").Text = Link;
-        scene.Click(scene.All<Button>().Single(b => AutomationProperties.GetName(b) == "Подписаться"));
+        var address = scene.Get<TextBox>("PodcastAddress");
+        Assert.That(address.IsFocused, Is.True);
+        address.Text = Link;
+        scene.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         scene.Wait(() => !rig.Model.Busy);
         Assert.That(rig.Model.Shows.Single().Title, Is.EqualTo("Космос"));
         Assert.That(rig.Services.PodcastSearch.Enabled, Is.False);

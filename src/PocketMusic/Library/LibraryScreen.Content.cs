@@ -714,9 +714,13 @@ public sealed partial class LibraryScreen
     {
         nameField = new TextBox { Text = info.Title, PlaceholderText = Strings.LibSortName };
         descriptionField = new TextBox { Text = info.Subtitle, PlaceholderText = Strings.LibDescription, AcceptsReturn = true };
+        AutomationProperties.SetName(nameField, Strings.LibSortName);
+        AutomationProperties.SetName(descriptionField, Strings.LibDescription);
+        nameField.FocusOnOpen();
+        nameField.OnSubmit(FinishEdit);
+        descriptionField.OnSubmit(FinishEdit);
         nameField.TextChanged += (_, _) => actions.Run(() => SaveEdit(false));
         descriptionField.TextChanged += (_, _) => actions.Run(() => SaveEdit(false));
-        nameField.LostFocus += (_, _) => actions.Run(() => SaveEdit(true));
         header.Children.Add(nameField); header.Children.Add(descriptionField);
         header.Children.Add(Ui.Button(Strings.LibPickCover, () => actions.Run(async () =>
         {

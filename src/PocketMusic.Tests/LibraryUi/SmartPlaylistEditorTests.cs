@@ -38,6 +38,7 @@ public sealed class SmartPlaylistEditorTests
         var sheets = h.View.Sheets;
         foreach (var template in new[] { "Добавлено за 30 дней", "Любимое, которое давно не звучало", "Ни разу не слушал", "Быстрое: от 120 BPM" })
             Assert.That(Button(sheets, template).IsEnabled, Is.True);
+        Assert.That(Find<TextBox>(sheets, b => b.Name == "SmartName")!.IsFocused, Is.True);
         const string longestTemplate = "Любимое, которое давно не звучало";
         var longLabel = Button(sheets, longestTemplate).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == longestTemplate);
         Assert.That(longLabel.TextLayout.TextLines.Count, Is.GreaterThan(1));

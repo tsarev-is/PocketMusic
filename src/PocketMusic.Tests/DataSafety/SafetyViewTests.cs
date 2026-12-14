@@ -302,6 +302,7 @@ public sealed class RestoreViewTests
         Assert.That(Sheets().IsOpen, Is.True);
         var box = Sheets().GetVisualDescendants().OfType<TextBox>().Single();
 
+        Assert.That(box.IsFocused, Is.True);
         box.Text = "wrong password";
         _viewModel.SubmitPasswordCommand.Execute("wrong password");
         WaitFor(() => _viewModel.PasswordError is not null);

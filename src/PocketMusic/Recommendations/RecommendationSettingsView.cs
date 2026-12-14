@@ -194,12 +194,25 @@ internal sealed class RecommendationSettingsGroup : StackPanel
             if (!Year(from.Text, out var first) || !Year(to.Text, out var last) || first > last)
             {
                 error.IsVisible = true;
+                from.Error(error.Text);
+                to.Error(error.Text);
                 return;
             }
 
             host.TryCloseTop();
             await _model.SetYearsAsync(first, last);
         };
+        foreach (var field in new[] { from, to })
+        {
+            field.SubmitWith(save);
+            field.TextChanging += (_, _) =>
+            {
+                if (!error.IsVisible) return;
+                error.IsVisible = false;
+                from.Error(null);
+                to.Error(null);
+            };
+        }
         var clear = SettingsLayout.Button(RecommendationTexts.AnyYears, async () =>
         {
             host.TryCloseTop();
@@ -208,6 +221,7 @@ internal sealed class RecommendationSettingsGroup : StackPanel
         host.Show(new BottomSheet(SettingsLayout.Heading(RecommendationTexts.Years),
             new StackPanel { Spacing = 8, Children = { SettingsLayout.Text(RecommendationTexts.UnknownYearHint, "Subhead"), from, to, error } },
             new StackPanel { Children = { save, clear } }), _years.FocusTarget);
+        from.Focus();
     }
 
     private static TextBox YearBox(string label, int? year, string name)

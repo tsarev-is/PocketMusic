@@ -42,6 +42,7 @@ internal sealed class PodcastView : UserControl
             _segment = PodcastSegment.Show;
         _message.Name = "PodcastMessage";
         _query.Box.IsUndoEnabled = false;
+        _query.Box.FocusOnOpen();
         _query.Submitted += Find;
         _list.ItemTemplate = new FuncDataTemplate<object>((item, _) => item switch
         {
@@ -88,7 +89,7 @@ internal sealed class PodcastView : UserControl
     private void Render()
     {
         var model = _model;
-        _top.Children.Clear();
+        var top = new List<Control>();
         var rows = new List<object>();
         if (!model.Consent.Main.Enabled)
         {
@@ -115,7 +116,7 @@ internal sealed class PodcastView : UserControl
                 var find = SettingsLayout.Button(Strings.Podcasts_Find, Find, "primary");
                 find.Name = "PodcastFind";
                 find.IsEnabled = !model.Busy;
-                _top.Children.AddRange([_query, find]);
+                top.AddRange([_query, find]);
                 rows.AddRange(model.Results);
             }
         }
@@ -141,7 +142,7 @@ internal sealed class PodcastView : UserControl
         {
             if (_segment == PodcastSegment.Downloads)
                 _segment = PodcastSegment.New;
-            _top.Children.Add(new ChipStrip([Segment(Strings.Podcasts_New, PodcastSegment.New), Segment(Strings.Podcasts_Continue, PodcastSegment.Continue),
+            top.Add(new ChipStrip([Segment(Strings.Podcasts_New, PodcastSegment.New), Segment(Strings.Podcasts_Continue, PodcastSegment.Continue),
                 Segment(Strings.Podcasts_Subscriptions, null)]));
             rows.Add(new SettingsRow(Strings.Podcasts_FindPodcast, Strings.SettingsOpen, AskSearch) { Name = "PodcastSearch" });
             rows.Add(new SettingsRow(Strings.Podcasts_AddByLink, Strings.SettingsOpen, AddLink) { Name = "PodcastLink" });
@@ -158,7 +159,8 @@ internal sealed class PodcastView : UserControl
         _message.Text = model.Message;
         _message.IsVisible = model.Message.Length > 0;
         _loading.IsVisible = model.Busy;
-        _top.Children.AddRange([_message, _loading]);
+        top.AddRange([_message, _loading]);
+        _top.Children.Arrange(top);
         _list.ItemsSource = new ObservableCollection<object>(rows.Select(item => item is Episode e ? new EpisodeLine(e) : item));
     }
 
@@ -355,7 +357,9 @@ internal sealed class PodcastView : UserControl
             _segment = null;
             _ = _model.SubscribeAsync(link.Text ?? "");
         }, "primary");
+        link.SubmitWith(add);
         host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_AddByLink), link, add));
+        link.Focus();
     }
 
     private void Transfer()

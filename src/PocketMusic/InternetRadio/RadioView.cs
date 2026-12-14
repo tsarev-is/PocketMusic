@@ -113,6 +113,7 @@ internal sealed class RadioView : UserControl
         area.Children.Add(_loading);
         _on = new DockPanel { Name = "RadioOn" };
         DockPanel.SetDock(top, Dock.Top);
+        _search.Box.FocusOnOpen(_on);
         _on.Children.Add(top);
         _on.Children.Add(area);
         Content = SettingsLayout.PageWithContent(RadioTexts.Section, new Panel { Children = { _off, _on } });
@@ -409,10 +410,13 @@ internal sealed class RadioView : UserControl
         Button? add = null;
         add = SettingsLayout.Button(RadioTexts.Add, () => _ = AddAsync(), "primary");
         add.Name = "RadioLinkAdd";
+        link.SubmitWith(add);
+        name.SubmitWith(add);
         var body = new StackPanel { Spacing = 12, Children = { link, name, status, change } };
         sheet = new BottomSheet(SettingsLayout.Heading(RadioTexts.AddByLink), body, add);
         host.Closed += OnClosed;
         host.Show(sheet);
+        link.Focus();
 
         void OnClosed(BottomSheet closed)
         {

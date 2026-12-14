@@ -123,8 +123,7 @@ internal sealed class SmartPlaylistEditor
         preview = new(actions.Smart, actions.Time);
         name.Text = existing?.Title ?? "";
         name.Name = "SmartName";
-        AutomationProperties.SetName(name, ShellTexts.PlaylistName);
-        name.TextChanged += (_, _) => EnableSave();
+        name.TextChanging += (_, _) => EnableSave();
         rows = rules.Rules.Select(r => new Draft(r)).ToList();
         match = rules.Match;
         limit = rules.Limit.Kind;
@@ -142,7 +141,8 @@ internal sealed class SmartPlaylistEditor
             templateChips.Add(template, chip);
             templates.Children.Add(chip);
         }
-        body.Children.AddRange([name, Ui.Paragraph(Strings.Library_SmartTemplates, "Headline"), templates, confirmation, rulesPanel]);
+        var hint = name.RequiredName(save, Strings.LibNameHint);
+        body.Children.AddRange([name, hint, Ui.Paragraph(Strings.Library_SmartTemplates, "Headline"), templates, confirmation, rulesPanel]);
     }
 
     internal static async Task OpenAsync(LibraryActions actions, ListRow? existing = null)
@@ -174,6 +174,7 @@ internal sealed class SmartPlaylistEditor
         sheet.DetachedFromVisualTree += (_, _) => preview.Cancel();
         Render();
         host.Show(sheet);
+        name.Focus();
     }
 
     private void Save()
@@ -337,6 +338,7 @@ internal sealed class SmartPlaylistEditor
         var box = new TextBox { Text = value, PlaceholderText = title };
         TextInputOptions.SetContentType(box, TextInputContentType.Digits);
         AutomationProperties.SetName(box, title);
+        box.SubmitWith(save);
         Watch(box, value, write, editsRules);
         return box;
     }

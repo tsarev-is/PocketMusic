@@ -143,6 +143,8 @@ public sealed partial class LibraryScreen : Grid
                 scrubber?.Reveal();
             }
         });
+        query.Box.FocusOnOpen();
+        query.Submitted += () => actions.Shell?.Surface?.HideKeyboard();
         query.Box.TextChanged += (_, _) =>
         {
             if (model.Query == (query.Box.Text ?? "")) return;
@@ -431,7 +433,6 @@ public sealed partial class LibraryScreen : Grid
     {
         model.Searching = true;
         BuildTop();
-        query.Focus(false);
     });
 
     private void SelectRows(long? first = null)
