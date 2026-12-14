@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The app froze and was closed by the system when a search had found hundreds of copies and the list of tracks was open. Only the rows around the screen are built now, and the results are sorted and saved in the background.
 - The covers in «Библиотека», in the grids of albums, artists and playlists and in «Недавно добавленные» on Home no longer blink after every downloaded track: only what changed is built anew.
 - The page of an artist of the collection no longer jumps under the finger and has no empty space above the picture.
+- «Почему этот трек» and the thumbs were missing while a mix or another list of the app played.
 - The chosen preset and output of the equalizer can be read while the equalizer is off.
 - A touch on the artist, the title or the source in «Сейчас играет» and on the artist of an album is marked by a rectangle around the text instead of a large circle.
 - Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.

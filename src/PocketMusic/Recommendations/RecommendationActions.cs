@@ -3,6 +3,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Graph;
@@ -86,9 +87,11 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
     internal Task<(Explanation Reason, string Surface)?> WhyAsync(QueueEntry entry)
     {
         var origin = entry.EffectiveOrigin;
-        long? playlist = origin.SurfaceType == PlaybackSurfaces.Playlist && long.TryParse(origin.SurfaceId, out var id) ? id : null;
-        return origin.ExposureId is null && playlist is null ? Task.FromResult<(Explanation, string)?>(null)
-            : exposures.WhyAsync(origin.ExposureId, playlist, entry.TrackId);
+        var fromList = origin.SurfaceType is PlaybackSurfaces.Playlist or PlaybackSurfaces.Continue;
+        var issue = fromList ? EditionCatalog.ParseIssueId(origin.SurfaceId) : null;
+        long? playlist = fromList && long.TryParse(origin.SurfaceId, out var id) ? id : null;
+        return origin.ExposureId is null && playlist is null && issue is null ? Task.FromResult<(Explanation, string)?>(null)
+            : exposures.WhyAsync(origin.ExposureId, playlist, entry.TrackId, issue);
     }
 
     internal async Task ReactAsync(long trackId, TasteReaction reaction, string surface)

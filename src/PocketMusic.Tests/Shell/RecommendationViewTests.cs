@@ -6,6 +6,7 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Control;
@@ -84,6 +85,25 @@ public sealed class RecommendationViewTests
 
         _ = h.Playback.Previous();
         ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1 && Filled(h, "LessLikeButton"));
+    }
+
+    [AvaloniaTest]
+    public async Task ATrackOfAMixHasTheThumbs()
+    {
+        await using var h = ShellHarness.Create(tracks: 24, recommendations: true);
+        await UiCollection.Seed(h.Library);
+        await h.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("INSERT INTO generated_issue (id, generator, slot, issue_date, visible_from, visible_utc, state, created_at) VALUES (7, 'mix', 1, '2026-12-13', '2026-12-13', 1, 'ready', 1)");
+            c.Execute("INSERT INTO generated_issue_item (issue_id, pos, track_id, reason_json) VALUES (7, 0, 1, @reason), (7, 1, 2, @reason)", ("@reason", Reason.ToJson()));
+        });
+        h.Playback.Engine.PlayContext(new QueueContext(new QueueSource(RecommendationSurfaces.Mix, "issue:7", "slot:1"), [1, 2], OriginSurface: PlaybackSurfaces.Playlist));
+        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1 && h.NowPlaying.Why is not null);
+        h.OpenNowPlaying();
+        Assert.That(h.Get<Button>("MoreLikeButton").IsEffectivelyVisible && h.Get<Button>("LessLikeButton").IsEffectivelyVisible, Is.True);
+        h.Click("LessLikeButton");
+        ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 2);
+        Assert.That(h.Library.Count("SELECT count(DISTINCT action_id) FROM taste_signal WHERE kind = 'less_like'"), Is.EqualTo(1));
     }
 
     private static async Task<ShellHarness> RadioAsync()

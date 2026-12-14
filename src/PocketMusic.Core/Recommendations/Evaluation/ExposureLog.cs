@@ -188,19 +188,29 @@ public sealed class ExposureLog(LibraryDbWriter writer, TimeProvider clock, Excl
     /// <param name="trackId">
     /// The track.
     /// </param>
+    /// <param name="issueId">
+    /// The edition of a list of the app the track plays from: its reasons stay when the next edition takes its place.
+    /// </param>
     /// <param name="cancellationToken">
     /// Cancels the reading.
     /// </param>
     /// <returns>
     /// The reason and its surface, or <see langword="null"/> when the owner chose the track.
     /// </returns>
-    public async Task<(Explanation Reason, string Surface)?> WhyAsync(long? exposureId, long? playlistId, long trackId, CancellationToken cancellationToken = default)
+    public async Task<(Explanation Reason, string Surface)?> WhyAsync(long? exposureId, long? playlistId, long trackId, long? issueId = null,
+        CancellationToken cancellationToken = default)
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await writer.Database.ReadAsync(c =>
         {
             var found = exposureId is { } id
                 ? c.Query("SELECT reason_json, surface FROM exposure WHERE id = @id", r => (Json: r.GetStringOrNull(0), Surface: r.GetString(1)), ("@id", id))
+                : issueId is { } issue ? c.Query(
+                    """
+                    SELECT i.reason_json, g.generator FROM generated_issue_item i JOIN generated_issue g ON g.id = i.issue_id
+                    LEFT JOIN network_track n ON n.id = i.network_track_id WHERE i.issue_id = @id AND @track IN (i.track_id, -n.num)
+                    """,
+                    r => (Json: r.GetStringOrNull(0), Surface: r.GetString(1)), ("@id", issue), ("@track", trackId))
                 : playlistId is { } playlist ? c.Query(
                     $"""
                     SELECT i.reason_json, coalesce(p.source, p.kind) FROM {Rows} i JOIN playlist p ON p.id = i.playlist_id

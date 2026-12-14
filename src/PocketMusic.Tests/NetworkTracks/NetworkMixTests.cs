@@ -1,3 +1,4 @@
+using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Recommendations.Control;
@@ -97,6 +98,12 @@ public sealed class NetworkMixTests
         Assert.That(rig.Count("SELECT count(*) FROM exposure WHERE track_id = @id AND recording_id = @id AND position = @row AND candidate_source = 'network'",
             ("@id", row.TrackId), ("@row", row.Position)), Is.EqualTo(1));
         Assert.That((await rig.Taste.Exposures.WhyAsync(null, mix.PlaylistId, row.TrackId!.Value))!.Value.Reason, Is.EqualTo(row.Reason));
+
+        // The queue names the edition, not its playlist.
+        var issue = EditionCatalog.IssueOf(EditionCatalog.Source(mix));
+        Assert.That(await rig.Taste.Exposures.WhyAsync(null, null, row.TrackId!.Value, issue), Is.EqualTo((row.Reason, RecommendationSurfaces.Mix)));
+        var own = mix.Rows.First(r => r is { NetworkId: null, TrackId: not null });
+        Assert.That(await rig.Taste.Exposures.WhyAsync(null, null, own.TrackId!.Value, issue), Is.EqualTo((own.Reason, RecommendationSurfaces.Mix)));
     }
 
     private static bool IsRare(string artist) => artist.StartsWith("Рок", StringComparison.Ordinal) && int.Parse(artist.Split(' ')[1]) >= 8;

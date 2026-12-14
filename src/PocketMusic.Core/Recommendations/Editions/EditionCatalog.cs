@@ -130,7 +130,16 @@ public static class EditionCatalog
     public static long? IssueOf(Playback.QueueSource? source) =>
         source is not null && Find(source.Type) is not null ? ParseIssueId(source.Id) : null;
 
-    internal static long? ParseIssueId(string? id) =>
+    /// <summary>
+    /// Reads the edition out of the ID of a queue source.
+    /// </summary>
+    /// <param name="id">
+    /// The ID: <c>issue:12</c>.
+    /// </param>
+    /// <returns>
+    /// The issue ID, or <see langword="null"/> for another source.
+    /// </returns>
+    public static long? ParseIssueId(string? id) =>
         id is not null && id.StartsWith("issue:", StringComparison.Ordinal) &&
         long.TryParse(id.AsSpan(6), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var issue) ? issue : null;
 
