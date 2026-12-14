@@ -46,6 +46,19 @@ public sealed class AccountTransferTests
     private static long Count(HistoryLibrary library, string sql) => library.Database.Read(c => c.Scalar<long>(sql));
 
     [Test]
+    public async Task TransferredWishesUseOnlyPositiveExportedDurations()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        var plan = await service.PlanAsync(Export(saved:
+            [Track("Known") with { DurationMs = 180_000 }, Track("Unknown") with { DurationMs = 0 }]));
+        await service.ApplyAsync(plan, Select(plan));
+        var wishes = await library.Wishlist.ListAsync();
+        Assert.That(wishes.Single(w => w.Title == "Known").DurationMs, Is.EqualTo(180_000));
+        Assert.That(wishes.Single(w => w.Title == "Unknown").DurationMs, Is.Null);
+    }
+
+    [Test]
     public async Task Spotify_OpensOnlyLibraryEntriesAndKeepsOnlyMusicFields()
     {
         await using var library = await HistoryLibrary.Create();

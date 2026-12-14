@@ -526,8 +526,8 @@ public sealed class HistoryImportReviewTests
         await using var library = await HistoryLibrary.Create();
         var clock = new FakeTimeProvider();
         var store = new WishlistStore(library.Writer, clock);
-        await library.Writer.ExecuteAsync(c => WishlistStore.AddImported(c, "batch", "Spotify", "Artist", "First",
-            null, null, null, clock.GetUtcNow().ToUnixTimeMilliseconds()));
+        await library.Writer.ExecuteAsync(c => WishlistStore.AddImported(c, "batch", "Spotify",
+            new("first", "Artist", "First", null, null, MatchBand.Missing, null, null, null, ""), clock.GetUtcNow().ToUnixTimeMilliseconds()));
         var imported = (await store.ListAsync()).Single();
         clock.Advance(TimeSpan.FromMinutes(1));
         var manual = new WishlistItem(0, "YouTubeMusic", "other", null, "Other", "Artist", null, null, default);
@@ -548,7 +548,7 @@ public sealed class HistoryImportReviewTests
         await using var library = await HistoryLibrary.Create();
         const string special = """batch.part[1]"q\z""";
         Task<bool> Add(string key, string label) => library.Writer.ExecuteAsync(c =>
-            WishlistStore.AddImported(c, key, label, "Artist", "Track", null, null, null, 1));
+            WishlistStore.AddImported(c, key, label, new("track", "Artist", "Track", null, null, MatchBand.Missing, null, null, null, ""), 1).Added);
         Assert.That(await Add("batch", "One"), Is.True);
         Assert.That(await Add(special, "Two"), Is.True);
         Assert.That(await Add(special, "Two"), Is.False);
