@@ -84,7 +84,9 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
             return;
         }
 
-        PlaybackMediaItems.Replace(Lead, Items(window.Items), window.CurrentIndex, positionMs);
+        var items = Items(window.Items);
+        PlaybackMediaItems.Replace(Lead, items, window.CurrentIndex, positionMs);
+        Release(items);
         KeepNetworkAwake();
         Lead.Prepare();
     }
@@ -92,8 +94,17 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
     public void AddItems(int index, IReadOnlyList<WindowItem> items)
     {
         InvalidateLyricsOffset();
-        PlaybackMediaItems.Insert(Lead, index, Items(items));
+        var added = Items(items);
+        PlaybackMediaItems.Insert(Lead, index, added);
+        Release(added);
         KeepNetworkAwake();
+    }
+
+    // The player keeps the Java items. Their .NET wrappers go at once: left to the collector, they would make the next collection of the
+    // .NET heap wait for a collection of the Java heap.
+    private static void Release(MediaItem[] items)
+    {
+        foreach (var item in items) item.Dispose();
     }
 
     // A stream keeps the Wi-Fi awake while the screen is off, from the moment it stands ahead until it has played.
@@ -114,8 +125,10 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
     // The same media ID and URI: Media3 swaps the metadata of the item and keeps its stream and position.
     public void UpdateMetadata(int index, WindowItem item)
     {
-        if (index >= 0 && index < Lead.MediaItemCount)
-            Lead.ReplaceMediaItem(index, Item(item));
+        if (index < 0 || index >= Lead.MediaItemCount)
+            return;
+        using var updated = Item(item);
+        Lead.ReplaceMediaItem(index, updated);
     }
 
     public void RemoveItems(int start, int end)
@@ -364,29 +377,31 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
         using var extras = new Bundle();
         extras.PutLong(ReplayGainAudioProcessor.Entry, item.Entry.EntryId);
         extras.PutLong(LyricsOffset, track.LyricsOffsetMs);
-        using var metadata = new MediaMetadata.Builder()
+        var choice = artwork.For(track);
+        using var thumbnail = choice.ThumbnailPath is { } path ? FileUri(path) : null;
+        using var description = new MediaMetadata.Builder();
+        // The cover thumbnail, or the placeholder picture of the album while there is none (the lock screen never shows an empty cover).
+        using var metadata = description
             .SetTitle(track.Title)!
             .SetArtist(track.Artist)!
             .SetAlbumTitle(track.Album)!
-            .SetArtworkUri(ArtworkUri(track))!
+            .SetArtworkUri(thumbnail ?? placeholderUri(choice.Placeholder))!
             .SetIsPlayable(Java.Lang.Boolean.True)!
             .SetIsBrowsable(Java.Lang.Boolean.False)!
             .SetExtras(extras)!
             .Build()!;
         // A track outside the collection has its stable ID and no address: the source of the player finds the stream.
-        return new MediaItem.Builder()
+        using var address = track.NetworkId is null ? mediaUri(track.Path!) : Uri.Parse(track.Path);
+        using var builder = new MediaItem.Builder();
+        return builder
             .SetMediaId(track.NetworkId is { } id ? NetworkTrackIds.MediaPrefix + id : track.TrackId.ToString(System.Globalization.CultureInfo.InvariantCulture))!
-            .SetUri(track.NetworkId is null ? mediaUri(track.Path!) : Uri.Parse(track.Path))!
+            .SetUri(address)!
             .SetMediaMetadata(metadata)!
             .Build()!;
     }
 
-    // The cover thumbnail, or the placeholder picture of the album while there is none (the lock screen never shows an empty cover).
-    private Uri ArtworkUri(PlaybackTrack track)
+    private static Uri FileUri(string path)
     {
-        var choice = artwork.For(track);
-        if (choice.ThumbnailPath is not { } path)
-            return placeholderUri(choice.Placeholder);
         using var file = new Java.IO.File(path);
         return Uri.FromFile(file)!;
     }

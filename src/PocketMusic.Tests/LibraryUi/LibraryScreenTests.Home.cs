@@ -104,10 +104,42 @@ public sealed partial class LibraryScreenTests
         var header = h.Get<RootHeader>("HomeHeader");
         Assert.That(header.IsHitTestVisible, Is.False);
         var y = h.BoundsInWindow(shelf).Y;
-        view.Scroller.Offset = new(0, 490);
+
+        // A trembling finger does not bring the header back, a clear movement does.
+        foreach (var offset in (double[])[498, 501, 496, 500, 490])
+        {
+            view.Scroller.Offset = new(0, offset);
+            h.Pump();
+            Assert.That(header.IsHitTestVisible, Is.False, $"At {offset}.");
+        }
+
+        Assert.That(header.RenderTransform!.Value.M32, Is.EqualTo(-header.Bounds.Height), "The whole header is away.");
+        view.Scroller.Offset = new(0, 470);
         h.Pump();
         Assert.That(header.IsHitTestVisible, Is.True);
-        Assert.That(h.BoundsInWindow(shelf).Y - y, Is.EqualTo(10).Within(1));
+        Assert.That(header.RenderTransform!.Value.M32, Is.Zero);
+        Assert.That(h.BoundsInWindow(shelf).Y - y, Is.EqualTo(30).Within(1));
+        view.Scroller.Offset = new(0, 474);
+        h.Pump();
+        Assert.That(header.IsHitTestVisible, Is.True, "Four points down do not take it away.");
+        view.Scroller.Offset = new(0, 500);
+        h.Pump();
+        Assert.That(header.IsHitTestVisible, Is.False);
+
+        // Small steps back on the way up do not hold the header away.
+        foreach (var offset in (double[])[485, 486, 475])
+        {
+            view.Scroller.Offset = new(0, offset);
+            h.Pump();
+        }
+
+        Assert.That(header.IsHitTestVisible, Is.True);
+        view.Scroller.Offset = new(0, 500);
+        h.Pump();
+        view.ScrollToTop();
+        h.Pump();
+        Assert.That(header.IsHitTestVisible, Is.True);
+        Assert.That(header.RenderTransform!.Value.M32, Is.Zero);
         DesignResourceTests.AssertSharedRows(view);
     }
 

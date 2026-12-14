@@ -14,9 +14,14 @@
              In .NET 10 the concurrent mark worker can read object headers that the Java GC bridge tags during a nursery collection and
              end the process with SIGSEGV in "SGen worker" (dotnet/runtime#138167; the proposed fix, dotnet/runtime#137047, is not
              merged yet). This is the likely cause of the crash during the first scan with the radio playing and an online search.
-             Remove only when the Mono runtime pack the app ships contains the fix. -->
+             Remove only when the Mono runtime pack the app ships contains the fix. The same choice stands in environment.txt, which
+             also sizes the nursery. -->
         <AndroidEnableSGenConcurrent>false</AndroidEnableSGenConcurrent>
     </PropertyGroup>
+
+    <ItemGroup>
+        <AndroidEnvironment Include="environment.txt" />
+    </ItemGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
         <!-- arm64 for the phone, x64 for the emulator. -->

@@ -19,7 +19,8 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
         void playWhenReadyChanged(boolean playWhenReady, int reason);
         void playerEnded();
         void pausedAtEnd();
-        void playerEvents(Player.Events events);
+        // Plain flags: an object per event would leave the .NET side a wrapper to collect together with the Java heap.
+        void playerEvents(boolean stateChanged, boolean interrupted, boolean volumeOnly, boolean playingChanged);
         void playerFailed(PlaybackException error);
         void audioStarted(long startTimeMs);
         void radioTitle(byte[] block, long generation);
@@ -78,7 +79,12 @@ public final class PlaybackObserver implements Player.Listener, AnalyticsListene
 
     @Override
     public void onEvents(Player player, Player.Events events) {
-        host.playerEvents(events);
+        boolean stateChanged = events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED);
+        host.playerEvents(
+                stateChanged,
+                stateChanged || events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED),
+                events.size() == 1 && events.contains(Player.EVENT_VOLUME_CHANGED),
+                events.contains(Player.EVENT_IS_PLAYING_CHANGED));
     }
 
     // The metadata block of a radio stream («StreamTitle='...';»): the bytes as sent, the app decodes them.

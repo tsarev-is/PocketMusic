@@ -12,6 +12,7 @@ namespace PocketMusic.Tests;
 public sealed class NativeMemoryTests
 {
     private const string Setting = "AndroidEnableSGenConcurrent";
+    private const string Collector = "major=marksweep,nursery-size=16m";
 
     // Every place where memory or a callback of the app reaches native code, one entry per declaration or call site. Each one was
     // reviewed: managed memory is pinned only for the call (fixed, LibraryImport) and native code keeps no
@@ -86,10 +87,12 @@ public sealed class NativeMemoryTests
                 "Debug and Release builds use the same collector.");
             Assert.That(otherBuildFiles.Where(path => BuildText(path).Contains(Setting, StringComparison.Ordinal)), Is.Empty,
                 "Another build file must not switch the concurrent collector back on.");
-            Assert.That(BuildFiles().Where(path => Regex.IsMatch(BuildText(path), "AndroidEnvironment|MONO_GC_PARAMS")), Is.Empty,
-                "An environment file could set MONO_GC_PARAMS to the concurrent collector again.");
-            Assert.That(EnvironmentFiles().Where(path => File.ReadAllText(path).Contains("MONO_GC_PARAMS", StringComparison.Ordinal)), Is.Empty,
-                "An environment file could set MONO_GC_PARAMS to the concurrent collector again.");
+            Assert.That(project.Descendants("AndroidEnvironment").Select(item => item.Attribute("Include")?.Value), Is.EqualTo(new[] { "environment.txt" }));
+            Assert.That(otherBuildFiles.Where(path => Regex.IsMatch(BuildText(path), "AndroidEnvironment|MONO_GC_PARAMS")), Is.Empty,
+                "Another environment could set MONO_GC_PARAMS to the concurrent collector again.");
+            Assert.That(EnvironmentFiles().SelectMany(File.ReadAllLines).Select(line => line.Trim())
+                    .Where(line => !line.StartsWith('#') && line.Contains("MONO_GC_PARAMS", StringComparison.Ordinal)),
+                Is.EqualTo(new[] { "MONO_GC_PARAMS=" + Collector }), "The only environment names the serial collector and the size of the nursery.");
         });
     }
 
@@ -107,7 +110,7 @@ public sealed class NativeMemoryTests
         Assert.Multiple(() =>
         {
             foreach (var file in files)
-                Assert.That(GcParams(File.ReadAllText(file)), Is.EqualTo(new[] { "major=marksweep" }), file);
+                Assert.That(GcParams(File.ReadAllText(file)), Is.EqualTo(new[] { Collector }), file);
         });
     }
 

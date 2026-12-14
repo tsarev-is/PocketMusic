@@ -108,6 +108,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private Java.Lang.Runnable _fadeStep = null!;
     private Java.Lang.Runnable _crossfadeStep = null!;
     private Java.Lang.Runnable _widgetStartCheck = null!;
+    private Java.Lang.Runnable _treeRefresh = null!;
     private int? _widgetStart;
     private long _crossfadeDue = long.MaxValue;
     private Task<PlaybackSnapshot>? _snapshot;
@@ -264,6 +265,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _widgetStartCheck = new Java.Lang.Runnable(() => EndWidgetStart(resumed: false));
         _fadeStep = new Java.Lang.Runnable(FadeStep);
         _crossfadeStep = new Java.Lang.Runnable(CrossfadeStep);
+        _treeRefresh = new Java.Lang.Runnable(RefreshTree);
         _decks.Deck.LeadChanged += OnLeadChanged;
         _adapter.Crossfader.Started += OnCrossfadeStarted;
         _adapter.Crossfader.Finished += OnCrossfadeFinished;
@@ -507,6 +509,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _handler.RemoveCallbacks(_fadeStep);
         _handler.RemoveCallbacks(_crossfadeStep);
         _handler.RemoveCallbacks(_widgetStartCheck);
+        _handler.RemoveCallbacks(_treeRefresh);
         _settings.Changed -= OnSettingChanged;
         Shell.AndroidLanguage.Changed -= OnLanguageChanged;
         _decks.Deck.LeadChanged -= OnLeadChanged;
@@ -574,6 +577,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _pauseTimeout.Dispose();
         _fadeStep.Dispose();
         _crossfadeStep.Dispose();
+        _treeRefresh.Dispose();
         _handler.Dispose();
         base.OnDestroy();
     }
@@ -972,21 +976,25 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void OnContinue(object? sender, IReadOnlyList<ContinueItem> items) => OnTreeChanged();
 
     // A scan or a download changes the library many times a second: the car hears of it at most once a second.
+    // The delayed step is one object for the life of the service: a new one that waits in the queue of the looper is known only to Java,
+    // and every collection of the .NET heap that meets it starts a collection of the Java heap, which the screen waits for.
     private void OnTreeChanged() => Post(() =>
     {
         if (_treeRefreshScheduled)
             return;
         _treeRefreshScheduled = true;
-        _handler.PostDelayed(() =>
-        {
-            _treeRefreshScheduled = false;
-            if (_destroyed)
-                return;
-            // Only a browser that has the list open hears of it. The number of items is not known without reading the list.
-            foreach (var list in _callback.OpenLists)
-                _session?.NotifyChildrenChanged(list, int.MaxValue, null);
-        }, 1000);
+        _handler.PostDelayed(_treeRefresh, 1000);
     });
+
+    private void RefreshTree()
+    {
+        _treeRefreshScheduled = false;
+        if (_destroyed)
+            return;
+        // Only a browser that has the list open hears of it. The number of items is not known without reading the list.
+        foreach (var list in _callback.OpenLists)
+            _session?.NotifyChildrenChanged(list, int.MaxValue, null);
+    }
 
     internal Task InsertMediaItemsAsync(IReadOnlyList<long> tracks, bool next) =>
         WithSnapshot(() =>
@@ -1575,20 +1583,20 @@ public sealed class PlaybackService : PlaybackLibraryService
             });
         }
 
-        public void PlayerEvents(PlayerEvents? events)
+        public void PlayerEvents(bool stateChanged, bool interrupted, bool volumeOnly, bool playingChanged)
         {
             if (!Leads)
             {
-                if (events?.Contains(EventPlaybackStateChanged) == true)
+                if (stateChanged)
                     Side(deck => deck.OnState(index));
                 return;
             }
 
             // A pause or a transient loss of focus silences the track that fades out at once, before the queue hears of it.
-            if (events?.ContainsAny(EventPlaybackStateChanged, EventPlayWhenReadyChanged, EventPlaybackSuppressionReasonChanged) == true)
+            if (interrupted)
                 Side(deck => deck.OnState(index));
             // The steps of a fade (10 ms) and of a crossfade change only the volume: nothing of the queue to observe.
-            if (events?.Size() == 1 && events.Contains(EventVolumeChanged))
+            if (volumeOnly)
             {
 #if DEBUG
                 service.Post(() => service._log.LogDebug("Playback volume {Volume:F4}", service.Lead.Volume));
@@ -1606,11 +1614,11 @@ public sealed class PlaybackService : PlaybackLibraryService
                 service.ScheduleTick();
                 service.SchedulePauseTimeout();
 #if DEBUG
-                if (events?.Contains(EventPlaybackStateChanged) == true)
+                if (stateChanged)
                     service._log.LogDebug("PM_NATIVE state={State} position={Position} count={Count} wants={Wants} suppression={Suppression}",
                         service.Lead.PlaybackState, service.Lead.CurrentPosition, service.Lead.MediaItemCount,
                         service.Lead.PlayWhenReady, service.Lead.PlaybackSuppressionReason);
-                if (events?.Contains(EventIsPlayingChanged) == true)
+                if (playingChanged)
                     service._log.LogDebug("Playback IsPlaying {IsPlaying}", service.Lead.IsPlaying);
 #endif
             });

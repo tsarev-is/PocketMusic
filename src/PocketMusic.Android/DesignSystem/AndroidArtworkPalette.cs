@@ -44,7 +44,10 @@ internal sealed class AndroidArtworkPalette(ILogger<AndroidArtworkPalette> logge
         double ratio = 128d / Math.Max(bitmap.Width, bitmap.Height);
         using var thumbnail = Bitmap.CreateScaledBitmap(bitmap, Math.Max(1, (int)(bitmap.Width * ratio)),
             Math.Max(1, (int)(bitmap.Height * ratio)), true);
-        using var palette = Palette.From(thumbnail)!.ResizeBitmapArea(128 * 128)!.MaximumColorCount(16)!.Generate();
+        using var builder = Palette.From(thumbnail)!;
+        builder.ResizeBitmapArea(128 * 128);
+        builder.MaximumColorCount(16);
+        using var palette = builder.Generate();
         double total = thumbnail.Width * thumbnail.Height;
         Swatch? Convert(Palette.Swatch? s)
         {
@@ -53,9 +56,20 @@ internal sealed class AndroidArtworkPalette(ILogger<AndroidArtworkPalette> logge
             return new(Rgb.FromBytes((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255), s.Population / total);
         }
         token.ThrowIfCancellationRequested();
-        return new(Convert(palette!.VibrantSwatch), Convert(palette.MutedSwatch), Convert(palette.DominantSwatch))
+
+        // The colours are read once and let go at once: wrappers left to the collector make the next collection of the .NET heap wait for
+        // a collection of the Java heap, at the start of every track.
+        var colours = palette!.Swatches;
+        Palette.Swatch?[] named = [palette.VibrantSwatch, palette.MutedSwatch, palette.DominantSwatch];
+        Palette.Swatch[] all = [.. colours];
+        try
         {
-            Swatches = [.. palette.Swatches.Select(Convert).OfType<Swatch>()],
-        };
+            return new(Convert(named[0]), Convert(named[1]), Convert(named[2])) { Swatches = [.. all.Select(Convert).OfType<Swatch>()] };
+        }
+        finally
+        {
+            foreach (var swatch in named.Concat(all)) swatch?.Dispose();
+            (colours as IDisposable)?.Dispose();
+        }
     }
 }

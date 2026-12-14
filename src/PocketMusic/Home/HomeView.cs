@@ -50,7 +50,14 @@ public sealed partial class HomeView : Grid
     private bool? _recentPending, _continuePending;
     private bool _recentFailed;
     private bool _refreshRecentAfterRelease;
-    private double _lastOffset;
+
+    // A finger never moves in one direction only: the header turns after a clear movement, not at every tremble.
+    private const double HideAfter = 8;
+    private const double ShowAfter = 24;
+
+    // The furthest place of the page since the header turned: the lowest offset while it is shown, the highest while it is hidden.
+    private double _turn;
+    private bool _headerHidden;
     private bool _refreshWhenVisible;
 
     /// <summary>
@@ -130,10 +137,14 @@ public sealed partial class HomeView : Grid
         AddSlots();
         _sections.Children.Add(_empty);
         _scroll.Content = _sections;
-        _scroll.ScrollChanged += (_, _) => OnScrolled();
+        _scroll.ScrollChanged += (_, e) => OnScrolled(e);
         Children.Add(_scroll);
         Children.Add(_header);
-        _header.SizeChanged += (_, _) => _sections.Margin = new Thickness(0, _header.Bounds.Height + 16, 0, 24);
+        _header.SizeChanged += (_, _) =>
+        {
+            _sections.Margin = new Thickness(0, _header.Bounds.Height + 16, 0, 24);
+            if (_headerHidden) _headerShift.Y = -_header.Bounds.Height;
+        };
 
         ViewLifetime.Observe(this, model, property =>
         {
@@ -168,6 +179,8 @@ public sealed partial class HomeView : Grid
     public void ScrollToTop()
     {
         _scroll.Offset = default;
+        _turn = 0;
+        _headerHidden = false;
         _headerShift.Y = 0;
         _header.IsHitTestVisible = true;
     }
@@ -192,24 +205,25 @@ public sealed partial class HomeView : Grid
         sheets.Show(sheet, _more);
     }
 
-    private void OnScrolled()
+    private void OnScrolled(ScrollChangedEventArgs e)
     {
         var offset = _scroll.Offset.Y;
-        var delta = offset - _lastOffset;
-        _lastOffset = offset;
-        var height = _header.Bounds.Height;
-        var before = _headerShift.Y;
-        if (delta != 0) _headerShift.Y = delta > 0 ? -height : 0;
-        if (offset <= 0)
-        {
-            _headerShift.Y = 0;
-        }
+        var hidden = _headerHidden;
+        // Sections that grew or left moved the page, not the finger.
+        if (e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0) _turn += e.OffsetDelta.Y;
+        _turn = hidden ? Math.Max(_turn, offset) : Math.Min(_turn, offset);
+        if (offset <= 0 || hidden && offset <= _turn - ShowAfter) hidden = false;
+        else if (!hidden && offset >= _turn + HideAfter) hidden = true;
+        if (hidden == _headerHidden) return;
 
-        if (before != _headerShift.Y && Ui.Animations)
-            DesignSystem.Motion.Motion.SlideY(_header, DesignSystem.Motion.Motion.Short, before - _headerShift.Y, 0);
+        _headerHidden = hidden;
+        _turn = offset;
+        var before = _headerShift.Y;
+        _headerShift.Y = hidden ? -_header.Bounds.Height : 0;
+        if (Ui.Animations) DesignSystem.Motion.Motion.SlideY(_header, DesignSystem.Motion.Motion.Short, before - _headerShift.Y, 0);
 
         // A header that has left must not be reachable by TalkBack or touch.
-        _header.IsHitTestVisible = _headerShift.Y > -height;
+        _header.IsHitTestVisible = !hidden;
     }
 
     protected override Size MeasureOverride(Size availableSize)
