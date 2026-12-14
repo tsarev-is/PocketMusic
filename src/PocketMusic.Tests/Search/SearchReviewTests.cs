@@ -177,6 +177,35 @@ public sealed class SearchReviewTests
         });
     }
 
+    [TestCase("creeence")]
+    [TestCase("creeence clearwater")]
+    [TestCase("creedence clearwatr reviv")]
+    public async Task ATypoInOneWordOfALongName_FindsTheArtistWithItsAlbumsAndTracks(string query)
+    {
+        await _lib.IndexAsync(_lib.Lib("C", "Al", "1.mp3"), Tags("Bad Moon Rising", "Creedence Clearwater Revival", "Green River"));
+        await _lib.IndexAsync(_lib.Lib("D", "Bl", "1.mp3"), Tags("Other", "Someone Else", "Crescent"));
+        var results = await _lib.Search.QueryAsync(query, SearchChip.All);
+        Assert.Multiple(() =>
+        {
+            Assert.That(results.Artists.Select(a => a.Name), Is.EqualTo(new[] { "Creedence Clearwater Revival" }));
+            Assert.That(results.Albums.Select(a => a.Title), Is.EqualTo(new[] { "Green River" }));
+            Assert.That(results.Tracks.Select(t => t.Title), Is.EqualTo(new[] { "Bad Moon Rising" }));
+        });
+    }
+
+    [TestCase("danger", TestName = "a word of a title is not a typo")]
+    [TestCase("dang", TestName = "a short word is not compared with the words of the names")]
+    [TestCase("dancin", TestName = "an unfinished word is not a typo")]
+    [TestCase("ranger queens", TestName = "another first letter is another word")]
+    public async Task ARightOrShortWord_DoesNotBringNamesThatOnlyLookAlike(string query)
+    {
+        await _lib.IndexAsync(_lib.Lib("A", "Al", "1.mp3"), Tags("Danger Zone", "Kenny", "Al"));
+        await _lib.IndexAsync(_lib.Lib("B", "Bl", "1.mp3"), Tags("Dancing in the Street", "Martha", "Cl"));
+        await _lib.IndexAsync(_lib.Lib("C", "Bl", "1.mp3"), Tags("Other", "Dancer and the Queens of Night", "Bl"));
+        var results = await _lib.Search.QueryAsync(query, SearchChip.Artists);
+        Assert.That(results.Artists.Select(a => a.Name), Does.Not.Contain("Dancer and the Queens of Night"));
+    }
+
     // Жанры
 
     [Test]

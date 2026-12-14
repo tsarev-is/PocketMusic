@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
 - A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.
 - The search for new artists no longer waits for the next night when the phone had no Wi-Fi between three and six: it also runs by day while the app is closed.
+- The page of an artist shows the albums of YouTube Music as cards at once while MusicBrainz is still asked, then completes them in place; the row of plain names above them is gone. The order and the filters take one line above the albums. New albums go first («Сначала старые» brings the former order back), and the cards look as everywhere else.
 - The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
 
 ### Fixed
@@ -34,6 +35,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A touch on the artist, the title or the source in «Сейчас играет» and on the artist of an album is marked by a rectangle around the text instead of a large circle.
 - Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
 - A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
+- When MusicBrainz is overloaded, an open artist, album or «Кредиты» says so after about four seconds with «Повторить» instead of waiting for half a minute.
+- A typing error in one word of a long name no longer hides the artist or the album in the search of the collection.
+- «Найти и скачать» offers «Найти „…“» for a text that is already typed. The menu sign of an album card is seen over a light cover, and the texts of empty screens stand in the middle.
 
 ## [0.13.0] - 2026-12-13
 
