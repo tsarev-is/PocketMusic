@@ -452,7 +452,7 @@ public sealed class LyricsFinder : ILyricsFinder
         var rows = c.Query(
             $"""
             SELECT t.id, t.recording_id, coalesce(t.title_override, rec.title),
-                coalesce((SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                coalesce((SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id
                     WHERE ra.recording_id = t.recording_id AND a.kind = 'normal' ORDER BY ra.role <> 'primary', ra.position, a.id LIMIT 1),
                     CASE WHEN aa.kind = 'normal' THEN aa.name END, ''),
                 r.title,

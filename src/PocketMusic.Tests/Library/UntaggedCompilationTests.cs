@@ -128,8 +128,10 @@ public sealed class UntaggedCompilationTests
             Assert.That(_library.Count("SELECT COUNT(*) FROM release r JOIN artist a ON a.id = r.album_artist_id WHERE a.name = 'ODESZA'"), Is.EqualTo(1));
             Assert.That(_library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(10));
             Assert.That(
-                _library.Count("SELECT COUNT(*) FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id WHERE a.name = 'ODESZA feat. Madelyn Grant'"),
+                _library.Count("SELECT COUNT(*) FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE a.name = 'ODESZA feat. Madelyn Grant'"),
                 Is.EqualTo(1));
+            Assert.That(_library.Count("SELECT COUNT(DISTINCT recording_id) FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id WHERE a.name = 'ODESZA'"), Is.EqualTo(10),
+                "every track is also of the artist of the album");
             Assert.That(_library.Count("SELECT COUNT(*) FROM artist WHERE kind = 'various'"), Is.Zero);
             Assert.That(File.Exists(guest), Is.True);
         });

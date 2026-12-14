@@ -73,39 +73,10 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     /// </returns>
     internal static (IndexOutcome Outcome, IReadOnlyList<long> Assembled) Reindex(SqliteConnection c, IndexRequest request, long fileId, long now)
     {
-        var before = c.Query(
-            "SELECT t.id, t.recording_id FROM track t JOIN track_file tf ON tf.track_id = t.id WHERE tf.file_id = @f",
-            r => (TrackId: r.GetInt64(0), RecordingId: r.GetInt64(1)), ("@f", fileId));
         var keep = request with { KeepTrack = true };
         var albums = CompilationAssembly.AlbumsOf(c, [keep]);
         var outcome = LibraryIndexer.Index(c, keep, now);
-        foreach (var (trackId, oldRecording) in before)
-        {
-            var newRecording = c.Scalar<long?>("SELECT recording_id FROM track WHERE id = @t", ("@t", trackId));
-            if (newRecording is { } recording && recording != oldRecording)
-            {
-                CarryFeedback(c, trackId, oldRecording, recording);
-            }
-        }
-
         return (outcome, CompilationAssembly.Assemble(c, albums, now));
-    }
-
-    private static void CarryFeedback(SqliteConnection c, long trackId, long oldRecording, long newRecording)
-    {
-        // The ♥ of a recording is the owner's mark on that song; identification found that the track is another recording, and the mark goes with the track.
-        var orphan = c.Scalar<long>("SELECT count(*) FROM track WHERE recording_id = @r", ("@r", oldRecording)) == 0;
-        c.Execute(
-            """
-            INSERT OR IGNORE INTO feedback (target_type, target_id, kind, created_at_utc, surface, context_track_id)
-            SELECT 'recording', @new, kind, created_at_utc, surface, context_track_id FROM feedback WHERE target_type = 'recording' AND target_id = @old
-            """,
-            ("@new", newRecording), ("@old", oldRecording));
-        if (orphan)
-        {
-            c.Execute("DELETE FROM feedback WHERE target_type = 'recording' AND target_id = @old", ("@old", oldRecording));
-            c.Execute("UPDATE play_event SET recording_id = @new WHERE track_id = @t AND recording_id = @old", ("@new", newRecording), ("@t", trackId), ("@old", oldRecording));
-        }
     }
 
     /// <summary>

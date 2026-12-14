@@ -1,3 +1,4 @@
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
 
@@ -189,6 +190,56 @@ public sealed class LibraryIndexerTests
 
         Assert.That(_library.Changes, Has.One.Matches<PocketMusic.Core.Library.LibraryChange>(
             c => c.Kind == PocketMusic.Core.Library.LibraryChangeKind.Added && c.TrackIds.Contains(outcome.TrackId!.Value)));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task MarksAndListensFollowTheTrackToItsRecording(bool known)
+    {
+        var path = _library.Lib("A", "01 - Song.mp3");
+        var song = await _library.IndexAsync(path, Song());
+        if (known)
+        {
+            await _library.IndexAsync(_library.Lib("B", "other.mp3"), new TagSnapshot { Title = "Other", Artists = ["B"], RecordingMbid = "R" });
+        }
+
+        var old = _library.Count($"SELECT recording_id FROM track WHERE id = {song.TrackId}");
+        await _library.Writer.ExecuteAsync(c => c.Execute(
+            $"""
+            INSERT INTO feedback (target_type, target_id, kind, created_at_utc, surface) VALUES ('recording', {old}, 'like', 5, 'x'), ('recording', {old}, 'never', 6, 'x');
+            INSERT INTO play_event (track_id, recording_id, session_id, started_at_utc, tz_offset_min, surface_type, initiated_by, route, last_checkpoint_at_utc)
+                VALUES ({song.TrackId}, {old}, 's', 1, 0, 'album', 'user', 'speaker', 1);
+            """));
+
+        await _library.IndexAsync(path, Song() with { RecordingMbid = "R" });
+
+        var recording = _library.Count($"SELECT recording_id FROM track WHERE id = {song.TrackId}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(recording, Is.Not.EqualTo(old));
+            Assert.That(_library.Count($"SELECT count(*) FROM feedback WHERE target_id = {recording}"), Is.EqualTo(2));
+            Assert.That(_library.Count($"SELECT count(*) FROM play_event WHERE recording_id = {recording}"), Is.EqualTo(1));
+            Assert.That(_library.Count($"SELECT count(*) FROM recording WHERE id = {old}"), Is.Zero, "the mark does not keep a recording nobody has");
+        });
+    }
+
+    [TestCase(null)]
+    [TestCase("Mix")]
+    public async Task ASongOfANamesakeIsNotACopy(string? album)
+    {
+        TagSnapshot Of(string? artist, string? recording) =>
+            new() { Title = "Song", Artists = ["Aria"], ArtistMbid = artist, RecordingMbid = recording, Album = album };
+        var first = await _library.IndexAsync(_library.Lib("1.mp3"), Of("A", "R1"));
+        var namesake = await _library.IndexAsync(_library.Lib("2.mp3"), Of("B", "R2"));
+        var copy = await _library.IndexAsync(_library.Lib("3.mp3"), Of("B", null));
+        var unknown = await _library.IndexAsync(_library.Lib("4.mp3"), Of(null, null));
+        Assert.Multiple(() =>
+        {
+            Assert.That(namesake.TrackId, Is.Not.EqualTo(first.TrackId));
+            Assert.That(copy.TrackId, Is.EqualTo(namesake.TrackId));
+            Assert.That(unknown.TrackId, album is null ? Is.Not.EqualTo(first.TrackId).And.Not.EqualTo(namesake.TrackId) : Is.EqualTo(first.TrackId),
+                "without an identifier only the album can tell whose song it is");
+        });
     }
 
     private static TagSnapshot Song()

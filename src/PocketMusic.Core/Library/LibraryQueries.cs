@@ -178,7 +178,7 @@ public sealed class LibraryQueries
             (SELECT path FROM v_track_playable_file p WHERE p.track_id = t.id),
             (SELECT count(*) FROM track_file tf WHERE tf.track_id = t.id),
             (SELECT group_concat(name, char(31)) FROM (
-                SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id
                 WHERE ra.recording_id = t.recording_id ORDER BY ra.position))
         FROM track t
         JOIN recording rec ON rec.id = t.recording_id

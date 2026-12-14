@@ -82,7 +82,7 @@ public sealed class DownloadCoverRepair(LibraryDbWriter writer, ExternalServices
                    j.artwork_json, j.album, j.link_json, j.parent_id
             FROM track t JOIN recording rec ON rec.id=t.recording_id
             JOIN download_job j ON j.track_id=t.id AND j.state='imported' AND j.superseded=0 AND j.reason IS NULL
-            LEFT JOIN artist a ON a.id=(SELECT ra.artist_id FROM recording_artist ra WHERE ra.recording_id=rec.id ORDER BY ra.position LIMIT 1)
+            LEFT JOIN artist a ON a.id=(SELECT ra.artist_id FROM recording_credit ra WHERE ra.recording_id=rec.id ORDER BY ra.position LIMIT 1)
             WHERE t.release_id IS NULL AND t.state='active' AND j.source IS NOT NULL AND j.source_id IS NOT NULL
             ORDER BY j.id
             """, r => (Id: r.GetInt64(0), Title: r.GetString(1), Artist: r.GetStringOrNull(2), Added: r.GetInt64(3),

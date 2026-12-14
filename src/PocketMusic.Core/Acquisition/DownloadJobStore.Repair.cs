@@ -25,7 +25,7 @@ public sealed partial class DownloadJobStore
                 FROM file f JOIN track_file tf ON tf.file_id=f.id JOIN track t ON t.id=tf.track_id
                 JOIN recording r ON r.id=t.recording_id
                 LEFT JOIN release rel ON rel.id=t.release_id
-                LEFT JOIN artist a ON a.id=(SELECT ra.artist_id FROM recording_artist ra
+                LEFT JOIN artist a ON a.id=(SELECT ra.artist_id FROM recording_credit ra
                     WHERE ra.recording_id=r.id ORDER BY ra.position LIMIT 1)
                 JOIN provenance p ON p.file_id=f.id AND p.source='download'
                 LEFT JOIN file_analysis fa ON fa.file_id=f.id

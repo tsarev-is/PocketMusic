@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Search.Text;
 
 namespace PocketMusic.Core.NetworkTracks;
 
@@ -73,12 +74,17 @@ internal static class NetworkTrackAdoption
         connection.Execute("UPDATE taste_signal SET context_track_id = @track WHERE context_track_id = @number", move[1], move[2]);
         NetworkTrackTable.MoveFeedback(connection, "recording", -row.Num, row.Recording, trackId);
 
-        var artist = connection.Scalar<long?>(
+        // The track may be of several artists, and of another one than the search said: only the same artist takes over what was said about it.
+        var artist = connection.Query("SELECT name, mbid FROM network_artist WHERE num = @num", r => (Name: r.GetString(0), Mbid: r.GetStringOrNull(1)), ("@num", row.Artist)).Single();
+        var credited = connection.Query(
             """
-            SELECT a.id FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id WHERE ra.recording_id = @recording AND ra.role = 'primary' AND a.kind = 'normal'
-            ORDER BY ra.position LIMIT 1
-            """, move[3]);
-        if (row.Linked is null && artist is { } own)
+            SELECT a.id, a.mbid, n.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+            JOIN (SELECT id AS artist_id, name FROM artist UNION SELECT artist_id, name FROM artist_name) n ON n.artist_id = a.id
+            WHERE ra.recording_id = @recording AND a.kind = 'normal' ORDER BY ra.position
+            """, r => (Id: r.GetInt64(0), Mbid: r.GetStringOrNull(1), Name: r.GetString(2)), move[3]);
+        var same = artist.Mbid is { } mbid && credited.Any(a => a.Mbid == mbid) ? credited.First(a => a.Mbid == mbid).Id
+            : NetworkTrackTable.Only(credited.Where(a => SameName(a.Name, artist.Name)).Select(a => (a.Id, a.Mbid)), artist.Mbid, null);
+        if (row.Linked is null && same is { } own)
         {
             NetworkTrackTable.LinkArtist(connection, row.Artist, own);
         }
@@ -87,4 +93,7 @@ internal static class NetworkTrackAdoption
         connection.Execute("INSERT INTO affinity_dirty VALUES (@number), (@recording) ON CONFLICT DO NOTHING", move[1], move[3]);
         return -row.Num;
     }
+
+    private static bool SameName(string a, string b) => TextNormalizer.Normalize(a) == TextNormalizer.Normalize(b)
+        || TranslitKey.Compute(a) is { Length: > 0 } key && key == TranslitKey.Compute(b);
 }

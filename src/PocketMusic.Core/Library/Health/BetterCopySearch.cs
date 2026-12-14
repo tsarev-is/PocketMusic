@@ -164,7 +164,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
     {
         var artists = c.Query(
             $"""
-            SELECT t.id, a.name FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id JOIN artist a ON a.id = ra.artist_id
+            SELECT t.id, a.name FROM track t JOIN recording_credit ra ON ra.recording_id = t.recording_id JOIN artist a ON a.id = ra.artist_id
             WHERE t.id IN ({ids}) AND a.kind <> 'unknown' ORDER BY t.id, ra.position
             """, r => (Track: r.GetInt64(0), Name: r.GetString(1)), parameters).ToLookup(row => row.Track, row => row.Name);
         return c.Query(

@@ -24,14 +24,15 @@ public sealed record Identification(MbRecording Recording, MbRelease? Release, M
     /// </summary>
     public TagEdit ToTagEdit()
     {
-        var credits = Track is { Credits.Count: > 0 } ? Track.Credits : Recording.Credits;
+        var artist = MbCreditText.Tags(Track is { Credits.Count: > 0 } ? Track.Credits : Recording.Credits);
+        var albumArtist = MbCreditText.Tags(Release?.Credits ?? []);
         var medium = Release?.Media.FirstOrDefault(m => m.Tracks.Any(t => t.Id == Track?.Id));
         return new TagEdit
         {
             Title = Track is { Title.Length: > 0 } ? Track.Title : Recording.Title,
-            Artist = credits.Count > 0 ? MbCreditText.Join(credits) : null,
+            Artist = artist.Text,
             Album = Release?.Title,
-            AlbumArtist = Release is { Credits.Count: > 0 } ? MbCreditText.Join(Release.Credits) : null,
+            AlbumArtist = albumArtist.Text,
             Date = Release?.Date,
             TrackNumber = Track is { Position: > 0 } ? Track.Position : null,
             DiscNumber = medium?.Position,
@@ -40,8 +41,10 @@ public sealed record Identification(MbRecording Recording, MbRelease? Release, M
             ReleaseMbid = Release?.Id,
             ReleaseGroupMbid = Release?.Group?.Id,
             ReleaseType = Release?.Group?.PrimaryType?.ToLowerInvariant(),
-            ArtistMbid = credits.FirstOrDefault(c => c.ArtistId is not null)?.ArtistId,
-            AlbumArtistMbid = Release?.Credits.FirstOrDefault(c => c.ArtistId is not null)?.ArtistId,
+            ArtistMbid = artist.Mbid,
+            AlbumArtistMbid = albumArtist.Mbid,
+            CreditedArtists = artist.Artists,
+            CreditedAlbumArtists = albumArtist.Artists,
         };
     }
 }

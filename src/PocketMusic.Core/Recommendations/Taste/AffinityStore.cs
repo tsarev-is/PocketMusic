@@ -286,7 +286,11 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
     }
 
     internal static List<(long Artist, TasteSignalKind Kind, long AtUtc)> ReadArtistSignals(SqliteConnection connection, long reset) => connection.Query(
-        "SELECT target_id, kind, created_at_utc FROM taste_signal WHERE target_type IN ('artist', 'network_artist') AND created_at_utc >= @reset",
+        // What was said about a joint credit before its artists were told apart is said about each of them.
+        """
+        SELECT coalesce(p.artist_id, s.target_id), s.kind, s.created_at_utc FROM taste_signal s LEFT JOIN credit_part p ON p.credit_id = s.target_id AND s.target_type = 'artist'
+        WHERE s.target_type IN ('artist', 'network_artist') AND s.created_at_utc >= @reset
+        """,
         r => (r.GetInt64(0), Related(r.GetString(1)), r.GetInt64(2)), ("@reset", reset));
 
     internal static List<(string Style, TasteSignalKind Kind, long AtUtc)> ReadStyleSignals(SqliteConnection connection, long reset) => connection.Query(

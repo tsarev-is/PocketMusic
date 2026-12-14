@@ -77,8 +77,8 @@ internal static class CatalogueTags
         }
 
         var artists = c.Query(
-            """
-            SELECT a.name, a.kind, a.mbid FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+            $"""
+            SELECT a.name, a.kind, a.mbid FROM {JointCredits.WrittenCredits(c)} ra JOIN artist a ON a.id = ra.artist_id
             WHERE ra.recording_id = @r AND ra.role = 'primary' ORDER BY ra.position
             """, r => (Name: r.GetString(0), Kind: r.GetString(1), Mbid: r.GetStringOrNull(2)), ("@r", row.RecordingId));
         var named = artists.Where(a => a.Kind != "unknown").ToList();

@@ -82,9 +82,11 @@ internal sealed class ListQuery
             WHERE tf.track_id=t.id ORDER BY (ff.publish_state='published') DESC, tf.is_primary DESC, tf.file_id LIMIT 1)
         """;
     private const string TrackArtists = """
-        (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+        (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_credit ra JOIN artist a ON a.id=ra.artist_id
           WHERE ra.recording_id=t.recording_id ORDER BY ra.position))
         """;
+    // The tracks (ra) of an artist, or of a joint credit that has a page of its own.
+    private static string Credited(string artist) => $"(ra.artist_id={artist} OR ra.credit_id={artist})";
     private const string TrackLike = "fb.kind='like' AND fb.target_type='recording' AND fb.target_id=t.recording_id";
     private const string AlbumLike = "fb.kind='like' AND fb.target_type='release_group' AND fb.target_id=r.release_group_id";
     private void Tracks(ListSpec s, SmartSelection? smart)
@@ -135,7 +137,7 @@ internal sealed class ListQuery
         }
         // The same key as the genre tiles (pm_norm: Unicode-aware, SQLite lower() changes only ASCII).
         if (s.Genre != null) conditions.Add("EXISTS(SELECT 1 FROM track_genre g WHERE g.track_id=t.id AND pm_norm(g.genre)=" + Param(PocketMusic.Core.Search.Text.TextNormalizer.Normalize(s.Genre)) + ")");
-        if (s.Artist != null) conditions.Add("t.recording_id IN (SELECT recording_id FROM recording_artist WHERE artist_id=" + Param(s.Artist) + ")");
+        if (s.Artist != null) conditions.Add("t.recording_id IN (SELECT recording_id FROM recording_artist ra WHERE " + Credited(Param(s.Artist)) + ")");
         if (s.Folder != null)
         {
             var prefix = Param(s.Folder.TrimEnd('/') + "/");
@@ -158,7 +160,7 @@ internal sealed class ListQuery
                 'Tracks' kind, coalesce(rec.duration_ms,f.duration_ms,0) duration, {status} status,
                 r.id release_id, r.title album, aa.name album_artist, {disc} disc, {number} number, art.sha256 cover,
                 0 tracks, 0 albums, f.path path, r.date date, {stamp} stamp, NULL release_type,
-                t.sort_key, t.alpha_bucket, coalesce((SELECT a.sort_name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+                t.sort_key, t.alpha_bucket, coalesce((SELECT a.sort_name FROM recording_credit ra JOIN artist a ON a.id=ra.artist_id
                     WHERE ra.recording_id=t.recording_id ORDER BY ra.position,a.id LIMIT 1),aa.sort_name) artist_key, r.sort_key album_key,
                 ls.last_played_at_utc last_played, ls.play_count plays,
                 (CASE WHEN f.id IS NULL THEN NULL WHEN lower(f.codec) IN ('flac','alac','wav','pcm','ape','wavpack') THEN 10000000 ELSE 0 END + coalesce(f.bitrate,0)) quality, {(s.Playlist is not null ? "pi.pos" : "t.track_no")} pos, {(s.Playlist is not null ? "pi.entry_id" : "NULL")} entry_id, {(like ? "fb.id" : "NULL")} like_id
@@ -203,7 +205,13 @@ internal sealed class ListQuery
                 EXISTS (SELECT 1 FROM transfer_item i WHERE i.kind='album' AND i.local_ref=r.id AND i.state IN ('applied','observed'))
                 """);
         if (s.Album != null) conditions.Add("r.id=" + Param(s.Album));
-        if (s.Artist != null) conditions.Add("aa.id=" + Param(s.Artist));
+        if (s.Artist != null)
+        {
+            // An album of several artists stands on the page of each of them.
+            var artist = Param(s.Artist);
+            conditions.Add($"(aa.id={artist} OR aa.id IN (SELECT credit_id FROM credit_part WHERE artist_id={artist}))");
+        }
+
         if (s.ReleaseType != null) conditions.Add(Type + "=" + Param(s.ReleaseType));
         var joins = "";
         if (s.Favorites || s.State.Active.OnlyFavorite) joins = " JOIN feedback fb ON " + AlbumLike;
@@ -230,15 +238,31 @@ internal sealed class ListQuery
 
     private void Artists(ListSpec s)
     {
-        if (s.Artist != null) conditions.Add("a.id=" + Param(s.Artist));
+        // A joint credit is no artist of the list. It still opens from where it was kept: a pin, the history, the results of a year.
+        // An artist named only beside others on an album has that album and no track.
+        var joins = "JOIN recording_artist ra ON ra.artist_id=a.id JOIN v_track_visible t ON t.recording_id=ra.recording_id";
+        var having = "";
+        if (s.Artist != null)
+        {
+            conditions.Add("a.id=" + Param(s.Artist));
+            joins = $"""
+                LEFT JOIN recording_artist ra ON {Credited("a.id")} LEFT JOIN track t ON t.recording_id=ra.recording_id AND t.state='active'
+                    AND t.hidden_at IS NULL AND NOT EXISTS(SELECT 1 FROM release hidden WHERE hidden.id=t.release_id AND hidden.hidden_at IS NOT NULL)
+                """;
+            having = """
+                HAVING count(t.id)>0 OR EXISTS(SELECT 1 FROM credit_part p JOIN release r ON r.album_artist_id=p.credit_id
+                    JOIN v_track_visible v ON v.release_id=r.id WHERE p.artist_id=a.id)
+                """;
+        }
+
         Search(s, "a.id");
         body = $"""
             SELECT a.id,a.name title,'' subtitle,'Artists' kind,0 duration,'visible' status,NULL release_id,NULL album,
                 NULL album_artist,0 disc,0 number,NULL cover,count(distinct t.id) tracks,count(distinct t.release_id) albums,
                 NULL path,NULL date,max(t.added_at) stamp,NULL release_type,a.sort_name sort_key,substr(a.sort_name,2,1) alpha_bucket,
                 max(ls.last_played_at_utc) last_played,a.mbid artist_mbid
-            FROM artist a JOIN recording_artist ra ON ra.artist_id=a.id JOIN v_track_visible t ON t.recording_id=ra.recording_id
-            LEFT JOIN listen_stats ls ON ls.track_id=t.id {Where} GROUP BY a.id
+            FROM artist a {joins}
+            LEFT JOIN listen_stats ls ON ls.track_id=t.id {Where} GROUP BY a.id {having}
             """;
         Sort(s);
     }
@@ -297,12 +321,12 @@ internal sealed class ListQuery
                 0 disc,0 number,art.sha256 cover,
                 CASE
                     WHEN coalesce(a.id,la.id) IS NOT NULL THEN (SELECT count(DISTINCT t.id) FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id
-                        WHERE ra.artist_id=coalesce(a.id,la.id))
+                        WHERE {Credited("coalesce(a.id,la.id)")})
                     WHEN p.id IS NOT NULL THEN (SELECT count(*) FROM playlist_item pi WHERE pi.playlist_id=p.id AND (pi.track_id IS NULL
                         OR EXISTS (SELECT 1 FROM v_track_status st WHERE st.track_id=pi.track_id AND st.status IN ('visible','missing'))))
                     ELSE 0 END tracks,
                 CASE WHEN coalesce(a.id,la.id) IS NOT NULL THEN (SELECT count(DISTINCT t.release_id) FROM recording_artist ra
-                    JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=coalesce(a.id,la.id)) ELSE 0 END albums,
+                    JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE {Credited("coalesce(a.id,la.id)")}) ELSE 0 END albums,
                 NULL path,NULL date,max(e.ended_at_utc) stamp,
                 NULL release_type,'' sort_key,'' alpha_bucket,coalesce(a.mbid,la.mbid,na.mbid) artist_mbid
             FROM play_event e LEFT JOIN release r ON e.surface_type='album' AND r.id=cast(e.surface_id AS INTEGER)
@@ -313,7 +337,7 @@ internal sealed class ListQuery
                 WHEN e.surface_type='playlist' THEN cast(e.surface_id AS INTEGER) END
               AND (g.id IS NULL OR (p.kind='generated' AND p.created_at=g.created_at))
             LEFT JOIN artist a ON e.surface_type='artist' AND a.id=cast(e.surface_id AS INTEGER)
-              AND EXISTS(SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE ra.artist_id=a.id)
+              AND EXISTS(SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE {Credited("a.id")})
             LEFT JOIN network_track n ON n.id=e.network_track_id
             LEFT JOIN network_track o ON o.owned_track_id=e.track_id AND e.surface_type IN ('my_radio','radio')
             LEFT JOIN network_artist na ON na.num=coalesce(n.artist_num,o.artist_num) AND coalesce(r.id,p.id,a.id) IS NULL

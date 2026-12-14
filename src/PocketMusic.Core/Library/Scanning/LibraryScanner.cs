@@ -107,6 +107,8 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 {
     private static readonly string[] CoverNames = ["cover", "folder", "front"];
     private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
+    // Each portion is one transaction: what the user does meanwhile must not wait long for it.
+    private const int CreditsPortion = 50;
     private const long MaxCoverBytes = 20 * 1024 * 1024;
 
     private readonly IPublishFileSystem _files;
@@ -702,6 +704,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
             // The rule «Сборник без признака» over the whole library: a query of the facts kept in the database, no file is opened.
             await AssembleAsync(null, cancellationToken).ConfigureAwait(false);
+            await CreditsPassAsync(cancellationToken).ConfigureAwait(false);
 
             // «Неподдерживаемые форматы» changes without any track: the open report learns it from its own event.
             if (await database.ReadAsync(UnsupportedStamp, cancellationToken).ConfigureAwait(false) != unsupportedBefore)
@@ -952,6 +955,55 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 },
                 cancellationToken).ConfigureAwait(false);
             LibraryIndexer.RaiseAssembled(_events, moved);
+        }
+    }
+
+    /// <summary>
+    /// Finds, once, the artists of the joint credits indexed before the library told them apart. Each portion is saved with its decisions,
+    /// so a pass cut off by a kill goes on where it stopped. Only the tags of credits that may be joint ones are read; no file is written.
+    /// </summary>
+    private async Task CreditsPassAsync(CancellationToken cancellationToken)
+    {
+        while (await _writer.Database.ReadAsync(c => JointCredits.Pending(c, CreditsPortion), cancellationToken).ConfigureAwait(false) is { Count: > 0 } portion)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await WaitIfPausedAsync(cancellationToken).ConfigureAwait(false);
+            var named = new ConcurrentBag<ArtistRef>();
+            await Parallel.ForEachAsync(
+                portion.Where(artist => artist.Path is not null),
+                new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
+                (artist, _) =>
+                {
+                    if (ReadCredit(artist.Path!, artist.Name) is { } credit)
+                    {
+                        named.Add(credit);
+                    }
+
+                    return ValueTask.CompletedTask;
+                }).ConfigureAwait(false);
+            await _writer.ExecuteAsync(c => JointCredits.Take(c, portion.Select(artist => artist.Id), named.OrderBy(credit => credit.Name, StringComparer.Ordinal)), cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    // The artists a file names behind the credit, for its track or for its album.
+    private ArtistRef? ReadCredit(string path, string name)
+    {
+        try
+        {
+            var sniff = _tags.Sniff(path);
+            if (sniff.Status != SniffStatus.Supported)
+            {
+                return null;
+            }
+
+            var credits = TrackDescriptor.From(path, _tags.Read(path, sniff, withArtwork: false));
+            return credits.Artists.Append(credits.AlbumArtist).FirstOrDefault(credit => credit.Parts.Count > 1 && credit.NameNorm == NameNormalizer.Normalize(name));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The collection itself still has its say about the credit.
+            return null;
         }
     }
 

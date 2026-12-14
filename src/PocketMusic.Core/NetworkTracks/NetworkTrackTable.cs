@@ -186,6 +186,20 @@ internal static class NetworkTrackTable
     internal static long ArtistNum(SqliteConnection connection, string name, string? mbid)
     {
         var key = TextNormalizer.Normalize(name);
+        if (mbid is not null)
+        {
+            if (connection.Scalar<long?>("SELECT num FROM network_artist WHERE mbid = @mbid ORDER BY num LIMIT 1", ("@mbid", mbid)) is { } known)
+            {
+                return known;
+            }
+
+            // A namesake: the name belongs to an artist with another identifier, and what is said about one is not said about the other.
+            if (connection.Scalar<long>("SELECT EXISTS (SELECT 1 FROM network_artist WHERE key = @key AND mbid IS NOT NULL)", ("@key", key)) != 0)
+            {
+                key += " " + mbid;
+            }
+        }
+
         connection.Execute(
             "INSERT INTO network_artist (key, name, mbid) VALUES (@key, @name, @mbid) ON CONFLICT (key) DO UPDATE SET mbid = coalesce(mbid, excluded.mbid)",
             ("@key", key), ("@name", name), ("@mbid", mbid));
@@ -199,29 +213,42 @@ internal static class NetworkTrackTable
     {
         var known = connection.Query(
             """
-            SELECT a.id, a.name, a.mbid FROM artist a WHERE a.kind = 'normal' AND EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id = ra.recording_id
-                WHERE ra.artist_id = a.id) ORDER BY a.id DESC
+            SELECT a.id, n.name, a.mbid FROM artist a JOIN (SELECT id AS artist_id, name FROM artist UNION SELECT artist_id, name FROM artist_name) n ON n.artist_id = a.id
+            WHERE a.kind = 'normal' AND EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible t ON t.recording_id = ra.recording_id WHERE ra.artist_id = a.id) ORDER BY a.id
             """, r => (Id: r.GetInt64(0), Key: TextNormalizer.Normalize(r.GetString(1)), Mbid: r.GetStringOrNull(2)));
-        var byName = new Dictionary<string, long>(StringComparer.Ordinal);
-        var byMbid = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var artist in known)
+        var byName = known.ToLookup(a => a.Key, a => (a.Id, a.Mbid), StringComparer.Ordinal);
+        var byMbid = known.Where(a => a.Mbid is not null).ToLookup(a => a.Mbid!, a => a.Id, StringComparer.Ordinal);
+        foreach (var row in connection.Query("SELECT num, name, mbid, artist_id FROM network_artist",
+            r => (Num: r.GetInt64(0), Key: TextNormalizer.Normalize(r.GetString(1)), Mbid: r.GetStringOrNull(2), Artist: r.GetInt64OrNull(3))))
         {
-            byName[artist.Key] = artist.Id;
-            if (artist.Mbid is { } mbid)
-            {
-                byMbid[mbid] = artist.Id;
-            }
-        }
-
-        foreach (var row in connection.Query("SELECT num, key, mbid, artist_id FROM network_artist",
-            r => (Num: r.GetInt64(0), Key: r.GetString(1), Mbid: r.GetStringOrNull(2), Artist: r.GetInt64OrNull(3))))
-        {
-            long? own = row.Mbid is { } mbid && byMbid.TryGetValue(mbid, out var found) || byName.TryGetValue(row.Key, out found) ? found : null;
+            var own = row.Mbid is { } mbid && byMbid[mbid].Any() ? byMbid[mbid].Select(id => (long?)id).First() : Only(byName[row.Key], row.Mbid, row.Artist);
             if (own != row.Artist)
             {
                 LinkArtist(connection, row.Num, own);
             }
         }
+    }
+
+    /// <summary>
+    /// The one artist of the library a name of the network may mean: a name alone does not choose between namesakes, and an artist with
+    /// another identifier is another artist.
+    /// </summary>
+    /// <param name="artists">
+    /// The artists with the name.
+    /// </param>
+    /// <param name="mbid">
+    /// The identifier of the artist of the network.
+    /// </param>
+    /// <param name="linked">
+    /// The artist it was taken for before; it stays while it fits.
+    /// </param>
+    /// <returns>
+    /// The artist, or <see langword="null"/>.
+    /// </returns>
+    internal static long? Only(IEnumerable<(long Id, string? Mbid)> artists, string? mbid, long? linked)
+    {
+        var fitting = artists.Where(a => mbid is null || a.Mbid is null || a.Mbid == mbid).Select(a => a.Id).Distinct().ToList();
+        return fitting.Count == 1 ? fitting[0] : linked is { } before && fitting.Contains(before) ? before : null;
     }
 
     internal static void LinkArtist(SqliteConnection connection, long num, long? artistId)

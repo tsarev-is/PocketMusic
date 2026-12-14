@@ -471,7 +471,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
 
         var targetGroupId = realId.Value;
-        var hasFeedbackTable = c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0;
+        var hasFeedbackTable = HasFeedback(c);
         foreach (var localId in localIds)
         {
             if (localId == targetGroupId)
@@ -501,7 +501,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// </summary>
     internal static void MoveReactions(SqliteConnection c, long fromGroupId, long toGroupId, bool? hasFeedbackTable = null)
     {
-        if (!(hasFeedbackTable ?? c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0))
+        if (!(hasFeedbackTable ?? HasFeedback(c)))
         {
             return;
         }
@@ -533,7 +533,11 @@ public sealed class LibraryIndexer : ILibraryIndexer
     {
         if (artist.Kind == ArtistKind.Normal)
         {
-            if (ArtistMerge.Available(c)) return ArtistMerge.Resolve(c, artist);
+            if (ArtistMerge.Available(c))
+            {
+                return JointCredits.Available(c) ? JointCredits.Resolve(c, artist) : ArtistMerge.Resolve(c, artist);
+            }
+
             if (artist.Mbid is { } mbid && c.Scalar<long?>("SELECT id FROM artist WHERE mbid=@m ORDER BY id LIMIT 1", ("@m", mbid)) is { } known)
                 return known;
         }
@@ -677,7 +681,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
 
         // «Никогда» outlives the files: a recording or an artist that returns is still excluded.
-        var reactions = c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0;
+        var reactions = HasFeedback(c);
         string Kept(string type) => reactions
             ? $" AND NOT EXISTS (SELECT 1 FROM feedback WHERE kind = 'never' AND target_type = '{type}' AND target_id = {type}.id)" : string.Empty;
         c.Execute("DELETE FROM recording WHERE NOT EXISTS (SELECT 1 FROM track WHERE recording_id = recording.id)" + Kept("recording"));
@@ -704,11 +708,23 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 AND NOT EXISTS (SELECT 1 FROM release WHERE album_artist_id = artist.id)
                 AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE artist_id = artist.id)
                 AND NOT EXISTS (SELECT 1 FROM release_group WHERE artist_id = artist.id)
+                {(JointCredits.Available(c) ? "AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE credit_id = artist.id) AND NOT EXISTS (SELECT 1 FROM credit_part WHERE artist_id = artist.id)" : "")}
                 {Kept("artist")}
             """);
 
-        // Artist IDs can be reused by the next insert. Clear the transfer links in this transaction,
-        // including links kept for undo. Earlier schemas can run cleanup before account transfers exist.
+        // Artist IDs can be reused by the next insert: the next artist must not get what belonged to the one that is gone.
+        if (removedArtists > 0 && JointCredits.Available(c))
+        {
+            const string gone = "LIKE 'local:%' AND NOT EXISTS (SELECT 1 FROM artist WHERE id=CAST(substr({0},7) AS INTEGER))";
+            string Gone(string column) => column + " " + gone.Replace("{0}", column, StringComparison.Ordinal);
+            c.Execute($"""
+                UPDATE network_artist SET artist_id=NULL WHERE artist_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artist WHERE id=network_artist.artist_id);
+                DELETE FROM artist_edge WHERE {Gone("a")} OR {Gone("b")};
+                DELETE FROM graph_artist WHERE {Gone("key")};
+                """);
+        }
+
+        // Clear the transfer links in this transaction, including links kept for undo. Earlier schemas can run cleanup before account transfers exist.
         if (removedArtists > 0 && c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='transfer_item'") != 0)
             c.Execute("""
                 UPDATE transfer_item SET local_ref=NULL
@@ -769,7 +785,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         SqliteConnection c, long fileId, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long now, IReadOnlyCollection<long>? vanished, string? sourceKey)
     {
         if (sourceKey?.StartsWith("track:", StringComparison.Ordinal) is not true && facts.IsCandidate &&
-            FindTrackByFacts(c, descriptor, facts, fileId, vanished) is { } copyOf)
+            FindTrackByFacts(c, descriptor, tags, facts, fileId, vanished) is { } copyOf)
         {
             // Another copy of a track of the rule, wherever the rule has put it: the album is not looked up by the file's own tags.
             c.Execute("INSERT INTO track_file (track_id, file_id, is_primary) VALUES (@t, @f, 0)", ("@t", copyOf), ("@f", fileId));
@@ -786,7 +802,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var releaseId = FindOrCreateRelease(c, descriptor, tags, now, sourceKey, downloadAlbum: sibling);
         if (releaseId is { } release)
             origin?.Save(c, release);
-        var trackId = FindTrack(c, releaseId, descriptor, fileId, vanished);
+        var trackId = FindTrack(c, releaseId, descriptor, tags, fileId, vanished);
         IndexOutcomeKind kind;
         if (trackId is { } existing)
         {
@@ -822,6 +838,16 @@ public sealed class LibraryIndexer : ILibraryIndexer
             c.Execute("UPDATE track SET album_credit_norm=@n WHERE id=@t", ("@n", descriptor.AlbumArtist.NameNorm), ("@t", track));
     }
 
+    // The recordings whose first credit is the one the tags write: an artist, or a joint credit the first artist stands in.
+    private static string OfFirstArtist(SqliteConnection c)
+    {
+        var ids = $"({ArtistLookup(c)} = @a)";
+        const string first = "SELECT recording_id FROM recording_artist WHERE role = 'primary' AND position = 0 AND";
+        return JointCredits.Available(c)
+            ? $"t.recording_id IN ({first} credit_id IS NULL AND artist_id IN {ids} UNION ALL {first} credit_id IN {ids})"
+            : $"t.recording_id IN ({first} artist_id IN {ids})";
+    }
+
     // Recovery can index interrupted publications before the spelling table is installed.
     private static string ArtistLookup(SqliteConnection c) => ArtistMerge.Available(c)
         ? "SELECT artist_id FROM artist_spelling WHERE name_norm"
@@ -833,85 +859,95 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// new track (the old one keeps «файл отсутствует»). A hidden track is: the owner hid this place of the album, and a
     /// new file must not bring it back to the lists.
     /// </summary>
-    private static long? FindTrack(SqliteConnection c, long? releaseId, TrackDescriptor descriptor, long fileId, IReadOnlyCollection<long>? vanished)
+    private static long? FindTrack(SqliteConnection c, long? releaseId, TrackDescriptor descriptor, TagSnapshot tags, long fileId, IReadOnlyCollection<long>? vanished)
     {
-        List<long> candidates;
         if (releaseId is { } release)
         {
-            candidates = c.Query(
-                """
-                SELECT id FROM track
-                WHERE release_id = @r AND state = 'active' AND coalesce(disc_no, 1) = @d AND track_no IS @n AND title_norm = @t
-                ORDER BY id
-                """,
-                r => r.GetInt64(0),
-                ("@r", release), ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm));
-        }
-        else
-        {
-            candidates = c.Query(
-                $"""
-                SELECT t.id FROM track t
-                JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary' AND ra.position = 0
-                JOIN artist a ON a.id = ra.artist_id
-                WHERE t.release_id IS NULL AND t.state = 'active' AND a.id IN ({ArtistLookup(c)} = @a) AND t.title_norm = @t
-                ORDER BY t.id
-                """,
-                r => r.GetInt64(0),
-                ("@a", descriptor.Artists[0].NameNorm), ("@t", descriptor.TitleNorm));
+            return Attachable(c,
+                CopyTargets(c, "t.release_id = @r AND coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t", fileId, vanished,
+                    ("@r", release), ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm)),
+                targets => targets.Select(t => (long?)t.Track).FirstOrDefault());
         }
 
-        return FirstAvailable(c, candidates, fileId, vanished);
+        return Attachable(c,
+            CopyTargets(c, $"t.release_id IS NULL AND t.title_norm = @t AND {OfFirstArtist(c)}", fileId, vanished,
+                ("@t", descriptor.TitleNorm), ("@a", descriptor.Artists[0].NameNorm)),
+            targets => SameSong(targets, descriptor, tags));
     }
 
     /// <summary>
     /// The track a new file of the rule is another copy of, by the facts of its tags: same album, disc, number, title and artist,
     /// whatever album the track is in now.
     /// </summary>
-    private static long? FindTrackByFacts(SqliteConnection c, TrackDescriptor descriptor, TagFacts facts, long fileId, IReadOnlyCollection<long>? vanished)
+    private static long? FindTrackByFacts(SqliteConnection c, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long fileId, IReadOnlyCollection<long>? vanished)
     {
-        var candidates = c.Query(
-            $"""
-            SELECT t.id FROM track t
-            JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary' AND ra.position = 0
-            JOIN artist a ON a.id = ra.artist_id
-            WHERE t.state = 'active' AND coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t AND a.id IN ({ArtistLookup(c)} = @a)
+        return Attachable(c,
+            CopyTargets(c,
+                $"""
+                coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t AND {OfFirstArtist(c)}
                 AND EXISTS (
                     SELECT 1 FROM track_file tf JOIN file f ON f.id = tf.file_id
                     WHERE tf.track_id = t.id AND f.id <> @f AND f.fact_album_norm = @al AND {CompilationAssembly.CandidateFile})
-            ORDER BY t.id
-            """,
-            r => r.GetInt64(0),
-            ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm), ("@a", descriptor.Artists[0].NameNorm),
-            ("@f", fileId), ("@al", facts.AlbumNorm));
-        return FirstAvailable(c, candidates, fileId, vanished);
+                """, fileId, vanished,
+                ("@d", descriptor.DiscNo ?? 1), ("@n", descriptor.TrackNo), ("@t", descriptor.TitleNorm), ("@a", descriptor.Artists[0].NameNorm),
+                ("@al", facts.AlbumNorm)),
+            targets => SameSong(targets, descriptor, tags));
     }
 
-    private static long? FirstAvailable(SqliteConnection c, List<long> candidates, long fileId, IReadOnlyCollection<long>? vanished)
+    // A track with the key of a new file, with the identifiers of the song and of its first artist.
+    private sealed record CopyTarget(long Track, string? Recording, string? Artist, bool Available, bool Hidden);
+
+    private static List<CopyTarget> CopyTargets(
+        SqliteConnection c, string condition, long fileId, IReadOnlyCollection<long>? vanished, params (string, object?)[] parameters) =>
+        c.Query(
+            $"""
+            SELECT t.id, rec.mbid, a.mbid, t.hidden_at IS NOT NULL, cf.id FROM track t
+            JOIN recording rec ON rec.id = t.recording_id
+            LEFT JOIN recording_artist ra ON ra.recording_id = t.recording_id AND ra.role = 'primary' AND ra.position = 0
+            LEFT JOIN artist a ON a.id = ra.artist_id
+            LEFT JOIN track_file ctf ON ctf.track_id = t.id AND ctf.file_id <> @f
+            LEFT JOIN file cf ON cf.id = ctf.file_id AND cf.publish_state = 'published'
+            WHERE t.state = 'active' AND {condition}
+            ORDER BY t.id
+            """,
+            r => (Track: r.GetInt64(0), Recording: r.GetStringOrNull(1), Artist: r.GetStringOrNull(2), Hidden: r.GetBoolean(3), File: r.GetInt64OrNull(4)),
+            [.. parameters, ("@f", fileId)])
+            .GroupBy(t => t.Track)
+            .Select(g => new CopyTarget(g.Key, g.First().Recording, g.First().Artist, g.Any(t => t.File is { } file && vanished?.Contains(file) != true), g.First().Hidden))
+            .ToList();
+
+    // A track that still has a file, else a hidden one. Which of several fits is chosen by the caller.
+    private static long? Attachable(SqliteConnection c, List<CopyTarget> targets, Func<IReadOnlyList<CopyTarget>, long?> choose)
     {
-        foreach (var candidate in candidates)
+        if (choose(targets.Where(t => t.Available).ToList()) is { } available)
         {
-            var available = c.Query(
-                "SELECT f.id FROM track_file tf JOIN file f ON f.id = tf.file_id WHERE tf.track_id = @t AND f.publish_state = 'published' AND f.id <> @f",
-                r => r.GetInt64(0),
-                ("@t", candidate), ("@f", fileId));
-            if (available.Any(id => vanished is null || !vanished.Contains(id)))
-            {
-                return candidate;
-            }
+            return available;
         }
 
-        foreach (var candidate in candidates)
+        if (choose(targets.Where(t => t.Hidden).ToList()) is not { } hidden)
         {
-            if (c.Scalar<long>("SELECT hidden_at IS NOT NULL FROM track WHERE id = @t", ("@t", candidate)) != 0)
-            {
-                // Its own files are gone: the new one takes their place.
-                c.Execute("UPDATE track_file SET is_primary = 0 WHERE track_id = @t", ("@t", candidate));
-                return candidate;
-            }
+            return null;
         }
 
-        return null;
+        // Its own files are gone: the new one takes their place.
+        c.Execute("UPDATE track_file SET is_primary = 0 WHERE track_id = @t", ("@t", hidden));
+        return hidden;
+    }
+
+    // The name of an artist and of a song is no identity: two groups of one name may have songs of one name. A known identifier decides,
+    // and a file that fits several artists of the name is a track of its own.
+    private static long? SameSong(IReadOnlyList<CopyTarget> targets, TrackDescriptor descriptor, TagSnapshot tags)
+    {
+        static bool Conflict(string? a, string? b) => a is not null && b is not null && a != b;
+        var artist = descriptor.Artists[0].Mbid;
+        var fitting = targets.Where(t => !Conflict(t.Recording, tags.RecordingMbid) && !Conflict(t.Artist, artist)).ToList();
+        if (fitting.Where(t => t.Recording is not null && t.Recording == tags.RecordingMbid).Concat(fitting.Where(t => t.Artist is not null && t.Artist == artist))
+            .Select(t => (long?)t.Track).FirstOrDefault() is { } exact)
+        {
+            return exact;
+        }
+
+        return fitting.Select(t => t.Artist).OfType<string>().Distinct().Count() > 1 ? null : fitting.Select(t => (long?)t.Track).FirstOrDefault();
     }
 
     private static void LinkPrimaryIfNone(SqliteConnection c, long trackId, long fileId)
@@ -944,6 +980,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
     private static void WriteRecordingArtists(SqliteConnection c, long recordingId, TrackDescriptor descriptor)
     {
+        if (JointCredits.Available(c))
+        {
+            JointCredits.Write(c, recordingId, descriptor.Artists.Select(artist => (FindOrCreateArtist(c, artist), artist.NameNorm)).ToList());
+            return;
+        }
+
         c.Execute("DELETE FROM recording_artist WHERE recording_id = @r", ("@r", recordingId));
         var seen = new HashSet<long>();
         var position = 0;
@@ -1015,8 +1057,9 @@ public sealed class LibraryIndexer : ILibraryIndexer
             ("@tn", descriptor.TitleNorm), ("@t", trackId), ("@keepAlbum", keepAlbum));
         if (recordingId != oldRecordingId)
         {
-            // The track is the same song under its real recording: its lyrics go with it, before the old recording may be removed.
+            // The track is the same song under its real recording: what belongs to the song goes with it, before the old recording may be removed.
             Lyrics.LyricsRepository.Carry(c, oldRecordingId, recordingId);
+            CarryFeedback(c, trackId, oldRecordingId, recordingId);
         }
 
         if (!keepAlbum || correctAlbumName) SaveAlbumCredit(c, trackId, descriptor);
@@ -1029,6 +1072,34 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
         Cleanup(c, oldReleaseId != releaseId ? oldReleaseId : null);
     }
+
+    /// <summary>
+    /// Gives the ♥, the «Никогда» and the listens of a track to the recording it belongs to now. Another track may still stand on the
+    /// old recording: then both recordings have the marks, and the listens stay where they were.
+    /// </summary>
+    private static void CarryFeedback(SqliteConnection c, long trackId, long oldRecording, long newRecording)
+    {
+        if (!HasFeedback(c))
+        {
+            return;
+        }
+
+        c.Execute(
+            """
+            INSERT INTO feedback (target_type, target_id, kind, created_at_utc, surface, context_track_id)
+            SELECT 'recording', @new, kind, created_at_utc, surface, context_track_id FROM feedback WHERE target_type = 'recording' AND target_id = @old
+            ON CONFLICT (target_type, target_id, kind) DO UPDATE SET created_at_utc = min(created_at_utc, excluded.created_at_utc)
+            """,
+            ("@new", newRecording), ("@old", oldRecording));
+        if (c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM track WHERE recording_id = @r)", ("@r", oldRecording)) == 0)
+        {
+            c.Execute("DELETE FROM feedback WHERE target_type = 'recording' AND target_id = @old", ("@old", oldRecording));
+            c.Execute("UPDATE play_event SET recording_id = @new WHERE track_id = @t AND recording_id = @old", ("@new", newRecording), ("@t", trackId), ("@old", oldRecording));
+        }
+    }
+
+    private static bool HasFeedback(SqliteConnection c) =>
+        c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'feedback'") > 0;
 
     private static void Unlink(SqliteConnection c, long trackId, long fileId)
     {

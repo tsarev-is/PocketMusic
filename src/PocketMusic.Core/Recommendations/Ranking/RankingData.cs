@@ -219,7 +219,12 @@ internal sealed class RankingData
     {
         HashSet<long> Targets(string type) => connection.Query(
             "SELECT target_id FROM feedback WHERE kind = 'never' AND target_type = @type", r => r.GetInt64(0), ("@type", type)).ToHashSet();
-        return new NeverList(Targets("recording"), Targets("artist"), connection.Query(
+        var recordings = Targets("recording");
+
+        // «Никогда» said about a joint credit («A, B») is about the tracks of that credit, not about each of its artists.
+        recordings.UnionWith(connection.Query(
+            "SELECT ra.recording_id FROM feedback f JOIN recording_artist ra ON ra.credit_id = f.target_id WHERE f.kind = 'never' AND f.target_type = 'artist'", r => r.GetInt64(0)));
+        return new NeverList(recordings, Targets("artist"), connection.Query(
             "SELECT s.key FROM feedback f JOIN style s ON s.id = f.target_id WHERE f.kind = 'never' AND f.target_type = 'style'", r => r.GetString(0))
             .ToHashSet(StringComparer.Ordinal));
     }

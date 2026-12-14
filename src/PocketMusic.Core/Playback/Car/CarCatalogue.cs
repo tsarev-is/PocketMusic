@@ -338,7 +338,7 @@ public sealed class CarCatalogue
         ReadAsync<IReadOnlyList<(long, string, string?)>>(c =>
         {
             var known = Chunks(c, tracks, """
-                SELECT t.id, coalesce(t.title_override, rec.title), (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                SELECT t.id, coalesce(t.title_override, rec.title), (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id
                     WHERE ra.recording_id = t.recording_id ORDER BY ra.position))
                 FROM track t JOIN recording rec ON rec.id = t.recording_id WHERE t.id IN
                 """, r => (Id: r.GetInt64(0), Title: r.GetString(1), Artist: r.GetStringOrNull(2))).ToDictionary(t => t.Id);

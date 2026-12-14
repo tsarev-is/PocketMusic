@@ -86,6 +86,33 @@ public sealed record TagEdit
     public string? AlbumArtistMbid { get; init; }
 
     /// <summary>
+    /// The artists of a joint credit, each with the own MBID; <see cref="Artist"/> keeps the credit as it is written.
+    /// </summary>
+    public IReadOnlyList<CreditedArtist>? CreditedArtists { get; init; }
+
+    /// <summary>
+    /// The artists of the joint credit of the album.
+    /// </summary>
+    public IReadOnlyList<CreditedArtist>? CreditedAlbumArtists { get; init; }
+
+    /// <summary>
+    /// The field of <see cref="Clear"/> that takes the MBIDs of the artists out of the file: they belong to the artist of before.
+    /// </summary>
+    public const string ArtistIdentity = "artistId";
+
+    /// <summary>
+    /// The field of <see cref="Clear"/> that takes the MBIDs of the album artists out of the file.
+    /// </summary>
+    public const string AlbumArtistIdentity = "albumArtistId";
+
+    // A credit that is written anew says by itself who is behind it; the separate names of the one before do not.
+    [JsonIgnore]
+    internal bool ReplacesArtist => Artist is not null || Artists is not null || Clears("artist");
+
+    [JsonIgnore]
+    internal bool ReplacesAlbumArtist => AlbumArtist is not null || Clears("albumArtist");
+
+    /// <summary>
     /// The public source edition key used to group published tracks in the collection.
     /// </summary>
     public string? SourceEdition { get; init; }
@@ -141,7 +168,7 @@ public sealed record TagEdit
     /// </summary>
     public bool RemoveCover { get; init; }
 
-    private bool Clears(string field) => Clear?.Contains(field) == true;
+    internal bool Clears(string field) => Clear?.Contains(field) == true;
 
     /// <summary>
     /// Puts a newer edit over an older one that is not in the file yet: a field of the newer edit wins, a field only the older edit sets stays,
@@ -175,6 +202,8 @@ public sealed record TagEdit
         Sets(newer.TrackNumber is not null, "track");
         Sets(newer.DiscNumber is not null, "disc");
         Sets(newer.Genre is not null || newer.Genres is not null, "genre");
+        Sets(newer.ArtistMbid is not null || newer.CreditedArtists is not null, ArtistIdentity);
+        Sets(newer.AlbumArtistMbid is not null || newer.CreditedAlbumArtists is not null, AlbumArtistIdentity);
         var clear = (older.Clear ?? []).Where(field => !newerSets.Contains(field)).Concat(newer.Clear ?? []).Distinct(StringComparer.Ordinal).ToList();
         bool Cleared(string field) => newer.Clear?.Contains(field) == true;
         var newerCover = newer.CoverPath is not null || newer.Pictures is not null || newer.RemoveCover;
@@ -197,8 +226,10 @@ public sealed record TagEdit
             ReleaseMbid = newer.ReleaseMbid ?? older.ReleaseMbid,
             ReleaseGroupMbid = newer.ReleaseGroupMbid ?? older.ReleaseGroupMbid,
             ReleaseType = newer.ReleaseType ?? older.ReleaseType,
-            ArtistMbid = newer.ArtistMbid ?? older.ArtistMbid,
-            AlbumArtistMbid = newer.AlbumArtistMbid ?? older.AlbumArtistMbid,
+            ArtistMbid = Cleared(ArtistIdentity) ? null : newer.ArtistMbid ?? older.ArtistMbid,
+            AlbumArtistMbid = Cleared(AlbumArtistIdentity) ? null : newer.AlbumArtistMbid ?? older.AlbumArtistMbid,
+            CreditedArtists = newer.CreditedArtists ?? (newer.ReplacesArtist ? null : older.CreditedArtists),
+            CreditedAlbumArtists = newer.CreditedAlbumArtists ?? (newer.ReplacesAlbumArtist ? null : older.CreditedAlbumArtists),
             TargetPath = newer.TargetPath ?? older.TargetPath,
             CoverPath = newerCover ? newer.CoverPath : older.CoverPath,
             CoverSha256 = newerCover ? newer.CoverSha256 : older.CoverSha256,
@@ -260,8 +291,11 @@ public sealed record TagEdit
             ReleaseMbid = ReleaseMbid ?? tags.ReleaseMbid,
             ReleaseGroupMbid = ReleaseGroupMbid ?? tags.ReleaseGroupMbid,
             ReleaseType = ReleaseType ?? tags.ReleaseType,
-            ArtistMbid = ArtistMbid ?? tags.ArtistMbid,
-            AlbumArtistMbid = AlbumArtistMbid ?? tags.AlbumArtistMbid,
+            ArtistMbid = CreditedArtists is { Count: > 0 } credits ? credits[0].Mbid : Clears(ArtistIdentity) ? null : ArtistMbid ?? tags.ArtistMbid,
+            AlbumArtistMbid = CreditedAlbumArtists is { Count: > 0 } albumCredits ? albumCredits[0].Mbid
+                : Clears(AlbumArtistIdentity) ? null : AlbumArtistMbid ?? tags.AlbumArtistMbid,
+            CreditedArtists = CreditedArtists ?? (ReplacesArtist ? [] : tags.CreditedArtists),
+            CreditedAlbumArtists = CreditedAlbumArtists ?? (ReplacesAlbumArtist ? [] : tags.CreditedAlbumArtists),
             Genres = Clears("genre") ? [] : Genres is { Count: > 0 } genres ? genres : Genre is { Length: > 0 } genre ? [genre] : tags.Genres,
             Artwork = RemoveCover ? null : CoverSha256 is { } cover ? new ArtworkFacts(cover, "image/jpeg", null, null) : tags.Artwork,
         };

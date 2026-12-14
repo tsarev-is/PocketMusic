@@ -522,7 +522,7 @@ public class SearchService
         return Ordered(connection, ids, t => t.Id, list => connection.Query(
             $"""
             SELECT t.id, coalesce(t.title_override, rec.title),
-                coalesce((SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                coalesce((SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id
                     WHERE ra.recording_id = t.recording_id ORDER BY ra.position, a.id)), aa.name, ''),
                 coalesce(r.title, ''),
                 coalesce(rec.duration_ms, (SELECT f.duration_ms FROM track_file tf JOIN file f ON f.id = tf.file_id

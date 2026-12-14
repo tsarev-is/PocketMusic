@@ -72,7 +72,7 @@ public sealed partial class DownloadJobStore
             var names = c.Query("""
                 SELECT coalesce(t.title_override,r.title), a.name, rel.title FROM track t JOIN recording r ON r.id=t.recording_id
                 LEFT JOIN release rel ON rel.id=t.release_id
-                LEFT JOIN artist a ON a.id=(SELECT ra.artist_id FROM recording_artist ra WHERE ra.recording_id=r.id ORDER BY ra.position LIMIT 1)
+                LEFT JOIN artist a ON a.id=(SELECT ra.artist_id FROM recording_credit ra WHERE ra.recording_id=r.id ORDER BY ra.position LIMIT 1)
                 WHERE t.id=@track
                 """, r => (Title: r.GetString(0), Artist: r.GetStringOrNull(1), Album: r.GetStringOrNull(2)), ("@track", trackId)).Single();
             // The row names the track it is for: «Копия лучше для: <исполнитель> - <название>».

@@ -63,7 +63,13 @@ public sealed record NeverTarget(FeedbackTargetType Type, long Id, string Name, 
 /// <param name="ReleaseId">
 /// Its album.
 /// </param>
-public sealed record ReactionTargets(NeverTarget Track, IReadOnlyList<NeverTarget> Artists, IReadOnlyList<NeverTarget> Styles, long? ReleaseId = null);
+public sealed record ReactionTargets(NeverTarget Track, IReadOnlyList<NeverTarget> Artists, IReadOnlyList<NeverTarget> Styles, long? ReleaseId = null)
+{
+    /// <summary>
+    /// Its guests: «Никогда» may be said about them, while the thumbs of the track are about its main artists.
+    /// </summary>
+    public IReadOnlyList<NeverTarget> Guests { get; init; } = [];
+}
 
 /// <summary>
 /// One reaction as it was written: enough to take it back.
@@ -144,14 +150,18 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
 
             var artists = c.Query(
                 """
-                SELECT a.id, a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
-                WHERE ra.recording_id = @id AND ra.role = 'primary' AND a.kind = 'normal' ORDER BY ra.position
+                SELECT a.id, a.name, ra.role = 'primary' FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                WHERE ra.recording_id = @id AND a.kind = 'normal' ORDER BY ra.position
                 """,
-                r => new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(0), r.GetString(1)), ("@id", found.Recording));
+                r => (Target: new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(0), r.GetString(1)), Main: r.GetBoolean(2)), ("@id", found.Recording))
+                .ToLookup(artist => artist.Main, artist => artist.Target);
+            var written = c.Query(
+                "SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE ra.recording_id = @id AND ra.role = 'primary' AND a.kind = 'normal' ORDER BY ra.position LIMIT 1",
+                r => r.GetString(0), ("@id", found.Recording)).FirstOrDefault();
             var styles = c.Query("SELECT genre FROM track_genre WHERE track_id = @id ORDER BY rowid", r => r.GetString(0), ("@id", trackId))
                 .DistinctBy(TextNormalizer.Normalize, StringComparer.Ordinal).Where(s => TextNormalizer.Normalize(s).Length > 0)
                 .Select(name => new NeverTarget(FeedbackTargetType.Style, 0, name)).ToArray();
-            return new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, found.Recording, found.Title, artists.FirstOrDefault()?.Name), artists, styles, found.Release);
+            return new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, found.Recording, found.Title, written), [.. artists[true]], styles, found.Release) { Guests = [.. artists[false]] };
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -409,7 +419,7 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
             """
             SELECT f.target_type, f.target_id, coalesce(a.name, s.name,
                     (SELECT t.title_override FROM track t WHERE t.recording_id = f.target_id AND t.title_override IS NOT NULL ORDER BY t.id LIMIT 1), r.title, nt.title, na.name),
-                coalesce(nt.artist, (SELECT pa.name FROM recording_artist ra JOIN artist pa ON pa.id = ra.artist_id
+                coalesce(nt.artist, (SELECT pa.name FROM recording_credit ra JOIN artist pa ON pa.id = ra.artist_id
                     WHERE f.target_type = 'recording' AND ra.recording_id = f.target_id AND ra.role = 'primary' ORDER BY ra.position LIMIT 1))
             FROM feedback f
             LEFT JOIN network_track nt ON f.target_type = 'recording' AND nt.num = -f.target_id

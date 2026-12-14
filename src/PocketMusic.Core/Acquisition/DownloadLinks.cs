@@ -277,6 +277,11 @@ public sealed record LinkMetadata(LinkType Type, string? AlbumArtist = null, int
     public string? Isrc { get; init; }
 
     /// <summary>
+    /// The artists of the track when the source names several separately.
+    /// </summary>
+    public IReadOnlyList<string>? Artists { get; init; }
+
+    /// <summary>
     /// How the file came: <c>stream</c> for a stream of the source (SoundCloud gives no original without an account).
     /// </summary>
     public string? Delivery { get; init; }

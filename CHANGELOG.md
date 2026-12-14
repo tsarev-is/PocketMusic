@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - In «Библиотека», use the plus beside «Плейлисты» to create a playlist, a smart playlist or a folder.
 - Text fields have rounded corners in both themes, and the playlist track picker now shows covers and artists.
+- A track by several artists («A feat. B», «A, B и C») now belongs to each of them: it and its album are on the page of every artist, and the list of artists has no separate row for such a credit. The track still shows the credit as it is written, and names like «Crosby, Stills & Nash» stay whole. A number that got before a name («6. A») is dropped when you have tracks by «A». The collection you have is sorted out once in the background; its files do not change.
 - Hiding the track that plays starts the next one at once, and the hidden track leaves the queue and its history.
 - Radio, autoplay, smart shuffle, mixes and discoveries spread out tracks by the same artist and skip intros, outros, skits, interludes and tracks under a minute unless you gave them a heart.
 - Empty sections on Home take one line when there is an action you can take and stay hidden otherwise.
@@ -39,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Hearts, «Никогда» and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
 - A swipe over a track works on the phone again: the areas of the system gestures were looked up inside the row instead of the window.
 - Saved search results show the tracks that were downloaded or removed since.
 - Tracks with no album or artist now show just the available details, without a stray dot.

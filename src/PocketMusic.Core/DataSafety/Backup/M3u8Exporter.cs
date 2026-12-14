@@ -293,7 +293,7 @@ public sealed class M3u8Exporter
             var items = connection.Query(
                 $"""
                 SELECT (SELECT group_concat(name, ', ') FROM (
-                    SELECT a.name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+                    SELECT a.name FROM {Library.Indexing.JointCredits.WrittenCredits(connection)} ra JOIN artist a ON a.id=ra.artist_id
                     WHERE ra.role='primary' AND ra.recording_id=t.recording_id ORDER BY ra.position)),
                     f.path, COALESCE(f.duration_ms, r.duration_ms), COALESCE(t.title_override, r.title), f.publish_state
                 FROM {from} pi

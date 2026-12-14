@@ -222,8 +222,8 @@ public sealed class ArtistGraphStore(LibraryDbWriter writer, ExternalServices se
         var edges = new List<ArtistEdge>();
         foreach (var label in connection.Query(
             """
-            SELECT DISTINCT r.label, r.album_artist_id FROM release r JOIN artist a ON a.id = r.album_artist_id
-            WHERE r.label IS NOT NULL AND r.label <> '' AND a.kind = 'normal' ORDER BY r.label, r.album_artist_id
+            SELECT DISTINCT r.label, a.id FROM release r LEFT JOIN credit_part p ON p.credit_id = r.album_artist_id JOIN artist a ON a.id = coalesce(p.artist_id, r.album_artist_id)
+            WHERE r.label IS NOT NULL AND r.label <> '' AND a.kind = 'normal' ORDER BY r.label, a.id
             """,
             r => (Label: r.GetString(0), Artist: r.GetInt64(1))).GroupBy(r => r.Label.Trim(), StringComparer.OrdinalIgnoreCase))
         {
@@ -236,8 +236,8 @@ public sealed class ArtistGraphStore(LibraryDbWriter writer, ExternalServices se
         }
 
         var main = connection.Query(
-            "SELECT ra.recording_id, ra.artist_id FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id WHERE ra.role = 'primary' AND a.kind = 'normal' ORDER BY ra.recording_id, ra.position DESC",
-            r => (Recording: r.GetInt64(0), Artist: r.GetInt64(1))).GroupBy(r => r.Recording).ToDictionary(g => g.Key, g => nodes[g.Last().Artist]);
+            "SELECT ra.recording_id, ra.artist_id FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id WHERE ra.role = 'primary' AND a.kind = 'normal' ORDER BY ra.recording_id, ra.position",
+            r => (Recording: r.GetInt64(0), Artist: r.GetInt64(1))).GroupBy(r => r.Recording).ToDictionary(g => g.Key, g => g.Select(r => nodes[r.Artist]).ToArray());
         edges.AddRange(OwnNeighbours.Find(Lists(connection, main,
             """
             SELECT CAST(i.playlist_id AS TEXT), t.recording_id FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id JOIN track t ON t.id = i.track_id
@@ -269,7 +269,7 @@ public sealed class ArtistGraphStore(LibraryDbWriter writer, ExternalServices se
             .Where(edge => edge.A != edge.B && known.Contains(edge.A)).Distinct().ToArray();
     }
 
-    private static IEnumerable<IReadOnlyList<string>> Lists(SqliteConnection connection, Dictionary<long, string> artists, string sql) =>
+    private static IEnumerable<IReadOnlyList<string>> Lists(SqliteConnection connection, Dictionary<long, string[]> artists, string sql) =>
         connection.Query(sql, r => (List: r.GetString(0), Recording: r.GetInt64(1))).GroupBy(r => r.List, StringComparer.Ordinal)
-            .Select(g => g.Where(r => artists.ContainsKey(r.Recording)).Select(r => artists[r.Recording]).ToArray());
+            .Select(g => g.SelectMany(r => artists.GetValueOrDefault(r.Recording) ?? []).ToArray());
 }

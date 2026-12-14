@@ -238,14 +238,21 @@ public sealed class CollectionMatcher(LibraryDatabase database, AlbumTotals tota
         var translit = TranslitKey.Compute(key);
         var found = await database.ReadAsync(c => c.Query(
             """
-            SELECT a.name, a.mbid, a.name_norm = @name FROM artist a
-            WHERE (a.name_norm = @name OR (@translit <> '' AND pm_translit(a.name_norm) = @translit))
-                AND EXISTS (SELECT 1 FROM recording_artist ra JOIN track t ON t.recording_id = ra.recording_id AND t.state = 'active'
+            SELECT a.name, a.mbid, min(n.rank) FROM (
+                    SELECT id AS artist_id, 0 AS rank FROM artist WHERE name_norm = @name
+                    UNION ALL SELECT artist_id, 1 FROM artist_spelling WHERE name_norm = @name
+                    UNION ALL SELECT o.id, 2 FROM artist_alias al JOIN artist o ON o.mbid = al.mbid WHERE al.name_norm = @name
+                    UNION ALL SELECT id, 3 FROM artist WHERE @translit <> '' AND pm_translit(name_norm) = @translit) n
+                JOIN artist a ON a.id = n.artist_id
+            WHERE EXISTS (SELECT 1 FROM recording_artist ra JOIN track t ON t.recording_id = ra.recording_id AND t.state = 'active'
                     WHERE ra.artist_id = a.id)
+            GROUP BY a.id ORDER BY a.id
             """,
-            r => (Artist: new LocalArtist(r.GetString(0), r.GetStringOrNull(1)), Exact: r.GetBoolean(2)),
+            r => (Artist: new LocalArtist(r.GetString(0), r.GetStringOrNull(1)), Rank: r.GetInt32(2)),
             ("@name", key), ("@translit", translit)), token).ConfigureAwait(false);
-        var hasExact = found.Any(row => row.Exact);
-        return found.Where(row => row.Exact || !hasExact).Select(row => row.Artist).ToList();
+        // The name itself first, then another spelling or an alias, then the other alphabet. An alias of two artists names neither.
+        var best = found.Select(row => row.Rank).DefaultIfEmpty().Min();
+        var artists = found.Where(row => row.Rank == best).Select(row => row.Artist).ToList();
+        return best == 2 && artists.Count > 1 ? [] : artists;
     }
 }

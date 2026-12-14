@@ -13,7 +13,7 @@ public sealed partial class FileSwapService
     {
         var items = c.Query("""
             SELECT s.id,s.parent_id,s.track_id,coalesce(t.title_override,r.title),
-                coalesce((SELECT a.name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+                coalesce((SELECT a.name FROM recording_credit ra JOIN artist a ON a.id=ra.artist_id
                     WHERE ra.recording_id=r.id AND ra.role='primary' ORDER BY ra.position LIMIT 1),''),
                 f.size,s.retired_at,s.kind='repair'
             FROM file_swap s JOIN file f ON f.id=s.expected_file_id AND f.path=s.trash_path

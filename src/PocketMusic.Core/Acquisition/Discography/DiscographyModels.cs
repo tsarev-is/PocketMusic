@@ -146,6 +146,11 @@ public sealed record DiscographyTrack(int Position, int Disc, int Number, string
     public bool? StreamAvailable { get; init; }
 
     /// <summary>
+    /// The artists of a joint credit, each with the own MBID.
+    /// </summary>
+    public IReadOnlyList<Library.Tags.CreditedArtist>? CreditedArtists { get; init; }
+
+    /// <summary>
     /// The public SoundCloud copy, including its access policy, uploader and available stream format.
     /// </summary>
     public RawResult? SoundCloudCopy { get; init; }
@@ -156,6 +161,11 @@ public sealed record DiscographyEdition(string Id, string GroupId, string Title,
     ReleaseTypes Types = ReleaseTypes.None, string? CoverUrl = null, int DiscCount = 1, IReadOnlyList<string>? RelatedMbids = null, string? PrimaryType = null)
 {
     public string? SearchCoverUrl { get; init; }
+
+    /// <summary>
+    /// The artists of the joint credit of the album, each with the own MBID.
+    /// </summary>
+    public IReadOnlyList<Library.Tags.CreditedArtist>? CreditedArtists { get; init; }
 
     public bool IsMusicBrainz => Types != ReleaseTypes.None;
     public string Source { get; init; } = "YouTubeMusic";

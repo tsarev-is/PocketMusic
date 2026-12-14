@@ -628,14 +628,18 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         IReadOnlyDictionary<string, IReadOnlyList<long>>? durations = null)
     {
         var tracks = release.Media.OrderBy(m => m.Position).SelectMany(m => m.Tracks.OrderBy(t => t.Position).Select(t => (m, t)))
-            .Select((entry, i) => new DiscographyTrack(i + 1, entry.m.Position, entry.t.Position, entry.t.Title, entry.t.LengthMs,
-                string.IsNullOrEmpty(entry.t.RecordingId) ? null : entry.t.RecordingId,
-                Artist: entry.t.Credits.Count > 0 ? MbCreditText.Join(entry.t.Credits) : null,
-                ArtistMbid: entry.t.Credits.FirstOrDefault()?.ArtistId, RecordingDurationMs: entry.t.RecordingLengthMs,
-                RelatedDurationsMs: durations?.GetValueOrDefault(entry.t.RecordingId))).ToList();
-        return new(release.Id, group.Id, release.Title, release.Credits.Count > 0 ? MbCreditText.Join(release.Credits) : artist.Name,
-            release.Date, release.Country, release.IsOfficial, tracks, release.Credits.FirstOrDefault()?.ArtistId ?? mbid, group.Types,
-            DiscCount: Math.Max(1, release.Media.Count), PrimaryType: group.PrimaryType);
+            .Select((entry, i) =>
+            {
+                var credit = MbCreditText.Tags(entry.t.Credits);
+                return new DiscographyTrack(i + 1, entry.m.Position, entry.t.Position, entry.t.Title, entry.t.LengthMs,
+                    string.IsNullOrEmpty(entry.t.RecordingId) ? null : entry.t.RecordingId, Artist: credit.Text,
+                    ArtistMbid: credit.Mbid, RecordingDurationMs: entry.t.RecordingLengthMs,
+                    RelatedDurationsMs: durations?.GetValueOrDefault(entry.t.RecordingId)) { CreditedArtists = credit.Artists };
+            }).ToList();
+        var album = MbCreditText.Tags(release.Credits);
+        return new(release.Id, group.Id, release.Title, album.Text ?? artist.Name,
+            release.Date, release.Country, release.IsOfficial, tracks, album.Text is null ? mbid : album.Mbid, group.Types,
+            DiscCount: Math.Max(1, release.Media.Count), PrimaryType: group.PrimaryType) { CreditedArtists = album.Artists };
     }
 
     public async Task<DiscographyEdition?> SelectedEditionAsync(CatalogRelease group, IReadOnlyList<DiscographyEdition> editions) =>

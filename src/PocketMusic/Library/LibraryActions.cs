@@ -419,13 +419,9 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 else Notice(Strings.FavoriteRemoved, change.UndoToken is Guid token ? new(() => favorites.UndoAsync(token)) : null);
                 return;
             case LibraryAction.Artist:
-                if (!track) Open(new ArtistRef(await catalogue.AlbumArtistAsync(row.Id)));
-                else
-                {
-                    var artists = await catalogue.ArtistsAsync(row.Id);
-                    if (artists.Count == 1) Open(new ArtistRef(artists[0].Id));
-                    else Choices(Strings.LibActionArtist, artists.Select(a => (a.Name, (Action)(() => Open(new ArtistRef(a.Id))))));
-                }
+                var artists = track ? await catalogue.ArtistsAsync(row.Id) : await catalogue.AlbumArtistsAsync(row.Id);
+                if (artists.Count == 1) Open(new ArtistRef(artists[0].Id));
+                else Choices(Strings.LibActionArtist, artists.Select(a => (a.Name, (Action)(() => Open(new ArtistRef(a.Id))))));
                 return;
             case LibraryAction.Album: if (row.ReleaseId is long album) Open(new AlbumRef(album)); return;
             case Details: (Shell?.NowPlaying as ITrackDetailsPresenter)?.Show(row.Id); return;

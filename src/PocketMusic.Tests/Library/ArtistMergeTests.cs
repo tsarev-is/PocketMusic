@@ -299,6 +299,110 @@ public sealed class ArtistMergeTests
     }
 
     [Test]
+    public async Task AThirdSpellingTakesAGuessBackWhateverCameFirst([Values("Tatu|Tattu|Тату", "Тату|Tatu|Tattu", "Tattu|Тату|Tatu", "Tatu|Тату|Tattu")] string order)
+    {
+        var number = 0;
+        foreach (var name in order.Split('|')) await Add(++number, name);
+        Assert.That(_lib.Count("SELECT count(*) FROM artist"), Is.EqualTo(3));
+        Assert.That(_lib.Count("SELECT count(DISTINCT artist_id) FROM recording_artist"), Is.EqualTo(3));
+    }
+
+    [Test]
+    public async Task WhatWasSaidAboutATrackGoesWithItsArtist()
+    {
+        await Add(1, "Земфира");
+        await Add(2, "Zemfira");
+        var joint = _lib.Count("SELECT id FROM artist");
+        await _lib.Writer.ExecuteAsync(c => c.Execute($"""
+            INSERT INTO taste_signal(action_id,kind,target_type,target_id,created_at_utc,surface,context_track_id)
+                VALUES('a','less_like','artist',{joint},1,'x',1),('b','more_like','artist',{joint},1,'x',2);
+            """));
+        await Add(2, "Zemfira", "B");
+        await Add(1, "Земфира", "A");
+        string Of(string action) => _lib.Read(c => c.Scalar<string>("SELECT a.name FROM taste_signal s JOIN artist a ON a.id=s.target_id WHERE action_id=@a", ("@a", action)))!;
+        Assert.That((Of("a"), Of("b")), Is.EqualTo(("Земфира", "Zemfira")));
+    }
+
+    [TestCase("Земфира")]
+    [TestCase("Zemfira")]
+    [TestCase(null)]
+    public async Task AnExclusionStaysWithTheArtistItWasSaidAbout(string? before)
+    {
+        Task Never(string name) => _lib.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO feedback(target_type,target_id,kind,created_at_utc,surface) SELECT 'artist',artist_id,'never',5,'x' FROM artist_name WHERE name=@n
+            """, ("@n", name)));
+        await _lib.IndexAsync(_lib.Lib("0.mp3"), new TagSnapshot { Artists = ["Other"], Title = "x" });
+        await Add(1, "Земфира");
+        if (before == "Земфира") await Never(before);
+        if (before == "Zemfira")
+        {
+            await _lib.Writer.ExecuteAsync(c => c.Execute("INSERT INTO artist(id,name,name_norm,sort_name) VALUES(77,'Zemfira','zemfira','z')"));
+            Assert.That(_lib.Count("SELECT count(*) FROM artist"), Is.EqualTo(2), "matched at once");
+            await _lib.DisposeAsync();
+            _lib = await TempLibrary.CreateAsync();
+            await Add(2, "Zemfira");
+            await Never(before);
+            await Add(1, "Земфира");
+        }
+        else await Add(2, "Zemfira");
+        if (before is null) await Never("Zemfira");
+        Assert.That(_lib.Count("SELECT count(*) FROM feedback"), Is.EqualTo(1));
+
+        await Add(1, "Земфира", "A");
+        await Add(2, "Zemfira", "B");
+        var excluded = _lib.Read(c => c.Query("SELECT a.name FROM feedback f JOIN artist a ON a.id=f.target_id ORDER BY a.name", r => r.GetString(0)));
+        Assert.That(excluded, Is.EqualTo(before is null ? ["Zemfira", "Земфира"] : new[] { before }));
+    }
+
+    [Test]
+    public async Task ADeletedOrJoinedArtistLeavesNothingToTheNextOne()
+    {
+        await Add(1, "Сплин", "A");
+        await Add(2, "Splean");
+        var (kept, gone) = (_lib.Count("SELECT id FROM artist WHERE name='Сплин'"), _lib.Count("SELECT id FROM artist WHERE name='Splean'"));
+        await _lib.Writer.ExecuteAsync(c => c.Execute($"INSERT INTO network_artist(key,name,artist_id) VALUES('splean','Splean',{gone})"));
+        await Aliases("A", "Splean");
+        Assert.That(_lib.Count("SELECT artist_id FROM network_artist"), Is.EqualTo(kept));
+
+        await _lib.Writer.ExecuteAsync(c => c.Execute("DELETE FROM artist_name; UPDATE artist SET mbid=NULL"));
+        await _lib.Writer.ExecuteAsync(c =>
+        {
+            c.Execute($"""
+                INSERT INTO graph_artist VALUES('local:{kept}',NULL,'Сплин');
+                INSERT INTO artist_edge(a,b,kind,weight,updated_at) VALUES('local:{kept}','mbid:x','lb_sim',1,1);
+                DELETE FROM track_file; DELETE FROM file; DELETE FROM track; DELETE FROM release;
+                """);
+            LibraryIndexer.Cleanup(c, null);
+        });
+        Assert.That(_lib.Count("SELECT count(*) FROM artist"), Is.Zero);
+        Assert.That(_lib.Count("SELECT count(*) FROM network_artist WHERE artist_id IS NOT NULL"), Is.Zero);
+        Assert.That(_lib.Count("SELECT (SELECT count(*) FROM graph_artist)+(SELECT count(*) FROM artist_edge)"), Is.Zero);
+    }
+
+    [Test]
+    public async Task NamesakesKeepTheirAliasesApart()
+    {
+        await Add(1, "Ария", "A");
+        await Add(2, "Aria", "B");
+        await Add(3, "Сплин", "C");
+        await Aliases("A", "Ария", "Хеви");
+        await Aliases("B", "Aria", "Metal", "Хеви");
+        await Aliases("C", "Сплин", "Splean");
+        var names = await new LibraryArtistAliases(_lib.Database).LoadAsync(default);
+        Assert.Multiple(() =>
+        {
+            Assert.That(names.Of(["Ария"]), Is.EquivalentTo(new[] { "Ария", "Хеви" }));
+            Assert.That(names.Of(_lib.Count("SELECT id FROM artist WHERE mbid='B'")), Is.EquivalentTo(new[] { "Aria", "Metal", "Хеви" }));
+            Assert.That(names.Of(["Хеви"]), Is.Empty, "an alias of two artists names neither");
+            Assert.That(names.Same("Splean", "Сплин"), Is.True);
+            Assert.That(names.Same("Ария", "Aria"), Is.False);
+        });
+        var collection = new PocketMusic.Core.Search.Online.CollectionMatcher(_lib.Database, new());
+        Assert.That((await collection.FindArtistsAsync("Splean", default)).Select(a => a.Mbid), Is.EqualTo(new[] { "C" }));
+        Assert.That(await collection.FindArtistsAsync("Хеви", default), Is.Empty);
+    }
+
+    [Test]
     public async Task UpgradeCombinesTheAlbumAndRekeysLocalGroupsEvenForSeparateEditions()
     {
         using var c = new SqliteConnection("Data Source=:memory:");
