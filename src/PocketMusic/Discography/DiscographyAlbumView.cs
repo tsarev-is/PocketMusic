@@ -407,7 +407,7 @@ internal sealed partial class DiscographyAlbumView : Grid
         }
 
         _body.Children.Add(_jobStatus);
-        var missing = edition.Tracks.Count(t => t.StreamAvailable != false && !presence.Tracks.ContainsKey(t.Position));
+        var missing = edition.Tracks.Count(t => t.StreamAvailable != false && presence.IsMissing(t.Position));
         if (missing > 0)
         {
             var text = presence.Review is not null ? Strings.Discography_DownloadEdition : presence.Tracks.Count == 0 ? Strings.Discography_DownloadAlbum
@@ -484,8 +484,8 @@ internal sealed partial class DiscographyAlbumView : Grid
         if (_model.Presence is not { } presence)
             return;
         var present = edition.Tracks.Count(track => presence.Tracks.ContainsKey(track.Position));
-        var text = PocketMusic.Texts.HealthTexts.Completed(present, edition.Tracks.Count);
-        if (present < edition.Tracks.Count)
+        var text = PocketMusic.Texts.HealthTexts.Completed(present, presence.Wanted);
+        if (present < presence.Wanted)
             _pages.Message(text, OnlineSearchTexts.AddToWishlist, () => _ = _pages.WishAsync(edition));
         else
             _pages.Message(text);

@@ -830,7 +830,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// <summary>
     /// The track a new file is another copy of: same key and at least one copy still available. A track whose every
     /// file is missing, or vanished in the running scan, is not a copy target: a non-identical file with its key is a
-    /// new track (the old one keeps «файл отсутствует»).
+    /// new track (the old one keeps «файл отсутствует»). A hidden track is: the owner hid this place of the album, and a
+    /// new file must not bring it back to the lists.
     /// </summary>
     private static long? FindTrack(SqliteConnection c, long? releaseId, TrackDescriptor descriptor, long fileId, IReadOnlyCollection<long>? vanished)
     {
@@ -886,7 +887,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         return FirstAvailable(c, candidates, fileId, vanished);
     }
 
-    private static long? FirstAvailable(SqliteConnection c, IEnumerable<long> candidates, long fileId, IReadOnlyCollection<long>? vanished)
+    private static long? FirstAvailable(SqliteConnection c, List<long> candidates, long fileId, IReadOnlyCollection<long>? vanished)
     {
         foreach (var candidate in candidates)
         {
@@ -896,6 +897,16 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@t", candidate), ("@f", fileId));
             if (available.Any(id => vanished is null || !vanished.Contains(id)))
             {
+                return candidate;
+            }
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (c.Scalar<long>("SELECT hidden_at IS NOT NULL FROM track WHERE id = @t", ("@t", candidate)) != 0)
+            {
+                // Its own files are gone: the new one takes their place.
+                c.Execute("UPDATE track_file SET is_primary = 0 WHERE track_id = @t", ("@t", candidate));
                 return candidate;
             }
         }

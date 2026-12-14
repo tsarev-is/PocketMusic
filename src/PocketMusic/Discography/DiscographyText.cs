@@ -48,9 +48,9 @@ internal static class DiscographyText
         _ when row.Review => (Review, false),
         { State: DownloadState.Failed, Reason: DownloadReason.NoMatchingCopy, Discography.Handled: false } => (NoSource, false),
         { State: DownloadState.Failed, Reason: DownloadReason.PartialAlbum } when row.Presence is { Tracks.Count: > 0 } partial =>
-            (Loc.Format(Strings.Discography_PartOf, partial.Tracks.Count, partial.Total), false),
+            (Loc.Format(Strings.Discography_PartOf, partial.Tracks.Count, partial.Wanted), false),
         { State: DownloadState.Failed, Discography.Handled: false } => (Strings.Discography_FailedRetry, false),
-        _ when row.Presence is { Tracks.Count: > 0 } presence => (Loc.Format(Strings.Discography_PartOf, presence.Tracks.Count, presence.Total), false),
+        _ when row.Presence is { Tracks.Count: > 0 } presence => (Loc.Format(Strings.Discography_PartOf, presence.Tracks.Count, presence.Wanted), false),
         _ when row.Release.Source == SourceIds.Bandcamp => (Missing, false),
         _ => ("", false),
     };

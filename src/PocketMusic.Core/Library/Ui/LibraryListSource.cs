@@ -243,7 +243,8 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
             SELECT DISTINCT f.codec,f.bitrate FROM v_track_visible t JOIN v_track_playable_file pf ON t.id=pf.track_id
             JOIN file f ON f.id=pf.file_id WHERE t.release_id=@id
             """, r => Presentation.FormatLabel.Of(r.GetString(0), r.GetInt32OrNull(1)), ("@id", id)).Distinct().ToList();
-        return (c.Scalar<int>("SELECT count(distinct coalesce(disc_no,1)) FROM v_track_visible WHERE release_id=@id", ("@id", id)),
+        // Hiding the tracks of one disc does not take the headings of the discs away.
+        return (c.Scalar<int>("SELECT count(distinct coalesce(disc_no,1)) FROM track WHERE release_id=@id AND state='active'", ("@id", id)),
             formats.Count == 1 ? formats[0] : "", c.Scalar<string>("SELECT label FROM release WHERE id=@id", ("@id", id)));
     });
 

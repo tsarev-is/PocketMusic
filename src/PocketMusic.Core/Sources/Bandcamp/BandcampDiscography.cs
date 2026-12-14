@@ -126,7 +126,7 @@ public sealed class BandcampDiscography(BandcampClient client)
             InitialReason = usable.Count == 0 ? DownloadReason.PurchaseRequired : DownloadReason.None,
             Link = new(LinkType.Album, Available: usable.Count, Total: edition.Tracks.Count),
         };
-        var tracks = usable.Select(track =>
+        var tracks = usable.Where(track => !album.Presence.HiddenMissing.ContainsKey(track.Position)).Select(track =>
         {
             var present = album.Presence.Tracks.GetValueOrDefault(track.Position);
             var child = new DownloadItem(SourceIds.Bandcamp, track.VideoId, track.SourceUrl, track.Title, track.Artist ?? edition.Artist,
