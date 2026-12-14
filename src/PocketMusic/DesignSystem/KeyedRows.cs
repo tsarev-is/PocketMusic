@@ -63,9 +63,15 @@ internal static class KeyedRows
             }
         }
 
-        var kept = shown.Select(key).ToHashSet();
         // Compare only surviving rows. A download can change section as a heading appears or disappears.
-        var order = shown.Count == next.Count ? next : next.Where(row => kept.Contains(key(row))).ToArray();
+        var order = next;
+        HashSet<TKey>? kept = null;
+        if (shown.Count != next.Count)
+        {
+            kept = shown.Select(key).ToHashSet();
+            order = next.Where(row => kept.Contains(key(row))).ToArray();
+        }
+
         if (shown.Count == order.Count)
         {
             var first = 0;
@@ -73,35 +79,28 @@ internal static class KeyedRows
             bool Same(int from, int to) => EqualityComparer<TKey>.Default.Equals(key(shown[from]), key(order[to]));
             while (first <= last && Same(first, first)) first++;
             while (last > first && Same(last, last)) last--;
-            if (last > first + 1 && Same(first, last) && Enumerable.Range(first, last - first).All(i => Same(i + 1, i)))
+            if (first < last)
             {
-                shown.Move(first, last);
-            }
-            else if (shown is ResettableRows<T> batch && last - first > 32 &&
-                !(Same(last, first) && Enumerable.Range(first, last - first).All(i => Same(i, i + 1))) &&
-                Enumerable.Range(first, last - first + 1).Where(i => !Same(i, i)).Skip(32).Any())
-            {
-                // A shuffle can move nearly every entry. Keep the row objects and notify the list once.
-                var old = shown.ToDictionary(key);
-                var rows = new List<T>(next.Count);
-                foreach (var fresh in next)
+                // A single move shifts every row in between by one place.
+                var span = Enumerable.Range(first, last - first);
+                if (Same(last, first) && span.All(i => Same(i, i + 1)))
+                    shown.Move(last, first);
+                else if (Same(first, last) && span.All(i => Same(i + 1, i)))
+                    shown.Move(first, last);
+                else if (shown is ResettableRows<T> batch && last - first > 32)
                 {
-                    if (old.TryGetValue(key(fresh), out var row) && looksTheSame(row, fresh))
-                    {
-                        keep?.Invoke(row, fresh);
-                        rows.Add(row);
-                    }
-                    else rows.Add(fresh);
+                    // A long permutation can move nearly every entry. Keep the row objects and notify the list once.
+                    var old = shown.ToDictionary(key);
+                    batch.Reset(next.Select(row => old.TryGetValue(key(row), out var prior) ? Reuse(prior, row) : row).ToArray());
+                    return;
                 }
-                batch.Reset(rows);
-                return;
             }
         }
 
         for (var i = 0; i < next.Count; i++)
         {
             var wanted = key(next[i]);
-            if (!kept.Contains(wanted))
+            if (kept != null && !kept.Contains(wanted))
             {
                 shown.Insert(i, next[i]);
                 continue;
@@ -123,19 +122,20 @@ internal static class KeyedRows
                 shown.Move(existing, i);
             }
 
-            if (looksTheSame(shown[i], next[i]))
-            {
-                keep?.Invoke(shown[i], next[i]);
-            }
-            else
-            {
-                shown[i] = next[i];
-            }
+            var row = Reuse(shown[i], next[i]);
+            if (!ReferenceEquals(row, shown[i])) shown[i] = row;
         }
 
         while (shown.Count > next.Count)
         {
             shown.RemoveAt(shown.Count - 1);
+        }
+
+        T Reuse(T prior, T fresh)
+        {
+            if (!looksTheSame(prior, fresh)) return fresh;
+            keep?.Invoke(prior, fresh);
+            return prior;
         }
     }
 }
