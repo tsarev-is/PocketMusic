@@ -21,7 +21,6 @@ internal sealed class WidgetRenderer
     private readonly Context _context;
     private readonly WidgetContent _content;
     private readonly ThumbnailCache _thumbnails;
-    private readonly ILogger<WidgetRenderer> _log;
     private volatile string? _missingCover;
 
     public WidgetRenderer(Context context, WidgetContent content, ThumbnailCache thumbnails, ILogger<WidgetRenderer> log, TimeProvider clock)
@@ -29,8 +28,7 @@ internal sealed class WidgetRenderer
         _context = context;
         _content = content;
         _thumbnails = thumbnails;
-        _log = log;
-        Updates = new(clock, RenderAsync);
+        Updates = new(clock, RenderAsync, error => log.LogWarning(error, "Could not render the playback widget."));
         thumbnails.Rendered += hash =>
         {
             if (hash == _missingCover)
@@ -42,37 +40,30 @@ internal sealed class WidgetRenderer
 
     private async Task RenderAsync(WidgetState? live)
     {
+        using var provider = new ComponentName(_context.PackageName!, PlaybackWidgetProvider.JavaName);
+        var manager = AppWidgetManager.GetInstance(_context);
+        if (manager?.GetAppWidgetIds(provider) is not { Length: > 0 } ids)
+            return;
+
+        var state = await _content.ReadAsync(live).ConfigureAwait(false);
+        using var cover = Cover(state);
+        var layouts = new Dictionary<SizeF, RemoteViews>();
         try
         {
-            using var provider = new ComponentName(_context.PackageName!, PlaybackWidgetProvider.JavaName);
-            var manager = AppWidgetManager.GetInstance(_context);
-            if (manager?.GetAppWidgetIds(provider) is not { Length: > 0 } ids)
-                return;
-
-            var state = await _content.ReadAsync(live).ConfigureAwait(false);
-            using var cover = Cover(state);
-            var layouts = new Dictionary<SizeF, RemoteViews>();
-            try
-            {
-                layouts.Add(new SizeF(220, 48), Layout(state, cover));
-                // The cover follows the height until it reaches the space reserved for three 48 dp buttons.
-                foreach (var width in new[] { 220, 250, 274, 294, 324 })
-                    layouts.Add(new SizeF(width, 110), Layout(state, cover, width - 3 * 48));
-                using var views = new RemoteViews(layouts);
-                manager.UpdateAppWidget(ids, views);
-            }
-            finally
-            {
-                foreach (var (size, layout) in layouts)
-                {
-                    size.Dispose();
-                    layout.Dispose();
-                }
-            }
+            layouts.Add(new SizeF(220, 48), Layout(state, cover));
+            // The cover follows the height until it reaches the space reserved for three 48 dp buttons.
+            foreach (var width in new[] { 220, 250, 274, 294, 324 })
+                layouts.Add(new SizeF(width, 110), Layout(state, cover, width - 3 * 48));
+            using var views = new RemoteViews(layouts);
+            manager.UpdateAppWidget(ids, views);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+        finally
         {
-            _log.LogWarning(exception, "Could not render the playback widget.");
+            foreach (var (size, layout) in layouts)
+            {
+                size.Dispose();
+                layout.Dispose();
+            }
         }
     }
 

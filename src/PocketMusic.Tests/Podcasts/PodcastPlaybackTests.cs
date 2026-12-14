@@ -1,4 +1,5 @@
 using System.Net;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
@@ -70,7 +71,7 @@ public sealed class PodcastPlaybackTests
         player.PositionMs = 120000;
         rig.Library.Time.Advance(TimeSpan.FromSeconds(10));
         engine.Tick();
-        await engine.WaitForPendingWritesAsync();
+        Assert.That(await engine.WaitForPendingWritesAsync(), Is.True);
         Assert.That((await rig.Store.SessionAsync())!.Position, Is.EqualTo(120000));
         player.DurationMs = 1800000;
         player.PositionMs = 1390000;
@@ -96,6 +97,27 @@ public sealed class PodcastPlaybackTests
         Assert.That((player.IsPlaying, engine.State.Sleep.Choice), Is.EqualTo((false, SleepChoice.Off)));
         await engine.WaitForPendingWritesAsync();
         Assert.That((await rig.Store.EpisodesAsync()).All(e => e.Played));
+    }
+
+    [Test]
+    public async Task AFailedPodcastCheckpointIsReportedToTheCaller()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var engine = Engine(rig, new Player());
+        engine.StartEpisode((await rig.Store.EpisodesAsync()).First());
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            CREATE TRIGGER reject_progress BEFORE INSERT ON podcast_progress
+            BEGIN SELECT RAISE(ABORT, 'Cannot save progress'); END
+            """));
+
+        engine.Pause();
+
+        Assert.That(await engine.WaitForPendingWritesAsync(), Is.False);
+        Assert.That(engine.NeedsTick, Is.False);
+        engine.RevokePodcasts();
+        Assert.That(await engine.WaitForPendingWritesAsync(), Is.False);
+        Assert.That(engine.NeedsTick, Is.False, "a failed podcast write must not schedule a music queue retry");
     }
 
     [Test]

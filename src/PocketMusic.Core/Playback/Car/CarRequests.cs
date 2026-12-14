@@ -1,22 +1,18 @@
 namespace PocketMusic.Core.Playback.Car;
 
 /// <summary>
-/// One wish of the car to play something.
+/// One request to play something from the phone or the car.
 /// </summary>
 public sealed class CarTurn
 {
-    private readonly CancellationTokenSource _cancellation;
+    private readonly CancellationTokenSource _cancellation = new();
 
-    internal CarTurn(CancellationToken lifetime)
-    {
-        _cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
-        Token = _cancellation.Token;
-    }
+    internal CarTurn() { }
 
     /// <summary>
     /// Cancelled when something newer was asked for or the service ended.
     /// </summary>
-    public CancellationToken Token { get; }
+    public CancellationToken Token => _cancellation.Token;
 
     /// <summary>
     /// Whether this is still what the owner wants. Asked on the thread of the player right before the queue changes.
@@ -56,8 +52,17 @@ public sealed class CarRequests : IDisposable
     {
         lock (_lock)
         {
-            _last?.Cancel();
-            return _last = new CarTurn(Lifetime);
+            var turn = new CarTurn();
+            if (Lifetime.IsCancellationRequested)
+            {
+                turn.Cancel();
+                return turn;
+            }
+
+            var previous = _last;
+            _last = turn;
+            previous?.Cancel();
+            return turn;
         }
     }
 
@@ -68,13 +73,32 @@ public sealed class CarRequests : IDisposable
     {
         lock (_lock)
         {
-            _last?.Cancel();
+            var previous = _last;
             _last = null;
+            previous?.Cancel();
         }
     }
 
     /// <summary>
     /// Ends every request.
     /// </summary>
-    public void Dispose() => _lifetime.Cancel();
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (Lifetime.IsCancellationRequested)
+                return;
+
+            // Only the latest request can still run. Linking every token to the service would keep old requests alive.
+            try
+            {
+                _lifetime.Cancel();
+            }
+            finally
+            {
+                _lifetime.Dispose();
+                Supersede();
+            }
+        }
+    }
 }

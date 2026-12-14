@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using PocketMusic.Core.InternetRadio;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
@@ -73,6 +74,18 @@ public sealed class WidgetStateTests
     }
 
     [Test]
+    public async Task TheWidgetHeartAcceptsNetworkTrackIdsAndIgnoresAMissingId()
+    {
+        var favorites = new MemoryFavorites();
+        var widget = new WidgetContent(new CoordinatorPlayback.MemorySnapshots(), new CoordinatorPlayback.FakeCatalogue(), favorites);
+        await widget.SetFavoriteAsync(0, true);
+        await widget.SetFavoriteAsync(-7, true);
+        Assert.That(favorites.Tracks, Is.EquivalentTo(new[] { -7L }));
+        await widget.SetFavoriteAsync(-7, false);
+        Assert.That(favorites.Tracks, Is.Empty);
+    }
+
+    [Test]
     public async Task OutdatedAndRepeatedHeartActionsKeepTheRequestedState()
     {
         await using var rig = await TasteRig.CreateAsync();
@@ -96,6 +109,26 @@ public sealed class WidgetStateTests
         Assert.That(favorites.IsTrackFavorite(id), Is.True);
         await Task.WhenAll(widget.SetFavoriteAsync(id, false), widget.SetFavoriteAsync(id, false));
         Assert.That(favorites.IsTrackFavorite(id), Is.False);
+    }
+
+    [Test]
+    public async Task ABackgroundRefreshReportsItsFailureOnceAndTheSameStateCanRetry()
+    {
+        var clock = new FakeTimeProvider();
+        var reported = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        var error = new IOException("Launcher unavailable");
+        var updates = new WidgetUpdates(clock, _ => ++attempts == 1 ? Task.FromException(error) : Task.CompletedTask,
+            exception => reported.SetResult(exception));
+        _ = updates.UpdateAsync(WidgetState.Empty);
+        _ = updates.RefreshAsync();
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.That(await reported.Task.WaitAsync(TimeSpan.FromSeconds(5)), Is.SameAs(error));
+
+        var retry = updates.UpdateAsync(WidgetState.Empty);
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        await retry;
+        Assert.That(attempts, Is.EqualTo(2));
     }
 
     [Test]
@@ -151,6 +184,29 @@ public sealed class WidgetStateTests
         paused.Engine.Previous();
         Assert.That(Current(paused).TrackId, Is.EqualTo(2));
         Assert.That(Current(paused).IsPlaying, Is.False);
+    }
+
+    [Test]
+    public async Task RadioUsesTheStationAndItsSkipsEvenWithoutASavedQueue()
+    {
+        var playback = new CoordinatorPlayback(2);
+        var content = new WidgetContent(new CoordinatorPlayback.MemorySnapshots(), playback.Catalogue, new MemoryFavorites());
+        var station = new RadioStation(RadioSource.Url, null, "Station", "https://station.example/live");
+        playback.Engine.StartRadio(station);
+        var live = WidgetState.From(playback.State, null, null);
+        Assert.That((live.Title, live.OpensPlayer, live.IsPlaying), Is.EqualTo(("Station", true, true)));
+        Assert.That(live.CanSkip || live.CanSkipNext, Is.False);
+
+        playback.StartAlbum();
+        playback.Engine.StartRadio(station, [station, station with { StreamUrl = "https://other.example/live" }]);
+        playback.Engine.OnRadioTitle(new("Artist", "Title"));
+        var widget = await content.ReadAsync(WidgetState.From(playback.State, playback.Catalogue.Track(1), true));
+        Assert.That((widget.Title, widget.Artist), Is.EqualTo(("Station", "Artist - Title")));
+        Assert.That(widget.CanSkip && widget.CanSkipNext, Is.True);
+        Assert.That(widget.HasQueue || widget.CanLike, Is.False);
+        Assert.That(widget.Liked, Is.Null);
+        playback.Engine.Pause();
+        Assert.That(Current(playback).IsPlaying, Is.False);
     }
 
     [Test]

@@ -102,14 +102,9 @@ public sealed class CarCatalogue
     internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     // A track (t) that the tree shows. «Никогда» covers the recording, each of its artists and its styles, as in the recommendations.
-    private const string Shown = """
+    private const string Shown = $"""
         EXISTS (SELECT 1 FROM track_file tf JOIN file f ON f.id = tf.file_id WHERE tf.track_id = t.id AND f.publish_state = 'published')
-        AND NOT EXISTS (SELECT 1 FROM feedback n WHERE n.target_type = 'recording' AND n.target_id = t.recording_id AND n.kind = 'never')
-        AND NOT EXISTS (SELECT 1 FROM recording_artist na JOIN feedback n ON n.target_type = 'artist' AND n.target_id = na.artist_id AND n.kind = 'never'
-            WHERE na.recording_id = t.recording_id)
-        AND (NOT EXISTS (SELECT 1 FROM feedback n WHERE n.target_type = 'style' AND n.kind = 'never')
-            OR NOT EXISTS (SELECT 1 FROM track nt JOIN track_genre g ON g.track_id = nt.id WHERE nt.recording_id = t.recording_id
-                AND pm_norm(g.genre) IN (SELECT s.key FROM feedback n JOIN style s ON s.id = n.target_id WHERE n.target_type = 'style' AND n.kind = 'never')))
+        AND {SmartRuleCompiler.PlayableFeedback}
         """;
 
     private const string WithShown = $"WITH shown AS MATERIALIZED (SELECT t.id, t.recording_id, t.release_id, t.added_at FROM v_track_visible t WHERE {Shown}) ";

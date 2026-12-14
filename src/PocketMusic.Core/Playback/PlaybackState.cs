@@ -26,6 +26,13 @@ public sealed record PlaybackState(
     public Podcasts.Episode? Episode { get; init; }
 
     /// <summary>
+    /// Whether the player controls the music queue, including when it is paused or empty.
+    /// </summary>
+    public bool IsQueueActive => PlaysQueue(Preview is not null, Radio is not null, Episode is not null);
+
+    internal static bool PlaysQueue(bool preview, bool radio, bool episode) => !preview && !radio && !episode;
+
+    /// <summary>
     /// How many tracks the owner has left by hand since the start of the process: a radio builds what follows again after each.
     /// </summary>
     public long Skips { get; init; }

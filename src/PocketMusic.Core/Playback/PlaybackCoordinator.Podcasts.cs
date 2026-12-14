@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Podcasts;
 
@@ -26,6 +25,7 @@ public sealed partial class PlaybackCoordinator
     private Queue<Episode> _upcoming = new();
     private Episode? _episode;
     private long _checkpoint;
+    private Task<bool>? _episodeCheckpoint;
     private long _episodePosition;
     private bool _episodeOpen;
     private bool _streaming;
@@ -149,9 +149,7 @@ public sealed partial class PlaybackCoordinator
         _episode = item with { Played = played || item.Played, Position = position, Duration = duration };
         if (Podcasts is { } store)
         {
-            _lastCheckpoint = store.ProgressAsync(item, position, played, measured: _player.DurationMs is > 0 ? duration : null);
-            _ = _lastCheckpoint.ContinueWith(t => _log.LogWarning(t.Exception, "Could not save podcast progress."),
-                TaskContinuationOptions.OnlyOnFaulted);
+            _episodeCheckpoint = SaveCore(() => store.ProgressAsync(item, position, played, measured: _player.DurationMs is > 0 ? duration : null));
         }
     }
 

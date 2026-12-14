@@ -237,7 +237,7 @@ public sealed partial class PlaybackCoordinator
     {
         if (_network is null || _installingWindow)
             return;
-        if (_episode is not null || _preview is not null || _radio is not null)
+        if (!IsQueueActive)
         {
             _network.Follow(null, null);
             return;
@@ -251,7 +251,7 @@ public sealed partial class PlaybackCoordinator
     // same time; this is what the owner hears. A focus lost for a moment is no silence of the stream.
     private bool PassOverSilentStream()
     {
-        if (_episode is not null || _preview is not null || _radio is not null || _player.IsPlaying || !_player.WantsPlayback || _transientFocusLoss ||
+        if (!IsQueueActive || _player.IsPlaying || !_player.WantsPlayback || _transientFocusLoss ||
             CurrentPlayerItem() is not { Track.NetworkId: not null } current)
         {
             _silent = null;
@@ -275,7 +275,7 @@ public sealed partial class PlaybackCoordinator
     {
         if (PassOverSilentStream())
             return;
-        if (_network is null || _episode is not null || _preview is not null || _radio is not null || !_player.IsPlaying)
+        if (_network is null || !IsQueueActive || !_player.IsPlaying)
             return;
         if (_noticeAt is not null)
             _noticeAt = _clock.GetTimestamp();

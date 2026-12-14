@@ -1,4 +1,5 @@
 using System.Reflection;
+using PocketMusic.Core.InternetRadio;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Car;
@@ -32,6 +33,21 @@ public sealed class CarHeartTests
         await heart.PressAsync(playback.State);
         Assert.That(favorites.Tracks, Is.Empty);
         Assert.That(heart.Show(playback.State).Liked, Is.False);
+    }
+
+    [Test]
+    public void StartingAStationRemovesTheQueueButtonsEvenWhileFavoritesAreLoading()
+    {
+        var playback = new CoordinatorPlayback(3);
+        playback.StartAlbum();
+        var heart = new CarHeart(new MemoryFavorites());
+        var queue = heart.Show(playback.State);
+
+        playback.Engine.StartRadio(new(RadioSource.Url, null, "Station", "https://station.example/live"));
+        Assert.That(queue.CanChangeModes, Is.True);
+        Assert.That(heart.Show(playback.State).CanChangeModes, Is.False);
+        playback.Engine.EndRadio();
+        Assert.That(heart.Show(playback.State), Is.EqualTo(queue));
     }
 
     [Test]

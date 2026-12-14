@@ -1,3 +1,5 @@
+using PocketMusic.Core.Playback.Car;
+
 namespace PocketMusic.Android.Playback;
 
 internal enum PlaybackSessionCommand
@@ -8,4 +10,17 @@ internal enum PlaybackSessionCommand
 #if DEBUG
     DebugTimer, DebugCapture, DebugRepeat, DebugJournalCheckPause
 #endif
+}
+
+internal static class PlaybackSelections
+{
+    internal static CancellationToken BeginSelection(this PlaybackSessionCommand command, CarRequests requests)
+    {
+        if (command is PlaybackSessionCommand.PlayContext or PlaybackSessionCommand.ReplaceQueue or PlaybackSessionCommand.JumpTo
+            or PlaybackSessionCommand.StartPreview or PlaybackSessionCommand.StartRadio or PlaybackSessionCommand.StartEpisode)
+            return requests.Begin().Token;
+        if (command == PlaybackSessionCommand.Reset)
+            requests.Supersede();
+        return default;
+    }
 }

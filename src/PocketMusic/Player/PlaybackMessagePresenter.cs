@@ -70,6 +70,8 @@ public sealed class PlaybackMessagePresenter : IDisposable
                 _miniPlayer?.ShowIncrement(Math.Max(1, message.Count));
                 break;
             case PlaybackMessageKind.Moved:
+            // PreviewController handles renewal and reports preview failures.
+            case PlaybackMessageKind.PreviewFailed or PlaybackMessageKind.PreviewRestricted or PlaybackMessageKind.PreviewStreamExpired:
                 return;
             case PlaybackMessageKind.QueueFilesMissing:
                 _snackbars.Show(new SnackbarMessage(PlaybackTexts.Notice(message), ActionLabel: PlaybackTexts.Action(message),

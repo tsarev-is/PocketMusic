@@ -41,6 +41,7 @@
     <ItemGroup>
         <Using Include="NUnit.Framework" />
         <Compile Include="..\PocketMusic.Android\CoverServices.cs" Link="Android\CoverServices.cs" />
+        <Compile Include="..\PocketMusic.Android\Playback\PlaybackSessionCommand.cs" Link="Android\PlaybackSessionCommand.cs" />
         <!-- The runtime of the sound models, compared with the reference on the desktop. -->
         <Compile Include="..\PocketMusic.Android\Analysis\OnnxEmbeddingModel.cs" Link="Android\OnnxEmbeddingModel.cs" />
         <Compile Include="..\PocketMusic.Android\Analysis\OnnxRuntimeHost.cs" Link="Android\OnnxRuntimeHost.cs" />
