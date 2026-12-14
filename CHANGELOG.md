@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-15
+
+### Changed
+
+- «Дополнительно» no longer has the page «Улучшения». «Искать альбомы в лучшем качестве» was a switch of «Фоновые процессы» already, «Отметки Soulseek» moved there too, and the trial of the upgrades, which could not be started, is gone.
+
+### Fixed
+
+- A track whose file was replaced while it played goes on with the old file to the end, but from the beginning again it plays the new one, also with «Предыдущий» and with the repeat of one track. These two played the old file over and over.
+
 ## [0.17.1] - 2026-12-15
 
 ### Fixed
