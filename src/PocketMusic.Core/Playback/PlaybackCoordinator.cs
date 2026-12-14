@@ -60,7 +60,7 @@ public sealed partial class PlaybackCoordinator
     private OutputDevice _output = new(OutputKind.Speaker);
     private float _volume = 1;
     private Task<bool>? _queueWrite;
-    private Task _lastCheckpoint = Task.CompletedTask;
+    private Task<bool> _lastCheckpoint = Task.FromResult(true);
     private readonly Func<bool>? _autoplay;
     private long _skips;
     private int _crossfadeSeconds;
@@ -123,9 +123,10 @@ public sealed partial class PlaybackCoordinator
     /// <summary>
     /// Indicates whether playback, an active timer, or a queue write needs periodic attention.
     /// </summary>
-    public bool NeedsTick => _player.WantsPlayback || _timer.Choice != SleepChoice.Off ||
-        _queueWrite is { IsCompleted: false } || RetryQueueWrite || _radio?.RetryFrom is not null;
+    public bool NeedsTick => _player.WantsPlayback || _timer.Choice != SleepChoice.Off || _radio?.RetryFrom is not null ||
+        IsQueueActive && (!_lastCheckpoint.IsCompleted || _queueWrite is { IsCompleted: false } || RetryCheckpoint);
 
+    private bool RetryCheckpoint => RetryQueueWrite || _lastCheckpoint is { IsCompletedSuccessfully: true, Result: false };
     private bool RetryQueueWrite => _queueWrite is { IsCompletedSuccessfully: true, Result: false };
     private bool NativeRepeatOne => !_queue.StopAfterCurrent &&
         (_queue.Repeat == RepeatMode.One || _queue.RepeatsSingleEntry);
@@ -421,7 +422,10 @@ public sealed partial class PlaybackCoordinator
     /// <summary>
     /// Waits for the latest checkpoint, including skips that only change the current entry and position.
     /// </summary>
-    public Task WaitForPendingWritesAsync() => _lastCheckpoint;
+    /// <returns>
+    /// Whether the checkpoint was saved.
+    /// </returns>
+    public Task<bool> WaitForPendingWritesAsync() => _lastCheckpoint;
 
     /// <summary>
     /// Restores the edit identified by an undo token; a removal stays undoable after later edits of the same queue.
@@ -1307,7 +1311,7 @@ public sealed partial class PlaybackCoordinator
             _journal?.CheckPauseTimeout();
         }
 
-        if ((_player.IsPlaying || RetryQueueWrite) && _clock.GetElapsedTime(_lastWrite) >= PlaybackTuning.PositionCheckpoint)
+        if (IsQueueActive && (_player.IsPlaying || RetryCheckpoint) && _clock.GetElapsedTime(_lastWrite) >= PlaybackTuning.PositionCheckpoint)
             Save();
 
         UpdateTimer();
@@ -1805,20 +1809,20 @@ public sealed partial class PlaybackCoordinator
         if (_queueHasSounded && !skipResumePoint && !_ended)
             _resumePoints?.OnSnapshotSaved(snapshot);
         var updateQueue = writeQueue || RetryQueueWrite;
-        // The library writer serializes checkpoints. Only full queue writes need retry tracking.
-        var write = SaveCore(snapshot, updateQueue);
+        // A saved index is useful only if the queue it refers to was also written.
+        var write = SaveCore(() => _store.SaveAsync(snapshot, updateQueue), updateQueue ? null : _queueWrite);
         _lastCheckpoint = write;
         if (updateQueue)
             _queueWrite = write;
     }
 
-    private async Task<bool> SaveCore(PlaybackSnapshot snapshot, bool writeQueue)
+    private async Task<bool> SaveCore(Func<Task> save, Task<bool>? queueWrite = null)
     {
         // Only the result crosses threads. The coordinator reads and replaces the task on the application thread.
         try
         {
-            await _store.SaveAsync(snapshot, writeQueue).ConfigureAwait(false);
-            return true;
+            await save().ConfigureAwait(false);
+            return queueWrite is null || await queueWrite.ConfigureAwait(false);
         }
         catch (Exception exception)
         {

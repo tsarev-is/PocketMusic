@@ -567,14 +567,14 @@ public sealed class PlaybackService : PlaybackLibraryService
         base.OnDestroy();
     }
 
-    internal Task HandleCommandAsync(PlaybackSessionCommand command, Bundle args)
+    internal Task<bool> HandleCommandAsync(PlaybackSessionCommand command, Bundle args)
     {
         // A cold start can await several reads. Order choices by the press, before any of them can finish.
         var selection = command.BeginSelection(_requests);
         return WithSnapshot(() =>
         {
             if (selection.IsCancellationRequested)
-                return Task.CompletedTask;
+                return Task.FromResult(true);
             // A skip, a seek or a pause still waiting for its soft fade belongs to the queue these commands replace.
             if (selection.CanBeCanceled && command != PlaybackSessionCommand.StartEpisode ||
                 command is PlaybackSessionCommand.Reset or PlaybackSessionCommand.EndPreview or PlaybackSessionCommand.Undo)
@@ -625,7 +625,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         };
     }
 
-    private async Task HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args, CancellationToken selection)
+    private async Task<bool> HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args, CancellationToken selection)
     {
         var entry = args.GetLong("entry");
         var tracks = args.GetLongArray("tracks") ?? [];
@@ -640,8 +640,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                     _engine.Next();
                 else
                     _engine.Previous();
-                await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
-                break;
+                return await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
             case PlaybackSessionCommand.PlayContext:
             case PlaybackSessionCommand.ReplaceQueue:
                 var source = new QueueSource(args.GetString("sourceType") ?? "tracks", args.GetString("sourceId"), args.GetString("sourceTitle"));
@@ -677,10 +676,10 @@ public sealed class PlaybackService : PlaybackLibraryService
                 break;
             case PlaybackSessionCommand.Reset:
                 _engine.Reset();
-                await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
+                var saved = await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
                 await _journal.FlushAsync().ConfigureAwait(false);
                 await _resumePoints.FlushAsync().ConfigureAwait(false);
-                break;
+                return saved;
             case PlaybackSessionCommand.SkipForReaction:
                 // «Не нравится» skips like the next button: with the soft fade, and only if the track still plays when it ends.
                 Fade(SoftFadeKind.Skip, engine => engine.SkipForReaction(entry));
@@ -798,6 +797,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             default:
                 throw new ArgumentOutOfRangeException(nameof(command));
         }
+        return true;
     }
 
     internal Task<MediaSession.MediaItemsWithStartPosition> ResumeAsync(bool isForPlayback) =>

@@ -160,8 +160,8 @@ internal sealed class LibraryCallback(PlaybackService service, CarBrowseTree tre
         {
             try
             {
-                await service.HandleCommandAsync((PlaybackSessionCommand)copy.GetInt("command"), copy);
-                return new SessionResult(SessionResult.ResultSuccess);
+                var success = await service.HandleCommandAsync((PlaybackSessionCommand)copy.GetInt("command"), copy);
+                return new SessionResult(success ? SessionResult.ResultSuccess : SessionResult.ResultErrorIo);
             }
             finally
             {

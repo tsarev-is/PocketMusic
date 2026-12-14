@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Playback;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Playback;
 
@@ -115,6 +116,40 @@ public sealed class PlaybackStorageTests
             if (interruptedRestore) Assert.That(File.Exists(live), Is.False);
         }
         finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task FailedPausedSkipKeepsTickingUntilTheSelectionAndQueueAreSaved(bool editQueue)
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var store = new PlaybackSnapshotStore(library.Writer, library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
+        var engine = new PlaybackCoordinator(new CoordinatorPlayback.FakePlayer(), new CoordinatorPlayback.FakeCatalogue(),
+            null, store, library.Time, NullLogger<PlaybackCoordinator>.Instance);
+        engine.PlayContext(new(new("album"), [1, 2, 3], 0), play: false);
+        Assert.That(await engine.WaitForPendingWritesAsync(), Is.True);
+        var write = editQueue ? "INSERT ON queue_entry" : "UPDATE ON playback_state";
+        await library.Writer.ExecuteAsync(c => c.Execute($"""
+            CREATE TRIGGER reject_checkpoint BEFORE {write}
+            BEGIN SELECT RAISE(ABORT, 'Cannot save playback'); END
+            """));
+
+        if (editQueue)
+            engine.Insert([4], next: false);
+        engine.Next();
+        Assert.That(await engine.WaitForPendingWritesAsync(), Is.False);
+        if (!editQueue)
+            Assert.That((await store.ReadAsync()).Queue.Current?.TrackId, Is.EqualTo(1));
+        Assert.That(engine.NeedsTick, Is.True);
+
+        await library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER reject_checkpoint"));
+        library.Time.Advance(PlaybackTuning.PositionCheckpoint);
+        engine.Tick();
+        Assert.That(await engine.WaitForPendingWritesAsync(), Is.True);
+        var saved = await store.ReadAsync();
+        Assert.That(saved.Queue.Current?.TrackId, Is.EqualTo(2));
+        Assert.That(saved.Queue.Entries, Is.EqualTo(engine.State.Queue.Entries));
+        Assert.That(engine.NeedsTick, Is.False);
     }
 
     [Test]
