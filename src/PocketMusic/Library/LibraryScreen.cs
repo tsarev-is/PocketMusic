@@ -706,12 +706,15 @@ public sealed partial class LibraryScreen : Grid
             if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
             if (info != null) title.Text = info.Title;
             bool lettersChanged = !letters.SequenceEqual(buckets);
+            var overviewMoved = model.Overview && firstRow != start;
             firstRow = start;
             main = source; totals = total; buckets = letters;
             items.Shown();
             if (preserve && list.ItemsSource is PagedItems current)
             {
-                if (model.Overview && current.Count != items.Count)
+                // Only a changed arrangement of the shelves can move kept controls between slots.
+                // Adding or removing playlists below them keeps the shelves attached.
+                if (overviewMoved && current.Count != items.Count)
                 {
                     list.ItemsSource = items;
                 }
