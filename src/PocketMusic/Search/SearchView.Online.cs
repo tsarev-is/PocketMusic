@@ -1060,8 +1060,8 @@ public sealed partial class SearchView
             case NetworkPhase.Held when state.JobId is { } held:
                 _model.Network?.AskMobile(held);
                 break;
-            case NetworkPhase.Blocked:
-                _model.Network?.OpenDownloads();
+            case NetworkPhase.Waiting or NetworkPhase.Downloading or NetworkPhase.Blocked:
+                _model.Network?.OpenDownloads(state.JobId);
                 break;
             case NetworkPhase.Done when state.TrackId is { } track:
                 Run(() => _model.PlayOwnedAsync(track));

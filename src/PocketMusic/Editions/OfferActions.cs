@@ -7,6 +7,7 @@ using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Discography;
+using PocketMusic.Downloads;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -54,7 +55,8 @@ public sealed class OfferActions(IReleaseOffers offers, SnackbarQueue messages, 
         switch (outcome)
         {
             case OfferOutcome.Started:
-                messages.Show(new(EditionTexts.DownloadStarted));
+                messages.Show(new(EditionTexts.DownloadStarted, ActionLabel: OnlineSearchTexts.Open,
+                    Action: () => navigator.Open(new DownloadsRef(DownloadSegment.Downloads))));
                 break;
             case OfferOutcome.NoSource:
                 OfferWish(EditionTexts.NoSource, offer);
@@ -81,7 +83,8 @@ public sealed class OfferActions(IReleaseOffers offers, SnackbarQueue messages, 
     internal void Wish(ReleaseOffer offer) => Run(offer, null, async () =>
     {
         await offers.WishAsync(offer);
-        messages.Show(new(EditionTexts.Wished));
+        messages.Show(new(EditionTexts.Wished, ActionLabel: OnlineSearchTexts.Open,
+            Action: () => navigator.Open(new DownloadsRef(DownloadSegment.Wishlist))));
     });
 
     internal void Refuse(ReleaseOffer offer) => Run(offer, null, async () =>

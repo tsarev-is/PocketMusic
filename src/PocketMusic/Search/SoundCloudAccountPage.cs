@@ -593,26 +593,11 @@ public sealed class SoundCloudAccountView : Grid
         return row;
     }
 
-    // The button of a row acts by the state of its track, as in the search: a track the collection has plays, a download that waits for
-    // the owner opens «Загрузки», a track that is not there is downloaded.
-    private void Act(TrackCard card, NetworkDownloadState state)
-    {
-        switch (state.Phase)
-        {
-            case NetworkPhase.Idle when _actions is not null && NetworkSearchActions.CanDownload(card.Primary):
-                _ = _actions.DownloadAsync(card.Primary);
-                break;
-            case NetworkPhase.Done when state.TrackId is { } track:
-                _ = PlayAsync(track);
-                break;
-            case NetworkPhase.Held when state.JobId is { } held:
-                _actions?.AskMobile(held);
-                break;
-            case NetworkPhase.Choice or NetworkPhase.Blocked:
-                _actions?.OpenDownloads();
-                break;
-        }
-    }
+    // The button of a row acts as in the search.
+    private void Act(TrackCard card, NetworkDownloadState state) =>
+        NetworkTrackMenu.Act(this, card, state, _actions, Messages, track => _ = PlayAsync(track));
+
+    private SnackbarQueue? Messages => _shell?.Snackbars ?? _services.GetService<SnackbarQueue>();
 
     private async Task PlayAsync(long track)
     {
@@ -632,7 +617,7 @@ public sealed class SoundCloudAccountView : Grid
     private void ShowActions(TrackCard card)
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } host ||
-            (_shell?.Snackbars ?? _services.GetService<SnackbarQueue>()) is not { } messages)
+            Messages is not { } messages)
             return;
         var actions = _actions;
         var copy = card.Primary;

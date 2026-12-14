@@ -20,9 +20,9 @@ namespace PocketMusic.Search;
 internal static class NetworkTrackMenu
 {
     /// <summary>
-    /// Does what the button of a row shows: downloads, plays the downloaded track, or opens what waits for the owner.
+    /// Does what the button of a row shows: downloads, plays the downloaded track, asks for the choice, or opens the download in the list.
     /// </summary>
-    internal static void Act(Control anchor, TrackCard card, NetworkDownloadState state, NetworkSearchActions? network, SnackbarQueue messages, Action<long> play)
+    internal static void Act(Control anchor, TrackCard card, NetworkDownloadState state, NetworkSearchActions? network, SnackbarQueue? messages, Action<long> play)
     {
         switch (state.Phase)
         {
@@ -36,8 +36,8 @@ internal static class NetworkTrackMenu
             case NetworkPhase.Held when state.JobId is { } held:
                 network?.AskMobile(held);
                 break;
-            case NetworkPhase.Blocked:
-                network?.OpenDownloads();
+            case NetworkPhase.Waiting or NetworkPhase.Downloading or NetworkPhase.Blocked:
+                network?.OpenDownloads(state.JobId);
                 break;
             case NetworkPhase.Done when state.TrackId is { } track:
                 play(track);
@@ -72,9 +72,9 @@ internal static class NetworkTrackMenu
             [actions], host, messages, fallback: NetworkTrackRow.Placeholder(copy.Raw), loadCover: loadCover));
     }
 
-    private static void Run(Func<Task> work, SnackbarQueue messages) => _ = GuardAsync(work, messages);
+    private static void Run(Func<Task> work, SnackbarQueue? messages) => _ = GuardAsync(work, messages);
 
-    private static async Task GuardAsync(Func<Task> work, SnackbarQueue messages)
+    private static async Task GuardAsync(Func<Task> work, SnackbarQueue? messages)
     {
         try
         {
@@ -82,7 +82,7 @@ internal static class NetworkTrackMenu
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
         {
-            messages.Show(new SnackbarMessage(Strings.LibActionFailed));
+            messages?.Show(new SnackbarMessage(Strings.LibActionFailed));
             Ui.Service<ILoggerFactory>()?.CreateLogger(typeof(NetworkTrackMenu)).LogWarning(ex, "An action of a track from the network failed.");
         }
     }
