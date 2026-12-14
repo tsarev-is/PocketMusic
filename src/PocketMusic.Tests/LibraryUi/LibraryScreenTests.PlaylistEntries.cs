@@ -55,6 +55,36 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task FinishingAnAddAfterBackLeavesThePlaylistOpen()
+    {
+        await using var h = Start();
+        var id = await actions.Playlists.CreateAsync("Night", [1]);
+        h.Navigator.Open(new PlaylistRef(id));
+        var playlist = h.Shell.SelectedTab.Stack.Top;
+        h.Click(Button(Screen(h), "Добавить треки"));
+        var picker = Screen(h);
+        CheckBox? check = null;
+        ShellHarness.PumpUntil(() => (check = Find<CheckBox>(picker, c => c.Tag is ListRow { Id: 2 })) != null);
+        check!.IsChecked = true;
+        using var release = new ManualResetEventSlim();
+        var pending = h.Library.Writer.ExecuteAsync(_ =>
+        {
+            if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+        });
+        try
+        {
+            h.Click(Button(picker, "Добавить (1)"));
+            h.Shell.HandleBack();
+            Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(playlist));
+        }
+        finally { release.Set(); }
+        await pending;
+        ShellHarness.PumpUntil(() => h.Snackbars.Current?.Text.Contains("Night") == true);
+        Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(playlist));
+        Assert.That(await actions.Playlists.ItemsAsync(id), Has.Count.EqualTo(2));
+    }
+
+    [AvaloniaTest]
     public async Task PlaylistRefreshKeepsTheVisibleOccurrenceOfARepeatedTrack()
     {
         await using var h = Start(48, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute("""

@@ -143,13 +143,17 @@ public sealed partial class LibraryScreen
 
             var button = Ui.Button(label, () => actions.Run(async () =>
             {
+                var stack = navigation;
+                var page = stack?.Top;
                 var ids = (await actions.Catalogue.List(model.MakeSpec() with { Query = "" }).IdsAsync()).Where(picked.Contains).ToList();
                 var result = await actions.Playlists.AddAsync(add.PlaylistId, ids);
-                var stack = actions.Shell?.SelectedTab.Stack;
-                if (result.Added > 0 && stack is { CanPop: true } && stack.Pages[^2].ViewModel is LibraryScreenModel previous &&
-                    previous.Target == new PlaylistRef(add.PlaylistId))
-                    previous.RevealAddedTracks = true;
-                stack?.Pop();
+                if (stack is { CanPop: true } && stack.Top == page && stack.Top.ViewModel == model)
+                {
+                    if (result.Added > 0 && stack.Pages[^2].ViewModel is LibraryScreenModel previous &&
+                        previous.Target == new PlaylistRef(add.PlaylistId))
+                        previous.RevealAddedTracks = true;
+                    stack.Pop();
+                }
                 actions.PlaylistSheets.Added(add.PlaylistId, add.Name, result, true);
             }), "primary");
             button.HorizontalAlignment = HorizontalAlignment.Stretch;

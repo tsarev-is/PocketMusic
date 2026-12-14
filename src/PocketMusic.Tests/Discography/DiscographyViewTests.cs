@@ -781,6 +781,32 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    public async Task SelectingASectionSkipsAnAlbumCompletedSinceItWasShown()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(2);
+        CatalogFixture(rig, [edition]);
+        var artist = new DiscographyArtist(edition.Artist, NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        await using var view = new Screen(rig);
+        var model = view.Pages.Artist(artist);
+        await model.AttachAsync();
+        try
+        {
+            model.EnterSelection();
+            var section = model.Shown;
+            Assert.That(section.Single().Complete, Is.False);
+            await rig.SeedAlbumAsync(edition, 2);
+            await model.RefreshLocalAsync(hydrate: true);
+            Assert.That(model.Rows.Single().Complete, Is.True);
+
+            await model.SelectAllAsync(false, false, section);
+            Assert.That(model.Selected, Is.Empty);
+        }
+        finally { model.Detach(); }
+    }
+
+    [AvaloniaTest]
     public async Task EstimatesContinuePastFailuresAndRememberHowEachAlbumWasSelected()
     {
         await using var rig = await DiscographyRig.CreateAsync();

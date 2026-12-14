@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Adding tracks to a playlist leaves the page you switched to open. Selecting a section of an artist’s releases skips albums that finished downloading while you were choosing.
 - If you return tracks from a hidden album and tap Undo, the album stays hidden, including tracks added later.
 - Editing a playlist clears the selection from a search, so removing matches cannot remove the whole list. Closing the editor while it opens keeps the description.
 - Hearts, «Никогда» and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
