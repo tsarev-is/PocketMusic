@@ -49,6 +49,20 @@ public sealed class MiniPlayerViewTests
     }
 
     [AvaloniaTest]
+    public async Task HidingEveryTrackOfTheQueue_ClosesNowPlaying_AndTakesTheMiniPlayerAway()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        shell.Shell.OpenNowPlaying();
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
+
+        shell.Playback.Engine.OnLibraryChange(new([.. shell.Session.Queue.Entries.Select(entry => entry.TrackId)], PocketMusic.Core.Library.LibraryChangeKind.Hidden));
+        ShellHarness.PumpUntil(() => !shell.Shell.IsNowPlayingOpen);
+
+        Assert.That((shell.Shell.IsNowPlayingOpen, shell.Shell.MiniPlayer!.IsVisible), Is.EqualTo((false, false)));
+    }
+
+    [AvaloniaTest]
     public async Task PlayPause_MorphsTheButton_AndSendsTheCommand()
     {
         await using var shell = ShellHarness.Create();
