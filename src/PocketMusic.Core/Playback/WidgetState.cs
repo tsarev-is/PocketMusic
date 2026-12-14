@@ -6,7 +6,7 @@ namespace PocketMusic.Core.Playback;
 /// The launcher projection of playback. Position changes do not affect its equality.
 /// </summary>
 /// <param name="TrackId">
-/// The selected library track, absent for previews and the empty state.
+/// The selected track, absent when the queue is empty or another source plays.
 /// </param>
 /// <param name="Title">
 /// The displayed title, or null to show the empty prompt.
@@ -47,10 +47,10 @@ public sealed record WidgetState(long? TrackId, string? Title, string? Artist, s
     /// <summary>
     /// Whether previous can act on the displayed track.
     /// </summary>
-    public bool CanSkip => HasQueue;
+    public bool CanSkip { get; init; } = TrackId.HasValue;
 
     /// <summary>
-    /// Whether the queue goes on after the displayed track.
+    /// Whether there is another track or station to go to.
     /// </summary>
     public bool CanSkipNext { get; init; }
 
@@ -65,7 +65,7 @@ public sealed record WidgetState(long? TrackId, string? Title, string? Artist, s
     public bool OpensPlayer => Title is not null;
 
     /// <summary>
-    /// Projects the current selection without exposing the underlying queue during a preview.
+    /// Projects the current selection without exposing a saved queue behind another source.
     /// </summary>
     /// <param name="state">
     /// Current playback state.
@@ -81,10 +81,19 @@ public sealed record WidgetState(long? TrackId, string? Title, string? Artist, s
     /// </returns>
     public static WidgetState From(PlaybackState state, PlaybackTrack? track, bool? liked)
     {
-        if (state.Episode is { } episode)
-            return Empty with { Title = episode.Title, Artist = episode.Show, IsPlaying = state.IsPlaying };
-        if (state.Preview is { } preview)
-            return Empty with { Title = preview.Title, Artist = preview.Artist, IsPlaying = state.IsPlaying };
+        if (!state.IsQueueActive)
+        {
+            if (state.Radio is { } radio)
+                return Empty with
+                {
+                    Title = radio.Station.Name, Artist = radio.NowPlaying?.Display, IsPlaying = radio.Wanted,
+                    CanSkip = radio.CanSkip, CanSkipNext = radio.CanSkip,
+                };
+            if (state.Episode is { } episode)
+                return Empty with { Title = episode.Title, Artist = episode.Show, IsPlaying = state.IsPlaying };
+            return Empty with { Title = state.Preview?.Title, Artist = state.Preview?.Artist, IsPlaying = state.IsPlaying };
+        }
+
         if (state.Queue.Current is not { } entry)
             return Empty;
 

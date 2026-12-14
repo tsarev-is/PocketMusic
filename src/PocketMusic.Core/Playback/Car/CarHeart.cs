@@ -17,7 +17,10 @@ namespace PocketMusic.Core.Playback.Car;
 /// <param name="Repeat">
 /// The repeat mode.
 /// </param>
-public sealed record CarButtons(bool CanLike, bool Liked, bool Shuffle, RepeatMode Repeat);
+/// <param name="CanChangeModes">
+/// Whether the shuffle and repeat buttons are available.
+/// </param>
+public sealed record CarButtons(bool CanLike, bool Liked, bool Shuffle, RepeatMode Repeat, bool CanChangeModes = true);
 
 /// <summary>
 /// The ♥ of the car. Until «Любимое» is read it cannot be pressed: it would show a liked track as not liked, and a press would remove it.
@@ -60,8 +63,9 @@ public sealed class CarHeart(IFavoritesService favorites)
     /// </returns>
     public CarButtons Show(PlaybackState state)
     {
-        // A preview or a station is not the track of the queue it covers: that one is not liked from here.
-        var track = _known && state.Preview is null && state.Radio is null && state.Episode is null ? state.Queue.Current?.TrackId : null;
+        if (!state.IsQueueActive)
+            return new CarButtons(false, false, false, RepeatMode.Off, CanChangeModes: false);
+        var track = _known ? state.Queue.Current?.TrackId : null;
         return new CarButtons(track is not null, track is { } id && favorites.IsTrackFavorite(id), state.Queue.Shuffle, state.Queue.Repeat);
     }
 

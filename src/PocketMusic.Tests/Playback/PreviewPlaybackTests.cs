@@ -153,6 +153,26 @@ public sealed class PreviewPlaybackTests
     }
 
     [Test]
+    public void RescanLeavesThePausedPreviewInThePlayerUntilItIsClosed()
+    {
+        var rig = new Rig();
+        rig.StartAlbum(1);
+        rig.Player.PositionMs = 12_000;
+        rig.Engine.StartPreview(Stream);
+        rig.Player.PositionMs = 3_000;
+        rig.Engine.Pause();
+
+        rig.Engine.RecheckFiles();
+
+        Assert.That(rig.Player.Items, Is.Empty);
+        Assert.That(rig.Engine.State.Preview, Is.Not.Null);
+        Assert.That(rig.Player.PositionMs, Is.EqualTo(3_000));
+        rig.Engine.EndPreview();
+        Assert.That(rig.Player.Items[rig.Player.CurrentIndex].Entry.TrackId, Is.EqualTo(2));
+        Assert.That(rig.Player.PositionMs, Is.EqualTo(12_000));
+    }
+
+    [Test]
     public void ASecondPreviewKeepsTheFirstSnapshot()
     {
         var rig = new Rig();

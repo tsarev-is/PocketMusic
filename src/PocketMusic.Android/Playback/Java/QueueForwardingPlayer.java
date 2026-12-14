@@ -18,6 +18,7 @@ public final class QueueForwardingPlayer extends ForwardingSimpleBasePlayer {
     }
 
     private final QueueCommands commands;
+    private boolean queueActive = true;
     private boolean shuffle;
     private int repeat;
     private boolean stationSkips;
@@ -27,18 +28,13 @@ public final class QueueForwardingPlayer extends ForwardingSimpleBasePlayer {
         this.commands = commands;
     }
 
-    public void updateModes(boolean shuffle, int repeat) {
-        if (this.shuffle != shuffle || this.repeat != repeat) {
-            this.shuffle = shuffle;
-            this.repeat = repeat;
-            invalidateState();
-        }
-    }
-
     // A station is a single live item, for which Media3 offers no next or previous: with favourites to step to, the buttons are given
     // back so the notification, the lock screen and the car can switch stations.
-    public void updateStationSkips(boolean skips) {
-        if (stationSkips != skips) {
+    public void updateModes(boolean queueActive, boolean shuffle, int repeat, boolean skips) {
+        if (this.queueActive != queueActive || this.shuffle != shuffle || this.repeat != repeat || stationSkips != skips) {
+            this.queueActive = queueActive;
+            this.shuffle = shuffle;
+            this.repeat = repeat;
             stationSkips = skips;
             invalidateState();
         }
@@ -47,14 +43,16 @@ public final class QueueForwardingPlayer extends ForwardingSimpleBasePlayer {
     @Override
     protected State getState() {
         State state = super.getState();
-        State.Builder builder = state.buildUpon().setShuffleModeEnabled(shuffle).setRepeatMode(repeat);
-        if (stationSkips) {
-            builder.setAvailableCommands(state.availableCommands.buildUpon()
-                    .addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
-                            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                    .build());
+        Player.Commands.Builder available = state.availableCommands.buildUpon();
+        if (!queueActive) {
+            available.remove(Player.COMMAND_SET_REPEAT_MODE).remove(Player.COMMAND_SET_SHUFFLE_MODE);
         }
-        return builder.build();
+        if (stationSkips) {
+            available.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM);
+        }
+        return state.buildUpon().setAvailableCommands(available.build()).setShuffleModeEnabled(queueActive && shuffle)
+                .setRepeatMode(queueActive ? repeat : Player.REPEAT_MODE_OFF).build();
     }
 
     @Override

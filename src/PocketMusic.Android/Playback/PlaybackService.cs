@@ -925,6 +925,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         if (_session is null || _buttons == buttons)
             return;
         _buttons = buttons;
+        if (!buttons.CanChangeModes)
+        {
+            SessionButtons.Clear(_session);
+            return;
+        }
         SessionButtons.Show(_session, buttons.CanLike, buttons.Liked, buttons.Liked ? CarTexts.Unlike : CarTexts.Like,
             buttons.Shuffle, buttons.Shuffle ? CarTexts.ShuffleOff : CarTexts.ShuffleOn,
             (int)buttons.Repeat, state.Queue.NextRepeat() switch
@@ -1065,8 +1070,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     {
         foreach (var forwarding in _forwarding)
         {
-            forwarding.UpdateModes(state.Queue.Shuffle, (int)state.Queue.Repeat);
-            forwarding.UpdateStationSkips(state.Episode is not null || state.Radio is { CanSkip: true });
+            forwarding.UpdateModes(state.IsQueueActive, state.Queue.Shuffle, (int)state.Queue.Repeat,
+                state.Episode is not null || state.Radio is { CanSkip: true });
         }
         ShowButtons(state);
         _stream.Publish(sender, state);

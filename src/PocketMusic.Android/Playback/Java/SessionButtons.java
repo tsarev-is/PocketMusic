@@ -6,6 +6,7 @@ import androidx.media3.session.CommandButton;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.SessionCommand;
 import java.util.Arrays;
+import java.util.Collections;
 
 /**
  * The buttons beside the transport: the heart, shuffle and repeat. They are session commands, because Media3 shows only those in the
@@ -17,6 +18,10 @@ public final class SessionButtons {
     public static final String REPEAT = "com.pocketmusic.playback.REPEAT";
 
     private SessionButtons() {}
+
+    public static void clear(MediaSession session) {
+        session.setMediaButtonPreferences(Collections.emptyList());
+    }
 
     public static void show(MediaSession session, boolean canLike, boolean liked, String likeName, boolean shuffle, String shuffleName,
             int repeat, String repeatName) {
