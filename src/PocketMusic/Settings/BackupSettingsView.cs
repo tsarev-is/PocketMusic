@@ -15,7 +15,7 @@ namespace PocketMusic.Settings;
 internal sealed class BackupSettingsView : SettingsPageView
 {
     private readonly SettingsRow _runBackup, _setPassword, _privateSwitch, _changePassword;
-    private readonly ProgressBar _backupProgress = new() { Maximum = 1, Margin = new Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 8) };
+    private readonly ProgressIndicator _backupProgress = new() { ShowsLabel = false, Margin = new Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 8) };
     private readonly StackPanel _openStatus = new();
     private readonly StackPanel _privateStatus = new();
 
@@ -31,7 +31,6 @@ internal sealed class BackupSettingsView : SettingsPageView
             () => OpenPassword(false, _changePassword!.FocusTarget)) { OpensPage = true };
         var restore = new SettingsRow(Strings.SettingsRestore, Strings.SettingsAction, async () => await Model.OpenRestoreAsync())
             { OpensPage = true };
-        AutomationProperties.SetName(_backupProgress, Strings.SettingsRunningBackup);
         Content = SettingsLayout.CardPage(Strings.SettingsBackups,
             new SettingsCard(_openStatus, _privateStatus, _runBackup, _backupProgress),
             new SettingsCard(_setPassword, _privateSwitch, _changePassword),
@@ -50,8 +49,7 @@ internal sealed class BackupSettingsView : SettingsPageView
         _runBackup.IsEnabled = !running;
         _runBackup.Value = running ? Strings.SettingsRunningBackup : null;
         _backupProgress.IsVisible = running;
-        _backupProgress.IsIndeterminate = Model.BackupProgress is null;
-        _backupProgress.Value = Model.BackupProgress ?? 0;
+        if (running) _backupProgress.ReportFraction(Strings.SettingsRunningBackup, Model.BackupProgress);
         UpdateStatus(_openStatus, Strings.SettingsOpenBackup, SnapshotPart.Open);
         UpdateStatus(_privateStatus, Strings.SettingsPrivateStatus, SnapshotPart.Private);
     }

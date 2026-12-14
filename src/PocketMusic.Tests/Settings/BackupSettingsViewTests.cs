@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
@@ -83,10 +84,17 @@ public sealed class BackupSettingsViewTests
         var window = DesignTestApp.Show(page);
         try
         {
+            var progress = page.GetVisualDescendants().OfType<ProgressIndicator>().Single();
+            List<string> announced = [];
+            progress.Announced += announced.Add;
+            Assert.That(progress.IsVisible, Is.False);
             var running = fixture.Model.MakeBackupAsync();
             await fixture.Model.MakeBackupAsync();
             Assert.That(fixture.Backup.Calls, Is.EqualTo(1));
             Assert.That(Row(page, "Сделать сейчас").Value, Is.EqualTo("Создаётся копия…"));
+            ShellHarness.PumpUntil(() => AutomationProperties.GetName(progress) == "Создаётся копия…, 10%");
+            Assert.That(progress.IsVisible, Is.True);
+            Assert.That(announced, Is.EqualTo(new[] { "Создаётся копия…, Начато" }), "the start is said, not every step");
             window.Content = new Border();
             fixture.Backup.Status[0] = new BackupPartStatus(SnapshotPart.Open, null, Success, BackupCodes.NoSpace);
             fixture.Backup.Pending.SetResult(new("test", new(false, BackupCodes.NoSpace), new(false, BackupCodes.Disabled)));

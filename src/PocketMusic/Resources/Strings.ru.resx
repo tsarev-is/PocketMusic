@@ -2167,6 +2167,8 @@
   <data name="Import.ReasonZipEncrypted" xml:space="preserve"><value>Архив защищён паролем</value></data>
   <data name="Import.ReasonZipLimits" xml:space="preserve"><value>Архив превышает ограничения</value></data>
   <data name="Import.Retry" xml:space="preserve"><value>Повторить</value></data>
+  <data name="Import.SearchFailed" xml:space="preserve"><value>Не удалось просмотреть папки телефона</value></data>
+  <data name="Import.SearchHint" xml:space="preserve"><value>Поиск покажет папки с музыкой вне коллекции; если пропустить, его можно запустить позже в настройках.</value></data>
   <data name="Import.Searching" xml:space="preserve"><value>Ищем музыку на телефоне…</value></data>
   <data name="Import.SheetEmpty" xml:space="preserve"><value>Импортов пока нет</value></data>
   <data name="Import.SheetTitle" xml:space="preserve"><value>Импорт</value></data>

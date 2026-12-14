@@ -2150,6 +2150,8 @@
   <data name="Import.ReasonZipEncrypted" xml:space="preserve"><value>Archive is password-protected</value></data>
   <data name="Import.ReasonZipLimits" xml:space="preserve"><value>Archive exceeds the limits</value></data>
   <data name="Import.Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Import.SearchFailed" xml:space="preserve"><value>Couldn't look through the folders of the phone</value></data>
+  <data name="Import.SearchHint" xml:space="preserve"><value>The search shows folders with music outside your collection; if you skip it, you can run it later in Settings.</value></data>
   <data name="Import.Searching" xml:space="preserve"><value>Looking for music on the phone…</value></data>
   <data name="Import.SheetEmpty" xml:space="preserve"><value>No imports yet</value></data>
   <data name="Import.SheetTitle" xml:space="preserve"><value>Import</value></data>
