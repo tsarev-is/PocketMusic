@@ -300,7 +300,7 @@ internal sealed partial class DiscographyAlbumView : Grid
         _pages = pages;
         Name = "NetworkAlbum";
         RowDefinitions = new("Auto,*");
-        this.Place(NetworkPageParts.Header(model.Target.Release.Title, pages.Shell, ShowAlbumMenu), 0);
+        this.Place(NetworkPageParts.Header(model.Target.Release.Title, pages.Shell, () => Run(ShowAlbumMenuAsync)), 0);
         var scroll = new ScrollViewer { Content = _body };
         this.Place(scroll, 0, 1);
         _rows.ShiftedAbove += ShiftAbove;
@@ -331,7 +331,7 @@ internal sealed partial class DiscographyAlbumView : Grid
         Render();
     }
 
-    private void ShowAlbumMenu()
+    private async Task ShowAlbumMenuAsync()
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } host)
             return;
@@ -366,8 +366,17 @@ internal sealed partial class DiscographyAlbumView : Grid
         if (address is not null)
             actions.Add(new(OnlineSearchTexts.OpenIn(name), Icons.ChevronRight, () => { _pages.OpenSource(address); return null; }));
         actions.Add(FindElsewhere.Action(SearchIntent.Album(artist, title, origin), _pages.Shell));
-        host.Show(ActionMenu.Create(title, artist, null, [actions], host, _pages.Messages,
-            edition is null ? ArtworkPlaceholders.ForAlbum(artist, title) : Placeholder(edition)));
+        var cover = await MenuCoverAsync();
+        if (!this.IsAttachedToVisualTree())
+        {
+            cover?.Dispose();
+            return;
+        }
+
+        var sheet = ActionMenu.Create(title, artist, cover, [actions], host, _pages.Messages,
+            edition is null ? ArtworkPlaceholders.ForAlbum(artist, title) : Placeholder(edition));
+        sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
+        host.Show(sheet);
     }
 
     private void OnLibrary(object? sender, PocketMusic.Core.Library.LibraryChange change) => Dispatcher.UIThread.Post(() =>

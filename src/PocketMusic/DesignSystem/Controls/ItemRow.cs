@@ -48,6 +48,8 @@ internal sealed class ItemRow : Grid
             VerticalAlignment = VerticalAlignment.Center,
             Children = { Ui.Text(title, "Headline", 2), wrapSubtitle ? Ui.Paragraph(subtitle, "Subhead") : Ui.Text(subtitle, "Subhead", 2) },
         };
+        // Without a second line the title stands against the middle of the picture.
+        labels.Children[1].IsVisible = subtitle.Length > 0;
         if (badge is not null) labels.Children.Add(Ui.Badge(badge));
         face.Place(labels, 1);
         return face;

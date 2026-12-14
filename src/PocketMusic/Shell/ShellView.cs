@@ -116,6 +116,8 @@ public sealed class ShellView : UserControl, IShellSurface
         // The row menu is modal over the sheet of the queue the way a sheet is over the page: the host shows the screen reader
         // only the open menu, and the sheet under it is out of reach of touch.
         _rowSheets.Page = _sheets;
+        // The page of the car is plain from edge to edge, behind the bars of the system too.
+        _carLayer.Role(BackgroundProperty, "Bg.Base");
         Content = new Grid { Children = { new AmbientBackground(Ui.Ambient), _rowSheets, _carLayer, _aboveSheets } };
         _rowSheets.Closed += _ => LastQueueRowMenu = null;
         _insets.Changed += ApplyInsets;

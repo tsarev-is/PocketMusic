@@ -15,6 +15,7 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Text;
 using PocketMusic.Settings;
+using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem;
 using PocketMusic.Discography;
@@ -138,9 +139,9 @@ public sealed class DownloadsView : Grid
         var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
         if (model.Recheck is { } recheck)
             content.Children.Add(_recheck = WishlistRecheckControls.Header(recheck));
-        _findAll = Ui.Button(Strings.Wishlist_FindAll, () => _ = model.FindAllWishlistAsync(), "link");
+        _findAll = Ui.Button(Strings.Wishlist_FindAll, () => _ = model.FindAllWishlistAsync(), "secondary");
         _downloadAll = Ui.Button(Strings.Wishlist_DownloadAll, () => _ = DownloadAllWishedAsync(), "secondary");
-        _wishlistActions = new WrapPanel { Name = "WishlistActions", Margin = new Thickness(16, 0), ItemSpacing = 12, Children = { _findAll, _downloadAll } };
+        _wishlistActions = new WrapPanel { Name = "WishlistActions", Margin = new Thickness(16, 0), ItemSpacing = 8, Children = { _findAll, _downloadAll } };
         // As the list of the downloads: only the rows in sight exist, and a nightly check of one wish changes its row alone.
         _wishlist = new ItemsControl
         {
@@ -248,15 +249,13 @@ public sealed class DownloadsView : Grid
         var title = Ui.Text(row.Title, "Headline", 2);
         var subtitle = Ui.Text(row.Subtitle, "Subhead");
         var status = Ui.Text(row.Status, "Caption", 2);
-        var description = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Margin = new Thickness(16, 4, 0, 0),
-            Children = { title, subtitle, status },
-        };
-        var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(row.Item), "link");
-        find.Margin = new Thickness(16, 0, 0, 0);
+        foreach (var text in new[] { subtitle, status })
+            text.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        var description = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, IsHitTestVisible = false, Margin = new Thickness(16, 8, 0, 0) };
+        description.Place(new Artwork(48, 8) { Fallback = Fallback(row.Item), VerticalAlignment = VerticalAlignment.Center }, 0);
+        description.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, subtitle, status } }, 1);
+        var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(row.Item), "chip");
+        find.Margin = new Thickness(76, 0, 0, 0);
         var more = Ui.IconButton(Icons.MoreVert, row.Title + ": " + PocketMusic.Search.OnlineSearchTexts.Actions, () => OpenWishlistMenu(row.Item));
         more.Name = "WishedMenu." + id;
         var line = new ItemRow(row.Title, () => OpenWishlistMenu(row.Item), description, more, find)
@@ -280,6 +279,8 @@ public sealed class DownloadsView : Grid
             AutomationProperties.SetName(line.Surface, name);
         }
     }
+
+    private static PlaceholderArt Fallback(WishlistItem item) => ArtworkPlaceholders.ForAlbum(item.Artist, item.Title);
 
     private void OpenWishlistMenu(PocketMusic.Core.Acquisition.WishlistItem item)
     {
@@ -308,7 +309,7 @@ public sealed class DownloadsView : Grid
             _ = RemoveWishedAsync(item, messages);
             return null;
         }, true, true));
-        host.Show(ActionMenu.Create(item.Title, item.Artist ?? "", null, [actions], host, messages));
+        host.Show(ActionMenu.Create(item.Title, item.Artist ?? "", null, [actions], host, messages, Fallback(item)));
     }
 
     private static string ModeText(WishlistMode mode) => mode == WishlistMode.Better ? RecheckTexts.Better : RecheckTexts.Any;

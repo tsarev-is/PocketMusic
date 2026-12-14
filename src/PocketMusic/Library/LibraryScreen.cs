@@ -345,6 +345,7 @@ public sealed partial class LibraryScreen : Grid
             {
                 if (model.Target is not AddTracksRef) header.Place(SearchButton(), 2);
                 if (owner != null) header.Place(Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore), 3);
+                else if (SelectsFromHeader && !model.Selecting) header.Place(Ui.IconButton(Icons.CheckCircle, Strings.LibSelect, () => SelectRows()), 3);
             }
             top.Children.Add(header);
         }
@@ -474,6 +475,9 @@ public sealed partial class LibraryScreen : Grid
         return line;
     }
 
+    // These pages have no sorting and no filters: the choice of rows stands beside the search, not alone in a line of its own.
+    private bool SelectsFromHeader => model.Target is RecentlyAddedRef or RecentlyPlayedRef;
+
     private void BuildTools()
     {
         tools.Children.Clear();
@@ -511,7 +515,7 @@ public sealed partial class LibraryScreen : Grid
             }
             if (model.RootSection == Section.Albums)
                 Add(Ui.IconButton(Icons.Album, Strings.LibView, () => Change(spec.State with { Grid = !spec.State.Grid })));
-            if (spec.Section is Section.Albums or Section.Tracks && model.Target is not (AlbumRef or ArtistRef or FavoritesRef))
+            if (spec.Section is Section.Albums or Section.Tracks && model.Target is not (AlbumRef or ArtistRef or FavoritesRef) && !SelectsFromHeader)
                 Add(Ui.IconButton(Icons.CheckCircle, Strings.LibSelect, () => SelectRows()));
             letterButton = Ui.IconButton(Icons.Sort, Strings.LibGoToLetter, () =>
                 actions.Choices(Strings.LibGoToLetter, buckets.Select(pair => (pair.Key, (Action)(() => Jump(pair.Value))))));
