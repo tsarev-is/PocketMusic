@@ -63,6 +63,8 @@ internal sealed class FakeNetworkPlayback : INetworkPlayback
 
     public bool CanPlay(string id) => !Broken.Contains(id) && Refusal == NetworkTrackRefusal.None;
 
+    public bool IsWhole(string id) => false;
+
     public void Follow(string? current, string? next)
     {
         if (Followed.Count == 0 || Followed[^1] != (current, next))
