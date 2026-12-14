@@ -291,6 +291,18 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     }
 
     /// <summary>
+    /// Reads the requested jobs in one snapshot, including the candidates used by the choice sheet.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<long, DownloadJob>> GetByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken token = default)
+    {
+        if (ids.Count == 0) return new Dictionary<long, DownloadJob>();
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"SELECT {Columns} FROM download_job WHERE id IN (SELECT value FROM json_each(@ids))",
+            Map, ("@ids", Sql.IdArray(ids))).ToDictionary(job => job.Id), token).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Reads one job.
     /// </summary>
     /// <param name="id">

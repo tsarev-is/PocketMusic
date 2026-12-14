@@ -418,6 +418,69 @@ public sealed class OnlineRowViewTests
     }
 
     [AvaloniaTest]
+    public async Task SearchRefreshReadsAllActiveJobsInOneQueryAndRetiresFinishedOnes()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        scene.Source.Results = _ =>
+        [
+            Raws.Track("vid00000001", "Creep", "Radiohead", durationMs: 239_000),
+            Raws.Track("vid00000002", "Airbag", "Radiohead", durationMs: 284_000),
+        ];
+        await scene.SearchAsync();
+        scene.Until(() => scene.Row("vid00000002") is not null);
+        var first = scene.Row("vid00000001")!.Card;
+        var second = scene.Row("vid00000002")!.Card;
+        await scene.Actions.DownloadAsync(first.Primary);
+        await scene.Actions.DownloadAsync(second.Primary);
+        var one = scene.Actions.JobOf(first)!.Id;
+        var two = scene.Actions.JobOf(second)!.Id;
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using (var reader = downloads.Library.Database.OpenConnection())
+        {
+            SQLitePCL.raw.sqlite3_trace(reader.Handle, (object _, string sql) =>
+            {
+                if (sql.Contains("FROM download_job", StringComparison.OrdinalIgnoreCase)) reads.Enqueue(sql);
+            }, null);
+        }
+        await downloads.Store.ApplyAsync(one, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4242 });
+        scene.Until(() => scene.Actions.StateOf(first).Phase == NetworkPhase.Done);
+        Assert.That(reads, Has.Count.EqualTo(1));
+        Assert.That(scene.Actions.JobOf(first), Is.Null);
+        reads.Clear();
+        await downloads.Store.ApplyAsync(two, DownloadTrigger.WaitForUser, DownloadReason.LowSpace);
+        scene.Until(() => scene.Actions.StateOf(second).Phase == NetworkPhase.Blocked);
+        Assert.That(reads, Has.Count.EqualTo(1));
+        Assert.That(scene.Actions.StateOf(first).TrackId, Is.EqualTo(4242));
+    }
+
+    [AvaloniaTest]
+    public async Task ARemovedJobLeavesSearchWhileAFinishedCopyStillPlays()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        scene.Source.Results = _ =>
+        [
+            Raws.Track("vid00000001", "Creep", "Radiohead", durationMs: 239_000),
+            Raws.Track("vid00000002", "Airbag", "Radiohead", durationMs: 284_000),
+        ];
+        await scene.SearchAsync();
+        scene.Until(() => scene.Row("vid00000002") is not null);
+        var first = scene.Row("vid00000001")!.Card;
+        var second = scene.Row("vid00000002")!.Card;
+        await scene.Actions.DownloadAsync(first.Primary);
+        await scene.Actions.DownloadAsync(second.Primary);
+        var one = scene.Actions.JobOf(first)!.Id;
+        var two = scene.Actions.JobOf(second)!.Id;
+        await downloads.Store.ApplyAsync(one, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4242 });
+        scene.Until(() => scene.Actions.StateOf(first).Phase == NetworkPhase.Done);
+        await downloads.Store.RemoveAsync([one, two]);
+        scene.Until(() => scene.Actions.StateOf(second).Phase == NetworkPhase.Idle);
+        Assert.That(scene.Actions.StateOf(first).TrackId, Is.EqualTo(4242));
+        Assert.That(scene.Actions.JobOf(second), Is.Null);
+    }
+
+    [AvaloniaTest]
     public async Task Download_AWaitForSpaceIsNotAQuestionAndTheTapOpensTheDownloads()
     {
         await using var downloads = await DownloadHarness.CreateAsync();

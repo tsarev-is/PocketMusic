@@ -829,6 +829,13 @@ public sealed partial class LibraryScreenTests
 
         internal int Looks { get; private set; }
 
+        public Task<IReadOnlyDictionary<long, DownloadJob>> DownloadsAsync(IReadOnlyCollection<long> jobIds)
+        {
+            Looks++;
+            return Task.FromResult<IReadOnlyDictionary<long, DownloadJob>>(Job is { } job
+                ? jobIds.ToDictionary(id => id, _ => job) : new Dictionary<long, DownloadJob>());
+        }
+
         public Task<DownloadJob?> DownloadOfAsync(ReleaseOffer offer)
         {
             Looks++;
