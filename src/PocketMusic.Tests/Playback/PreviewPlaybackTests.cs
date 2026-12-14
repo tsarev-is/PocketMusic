@@ -25,13 +25,15 @@ public sealed class PreviewPlaybackTests
 
         public Snapshots Store { get; } = new();
 
+        public Catalogue Catalogue { get; } = new();
+
         public PlaybackCoordinator Engine { get; }
 
         public List<PlaybackMessage> Messages { get; } = [];
 
         public Rig(int tracks = 3)
         {
-            Engine = new PlaybackCoordinator(Player, new Catalogue(), null, Store, Clock, NullLogger<PlaybackCoordinator>.Instance, previewMarker: Marker);
+            Engine = new PlaybackCoordinator(Player, Catalogue, null, Store, Clock, NullLogger<PlaybackCoordinator>.Instance, previewMarker: Marker);
             Engine.Message += (_, message) => Messages.Add(message);
             Tracks = Enumerable.Range(1, tracks).Select(i => (long)i).ToArray();
         }
@@ -170,6 +172,24 @@ public sealed class PreviewPlaybackTests
         rig.Engine.EndPreview();
         Assert.That(rig.Player.Items[rig.Player.CurrentIndex].Entry.TrackId, Is.EqualTo(2));
         Assert.That(rig.Player.PositionMs, Is.EqualTo(12_000));
+    }
+
+    [Test]
+    public void RestoredAccessDuringAPreviewDoesNotPauseTheAlbumOnTheNextScan()
+    {
+        var rig = new Rig();
+        rig.StartAlbum();
+        rig.Catalogue.CanReadFiles = false;
+        rig.Engine.OnPlayerError(PlaybackIssue.FileMissing);
+        rig.Engine.StartPreview(Stream);
+        rig.Catalogue.CanReadFiles = true;
+        rig.Engine.RecheckFiles();
+        Assert.That(rig.Player.Items, Is.Empty);
+
+        rig.Engine.EndPreview();
+        rig.Engine.Play();
+        rig.Engine.RecheckFiles();
+        Assert.That(rig.Player.IsPlaying, Is.True);
     }
 
     [Test]
@@ -456,7 +476,7 @@ public sealed class PreviewPlaybackTests
 
     private sealed class Catalogue : IPlaybackCatalogue
     {
-        public bool CanReadFiles => true;
+        public bool CanReadFiles { get; set; } = true;
 
         public IReadOnlySet<long> ExcludedTracks() => new HashSet<long>();
 

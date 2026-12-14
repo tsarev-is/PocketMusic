@@ -1263,18 +1263,14 @@ public sealed partial class PlaybackCoordinator
             : _issues.Clear();
         _reported.Clear();
         _allMissing = false;
-        if (!IsQueueActive)
-        {
-            Publish();
-            return;
-        }
-
         if (_pausedForAccess)
         {
+            // A preview will restore the queue itself. A later scan must not pause the music again.
             _pausedForAccess = false;
-            StartCurrent(_position, play: false);
+            if (IsQueueActive)
+                StartCurrent(_position, play: false);
         }
-        else if (!_player.IsPlaying && _window.Items.IsEmpty)
+        else if (IsQueueActive && !_player.IsPlaying && _window.Items.IsEmpty)
         {
             PrimeWindow();
             Install(PlaybackWindow.Create(_queue, Resolve), _position, reset: true);

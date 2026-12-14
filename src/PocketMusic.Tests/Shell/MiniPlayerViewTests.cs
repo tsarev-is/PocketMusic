@@ -349,7 +349,7 @@ public sealed class MiniPlayerViewTests
     }
 
     [AvaloniaTest]
-    public void PreviewErrorsReachThePreviewControllerWithoutAQueueSnackbar()
+    public void PreviewErrorsDoNotInterruptRecoveryOrShowAQueueSnackbar()
     {
         var playback = new CoordinatorPlayback(3);
         playback.StartAlbum(1);
