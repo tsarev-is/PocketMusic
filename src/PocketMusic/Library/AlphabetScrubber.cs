@@ -20,7 +20,7 @@ internal sealed class AlphabetScrubber : Grid
     private bool held;
     private int index = -1;
 
-    public AlphabetScrubber(IReadOnlyDictionary<string, int> buckets, Action<int> jump, IHaptics? feedback, ISystemGestureInsets? insets)
+    public AlphabetScrubber(Control list, IReadOnlyDictionary<string, int> buckets, Action<int> jump, IHaptics? feedback, ISystemGestureInsets? insets)
     {
         ColumnDefinitions = new("64,48");
         MinHeight = 64;
@@ -36,7 +36,13 @@ internal sealed class AlphabetScrubber : Grid
         sample.IsVisible = false;
         this.Place(sample, 0);
         this.Place(rail, 1);
-        void Insets(object? sender, EventArgs args) => Margin = new(0, 0, Math.Max(24, insets?.Current.Right ?? 0), 0);
+        void Insets(object? sender, EventArgs args)
+        {
+            // Reserve the touch area for the lifetime of the rail, including while its letters fade out.
+            var right = insets?.Current.Right ?? 0;
+            Margin = new(0, 0, right, 0);
+            list.Margin = new(0, 0, right + ColumnDefinitions[1].Width.Value, 0);
+        }
         AttachedToVisualTree += (_, _) => { Insets(null, EventArgs.Empty); if (insets != null) insets.Changed += Insets; Reveal(); };
         DetachedFromVisualTree += (_, _) => { timer.Stop(); if (insets != null) insets.Changed -= Insets; };
         timer.Tick += (_, _) => { timer.Stop(); if (!held) IsVisible = false; };

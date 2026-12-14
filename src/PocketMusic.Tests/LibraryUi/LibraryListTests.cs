@@ -114,6 +114,25 @@ public sealed class LibraryListTests
         Assert.That(ids, Is.EqualTo(new[] { 5L, 2L, 8L, 11L }), "the album plays in the order it is shown");
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AlbumExpansionMatchesTheIndividualListsInTheirFirstOrder(bool playable)
+    {
+        await UiCollection.Seed(lib);
+        await lib.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE track SET track_no=NULL,disc_no=NULL WHERE id IN (2,4,10,14);
+            UPDATE track SET track_no=0 WHERE id=5;
+            UPDATE track SET hidden_at=1 WHERE id=11;
+            DELETE FROM track_file WHERE track_id=7;
+            UPDATE release SET hidden_at=1 WHERE id=3;
+            """));
+        long[] albums = [2, 1, 3, 1, 2];
+        var expected = new List<long>();
+        foreach (var album in albums)
+            expected.AddRange(await catalog.List(new(Section.Tracks, new(ListSort.Position), Album: album)).IdsAsync(playable));
+        Assert.That(await catalog.TrackIdsForAlbumsAsync(albums, playable), Is.EqualTo(expected.Distinct()));
+    }
+
     [Test]
     public async Task HiddenTracksOfAnAlbumAreAListOfTheirOwn_AndTheAlbumIsReadAlsoWithoutVisibleOnes()
     {
@@ -311,6 +330,22 @@ public sealed class LibraryListTests
                 ? char.ToUpperInvariant(row.Initial).ToString() : "#")
             .ToDictionary(group => group.Key, group => group.First().Index);
         Assert.That(await list.BucketsAsync(), Is.EqualTo(expected));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LettersFollowTheSortStemEvenAfterAnArticleOrPunctuation(bool descending)
+    {
+        await UiCollection.Seed(lib, 5);
+        await lib.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE track SET title_norm=CASE id WHEN 1 THEN 'the beatles' WHEN 2 THEN 'a cat'
+                WHEN 3 THEN '(wrong)' WHEN 4 THEN 'the tea' ELSE 'эхо' END
+            """));
+        var list = catalog.List(new(Section.Tracks, new(ListSort.Name, descending)));
+        string[] letters = ["Э", "#", "B", "C", "T"];
+        var buckets = await list.BucketsAsync();
+        Assert.That(buckets.Keys, Is.EqualTo(descending ? letters.Reverse() : letters));
+        Assert.That(buckets.Values, Is.EqualTo(Enumerable.Range(0, letters.Length)));
     }
 
     [Test]

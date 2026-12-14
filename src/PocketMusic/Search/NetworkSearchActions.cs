@@ -92,7 +92,9 @@ public sealed class NetworkSearchActions : IDisposable
     private readonly TimeProvider _time;
     private readonly Dictionary<string, long> _jobs = [];
     private readonly Dictionary<long, DownloadJob> _snapshot = [];
-    private bool _refreshing;
+    private readonly Dictionary<string, NetworkDownloadState> _completed = [];
+    private Task? _refresh;
+    private bool _disposed;
     private bool _refreshAgain;
 
     /// <summary>
@@ -215,6 +217,7 @@ public sealed class NetworkSearchActions : IDisposable
         {
             if (_jobs.TryGetValue(copy.Ref, out var id) && _snapshot.TryGetValue(id, out var job))
                 return StateOf(job);
+            if (_completed.TryGetValue(copy.Ref, out var completed)) return completed;
         }
 
         return NetworkDownloadState.Idle;
@@ -300,10 +303,9 @@ public sealed class NetworkSearchActions : IDisposable
             : _trackDownloads is null || soundCloud || copy.Raw.Source is SourceIds.Bandcamp
             ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
             : await _trackDownloads.DownloadAsync(copy).ConfigureAwait(true);
+        _completed.Remove(copy.Ref);
         _jobs[copy.Ref] = id;
-        if (await _downloads.Store.GetAsync(id).ConfigureAwait(true) is { } job)
-            _snapshot[id] = job;
-        StatesChanged?.Invoke();
+        await RequestRefreshAsync();
         SayStarted(id);
     }
 
@@ -422,6 +424,7 @@ public sealed class NetworkSearchActions : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        _disposed = true;
         _downloads.Store.Changed -= OnStoreChanged;
         _preview.PendingChanged -= OnPreviewChanged;
         _preview.Unavailable -= OnUnavailable;
@@ -442,51 +445,49 @@ public sealed class NetworkSearchActions : IDisposable
     };
 
     // The store reports from any thread; the jobs and the snapshot belong to the UI thread.
-    private void OnStoreChanged() => UiThread.Run(RequestRefresh);
+    private void OnStoreChanged() => UiThread.Run(() => _ = RequestRefreshAsync());
 
-    private void RequestRefresh()
+    private Task RequestRefreshAsync()
     {
-        if (_jobs.Count == 0)
-            return;
-        if (_refreshing)
-        {
-            // A change that arrives while the jobs are being read needs one more read.
-            _refreshAgain = true;
-            return;
-        }
-
-        _refreshing = true;
-        _ = RefreshAsync(_jobs.Values.ToList());
+        if (_jobs.Count == 0 || _disposed) return Task.CompletedTask;
+        _refreshAgain = true;
+        return _refresh is { IsCompleted: false } ? _refresh : _refresh = RefreshAsync();
     }
 
-    private async Task RefreshAsync(List<long> ids)
+    private async Task RefreshAsync()
     {
-        var fresh = new Dictionary<long, DownloadJob>();
-        try
+        // Several downloads can report progress in the same turn of the dispatcher.
+        await Task.Yield();
+        while (_refreshAgain && _jobs.Count > 0 && !_disposed)
         {
-            foreach (var id in ids)
+            _refreshAgain = false;
+            var requested = _jobs.ToArray();
+            IReadOnlyDictionary<long, DownloadJob> fresh;
+            try
             {
-                if (await _downloads.Store.GetAsync(id).ConfigureAwait(false) is { } job)
-                    fresh[id] = job;
+                fresh = await _downloads.Store.GetByIdsAsync(requested.Select(pair => pair.Value).Distinct().ToArray());
             }
-        }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
-        {
-            // The next change reads again.
-        }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
+            {
+                // A failed read says nothing about whether a job is still there.
+                continue;
+            }
 
-        UiThread.Run(() =>
-        {
-            foreach (var pair in fresh)
-                _snapshot[pair.Key] = pair.Value;
-            _refreshing = false;
-            StatesChanged?.Invoke();
-            if (_refreshAgain)
+            if (_disposed) return;
+            _snapshot.Clear();
+            foreach (var (copy, id) in requested)
             {
-                _refreshAgain = false;
-                RequestRefresh();
+                if (!_jobs.TryGetValue(copy, out var current) || current != id) continue;
+                if (fresh.TryGetValue(id, out var job) && !job.IsFinished)
+                {
+                    _snapshot[id] = job;
+                    continue;
+                }
+                _jobs.Remove(copy);
+                if (job?.State == DownloadState.Imported) _completed[copy] = StateOf(job);
             }
-        });
+            StatesChanged?.Invoke();
+        }
     }
 
     private void OnPreviewChanged() => UiThread.Run(() => StatesChanged?.Invoke());

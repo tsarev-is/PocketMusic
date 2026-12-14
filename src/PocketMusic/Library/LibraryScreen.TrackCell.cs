@@ -51,12 +51,13 @@ public sealed partial class LibraryScreen
             track.PlayRequested += () =>
             {
                 if (row != null && spec != null)
-                    actions.Run(() => actions.PlayAsync(spec, screen.owner?.Title ?? LibraryLabels.Section(spec.Section), row.Id));
+                    actions.Run(() => actions.PlayAsync(spec, screen.owner?.Title ?? LibraryLabels.Section(spec.Section), row.Id, startEntry: row.PlaylistEntryId));
             };
             track.HoldRequested += () =>
             {
                 if (row == null) return;
-                if (row.Status != "not_in_library" && !screen.model.Editing && spec == screen.model.MakeSpec()) screen.SelectRows(row.Id);
+                if (!screen.model.Editing && spec == screen.model.MakeSpec() && (row.Status != "not_in_library" || screen.model.EditablePlaylist))
+                    screen.SelectRows(screen.model.SelectionId(row));
                 else Menu();
             };
             track.MenuRequested += Menu;

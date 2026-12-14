@@ -20,6 +20,7 @@ internal sealed class RowWatcher
     private readonly VisibleRows _rows;
     private ShellViewModel? _shell;
     private SheetHost? _sheets;
+    private TabStack? _stack;
     private bool _attached;
 
     /// <summary>
@@ -50,6 +51,15 @@ internal sealed class RowWatcher
         _rows = new VisibleRows(clock);
         _timer.Tick += (_, _) => Observe();
         ViewLifetime.While(view, Attach, Detach);
+    }
+
+    /// <summary>
+    /// A new edition can show the same track again.
+    /// </summary>
+    internal void Reset()
+    {
+        _rows.Reset();
+        Watch();
     }
 
     /// <summary>
@@ -96,6 +106,8 @@ internal sealed class RowWatcher
         _sheets = (_shell?.Surface as ShellView)?.Sheets;
         if (_shell is not null)
         {
+            _stack = _shell.Tabs.FirstOrDefault(tab => tab.Stack.Top.ViewModel == _page)?.Stack;
+            if (_stack != null) _stack.Changed += OnStackChanged;
             _shell.PropertyChanged += OnShell;
         }
 
@@ -108,6 +120,8 @@ internal sealed class RowWatcher
     private void Detach()
     {
         _attached = false;
+        if (_stack != null) _stack.Changed -= OnStackChanged;
+        _stack = null;
         if (_shell is not null)
         {
             _shell.PropertyChanged -= OnShell;
@@ -119,6 +133,20 @@ internal sealed class RowWatcher
         }
 
         Watch();
+    }
+
+    // A quick return may reuse the page before the outgoing transition detaches it.
+    private void OnStackChanged(StackChange change)
+    {
+        if (change.From.ViewModel == _page)
+        {
+            _timer.Stop();
+            _rows.Interrupt();
+        }
+        else if (change.To.ViewModel == _page)
+        {
+            Watch();
+        }
     }
 
     private void OnShell(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

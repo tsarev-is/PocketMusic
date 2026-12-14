@@ -42,7 +42,9 @@ public sealed class PlaylistFolderTests
         var actions = Screen(h).Model.Actions;
         var lists = actions.Playlists;
         h.Click(Button(Screen(h), "Плейлисты"));
-        h.Click(Button(Screen(h), "Создать папку"));
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        h.Click(Button(Screen(h), "Создать"));
+        h.Click(Button(h.View.Sheets, "Папка"));
         var host = h.View.Sheets;
         void Name(string name)
         {

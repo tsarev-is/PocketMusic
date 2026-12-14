@@ -125,6 +125,30 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task LibraryMenusUseDistinctIconsAndKeepSharingAboveTheLastDivider()
+    {
+        await using var h = Start(recommendations: true, sharing: true);
+        actions.Show(1, TrackMenuContext.Search);
+        var sheet = h.View.Sheets;
+        var last = Button(sheet, LibraryLabels.Action(LibraryAction.Trash));
+        var rows = ((StackPanel)last.Parent!).Children;
+        var labels = rows.OfType<Button>().Select(AutomationProperties.GetName).ToList();
+        Assert.That(labels.IndexOf(PocketMusic.Texts.EditionTexts.TrackRadio), Is.EqualTo(2));
+        Assert.That(labels[^3], Is.EqualTo(LibraryLabels.Action(LibraryAction.LessLike)));
+        Assert.That(rows.OfType<Border>().Count(), Is.LessThanOrEqualTo(3));
+        foreach (var group in new[]
+        {
+            TrackMenuBuilder.Build("visible", false, true, true, false, false, reactions: true).SelectMany(a => a),
+            ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true).SelectMany(a => a),
+        })
+        {
+            var icons = group.Select(a => actions.Item(a, () => Task.CompletedTask).Glyph).ToArray();
+            Assert.That(icons, Is.Unique);
+            Assert.That(icons, Does.Not.Contain(Icons.ChevronRight));
+        }
+    }
+
+    [AvaloniaTest]
     public async Task TheTrackMenuSharesAndIsPaleWithTheReasonWhileNothingCanGiveTheFile()
     {
         await using var h = Start(height: 1100, sharing: true);
@@ -291,8 +315,10 @@ public sealed partial class LibraryScreenTests
         var title = Find<TextBlock>(root, t => t.Text == "Библиотека")!;
         var shelf = Find<TextBlock>(root, t => t.Text == "Недавно добавлено")!;
         Assert.That(h.BoundsInWindow(shelf).X, Is.EqualTo(h.BoundsInWindow(title).X).Within(1));
-        var create = Button(root, "Новый плейлист");
-        Assert.That(create.MinHeight, Is.EqualTo(64));
+        var create = Button(root, "Создать");
+        Assert.That(create.Bounds.Height, Is.GreaterThanOrEqualTo(48));
+        var heading = Find<TextBlock>(root, t => t.Text == "Плейлисты" && AutomationProperties.GetHeadingLevel(t) == 2)!;
+        Assert.That(h.BoundsInWindow(heading).Top - h.BoundsInWindow(Find<Shelf>(root, _ => true)!).Bottom, Is.GreaterThanOrEqualTo(16));
         Assert.That(Find<PmIcon>(create, icon => icon.Text == Icons.Add), Is.Not.Null);
         Assert.That(Find<ChipStrip>(root, _ => true)!.Bounds.Width, Is.EqualTo(root.Bounds.Width));
         h.Click(Button(root, "Альбомы"));
@@ -723,28 +749,17 @@ public sealed partial class LibraryScreenTests
             shell.ImportEntry = new ImportEntryViewModel(import.Service, new Import.FakePicker(), folders, NullLogger<ImportEntryViewModel>.Instance);
         });
         h.Click(Button(Screen(h), "Плейлисты"));
-        var emptyTitle = tracks == 0 ? "Плейлистов пока нет" : "Своих плейлистов пока нет";
-        Rendered(h, emptyTitle);
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        Rendered(h, "Своих плейлистов пока нет");
         Rendered(h, "Любимое");
-        var empty = Find<EmptyState>(Screen(h), state => state.Children.OfType<TextBlock>().Any(label => label.Text == emptyTitle))!;
-        var labels = empty.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
-        var buttons = empty.Children.OfType<Button>().Select(button => button.Content).ToArray();
-        if (tracks == 0)
-        {
-            Assert.That(labels, Does.Contain(Resources.Strings.LibEmptyHint));
-            Assert.That(buttons, Is.EqualTo(new[] { "Добавить файлы" }));
-        }
-        else
-        {
-            Assert.That(labels, Is.EqualTo(new[] { emptyTitle }));
-            Assert.That(buttons, Is.EqualTo(new[] { "Новый плейлист", "Создать умный плейлист" }));
-            Assert.That(Find<Button>(Screen(h), button => Label(button) == "Добавить файлы"), Is.Null);
-            h.Tap(Button(empty, "Новый плейлист"));
-            Assert.That(h.View.Sheets.IsOpen, Is.True);
-            h.View.Sheets.TryCloseTop();
-            h.Tap(Button(empty, "Создать умный плейлист"));
-            ShellHarness.RunUntil(() => h.View.Sheets.Current?.Name == "SmartEditor");
-        }
+        Assert.That(Find<EmptyState>(Screen(h), _ => true), Is.Null);
+        Assert.That(Shown(h, "0 плейлистов"), Is.False);
+        h.Tap(Button(Screen(h), "Создать"));
+        var sheet = h.View.Sheets.Current!;
+        Assert.That(sheet.GetVisualDescendants().OfType<ItemSurface>().Select(Label),
+            Is.EqualTo(new[] { "Плейлист", "Умный плейлист", "Папка" }));
+        h.Tap(Button(sheet, "Умный плейлист"));
+        ShellHarness.RunUntil(() => h.View.Sheets.Current?.Name == "SmartEditor");
     }
 
     [AvaloniaTest]
@@ -752,8 +767,10 @@ public sealed partial class LibraryScreenTests
     {
         await using var h = Start(0);
         h.Click(Button(Screen(h), "Плейлисты"));
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
         Rendered(h, "Пока пусто");
-        h.Click(Button(Screen(h), "Новый плейлист"));
+        h.Click(Button(Screen(h), "Создать"));
+        h.Click(Button(h.View.Sheets, "Плейлист"));
         var name = Find<TextBox>(h.View.Sheets, _ => true)!;
         var create = Button(h.View.Sheets, "Создать");
         name.Text = "  ";
@@ -776,7 +793,8 @@ public sealed partial class LibraryScreenTests
         Assert.That(h.Shell.HandleBack(), Is.True);
         Assert.That(h.View.Sheets.IsOpen, Is.False);
         Assert.That(await actions.Playlists.FindByNameAsync("Дорога"), Is.Null);
-        h.Click(Button(Screen(h), "Новый плейлист"));
+        h.Click(Button(Screen(h), "Создать"));
+        h.Click(Button(h.View.Sheets, "Плейлист"));
         Find<TextBox>(h.View.Sheets, _ => true)!.Text = "Дорога";
         h.Click(Button(h.View.Sheets, "Создать"));
         ShellHarness.PumpUntil(() => h.Shell.SelectedTab.Stack.Top.Target is PlaylistRef);
@@ -1064,7 +1082,7 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => Screen(h).Model.Target is PlaylistRef);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Добавлено 3 трека в „Вечер“"));
         var model = Screen(h).Model;
-        await actions.BatchAsync(LibraryAction.Remove, [2, 3, 4], model);
+        await actions.RemoveEntriesAsync(id, (await actions.Playlists.ItemsAsync(id)).Skip(1).Select(item => item.EntryId).ToList());
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Убрано 3 трека из „Вечер“"));
         h.Snackbars.Activate(h.Snackbars.Current);
         ShellHarness.PumpUntil(() => actions.Playlists.ItemsAsync(id).GetAwaiter().GetResult().Count == 4);
@@ -1185,6 +1203,15 @@ public sealed partial class LibraryScreenTests
         h.View.FinishTransitions();
         h.Pump();
         var bounds = h.BoundsInWindow(rail);
+        var track = Find<DesignSystem.Controls.TrackRow>(Screen(h), r => h.BoundsInWindow(r).Top < bounds.Bottom && h.BoundsInWindow(r).Bottom > bounds.Top)!;
+        var menu = Button(track, string.Format(PocketMusic.Resources.Strings.More, track.Model.Title));
+        var menuBounds = h.BoundsInWindow(menu);
+        Assert.That(menuBounds.Right, Is.LessThanOrEqualTo(bounds.Left));
+        scrubber.IsVisible = false;
+        h.Pump();
+        Assert.That(h.BoundsInWindow(menu), Is.EqualTo(menuBounds));
+        scrubber.Reveal();
+        h.Pump();
         var first = new Point(bounds.Center.X, bounds.Y + bounds.Height / 6);
         h.Window.MouseDown(first, MouseButton.Left);
         h.Pump();
@@ -1443,8 +1470,11 @@ public sealed partial class LibraryScreenTests
         await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET codec='mp3',bitrate=320"));
         h.Navigator.Open(new AlbumRef(1));
         Rendered(h, "Альбом · 2001 · 8 треков · 8 мин · MP3 320");
+        var cover = Find<Artwork>(Screen(h), art => art.Width == 220);
         h.Click(Button(Screen(h), PocketMusic.Resources.Strings.FavoriteAddAction));
-        ShellHarness.PumpUntil(() => actions.Favorites.IsReleaseFavorite(1));
+        ShellHarness.RunUntil(() => Find<Button>(Screen(h), b => Label(b) == Resources.Strings.FavoriteRemoveAction) != null);
+        Assert.That(actions.Favorites.IsReleaseFavorite(1), Is.True);
+        Assert.That(Find<Artwork>(Screen(h), art => art.Width == 220), Is.SameAs(cover));
         h.Navigator.Open(new FavoritesRef());
         h.Click(Button(Screen(h), "Альбомы"));
         Rendered(h, "1 альбом");
@@ -1452,6 +1482,49 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(Screen(h), "Играть"));
         ShellHarness.PumpUntil(() => h.Playback.State.Queue.Entries.Length == 8);
         Assert.That(h.Playback.State.Queue.Entries.Select(e => e.TrackId), Is.EquivalentTo(new[] { 1, 4, 7, 10, 13, 16, 19, 22 }));
+    }
+
+    [AvaloniaTest]
+    public async Task AnAlbumKeepsTheHeartBesidePlaybackAndNamesTheSavedTrack()
+    {
+        await using var h = Start();
+        resume.Items = [new(ResumeObjectType.Album, 1, "Album 1", null, null, 4, 1500, false, 1)];
+        h.Navigator.Open(new AlbumRef(1));
+        var page = Screen(h);
+        var heart = Button(page, Resources.Strings.FavoriteAddAction);
+        var play = Button(page, Resources.Strings.LibActionPlay);
+        var shuffle = Button(page, Resources.Strings.LibActionShuffle);
+        h.View.FinishTransitions();
+        h.Pump();
+        Assert.That(h.BoundsInWindow(heart).Center.Y, Is.EqualTo(h.BoundsInWindow(play).Center.Y).Within(1));
+        Assert.That(h.BoundsInWindow(heart).Left, Is.GreaterThanOrEqualTo(h.BoundsInWindow(shuffle).Right));
+        var next = Button(page, "Продолжить: Song 000004");
+        Assert.That(h.BoundsInWindow(next).Top, Is.GreaterThanOrEqualTo(h.BoundsInWindow(play).Bottom));
+        h.Click(next);
+        Assert.That(resume.Resumed, Is.EqualTo(new[] { new ContinueObjectRef(ResumeObjectType.Album, 1) }));
+    }
+
+    [AvaloniaTest]
+    [TestCase(1)]
+    [TestCase(20)]
+    public async Task PlaylistToolsFollowTheHeaderOnlyForLongLists(int count)
+    {
+        await using var h = Start(height: 1100);
+        var id = await actions.Playlists.CreateAsync("Night", Enumerable.Range(1, count).Select(i => (long)i).ToArray());
+        h.Navigator.Open(new PlaylistRef(id));
+        Rendered(h, "Song 000001");
+        var page = Screen(h);
+        var filter = Find<Button>(page, b => Label(b) == "Фильтры");
+        Assert.That(filter is not null, Is.EqualTo(count > 5));
+        var title = Find<TextBlock>(page, t => t.Name == "PlaylistHeading")!;
+        var picture = Find<Artwork>(page, _ => true)!;
+        Assert.That(h.BoundsInWindow(title).Top - h.BoundsInWindow(picture).Bottom, Is.EqualTo(16).Within(1));
+        if (filter != null)
+        {
+            Assert.That(h.BoundsInWindow(filter).Top, Is.GreaterThanOrEqualTo(h.BoundsInWindow(Button(page, "Играть")).Bottom));
+            Assert.That(h.BoundsInWindow(filter).Bottom, Is.LessThanOrEqualTo(h.BoundsInWindow(Find<DesignSystem.Controls.TrackRow>(page, _ => true)!).Top));
+        }
+        else Assert.That(Shown(h, "1 трек · 1 мин"), Is.False);
     }
 
     [AvaloniaTest]
@@ -1660,8 +1733,9 @@ public sealed partial class LibraryScreenTests
         Assert.That(blocks[0].Content, Is.TypeOf<UniformGrid>());
         Assert.That(blocks[1].Content, Is.TypeOf<Shelf>());
         Assert.That(blocks[2].Content, Is.TypeOf<Shelf>());
-        Assert.That(Find<Button>(blocks[3].Content!, b => AutomationProperties.GetName(b)?.StartsWith("Любимое") == true), Is.Not.Null);
-        Assert.That(blocks[4].Content, Is.TypeOf<ItemSurface>());
+        Assert.That(VisibleTexts(blocks[3].Content!), Does.Contain("Плейлисты"));
+        Assert.That(Find<Button>(blocks[3].Content!, b => Label(b) == "Создать"), Is.Not.Null);
+        Assert.That(VisibleTexts(blocks[4].Content!), Does.Contain("Любимое"));
         Assert.That(blocks[5].Spec!.Section, Is.EqualTo(Section.Playlists));
         h.Click(Button(blocks[1].Content!, "Все"));
         Rendered(h, "3 альбома");

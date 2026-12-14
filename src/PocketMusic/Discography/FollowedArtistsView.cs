@@ -109,10 +109,12 @@ internal sealed class FollowedArtistsView : UserControl
     {
         var version = ++_version;
         var releases = await _follows.NewReleasesAsync();
+        var ids = releases.Where(r => r.AutoState == "queued").Select(r => r.JobId).OfType<long>().Distinct().ToArray();
+        var jobs = _jobs is null || ids.Length == 0 ? null : await _jobs.GetByIdsAsync(ids);
         var states = new List<(FollowedRelease Release, string Status)>();
         foreach (var release in releases)
         {
-            var job = release is { AutoState: "queued", JobId: { } id } && _jobs is not null ? await _jobs.GetAsync(id) : null;
+            var job = release is { AutoState: "queued", JobId: { } id } ? jobs?.GetValueOrDefault(id) : null;
             states.Add((release, FollowTexts.Status(release, job)));
         }
 

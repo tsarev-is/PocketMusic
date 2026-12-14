@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -62,60 +63,68 @@ public sealed partial class LibraryScreen
             await AddShelf(items, Strings.LibRecentlyAdded, new(Section.Albums, SortCatalog.Default(Section.Albums), Limit: LibraryOverviewViewModel.MaxAlbums), new RecentlyAddedRef());
             await AddShelf(items, Strings.LibSectionHistory, new(Section.History, new(ListSort.LastPlayed, true)), new RecentlyPlayedRef());
         }
+        items.Add(Keep("playlist heading", overview, () => PlaylistHeading(overview)));
+        var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
+        var liked = new ListRow(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : Nouns.Track.Count(likes), Section.Playlists);
+        items.Add(Keep("liked", liked, () => ObjectRow(liked, false)));
+        if (Ui.Service<Core.Recommendations.Editions.EditionStore>() is not null)
+        {
+            items.Add(Keep("editions", "", () => new ItemRow(EditionTexts.Mixes + ", " + EditionTexts.Subtitle,
+                () => actions.Open(new Editions.EditionsRef()), PlaylistFace(Tile(Icons.GraphicEq), EditionTexts.Mixes, EditionTexts.Subtitle))
+                { Name = "EditionsEntry" }));
+        }
+
         var folders = await actions.Playlists.FoldersAsync();
         playlistFolders = 0;
         foreach (var folder in folders.Where(f => f.Name.Contains(model.Query, StringComparison.CurrentCultureIgnoreCase)))
         {
-            items.Add(actions.PlaylistSheets.FolderRow(folder));
+            items.Add(Keep("folder." + folder.Id, folder, () => actions.PlaylistSheets.FolderRow(folder)));
             playlistFolders++;
         }
-        var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
-        if (!overview || likes > 0 || await actions.Catalogue.List(new(Section.Albums, new(ListSort.Liked, true), Favorites: true)).CountAsync() > 0)
-        {
-            var liked = new ListRow(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : Nouns.Track.Count(likes), Section.Playlists);
-            items.Add(Keep("liked", liked, () => ObjectRow(liked, false)));
-        }
-        if (Ui.Service<Core.Recommendations.Editions.EditionStore>() is not null)
-        {
-            items.Add(Keep("editions", "", () => new SettingsRow(EditionTexts.Title, Strings.SettingsOpen, () => actions.Open(new Editions.EditionsRef()))
-            {
-                Name = "EditionsEntry", Description = EditionTexts.Subtitle,
-            }));
-        }
-        var emptyPlaylists = !overview && noPlaylists && folders.All(folder => folder.Count == 0) &&
-            (likes > 0 || await actions.Catalogue.List(new(Section.Tracks, SortCatalog.Default(Section.Tracks))).CountAsync() > 0);
-        void OpenSmartEditor() => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions));
+        var emptyPlaylists = noPlaylists && folders.All(folder => folder.Count == 0);
         if (emptyPlaylists)
         {
-            var empty = new EmptyState(Icons.PlaylistPlay, Strings.LibNoOwnPlaylists, "", Strings.CreatePlaylist,
-                new RelayCommand(() => actions.PlaylistSheets.NewPlaylist()));
-            empty.AddAction(SmartPlaylistEditor.Create, new RelayCommand(OpenSmartEditor));
-            items.Add(empty);
-        }
-        else
-        {
-            items.Add(Keep("create", "", () =>
+            items.Add(Keep("no playlists", "", () =>
             {
-                var create = Ui.Row(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist());
-                create.Padding = new(0);
-                create.MinHeight = 64;
-                create.HorizontalAlignment = HorizontalAlignment.Stretch;
-                create.HorizontalContentAlignment = HorizontalAlignment.Left;
-                create.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
-                    Children = { new PmIcon { Text = Icons.Add }, Ui.Text(Strings.CreatePlaylist) } };
-                AutomationProperties.SetName(create, Strings.CreatePlaylist);
-                return create;
+                var hint = Ui.Text(Strings.LibNoOwnPlaylists, "Subhead", 2);
+                hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+                return new Border { Padding = new(0, 8), Child = hint };
             }));
-            if (!overview) items.Add(Ui.Row(SmartPlaylistEditor.Create, OpenSmartEditor));
-        }
-        if (!overview)
-        {
-            items.Add(Ui.Row(Strings.Library_CreateFolder, () => actions.PlaylistSheets.FolderName()));
         }
         if (overview && !itemsHaveMusic && likes == 0 && actions.Shell?.ImportEntry is { } entry)
             items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle, Strings.LibraryEmptyText, Strings.LibAddFiles, entry.AddFilesCommand));
         return emptyPlaylists;
     }
+
+    private Control PlaylistHeading(bool overview)
+    {
+        var heading = Ui.Text(Strings.LibSectionPlaylists, "Title2");
+        AutomationProperties.SetHeadingLevel(heading, 2);
+        var line = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+        line.Place(heading, 0);
+        line.Place(Ui.IconButton(Icons.Add, Strings.LibCreate, () => actions.Choices(Strings.LibCreate, [
+            (Strings.LibPlaylist, () => actions.PlaylistSheets.NewPlaylist()),
+            (Strings.Library_SmartPlaylist, () => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions))),
+            (Strings.Player_Folder, () => actions.PlaylistSheets.FolderName()),
+        ])), 1);
+        return new Border { Child = line, Padding = new(0, overview ? 16 : 4, 0, 4) };
+    }
+
+    internal static Artwork Tile(string icon)
+    {
+        var art = new Artwork(48, 8);
+        art.Placeholder.Text = icon;
+        art.Placeholder.Role(TextBlock.ForegroundProperty, "Accent");
+        return art;
+    }
+
+    internal static Grid PlaylistFace(Control art, string title, string subtitle)
+    {
+        var face = ItemRow.ArtworkAndLabels(art, title, subtitle);
+        face.Margin = new(0, 8);
+        return face;
+    }
+
     private bool itemsHaveMusic;
 
     private async Task AddShelf(PagedItems items, string label, ListSpec spec, NavRef target, long? except = null)
@@ -164,9 +173,15 @@ public sealed partial class LibraryScreen
         ? row with { Timestamp = TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp), actions.Time.GetUtcNow()) ? 1 : 0, Tracks = 0, Duration = 0 }
         : row with { Timestamp = 0 };
 
-    // The covers of the mosaic of a playlist; the pictures of the other objects are told by their rows.
-    private async Task<string> CoversOfAsync(ListRow row) => row.Kind == Section.Playlists && row.Id != 0
-        ? string.Join('|', await actions.Catalogue.CoversAsync(row.Id, row.Kind)) : string.Empty;
+    // Keep the ordered hashes with this page's row. Looking up the old row again after a reorder
+    // would give both versions the new covers. Only rows that need a mosaic ask for them.
+    private readonly ConditionalWeakTable<ListRow, Task<List<string>>> playlistCovers = new();
+
+    private Task<List<string>> PlaylistCoversAsync(ListRow row) =>
+        playlistCovers.GetValue(row, item => actions.Catalogue.CoversAsync(item.Id, Section.Playlists));
+
+    private async Task<string> CoversOfAsync(ListRow row) => row is { Kind: Section.Playlists, Id: > 0, Cover: null, Status: not "smart" }
+        ? string.Join('|', await PlaylistCoversAsync(row)) : string.Empty;
 
     // The built slots of the shown list that the new one shows the same way.
     private async Task<HashSet<int>> UnchangedAsync(PagedItems shown, PagedItems next)
@@ -195,7 +210,7 @@ public sealed partial class LibraryScreen
                 var page = await slot.Source!.GetPageAsync(i / LibraryListSource.PageSize * LibraryListSource.PageSize);
                 if (i % LibraryListSource.PageSize >= page.Count) return null;
                 var row = page[i % LibraryListSource.PageSize];
-                parts.Add((ShownPart(row), string.Empty));
+                parts.Add((ShownPart(row), await CoversOfAsync(row)));
             }
 
             return parts;
@@ -330,69 +345,20 @@ public sealed partial class LibraryScreen
             return;
         }
 
-        var header = new StackPanel { Spacing = 6 };
-        switch (model.Target)
+        if (model.Target is PlaylistRef)
         {
-            case PlaylistRef:
-                header.Children.Add(await Mosaic(info, 144));
-                if (model.Editing) { AddEditor(header, info); break; }
-                if (info.Subtitle.Length > 0) header.Children.Add(Ui.Text(info.Subtitle, "Body", 4));
-                var date = new RelativeDate(actions.Time, TimeZoneInfo.Local).Format(DateTimeOffset.FromUnixTimeMilliseconds(info.Timestamp));
-                header.Children.Add(Ui.Text(string.Format(Strings.LibPlaylistMetadata, total.Format(Section.Tracks), date), "Subhead", 3));
-                if (actions.Recommendations is not null && await actions.Playlists.IsExcludedAsync(info.Id))
-                    header.Children.Add(Ui.Text(RecommendationTexts.PlaylistExcluded, "Subhead", 3));
-                break;
-            case ArtistRef:
-                var artist = new StackPanel { MinHeight = 280, VerticalAlignment = VerticalAlignment.Center, Spacing = 8 };
-                artist.Children.Add(await Mosaic(info, 168));
-                var artistHeading = Ui.Text(info.Title, "Title1", 2);
-                TrackHeading(artistHeading);
-                artistHeading.Name = "ArtistHeading";
-                artist.Children.Add(artistHeading);
-                artist.Children.Add(Ui.Text(string.Format(Strings.LibArtistMetadata, Nouns.Album.Count(info.Albums), Nouns.Track.Count(info.Tracks)), "Subhead", 3));
-                header.Children.Add(artist);
-                break;
+            await AddPlaylistHeader(items, spec, total, info);
+            return;
         }
-        if (!model.Editing)
-        {
-            var buttons = new WrapPanel();
-            void Action(string text, Func<Task> run) => buttons.Children.Add(Ui.Button(text, () => actions.Run(run)));
-            var stacked = GetValue(FontScaleProperty) >= 1.5;
-            header.Children.Add(PlaybackButtons.Create(stacked, shuffle => actions.Run(() => actions.PlayAsync(PlaySpec(), info.Title, shuffle: shuffle))));
-            if (model.Target is PlaylistRef)
-            {
-                var recent = await actions.Resume.GetRecentAsync();
-                if (recent.Any(x => x.ObjectType == ResumeObjectType.Playlist && x.ObjectId == info.Id && !x.Finished))
-                    Action(Strings.LibContinue, () => actions.Resume.ResumeAsync(new(ResumeObjectType.Playlist, info.Id)));
-            }
-            if (model.Target is ArtistRef followed && PocketMusic.Discography.ArtistFollowUi.Button(
-                    () => new(info.Title, followed.ArtistId), () => discography, () => discographySection) is { } follow)
-                buttons.Children.Add(follow);
-            if (model.Target is ArtistRef && actions.Radio is not null)
-            {
-                var radio = Ui.Button(EditionTexts.Radio, () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Radio, info, model)));
-                radio.Name = "ArtistRadio";
-                buttons.Children.Add(radio);
-            }
-            if (model.Smart)
-            {
-                Action(LibraryLabels.Action(LibraryAction.EditRules), () => SmartPlaylistEditor.OpenAsync(actions, info));
-            }
-            else if (model.Target is PlaylistRef p && !model.Generated)
-            {
-                buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit));
-                buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(p.PlaylistId, info.Title))));
-            }
-            header.Children.Add(buttons);
-        }
-        if (model.Target is ArtistRef)
-        {
-            var cover = info.Cover ?? (await actions.Catalogue.CoversAsync(info.Id, info.Kind)).FirstOrDefault();
-            ApplyHeaderColor(header, cover);
-        }
-        items.Add(header);
+
         if (model.Target is ArtistRef a)
         {
+            var metadata = string.Format(Strings.LibArtistMetadata, Nouns.Album.Count(info.Albums), Nouns.Track.Count(info.Tracks));
+            var cover = info.Cover ?? (await actions.Catalogue.CoversAsync(info.Id, info.Kind)).FirstOrDefault();
+            var state = (ShownPart(info) with { Tracks = 0, Albums = 0, Duration = 0 }, cover, CompactPlayback);
+            var header = (LibraryHeader)Keep("artist", state, () => ArtistHeader(info, cover));
+            items.Add(header);
+            items.WhenShown(() => header.Facts.Text = metadata);
             var picks = await actions.Catalogue.ArtistPicksAsync(a.ArtistId);
             if (picks.Count > 0)
             {
@@ -416,6 +382,9 @@ public sealed partial class LibraryScreen
                 items.Add(chips);
             }
         }
+        else
+            items.Add(PlaybackButtons.Create(GetValue(FontScaleProperty) >= 1.5,
+                shuffle => actions.Run(() => actions.PlayAsync(PlaySpec(), info.Title, shuffle: shuffle))));
         if (model.Target is FolderRef f)
         {
             var folders = new ListSpec(Section.Folders, new(ListSort.Name), model.Query, Folder: f.Path);
@@ -423,6 +392,66 @@ public sealed partial class LibraryScreen
             nestedFolders = await source.CountAsync();
             items.Add(source, folders, nestedFolders);
         }
+    }
+
+    private LibraryHeader ArtistHeader(ListRow info, string? cover)
+    {
+        var header = new LibraryHeader(this, info, Picture(info with { Cover = null }, 168, 84), "");
+        var buttons = new WrapPanel();
+        if (PocketMusic.Discography.ArtistFollowUi.Button(
+                () => new(info.Title, info.Id), () => discography, () => discographySection) is { } follow)
+            buttons.Children.Add(follow);
+        if (actions.Radio is not null)
+        {
+            var radio = Ui.Button(EditionTexts.Radio, () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Radio, info, model)));
+            radio.Name = "ArtistRadio";
+            buttons.Children.Add(radio);
+        }
+        if (buttons.Children.Count > 0) header.Children.Add(buttons);
+        ApplyHeaderColor(header, cover);
+        return header;
+    }
+
+    private async Task AddPlaylistHeader(PagedItems items, ListSpec spec, ListTotals total, ListRow info)
+    {
+        if (model.Editing)
+        {
+            var editor = new StackPanel { Spacing = 6, Children = { await Mosaic(info, 144) } };
+            AddEditor(editor, info);
+            items.Add(editor);
+            return;
+        }
+
+        var date = new RelativeDate(actions.Time, TimeZoneInfo.Local).Format(DateTimeOffset.FromUnixTimeMilliseconds(info.Timestamp));
+        var metadata = string.Format(Strings.LibPlaylistMetadata, total.Format(Section.Tracks), date);
+        var saved = await SavedPlaceAsync(ResumeObjectType.Playlist, info.Id);
+        var excluded = actions.Recommendations is not null && await actions.Playlists.IsExcludedAsync(info.Id);
+        var state = (ShownPart(info) with { Tracks = 0, Duration = 0 }, await CoversOfAsync(info), saved, excluded, CompactPlayback);
+        var playlist = (LibraryHeader)Keep("playlist", state, () =>
+        {
+            var result = new LibraryHeader(this, info, ArtSlot(info, 144), metadata, saved);
+            if (info.Subtitle.Length > 0) result.Children.Add(Ui.Text(info.Subtitle, "Body", 4));
+            if (excluded) result.Children.Add(Ui.Text(RecommendationTexts.PlaylistExcluded, "Subhead", 3));
+            var buttons = new WrapPanel();
+            if (model.Smart)
+                buttons.Children.Add(Ui.Button(LibraryLabels.Action(LibraryAction.EditRules),
+                    () => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions, info))));
+            else if (!model.Generated)
+            {
+                buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit));
+                buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(info.Id, info.Title))));
+            }
+            if (buttons.Children.Count > 0) result.Children.Add(buttons);
+            return result;
+        });
+        items.WhenShown(() =>
+        {
+            playlist.Facts.Text = metadata;
+            playlist.Playback.IsEnabled = total.Count > 0;
+        });
+        items.Add(playlist);
+        if (!model.Selecting && ShowPlaylistTools(total.Count, spec))
+            items.Add(Keep("playlist tools", spec.State, () => PlaylistTools(spec)));
     }
 
     // The accent of the header and the backdrop of the page follow the cover of the album or the photo of the artist.
@@ -498,7 +527,7 @@ public sealed partial class LibraryScreen
         if (row.Status == "smart") return SmartIcon(size);
         if (row.Kind == Section.Artists) return Picture(row with { Cover = null }, size, size / 2);
         if (row.Kind == Section.Playlists && row.Cover is { } path && await Task.Run(() => actions.Files.FileExists(path))) return Picture(row, size, 12);
-        var covers = await actions.Catalogue.CoversAsync(row.Id, row.Kind);
+        var covers = await PlaylistCoversAsync(row);
         if (covers.Count < 4) return Picture(row with { Cover = covers.FirstOrDefault() }, size, 12);
         if (actions.Mosaics is { } cache)
         {
@@ -514,6 +543,13 @@ public sealed partial class LibraryScreen
     private Task<Control> ObjectArt(ListRow row, double size) =>
         row.Kind is Section.Playlists or Section.Artists && row.Id != 0 ? Mosaic(row, size)
         : Task.FromResult<Control>(Picture(row, size, row.Kind == Section.Artists ? size / 2 : 8));
+
+    private Border ArtSlot(ListRow row, double size)
+    {
+        var art = new Border { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
+        actions.Run(async () => art.Child = await ObjectArt(row, size));
+        return art;
+    }
 
     private Artwork Picture(ListRow row, double size, double radius)
     {
@@ -619,7 +655,7 @@ public sealed partial class LibraryScreen
             Section.Folders => Nouns.Track.Count(row.Tracks),
             Section.Playlists when row.Status == "smart" => Loc.Format(Strings.Library_SmartSubtitle, Nouns.Track.Count(row.Tracks)),
             Section.Playlists when row.Id != 0 => Nouns.Track.Count(row.Tracks),
-            Section.Albums => string.Join(" · ", new[] { row.Subtitle, Year(row.Date) }.Where(s => !string.IsNullOrEmpty(s))),
+            Section.Albums => TextFormat.JoinParts(row.Subtitle, Year(row.Date)),
             _ => row.Subtitle,
         };
         if (card && row.Kind == Section.Albums)
@@ -645,11 +681,9 @@ public sealed partial class LibraryScreen
             return tile;
         }
         var size = row.Kind == Section.Artists ? 56 : 48;
-        var art = new Border { Width = size, Height = size };
-        actions.Run(async () => art.Child = await ObjectArt(row, size));
-        var face = ItemRow.ArtworkAndLabels(art, row.Title, subtitle);
-        // The list already supplies its horizontal gutters.
-        face.Margin = new Thickness(0, 4);
+        var art = ArtSlot(row, size);
+        var face = row.Kind == Section.Playlists ? PlaylistFace(art, row.Title, subtitle) : ItemRow.ArtworkAndLabels(art, row.Title, subtitle);
+        if (row.Kind != Section.Playlists) face.Margin = new(0, 4);
 
         // The actions of the menu are those of the collection; an artist outside of it only opens.
         if (row.Id < 0) return new ItemRow(row.Title + ", " + subtitle, Open, face);

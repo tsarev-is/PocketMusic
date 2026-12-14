@@ -30,6 +30,8 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     /// Indicates that rules determine the contents of the current playlist.
     /// </summary>
     public bool Smart { get; internal set; }
+    internal bool EditablePlaylist => Target is PlaylistRef && !Generated && !Smart;
+    internal long SelectionId(ListRow row) => EditablePlaylist ? row.PlaylistEntryId ?? row.Id : row.Id;
     public bool Editing { get; internal set; }
 
     /// <summary>

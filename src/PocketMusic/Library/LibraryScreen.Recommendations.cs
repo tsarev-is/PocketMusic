@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Presentation;
@@ -21,15 +20,10 @@ namespace PocketMusic.Library;
 /// </summary>
 public sealed partial class LibraryScreen
 {
-    private static readonly TimeSpan RowInterval = TimeSpan.FromMilliseconds(250);
-
     private IReadOnlyDictionary<long, Explanation> reasons = new Dictionary<long, Explanation>();
     private string reasonSurface = string.Empty;
-    private DispatcherTimer? rowTimer;
-    private VisibleRows? visibleRows;
+    private readonly RowWatcher? rowWatcher;
     private long visibleEdition;
-    private SheetHost? coveringSheets;
-    private TabStack? rowStack;
 
     private async Task LoadReasonsAsync(ListRow? info)
     {
@@ -67,82 +61,21 @@ public sealed partial class LibraryScreen
             return;
         }
 
-        if (visibleRows is null || visibleEdition != owner.Timestamp)
+        if (rowWatcher is null) return;
+        if (visibleEdition != owner.Timestamp)
         {
-            visibleRows = new VisibleRows(actions.Time);
             visibleEdition = owner.Timestamp;
+            rowWatcher.Reset();
         }
-
-        if (rowTimer is null)
-        {
-            rowTimer = new DispatcherTimer { Interval = RowInterval };
-            rowTimer.Tick += (_, _) => ObserveRows();
-        }
-
-        if (OnScreen)
-        {
-            rowTimer.Start();
-        }
-        else
-        {
-            StopWatchingRows();
-        }
+        else rowWatcher.Watch();
     }
 
-    /// <summary>
-    /// Looks which rows stand on the screen now: one tick of the timer.
-    /// </summary>
-    internal void ObserveRows()
-    {
-        if (visibleRows is null || owner is null || actions.Recommendations is not { } recommendations)
-        {
-            rowTimer?.Stop();
-            return;
-        }
-
-        var shown = visibleRows.Observe(RowsOnScreen());
-        if (shown.Count > 0)
-        {
-            var list = owner.Id;
-            recommendations.Run(() => recommendations.Exposures.ShownAsync(list, shown));
-        }
-
-        // The shell and the sheets tell when the page returns.
-        if (!visibleRows.IsWaiting || !OnScreen)
-        {
-            rowTimer?.Stop();
-        }
-    }
-
-    // Behind the player, a sheet or another tab, and while another app is in front, nothing is on the screen.
-    private bool OnScreen => attached && IsEffectivelyVisible && (actions.Shell is not { } shell ||
-        !shell.IsInBackground && !shell.IsContentCovered && !shell.IsNowPlayingOpen && !shell.IsCarModeOpen &&
-        shell.Surface?.HasSheet != true && shell.SelectedTab.Stack.Top.ViewModel == model);
-
-    private void StopWatchingRows()
-    {
-        rowTimer?.Stop();
-        visibleRows?.Interrupt();
-    }
-
-    // A quick return can reuse the page before its outgoing transition detaches it.
-    private void OnRowStackChanged(StackChange change)
-    {
-        if (change.From.ViewModel == model) StopWatchingRows();
-        else if (change.To.ViewModel == model) WatchRows();
-    }
-
-    // Nothing tells that a sheet opens, and a short one may come and go between two looks of the timer.
-    private void OnSheetClosed(BottomSheet sheet)
-    {
-        visibleRows?.Interrupt();
-        WatchRows();
-    }
+    internal void ObserveRows() => rowWatcher?.Observe();
 
     private List<long> RowsOnScreen()
     {
         var rows = new List<long>();
-        if (!OnScreen || listScroller is not { } scroll)
+        if (!model.Generated || listScroller is not { } scroll)
         {
             return rows;
         }

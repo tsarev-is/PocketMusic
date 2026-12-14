@@ -133,6 +133,11 @@ public interface IReleaseOffers
     /// The download, or <see langword="null"/> when there is none.
     /// </returns>
     Task<DownloadJob?> DownloadOfAsync(ReleaseOffer offer);
+
+    /// <summary>
+    /// Reads progress for all offers on the page in one snapshot, keyed by job ID.
+    /// </summary>
+    Task<IReadOnlyDictionary<long, DownloadJob>> DownloadsAsync(IReadOnlyCollection<long> jobIds);
 }
 
 /// <inheritdoc />
@@ -291,6 +296,10 @@ public sealed class ReleaseOffers(LibraryDbWriter writer, EditionStore store, Ex
 
     /// <inheritdoc />
     public async Task<DownloadJob?> DownloadOfAsync(ReleaseOffer offer) => offer.JobId is { } id ? await downloads.Store.GetAsync(id).ConfigureAwait(false) : null;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<long, DownloadJob>> DownloadsAsync(IReadOnlyCollection<long> jobIds) =>
+        downloads.Store.GetByIdsAsync(jobIds);
 
     // One look at YouTube Music: a track of the release by the artist; the one with its title first.
     private async Task<RawResult?> FindAsync(ReleaseOffer offer, CancellationToken cancellationToken)

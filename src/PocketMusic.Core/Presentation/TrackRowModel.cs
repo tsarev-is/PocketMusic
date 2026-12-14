@@ -1,3 +1,5 @@
+using PocketMusic.Core.Text;
+
 namespace PocketMusic.Core.Presentation;
 
 /// <summary>
@@ -26,7 +28,8 @@ public sealed record TrackRowModel(string Title, string Artist, string Album, Ti
     /// Gets secondary text for the current placement and availability.
     /// </summary>
     public string Subtitle => Status ?? UnavailableReason ?? (Variant == RowVariant.Album
-        ? (Artist == AlbumArtist ? "" : Artist) : FromNetwork ? Duration > TimeSpan.Zero ? $"{Artist} · {Text.TextFormat.TrackTime(Duration)}" : Artist : $"{Artist} · {Album}");
+        ? Artist == AlbumArtist ? "" : Artist
+        : TextFormat.JoinParts(Artist, !FromNetwork ? Album : Duration > TimeSpan.Zero ? TextFormat.TrackTime(Duration) : null));
 
     /// <summary>
     /// Gets the complete accessibility label for the playback action.

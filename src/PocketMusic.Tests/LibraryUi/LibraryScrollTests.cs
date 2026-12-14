@@ -19,6 +19,7 @@ using PocketMusic.Shell;
 using PocketMusic.Tests.Shell;
 using PocketMusic.Texts;
 using TrackRow = PocketMusic.DesignSystem.Controls.TrackRow;
+using ItemRow = PocketMusic.DesignSystem.Controls.ItemRow;
 
 namespace PocketMusic.Tests.LibraryUi;
 
@@ -36,6 +37,56 @@ public sealed partial class LibraryScreenTests
             Calls.Enqueue((artworkHash, Dispatcher.UIThread.CheckAccess()));
             return read?.Invoke(artworkHash) ?? Task.FromResult<Bitmap?>(null);
         }
+    }
+
+    [AvaloniaTest]
+    public async Task AlbumPlaybackReadsTheWholeSelectionInOneTrackQuery()
+    {
+        await using var h = Start();
+        Rendered(h, "Недавно добавлено");
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        var spec = new ListSpec(Section.Albums, new(ListSort.Year, Descending: true));
+        var expected = new List<long>();
+        foreach (var id in await actions.Catalogue.List(spec).IdsAsync())
+            expected.AddRange(await actions.Catalogue.List(LibraryScreenModel.Contents(new AlbumRef(id))).IdsAsync(true));
+        var reads = new ConcurrentQueue<string>();
+        using (var reader = h.Library.Database.OpenConnection())
+        {
+            SQLitePCL.raw.sqlite3_trace(reader.Handle, (object _, string sql) =>
+            {
+                if (sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) ||
+                    sql.TrimStart().StartsWith("WITH", StringComparison.OrdinalIgnoreCase)) reads.Enqueue(sql);
+            }, null);
+        }
+        Assert.That(await actions.PlayAsync(spec, "Albums"), Is.True);
+        Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(expected));
+        Assert.That(reads.Count, Is.EqualTo(2), "one read for album IDs and one for all their tracks");
+    }
+
+    [AvaloniaTest]
+    public async Task PlaylistCoverRefreshKeepsUnchangedRowsAndReadsTheNewFirstCover()
+    {
+        var covers = new CoverReads();
+        await using var h = Start(12, artwork: covers, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO artwork(id,sha256,source_kind,source_path,mime)
+                SELECT id,'art-'||id,'embedded','song','image/jpeg' FROM release;
+            UPDATE release SET artwork_id=id;
+            INSERT INTO playlist(id,name,name_norm) VALUES (10,'Night','night'),(11,'Day','day');
+            INSERT INTO playlist_item(playlist_id,pos,track_id) VALUES(10,0,1),(10,1,2),(11,0,3);
+            """)).GetAwaiter().GetResult());
+        h.Click(Button(Screen(h), "Плейлисты"));
+        Rendered(h, "Night");
+        var screen = Screen(h);
+        ItemRow Row(long id) => Find<ItemRow>(screen, r => r.Tag is ListRow row && row.Id == id)!;
+        ShellHarness.RunUntil(() => Row(10) != null && Row(11) != null && screen.Quiet);
+        var unchanged = Row(11);
+        covers.Calls.Clear();
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE playlist_item SET pos=2 WHERE playlist_id=10 AND pos=0"));
+        screen.RefreshCatalogue();
+        ShellHarness.RunUntil(() => screen.Quiet);
+        Assert.That(Row(11), Is.SameAs(unchanged));
+        ShellHarness.PumpUntil(() => covers.Calls.Any(c => c.Hash == "art-2"));
+        Assert.That(covers.Calls.Select(c => c.Hash), Does.Contain("art-2"));
     }
 
     [AvaloniaTest]

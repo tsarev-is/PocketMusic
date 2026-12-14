@@ -177,6 +177,7 @@
   <data name="LibShowHidden" xml:space="preserve"><value>Show hidden</value></data>
   <data name="LibEmptyHint" xml:space="preserve"><value>Put music in Music/⁠PocketMusic or add files</value></data>
   <data name="LibContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="LibContinueTrack" xml:space="preserve"><value>Continue: {0}</value></data>
   <data name="LibWithLyrics" xml:space="preserve"><value>With lyrics</value></data>
   <data name="LibCompilation" xml:space="preserve"><value>Compilation</value></data>
   <data name="LibCompilations" xml:space="preserve"><value>Compilations</value></data>

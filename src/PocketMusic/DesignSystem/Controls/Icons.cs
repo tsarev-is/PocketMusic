@@ -83,6 +83,11 @@ public static class Icons
     public const string CloudOff = "\ue2c1";
 
     /// <summary>
+    /// Material symbol content_copy (U+E14D).
+    /// </summary>
+    public const string ContentCopy = "\ue14d";
+
+    /// <summary>
     /// Material symbol delete (U+E92E).
     /// </summary>
     public const string Delete = "\ue92e";
@@ -101,6 +106,11 @@ public static class Icons
     /// Material symbol drag_handle (U+E25D).
     /// </summary>
     public const string DragHandle = "\ue25d";
+
+    /// <summary>
+    /// Material symbol edit (U+F097).
+    /// </summary>
+    public const string Edit = "\uf097";
 
     /// <summary>
     /// Material symbol error (U+F8B6).
@@ -188,6 +198,11 @@ public static class Icons
     public const string Lyrics = "\uec0b";
 
     /// <summary>
+    /// Material symbol manage_search (U+F02F).
+    /// </summary>
+    public const string ManageSearch = "\uf02f";
+
+    /// <summary>
     /// Material symbol mic (U+E029).
     /// </summary>
     public const string Mic = "\ue029";
@@ -231,6 +246,11 @@ public static class Icons
     /// Material symbol playlist_play (U+E05F).
     /// </summary>
     public const string PlaylistPlay = "\ue05f";
+
+    /// <summary>
+    /// Material symbol playlist_remove (U+EB80).
+    /// </summary>
+    public const string PlaylistRemove = "\ueb80";
 
     /// <summary>
     /// Material symbol push_pin (U+F10D).
@@ -311,6 +331,11 @@ public static class Icons
     /// Material symbol speaker (U+E32D).
     /// </summary>
     public const string Speaker = "\ue32d";
+
+    /// <summary>
+    /// Material symbol swap_horiz (U+E8D4).
+    /// </summary>
+    public const string SwapHoriz = "\ue8d4";
 
     /// <summary>
     /// Material symbol thumb_down (U+F578).

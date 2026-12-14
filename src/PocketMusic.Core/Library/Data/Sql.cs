@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
 namespace PocketMusic.Core.Library.Data;
@@ -7,6 +9,9 @@ namespace PocketMusic.Core.Library.Data;
 /// </summary>
 internal static class Sql
 {
+    // json_each keeps the order of the IDs and does not run into SQLite's bound parameter limit.
+    internal static string IdArray(IEnumerable<long> ids) => JsonSerializer.Serialize(ids.ToArray(), SqlJson.Default.Int64Array);
+
     // Home uses the same artwork for a track on a list, in artist radio and in «Продолжить».
     internal const string HomeCover = "coalesce(r.artwork_id, f.artwork_id, f.folder_artwork_id)";
 
@@ -96,3 +101,6 @@ internal static class Sql
         return command;
     }
 }
+
+[JsonSerializable(typeof(long[]))]
+internal partial class SqlJson : JsonSerializerContext;

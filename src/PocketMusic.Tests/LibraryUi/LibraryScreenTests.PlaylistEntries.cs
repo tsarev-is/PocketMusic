@@ -1,0 +1,64 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.NUnit;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Ui;
+using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Shell;
+
+namespace PocketMusic.Tests.LibraryUi;
+
+public sealed partial class LibraryScreenTests
+{
+    [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RepeatedPlaylistTracksKeepTheirOwnPositionAndRemoval(bool play)
+    {
+        await using var h = Start(height: 1250, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO playlist(id,name,name_norm,kind) VALUES(1,'Night','night','imported');
+            INSERT INTO playlist_item(entry_id,playlist_id,pos,track_id,title)
+                VALUES(11,1,0,1,NULL),(12,1,1,2,NULL),(13,1,2,1,NULL),(14,1,3,NULL,'Elsewhere');
+            """)).GetAwaiter().GetResult());
+        h.Navigator.Open(new PlaylistRef(1));
+        Rendered(h, "Elsewhere");
+        h.View.FinishTransitions();
+        h.Pump();
+        var page = Screen(h);
+        var second = Find<TrackRow>(page, row => row.Tag is ListRow { PlaylistEntryId: 13 })!;
+        if (play)
+        {
+            h.Tap(second);
+            ShellHarness.PumpUntil(() => h.Playback.LastContext is not null);
+            Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(new[] { 1, 2, 1 }));
+            Assert.That(h.Playback.LastContext.StartIndex, Is.EqualTo(2));
+            return;
+        }
+
+        var point = h.BoundsInWindow(second).Center;
+        h.Window.MouseDown(point, MouseButton.Left);
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(600));
+        h.Window.MouseUp(point, MouseButton.Left);
+        Rendered(h, "Выбрано 1");
+        CheckBox Box(long id) => Find<CheckBox>(page, b => b.Tag is ListRow row && row.PlaylistEntryId == id)!;
+        ShellHarness.PumpUntil(() => Box(14) != null);
+        Assert.That(Box(11).IsChecked, Is.False);
+        Assert.That(Box(13).IsChecked, Is.True);
+        Point StartOf(CheckBox box) => new(h.BoundsInWindow(box).Left + 16, h.BoundsInWindow(box).Center.Y);
+        h.Window.MouseDown(StartOf(Box(13)), MouseButton.Left);
+        h.Window.MouseMove(StartOf(Box(14)));
+        h.Window.MouseUp(StartOf(Box(14)), MouseButton.Left);
+        Rendered(h, "Выбрано 2");
+        h.Click(page.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Ещё"));
+        h.Click(Button(h.View.Sheets, "Убрать из плейлиста"));
+        ShellHarness.PumpUntil(() => !page.Model.Selecting);
+        Assert.That((await actions.Playlists.ItemsAsync(1)).Select(i => i.EntryId), Is.EqualTo(new[] { 11, 12 }));
+        h.Snackbars.Activate(h.Snackbars.Current!);
+        ShellHarness.RunUntil(() => h.Library.Read(c => c.Scalar<int>("SELECT count(*) FROM playlist_item WHERE playlist_id=1")) == 4);
+        Assert.That((await actions.Playlists.ItemsAsync(1)).Select(i => i.EntryId), Is.EqualTo(new[] { 11, 12, 13, 14 }));
+    }
+}

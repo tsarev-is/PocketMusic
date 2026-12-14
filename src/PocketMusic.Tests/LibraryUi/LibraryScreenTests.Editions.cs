@@ -184,6 +184,29 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task AQuickTripAwayInterruptsTheExposureOfAnEdition()
+    {
+        await using var h = StartEditions();
+        await PublishAsync(EditionCatalog.OnRepeat, Day(1), 1, 2);
+        var page = Open(h, new EditionRef(EditionCatalog.OnRepeat.Generator));
+        page.Watcher.Observe();
+        h.Library.Time.Advance(TimeSpan.FromMilliseconds(700));
+        Assert.That(h.Navigator.Open(new AlbumRef(1)), Is.True);
+        h.Library.Time.Advance(TimeSpan.FromSeconds(10));
+        Assert.That(h.Shell.HandleBack(), Is.True);
+        h.View.FinishTransitions();
+        page.Watcher.Observe();
+        h.Library.Time.Advance(TimeSpan.FromMilliseconds(700));
+        page.Watcher.Observe();
+        Assert.That(await Count(), Is.Zero);
+        h.Library.Time.Advance(TimeSpan.FromMilliseconds(400));
+        page.Watcher.Observe();
+        Assert.That(await Count(), Is.Positive);
+
+        Task<long> Count() => h.Library.Writer.ExecuteAsync(c => c.Scalar<long>("SELECT count(*) FROM exposure"));
+    }
+
+    [AvaloniaTest]
     public async Task RowsOfAnEditionCountAsShownAfterASecond()
     {
         await using var h = StartEditions();
@@ -475,9 +498,11 @@ public sealed partial class LibraryScreenTests
         try
         {
             actions.Refresh();
-            SettingsRow? entry = null;
-            ShellHarness.RunUntil(() => (entry = Find<SettingsRow>(Screen(h), r => r.Name == "EditionsEntry")) is not null);
-            h.Click((Button)entry!.FocusTarget);
+            ItemRow? entry = null;
+            ShellHarness.RunUntil(() => (entry = Find<ItemRow>(Screen(h), r => r.Name == "EditionsEntry")) is not null);
+            Assert.That(VisibleTexts(entry!), Does.Contain("Миксы"));
+            Assert.That(Find<Artwork>(entry!, _ => true)!.Width, Is.EqualTo(48));
+            h.Click(entry!.Surface);
         }
         finally
         {
@@ -804,6 +829,13 @@ public sealed partial class LibraryScreenTests
         public Task DismissAsync(ReleaseOffer offer, bool dismissed = true) => Store.MarkOfferAsync(offer.Id, dismissed ? OfferStatus.Dismissed : offer.Status);
 
         internal int Looks { get; private set; }
+
+        public Task<IReadOnlyDictionary<long, DownloadJob>> DownloadsAsync(IReadOnlyCollection<long> jobIds)
+        {
+            Looks++;
+            return Task.FromResult<IReadOnlyDictionary<long, DownloadJob>>(Job is { } job
+                ? jobIds.ToDictionary(id => id, _ => job) : new Dictionary<long, DownloadJob>());
+        }
 
         public Task<DownloadJob?> DownloadOfAsync(ReleaseOffer offer)
         {

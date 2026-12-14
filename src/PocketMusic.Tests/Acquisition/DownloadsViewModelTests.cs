@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -212,12 +213,31 @@ public sealed class DownloadsViewModelTests
         await using var h = await DownloadHarness.CreateAsync();
         var id = await h.EnqueueTrackAsync("v1", "Кукушка");
         await h.RunAsync();
-        using var model = Model(h, new Navigator(), new Covers());
-
+        var second = await h.EnqueueTrackAsync("v2", "Second");
+        var third = await h.EnqueueTrackAsync("v3", "Third");
+        await h.RunAsync();
+        var covers = new Covers();
+        using var model = Model(h, new Navigator(), covers);
         await model.RefreshAsync();
-        ShellHarness.PumpUntil(() => model.Rows[id].Cover is not null);
+        Assert.That(covers.Reads, Is.Zero);
 
-        Assert.That(model.Rows[id].Cover, Is.Not.Null);
+        var rows = new StackPanel { Children = { new DownloadRowView(model.Rows[id]), new DownloadRowView(model.Rows[second]) } };
+        var window = new Window { Content = rows };
+        window.Show();
+        try
+        {
+            ShellHarness.PumpUntil(() => model.Rows[id].Cover != null && model.Rows[second].Cover != null);
+            var first = (CoverImage)model.Rows[id].Cover!;
+            var other = (CoverImage)model.Rows[second].Cover!;
+            Assert.That(covers.Reads, Is.EqualTo(1));
+            Assert.That(model.Rows[third].Cover, Is.Null);
+            rows.Children.RemoveAt(0);
+            Assert.That(first.IsReleased, Is.True);
+            Assert.That(other.IsReleased, Is.False);
+            model.Dispose();
+            Assert.That(other.IsReleased, Is.True);
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaTest]
@@ -232,16 +252,20 @@ public sealed class DownloadsViewModelTests
         var covers = new Covers { Hash = null };
         using var model = Model(h, new Navigator(), covers, withSwaps ? h.Safety.Swaps() : null);
         await model.RefreshAsync();
-        ShellHarness.PumpUntil(() => covers.Reads > 0);
         var row = model.Rows[id];
-        Assert.That(row.Cover, Is.Null);
-
-        covers.Hash = "repaired";
-        h.Library.Events.Raise(new LibraryChange([track], LibraryChangeKind.Updated));
-        ShellHarness.PumpUntil(() => row.Cover is not null);
-
-        Assert.That(model.Rows[id], Is.SameAs(row));
-        Assert.That(row.Cover, Is.Not.Null);
+        var window = new Window { Content = new DownloadRowView(row) };
+        window.Show();
+        try
+        {
+            ShellHarness.PumpUntil(() => covers.Reads > 0);
+            Assert.That(row.Cover, Is.Null);
+            covers.Hash = "repaired";
+            h.Library.Events.Raise(new LibraryChange([track], LibraryChangeKind.Updated));
+            ShellHarness.PumpUntil(() => row.Cover is not null);
+            Assert.That(model.Rows[id], Is.SameAs(row));
+            Assert.That(row.Cover, Is.Not.Null);
+        }
+        finally { window.Close(); }
     }
 
     [Test]

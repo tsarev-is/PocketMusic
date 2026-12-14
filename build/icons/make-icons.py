@@ -35,6 +35,8 @@ for name, code in icons:
     constants.append(
         f'    /// <summary>\n    /// Material symbol {name} (U+{code.upper()}).\n    /// </summary>\n'
         f'    public const string {field} = "\\u{code}";')
+    if name == "check_circle":
+        constants.append("    internal const string DownloadDone = CheckCircle;")
 (DEST.parents[1] / "DesignSystem/Controls/Icons.cs").write_text(
     "namespace PocketMusic.DesignSystem.Controls;\n\n"
     "/// <summary>\n/// Lists the glyphs included in both bundled Material Symbols font subsets.\n/// </summary>\n"

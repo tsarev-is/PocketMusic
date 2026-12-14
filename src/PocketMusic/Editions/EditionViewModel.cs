@@ -371,15 +371,21 @@ public sealed class EditionViewModel : ObservableObject
             while (_progressed && _active && _offers is not null)
             {
                 _progressed = false;
-                foreach (var item in Items.OfType<OfferItem>().Where(i => i.State == OfferStatus.Queued).ToArray())
+                var pending = Items.OfType<OfferItem>().Where(i => i.State == OfferStatus.Queued).ToArray();
+                var previous = _jobs;
+                var progress = await JobsAsync(pending.Select(item => item.Offer));
+                if (!_active || previous != _jobs) continue;
+                foreach (var item in pending)
                 {
-                    var (before, now) = (_jobs.GetValueOrDefault(item.Offer.Id), await _offers.Offers.DownloadOfAsync(item.Offer));
+                    var before = _jobs.GetValueOrDefault(item.Offer.Id);
+                    var now = progress.GetValueOrDefault(item.Offer.Id);
+                    if (Items.IndexOf(item) is not (>= 0 and var index)) continue;
                     _jobs[item.Offer.Id] = now;
                     if (now?.IsFinished == true && before?.IsFinished != true)
                     {
                         Schedule();
                     }
-                    else if (Items.IndexOf(item) is >= 0 and var index && Offer(item.Key, item.Offer, item.ListId) is var row && !row.Equals(item))
+                    else if (Offer(item.Key, item.Offer, item.ListId) is var row && !row.Equals(item))
                     {
                         Items[index] = row;
                     }
@@ -474,14 +480,17 @@ public sealed class EditionViewModel : ObservableObject
         _edition = _issue is { } id ? await _store.OpenAsync(id) : null;
         Previous = _issue is null ? _state.LastIssueId : _edition?.PreviousId;
         _shelfView = _shelf is null ? null : await _shelf.LoadAsync(_shelfView?.Week);
-        var jobs = new Dictionary<long, DownloadJob?>();
-        foreach (var offer in (_edition?.Rows.Select(r => r.Offer).OfType<ReleaseOffer>() ?? []).Concat(_shelfView?.Offers ?? []).Where(o => o.JobId is not null))
-        {
-            jobs[offer.Id] = _offers is null ? null : await _offers.Offers.DownloadOfAsync(offer);
-        }
-
-        _jobs = jobs;
+        _jobs = await JobsAsync((_edition?.Rows.Select(r => r.Offer).OfType<ReleaseOffer>() ?? []).Concat(_shelfView?.Offers ?? []));
         return true;
+    }
+
+    private async Task<Dictionary<long, DownloadJob?>> JobsAsync(IEnumerable<ReleaseOffer> offers)
+    {
+        if (_offers is null) return [];
+        var requested = offers.Where(o => o.JobId.HasValue).DistinctBy(o => o.Id).ToArray();
+        if (requested.Length == 0) return [];
+        var jobs = await _offers.Offers.DownloadsAsync(requested.Select(o => o.JobId!.Value).Distinct().ToArray());
+        return requested.ToDictionary(o => o.Id, o => jobs.GetValueOrDefault(o.JobId!.Value));
     }
 
     private void ShowSkeletons()

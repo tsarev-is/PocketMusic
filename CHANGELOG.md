@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
+- In «Библиотека», use the plus beside «Плейлисты» to create a playlist, a smart playlist or a folder.
 - Hiding the track that plays starts the next one at once, and the hidden track leaves the queue and its history.
 - Radio, autoplay, smart shuffle, mixes and discoveries spread out tracks by the same artist and skip intros, outros, skits, interludes and tracks under a minute unless you gave them a heart.
 - Empty sections on Home take one line when there is an action you can take and stay hidden otherwise.
@@ -39,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - A swipe over a track works on the phone again: the areas of the system gestures were looked up inside the row instead of the window.
 - Saved search results show the tracks that were downloaded or removed since.
+- Tracks with no album or artist now show just the available details, without a stray dot.
 - If a preview fails, the player returns to the saved queue, and rescanning the collection leaves a paused preview in place.
 - The home screen widget shows the station playing and lets you like tracks from the network.
 - Search clears old results as soon as you edit the query and stops offering to download tracks you just saved. Switching album editions now shows the cover and track list for the edition you chose.

@@ -119,16 +119,19 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, T
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, int>> BucketsAsync() => ReadAsync<IReadOnlyDictionary<string, int>>((c, sql) =>
     {
-        // A displayed bucket (especially "#") may occur in multiple disjoint runs.
-        var from = plainNames ? " FROM (SELECT t.alpha_bucket,t.sort_key,t.id" + VisibleNames + ")" : sql.From;
-        var direction = spec.State.Descending ? "DESC" : "ASC";
-        var ordering = $"ORDER BY sort_key {direction}, id";
-        var starts = c.Query($"SELECT alpha_bucket,min(idx) FROM (SELECT alpha_bucket,row_number() OVER ({ordering})-1 idx {from}) GROUP BY alpha_bucket ORDER BY min(idx)",
+        // The sort key starts with the script class. Its next character determines the actual position,
+        // even when punctuation precedes a letter. Several runs can share the catch-all bucket.
+        var from = plainNames ? " FROM (SELECT t.sort_key,t.id" + VisibleNames + ")" : sql.From;
+        var starts = c.Query($"""
+            SELECT initial,min(idx) FROM (
+                SELECT substr(sort_key,2,1) initial,row_number() OVER ({sql.Order})-1 idx {from}
+            ) GROUP BY initial ORDER BY min(idx)
+            """,
             r => (Letter: r.GetStringOrNull(0)?.ToUpperInvariant(), Index: r.GetInt32(1)), sql.Parameters);
         var buckets = new Dictionary<string, int>();
         foreach (var group in starts)
         {
-            var letter = group.Letter is { Length: 1 } l && char.IsLetter(l[0]) ? l : "#";
+            var letter = group.Letter is [>= 'А' and <= 'Я' or >= 'A' and <= 'Z'] ? group.Letter : "#";
             buckets.TryAdd(letter, group.Index);
         }
         return buckets;
@@ -141,10 +144,11 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, T
         "SELECT id" + sql.From + (playable ? " WHERE status='visible'" : "") + sql.Order, r => r.GetInt64(0), sql.Parameters));
 
     /// <summary>
-    /// Reads the playable tracks of a playlist in display order with the stable IDs of their entries: one track may stand in it twice.
+    /// Reads playlist entries in display order. Unmatched imports have a negative track ID.
     /// </summary>
-    internal Task<List<(long Track, long Entry)>> EntriesAsync() => ReadAsync((c, sql) => c.Query(
-        "SELECT id,entry_id" + sql.From + " WHERE status='visible'" + sql.Order, r => (r.GetInt64(0), r.GetInt64(1)), sql.Parameters));
+    public Task<List<(long Track, long Entry)>> EntriesAsync(bool playableOnly = true) => ReadAsync((c, sql) => c.Query(
+        "SELECT id,entry_id" + sql.From + (playableOnly ? " WHERE status='visible'" : "") + sql.Order,
+        r => (r.GetInt64(0), r.GetInt64(1)), sql.Parameters));
 }
 
 /// <summary>
@@ -164,6 +168,16 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
     /// Creates an independent page cache for the given list specification.
     /// </summary>
     public LibraryListSource List(ListSpec spec) => new(database, spec, time, SmartLists);
+
+    /// <summary>
+    /// Expands the albums in display order. Unnumbered tracks follow the numbered tracks on their disc in ID order.
+    /// </summary>
+    public Task<List<long>> TrackIdsForAlbumsAsync(IReadOnlyList<long> albumIds, bool playableOnly) =>
+        albumIds.Count == 0 ? Task.FromResult(new List<long>()) : database.ReadAsync(c => c.Query($"""
+            SELECT t.id FROM json_each(@albums) a JOIN v_track_visible t ON t.release_id=a.value
+            {(playableOnly ? "JOIN v_track_playable_file f ON f.track_id=t.id" : "")}
+            ORDER BY a.key,coalesce(t.disc_no,1),CASE WHEN t.track_no>0 THEN t.track_no END NULLS LAST,t.id
+            """, r => r.GetInt64(0), ("@albums", Sql.IdArray(albumIds.Distinct()))));
 
     /// <summary>
     /// Returns credited artists in credit order for a track.

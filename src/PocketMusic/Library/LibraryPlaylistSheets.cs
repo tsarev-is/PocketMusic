@@ -140,14 +140,13 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
 
         void Menu() => actions.Menu(folder.Name, subtitle, [
             [actions.Item(LibraryAction.Play, () => Play(false)), actions.Item(LibraryAction.Shuffle, () => Play(true))],
-            [new(Strings.Library_Rename, Icons.ChevronRight, () => { FolderName(folder); return null; }),
+            [new(Strings.Library_Rename, Icons.Edit, () => { FolderName(folder); return null; }),
              new(Strings.Library_DeleteFolder, Icons.Delete, () =>
              {
                  actions.Run(async () => actions.Notice(Strings.Library_FolderDeleted, await actions.Playlists.DeleteFolderAsync(folder.Id)));
                  return null;
              }, IsDestructive: true)]]);
-        var face = ItemRow.ArtworkAndLabels(new PmIcon { Text = Icons.Folder, Width = 48 }, folder.Name, subtitle);
-        face.Margin = new(0, 4);
+        var face = LibraryScreen.PlaylistFace(LibraryScreen.Tile(Icons.Folder), folder.Name, subtitle);
         var row = new ItemRow(folder.Name + ", " + subtitle, () => actions.Open(new PlaylistFolderRef(folder.Id, folder.Name)), face,
             Ui.IconButton(Icons.MoreVert, string.Format(Strings.LibMoreFor, folder.Name), Menu));
         row.Surface.MenuRequested += Menu;
