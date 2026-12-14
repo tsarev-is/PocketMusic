@@ -43,7 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Editing a playlist clears the selection from a search, so removing matches cannot remove the whole list. Closing the editor while it opens keeps the description.
 - Hearts, «Никогда» and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
 - A swipe over a track works on the phone again: the areas of the system gestures were looked up inside the row instead of the window.
-- Saved search results show the tracks that were downloaded or removed since.
+- Saved search results show the tracks that were downloaded or removed since. You can download a track again after moving it to the trash.
 - Tracks with no album or artist now show just the available details, without a stray dot.
 - You can start typing as soon as a form opens and press Done on the keyboard to save a new playlist.
 - If a preview fails, the player returns to the saved queue, and rescanning the collection leaves a paused preview in place.
