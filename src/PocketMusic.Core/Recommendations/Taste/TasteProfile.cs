@@ -270,17 +270,15 @@ public sealed class TasteProfile
     /// <param name="artistIds">
     /// The main artists of the recording.
     /// </param>
-    /// <param name="inLibrary">
-    /// The track stands in the library: the owner put it there on purpose.
-    /// </param>
     /// <returns>
     /// The affinity.
     /// </returns>
-    public Affinity Track(long recordingId, IReadOnlyList<long> artistIds, bool inLibrary = true)
+    public Affinity Track(long recordingId, IReadOnlyList<long> artistIds)
     {
         var sums = _recordings.GetValueOrDefault(recordingId);
         var total = sums.Shared;
         total.Add(sums.Own);
+        var inLibrary = !NetworkTracks.NetworkTrackIds.IsNetwork(recordingId);
         var prior = Math.Min(TasteTuning.MaxPrior, Prior(artistIds) + (inLibrary ? TasteTuning.LibraryBonus : 0));
         return total.Mean(prior, TasteTuning.TrackPrior);
     }

@@ -13,6 +13,17 @@ namespace PocketMusic.Tests.NetworkTracks;
 public sealed class NetworkListeningTests
 {
     [Test]
+    public async Task OnlyTheDownloadedRecordingGetsTheLibraryBonus()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var stream = await rig.NetworkTrackAsync("New", "Band", id: "new");
+        Assert.That(await rig.OfAsync(stream), Is.EqualTo(0.5));
+        var local = await rig.TrackAsync("New", "Band");
+        await rig.Library.Writer.ExecuteAsync(c => NetworkTrackAdoption.Adopt(c, "YouTubeMusic:new", local, 1));
+        Assert.That(await rig.OfAsync(local), Is.EqualTo(0.7));
+    }
+
+    [Test]
     public async Task TwoTenOfFourMinutesCountAndTheEventNamesTheStableId()
     {
         await using var rig = await TasteRig.CreateAsync();
