@@ -313,6 +313,22 @@ public sealed class LibraryListTests
         Assert.That(await list.BucketsAsync(), Is.EqualTo(expected));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LettersFollowTheSortStemEvenAfterAnArticleOrPunctuation(bool descending)
+    {
+        await UiCollection.Seed(lib, 5);
+        await lib.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE track SET title_norm=CASE id WHEN 1 THEN 'the beatles' WHEN 2 THEN 'a cat'
+                WHEN 3 THEN '(wrong)' WHEN 4 THEN 'the tea' ELSE 'эхо' END
+            """));
+        var list = catalog.List(new(Section.Tracks, new(ListSort.Name, descending)));
+        string[] letters = ["Э", "#", "B", "C", "T"];
+        var buckets = await list.BucketsAsync();
+        Assert.That(buckets.Keys, Is.EqualTo(descending ? letters.Reverse() : letters));
+        Assert.That(buckets.Values, Is.EqualTo(Enumerable.Range(0, letters.Length)));
+    }
+
     [Test]
     public async Task ArtistPlaybackPlacesUndatedEditionsLast()
     {

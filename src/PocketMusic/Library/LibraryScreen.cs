@@ -737,9 +737,10 @@ public sealed partial class LibraryScreen : Grid
             {
                 if (scrubber != null) viewport.Children.Remove(scrubber);
                 scrubber = null;
+                list.Margin = default;
                 if (letters.Count > 0)
                 {
-                    scrubber = new AlphabetScrubber(letters, Jump, actions.Haptics, Ui.Service<ISystemGestureInsets>());
+                    scrubber = new AlphabetScrubber(list, letters, Jump, actions.Haptics, Ui.Service<ISystemGestureInsets>());
                     viewport.Children.Add(scrubber);
                 }
             }

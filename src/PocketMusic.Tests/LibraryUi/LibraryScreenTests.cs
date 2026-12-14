@@ -1156,6 +1156,15 @@ public sealed partial class LibraryScreenTests
         h.View.FinishTransitions();
         h.Pump();
         var bounds = h.BoundsInWindow(rail);
+        var track = Find<DesignSystem.Controls.TrackRow>(Screen(h), r => h.BoundsInWindow(r).Top < bounds.Bottom && h.BoundsInWindow(r).Bottom > bounds.Top)!;
+        var menu = Button(track, string.Format(PocketMusic.Resources.Strings.More, track.Model.Title));
+        var menuBounds = h.BoundsInWindow(menu);
+        Assert.That(menuBounds.Right, Is.LessThanOrEqualTo(bounds.Left));
+        scrubber.IsVisible = false;
+        h.Pump();
+        Assert.That(h.BoundsInWindow(menu), Is.EqualTo(menuBounds));
+        scrubber.Reveal();
+        h.Pump();
         var first = new Point(bounds.Center.X, bounds.Y + bounds.Height / 6);
         h.Window.MouseDown(first, MouseButton.Left);
         h.Pump();

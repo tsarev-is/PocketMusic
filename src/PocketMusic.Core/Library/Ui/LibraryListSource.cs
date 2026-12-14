@@ -119,16 +119,19 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, T
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, int>> BucketsAsync() => ReadAsync<IReadOnlyDictionary<string, int>>((c, sql) =>
     {
-        // A displayed bucket (especially "#") may occur in multiple disjoint runs.
-        var from = plainNames ? " FROM (SELECT t.alpha_bucket,t.sort_key,t.id" + VisibleNames + ")" : sql.From;
-        var direction = spec.State.Descending ? "DESC" : "ASC";
-        var ordering = $"ORDER BY sort_key {direction}, id";
-        var starts = c.Query($"SELECT alpha_bucket,min(idx) FROM (SELECT alpha_bucket,row_number() OVER ({ordering})-1 idx {from}) GROUP BY alpha_bucket ORDER BY min(idx)",
+        // The sort key starts with the script class. Its next character determines the actual position,
+        // even when punctuation precedes a letter. Several runs can share the catch-all bucket.
+        var from = plainNames ? " FROM (SELECT t.sort_key,t.id" + VisibleNames + ")" : sql.From;
+        var starts = c.Query($"""
+            SELECT initial,min(idx) FROM (
+                SELECT substr(sort_key,2,1) initial,row_number() OVER ({sql.Order})-1 idx {from}
+            ) GROUP BY initial ORDER BY min(idx)
+            """,
             r => (Letter: r.GetStringOrNull(0)?.ToUpperInvariant(), Index: r.GetInt32(1)), sql.Parameters);
         var buckets = new Dictionary<string, int>();
         foreach (var group in starts)
         {
-            var letter = group.Letter is { Length: 1 } l && char.IsLetter(l[0]) ? l : "#";
+            var letter = group.Letter is [>= 'А' and <= 'Я' or >= 'A' and <= 'Z'] ? group.Letter : "#";
             buckets.TryAdd(letter, group.Index);
         }
         return buckets;
