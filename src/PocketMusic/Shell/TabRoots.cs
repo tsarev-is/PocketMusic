@@ -45,6 +45,11 @@ public interface ITabRoot
 public interface ISearchTabRoot : ITabRoot
 {
     /// <summary>
+    /// The current text of the search field.
+    /// </summary>
+    string Query { get; }
+
+    /// <summary>
     /// Focuses the query field, selects the query and raises the keyboard.
     /// </summary>
     void FocusQueryAndSelectAll();
