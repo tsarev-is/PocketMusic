@@ -1016,6 +1016,12 @@ public sealed partial class LibraryScreenTests
         });
         var tile = Button(Screen(h), "Альбом „Album 1“, касание: играть");
         Assert.That(tile.GetVisualAncestors().OfType<UniformGrid>().First().Columns, Is.EqualTo(columns));
+        h.Click(Button((StackPanel)tile.Parent!, "Ещё"));
+        var shuffle = Button(h.View.Sheets, "Перемешать");
+        var choices = ((StackPanel)shuffle.Parent!).Children.OfType<Button>().Take(3);
+        Assert.That(choices.Select(b => Find<PmIcon>(b, _ => true)!.Text), Is.EqualTo(new[] { Icons.ChevronRight, Icons.Check, Icons.Shuffle }));
+        h.View.Sheets.TryCloseTop();
+        h.View.FinishTransitions();
         h.Click(tile);
         ShellHarness.PumpUntil(() => h.Playback.Calls.Contains("PlayContext(album)"));
         Assert.That(h.Playback.Calls, Does.Contain("PlayContext(album)"));
