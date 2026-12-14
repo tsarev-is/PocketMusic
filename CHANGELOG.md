@@ -5,17 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
-## [0.14.0] - 2026-12-14
+## [0.15.0] - 2026-12-14
 
 ### Added
 
-- New tracks for the mixes and the radio are downloaded ahead and start at once, also without a network. This happens over unmetered Wi-Fi, on the charger or while the phone is idle, only when the app is not on the screen and no music plays; opening the app stops it immediately.
-- A new track you have listened to twice is added to the collection without being downloaded again. «Добавлять в коллекцию, если переслушали» in «Рекомендации» turns this off.
-- «Запас новой музыки» (before «Кэш треков из сети») in «Музыка на телефоне» shows how many tracks are ready.
-- The page of an artist has «Ещё треки»: tracks the catalogs do not list, found on the channels the downloaded ones came from, on the artist's own channels and in YouTube Music, SoundCloud and Bandcamp. From a channel that uploads all kinds of music only the tracks credited to the artist are taken, and those of a possible namesake stand apart. The search starts by itself when little is known about the artist, otherwise with «Найти другие треки».
-- On a mobile network with «Только по Wi-Fi» on, a download asks at once: «Скачать сейчас», «Подождать Wi-Fi» or always over the mobile network. Before, it looked started and waited silently in «Загрузки». A touch on a waiting track asks again.
-- «Поделиться» in «Сейчас играет» and in the track menus sends a track to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
-- Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
 - Single tracks of an album can be hidden: by a swipe to the left on the page of the album, or with «Скрыть» and «Скрыть остальные треки» in the menu of a track. The hidden ones wait under the tracks in «Скрыто» with «Вернуть»; they are not played, not counted and not downloaded again.
 - The track that plays now is marked in every list of tracks: its title takes the accent and small bars stand in place of the number or over the cover. The rows of «Очередь» show the covers.
 
@@ -29,12 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Empty sections on Home take one line when there is an action you can take and stay hidden otherwise.
 - «Загрузки» with «Желаемое» opens from a button at the top of «Библиотека» instead of a tab of its own. The number on the button counts only what waits for you: errors, choices, sign-ins and copies to check; a dot on «Библиотека» tells about it on the other tabs.
 - After «Скачать» the message has «Открыть», and a touch on the ring of a running download opens it in the list; «Назад» returns to the same results.
-- «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
-- The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
-- A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.
-- The search for new artists no longer waits for the next night when the phone had no Wi-Fi between three and six: it also runs by day while the app is closed.
 - The page of an artist shows the albums of YouTube Music as cards at once while MusicBrainz is still asked, then completes them in place; the row of plain names above them is gone. The order and the filters take one line above the albums. New albums go first («Сначала старые» brings the former order back), and the cards look as everywhere else.
-- The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
 - «Восстановление из копии» shows the backups as choices with the details of the chosen one on a card, and the first-run step «Где музыка» says what the search does and what skipping it means.
 - «Статистика» shows the covers of albums and tracks, the artist beside a track and the time heard in large figures. «Подборки» has a picture for every list, «Желаемое» for every wish.
 - Tracks from the network show their covers in «Сейчас играет», the queue, the mixes, the notification and the widget. The picture comes from the service the track plays from, under the same settings as its sound.
@@ -54,14 +42,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Search clears old results as soon as you edit the query and stops offering to download tracks you just saved. Switching album editions now shows the cover and track list for the edition you chose.
 - Following an artist no longer opens a namesake's subscription, and album downloads skip live recordings and covers when you want the studio track.
 - Imported wishes keep the track length from the list, and you can download a podcast episode again if its file disappears.
-- The app froze and was closed by the system when a search had found hundreds of copies and the list of tracks was open. Only the rows around the screen are built now, and the results are sorted and saved in the background.
 - The covers in «Библиотека», in the grids of albums, artists and playlists and in «Недавно добавленные» on Home no longer blink after every downloaded track: only what changed is built anew.
 - The page of an artist of the collection no longer jumps under the finger and has no empty space above the picture.
 - «Почему этот трек» and the thumbs were missing while a mix or another list of the app played.
-- The chosen preset and output of the equalizer can be read while the equalizer is off.
-- A touch on the artist, the title or the source in «Сейчас играет» and on the artist of an album is marked by a rectangle around the text instead of a large circle.
-- Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
-- A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
 - Settings, Home, the trash, the hidden items and the lists of «Здоровье библиотеки» say when they cannot read their data and offer to try again, instead of staying empty or closing the app; a search for music on the phone that failed is no longer remembered as one that found nothing.
 - Restoring a backup keeps to the chosen one while the password is asked for, and the password is asked again after a touch beside its sheet.
 - When MusicBrainz is overloaded, an open artist, album or «Кредиты» says so after about four seconds with «Повторить» instead of waiting for half a minute.
@@ -73,6 +56,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - While a preview is being loaded, pause cancels it, and the buttons and swipes no longer switch the music that plays under it.
 - A track in the queue that has just been downloaded loses the mark and the buttons of a track from the network at once.
 - In the light theme the seek bar, ♥ and the other marks of «Сейчас играет» had a dark accent on its dark background. «О треке» names the user and the file of a track from Soulseek instead of a long code.
+
+## [0.14.0] - 2026-12-14
+
+### Added
+
+- New tracks for the mixes and the radio are downloaded ahead and start at once, also without a network. This happens over unmetered Wi-Fi, on the charger or while the phone is idle, only when the app is not on the screen and no music plays; opening the app stops it immediately.
+- A new track you have listened to twice is added to the collection without being downloaded again. «Добавлять в коллекцию, если переслушали» in «Рекомендации» turns this off.
+- «Запас новой музыки» (before «Кэш треков из сети») in «Музыка на телефоне» shows how many tracks are ready.
+- The page of an artist has «Ещё треки»: tracks the catalogs do not list, found on the channels the downloaded ones came from, on the artist's own channels and in YouTube Music, SoundCloud and Bandcamp. From a channel that uploads all kinds of music only the tracks credited to the artist are taken, and those of a possible namesake stand apart. The search starts by itself when little is known about the artist, otherwise with «Найти другие треки».
+- On a mobile network with «Только по Wi-Fi» on, a download asks at once: «Скачать сейчас», «Подождать Wi-Fi» or always over the mobile network. Before, it looked started and waited silently in «Загрузки». A touch on a waiting track asks again.
+- «Поделиться» in «Сейчас играет» and in the track menus sends a track to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
+- Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
+
+### Changed
+
+- «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
+- The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
+- A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.
+- The search for new artists no longer waits for the next night when the phone had no Wi-Fi between three and six: it also runs by day while the app is closed.
+- The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
+
+### Fixed
+
+- The app froze and was closed by the system when a search had found hundreds of copies and the list of tracks was open. Only the rows around the screen are built now, and the results are sorted and saved in the background.
+- The chosen preset and output of the equalizer can be read while the equalizer is off.
+- A touch on the artist, the title or the source in «Сейчас играет» and on the artist of an album is marked by a rectangle around the text instead of a large circle.
+- Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
+- A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
 
 ## [0.13.0] - 2026-12-13
 
