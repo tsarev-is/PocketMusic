@@ -20,6 +20,12 @@ internal sealed class VisibleRows(TimeProvider clock)
     /// </summary>
     internal void Interrupt() => _since.Clear();
 
+    internal void Reset()
+    {
+        Interrupt();
+        _done.Clear();
+    }
+
     /// <summary>
     /// Takes the rows that are on the screen now.
     /// </summary>

@@ -184,6 +184,29 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task AQuickTripAwayInterruptsTheExposureOfAnEdition()
+    {
+        await using var h = StartEditions();
+        await PublishAsync(EditionCatalog.OnRepeat, Day(1), 1, 2);
+        var page = Open(h, new EditionRef(EditionCatalog.OnRepeat.Generator));
+        page.Watcher.Observe();
+        h.Library.Time.Advance(TimeSpan.FromMilliseconds(700));
+        Assert.That(h.Navigator.Open(new AlbumRef(1)), Is.True);
+        h.Library.Time.Advance(TimeSpan.FromSeconds(10));
+        Assert.That(h.Shell.HandleBack(), Is.True);
+        h.View.FinishTransitions();
+        page.Watcher.Observe();
+        h.Library.Time.Advance(TimeSpan.FromMilliseconds(700));
+        page.Watcher.Observe();
+        Assert.That(await Count(), Is.Zero);
+        h.Library.Time.Advance(TimeSpan.FromMilliseconds(400));
+        page.Watcher.Observe();
+        Assert.That(await Count(), Is.Positive);
+
+        Task<long> Count() => h.Library.Writer.ExecuteAsync(c => c.Scalar<long>("SELECT count(*) FROM exposure"));
+    }
+
+    [AvaloniaTest]
     public async Task RowsOfAnEditionCountAsShownAfterASecond()
     {
         await using var h = StartEditions();

@@ -103,6 +103,12 @@ public sealed partial class LibraryScreen : Grid
         this.model = model;
         this.discographyPages = discographyPages;
         actions = model.Actions;
+        if (model.Target is PlaylistRef && actions.Recommendations is { } recommendations)
+            rowWatcher = new Recommendations.RowWatcher(this, model, () => actions.Shell, actions.Time, RowsOnScreen, shown =>
+            {
+                if (owner is { } list && model.Generated)
+                    recommendations.Run(() => recommendations.Exposures.ShownAsync(list.Id, shown));
+            });
         options = new(model, Change);
         ViewLifetime.While(this, () => model.SectionRequested += OnSectionRequested, () => model.SectionRequested -= OnSectionRequested);
         DataContext = model;
@@ -158,12 +164,8 @@ public sealed partial class LibraryScreen : Grid
             actions.Favorites.Changed += OnFavorites;
             actions.Changed += Schedule;
             model.ScrollRequested += ScrollToTop;
-            coveringSheets = actions.Sheets;
-            if (coveringSheets is not null) coveringSheets.Closed += OnSheetClosed;
             if (actions.Shell is { } shell)
             {
-                rowStack = shell.Tabs.FirstOrDefault(tab => tab.Stack.Top.ViewModel == model)?.Stack;
-                if (rowStack is not null) rowStack.Changed += OnRowStackChanged;
                 shell.PropertyChanged += OnShell;
                 navigation = shell.Tabs.FirstOrDefault(tab => tab.Stack.Top.ViewModel == model)?.Stack;
                 if (navigation != null) navigation.Changed += OnFolderNavigation;
@@ -182,11 +184,6 @@ public sealed partial class LibraryScreen : Grid
             attached = false;
             generation++;
             refreshTimer.Stop();
-            StopWatchingRows();
-            if (coveringSheets is not null) coveringSheets.Closed -= OnSheetClosed;
-            coveringSheets = null;
-            if (rowStack is not null) rowStack.Changed -= OnRowStackChanged;
-            rowStack = null;
             actions.Changes.Changed -= OnLibrary;
             actions.Playlists.Changed -= PlaylistChanged;
             actions.Favorites.Changed -= OnFavorites;
@@ -234,12 +231,7 @@ public sealed partial class LibraryScreen : Grid
     private void OnShell(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ShellViewModel.SelectedTab) or nameof(ShellViewModel.IsNowPlayingOpen))
-        {
             RegisterMode();
-            WatchRows();
-        }
-        else if (e.PropertyName is nameof(ShellViewModel.IsInBackground) or nameof(ShellViewModel.IsContentCovered)
-            or nameof(ShellViewModel.IsCarModeOpen)) WatchRows();
     }
     private void ScrollToTop() => list.ScrollIntoView(0);
     private void Schedule()
