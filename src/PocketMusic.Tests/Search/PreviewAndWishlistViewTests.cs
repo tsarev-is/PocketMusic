@@ -314,7 +314,7 @@ public sealed class PreviewAndWishlistViewTests
         var labels = wish.GetVisualDescendants().OfType<TextBlock>().ToList();
         var find = labels.Single(text => text.Text == "Найти копии");
         var title = labels.Single(text => text.Text == "Let Down");
-        Assert.That(scene.Shell.BoundsInWindow(find).Left, Is.EqualTo(scene.Shell.BoundsInWindow(title).Left).Within(1));
+        Assert.That(scene.Shell.BoundsInWindow(find.FindAncestorOfType<Button>()!).Left, Is.EqualTo(scene.Shell.BoundsInWindow(title).Left).Within(1));
         Assert.That(find.FindAncestorOfType<Button>()!.Bounds.Height, Is.GreaterThanOrEqualTo(48));
         var bounds = scene.Shell.BoundsInWindow(wish);
         foreach (var corner in new[] { new Point(bounds.Left + 2, bounds.Top + 2), new Point(bounds.Right - 2, bounds.Top + 2),

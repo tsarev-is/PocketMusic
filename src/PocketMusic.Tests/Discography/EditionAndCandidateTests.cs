@@ -297,4 +297,11 @@ public sealed class EditionAndCandidateTests
         Assert.That(ranked.Select(c => c.Copy.Id), Is.EqualTo(new[] { "aac", "opus", "unknown", "lossless", "unofficial" }));
         Assert.That(DiscographyMatching.DurationMatches(100_000, 103_000), Is.True);
     }
+
+    [TestCase("Cosmo's Factory (DCC GZS-1031)", "Cosmo's Factory", true)]
+    [TestCase("Chronicle Vol. 2 [CCGCD-23-2]", "Chronicle Vol. 2", true)]
+    [TestCase("Trilogy (Live 1971)", "Trilogy", false)]
+    [TestCase("Songs (Part-2)", "Songs", false)]
+    public void TheNumberOfTheLabelIsNotPartOfTheTitleOfAnAlbum(string written, string title, bool same) =>
+        Assert.That(DiscographyMatching.AlbumKey(written) == DiscographyMatching.AlbumKey(title), Is.EqualTo(same));
 }

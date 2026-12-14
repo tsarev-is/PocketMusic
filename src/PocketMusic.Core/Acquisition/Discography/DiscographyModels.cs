@@ -531,10 +531,14 @@ public static partial class DiscographyMatching
     public static bool DurationMatches(long? first, long? second) =>
         first is > 0 && second is > 0 && Math.Abs(first.Value - second.Value) <= DurationToleranceMs;
 
-    public static string AlbumKey(string? text) => TrackKey(EditionSuffix().Replace(NameNormalizer.Normalize(text), ""));
+    public static string AlbumKey(string? text) => TrackKey(EditionSuffix().Replace(CatalogNumber().Replace(NameNormalizer.Normalize(text), ""), ""));
 
     private static string TrackKey(string? text) => new(NameNormalizer.Normalize(text).Where(char.IsLetterOrDigit).ToArray());
 
     [GeneratedRegex(@"\s*(?:[-–—]\s*|\(\s*|\[\s*)?(?:\d{4}\s+)?(?:\d+(?:st|nd|rd|th)\s+anniversary|deluxe|remastered|remaster)(?:\s+edition)?(?:\s+\d{4})?[\])]?\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex EditionSuffix();
+
+    // The number of the label that rippers write after the title: «(DCC GZS-1031)», «[CCGCD-23-2]».
+    [GeneratedRegex(@"\s*[\(\[](?:[a-z0-9]+\s+)*[a-z]{2,}-\d[\d-]{2,}[\)\]]\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex CatalogNumber();
 }
