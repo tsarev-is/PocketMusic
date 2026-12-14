@@ -24,6 +24,7 @@ public sealed class TagEditorView : UserControl
     private readonly TextBlock _cover = SettingsLayout.Text(string.Empty, "Subhead");
     private IDisposable? _mode;
     private bool _built;
+    private bool _attempted;
 
     /// <summary>
     /// Creates the editor.
@@ -35,7 +36,7 @@ public sealed class TagEditorView : UserControl
     {
         _model = model;
         Name = "TagEditor";
-        _save = SettingsLayout.Button(HealthTexts.Save, () => _ = _model.SaveAsync(), "secondary");
+        _save = SettingsLayout.Button(HealthTexts.Save, Save, "secondary");
         _save.Name = "TagEditorSave";
         _save.HorizontalAlignment = HorizontalAlignment.Stretch;
         _save.Margin = new Thickness(16, 8);
@@ -125,12 +126,12 @@ public sealed class TagEditorView : UserControl
             AutomationProperties.SetName(box, Label(field));
             AutomationProperties.SetLabeledBy(box, label);
             if (_inputs.Count == 0) box.FocusOnOpen();
-            box.SubmitWith(_save);
+            box.SubmitWith(_save, Save);
             var hint = SettingsLayout.Text(string.Empty, "Subhead");
             hint.Name = "TagHint" + field;
             hint.Role(TextBlock.ForegroundProperty, "State.Error");
             hint.IsVisible = false;
-            box.TextChanged += (_, _) => _model.SetValue(field, box.Text);
+            box.TextChanging += (_, _) => _model.SetValue(field, box.Text);
             _inputs[field] = (box, hint);
             _fields.Children.Add(new StackPanel { Spacing = 4, Children = { label, box, hint } });
         }
@@ -148,6 +149,19 @@ public sealed class TagEditorView : UserControl
         }
     }
 
+    private void Save()
+    {
+        if (_model.Saving) return;
+        if (_model.CanSave)
+        {
+            _ = _model.SaveAsync();
+            return;
+        }
+        _attempted = true;
+        Update(syncText: false);
+        _inputs.Values.FirstOrDefault(input => input.Hint.IsVisible).Box?.Focus();
+    }
+
     private void Update(bool syncText)
     {
         foreach (var (field, (box, hint)) in _inputs)
@@ -157,7 +171,7 @@ public sealed class TagEditorView : UserControl
                 box.Text = _model.Value(field);
             }
 
-            var error = _model.Error(field);
+            var error = _attempted ? _model.Error(field) : null;
             hint.Text = error;
             hint.IsVisible = error is not null;
             box.Error(error);
@@ -165,7 +179,7 @@ public sealed class TagEditorView : UserControl
 
         _cover.Text = _model.CoverChosen ? HealthTexts.CoverChosen : string.Empty;
         _cover.IsVisible = _model.CoverChosen;
-        _save.IsEnabled = _model.CanSave;
+        _save.IsEnabled = _model.CanSave || (!_attempted && _model.HasChanges && !_model.Saving);
         var label = _model.Saving ? HealthTexts.Saving : HealthTexts.Save;
         if (_save.Content is TextBlock text)
         {

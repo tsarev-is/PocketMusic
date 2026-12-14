@@ -144,13 +144,14 @@ internal static class SettingsSheets
         save.Classes.Add("primary");
         AutomationProperties.SetName(save, Strings.SettingsSave);
         var sheet = new BottomSheet(SettingsLayout.Heading(Strings.SettingsPasswordTitle), body, save);
-        password.TextChanged += (_, _) => model.Password = password.Text ?? "";
-        confirmation.TextChanged += (_, _) => model.Confirmation = confirmation.Text ?? "";
+        password.TextChanging += (_, _) => model.Password = password.Text ?? "";
+        confirmation.TextChanging += (_, _) => model.Confirmation = confirmation.Text ?? "";
         password.PropertyChanged += (_, change) =>
         {
             if (change.Property == TextBox.PasswordCharProperty) show.IsOn = password.PasswordChar == '\0';
         };
         var active = true;
+        var attempted = false;
         save.Click += async (_, _) =>
         {
             if (await model.TrySaveAsync() && active) host.TryCloseTop();
@@ -159,17 +160,24 @@ internal static class SettingsSheets
         show.IsOn = false;
         Refresh();
         host.Closed += Closed;
-        password.SubmitWith(save);
-        confirmation.SubmitWith(save);
+        password.SubmitWith(save, Validate);
+        confirmation.SubmitWith(save, Validate);
         host.Show(sheet, source);
         password.Focus();
         return sheet;
+
+        void Validate()
+        {
+            attempted = true;
+            Refresh();
+            if (mismatch.IsVisible) confirmation.Focus();
+        }
 
         void Refresh()
         {
             save.IsEnabled = model.CanSave;
             password.IsEnabled = confirmation.IsEnabled = show.IsEnabled = !model.IsBusy;
-            var tooShort = model.Password.Length > 0 &&
+            var tooShort = attempted && !model.Unlock &&
                 BackupPasswordService.Validate(model.Password, model.Password) == PasswordResult.TooShort;
             if (minimumError != tooShort)
             {
@@ -178,7 +186,7 @@ internal static class SettingsSheets
                     minimum.GetResourceObservable(tooShort ? "State.Error" : "Text.Secondary"));
                 minimumError = tooShort;
             }
-            mismatch.IsVisible = model.Confirmation.Length > 0 && model.Validation == PasswordResult.Mismatch;
+            mismatch.IsVisible = attempted && !model.Unlock && model.Validation == PasswordResult.Mismatch;
             password.Error(tooShort ? minimum.Text : model.Error);
             confirmation.Error(mismatch.IsVisible ? mismatch.Text : null);
             failure.IsVisible = model.Error is not null;

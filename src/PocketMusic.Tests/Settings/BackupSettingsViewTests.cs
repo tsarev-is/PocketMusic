@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -141,6 +143,10 @@ public sealed class BackupSettingsViewTests
             Assert.That(VisibleText(sheet).Select(label => label.Text), Does.Contain("Не меньше 8 символов"));
             fields[1].Text = "bcdefgh";
             Dispatcher.UIThread.RunJobs();
+            Assert.That(VisibleText(sheet).Select(label => label.Text), Does.Not.Contain("Пароли не совпадают"));
+            Assert.That(fields[0].Classes.Contains("error"), Is.False);
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Assert.That(fields[0].Classes.Contains("error"), Is.True);
             Assert.That(VisibleText(sheet).Select(label => label.Text), Does.Contain("Пароли не совпадают"));
             Assert.That(save.IsEnabled, Is.False);
             Click((Button)Row(sheet, "Показать пароль").FocusTarget);

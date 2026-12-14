@@ -2,7 +2,9 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1214,8 +1216,11 @@ public sealed class HealthViewTests
                     "«Сохранить» is visible without scrolling at 200 %");
             });
 
+            year.Focus();
             year.Text = "20О3";
             Dispatcher.UIThread.RunJobs();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Not.Contain("Год: четыре цифры"));
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Assert.Multiple(() =>
             {
                 Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Год: четыре цифры"));
@@ -1264,8 +1269,12 @@ public sealed class HealthViewTests
         {
             Dispatcher.UIThread.RunJobs();
             Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Теги этого формата хранятся только в библиотеке"));
-            view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldTitle").Text = " ";
+            var title = view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldTitle");
+            Assert.That(title.IsFocused, Is.True);
+            title.Text = " ";
             Dispatcher.UIThread.RunJobs();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Not.Contain("Укажите название"));
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Assert.Multiple(() =>
             {
                 Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Укажите название"));
