@@ -8,6 +8,7 @@ using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Discography;
 using PocketMusic.Library;
@@ -122,6 +123,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private readonly ILogger<DownloadsViewModel> _logger;
     private readonly HashSet<long> _expanded = [];
     private readonly Dictionary<long, DownloadRowModel> _rows = [];
+    private readonly HashSet<DownloadRowModel> _pendingCovers = [];
+    private bool _disposed;
     private Dictionary<long, DownloadJob> _snapshot = [];
     private IReadOnlyList<FileSwapReview> _reviews = [];
     private readonly PocketMusic.Core.Upgrades.SoulseekMarks? _marks;
@@ -685,6 +688,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// <inheritdoc />
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+        foreach (var row in _rows.Values) ReleaseCover(row);
+        if (_follows is not null) _follows.Changed -= OnStoreChanged;
         _coordinator.WifiOnlyChanged -= OnWifiOnlyChanged;
         _coordinator.Store.Changed -= OnStoreChanged;
         if (_marks is not null)
@@ -764,7 +771,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         UiThread.Run(() =>
         {
             foreach (var row in _rows.Values.Where(row => row.CoverTrackId is { } id && change.TrackIds.Contains(id)))
-                LoadCover(row, row.CoverTrackId, refresh: true);
+                RequestCover(row);
         });
         OnStoreChanged();
     }
@@ -992,6 +999,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 
     private void Apply(IReadOnlyList<DownloadJob> jobs)
     {
+        if (_disposed) return;
         var previous = _snapshot;
         _snapshot = jobs.ToDictionary(j => j.Id);
         var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
@@ -1033,6 +1041,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 
         foreach (var gone in _rows.Keys.Where(id => !seen.Contains(id)).ToList())
         {
+            ReleaseCover(_rows[gone]);
             _rows.Remove(gone);
         }
 
@@ -1121,14 +1130,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         var coverArrived = row.Job is { CoverMissing: true } && !job.CoverMissing;
         row.Update(job, progress, own.Count > 0, _expanded.Contains(job.Id), depth, Wishlist is not null,
             !job.IsWorkItem && DownloadAggregation.MissingOf(tracks).Count > 0);
-        LoadCover(row, job.TrackId ?? tracks.Select(t => t.TrackId).FirstOrDefault(t => t is not null), coverArrived);
-        if (row.Cover is null && job.Kind == DownloadKind.Discography && DiscographyPages is { } pages &&
-            pages.Catalog.CachedBatchPicture(job.Discography?.ArtistBrowseId,
-                own.Select(j => j.Discography?.Edition?.GroupId).OfType<string>()) is { } picture &&
-            row.CachedPicturePath != picture)
+        var track = job.TrackId ?? tracks.Select(t => t.TrackId).FirstOrDefault(t => t is not null);
+        if (row.CoverTrackId != track || coverArrived)
         {
-            row.CachedPicturePath = picture;
-            _ = LoadBatchPictureAsync(row, picture);
+            if (row.CoverTrackId != track) ReleaseCover(row);
+            row.CoverTrackId = track;
+            RequestCover(row);
         }
         items.Add(row);
         if (row.IsExpanded)
@@ -1140,66 +1147,84 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
     }
 
-    private async Task LoadBatchPictureAsync(DownloadRowModel row, string path)
+    internal void RequestCover(DownloadRowModel row)
     {
-        try
+        if (_disposed || !row.Observed || _rows.GetValueOrDefault(row.Id) != row) return;
+        if ((_covers == null || row.CoverTrackId == null) && row.Job.Kind != DownloadKind.Discography) return;
+
+        row.CoverLoadVersion++;
+        // Rows entering the window in one layout pass share a single catalogue read.
+        if (_pendingCovers.Add(row) && _pendingCovers.Count == 1)
+            UiThread.Post(() => _ = LoadCoversAsync());
+    }
+
+    internal void ReleaseCover(DownloadRowModel row)
+    {
+        _pendingCovers.Remove(row);
+        row.CoverLoadVersion++;
+        var previous = row.Cover;
+        row.Cover = null;
+        (previous as CoverImage)?.Dispose();
+    }
+
+    private async Task LoadCoversAsync()
+    {
+        var requests = _pendingCovers.Select(row => (Row: row, Version: row.CoverLoadVersion)).ToArray();
+        _pendingCovers.Clear();
+        var ids = requests.Select(r => r.Row.CoverTrackId).OfType<long>().Distinct().ToList();
+        IReadOnlyDictionary<long, PlaybackTrack>? tracks = null;
+        if (_covers != null && ids.Count > 0)
         {
-            var image = await Task.Run(() =>
+            try { tracks = await _covers.GetTracksAsync(ids); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                using var stream = File.OpenRead(path);
-                return Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, CoverSize);
-            });
-            if (row.Cover is null && row.CachedPicturePath == path)
-                row.Cover = new CoverImage(image);
-            else
-                image.Dispose();
+                _logger.LogDebug(ex, "The covers of the visible downloads could not be read.");
+            }
         }
-        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+
+        foreach (var (row, version) in requests)
         {
-            _logger.LogDebug(ex, "The cached discography picture could not be shown.");
+            if (!Current(row, version)) continue;
+            var hash = row.CoverTrackId is long id ? tracks?.GetValueOrDefault(id)?.ArtworkHash : null;
+            _ = LoadCoverAsync(row, version, hash);
         }
     }
 
-    private void LoadCover(DownloadRowModel row, long? trackId, bool refresh = false)
-    {
-        if (_covers is null || trackId is not { } id || !refresh && row.CoverTrackId == id)
-        {
-            return;
-        }
+    private bool Current(DownloadRowModel row, long version) =>
+        !_disposed && row.Observed && row.CoverLoadVersion == version && _rows.GetValueOrDefault(row.Id) == row;
 
-        row.CoverTrackId = id;
-        _ = LoadCoverAsync(row, id, ++row.CoverLoadVersion);
-    }
-
-    private async Task LoadCoverAsync(DownloadRowModel row, long trackId, long version)
+    private async Task LoadCoverAsync(DownloadRowModel row, long version, string? hash)
     {
         try
         {
-            var tracks = await _covers!.GetTracksAsync([trackId]).ConfigureAwait(false);
-            if (tracks.GetValueOrDefault(trackId)?.ArtworkHash is not { } hash
-                || await _covers.LoadCoverAsync(hash, CoverSize).ConfigureAwait(false) is not { } bitmap)
+            var bitmap = hash == null ? null : await _covers!.LoadCoverAsync(hash, CoverSize);
+            if (bitmap == null && Current(row, version) && row.Job is { Kind: DownloadKind.Discography } job && DiscographyPages is { } pages)
             {
-                return;
+                var snapshot = _snapshot;
+                bitmap = await Task.Run(() =>
+                {
+                    var groups = snapshot.Values.Where(child => child.ParentId == job.Id)
+                        .Select(child => child.Discography?.Edition?.GroupId).OfType<string>();
+                    if (pages.Catalog.CachedBatchPicture(job.Discography?.ArtistBrowseId, groups) is not { } path)
+                        return null;
+                    using var stream = File.OpenRead(path);
+                    return Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, CoverSize);
+                });
             }
 
-            UiThread.Run(() =>
+            if (bitmap == null) return;
+            if (!Current(row, version))
             {
-                if (row.CoverLoadVersion == version && _rows.GetValueOrDefault(row.Id) == row)
-                {
-                    var previous = row.Cover;
-                    row.Cover = new CoverImage(bitmap);
-                    if (previous is CoverImage old)
-                        old.Dispose();
-                }
-                else
-                {
-                    bitmap.Dispose();
-                }
-            });
+                bitmap.Dispose();
+                return;
+            }
+            var previous = row.Cover;
+            row.Cover = new CoverImage(bitmap);
+            (previous as CoverImage)?.Dispose();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogDebug(exception, "The cover of track {Track} could not be shown.", trackId);
+            _logger.LogDebug(exception, "The cover of download {Job} could not be shown.", row.Id);
         }
     }
 
@@ -1224,7 +1249,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
 /// One row of «Загрузки»: cover, title, source and quality, short status, progress, the actions; the bytes and the speed only
 /// when the row is open.
 /// </summary>
-public sealed partial class DownloadRowModel : ObservableObject
+public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
 {
     private readonly DownloadsViewModel _owner;
 
@@ -1291,7 +1316,18 @@ public sealed partial class DownloadRowModel : ObservableObject
 
     internal long? CoverTrackId { get; set; }
     internal long CoverLoadVersion { get; set; }
-    internal string? CachedPicturePath { get; set; }
+    private int _observers;
+    internal bool Observed => _observers > 0;
+
+    void IObservedRow.Attach()
+    {
+        if (++_observers == 1) _owner.RequestCover(this);
+    }
+
+    void IObservedRow.Detach()
+    {
+        if (--_observers == 0) _owner.ReleaseCover(this);
+    }
 
     /// <summary>
     /// Gets the title.

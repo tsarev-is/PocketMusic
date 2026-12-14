@@ -5,6 +5,15 @@ using PocketMusic.Core.Text;
 namespace PocketMusic.Shell;
 
 /// <summary>
+/// A model that holds resources only while a view observes it.
+/// </summary>
+internal interface IObservedRow
+{
+    void Attach();
+    void Detach();
+}
+
+/// <summary>
 /// Listens to view models only while a view is in the tree: the view models are singletons that outlive their views.
 /// </summary>
 internal static class ViewLifetime
@@ -32,6 +41,7 @@ internal static class ViewLifetime
             changed(null);
         };
         view.DetachedFromVisualTree += (_, _) => source.PropertyChanged -= OnChanged;
+        if (source is IObservedRow row) While(view, row.Attach, row.Detach);
     }
 
     internal static void ObserveLanguage(Control view, Action render) =>
