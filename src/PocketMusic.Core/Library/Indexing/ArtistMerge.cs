@@ -69,9 +69,12 @@ internal static class ArtistMerge
 
     internal static IReadOnlyList<long> Flush(SqliteConnection c, ILogger? logger)
     {
-        if (c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM search_dirty WHERE kind IN ('artist-match','artist-changed'))") == 0)
+        if (c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM search_dirty WHERE kind IN ('artist-match','artist-changed','artist-credit'))") == 0)
             return [];
         Match(c);
+        // An artist a joint credit names may be another spelling of a known one.
+        var credited = new HashSet<long>();
+        for (var round = 0; round < 5 && JointCredits.Flush(c, credited); round++) Match(c);
         if (c.Execute("DELETE FROM search_dirty WHERE kind='artist-split'") > 0)
             logger?.LogInformation("{Code} Conflicting artist credits separated.", "LIB-ARTIST-SPLIT");
         var tracks = c.Query("""
@@ -81,7 +84,7 @@ internal static class ArtistMerge
             JOIN track t ON t.release_id=r.id WHERE d.kind='artist-changed'
             """, r => r.GetInt64(0));
         c.Execute("DELETE FROM search_dirty WHERE kind='artist-changed'");
-        return tracks;
+        return credited.Count == 0 ? tracks : tracks.Union(credited).ToList();
     }
 
     internal static void Match(SqliteConnection c)
@@ -154,6 +157,12 @@ internal static class ArtistMerge
                 SELECT n.artist_id,n.name_norm,n.name,n.basis FROM artist_name n JOIN artist a ON a.id=n.artist_id
                 WHERE n.translit_key=@key AND a.mbid IS NULL ORDER BY n.artist_id,n.rowid
                 """, r => (Id: r.GetInt64(0), Norm: r.GetString(1), Name: r.GetString(2), Basis: r.GetString(3)), ("@key", key));
+            if (names.Count > 2)
+            {
+                // A third spelling makes a match of two of them a guess: each is its own artist again, as when all had come together.
+                foreach (var guess in names.Where(n => n.Basis == "translit")) Split(c, guess.Id, guess.Norm, guess.Name, null, null);
+                continue;
+            }
             if (names.Count != 2 || !DifferentScripts(names[0].Norm, names[1].Norm)
                 || names.Any(n => n.Norm.Count(char.IsLetter) < 3)) continue;
             var first = names[0];
@@ -181,8 +190,9 @@ internal static class ArtistMerge
             """, ("@id", id), ("@n", norm), ("@name", name), ("@sort", SortName.Compute(name)));
     }
 
-    private static long Split(SqliteConnection c, long from, string norm, string name, string? mbid, long? existing)
+    internal static long Split(SqliteConnection c, long from, string norm, string name, string? mbid, long? existing)
     {
+        var before = JointCredits.Available(c) ? c.Scalar<long?>("SELECT never_at FROM artist_name WHERE name_norm=@n", ("@n", norm)) : null;
         c.Execute("DELETE FROM artist_name WHERE name_norm=@n", ("@n", norm));
         var to = existing ?? Create(c, name, norm, mbid);
         c.Execute("""
@@ -193,14 +203,37 @@ internal static class ArtistMerge
             """, ("@from", from), ("@to", to), ("@n", norm), ("@name", name), ("@key", TranslitKey.Compute(norm)));
         ArtistAlbums.Separate(c, from, to, norm);
         MoveCredits(c, from, to, norm);
+        MoveSignals(c, from, to, before);
         return to;
+    }
+
+    // What was said about the artist while a track of the other one played is about the other one. «Никогда» without a track goes to the
+    // spelling it was said about before the match, and to both when it was said about the two together.
+    private static void MoveSignals(SqliteConnection c, long from, long to, long? neverBefore)
+    {
+        if (!JointCredits.Available(c)) return;
+        const string ofOther = """
+            target_type='artist' AND target_id=@from AND context_track_id IN (SELECT t.id FROM track t JOIN recording_artist ra ON ra.recording_id=t.recording_id WHERE ra.artist_id=@to)
+                AND context_track_id NOT IN (SELECT t.id FROM track t JOIN recording_artist ra ON ra.recording_id=t.recording_id WHERE ra.artist_id=@from)
+            """;
+        c.Execute($"UPDATE taste_signal SET target_id=@to WHERE {ofOther}", ("@from", from), ("@to", to));
+        if (c.Execute($"UPDATE OR IGNORE feedback SET target_id=@to WHERE {ofOther}", ("@from", from), ("@to", to)) > 0) return;
+        var keeps = c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM artist_name WHERE artist_id=@from AND never_at IS NOT NULL)", ("@from", from)) != 0;
+        if (keeps && neverBefore is null) return;
+        c.Execute("""
+            INSERT OR IGNORE INTO feedback(target_type,target_id,kind,created_at_utc,surface)
+                SELECT target_type,@to,kind,coalesce(@at,created_at_utc),surface FROM feedback WHERE target_type='artist' AND target_id=@from AND kind='never'
+            """, ("@from", from), ("@to", to), ("@at", neverBefore));
+        if (!keeps && neverBefore is not null)
+            c.Execute("DELETE FROM feedback WHERE target_type='artist' AND target_id=@from AND kind='never'", ("@from", from));
     }
 
     private static void MoveCredits(SqliteConnection c, long from, long to, string? norm)
     {
-        c.Execute("""
-            INSERT OR IGNORE INTO recording_artist(recording_id,artist_id,role,position,credit_norm)
-                SELECT recording_id,@to,role,position,credit_norm FROM recording_artist
+        var credit = JointCredits.Available(c) ? ",credit_id,credit_lead" : "";
+        c.Execute($"""
+            INSERT OR IGNORE INTO recording_artist(recording_id,artist_id,role,position,credit_norm{credit})
+                SELECT recording_id,@to,role,position,credit_norm{credit} FROM recording_artist
                 WHERE artist_id=@from AND (@n IS NULL OR credit_norm=@n);
             DELETE FROM recording_artist WHERE artist_id=@from AND (@n IS NULL OR credit_norm=@n);
             UPDATE OR IGNORE release_download_origin SET album_artist_id=@to WHERE album_artist_id=@from AND
@@ -212,8 +245,18 @@ internal static class ArtistMerge
         ArtistAlbums.RekeyGroups(c, from, to);
     }
 
-    private static void Merge(SqliteConnection c, long from, long to, string basis, string? mbid)
+    internal static void Merge(SqliteConnection c, long from, long to, string basis, string? mbid)
     {
+        var joint = JointCredits.Available(c);
+        if (joint)
+        {
+            JointCredits.BeforeMerge(c, from, to);
+            // The two artists may be told apart again, and «Никогда» with them.
+            c.Execute("""
+                UPDATE artist_name SET never_at=(SELECT created_at_utc FROM feedback WHERE target_type='artist' AND target_id=artist_id AND kind='never')
+                WHERE artist_id IN (@from,@to) AND never_at IS NULL
+                """, ("@from", from), ("@to", to));
+        }
         ArtistAlbums.Combine(c, from, to);
         MoveReferences(c, "artist", from, to);
         MoveCredits(c, from, to, null);
@@ -238,6 +281,11 @@ internal static class ArtistMerge
             DELETE FROM artist WHERE id=@from;
             """, ("@from", from), ("@to", to), ("@basis", basis));
         MoveNode(c, from, to, mbid);
+        if (joint)
+        {
+            c.Execute("UPDATE network_artist SET artist_id=@to WHERE artist_id=@from", ("@from", from), ("@to", to));
+            JointCredits.AfterMerge(c, to);
+        }
     }
 
     internal static void MoveReferences(SqliteConnection c, string surface, long from, long to)

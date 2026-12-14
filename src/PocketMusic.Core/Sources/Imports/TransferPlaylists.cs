@@ -115,7 +115,7 @@ internal static class TransferPlaylists
         var rows = c.Query("""
             SELECT pi.entry_id,coalesce(pi.artist,a.name,''),coalesce(pi.title,t.title_override,r.title,''),pi.video_id
             FROM playlist_item pi LEFT JOIN track t ON t.id=pi.track_id LEFT JOIN recording r ON r.id=t.recording_id
-            LEFT JOIN recording_artist ra ON ra.recording_id=r.id AND ra.position=0 AND ra.role='primary' LEFT JOIN artist a ON a.id=ra.artist_id
+            LEFT JOIN recording_credit ra ON ra.recording_id=r.id AND ra.position=0 AND ra.role='primary' LEFT JOIN artist a ON a.id=ra.artist_id
             WHERE pi.playlist_id=@playlist AND (@legacy=0 OR pi.legacy_batch IS NOT NULL) AND (@manual=0 OR NOT EXISTS (
                 SELECT 1 FROM transfer_entry e WHERE e.entry_id=pi.entry_id AND e.state='applied'
             ))

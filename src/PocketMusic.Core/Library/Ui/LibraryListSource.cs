@@ -158,7 +158,7 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
     /// Checks whether an artist is an individual catalog entry and can have a discography.
     /// </summary>
     public Task<bool> IsNormalArtistAsync(long id) => database.ReadAsync(c => c.Scalar<string>(
-        "SELECT kind FROM artist WHERE id=@id", ("@id", id)) == "normal");
+        "SELECT kind FROM artist WHERE id=@id AND NOT EXISTS(SELECT 1 FROM credit_part WHERE credit_id=@id)", ("@id", id)) == "normal");
 
     /// <summary>
     /// Creates an independent page cache for the given list specification.
@@ -196,7 +196,7 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
              FROM v_track_visible t JOIN recording_artist ra ON ra.recording_id=t.recording_id
              JOIN v_track_playable_file pf ON pf.track_id=t.id LEFT JOIN release r ON r.id=t.release_id
              LEFT JOIN feedback fb ON fb.target_type='recording' AND fb.kind='like' AND fb.target_id=t.recording_id
-             LEFT JOIN listen_stats ls ON ls.track_id=t.id WHERE ra.artist_id=@id
+             LEFT JOIN listen_stats ls ON ls.track_id=t.id WHERE (ra.artist_id=@id OR ra.credit_id=@id)
             """;
         var picks = c.Query("SELECT DISTINCT t.id" + tracks + " AND (fb.id IS NOT NULL OR ls.play_count>0) ORDER BY fb.created_at_utc DESC, ls.play_count DESC, t.id LIMIT 5",
             r => r.GetInt64(0), ("@id", artist));
@@ -224,7 +224,8 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
             SELECT a.sha256 FROM playlist_item pi JOIN v_track_visible t ON t.id=pi.track_id JOIN release r ON r.id=t.release_id
             JOIN artwork a ON a.id=r.artwork_id WHERE pi.playlist_id=@id GROUP BY a.id ORDER BY min(pi.pos) LIMIT 4
             """ : """
-            SELECT a.sha256 FROM release r JOIN artwork a ON a.id=r.artwork_id WHERE r.album_artist_id=@id
+            SELECT a.sha256 FROM release r JOIN artwork a ON a.id=r.artwork_id
+            WHERE (r.album_artist_id=@id OR r.album_artist_id IN (SELECT credit_id FROM credit_part WHERE artist_id=@id))
             AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id) GROUP BY a.id ORDER BY max(r.date) DESC LIMIT 4
             """, r => r.GetString(0), ("@id", id)));
 
@@ -266,7 +267,10 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
     });
 
     /// <summary>
-    /// Returns the credited album artist of an edition.
+    /// Returns the artists of an album: the credited one, or each of those a joint credit names.
     /// </summary>
-    public Task<long> AlbumArtistAsync(long album) => database.ReadAsync(c => c.Scalar<long>("SELECT album_artist_id FROM release WHERE id=@id", ("@id", album)));
+    public Task<List<(long Id, string Name)>> AlbumArtistsAsync(long album) => database.ReadAsync(c => c.Query("""
+        SELECT a.id,a.name FROM release r LEFT JOIN credit_part p ON p.credit_id=r.album_artist_id
+        JOIN artist a ON a.id=coalesce(p.artist_id,r.album_artist_id) WHERE r.id=@id ORDER BY p.position
+        """, r => (r.GetInt64(0), r.GetString(1)), ("@id", album)));
 }

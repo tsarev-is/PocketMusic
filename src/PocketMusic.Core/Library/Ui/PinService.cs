@@ -95,7 +95,7 @@ public sealed class PinService(LibraryDbWriter writer)
         var query = target.Type switch
         {
             "release" => "SELECT EXISTS(SELECT 1 FROM v_track_visible WHERE release_id=@id)",
-            "artist" => "SELECT EXISTS(SELECT 1 FROM v_track_visible t JOIN recording_artist ra ON ra.recording_id=t.recording_id WHERE ra.artist_id=@id)",
+            "artist" => "SELECT EXISTS(SELECT 1 FROM v_track_visible t JOIN recording_artist ra ON ra.recording_id=t.recording_id WHERE ra.artist_id=@id OR ra.credit_id=@id)",
             "playlist" => "SELECT EXISTS(SELECT 1 FROM playlist WHERE id=@id AND kind IN ('manual','imported','smart'))",
             _ => throw new ArgumentOutOfRangeException(nameof(target)),
         };

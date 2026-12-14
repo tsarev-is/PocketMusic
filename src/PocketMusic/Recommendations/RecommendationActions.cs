@@ -223,7 +223,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, targets.ReleaseId);
 
     private IEnumerable<MenuAction> Excludable(ReactionTargets targets, long trackId, string surface) =>
-        new[] { targets.Track }.Concat(targets.Artists).Concat(targets.Styles)
+        new[] { targets.Track }.Concat(targets.Artists).Concat(targets.Guests).Concat(targets.Styles)
             .Select(target => Item(RecommendationTexts.NeverLabel(target), Icons.Block, () => NeverAsync(target, surface, trackId)));
 
     private MenuAction Item(string label, string glyph, Func<Task> act) => new(label, glyph, () =>

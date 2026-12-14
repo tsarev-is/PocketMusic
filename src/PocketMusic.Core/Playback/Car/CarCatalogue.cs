@@ -105,7 +105,7 @@ public sealed class CarCatalogue
     private const string Shown = """
         EXISTS (SELECT 1 FROM track_file tf JOIN file f ON f.id = tf.file_id WHERE tf.track_id = t.id AND f.publish_state = 'published')
         AND NOT EXISTS (SELECT 1 FROM feedback n WHERE n.target_type = 'recording' AND n.target_id = t.recording_id AND n.kind = 'never')
-        AND NOT EXISTS (SELECT 1 FROM recording_artist na JOIN feedback n ON n.target_type = 'artist' AND n.target_id = na.artist_id AND n.kind = 'never'
+        AND NOT EXISTS (SELECT 1 FROM recording_artist na JOIN feedback n ON n.target_type = 'artist' AND n.target_id IN (na.artist_id, na.credit_id) AND n.kind = 'never'
             WHERE na.recording_id = t.recording_id)
         AND (NOT EXISTS (SELECT 1 FROM feedback n WHERE n.target_type = 'style' AND n.kind = 'never')
             OR NOT EXISTS (SELECT 1 FROM track nt JOIN track_genre g ON g.track_id = nt.id WHERE nt.recording_id = t.recording_id
@@ -343,7 +343,7 @@ public sealed class CarCatalogue
         ReadAsync<IReadOnlyList<(long, string, string?)>>(c =>
         {
             var known = Chunks(c, tracks, """
-                SELECT t.id, coalesce(t.title_override, rec.title), (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                SELECT t.id, coalesce(t.title_override, rec.title), (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id
                     WHERE ra.recording_id = t.recording_id ORDER BY ra.position))
                 FROM track t JOIN recording rec ON rec.id = t.recording_id WHERE t.id IN
                 """, r => (Id: r.GetInt64(0), Title: r.GetString(1), Artist: r.GetStringOrNull(2))).ToDictionary(t => t.Id);

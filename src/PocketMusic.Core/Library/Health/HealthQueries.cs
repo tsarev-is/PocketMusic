@@ -28,7 +28,7 @@ public sealed class HealthQueries(LibraryDatabase database)
         JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1
         JOIN file f ON f.id = tf.file_id
         LEFT JOIN release r ON r.id = t.release_id
-        LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_artist ra
+        LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_credit ra
             WHERE ra.recording_id = rec.id AND ra.role = 'primary' ORDER BY ra.position LIMIT 1)
         WHERE t.state = 'active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL
         """;
@@ -110,7 +110,7 @@ public sealed class HealthQueries(LibraryDatabase database)
         """
         SELECT trim(CASE WHEN ar.kind = 'unknown' THEN '' ELSE coalesce(ar.name, '') END || ' ' || coalesce(t.title_override, rec.title))
         FROM track t JOIN recording rec ON rec.id = t.recording_id
-        LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_artist ra WHERE ra.recording_id = rec.id AND ra.role = 'primary'
+        LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_credit ra WHERE ra.recording_id = rec.id AND ra.role = 'primary'
             ORDER BY ra.position LIMIT 1)
         WHERE t.id = @t
         """, r => r.GetString(0), ("@t", trackId)).FirstOrDefault());

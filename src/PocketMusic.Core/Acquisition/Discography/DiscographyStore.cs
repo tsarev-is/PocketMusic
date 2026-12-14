@@ -134,7 +134,11 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
         await writer.Ready.ConfigureAwait(false);
         return await writer.Database.ReadAsync(c =>
         {
+            // An album of several artists is owned by each of them.
             var rows = c.Query("""
+                WITH named(id) AS (
+                    SELECT id FROM artist WHERE mbid=@mbid UNION SELECT artist_id FROM artist_spelling
+                    WHERE name_norm=@name OR name_norm IN (SELECT value FROM json_each(@artists)))
                 SELECT al.id,a.name,al.title,al.mbid,g.mbid,t.id,coalesce(t.title_override,r.title),
                        coalesce(f.duration_ms,r.duration_ms),r.mbid,f.codec,
                        CASE WHEN f.codec='opus' AND f.duration_ms>0 AND f.bitrate<32
@@ -144,8 +148,8 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
                 JOIN recording r ON r.id=t.recording_id
                 LEFT JOIN release_group g ON g.id=al.release_group_id
                 JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
-                WHERE (a.mbid=@mbid OR g.mbid=@group OR a.id IN (SELECT artist_id FROM artist_spelling
-                    WHERE name_norm=@name OR name_norm IN (SELECT value FROM json_each(@artists))))
+                WHERE (g.mbid=@group OR al.album_artist_id IN (
+                        SELECT id FROM named UNION SELECT p.credit_id FROM credit_part p WHERE p.artist_id IN (SELECT id FROM named)))
                       AND t.state='active' AND f.publish_state='published'
                 ORDER BY tf.is_primary DESC, f.bitrate DESC, t.id, f.id
                 """, r => (Id: r.GetInt64(0), Artist: r.GetString(1), Title: r.GetString(2), Release: r.GetStringOrNull(3), Group: r.GetStringOrNull(4), SourceEdition: r.GetStringOrNull(12),

@@ -73,7 +73,7 @@ internal static class SmartRuleCompiler
             return rule.Field switch
             {
                 "genre" => $"{negation}EXISTS(SELECT 1 FROM track_genre g WHERE g.track_id=t.id AND {Text("g.genre")})",
-                "artist" => $"{negation}EXISTS(SELECT 1 FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id WHERE ra.recording_id=t.recording_id AND {Text("a.name")})",
+                "artist" => $"{negation}EXISTS(SELECT 1 FROM recording_artist ra JOIN artist a ON a.id IN (ra.artist_id,ra.credit_id) WHERE ra.recording_id=t.recording_id AND {Text("a.name")})",
                 "album" => negation + Text("r.title"),
                 "format" => negation + Text("f.codec"),
                 "year" => Numeric("cast(substr(r.date,1,4) AS INTEGER)"),
@@ -169,7 +169,7 @@ internal static class SmartRuleCompiler
 
     internal const string PlayableFeedback = """
         t.recording_id NOT IN (SELECT target_id FROM feedback WHERE kind='never' AND target_type='recording')
-        AND t.recording_id NOT IN (SELECT ra.recording_id FROM feedback n JOIN recording_artist ra ON ra.artist_id=n.target_id
+        AND t.recording_id NOT IN (SELECT ra.recording_id FROM feedback n JOIN recording_artist ra ON (ra.artist_id=n.target_id OR ra.credit_id=n.target_id)
             WHERE n.target_type='artist' AND n.kind='never')
         AND (NOT EXISTS (SELECT 1 FROM feedback WHERE target_type='style' AND kind='never')
             OR NOT EXISTS (SELECT 1 FROM track nt JOIN track_genre g ON g.track_id=nt.id WHERE nt.recording_id=t.recording_id

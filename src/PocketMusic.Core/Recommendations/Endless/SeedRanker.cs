@@ -33,7 +33,7 @@ internal sealed record SeedTracks(IReadOnlySet<long> TrackIds, IReadOnlyDictiona
         {
             RadioSeedKind.Track => ("SELECT id, recording_id FROM track WHERE id = @id",
                 "SELECT coalesce(t.title_override, r.title) FROM track t JOIN recording r ON r.id = t.recording_id WHERE t.id = @id"),
-            RadioSeedKind.Artist => ("SELECT t.id, t.recording_id FROM v_track_visible t JOIN recording_artist a ON a.recording_id = t.recording_id WHERE a.artist_id = @id AND a.role = 'primary'",
+            RadioSeedKind.Artist => ("SELECT t.id, t.recording_id FROM v_track_visible t JOIN recording_artist a ON a.recording_id = t.recording_id WHERE a.artist_id = @id OR a.credit_id = @id",
                 "SELECT name FROM artist WHERE id = @id"),
             RadioSeedKind.Album => ("SELECT id, recording_id FROM v_track_visible WHERE release_id = @id", "SELECT title FROM release WHERE id = @id"),
             _ => ("SELECT t.id, t.recording_id FROM playlist_item i JOIN track t ON t.id = i.track_id WHERE i.playlist_id = @id", "SELECT name FROM playlist WHERE id = @id"),

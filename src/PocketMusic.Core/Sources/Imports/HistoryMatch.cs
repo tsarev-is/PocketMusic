@@ -503,7 +503,7 @@ public static class HistoryMatcher
                    COALESCE(f.duration_ms, rec.duration_ms), f.path, p.source_id, p.url, rec.version, rel.title
             FROM track t
             JOIN recording rec ON rec.id = t.recording_id
-            LEFT JOIN recording_artist ra ON ra.recording_id = rec.id
+            LEFT JOIN (SELECT recording_id, artist_id FROM recording_artist UNION SELECT recording_id, artist_id FROM recording_credit) ra ON ra.recording_id = rec.id
             LEFT JOIN artist a ON a.id = ra.artist_id
             LEFT JOIN track_file tf ON tf.track_id = t.id
             LEFT JOIN file f ON f.id = tf.file_id

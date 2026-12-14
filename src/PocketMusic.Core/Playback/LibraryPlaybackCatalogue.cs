@@ -62,7 +62,7 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
             return connection.Query($"""
             SELECT t.id, coalesce(t.title_override, rec.title), f.path, r.id,
                 (SELECT group_concat(name, ', ') FROM (
-                    SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
+                    SELECT a.name FROM {Library.Indexing.JointCredits.WrittenCredits(connection)} ra JOIN artist a ON a.id = ra.artist_id
                     WHERE ra.recording_id = t.recording_id ORDER BY ra.position)),
                 r.title, art.sha256, coalesce(f.duration_ms, rec.duration_ms),
                 {gain}, t.recording_id,

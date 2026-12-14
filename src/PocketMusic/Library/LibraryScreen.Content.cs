@@ -500,7 +500,7 @@ public sealed partial class LibraryScreen
         if (model.Target is AlbumRef album && owner != null)
         {
             if (albumLabel != null) items.Add(Ui.Text(albumLabel, "Subhead"));
-            var id = await actions.Catalogue.AlbumArtistAsync(album.ReleaseId);
+            var id = (await actions.Catalogue.AlbumArtistsAsync(album.ReleaseId)).Select(a => a.Id).FirstOrDefault();
             if (id > 0)
                 await AddShelf(items, Strings.LibMoreByArtist, new(Section.Albums, new(ListSort.Year), Artist: id), new ArtistRef(id), album.ReleaseId);
         }

@@ -96,7 +96,7 @@ public sealed class TrackSharing(LibraryDbWriter writer, NetworkTrackStore netwo
         if (await writer.Database.ReadAsync(c => c.Query("""
                 SELECT coalesce(t.title_override, rec.title),
                     (SELECT group_concat(name, ', ') FROM (
-                        SELECT a.name FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
+                        SELECT a.name FROM recording_credit ra JOIN artist a ON a.id=ra.artist_id
                         WHERE ra.recording_id=t.recording_id AND a.kind<>'unknown' ORDER BY ra.position)),
                     rel.title, coalesce(f.duration_ms, rec.duration_ms), p.source_id, p.url,
                     coalesce(CASE WHEN json_valid(p.verification_json) THEN json_extract(p.verification_json, '$.bandId') END,

@@ -199,6 +199,7 @@ public static class SearchIndexWriter
                 SELECT t.id, coalesce(t.title_override, rec.title), r.title, aa.name,
                     (SELECT group_concat(name, char(10)) FROM (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id
                         WHERE ra.recording_id = t.recording_id ORDER BY ra.position, a.id)),
+                    {(JointCredits.Available(connection) ? "(SELECT group_concat(a.name, char(10)) FROM recording_artist ra JOIN artist a ON a.id = ra.credit_id WHERE ra.recording_id = t.recording_id AND ra.credit_lead = 1)" : "NULL")},
                     (SELECT group_concat(genre, char(10)) FROM track_genre WHERE track_id = t.id),
                     l.plain, l.synced_lrc
                 FROM track t JOIN recording rec ON rec.id = t.recording_id
@@ -207,7 +208,7 @@ public static class SearchIndexWriter
                 WHERE t.state <> 'deleted' AND t.id IN {list}
                 """,
                 r => (Id: r.GetInt64(0), Title: r.GetStringOrNull(1), Album: r.GetStringOrNull(2), AlbumArtist: r.GetStringOrNull(3),
-                    Artists: r.GetStringOrNull(4), Genres: r.GetStringOrNull(5), Lyrics: new LyricsText(r.GetStringOrNull(6), r.GetStringOrNull(7))),
+                    Artists: r.GetStringOrNull(4), Credits: r.GetStringOrNull(5), Genres: r.GetStringOrNull(6), Lyrics: new LyricsText(r.GetStringOrNull(7), r.GetStringOrNull(8))),
                 parameters);
             foreach (var row in rows)
             {
@@ -216,6 +217,10 @@ public static class SearchIndexWriter
                 var album = TextNormalizer.Normalize(row.Album);
                 var artistNames = (row.Artists ?? row.AlbumArtist ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
                     .Select(TextNormalizer.Normalize).Where(n => n.Length > 0).ToList();
+
+                // The words of a joint credit as it is written, when an artist of it is known by another spelling.
+                var known = artistNames.SelectMany(TextNormalizer.Words).ToHashSet(StringComparer.Ordinal);
+                artistNames.AddRange(TextNormalizer.Words(TextNormalizer.Normalize(row.Credits)).Where(known.Add));
                 var artist = string.Join(' ', artistNames);
                 var tags = string.Join(' ', (row.Genres ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
                     .Select(TextNormalizer.Normalize).Where(n => n.Length > 0));

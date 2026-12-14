@@ -115,7 +115,7 @@ public sealed class StorageSettings(LibraryDbWriter writer, IStorageAccess acces
                 SELECT t.id, coalesce(t.title_override, r.title), a.name, t.trashed_at
                 FROM track t JOIN recording r ON r.id = t.recording_id
                 LEFT JOIN artist a ON a.id = (
-                    SELECT artist_id FROM recording_artist WHERE recording_id = r.id AND role = 'primary'
+                    SELECT artist_id FROM recording_credit WHERE recording_id = r.id AND role = 'primary'
                     ORDER BY position, artist_id LIMIT 1)
                 WHERE {filter}
                 ORDER BY t.trashed_at DESC, t.title_norm, t.id

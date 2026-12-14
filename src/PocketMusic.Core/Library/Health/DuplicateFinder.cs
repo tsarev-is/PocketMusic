@@ -36,7 +36,7 @@ public static class DuplicateFinder
         JOIN file f ON f.id = tf.file_id AND f.publish_state = 'published'
         JOIN file_analysis a ON a.file_id = f.id AND a.state = 'done' AND a.fingerprint IS NOT NULL
         LEFT JOIN release r ON r.id = t.release_id
-        LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_artist ra
+        LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_credit ra
             WHERE ra.recording_id = rec.id AND ra.role = 'primary' ORDER BY ra.position LIMIT 1)
         LEFT JOIN provenance p ON p.id = (SELECT max(id) FROM provenance WHERE file_id = f.id)
         WHERE t.state = 'active' AND t.hidden_at IS NULL

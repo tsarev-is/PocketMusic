@@ -42,6 +42,11 @@ public enum ArtistKind
 public sealed record ArtistRef(string Name, ArtistKind Kind, string? Mbid = null)
 {
     /// <summary>
+    /// The artists this credit names together, when the tags or the source tell them; empty when only the text is known.
+    /// </summary>
+    public IReadOnlyList<CreditedArtist> Parts { get; init; } = [];
+
+    /// <summary>
     /// Normalised name used for matching.
     /// </summary>
     public string NameNorm => NameNormalizer.Normalize(Name);
@@ -146,9 +151,13 @@ public sealed partial record TrackDescriptor
             }
         }
 
-        var artists = tags.Artists.Count > 0
-            ? tags.Artists.Select((name, i) => new ArtistRef(name, ArtistKind.Normal, i == 0 ? tags.ArtistMbid : null)).ToList()
-            : [new ArtistRef(UnknownArtistName, ArtistKind.Unknown)];
+        List<ArtistRef> artists = tags.Artists.Count switch
+        {
+            0 => [new ArtistRef(UnknownArtistName, ArtistKind.Unknown)],
+            1 => [Credit(tags.Artists[0], tags.ArtistMbid, tags.CreditedArtists)],
+            _ => tags.Artists.Select((name, i) => new ArtistRef(name, ArtistKind.Normal,
+                tags.CreditedArtists.FirstOrDefault(c => c.Name == name)?.Mbid ?? (i == 0 ? tags.ArtistMbid : null))).ToList(),
+        };
 
         var album = string.IsNullOrWhiteSpace(tags.Album) ? AlbumFromFolder(path) : tags.Album;
         var compilation = tags.IsCompilation
@@ -160,7 +169,7 @@ public sealed partial record TrackDescriptor
         }
         else if (!string.IsNullOrWhiteSpace(tags.AlbumArtist))
         {
-            albumArtist = new ArtistRef(tags.AlbumArtist, ArtistKind.Normal, tags.AlbumArtistMbid);
+            albumArtist = Credit(tags.AlbumArtist, tags.AlbumArtistMbid, tags.CreditedAlbumArtists);
         }
         else
         {
@@ -177,6 +186,10 @@ public sealed partial record TrackDescriptor
             TrackNo = trackNo,
         };
     }
+
+    // The identifier of a joint credit is the one of its first artist, not of all of them together.
+    private static ArtistRef Credit(string name, string? mbid, IReadOnlyList<CreditedArtist> parts) =>
+        parts.Count > 1 ? new ArtistRef(name, ArtistKind.Normal) { Parts = parts } : new ArtistRef(name, ArtistKind.Normal, mbid);
 
     private static string? AlbumFromFolder(string path)
     {

@@ -168,7 +168,7 @@ internal sealed class SoundTaste
             _examples[example] = reason = connection.Query(
                 """
                 SELECT coalesce((SELECT t.title_override FROM track t WHERE t.recording_id = c.id AND t.title_override IS NOT NULL LIMIT 1), c.title),
-                    (SELECT a.name FROM recording_artist ra JOIN artist a ON a.id = ra.artist_id WHERE ra.recording_id = c.id ORDER BY ra.position LIMIT 1)
+                    (SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE ra.recording_id = c.id ORDER BY ra.position LIMIT 1)
                 FROM recording c WHERE c.id = @id
                 """,
                 r => new Explanation(ExplanationKind.SimilarSound, r.GetString(0), Detail: r.GetStringOrNull(1)), ("@id", example)).FirstOrDefault()

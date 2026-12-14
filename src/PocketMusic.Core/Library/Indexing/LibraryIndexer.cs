@@ -533,7 +533,11 @@ public sealed class LibraryIndexer : ILibraryIndexer
     {
         if (artist.Kind == ArtistKind.Normal)
         {
-            if (ArtistMerge.Available(c)) return ArtistMerge.Resolve(c, artist);
+            if (ArtistMerge.Available(c))
+            {
+                return JointCredits.Available(c) ? JointCredits.Resolve(c, artist) : ArtistMerge.Resolve(c, artist);
+            }
+
             if (artist.Mbid is { } mbid && c.Scalar<long?>("SELECT id FROM artist WHERE mbid=@m ORDER BY id LIMIT 1", ("@m", mbid)) is { } known)
                 return known;
         }
@@ -704,11 +708,23 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 AND NOT EXISTS (SELECT 1 FROM release WHERE album_artist_id = artist.id)
                 AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE artist_id = artist.id)
                 AND NOT EXISTS (SELECT 1 FROM release_group WHERE artist_id = artist.id)
+                {(JointCredits.Available(c) ? "AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE credit_id = artist.id) AND NOT EXISTS (SELECT 1 FROM credit_part WHERE artist_id = artist.id)" : "")}
                 {Kept("artist")}
             """);
 
-        // Artist IDs can be reused by the next insert. Clear the transfer links in this transaction,
-        // including links kept for undo. Earlier schemas can run cleanup before account transfers exist.
+        // Artist IDs can be reused by the next insert: the next artist must not get what belonged to the one that is gone.
+        if (removedArtists > 0 && JointCredits.Available(c))
+        {
+            const string gone = "LIKE 'local:%' AND NOT EXISTS (SELECT 1 FROM artist WHERE id=CAST(substr({0},7) AS INTEGER))";
+            string Gone(string column) => column + " " + gone.Replace("{0}", column, StringComparison.Ordinal);
+            c.Execute($"""
+                UPDATE network_artist SET artist_id=NULL WHERE artist_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artist WHERE id=network_artist.artist_id);
+                DELETE FROM artist_edge WHERE {Gone("a")} OR {Gone("b")};
+                DELETE FROM graph_artist WHERE {Gone("key")};
+                """);
+        }
+
+        // Clear the transfer links in this transaction, including links kept for undo. Earlier schemas can run cleanup before account transfers exist.
         if (removedArtists > 0 && c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='transfer_item'") != 0)
             c.Execute("""
                 UPDATE transfer_item SET local_ref=NULL
@@ -822,6 +838,16 @@ public sealed class LibraryIndexer : ILibraryIndexer
             c.Execute("UPDATE track SET album_credit_norm=@n WHERE id=@t", ("@n", descriptor.AlbumArtist.NameNorm), ("@t", track));
     }
 
+    // The recordings whose first credit is the one the tags write: an artist, or a joint credit the first artist stands in.
+    private static string OfFirstArtist(SqliteConnection c)
+    {
+        var ids = $"({ArtistLookup(c)} = @a)";
+        const string first = "SELECT recording_id FROM recording_artist WHERE role = 'primary' AND position = 0 AND";
+        return JointCredits.Available(c)
+            ? $"t.recording_id IN ({first} credit_id IS NULL AND artist_id IN {ids} UNION ALL {first} credit_id IN {ids})"
+            : $"t.recording_id IN ({first} artist_id IN {ids})";
+    }
+
     // Recovery can index interrupted publications before the spelling table is installed.
     private static string ArtistLookup(SqliteConnection c) => ArtistMerge.Available(c)
         ? "SELECT artist_id FROM artist_spelling WHERE name_norm"
@@ -842,7 +868,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         }
 
         return SameSong(
-            CopyTargets(c, $"t.release_id IS NULL AND t.title_norm = @t AND ra.artist_id IN ({ArtistLookup(c)} = @a)", fileId, vanished,
+            CopyTargets(c, $"t.release_id IS NULL AND t.title_norm = @t AND {OfFirstArtist(c)}", fileId, vanished,
                 ("@t", descriptor.TitleNorm), ("@a", descriptor.Artists[0].NameNorm)),
             descriptor, tags);
     }
@@ -856,7 +882,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         return SameSong(
             CopyTargets(c,
                 $"""
-                coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t AND ra.artist_id IN ({ArtistLookup(c)} = @a)
+                coalesce(t.disc_no, 1) = @d AND t.track_no IS @n AND t.title_norm = @t AND {OfFirstArtist(c)}
                 AND EXISTS (
                     SELECT 1 FROM track_file tf JOIN file f ON f.id = tf.file_id
                     WHERE tf.track_id = t.id AND f.id <> @f AND f.fact_album_norm = @al AND {CompilationAssembly.CandidateFile})
@@ -929,6 +955,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
 
     private static void WriteRecordingArtists(SqliteConnection c, long recordingId, TrackDescriptor descriptor)
     {
+        if (JointCredits.Available(c))
+        {
+            JointCredits.Write(c, recordingId, descriptor.Artists.Select(artist => (FindOrCreateArtist(c, artist), artist.NameNorm)).ToList());
+            return;
+        }
+
         c.Execute("DELETE FROM recording_artist WHERE recording_id = @r", ("@r", recordingId));
         var seen = new HashSet<long>();
         var position = 0;
