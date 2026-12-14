@@ -33,8 +33,30 @@ public sealed partial class DownloadJobStore
             """, Map, ("@key", edition.PlaylistId ?? edition.Id), ("@edition", edition.BrowseId ?? edition.Id), ("@source", edition.Source)), token).ConfigureAwait(false);
     }
 
-    internal Task<long?> FindEditionTrackAsync(DownloadJob job) => _writer.Database.ReadAsync(c =>
-        job.Discography is { } track ? FindEditionTrack(c, track.TrackDetails, track.Edition ?? AlbumEdition(c, job.ParentId), job.ProvenanceId) : null);
+    internal Task<(long? TrackId, bool HiddenMissing)> FindEditionTrackAsync(DownloadJob job) => _writer.Database.ReadAsync(c =>
+        job.Discography is { } track ? FindEditionTrack(c, track.TrackDetails, track.Edition ?? AlbumEdition(c, job.ParentId), job.ProvenanceId) : default);
+
+    internal async Task<bool> SkipHiddenPositionAsync(DownloadJob job)
+    {
+        var skipped = await _writer.ExecuteAsync(c =>
+        {
+            // The file is still in staging and has not been handed to the publication journal.
+            if (job.State == DownloadState.Publishing &&
+                ApplyCore(c, job.Id, DownloadTrigger.Recover, DownloadReason.None, null) is not { Accepted: true })
+                return false;
+
+            // Exclude the position from the album just as if it had been hidden when the album was queued.
+            if (c.Execute("UPDATE download_job SET superseded=1 WHERE id=@id AND state='queued'", ("@id", job.Id)) == 0)
+                return false;
+            ApplyCore(c, job.Id, DownloadTrigger.Cancel, DownloadReason.None, j => j with { StagedFile = null, BytesDone = 0 });
+            if (job.ParentId is { } parent && !c.Scalar<bool>(
+                "SELECT EXISTS(SELECT 1 FROM download_job WHERE parent_id=@id AND superseded=0)", ("@id", parent)))
+                ApplyCore(c, parent, DownloadTrigger.Cancel, DownloadReason.None, null);
+            return true;
+        }).ConfigureAwait(false);
+        if (skipped) RaiseChanged();
+        return skipped;
+    }
 
     internal Task<bool> HasPublishedCoverAsync(DownloadJob job, DiscographyEdition? edition, CancellationToken token) =>
         _writer.Database.ReadAsync(c => c.Scalar<bool>("""
@@ -56,15 +78,17 @@ public sealed partial class DownloadJobStore
         albumId is not null && c.Scalar<string>("SELECT json_set(json_extract(discography_json,'$.edition'), '$.tracks', json('[]')) FROM download_job WHERE id=@id",
             ("@id", albumId)) is { } json ? JsonSerializer.Deserialize(json, DiscographyJson.Default.DiscographyEdition) : null;
 
-    private static long? FindEditionTrack(SqliteConnection c, DiscographyTrack? target, DiscographyEdition? edition, string? provenance)
+    private static (long? TrackId, bool HiddenMissing) FindEditionTrack(SqliteConnection c, DiscographyTrack? target, DiscographyEdition? edition, string? provenance)
     {
         if (edition is null || target is null)
-            return null;
-        return c.Scalar<long?>("""
-            SELECT t.id FROM track t JOIN recording r ON r.id=t.recording_id
+            return default;
+        return c.Query("""
+            SELECT CASE WHEN f.publish_state='published' THEN t.id END, f.publish_state='missing'
+            FROM track t JOIN recording r ON r.id=t.recording_id
             LEFT JOIN release al ON al.id=t.release_id LEFT JOIN release_group g ON g.id=al.release_group_id
             JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
-            WHERE t.state='active' AND f.publish_state='published'
+            WHERE t.state='active' AND (f.publish_state='published'
+                OR f.publish_state='missing' AND (t.hidden_at IS NOT NULL OR al.hidden_at IS NOT NULL))
             AND (al.source_edition IN (@sourceEdition,@previousEdition) AND coalesce(t.disc_no,1)=@disc AND t.track_no=@number AND t.title_norm=@title
                 OR (al.source_edition IS NULL OR @group IS NOT NULL) AND ((@recording IS NOT NULL AND r.mbid=@recording)
                 OR (r.mbid IS NULL AND abs(coalesce(f.duration_ms,r.duration_ms)-@length)<=3000 AND t.title_norm=@title
@@ -72,11 +96,12 @@ public sealed partial class DownloadJobStore
                         OR @group IS NULL AND al.title_norm=@album
                         AND al.album_artist_id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@artist)))
                 OR (@group IS NULL AND EXISTS (SELECT 1 FROM provenance p WHERE p.file_id=f.id AND p.source='download' AND p.source_id=@source))))
-            ORDER BY (al.mbid=@edition) DESC, tf.is_primary DESC LIMIT 1
-            """, ("@previousEdition", edition.PreviousSourceEdition), ("@disc", target.Disc), ("@number", target.Number), ("@sourceEdition", edition.SourceEdition), ("@edition", edition.Id), ("@group", edition.IsMusicBrainz ? edition.GroupId : null),
+            ORDER BY f.publish_state='published' DESC, (al.mbid=@edition) DESC, tf.is_primary DESC LIMIT 1
+            """, r => (r.GetInt64OrNull(0), r.GetBoolean(1)),
+            ("@previousEdition", edition.PreviousSourceEdition), ("@disc", target.Disc), ("@number", target.Number), ("@sourceEdition", edition.SourceEdition), ("@edition", edition.Id), ("@group", edition.IsMusicBrainz ? edition.GroupId : null),
             ("@recording", target.RecordingMbid), ("@length", target.DurationMs), ("@title", Text.NameNormalizer.Normalize(target.Title)),
             ("@related", edition.RelatedMbids is { Count: > 0 } related ? JsonSerializer.Serialize(related, DiscographyJson.Default.IReadOnlyListString) : null),
-            ("@album", Text.NameNormalizer.Normalize(edition.Title)), ("@artist", Text.NameNormalizer.Normalize(edition.Artist)), ("@source", provenance));
+            ("@album", Text.NameNormalizer.Normalize(edition.Title)), ("@artist", Text.NameNormalizer.Normalize(edition.Artist)), ("@source", provenance)).FirstOrDefault();
     }
 
     internal async Task<bool> AdvanceDiscographyCandidateAsync(long id)

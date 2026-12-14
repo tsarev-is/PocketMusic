@@ -148,6 +148,8 @@ public sealed class CollectionMatcher(LibraryDatabase database, AlbumTotals tota
                             continue;
                         if (local.DurationMs is not { } found || Math.Abs(copy.Raw.DurationMs!.Value - found) > DurationToleranceMs)
                             continue;
+                        if (copy.Version != RecordingMatcher.VersionOf(local.Title))
+                            continue;
                         if (RecordingMatcher.ArtistSimilarity(copy.Artists, local.Artists) < RecordingClusterer.ArtistThreshold)
                             continue;
                         marks[copy.Ref] = new(OwnedState.Yes, local.Id);

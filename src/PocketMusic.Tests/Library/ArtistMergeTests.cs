@@ -153,7 +153,7 @@ public sealed class ArtistMergeTests
             [new(1, 1, 1, "Opening", 120000, VideoId: "video")]);
         var job = new DownloadJob { Artist = "Splean", Album = "Live", Discography = new DiscographyJob(edition, 1) };
         var jobs = new DownloadJobStore(_lib.Writer, _lib.Time, _lib.Log.For<DownloadJobStore>());
-        Assert.That(await jobs.FindEditionTrackAsync(job), Is.EqualTo(track.TrackId));
+        Assert.That(await jobs.FindEditionTrackAsync(job), Is.EqualTo((track.TrackId, false)));
         Assert.That(await jobs.HasPublishedCoverAsync(job, edition, default), Is.True);
 
         await _lib.Writer.ExecuteAsync(c => c.Execute("""
@@ -352,6 +352,30 @@ public sealed class ArtistMergeTests
         await Add(2, "Zemfira", "B");
         var excluded = _lib.Read(c => c.Query("SELECT a.name FROM feedback f JOIN artist a ON a.id=f.target_id ORDER BY a.name", r => r.GetString(0)));
         Assert.That(excluded, Is.EqualTo(before is null ? ["Zemfira", "Земфира"] : new[] { before }));
+    }
+
+    [Test]
+    public async Task DiscographyChoicesFollowAMergeButNotAReusedArtistId()
+    {
+        await using var metadata = MetadataRig.Over(_lib);
+        var store = new DiscographyStore(_lib.Writer, _lib.Events, metadata.Rewriter);
+        await Add(1, "Сплин", "A");
+        await Add(2, "Splean");
+        var kept = _lib.Count("SELECT id FROM artist WHERE name='Сплин'");
+        var gone = _lib.Count("SELECT id FROM artist WHERE name='Splean'");
+        await store.SaveOptionsAsync(new("Splean", gone), new("chosen"));
+
+        await Aliases("A", "Splean");
+        Assert.That((await store.OptionsAsync(new("Сплин", kept))).ArtistMbid, Is.EqualTo("chosen"));
+        var orphan = await _lib.Writer.ExecuteAsync(c => c.Insert("INSERT INTO artist(name,name_norm,sort_name) VALUES('Other','other','other')"));
+        Assert.That(orphan, Is.EqualTo(gone));
+        Assert.That((await store.OptionsAsync(new("Other", orphan))).ArtistMbid, Is.Null);
+
+        await store.SaveOptionsAsync(new("Other", orphan), new("other"));
+        await _lib.Writer.ExecuteAsync(c => LibraryIndexer.Cleanup(c, null));
+        await Add(3, "New");
+        Assert.That(_lib.Count("SELECT id FROM artist WHERE name='New'"), Is.EqualTo(orphan));
+        Assert.That((await store.OptionsAsync(new("New", orphan))).ArtistMbid, Is.Null);
     }
 
     [Test]

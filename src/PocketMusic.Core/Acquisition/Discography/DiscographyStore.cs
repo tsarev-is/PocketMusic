@@ -109,6 +109,23 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
 
     private static int Sort(DiscographyOptions options) => options.ByName ? ByName : options.OldestFirst ? OldestFirst : 0;
 
+    internal static void RemoveOrphanPreferences(SqliteConnection c)
+    {
+        if (c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='discography_preference')") == 0)
+            return;
+        c.Execute("""
+            DELETE FROM discography_preference WHERE artist_key GLOB 'artist:*'
+                AND NOT EXISTS (SELECT 1 FROM artist WHERE id=CAST(substr(artist_key,8) AS INTEGER))
+            """);
+    }
+
+    internal static void MergeArtistPreferences(SqliteConnection c, long from, long to) => c.Execute("""
+        INSERT INTO discography_preference(artist_key,artist_mbid,sort_by_name,include_unofficial,types)
+            SELECT @to,artist_mbid,sort_by_name,include_unofficial,types FROM discography_preference WHERE artist_key=@from
+            ON CONFLICT(artist_key) DO UPDATE SET artist_mbid=excluded.artist_mbid WHERE discography_preference.artist_mbid IS NULL;
+        DELETE FROM discography_preference WHERE artist_key=@from;
+        """, ("@from", "artist:" + from), ("@to", "artist:" + to));
+
     public async Task<string?> SelectedEditionAsync(string group)
     {
         await writer.Ready.ConfigureAwait(false);

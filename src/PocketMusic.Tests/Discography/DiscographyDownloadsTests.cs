@@ -292,6 +292,39 @@ public sealed class DiscographyDownloadsTests
         Assert.That(rig.Work.Library.Read(c => c.Scalar<long>("SELECT count(*) FROM track WHERE hidden_at IS NOT NULL")), Is.EqualTo(1));
     }
 
+    [TestCase(2)]
+    [TestCase(3)]
+    public async Task MissingPositionsHiddenWhileQueuedOrDownloadingAreSkipped(int count)
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Work.Verifier.Probe = _ => new MediaProbe(true, 120_000);
+        var edition = BatchEdition("hidden", count);
+        var release = await rig.SeedAlbumAsync(edition, 2);
+        var library = rig.Work.Library;
+        var tracks = library.Read(c => c.Query("SELECT id FROM track WHERE release_id=@r ORDER BY track_no", r => r.GetInt64(0), ("@r", release)));
+        await library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state='missing'"));
+        var album = (await rig.Downloads.StartAsync(new(edition.Artist), null, [Prepare(edition, Copy(edition, "first"))], false, true))!.Value;
+        if (count == 2)
+        {
+            var first = (await rig.Work.ChildrenAsync(album)).First();
+            var staged = AudioFiles.Copy("plain.mp3", Path.Combine(rig.Work.StagingOf(first.Id), "track.mp3"));
+            await rig.Work.Store.UpdateAsync(first.Id, j => j with { StagedFile = staged });
+        }
+
+        await library.Commands.HideTracksAsync([tracks[0]]);
+        rig.Work.Engine.Scripts.Enqueue((unit, root, token) => Held(unit, root,
+            count == 2 ? library.Commands.HideReleaseAsync(release) : library.Commands.HideTracksAsync([tracks[1]]), token));
+        await rig.Work.RunAsync();
+
+        var progress = DownloadAggregation.ProgressOf(await rig.Work.ChildrenAsync(album));
+        Assert.That(rig.Work.Engine.Units.Single().Indexes, Is.EqualTo(Enumerable.Range(2, count - 1)));
+        Assert.That(rig.Work.Verifier.Calls, Is.EqualTo(count - 1));
+        Assert.That(rig.Work.Publishing.Requests, Has.Count.EqualTo(count - 2));
+        Assert.That((progress.Imported, progress.Total), Is.EqualTo((count - 2, count - 2)));
+        Assert.That((await rig.Work.JobAsync(album)).State, Is.EqualTo(count == 2 ? DownloadState.Cancelled : DownloadState.Imported));
+        Assert.That((await rig.Downloads.PresenceAsync(edition)).HiddenMissing.Keys, Is.EquivalentTo(new[] { 1, 2 }));
+    }
+
     [Test]
     public async Task UnsuitableNextCandidateIsPassedOverForASuitableOneAfterIt()
     {

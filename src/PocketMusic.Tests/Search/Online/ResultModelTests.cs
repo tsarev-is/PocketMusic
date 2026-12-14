@@ -459,6 +459,16 @@ public sealed class ResultModelTests
     }
 
     [Test]
+    public async Task Owned_StudioTrackDoesNotMatchALiveVersionOfNearlyTheSameLength()
+    {
+        await AddAsync("Radiohead", "Pablo Honey", "Creep", 239_000);
+
+        var mark = await Matcher().TrackAsync(Copy("Creep (Live)", "Radiohead", 240_000));
+
+        Assert.That(mark.State, Is.EqualTo(OwnedState.No));
+    }
+
+    [Test]
     public async Task Owned_TrackWithinThreeSecondsIsTheSameAndFourIsNot()
     {
         await AddAsync("Radiohead", "Pablo Honey", "Creep", 239_000);

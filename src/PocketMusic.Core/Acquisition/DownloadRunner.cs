@@ -807,6 +807,23 @@ public sealed partial class DownloadRunner
         }
     }
 
+    private async Task<bool> SkipUnneededTrackAsync(DownloadJob job)
+    {
+        var (existing, hiddenMissing) = job.Discography is not null
+            ? await _store.FindEditionTrackAsync(job).ConfigureAwait(false)
+            : (job.ProvenanceId is { } provenance ? await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) : null, false);
+        if (!hiddenMissing && existing is null)
+            return false;
+
+        var changed = hiddenMissing
+            ? await _store.SkipHiddenPositionAsync(job).ConfigureAwait(false)
+            : await _store.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported,
+                update: j => j with { TrackId = existing, StagedFile = null }).ConfigureAwait(false) is { Accepted: true };
+        if (changed)
+            DeleteQuietly(TrackFolderOf(job));
+        return true;
+    }
+
     private async Task<DownloadUnit?> PrepareAsync(DownloadUnit plan)
     {
         var ready = new List<DownloadJob>();
@@ -823,15 +840,9 @@ public sealed partial class DownloadRunner
                 continue;
             }
 
-            var existing = track.IsReplacement ? null
-                : track.Discography is not null ? await _store.FindEditionTrackAsync(track).ConfigureAwait(false)
-                : track.ProvenanceId is { } provenance ? await _store.FindImportedTrackAsync(provenance).ConfigureAwait(false) : null;
-            if (track.StagedFile is null && existing.HasValue)
-            {
-                await _store.ApplyAsync(track.Id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = existing }).ConfigureAwait(false);
-                DeleteQuietly(TrackFolderOf(track));
+            if (!track.IsReplacement && (track.StagedFile is null || track.Discography is not null)
+                && await SkipUnneededTrackAsync(track).ConfigureAwait(false))
                 continue;
-            }
 
             if (track.StagedFile is null && track.CandidateRef is null && Candidates(track).Count > 0 &&
                 (track.Source != SourceIds.Soulseek || track.Url is null))
@@ -1567,14 +1578,10 @@ public sealed partial class DownloadRunner
             return;
         }
 
-        var folder = TrackFolderOf(job);
-        if (job.Discography is not null && await _store.FindEditionTrackAsync(job).ConfigureAwait(false) is { } existing)
-        {
-            await _store.ApplyAsync(id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = existing, StagedFile = null }).ConfigureAwait(false);
-            DeleteQuietly(folder);
+        if (job.Discography is not null && await SkipUnneededTrackAsync(job).ConfigureAwait(false))
             return;
-        }
 
+        var folder = TrackFolderOf(job);
         if (job.Discography is not null || job.ProvenanceId is null)
         {
             await PublishClaimedAsync(id, job, staged, folder, intent, token).ConfigureAwait(false);

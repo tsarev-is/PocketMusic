@@ -1266,10 +1266,10 @@ public sealed partial class PlaybackCoordinator
         if (_episode is not null || _preview is not null || _radio is not null)
         {
             // Something else plays now: the queue comes back at the beginning of the track that takes the place.
+            if (_preview is { } preview)
+                _preview = preview with { PositionMs = 0, Ended = preview.Ended || _queue.EndsWithout(hidden) };
             _queue = _queue.Remove(hidden);
             _position = 0;
-            if (_preview is { } preview)
-                _preview = preview with { PositionMs = 0 };
             Publish();
             return;
         }
