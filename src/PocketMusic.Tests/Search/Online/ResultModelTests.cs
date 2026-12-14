@@ -25,6 +25,30 @@ public sealed class ResultModelTests
 
     private static OnlineResultsBuilder Builder() => new(1, "creep");
 
+    private sealed class CountingIdentity : IRecordingIdentity
+    {
+        public int Reads { get; private set; }
+
+        public Task<string?> MbidOfAsync(NormalizedCopy copy, CancellationToken token)
+        {
+            Reads++;
+            return Task.FromResult<string?>(null);
+        }
+    }
+
+    [Test]
+    public async Task RepeatedReferencesAreDiscardedBeforeIdentityLookup()
+    {
+        var identity = new CountingIdentity();
+        var raw = Raws.Track("a", "Creep", "Radiohead");
+        var source = new FakeSource { Results = _ => [raw, raw with { Title = "Another spelling" }] };
+        var search = new OnlineSearch([source], Matcher(), null, _library.Time, NullLogger<OnlineSearch>.Instance,
+            identity, new OnlineSearchTuning(TimeSpan.FromSeconds(5)));
+        var results = await OnlineRig.RunAsync(search, "creep");
+        Assert.That(identity.Reads, Is.EqualTo(1));
+        Assert.That(results.Tracks.Single().Primary.Title, Is.EqualTo("Creep"));
+    }
+
     [Test]
     public void FirstPortion_IsOrderedByOfficialityAndKeepsTheSourceOrderBetweenEquals()
     {
@@ -385,6 +409,37 @@ public sealed class ResultModelTests
 
     private static NormalizedCopy Copy(string title, string artist, long? durationMs, string id = "vid00000001") =>
         ResultNormalizer.Normalize(Raws.Track(id, title, artist, durationMs: durationMs));
+
+    // Other migration tests clear all SQLite pools, which would discard the traced connection.
+    [Test, NonParallelizable]
+    public async Task OneBatchLooksUpOwnershipWithIndexedTitles()
+    {
+        await AddAsync("Кино", "Группа крови", "Группа крови", 285_000);
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
+            INSERT INTO track(recording_id,title_norm,added_at) SELECT (SELECT min(id) FROM recording),'other '||i,0 FROM n
+            """));
+        var queries = new List<string>();
+        _library.Database.ClearPool();
+        using (var reader = _library.Database.OpenConnection())
+            SQLitePCL.raw.sqlite3_trace(reader.Handle, (object _, string sql) =>
+            {
+                if (sql.Contains("FROM track ", StringComparison.OrdinalIgnoreCase) || sql.Contains("FROM provenance ", StringComparison.OrdinalIgnoreCase))
+                    queries.Add(sql);
+            }, null);
+        var source = new FakeSource
+        {
+            Results = _ => [Raws.Track("a", "Gruppa krovi", "Kino", durationMs: 285_000),
+                .. Enumerable.Range(1, 25).Select(i => Raws.Track("id" + i, "Missing " + i, "Unknown"))],
+        };
+        var results = await OnlineRig.RunAsync(OnlineRig.Create(_library, source), "kino");
+        Assert.That(results.Tracks.Single(c => c.Primary.Raw.Id == "a").Owned.State, Is.EqualTo(OwnedState.Yes));
+        Assert.That(queries.Count, Is.EqualTo(2));
+        var titles = queries.Single(sql => sql.Contains("pm_translit", StringComparison.Ordinal));
+        var plan = _library.Read(c => c.Query("EXPLAIN QUERY PLAN " + titles, r => r.GetString(3)));
+        Assert.That(plan.Count(row => row.Contains("SEARCH t USING", StringComparison.Ordinal) && row.Contains("title", StringComparison.Ordinal)),
+            Is.GreaterThanOrEqualTo(2), string.Join(Environment.NewLine, plan));
+    }
 
     [Test]
     public async Task Owned_TrackIsFoundByArtistTitleAndLength()

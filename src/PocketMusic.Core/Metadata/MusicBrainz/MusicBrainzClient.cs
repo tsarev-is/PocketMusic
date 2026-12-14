@@ -151,7 +151,7 @@ public sealed class MusicBrainzClient
         return stored is { } answer ? MusicBrainzParser.ParseRecordingSearch(answer.Payload) : null;
     }
 
-    private static string SearchKey(RecordingQuery query)
+    internal static string SearchKey(RecordingQuery query)
     {
         return "recording-search:" + NameNormalizer.Normalize(query.Title) + "|" + NameNormalizer.Normalize(query.Artist) + "|" + NameNormalizer.Normalize(query.Album);
     }
