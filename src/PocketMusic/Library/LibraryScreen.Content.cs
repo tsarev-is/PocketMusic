@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -164,9 +165,15 @@ public sealed partial class LibraryScreen
         ? row with { Timestamp = TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp), actions.Time.GetUtcNow()) ? 1 : 0, Tracks = 0, Duration = 0 }
         : row with { Timestamp = 0 };
 
-    // The covers of the mosaic of a playlist; the pictures of the other objects are told by their rows.
-    private async Task<string> CoversOfAsync(ListRow row) => row.Kind == Section.Playlists && row.Id != 0
-        ? string.Join('|', await actions.Catalogue.CoversAsync(row.Id, row.Kind)) : string.Empty;
+    // Keep the ordered hashes with this page's row. Looking up the old row again after a reorder
+    // would give both versions the new covers. Only rows that need a mosaic ask for them.
+    private readonly ConditionalWeakTable<ListRow, Task<List<string>>> playlistCovers = new();
+
+    private Task<List<string>> PlaylistCoversAsync(ListRow row) =>
+        playlistCovers.GetValue(row, item => actions.Catalogue.CoversAsync(item.Id, Section.Playlists));
+
+    private async Task<string> CoversOfAsync(ListRow row) => row is { Kind: Section.Playlists, Id: > 0, Cover: null, Status: not "smart" }
+        ? string.Join('|', await PlaylistCoversAsync(row)) : string.Empty;
 
     // The built slots of the shown list that the new one shows the same way.
     private async Task<HashSet<int>> UnchangedAsync(PagedItems shown, PagedItems next)
@@ -195,7 +202,7 @@ public sealed partial class LibraryScreen
                 var page = await slot.Source!.GetPageAsync(i / LibraryListSource.PageSize * LibraryListSource.PageSize);
                 if (i % LibraryListSource.PageSize >= page.Count) return null;
                 var row = page[i % LibraryListSource.PageSize];
-                parts.Add((ShownPart(row), string.Empty));
+                parts.Add((ShownPart(row), await CoversOfAsync(row)));
             }
 
             return parts;
@@ -497,7 +504,7 @@ public sealed partial class LibraryScreen
         if (row.Status == "smart") return SmartIcon(size);
         if (row.Kind == Section.Artists) return Picture(row with { Cover = null }, size, size / 2);
         if (row.Kind == Section.Playlists && row.Cover is { } path && await Task.Run(() => actions.Files.FileExists(path))) return Picture(row, size, 12);
-        var covers = await actions.Catalogue.CoversAsync(row.Id, row.Kind);
+        var covers = await PlaylistCoversAsync(row);
         if (covers.Count < 4) return Picture(row with { Cover = covers.FirstOrDefault() }, size, 12);
         if (actions.Mosaics is { } cache)
         {
