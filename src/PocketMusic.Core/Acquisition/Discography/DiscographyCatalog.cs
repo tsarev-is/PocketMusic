@@ -583,7 +583,8 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             var catalog = await source.OpenAsync(account.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), token, intent)
                 .ConfigureAwait(false);
             return new(SoundCloudParser.SourceName, catalog.Albums.Select(a => new CatalogRelease(SoundCloudPrefix + a.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), a.Title,
-                ReleaseTypes.None, a.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), PrimaryType: SoundCloudResults.Playlist(a).ReleaseType)
+                ReleaseTypes.None, a.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), PrimaryType: SoundCloudResults.Playlist(a).ReleaseType,
+                CoverUrl: SoundCloudResults.Picture(a.ArtworkUrl))
             {
                 Source = SoundCloudParser.SourceName,
                 SourceId = a.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -755,8 +756,8 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             }
             if (!Uri.TryCreate(image, UriKind.Absolute, out var url))
                 return null;
-            return release.Source == SourceIds.Bandcamp
-                ? await covers.GetArtistPictureAsync(release.Id, url, token).ConfigureAwait(false)
+            return release.Source == SourceIds.Bandcamp || !YouTubeCoverSource.IsAlbumId(id)
+                ? await covers.GetArtistPictureAsync(id, url, token).ConfigureAwait(false)
                 : await covers.GetOpenedAlbumArtAsync(id, url, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is MetadataUnavailableException || DiscographyDownloads.IsSourceFailure(ex) ||
