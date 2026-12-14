@@ -1252,7 +1252,9 @@
   <data name="Discography.Back" xml:space="preserve"><value>Back</value></data>
   <data name="Discography.BindFailed" xml:space="preserve"><value>Couldn't link the album to the edition</value></data>
   <data name="Discography.ByName" xml:space="preserve"><value>By title</value></data>
-  <data name="Discography.ByYear" xml:space="preserve"><value>By year</value></data>
+  <data name="Discography.NewestFirst" xml:space="preserve"><value>Newest first</value></data>
+  <data name="Discography.OldestFirst" xml:space="preserve"><value>Oldest first</value></data>
+  <data name="Discography.Completing" xml:space="preserve"><value>Completing the catalog…</value></data>
   <data name="Discography.Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Discography.CandidatesTitle" xml:space="preserve"><value>Album sources</value></data>
   <data name="Discography.CatalogOf" xml:space="preserve"><value>{0} catalog</value></data>
@@ -1327,7 +1329,8 @@
   <data name="Discography.SelectionEstimating" xml:space="preserve"><value>Selected {0} · Calculating size… · {1} free</value></data>
   <data name="Discography.Shortage" xml:space="preserve"><value>Short by ~{0}</value></data>
   <data name="Discography.ShortageReserve" xml:space="preserve"><value>Short by ~{0} for the reserve</value></data>
-  <data name="Discography.ShowUnofficial" xml:space="preserve"><value>Show bootlegs and promos</value></data>
+  <data name="Discography.Unofficial" xml:space="preserve"><value>Bootlegs and promos</value></data>
+  <data name="Discography.Releases" xml:space="preserve"><value>Releases</value></data>
   <data name="Discography.ShowingCatalog" xml:space="preserve"><value>{0}, showing the {1} catalog</value></data>
   <data name="Discography.ShowingCatalogs" xml:space="preserve"><value>{0}, showing the {1} catalogs</value></data>
   <data name="Discography.Sort" xml:space="preserve"><value>Sort</value></data>
@@ -1361,7 +1364,6 @@
   <data name="Discography.WhichEditionHint" xml:space="preserve"><value>The edition decides which tracks are missing</value></data>
   <data name="Discography.WifiOnly" xml:space="preserve"><value>Wi-Fi only</value></data>
   <data name="Discography.WillSkip" xml:space="preserve"><value>Will be skipped · edition unavailable</value></data>
-  <data name="Discography.YouTubeMusicReleases" xml:space="preserve"><value>Releases on YouTube Music</value></data>
   <data name="Discography.YourAlbum" xml:space="preserve"><value>Your album · {0} · {1}</value></data>
   <data name="ArtistSongs.Title" xml:space="preserve"><value>More tracks</value></data>
   <data name="ArtistSongs.Find" xml:space="preserve"><value>Find other tracks</value></data>
@@ -1795,6 +1797,7 @@
   <data name="Search.ErrorTitle" xml:space="preserve"><value>Search failed</value></data>
   <data name="Search.FieldName" xml:space="preserve"><value>Search the collection</value></data>
   <data name="Search.FindInNetwork" xml:space="preserve"><value>Find “{0}” online</value></data>
+  <data name="Search.FindQuery" xml:space="preserve"><value>Find “{0}”</value></data>
   <data name="Search.Folders" xml:space="preserve"><value>Folders</value></data>
   <data name="Search.Genres" xml:space="preserve"><value>Genres</value></data>
   <data name="Search.InLyrics" xml:space="preserve"><value>In lyrics</value></data>

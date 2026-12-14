@@ -121,6 +121,15 @@
     <Style Selector="Button.chip:not(.selected):not(.primary)">
         <Setter Property="Background" Value="{DynamicResource ChipBackground}" />
     </Style>
+    <!-- The touch target stays whole; the dark circle under the sign is smaller, so it hides little of the picture. -->
+    <Style Selector="Button.icon.on-picture">
+        <Setter Property="Background" Value="{StaticResource OnMedia.Backing}" />
+        <Setter Property="Foreground" Value="{StaticResource OnMedia}" />
+    </Style>
+    <Style Selector="Button.icon.on-picture /template/ Panel#PillFace">
+        <Setter Property="Margin" Value="8" />
+        <Setter Property="MinHeight" Value="32" />
+    </Style>
     <!-- A selected dropdown or segment changes its fill and label together, including when pressed. -->
     <Style Selector="Button.chip-select.selected /template/ ContentPresenter#PART_ContentPresenter,
                      Button.segment.primary /template/ ContentPresenter#PART_ContentPresenter">
@@ -135,6 +144,10 @@
     <Style Selector="Button.chip:not(.row):pressed /template/ ContentPresenter#PART_ContentPresenter,
                      Button.secondary:not(.row):pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource ChipAndSecondaryPressedBackground}" />
+    </Style>
+    <Style Selector="Button.icon.on-picture:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource OnMedia.Backing.Pressed}" />
+        <Setter Property="Foreground" Value="{StaticResource OnMedia}" />
     </Style>
     <Style Selector="Button.chip-select.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Accent}" />

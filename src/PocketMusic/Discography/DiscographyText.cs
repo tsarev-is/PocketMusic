@@ -12,6 +12,7 @@ internal static class DiscographyText
 {
     internal static string Title => Strings.Discography_Title;
     internal static string Retry => Strings.Discography_Retry;
+    internal static string Completing => Strings.Discography_Completing;
     internal static string Review => Strings.Discography_Review;
     internal static string StreamUnavailable => Strings.Discography_StreamUnavailable;
     internal static string Missing => Strings.Discography_Missing;

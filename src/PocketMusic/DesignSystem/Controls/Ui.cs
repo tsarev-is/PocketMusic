@@ -112,6 +112,16 @@ internal static class Ui
         return button;
     }
 
+    /// <summary>
+    /// A button that stands over a picture: the sign is white on a dark circle, so it is seen over any cover in both themes.
+    /// </summary>
+    internal static Button PictureButton(string glyph, string name, Action click)
+    {
+        var button = IconButton(glyph, name, click);
+        button.Classes.Add("on-picture");
+        return button;
+    }
+
     internal static void Role(this StyledElement element, AvaloniaProperty property, string key) =>
         element.Bind(property, element.GetResourceObservable(key));
 
@@ -120,5 +130,27 @@ internal static class Ui
         Grid.SetColumn(control, column);
         Grid.SetRow(control, row);
         grid.Children.Add(control);
+    }
+
+    /// <summary>
+    /// Gives a panel its children in an order. A control that stays keeps its place in the tree, so its picture, a press and the focus
+    /// survive the change.
+    /// </summary>
+    internal static void SetChildren(this Panel panel, IReadOnlyList<Control> desired)
+    {
+        var children = panel.Children;
+        if (children.SequenceEqual(desired))
+            return;
+        children.RemoveAll(children.Except(desired).ToList());
+        for (var i = 0; i < desired.Count; i++)
+        {
+            if (i < children.Count && ReferenceEquals(children[i], desired[i]))
+                continue;
+            var at = children.IndexOf(desired[i]);
+            if (at >= 0)
+                children.Move(at, i);
+            else
+                children.Insert(i, desired[i]);
+        }
     }
 }
