@@ -121,27 +121,20 @@ public sealed class CollectionMatcher(LibraryDatabase database, AlbumTotals tota
                 .ToLookup(copy => NameNormalizer.Normalize(copy.Title));
             if (wanted.Count == 0)
                 return marks;
-            var titles = wanted.Select(g => g.Key).ToList();
-            // Without the index hints SQLite walks every active track for each arm of the union.
+            // One pass over the titles for the whole portion. Equal titles have equal transliterations.
             var candidates = c.Query("""
-                WITH matches AS (
-                    SELECT t.id FROM track t INDEXED BY ix_track_active_title
-                    WHERE t.state='active' AND t.title_norm IN (SELECT value FROM json_each(@titles))
-                    UNION
-                    SELECT t.id FROM track t INDEXED BY ix_track_active_title_translit
-                    WHERE t.state='active' AND pm_translit(t.title_norm) IN (SELECT value FROM json_each(@translit))
-                )
                 SELECT t.id,COALESCE(f.duration_ms,r.duration_ms),r.mbid,t.title_norm,
                     (SELECT group_concat(a.name, '|' ORDER BY ra.position) FROM recording_artist ra JOIN artist a ON a.id=ra.artist_id
                         WHERE ra.recording_id=r.id)
-                FROM matches m JOIN track t ON t.id=m.id
+                FROM track t
                 JOIN recording r ON r.id=t.recording_id
                 LEFT JOIN track_file tf ON tf.track_id=t.id AND tf.is_primary=1
                 LEFT JOIN file f ON f.id=tf.file_id
+                WHERE t.state='active' AND pm_translit(t.title_norm) IN (SELECT value FROM json_each(@translit))
                 ORDER BY t.id
                 """, r => new LocalTrack(r.GetInt64(0), r.GetInt64OrNull(1), r.GetStringOrNull(2), r.GetString(3),
                     r.GetStringOrNull(4)?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? []),
-                ("@titles", Keys(titles)), ("@translit", Keys(titles.Select(TranslitKey.Compute).Distinct().ToList())));
+                ("@translit", Keys(wanted.Select(g => TranslitKey.Compute(g.Key)).Distinct().ToList())));
             var byTitle = candidates.ToLookup(t => TranslitKey.Compute(t.Title));
             foreach (var group in wanted)
             {

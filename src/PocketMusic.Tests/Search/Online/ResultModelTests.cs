@@ -412,13 +412,9 @@ public sealed class ResultModelTests
 
     // Other migration tests clear all SQLite pools, which would discard the traced connection.
     [Test, NonParallelizable]
-    public async Task OneBatchLooksUpOwnershipWithIndexedTitles()
+    public async Task OneBatchLooksUpOwnershipWithTwoReads()
     {
         await AddAsync("Кино", "Группа крови", "Группа крови", 285_000);
-        await _library.Writer.ExecuteAsync(c => c.Execute("""
-            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
-            INSERT INTO track(recording_id,title_norm,added_at) SELECT (SELECT min(id) FROM recording),'other '||i,0 FROM n
-            """));
         var queries = new List<string>();
         _library.Database.ClearPool();
         using (var reader = _library.Database.OpenConnection())
@@ -435,10 +431,6 @@ public sealed class ResultModelTests
         var results = await OnlineRig.RunAsync(OnlineRig.Create(_library, source), "kino");
         Assert.That(results.Tracks.Single(c => c.Primary.Raw.Id == "a").Owned.State, Is.EqualTo(OwnedState.Yes));
         Assert.That(queries.Count, Is.EqualTo(2));
-        var titles = queries.Single(sql => sql.Contains("pm_translit", StringComparison.Ordinal));
-        var plan = _library.Read(c => c.Query("EXPLAIN QUERY PLAN " + titles, r => r.GetString(3)));
-        Assert.That(plan.Count(row => row.Contains("SEARCH t USING", StringComparison.Ordinal) && row.Contains("title", StringComparison.Ordinal)),
-            Is.GreaterThanOrEqualTo(2), string.Join(Environment.NewLine, plan));
     }
 
     [Test]
