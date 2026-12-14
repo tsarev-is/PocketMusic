@@ -208,6 +208,18 @@ public sealed class OnlineRowViewTests
             t.Text?.Contains(OnlineSearchTexts.OriginalOnSite, StringComparison.Ordinal) == true), Is.False);
     }
 
+    [Test]
+    public void WhitespaceCreditsLeaveNoSeparatorOnAlbumsOrSets()
+    {
+        var set = Core.Sources.SoundCloud.SoundCloudResults.Playlist(Core.Sources.SoundCloud.SoundCloudParser.Page(
+            Sources.SoundCloudFixtures.Read("user-albums.json"), Core.Sources.SoundCloud.SoundCloudParser.Playlist).Items[0]);
+        Assert.Multiple(() =>
+        {
+            Assert.That(SearchTexts.AlbumLine("  ", "2001"), Is.EqualTo("2001"));
+            Assert.That(OnlineSearchTexts.SetLine(set with { Artists = [" "] }), Is.EqualTo("SoundCloud · Альбом · 2 трека"));
+        });
+    }
+
     [AvaloniaTest]
     public async Task ASoundCloudReuploadAndASoundCloudSet_SayTheirSourceInTheirOwnWords()
     {

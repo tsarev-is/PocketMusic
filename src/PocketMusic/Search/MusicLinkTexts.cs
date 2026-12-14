@@ -1,6 +1,7 @@
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources.Links;
+using PocketMusic.Core.Text;
 using PocketMusic.Resources;
 using PocketMusic.Texts;
 
@@ -38,7 +39,7 @@ internal static class MusicLinkTexts
             return (header, Strings.Links_NothingToOpen, null);
 
         var detail = state.Target is { } target
-            ? target.Kind == MusicLinkKind.Artist || target.Artist.Length == 0 ? target.Title : $"{target.Artist} · {target.Title}"
+            ? target.Kind == MusicLinkKind.Artist ? target.Title : TextFormat.JoinParts(target.Artist, target.Title)
             : "";
         return state.Status switch
         {

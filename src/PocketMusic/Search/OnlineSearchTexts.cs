@@ -400,11 +400,9 @@ public static class OnlineSearchTexts
     /// <returns>
     /// «SoundCloud · Плейлист · Patros15 · 12 треков».
     /// </returns>
-    public static string SetLine(RawResult set) => string.Join(" · ", new[]
-    {
-        "SoundCloud", ReleaseKind(set.ReleaseType), set.Artists.FirstOrDefault() ?? "",
-        set.TrackCount is > 0 and var count ? Core.Text.Nouns.Track.Count(count) : "",
-    }.Where(p => p.Length > 0));
+    public static string SetLine(RawResult set) => TextFormat.JoinParts(
+        "SoundCloud", ReleaseKind(set.ReleaseType), set.Artists.FirstOrDefault(),
+        set.TrackCount is > 0 and var count ? Nouns.Track.Count(count) : null);
 
     /// <summary>
     /// Gets the spoken officiality of a copy of a source: SoundCloud has no videos, so its copy of another account is a reupload.
@@ -746,11 +744,8 @@ public static class OnlineSearchTexts
     {
         var duration = copy.Raw.DurationMs is { } ms ? TextFormat.TrackTime(TimeSpan.FromMilliseconds(ms)) : DurationUnchecked;
         var peer = copy.Raw.Peer is { } state ? state.FreeSlot ? FreeSlot : Queue(state.QueueLength) : "";
-        return string.Join(" · ", new[]
-        {
-            SourceLabel(copy.Raw.Source), QualityCaption(copy.Raw.Format), copy.Raw.SizeBytes is { } size ? Core.Text.TextFormat.Size(size) : "", duration, peer,
-            copy.DurationDiffers ? DurationDiffers : "",
-        }.Where(p => p.Length > 0));
+        return TextFormat.JoinParts(SourceLabel(copy.Raw.Source), QualityCaption(copy.Raw.Format),
+            copy.Raw.SizeBytes is { } size ? TextFormat.Size(size) : null, duration, peer, copy.DurationDiffers ? DurationDiffers : null);
     }
 
     /// <summary>
@@ -825,12 +820,10 @@ public static class OnlineSearchTexts
     /// <returns>
     /// The text.
     /// </returns>
-    public static string AlbumSourceLine(RawResult source, int? total) => string.Join(" · ", new[]
-    {
+    public static string AlbumSourceLine(RawResult source, int? total) => TextFormat.JoinParts(
         SourceLabel(source.Source), QualityCaption(source.Format),
-        source.TrackCount is { } have && total is > 0 ? have.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + total.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
-        CopyOriginLabel(source) ?? "",
-    }.Where(p => p.Length > 0));
+        source.TrackCount is { } have && total is > 0 ? have.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + total.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+        CopyOriginLabel(source));
 
     /// <summary>
     /// Gets what a source that failed says when the owner presses it: what happened and what to do.
