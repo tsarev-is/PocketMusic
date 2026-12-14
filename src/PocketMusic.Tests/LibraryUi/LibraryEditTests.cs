@@ -125,6 +125,9 @@ public sealed class LibraryEditTests
         Assert.That(await c.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).IdsAsync(), Is.EqualTo(new[] { 4, 2 }));
         var history = await c.List(new(Section.History, new(ListSort.LastPlayed))).GetPageAsync(0);
         Assert.That(history.Select(r => r.Title), Is.EqualTo(new[] { "Вечер", "Album 1" }));
+        var album = (await c.List(new(Section.Albums, new(ListSort.Added))).GetPageAsync(0)).Single(row => row.Title == "Album 1");
+        Assert.That(album.Subtitle, Is.Not.Empty);
+        Assert.That((history[1].Subtitle, history[1].Date), Is.EqualTo((album.Subtitle, album.Date)), "an album says its artist and year here too");
         Assert.That(await c.ArtistsAsync(1), Has.Count.EqualTo(2));
         Assert.That(await c.List(new(Section.Tracks, new(ListSort.Position), Artist: 1)).IdsAsync(), Does.Contain(1));
         await lib.Commands.TrashTracksAsync([4]);

@@ -315,7 +315,8 @@ internal sealed class ListQuery
         conditions.Add("e.counted=1 AND coalesce(r.title,p.name,a.name,la.name,na.name) IS NOT NULL");
         Search(spec, "coalesce(r.title_norm,p.name_norm,a.name_norm,la.name_norm,na.key)");
         body = $"""
-            SELECT coalesce(r.id,p.id,a.id,la.id,-na.num) id,coalesce(r.title,p.name,a.name,la.name,na.name) title,'' subtitle,
+            SELECT coalesce(r.id,p.id,a.id,la.id,-na.num) id,coalesce(r.title,p.name,a.name,la.name,na.name) title,
+                coalesce((SELECT name FROM artist WHERE id=r.album_artist_id),'') subtitle,
                 CASE WHEN r.id IS NOT NULL THEN 'Albums' WHEN p.id IS NOT NULL THEN 'Playlists' ELSE 'Artists' END kind,
                 0 duration,CASE WHEN p.kind='smart' THEN 'smart' WHEN e.excluded=1 THEN 'excluded' ELSE 'visible' END status,NULL release_id,NULL album,NULL album_artist,
                 0 disc,0 number,art.sha256 cover,
@@ -327,7 +328,7 @@ internal sealed class ListQuery
                     ELSE 0 END tracks,
                 CASE WHEN coalesce(a.id,la.id) IS NOT NULL THEN (SELECT count(DISTINCT t.release_id) FROM recording_artist ra
                     JOIN v_track_visible t ON t.recording_id=ra.recording_id WHERE {Credited("coalesce(a.id,la.id)")}) ELSE 0 END albums,
-                NULL path,NULL date,max(e.ended_at_utc) stamp,
+                NULL path,r.date date,max(e.ended_at_utc) stamp,
                 NULL release_type,'' sort_key,'' alpha_bucket,coalesce(a.mbid,la.mbid,na.mbid) artist_mbid
             FROM play_event e LEFT JOIN release r ON e.surface_type='album' AND r.id=cast(e.surface_id AS INTEGER)
               AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id)

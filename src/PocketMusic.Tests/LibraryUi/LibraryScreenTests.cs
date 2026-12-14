@@ -1781,7 +1781,7 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task RecentlyPlayedCardsEndAfterTheirTitle()
+    public async Task RecentlyPlayedCardsNameTheArtistAndEndAfterTheirTexts()
     {
         await using var h = Start(journal: true, height: 1500, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute("""
             INSERT INTO play_event(track_id,recording_id,session_id,started_at_utc,tz_offset_min,surface_type,surface_id,initiated_by,route,counted,ended_at_utc,last_checkpoint_at_utc)
@@ -1793,8 +1793,9 @@ public sealed partial class LibraryScreenTests
         Assert.That(cards, Has.Count.EqualTo(2));
         foreach (var card in cards)
         {
-            var title = Find<TextBlock>(card, t => t.Text?.StartsWith("Album ") == true)!;
-            Assert.That(h.BoundsInWindow(card).Bottom - h.BoundsInWindow(title).Bottom, Is.InRange(0, 12));
+            var texts = card.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible && text.Text is { Length: > 0 }).ToList();
+            Assert.That(texts, Has.Count.EqualTo(2), "the title and the artist");
+            Assert.That(h.BoundsInWindow(card).Bottom - texts.Max(text => h.BoundsInWindow(text).Bottom), Is.InRange(0, 12));
         }
     }
 
