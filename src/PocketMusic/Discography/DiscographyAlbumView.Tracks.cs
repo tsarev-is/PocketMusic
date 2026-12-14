@@ -77,7 +77,7 @@ internal sealed partial class DiscographyAlbumView
 
         if (await _pages.Downloads.StartTrackAsync(edition, track.Position, found, _model.Cover, from) is { } id)
         {
-            _pages.Message(Strings.Discography_TrackAdded, OnlineSearchTexts.Open, () => _pages.Shell?.SelectTab(TabId.Downloads));
+            _pages.Message(Strings.Discography_TrackAdded, OnlineSearchTexts.Open, () => _pages.Navigator?.Open(new DownloadsRef(DownloadSegment.Downloads, id)));
             _awaitingChoice = id;
             await _model.RefreshJobAsync();
         }

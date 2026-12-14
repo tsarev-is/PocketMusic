@@ -414,7 +414,7 @@ public class MainActivity : AvaloniaMainActivity
     }
 
     /// <summary>
-    /// «Открыть» of the download notification: the «Загрузки» tab comes to the front.
+    /// «Открыть» of the download notification: «Загрузки» opens in «Библиотека».
     /// </summary>
     /// <param name="intent">
     /// The intent that started or came to the activity.
@@ -449,7 +449,7 @@ public class MainActivity : AvaloniaMainActivity
 
         intent.RemoveExtra(PocketMusic.Android.Downloads.DownloadNotifications.OpenExtra);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            MainApplication.Services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().SelectTab(PocketMusic.Shell.TabId.Downloads));
+            MainApplication.Services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().OpenDownloadsFromOutside());
     }
 
     private static void OpenWidget(global::Android.Content.Intent? intent)

@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
+- «Загрузки» with «Желаемое» opens from a button at the top of «Библиотека» instead of a tab of its own. The number on the button counts only what waits for you: errors, choices, sign-ins and copies to check; a dot on «Библиотека» tells about it on the other tabs.
+- After «Скачать» the message has «Открыть», and a touch on the ring of a running download opens it in the list; «Назад» returns to the same results.
 - «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
 - The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
 - A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.

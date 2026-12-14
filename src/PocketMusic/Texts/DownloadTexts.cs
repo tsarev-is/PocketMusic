@@ -611,19 +611,26 @@ public static class DownloadTexts
         Loc.Format(Loc.Plural("Downloads.NotDownloaded").Form(tracks), Nouns.Track.Count(tracks));
 
     /// <summary>
-    /// The name of the tab TalkBack reads: «Загрузки, 3 активных».
+    /// The name of the button «Загрузки» TalkBack reads: «Загрузки, требуют внимания 2».
+    /// </summary>
+    /// <param name="attention">
+    /// How many downloads wait for the owner.
+    /// </param>
+    /// <returns>
+    /// The name, or the title when nothing waits.
+    /// </returns>
+    public static string ButtonName(int attention) => attention > 0 ? Loc.Format(Strings.Downloads_ButtonAttention, attention) : Downloads;
+
+    /// <summary>
+    /// The title of the tab with the dot TalkBack reads: «Библиотека, есть загрузки, требующие внимания».
     /// </summary>
     /// <param name="title">
     /// The title of the tab.
     /// </param>
-    /// <param name="active">
-    /// Unfinished track jobs.
-    /// </param>
     /// <returns>
-    /// The name, or the title when nothing is active.
+    /// The title with the reason of the dot.
     /// </returns>
-    public static string TabBadge(string title, int active) =>
-        active > 0 ? title + ", " + Loc.Count("Downloads.ActiveCount", active) : title;
+    public static string TabAttention(string title) => Loc.Format(Strings.Downloads_TabAttention, title);
 
     /// <summary>
     /// What TalkBack says when a job changes state: only «готово» and «ошибка», once, never percents.

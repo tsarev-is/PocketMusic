@@ -146,7 +146,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         PocketMusic.Imports.AccountTransferPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Imports.HistoryImportPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
         PocketMusic.Search.NetworkPages.Register(Services.GetRequiredService<PageRegistry>(), Services);
-        PocketMusic.Downloads.DownloadsPages.Root(Services.GetRequiredService<TabRootRegistry>(), Services);
+        PocketMusic.Downloads.DownloadsPages.Register(Services.GetRequiredService<PageRegistry>(),
+            Services.GetRequiredService<PocketMusic.Downloads.DownloadsViewModel>);
         HeadingMarker.Install();
         base.OnCreate();
         App.ReleaseInterfaceUpdates();
@@ -629,7 +630,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             ActivatorUtilities.CreateInstance<FolderStepViewModel>(sp, ActivatorUtilities.CreateInstance<FolderFinder>(sp), false),
             sp.GetRequiredService<AccessGateViewModel>(), sp.GetRequiredService<IStorageAccess>()));
 
-        // Downloads: jobs in the database, one UIDT executor, the «Загрузки» tab and automatic work in portions.
+        // Downloads: jobs in the database, one UIDT executor, the page «Загрузки» and automatic work in portions.
         services.AddSingleton<PocketMusic.Core.Sources.YouTube.ChannelSearch>();
         services.AddSingleton<PocketMusic.Core.Sources.ISource, PocketMusic.Core.Sources.YouTube.YouTubeSource>();
         services.AddSingleton<PocketMusic.Core.Sources.Bandcamp.BandcampClient>();

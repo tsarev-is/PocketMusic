@@ -16,6 +16,7 @@ using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem.Motion;
+using PocketMusic.Downloads;
 using PocketMusic.Onboarding;
 using PocketMusic.Home;
 using PocketMusic.Player;
@@ -70,6 +71,7 @@ public sealed class ShellView : UserControl, IShellSurface
     private ImportStatusStripView? _importStatus;
     private AccessGateView? _gate;
     private Button? _gateSettings;
+    private DownloadsButton? _gateDownloads;
     private Grid? _safety;
     private FolderStepView? _folders;
     private MiniPlayerView? _mini;
@@ -375,8 +377,19 @@ public sealed class ShellView : UserControl, IShellSurface
             _gateSettings.Name = "AccessGateSettingsButton";
             _gateSettings.HorizontalAlignment = HorizontalAlignment.Right;
             _gateSettings.VerticalAlignment = VerticalAlignment.Top;
-            _gateSettings.Margin = new Thickness(16);
             _page.Place(_gateSettings, 0);
+        }
+
+        // The downloads need no collection: the way to them stays when the access screen covers «Библиотека».
+        if (model.Downloads is { } downloads)
+        {
+            _gateDownloads = new DownloadsButton(downloads, model.Navigator)
+            {
+                Name = "AccessGateDownloads",
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+            };
+            _page.Place(_gateDownloads, 0);
         }
 
         // Screens of the data safety change and the step «Где музыка».
@@ -516,7 +529,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(0),
-                Content = new StackPanel { Spacing = 2, Children = { new Panel { Children = { icon, Badge(tab) } }, label } },
+                Content = new StackPanel { Spacing = 2, Children = { new Panel { Children = { icon, Dot(tab) } }, label } },
             };
             button.Classes.AddRange(["flat", "text"]);
             button.Click += (_, _) => model.SelectTab(tab.Id);
@@ -532,18 +545,12 @@ public sealed class ShellView : UserControl, IShellSurface
     private void UpdateTabButton(TabViewModel tab)
     {
         if (!_tabButtonsById.TryGetValue(tab, out var button)
-            || button.Content is not StackPanel { Children: [Panel { Children: [PmIcon icon, Border badge] }, TextBlock label] })
+            || button.Content is not StackPanel { Children: [Panel { Children: [PmIcon icon, Border dot] }, TextBlock label] })
         {
             return;
         }
 
-        // A static circle with the number of active downloads; hidden at zero, no breathing.
-        badge.IsVisible = tab.HasBadge;
-        if (badge.Child is TextBlock count)
-        {
-            count.Text = tab.Badge > 99 ? "99+" : tab.Badge.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
-
+        dot.IsVisible = tab.HasDot;
         AutomationProperties.SetName(button, tab.AccessibleName);
         AutomationProperties.SetItemStatus(button, tab.IsSelected ? Strings.Controls_Selected : string.Empty);
         icon.IsFilled = tab.IsSelected;
@@ -553,33 +560,24 @@ public sealed class ShellView : UserControl, IShellSurface
         label.FontWeight = tab.IsSelected ? FontWeight.SemiBold : FontWeight.Normal;
     }
 
-    private static Border Badge(TabViewModel tab)
+    // A static dot at the corner of the icon: something behind the tab waits for the owner.
+    private static Border Dot(TabViewModel tab)
     {
-        var text = new TextBlock
+        var dot = new Border
         {
-            FontSize = 10,
-            FontWeight = FontWeight.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        text.Role(TextBlock.ForegroundProperty, "Bg.Base");
-        var badge = new Border
-        {
-            Name = "TabBadge." + tab.Id,
-            MinWidth = 16,
-            Height = 16,
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(4, 0),
+            Name = "TabDot." + tab.Id,
+            Width = 6,
+            Height = 6,
+            CornerRadius = new CornerRadius(3),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(22, -4, 0, 0),
+            Margin = new Thickness(24, 0, 0, 0),
             IsVisible = false,
-            Child = text,
         };
-        badge.Role(Border.BackgroundProperty, "Accent");
-        // The number is part of the name of the tab («Загрузки, 3 активных»), not a separate element.
-        AutomationProperties.SetAccessibilityView(badge, AccessibilityView.Raw);
-        return badge;
+        dot.Role(Border.BackgroundProperty, "Accent");
+        // The reason of the dot is part of the name of the tab, not a separate element.
+        AutomationProperties.SetAccessibilityView(dot, AccessibilityView.Raw);
+        return dot;
     }
 
     private void Connect()
@@ -718,7 +716,7 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void OnTabChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (sender is TabViewModel tab && e.PropertyName is nameof(TabViewModel.IsSelected) or nameof(TabViewModel.AccessibleName) or nameof(TabViewModel.Badge))
+        if (sender is TabViewModel tab && e.PropertyName is nameof(TabViewModel.IsSelected) or nameof(TabViewModel.AccessibleName))
         {
             UpdateTabButton(tab);
         }
@@ -992,6 +990,10 @@ public sealed class ShellView : UserControl, IShellSurface
             _gateSettings.IsVisible = !covered && gated && model.SelectedTab.Id == TabId.Home
                 && model.AccessGate.Mode == AccessGateMode.Gate;
         }
+        if (_gateDownloads is not null)
+        {
+            _gateDownloads.IsVisible = !covered && gated && !under && model.SelectedTab.Id == TabId.Library;
+        }
         Grid.SetRowSpan(_gate, model.AccessGate.Mode == AccessGateMode.FirstRun ? 3 : 1);
         _nowPlayingLayer.IsVisible = (model.IsNowPlayingOpen || moving) && !covered;
         _coverLayer.IsVisible = !covered;
@@ -1042,6 +1044,14 @@ public sealed class ShellView : UserControl, IShellSurface
         if (_gate is not null)
         {
             _gate.Margin = _model?.AccessGate.Mode == AccessGateMode.FirstRun ? safe : new Thickness(safe.Left, safe.Top, safe.Right, 0);
+        }
+
+        foreach (var corner in new Control?[] { _gateSettings, _gateDownloads })
+        {
+            if (corner is not null)
+            {
+                corner.Margin = new Thickness(0, safe.Top + 16, safe.Right + 16, 0);
+            }
         }
 
         _carLayer.Padding = safe;

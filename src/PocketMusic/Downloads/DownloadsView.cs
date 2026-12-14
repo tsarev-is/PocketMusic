@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia;
 using CommunityToolkit.Mvvm.Input;
@@ -24,7 +25,7 @@ using PocketMusic.Texts;
 namespace PocketMusic.Downloads;
 
 /// <summary>
-/// The root of «Загрузки»: the segments, the banner after «Стоп», the header actions and the list of sections with their rows.
+/// The page «Загрузки»: the segments, the banner after «Стоп», the header actions and the list of sections with their rows.
 /// </summary>
 public sealed class DownloadsView : Grid
 {
@@ -49,7 +50,7 @@ public sealed class DownloadsView : Grid
     /// Creates the view.
     /// </summary>
     /// <param name="model">
-    /// The root of «Загрузки».
+    /// The model of «Загрузки».
     /// </param>
     public DownloadsView(DownloadsViewModel model)
     {
@@ -59,7 +60,9 @@ public sealed class DownloadsView : Grid
         RowDefinitions = new RowDefinitions("Auto,*");
 
         var header = new StackPanel { Spacing = 8 };
-        header.Children.Add(new RootHeader(DownloadTexts.Downloads, "RootHeader"));
+        var back = Ui.IconButton(Icons.ArrowBack, Strings.LibBack, () => this.FindAncestorOfType<ShellView>()?.HandleBack());
+        back.Name = "DownloadsBack";
+        header.Children.Add(new RootHeader(DownloadTexts.Downloads, "RootHeader", back: back));
         _downloadsSegment = Ui.Segment(DownloadTexts.Downloads, "SegmentDownloads", () => model.SelectSegment(DownloadSegment.Downloads));
         _wishlistSegment = Ui.Segment(DownloadTexts.Wishlist, "SegmentWishlist", () => model.SelectSegment(DownloadSegment.Wishlist));
         var segments = new UniformGrid { Columns = 2, Margin = new Thickness(16, 0), Children = { _downloadsSegment, _wishlistSegment } };
@@ -156,23 +159,31 @@ public sealed class DownloadsView : Grid
     /// </summary>
     public ScrollViewer Scroller => _scroll;
 
-    /// <summary>
-    /// Scrolls to the start.
-    /// </summary>
-    public void ScrollToTop() => _scroll.Offset = default;
+    // The page can be open in two tabs over the one model: only the one on the screen answers it with a sheet.
+    private SheetHost? Sheets => IsEffectivelyVisible ? this.FindAncestorOfType<SheetHost>() : null;
+
+    // After the layout: a page just opened has no rows yet, and only now it is known which page is on the screen.
+    private void Reveal() => Dispatcher.UIThread.Post(() =>
+    {
+        if (IsEffectivelyVisible && _model.TakeRowToReveal() is { } row)
+        {
+            _list.ScrollIntoView(row);
+        }
+    }, DispatcherPriority.Loaded);
 
     private void Subscribe()
     {
-        _model.ScrollToTopRequested += ScrollToTop;
+        _model.RevealRequested += Reveal;
         _model.ChoiceRequested += OpenChoice;
         _model.CancelConfirmationRequested += OpenCancel;
         _model.DetailsRequested += OpenDetails;
         _model.ReviewRequested += OpenRequestedReview;
+        Reveal();
     }
 
     private void Unsubscribe()
     {
-        _model.ScrollToTopRequested -= ScrollToTop;
+        _model.RevealRequested -= Reveal;
         _model.ChoiceRequested -= OpenChoice;
         _model.CancelConfirmationRequested -= OpenCancel;
         _model.DetailsRequested -= OpenDetails;
@@ -528,13 +539,13 @@ public sealed class DownloadsView : Grid
     // «Открыть» of a candidate that waits for review: «Нужна проверка» is at the top of the list, and its row's sheet opens.
     private void OpenRequestedReview(FileSwapReview review)
     {
-        ScrollToTop();
+        _scroll.Offset = default;
         OpenSwapReview(review);
     }
 
     private void OpenSwapReview(FileSwapReview review)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host) return;
+        if (Sheets is not { } host) return;
         var messages = Ui.Service<SnackbarQueue>();
         var actions = new StackPanel { Spacing = 8 };
         if (FileSwapTexts.Reason(review) is { } conflict)
@@ -594,7 +605,7 @@ public sealed class DownloadsView : Grid
 
     private void OpenChoice(DownloadRowModel row)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host)
+        if (Sheets is not { } host)
         {
             return;
         }
@@ -622,7 +633,7 @@ public sealed class DownloadsView : Grid
 
     private void OpenCancel(DownloadRowModel row, int tracks)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host)
+        if (Sheets is not { } host)
         {
             return;
         }
@@ -646,7 +657,7 @@ public sealed class DownloadsView : Grid
 
     private void OpenDetails(DownloadRowModel row)
     {
-        if (this.FindAncestorOfType<SheetHost>() is not { } host)
+        if (Sheets is not { } host)
         {
             return;
         }

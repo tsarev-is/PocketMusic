@@ -256,6 +256,33 @@ public sealed class CarModeViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheDownloadsAskedForOutsideOfTheAppWaitForTheEndOfCarMode()
+    {
+        using var host = new CarHost();
+        await using var h = Start(host);
+        h.Navigator.Pages.Register<PocketMusic.Downloads.DownloadsRef>(target => target, _ => new Border { Name = "Downloads" });
+        host.Mode.OpenManually();
+        h.Shell.OpenDownloadsFromOutside();
+        h.Shell.OpenDownloadsFromOutside();
+        h.Pump();
+        Assert.That(h.Shell.IsCarModeOpen, Is.True);
+        Assert.That(h.Shell.Tabs.All(tab => !tab.Stack.CanPop) && h.Shell.SelectedTab.Id == TabId.Home, Is.True);
+
+        host.Mode.Exit();
+        h.View.FinishTransitions();
+        h.Pump();
+        Assert.That(h.Shell.IsCarModeOpen, Is.False);
+        Assert.That(h.Shell.SelectedTab.Id, Is.EqualTo(TabId.Library));
+        Assert.That(h.Shell.SelectedTab.Stack.Pages, Has.Count.EqualTo(2));
+
+        // The next ride has nothing to open.
+        h.Shell.HandleBack();
+        host.Mode.OpenManually();
+        host.Mode.Exit();
+        Assert.That(h.Shell.SelectedTab.Stack.CanPop, Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task ClosingCarModeRestoresFocusAndRestartsRecommendationTimingWithoutScrolling()
     {
         using var host = new CarHost();

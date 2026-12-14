@@ -207,7 +207,7 @@ public sealed class NetworkSearchActions : IDisposable
         if (DownloadLinks.Parse(NetworkDownloads.UrlOf(result)) is { } link)
         {
             await _downloads.ReceiveLinkAsync(link).ConfigureAwait(true);
-            _messages.Show(new SnackbarMessage(OnlineSearchTexts.DownloadStarted));
+            SayStarted();
         }
     }
 
@@ -329,8 +329,11 @@ public sealed class NetworkSearchActions : IDisposable
         if (await _downloads.Store.GetAsync(id).ConfigureAwait(true) is { } job)
             _snapshot[id] = job;
         StatesChanged?.Invoke();
-        _messages.Show(new SnackbarMessage(OnlineSearchTexts.DownloadStarted));
+        SayStarted(id);
     }
+
+    private void SayStarted(long? jobId = null) =>
+        _messages.Show(new SnackbarMessage(OnlineSearchTexts.DownloadStarted, ActionLabel: OnlineSearchTexts.Open, Action: () => OpenDownloads(jobId)));
 
     /// <summary>
     /// Starts the preview of the copy.
@@ -424,22 +427,22 @@ public sealed class NetworkSearchActions : IDisposable
         if (_services.GetService<MobileDownloadPrompt>() is { } prompt)
             _ = prompt.AskAsync(jobId);
         else
-            OpenDownloads();
+            OpenDownloads(jobId);
     }
 
     /// <summary>
-    /// Opens «Загрузки», where the reason of a wait is told.
+    /// Opens «Загрузки», where the progress and the reason of a wait are told.
     /// </summary>
-    public void OpenDownloads() => _services.GetService<ShellViewModel>()?.SelectTab(TabId.Downloads);
+    /// <param name="jobId">
+    /// The job to show, when known.
+    /// </param>
+    public void OpenDownloads(long? jobId = null) =>
+        _services.GetService<INavigator>()?.Open(new DownloadsRef(DownloadSegment.Downloads, jobId));
 
     /// <summary>
     /// Opens «Загрузки» on the segment «Желаемое».
     /// </summary>
-    public void OpenWishlist()
-    {
-        _services.GetService<DownloadsViewModel>()?.SelectSegment(DownloadSegment.Wishlist);
-        _services.GetService<ShellViewModel>()?.SelectTab(TabId.Downloads);
-    }
+    public void OpenWishlist() => _services.GetService<INavigator>()?.Open(new DownloadsRef(DownloadSegment.Wishlist));
 
     /// <inheritdoc />
     public void Dispose()

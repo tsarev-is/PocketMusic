@@ -92,6 +92,22 @@ public sealed class TabStack
     }
 
     /// <summary>
+    /// Takes the page of a target out from under the others, so that it stands in the stack once when it opens on top again.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The type of the target.
+    /// </typeparam>
+    public void DropBelowTop<T>()
+        where T : NavRef
+    {
+        if (_pages.Find(page => page != Top && page.Target is T) is { } below)
+        {
+            below.ReleaseView();
+            _pages.Remove(below);
+        }
+    }
+
+    /// <summary>
     /// Closes the top page.
     /// </summary>
     /// <returns>

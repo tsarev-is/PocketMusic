@@ -50,7 +50,7 @@ public sealed class DiscographyViewTests
                 downloadModel = new DownloadsViewModel(rig.Work.Coordinator, h.Navigator, h.Settings, rig.Work.Library.Storage,
                     announcer: h.Announcer, time: rig.Work.Library.Time, wishlist: new WishlistSink(rig.Wishlist, rig.Work.Library.Time),
                     wishlistStore: rig.Wishlist, wishlistDownloads: rig.WishlistDownloads);
-                DownloadsPages.Root(roots, downloadModel);
+                h.AddDownloads(downloadModel);
             });
             DownloadModel = downloadModel!;
             Playback = new TestSearchHost(Shell);
@@ -819,7 +819,7 @@ public sealed class DiscographyViewTests
         foreach (var edition in new[] { large, tiny })
             await rig.Wishlist.AddAsync(WishlistItem.ForEdition(edition));
         await using var view = new Screen(rig);
-        view.Shell.Click("TabButton.Downloads");
+        view.Shell.OpenDownloads();
         view.Shell.Click("SegmentWishlist");
         view.WaitFor(() => view.HasButton("Найти копии для всех"));
         Assert.That(rig.Metadata.Network.Requests, Is.Empty);
@@ -1485,7 +1485,7 @@ public sealed class DiscographyViewTests
         var edition = Edition(3);
         var id = (await rig.Downloads.StartAsync(new(edition.Artist), null, [Prepare(edition, Copy(edition, "candidate"))], false, false))!.Value;
         await using var view = new Screen(rig);
-        view.Shell.Click("TabButton.Downloads");
+        view.Shell.OpenDownloads();
         await view.DownloadModel.RefreshAsync();
         view.WaitFor(() => view.Controls<Button>().Any(b => b.Name == "DownloadAction.Cancel." + id));
         view.Shell.Click("DownloadAction.Cancel." + id);
@@ -1528,7 +1528,7 @@ public sealed class DiscographyViewTests
         await rig.Wishlist.SaveSearchAsync(item.Id, WishlistSearchState.Found, 2);
         await using var view = new Screen(rig);
 
-        view.Shell.Click("TabButton.Downloads");
+        view.Shell.OpenDownloads();
         view.Shell.Click("SegmentWishlist");
         view.WaitFor(() => view.HasText("найдено 2 копии") && view.HasButton("Скачать всё найденное"));
         Assert.That(view.HasText("из дискографии"), Is.True);

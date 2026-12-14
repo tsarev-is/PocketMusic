@@ -131,6 +131,37 @@ internal sealed class ShellHarness : IAsyncDisposable
     internal CarModeViewModel? CarMode { get; set; }
     internal ImportEntryViewModel? ImportEntry { get; set; }
 
+    internal PocketMusic.Downloads.DownloadsViewModel? Downloads { get; private set; }
+
+    /// <summary>
+    /// Adds «Загрузки» to the shell that is being built.
+    /// </summary>
+    /// <param name="model">
+    /// The model of the page.
+    /// </param>
+    internal void AddDownloads(PocketMusic.Downloads.DownloadsViewModel model)
+    {
+        Downloads = model;
+        PocketMusic.Downloads.DownloadsPages.Register(Navigator.Pages, () => model);
+
+        // The app does this as it comes to the front, before any job of this start.
+        Task.Run(model.Coordinator.ReconcileAtStartAsync).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Opens «Загрузки» in «Библиотека» on the segment it had.
+    /// </summary>
+    internal void OpenDownloads()
+    {
+        if (Shell.SelectedTab.Id != TabId.Library)
+        {
+            Shell.SelectTab(TabId.Library);
+        }
+
+        Navigator.Open(new PocketMusic.Downloads.DownloadsRef());
+        Pump();
+    }
+
     public ShellView View { get; private set; } = null!;
 
     public Window Window { get; private set; } = null!;
@@ -499,7 +530,7 @@ internal sealed class ShellHarness : IAsyncDisposable
 
         Gate = new AccessGateViewModel(Library.Storage, Status, Library.AppState, NullLogger<AccessGateViewModel>.Instance);
         Shell = new ShellViewModel(roots, Navigator, new ScanStatusStripViewModel(Library.Progress, Announcer), Gate, Mini, NowPlaying,
-            snackbars: Snackbars, settings: Settings, lifecycle: Lifecycle, playbackMessages: messages, carMode: CarMode, importEntry: ImportEntry);
+            snackbars: Snackbars, settings: Settings, lifecycle: Lifecycle, playbackMessages: messages, carMode: CarMode, importEntry: ImportEntry, downloads: Downloads);
         View = new ShellView { DataContext = Shell, Clock = Playback.Clock };
         Window = new Window { Width = width, Height = height, Content = View };
         if (theme is not null)

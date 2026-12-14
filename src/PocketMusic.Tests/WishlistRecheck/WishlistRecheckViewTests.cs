@@ -397,7 +397,7 @@ public sealed class WishlistRecheckViewTests
             {
                 model = new DownloadsViewModel(rig.H.Coordinator, h.Navigator, h.Settings, rig.Library.Storage, announcer: h.Announcer, time: rig.Time,
                     wishlistStore: rig.Wishlist, wishlistDownloads: rig.Wishes, recheck: recheck, preview: preview);
-                DownloadsPages.Root(roots, model);
+                h.AddDownloads(model);
             });
             var scene = new Scene { Rig = rig, Shell = shell, Model = model!, Recheck = recheck, Preview = preview };
             App.Services = new Layered(new ServiceCollection().AddSingleton(shell.Snackbars).BuildServiceProvider(), scene._previous);
@@ -406,7 +406,7 @@ public sealed class WishlistRecheckViewTests
 
         public void OpenWishlist()
         {
-            Shell.Click("TabButton.Downloads");
+            Shell.OpenDownloads();
             Settle();
             Shell.Click("SegmentWishlist");
             Settle();
