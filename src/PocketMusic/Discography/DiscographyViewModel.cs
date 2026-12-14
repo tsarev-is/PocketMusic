@@ -360,6 +360,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     internal async Task ChooseArtistAsync(ArtistChoice? chosen)
     {
         await catalog.ChooseArtistAsync(artist, Options, chosen?.Artist.Id);
+        presetMbid = null;
         Rows = [];
         Catalog = null;
         _coverChecks.Clear();

@@ -1437,6 +1437,23 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    public async Task AnotherArtistOverridesTheArtistChosenInSearch()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        CatalogTests.ArtistFixtures(rig);
+        var artist = new DiscographyArtist("Nirvana", NetworkId: "UCnirvana");
+        var model = new DiscographyViewModel(artist, rig.Store, rig.Catalog, rig.Downloads, rig.Work.Store,
+            NullLogger<DiscographyViewModel>.Instance, presetMbid: CatalogTests.Nirvana);
+        await model.LoadAsync();
+        Assert.That(model.Catalog?.ArtistMbid, Is.EqualTo(CatalogTests.Nirvana));
+        await model.LoadAsync(chooseAgain: true);
+        await model.ChooseArtistAsync(model.Catalog!.Choices.Single(c => c.Artist.Id == CatalogTests.BritishNirvana));
+
+        Assert.That(model.Catalog?.ArtistMbid, Is.EqualTo(CatalogTests.BritishNirvana));
+        Assert.That((await rig.Store.OptionsAsync(artist)).ArtistMbid, Is.EqualTo(CatalogTests.BritishNirvana));
+    }
+
+    [AvaloniaTest]
     public async Task ArtistChoiceSheetShowsBothNamesAndTheirDisambiguation()
     {
         await using var rig = await DiscographyRig.CreateAsync();
