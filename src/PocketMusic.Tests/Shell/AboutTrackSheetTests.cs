@@ -117,6 +117,40 @@ public sealed class AboutTrackSheetTests
         });
     }
 
+    [AvaloniaTest]
+    public async Task DetailsReadTooLate_LeaveTheSheetOpenedMeanwhileAlone()
+    {
+        await using var shell = Playing();
+        var gate = new TaskCompletionSource();
+        shell.Facts.DetailsGate = gate;
+        shell.Click("FormatButton");
+        shell.NowPlaying.OpenLayer(NowPlayingLayer.Queue);
+        shell.Pump();
+        var queue = shell.View.Sheets.Current;
+        Assert.That(queue, Is.Not.Null);
+
+        gate.SetResult();
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
+
+        Assert.That(shell.View.Sheets.Current, Is.SameAs(queue));
+    }
+
+    [AvaloniaTest]
+    public async Task DetailsReadAfterTheActivityIsGone_OpenNoSheetInItsOldShell()
+    {
+        await using var shell = Playing();
+        var gate = new TaskCompletionSource();
+        shell.Facts.DetailsGate = gate;
+        shell.Click("FormatButton");
+        shell.Window.Content = null;
+        shell.Pump();
+
+        gate.SetResult();
+        ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
+
+        Assert.That(shell.View.Sheets.IsOpen, Is.False);
+    }
+
     // «Происхождение и проверка»
 
     [AvaloniaTest]

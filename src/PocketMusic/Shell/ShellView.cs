@@ -82,6 +82,7 @@ public sealed class ShellView : UserControl, IShellSurface
     private IDisposable? _lyricsCover;
     private SnackbarHost? _snackbarHost;
     private BottomSheet? _importBottomSheet;
+    private int _layerRequest;
     private TopLevel? _topLevel;
     private CancellationTokenSource? _transition;
     private PageTransition? _running;
@@ -634,6 +635,13 @@ public sealed class ShellView : UserControl, IShellSurface
         FollowPageColors(model.SelectedTab.Stack.Top.View);
         UpdateCovered();
         ApplyInsets();
+
+        // The view models outlive a recreated activity: what was open stays open in the new shell. The layers are in the tree by then.
+        Dispatcher.UIThread.Post(() =>
+        {
+            SyncImportSheet();
+            SyncLyrics();
+        });
     }
 
     private void Disconnect()
@@ -643,6 +651,7 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        _layerRequest++;
         FinishTransitions();
         if (ReferenceEquals(model.Surface, this))
         {
@@ -1217,6 +1226,18 @@ public sealed class ShellView : UserControl, IShellSurface
         }
     }
 
+    private void SyncLyrics()
+    {
+        if (_lyrics is not null || _model is not { IsNowPlayingOpen: true, NowPlaying: { IsLyricsOpen: true, Lyrics: { } lyrics } } model || model.Surface != this)
+        {
+            return;
+        }
+
+        ShowLyrics(lyrics);
+        TransitionLyrics(true);
+        _finishLyrics?.Invoke();
+    }
+
     private async void OnLyricsRequested()
     {
         if (_model?.NowPlaying is not { } nowPlaying)
@@ -1316,6 +1337,8 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        var request = ++_layerRequest;
+        var before = _sheets.Current;
         switch (layer)
         {
             case NowPlayingLayer.Queue:
@@ -1337,7 +1360,11 @@ public sealed class ShellView : UserControl, IShellSurface
                     // gets the focus back when the sheet closes; it is taken before the sheet's data is read.
                     var invoker = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Avalonia.Input.InputElement
                         ?? (_model?.IsNowPlayingOpen == true ? _nowPlaying?.FindControl<Button>("FormatButton") : null);
-                    var sheet = PlayerSheets.About(await nowPlaying.LoadTrackInfoAsync(id), nowPlaying.SourceLauncher, nowPlaying.SheetActions, _sheets);
+                    var info = await nowPlaying.LoadTrackInfoAsync(id);
+
+                    // Another layer or sheet opened while the file was read, or the activity was recreated: this one comes too late.
+                    if (request != _layerRequest || _model?.Surface != this || _sheets.Current is { } current && current != before) return;
+                    var sheet = PlayerSheets.About(info, nowPlaying.SourceLauncher, nowPlaying.SheetActions, _sheets);
                     if (Ui.Service<Core.Library.LibraryEvents>() is { } events)
                     {
                         // The analysis of the file may finish while the sheet is open: the sheet shows the new facts in place.
@@ -1362,13 +1389,15 @@ public sealed class ShellView : UserControl, IShellSurface
                             });
                         }
                         void SoundChanged(IReadOnlyList<long> tracks) => Changed(tracks, false);
-                        events.AnalysisChanged += Changed;
-                        events.SoundChanged += SoundChanged;
-                        sheet.DetachedFromVisualTree += (_, _) =>
+                        ViewLifetime.While(sheet, () =>
+                        {
+                            events.AnalysisChanged += Changed;
+                            events.SoundChanged += SoundChanged;
+                        }, () =>
                         {
                             events.AnalysisChanged -= Changed;
                             events.SoundChanged -= SoundChanged;
-                        };
+                        });
                     }
 
                     _sheets.Show(sheet, invoker);
@@ -1443,7 +1472,12 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void OnImportSheetChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(ImportSheetViewModel.IsOpen) || sender is not ImportSheetViewModel sheet)
+        if (e.PropertyName == nameof(ImportSheetViewModel.IsOpen)) SyncImportSheet();
+    }
+
+    private void SyncImportSheet()
+    {
+        if (_model is not { ImportStatus.Sheet: { } sheet } model)
         {
             return;
         }
@@ -1457,6 +1491,12 @@ public sealed class ShellView : UserControl, IShellSurface
                 _sheets.TryCloseTop();
             }
 
+            return;
+        }
+
+        // Beside a recreated activity the old shell may still listen; only the shell in use shows the sheet.
+        if (_importBottomSheet is not null || model.Surface != this)
+        {
             return;
         }
 
