@@ -31,7 +31,7 @@ namespace PocketMusic.Tests.Acquisition;
 /// <summary>
 /// The «Загрузки» tab in the shell and its screen: segments, sections, banner, rows, sheets and the header actions.
 /// </summary>
-public sealed class DownloadsViewTests
+public sealed partial class DownloadsViewTests
 {
     private sealed class DetailsPresenter(Func<Player.ITrackDetailsPresenter> presenter) : Player.ITrackDetailsPresenter
     {
@@ -325,7 +325,7 @@ public sealed class DownloadsViewTests
         view = (DownloadsView)s.Shell.Shell.SelectedTab.Stack.Top.View!;
         Assert.That(InSight(last), Is.True);
 
-        bool InSight(long id) => view.GetVisualDescendants().OfType<DownloadRowView>().FirstOrDefault(row => row.Name == "DownloadRow." + id) is { } row
+        bool InSight(long id) => view.GetVisualDescendants().OfType<DownloadRowView>().FirstOrDefault(row => ShellHarness.IsNamed(row, "DownloadRow." + id)) is { } row
             && row.TranslatePoint(default, view.Scroller) is { } top && top.Y >= -1 && top.Y + row.Bounds.Height <= view.Scroller.Bounds.Height + 1;
     }
 
@@ -1403,6 +1403,55 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task ScrolledRows_ShowTheirDownloadsInTheSameControls()
+    {
+        await using var s = Screen.Create();
+        for (var i = 0; i < 80; i++)
+        {
+            var id = (await s.Store.EnqueueAsync(Track("v" + i, "Трек " + i))).Id;
+            if (i % 3 == 1) await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Blocked);
+            if (i % 3 == 2) await s.Store.ApplyAsync(id, DownloadTrigger.AlreadyImported);
+        }
+
+        s.Open();
+        await s.RefreshAsync();
+        s.Settle();
+        var view = (DownloadsView)s.Shell.Shell.SelectedTab.Stack.Top.View!;
+        DownloadRowView[] All() => [.. view.GetVisualDescendants().OfType<DownloadRowView>()];
+        DownloadRowView[] Shown() => [.. All().Where(row => row.IsEffectivelyVisible)];
+        void To(double y)
+        {
+            view.Scroller.Offset = new(0, y);
+            s.Settle();
+        }
+
+        for (var y = 0; y <= 2000; y += 200) To(y);
+        var built = All();
+        for (var y = 2000; y <= 5000; y += 200)
+        {
+            To(y);
+            foreach (var row in Shown())
+            {
+                var id = long.Parse(AutomationProperties.GetAutomationId(row)!["DownloadRow.".Length..], System.Globalization.CultureInfo.InvariantCulture);
+                var model = s.Model.Rows[id];
+                Assert.That(row.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == model.Title), Is.True);
+                Assert.That(row.GetVisualDescendants().OfType<Button>().Where(button => button is not ItemSurface && button.IsVisible).Select(button => button.Content),
+                    Is.EqualTo(model.Actions.Where(action => action is not (DownloadAction.Open or DownloadAction.OpenReview)).Select(DownloadRowModel.LabelOf)));
+            }
+        }
+
+        Assert.That(All().Except(built).Count(), Is.LessThanOrEqualTo(2), "the rows that left show the next downloads");
+        Assert.That(Shown().Select(AutomationProperties.GetAutomationId), Is.Unique);
+
+        // The button of a row that was used again acts on the download it shows now.
+        To(0);
+        var failed = s.Model.Items.OfType<DownloadRowModel>().First(row => row.Actions.Contains(DownloadAction.Remove));
+        s.Shell.Click("DownloadAction.Remove." + failed.Id);
+        ShellHarness.PumpUntil(() => !s.Model.Rows.ContainsKey(failed.Id));
+        Assert.That(s.Model.Rows, Has.Count.EqualTo(79));
+    }
+
+    [AvaloniaTest]
     public async Task LongList_RealizesOnlyTheVisibleRows()
     {
         await using var s = Screen.Create();
@@ -1414,8 +1463,7 @@ public sealed class DownloadsViewTests
         s.Open();
         await s.RefreshAsync();
 
-        var realized = s.Shell.Get<Control>("DownloadList").GetVisualDescendants().OfType<Control>()
-            .Count(c => c.Name?.StartsWith("DownloadRow.", StringComparison.Ordinal) == true);
+        var realized = s.Shell.Get<Control>("DownloadList").GetVisualDescendants().OfType<DownloadRowView>().Count();
         Assert.Multiple(() =>
         {
             Assert.That(s.Model.Rows, Has.Count.EqualTo(300));

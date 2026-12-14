@@ -603,6 +603,21 @@ public sealed class BetterCopyReplaceTests
             Assert.That(lost.Select(job => (job.State, job.Reason)), Is.All.EqualTo((DownloadState.Cancelled, DownloadReason.PeerUnavailable)));
             Assert.That(rig.H.Engine.Units, Has.Count.EqualTo(7), "each lost track is asked for three times");
         });
+
+        // A copy that did not come stays in the list and says that the file is the old one.
+        var lostTracks = lost.Select(job => job.Replacement!.TrackId).ToArray();
+        async Task<List<DownloadJob>> ListedAsync() =>
+            [.. (await rig.H.Store.GetOverviewAsync()).Where(job => DownloadActions.SectionOf(job) == DownloadSection.Errors)];
+        var listed = await ListedAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(listed.Select(job => job.Id), Is.EquivalentTo(lost.Select(job => job.Id)));
+            Assert.That(listed.Select(job => PocketMusic.Texts.DownloadTexts.Status(job)), Is.All.EqualTo("Не заменён: копия не скачалась"));
+            Assert.That(listed.Select(job => DownloadActions.For(job)), Is.All.EqualTo(new[] { DownloadAction.Open, DownloadAction.Remove }));
+            Assert.That(DownloadActions.Group(listed, rig.H.Library.Time.GetUtcNow() + TimeSpan.FromDays(8)), Is.Empty, "a week is enough");
+        });
+        await rig.StartAlbumAsync([lostTracks[0]]);
+        Assert.That((await ListedAsync()).Select(job => job.Replacement!.TrackId), Is.EqualTo(new[] { lostTracks[1] }), "another copy of the track is tried");
     }
 
     [Test]

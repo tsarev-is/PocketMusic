@@ -298,8 +298,10 @@ public static class DownloadActions
                 return actions;
             case DownloadState.Cancelled:
                 // A candidate cancelled because its track changed still leads to that track.
-                if (job is { IsReplacement: true, Reason: DownloadReason.TargetChanged })
+                if (job is { IsReplacement: true, Reason: DownloadReason.TargetChanged } || IsLostCopy(job))
                     actions.Add(DownloadAction.Open);
+                if (IsLostCopy(job))
+                    actions.Add(DownloadAction.Remove);
                 return actions;
             case DownloadState.Paused:
                 actions.Add(DownloadAction.Resume);
@@ -371,7 +373,7 @@ public static class DownloadActions
         return job.State switch
         {
             DownloadState.Imported => DownloadSection.Done,
-            DownloadState.Cancelled => IsListedCancel(job) ? DownloadSection.Done : null,
+            DownloadState.Cancelled => IsLostCopy(job) ? DownloadSection.Errors : IsListedCancel(job) ? DownloadSection.Done : null,
             DownloadState.Failed => DownloadSection.Errors,
             DownloadState.WaitingForUser when job.Reason == DownloadReason.LowSpace => DownloadSection.Waiting,
             // Listed under «Нужна проверка», with the copies that wait for the owner there.
@@ -382,6 +384,19 @@ public static class DownloadActions
             _ => DownloadSection.Waiting,
         };
     }
+
+    /// <summary>
+    /// Whether a better copy did not come: the peer who had it left, or its file was broken. The track keeps its file, and the row says so:
+    /// without it the copy would leave the list as one that replaced the file.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// Whether the copy was lost.
+    /// </returns>
+    public static bool IsLostCopy(DownloadJob job) =>
+        job is { IsReplacement: true, State: DownloadState.Cancelled, Reason: DownloadReason.PeerUnavailable or DownloadReason.VerificationFailed };
 
     // The owner did not cancel these: the replacement candidate stopped because its track changed or left the library, and the
     // row says so under «Готово».
@@ -412,6 +427,7 @@ public static class DownloadActions
             // A candidate that waits for review stays listed until the owner decides, however long that takes.
             .Where(x => x.Section != DownloadSection.Done || x.Job.Reason is DownloadReason.AwaitingReview or DownloadReason.AlbumWaiting
                 || now - (x.Job.FinishedAt ?? x.Job.UpdatedAt) <= DoneWindow)
+            .Where(x => !IsLostCopy(x.Job) || now - (x.Job.FinishedAt ?? x.Job.UpdatedAt) <= DoneWindow)
             .GroupBy(x => x.Section!.Value)
             .OrderBy(g => g.Key)
             .Select(g => (g.Key, (IReadOnlyList<DownloadJob>)g.Select(x => x.Job)

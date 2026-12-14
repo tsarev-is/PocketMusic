@@ -1754,7 +1754,7 @@ public sealed class DiscographyViewTests
         await using var view = new Screen(rig);
         view.Shell.OpenDownloads();
         await view.DownloadModel.RefreshAsync();
-        view.WaitFor(() => view.Controls<Button>().Any(b => b.Name == "DownloadAction.Cancel." + id));
+        view.WaitFor(() => view.Controls<Button>().Any(b => ShellHarness.IsNamed(b, "DownloadAction.Cancel." + id)));
         view.Shell.Click("DownloadAction.Cancel." + id);
         view.WaitFor(() => view.HasText("Отменить загрузку дискографии?"));
         Assert.That(view.HasText("Не скачано 1 альбом"), Is.True);

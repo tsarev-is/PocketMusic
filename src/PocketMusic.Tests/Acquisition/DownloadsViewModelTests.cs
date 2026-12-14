@@ -233,6 +233,12 @@ public sealed class DownloadsViewModelTests
             Assert.That(covers.Reads, Is.EqualTo(1));
             Assert.That(model.Rows[third].Cover, Is.Null);
             rows.Children.RemoveAt(0);
+            Assert.That(first.IsReleased, Is.False, "a row that comes back finds its cover");
+            rows.Children.Insert(0, new DownloadRowView(model.Rows[id]));
+            Assert.That(model.Rows[id].Cover, Is.SameAs(first));
+            Assert.That(covers.Reads, Is.EqualTo(1));
+            rows.Children.RemoveAt(0);
+            model.ReleaseRestingCovers();
             Assert.That(first.IsReleased, Is.True);
             Assert.That(other.IsReleased, Is.False);
             model.Dispose();

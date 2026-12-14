@@ -77,6 +77,9 @@ public sealed partial class DownloadJobStore
                 """, r => (Title: r.GetString(0), Artist: r.GetStringOrNull(1), Album: r.GetStringOrNull(2)), ("@track", trackId)).Single();
             // The row names the track it is for: «Копия лучше для: <исполнитель> - <название>».
             var item = request.Item with { Title = names.Title, Artist = names.Artist ?? request.Item.Artist, Album = names.Album };
+            // The copy that did not come before is told by its row until another one is tried.
+            c.Execute("UPDATE download_job SET superseded=1 WHERE target_kind='replacement' AND target_track_id=@track AND state='cancelled' AND reason IN (@peer,@check)",
+                ("@track", trackId), ("@peer", Snake(nameof(DownloadReason.PeerUnavailable))), ("@check", Snake(nameof(DownloadReason.VerificationFailed))));
             var id = Insert(c, request with { Item = item }, null, replacement: target);
             if (grant is not null)
                 c.Execute("UPDATE download_job SET grant_epoch=@epoch WHERE id=@id", ("@epoch", grant), ("@id", id));

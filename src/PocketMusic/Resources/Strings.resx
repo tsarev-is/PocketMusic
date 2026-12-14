@@ -2454,6 +2454,7 @@
   <data name="Downloads.ReasonNoNetwork" xml:space="preserve"><value>No network</value></data>
   <data name="Downloads.ReasonOther" xml:space="preserve"><value>Download failed. Try again.</value></data>
   <data name="Downloads.ReasonPartialAlbum" xml:space="preserve"><value>Partly downloaded</value></data>
+  <data name="Downloads.CopyLost" xml:space="preserve"><value>Not replaced: the copy did not download</value></data>
   <data name="Downloads.ReasonPeerUnavailable" xml:space="preserve"><value>Peer unavailable</value></data>
   <data name="Downloads.ReasonPrivate" xml:space="preserve"><value>Unavailable: deleted or private</value></data>
   <data name="Downloads.ReasonProtected" xml:space="preserve"><value>Protected, can't be downloaded</value></data>

@@ -116,15 +116,13 @@ public sealed class DownloadsView : Grid
 
         // A flat list of section headers and rows, realized only where it is seen: an open playlist of hundreds of tracks
         // costs the rows on screen, and a change of one row replaces only that part of the list.
-        _list = new ItemsControl
+        _list = new ReboundRows<DownloadRowModel, DownloadRowView>(() => new DownloadRowView(), (view, row) => view.Show(row))
         {
             Name = "DownloadList",
             ItemsSource = model.Items,
-            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
             ItemTemplate = new FuncDataTemplate<object>((item, _) => item switch
             {
                 DownloadSectionHeader header => SectionHeader(header),
-                DownloadRowModel row => new DownloadRowView(row),
                 DownloadsViewModel.ReviewHeading => Heading(FileSwapTexts.ReviewHeading),
                 DownloadsViewModel.OffersHeading => Heading(AlbumQualityTexts.Found),
                 DownloadsViewModel.ComparingCopy => new SettingsRow(FileSwapTexts.Comparing) { Margin = new Thickness(16, 0) },
@@ -140,6 +138,7 @@ public sealed class DownloadsView : Grid
         {
             model.Interactions.Remove(interaction);
             model.ResumeUpdates();
+            model.ReleaseRestingCovers();
         });
         var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
         if (model.AlbumQuality is { } quality)
@@ -152,12 +151,11 @@ public sealed class DownloadsView : Grid
         _downloadAll = Ui.Button(Strings.Wishlist_DownloadAll, () => _ = DownloadAllWishedAsync(), "secondary");
         _wishlistActions = new WrapPanel { Name = "WishlistActions", Margin = new Thickness(16, 0), ItemSpacing = 8, Children = { _findAll, _downloadAll } };
         // As the list of the downloads: only the rows in sight exist, and a nightly check of one wish changes its row alone.
-        _wishlist = new ItemsControl
+        _wishlist = new ReboundRows<WishRow, WishRowView>(() => new WishRowView(row => _ = _model.FindWishlistAsync(row.Item), row => OpenWishlistMenu(row.Item)),
+            (view, row) => view.Show(row))
         {
             Name = "WishlistList",
             ItemsSource = model.WishRows,
-            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
-            ItemTemplate = new FuncDataTemplate<WishRow>((row, _) => row is null ? new Control() : WishedRow(row), supportsRecycling: false),
         };
         content.Children.Add(_wishlistEmpty);
         content.Children.Add(_wishlistActions);
@@ -254,44 +252,7 @@ public sealed class DownloadsView : Grid
         return string.Join(" · ", new[] { item.Kind == WishlistKind.Release ? Strings.Downloads_KindAlbum : null, item.Artist, origin, item.ImportLabels }.Where(p => !string.IsNullOrEmpty(p)));
     }
 
-    private Control WishedRow(WishRow row)
-    {
-        var id = row.Item.Id;
-        var title = Ui.Text(row.Title, "Headline", 2);
-        var subtitle = Ui.Text(row.Subtitle, "Subhead");
-        var status = Ui.Text(row.Status, "Caption", 2);
-        foreach (var text in new[] { subtitle, status })
-            text.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        var description = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, IsHitTestVisible = false, Margin = new Thickness(16, 8, 0, 0) };
-        description.Place(new Artwork(48, 8) { Fallback = Fallback(row.Item), VerticalAlignment = VerticalAlignment.Center }, 0);
-        description.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, subtitle, status } }, 1);
-        var find = Ui.Button(DiscographyText.FindCopies, () => _ = _model.FindWishlistAsync(row.Item), "chip");
-        find.Margin = new Thickness(76, 0, 0, 0);
-        var more = Ui.IconButton(Icons.MoreVert, row.Title + ": " + PocketMusic.Search.OnlineSearchTexts.Actions, () => OpenWishlistMenu(row.Item));
-        more.Name = "WishedMenu." + id;
-        var line = new ItemRow(row.Title, () => OpenWishlistMenu(row.Item), description, more, find)
-        {
-            MinHeight = 64,
-            Name = "Wished." + id,
-        };
-        line.Surface.MenuRequested += () => OpenWishlistMenu(row.Item);
-        Update();
-        ViewLifetime.Observe(line, row, _ => Update());
-        return line;
-
-        void Update()
-        {
-            title.Text = row.Title;
-            subtitle.Text = row.Subtitle;
-            status.Text = row.Status;
-            find.IsEnabled = !row.IsFinding;
-            var name = row.Title + " · " + row.Subtitle + " · " + row.Status;
-            AutomationProperties.SetName(line, name);
-            AutomationProperties.SetName(line.Surface, name);
-        }
-    }
-
-    private static PlaceholderArt Fallback(WishlistItem item) => ArtworkPlaceholders.ForAlbum(item.Artist, item.Title);
+    internal static PlaceholderArt Fallback(WishlistItem item) => ArtworkPlaceholders.ForAlbum(item.Artist, item.Title);
 
     private void OpenWishlistMenu(PocketMusic.Core.Acquisition.WishlistItem item)
     {
@@ -720,140 +681,5 @@ public sealed class DownloadsView : Grid
         var heading = Ui.Text(DownloadTexts.Details, "Title2");
         heading.Name = "DetailsSheetTitle";
         host.Show(new BottomSheet(heading, body));
-    }
-}
-
-/// <summary>
-/// One row of «Загрузки».
-/// </summary>
-public sealed class DownloadRowView : Border
-{
-    private readonly DownloadRowModel _row;
-    private readonly ItemSurface _surface;
-    private readonly Artwork _cover = new();
-    private readonly TextBlock _title = Ui.Text("", "Body");
-    private readonly TextBlock _source = Ui.Text("", "Caption");
-    private readonly TextBlock _status = Ui.Text("", "Caption", 2);
-    private readonly TextBlock _percent = Ui.Text("", "Caption");
-    private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 1, Height = 4, MinHeight = 4 };
-    private readonly TextBlock _transfer = Ui.Text("", "Caption");
-    private readonly PmIcon _chevron = new();
-    private readonly Border _open = new() { MinHeight = 48, IsHitTestVisible = false };
-    private bool? _error;
-    private IDisposable? _statusColor;
-    private readonly WrapPanel _actions = new() { Orientation = Orientation.Horizontal };
-
-    /// <summary>
-    /// Creates a row.
-    /// </summary>
-    /// <param name="row">
-    /// The row model.
-    /// </param>
-    public DownloadRowView(DownloadRowModel row)
-    {
-        _row = row;
-        Name = "DownloadRow." + row.Id;
-        _source.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        _transfer.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        _transfer.Name = "DownloadTransfer." + row.Id;
-        _percent.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        AutomationProperties.SetAccessibilityView(_chevron, AccessibilityView.Raw);
-        _cover.Name = "DownloadCover." + row.Id;
-        AutomationProperties.SetAccessibilityView(_cover, AccessibilityView.Raw);
-        var statusLine = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        statusLine.Place(_status, 0);
-        statusLine.Place(_percent, 1);
-        var texts = new StackPanel { Spacing = 2, Children = { _title, _source, statusLine, _progress, _transfer } };
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 12 };
-        layout.Place(_cover, 0);
-        layout.Place(texts, 1);
-        layout.Place(_chevron, 2);
-        var openLabel = Ui.Text(DownloadRowModel.LabelOf(DownloadAction.Open));
-        openLabel.Role(TextBlock.ForegroundProperty, "Accent");
-        _open.Child = openLabel;
-        _open.Name = "DownloadAction.Open." + row.Id;
-        AutomationProperties.SetAccessibilityView(_open, AccessibilityView.Raw);
-        layout.Place(_open, 1, 1);
-        Grid.SetColumnSpan(_open, 2);
-        layout.Margin = new Thickness(16, 4, 8, 4);
-        layout.MinHeight = 56;
-        _actions.Margin = new Thickness(16 + _cover.Width + layout.ColumnSpacing, 0, 8, 4);
-        var line = new ItemRow(row.AccessibleName, () => _ = row.Owner.TouchAsync(row), layout, footer: _actions);
-        _surface = line.Surface;
-        _surface.Name = "DownloadRowSurface." + row.Id;
-        Child = line;
-        ViewLifetime.Observe(this, row, _ => Update());
-        Update();
-    }
-
-    private void ActionPressedChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
-    {
-        if (args.Property == Button.IsPressedProperty)
-            _surface.SetActionPressed(_actions.Children.OfType<Button>().Any(button => button.IsPressed));
-    }
-
-    private void Update()
-    {
-        var row = _row;
-        Margin = new Thickness(row.Depth * 24, 0, 0, 0);
-        _cover.Placeholder.Text = row.Job.Kind switch
-        {
-            DownloadKind.Track => Icons.MusicNote,
-            _ => Icons.Album,
-        };
-        // The cover of the album once the library has it; the glyph until then.
-        _cover.Source = row.Cover;
-        _title.Text = row.Title;
-        _source.Text = row.SourceLine;
-        _source.IsVisible = row.SourceLine.Length > 0;
-        _status.Text = row.Status;
-        if (_error != row.IsError)
-        {
-            _error = row.IsError;
-            _statusColor?.Dispose();
-            _statusColor = _status.Bind(TextBlock.ForegroundProperty,
-                _status.GetResourceObservable(row.IsError ? "State.Error" : "Text.Secondary"));
-        }
-        _percent.Text = row.Percent;
-        _percent.IsVisible = row.Percent.Length > 0;
-        _progress.IsVisible = row.ShowProgress;
-        _progress.IsIndeterminate = row.IsIndeterminate;
-        _progress.Value = row.Progress;
-        _transfer.Text = row.Transfer;
-        _transfer.IsVisible = row.IsDetailOpen && row.Transfer.Length > 0;
-        _chevron.Text = row.IsExpanded ? Icons.ExpandLess : Icons.ExpandMore;
-        _chevron.IsVisible = row.IsExpandable;
-        // «Открыть» of a candidate that waits for review leads to «Нужна проверка»; the whole row opens it too.
-        _open.IsVisible = row.Actions.Contains(DownloadAction.Open) || row.Actions.Contains(DownloadAction.OpenReview);
-        AutomationProperties.SetName(_surface, _open.IsVisible
-            ? row.AccessibleName + ". " + DownloadRowModel.LabelOf(DownloadAction.Open) : row.AccessibleName);
-        if (row.IsExpandable)
-        {
-            AutomationProperties.SetItemStatus(_surface, row.IsExpanded ? Strings.Downloads_Expanded : Strings.Downloads_Collapsed);
-        }
-
-        var labels = string.Join("|", row.Actions);
-        if (!Equals(_actions.Tag, labels))
-        {
-            _actions.Tag = labels;
-            foreach (var previous in _actions.Children.OfType<Button>())
-                previous.PropertyChanged -= ActionPressedChanged;
-            _actions.Children.Clear();
-            _surface.SetActionPressed(false);
-            var first = true;
-            foreach (var action in row.Actions.Where(action => action is not (DownloadAction.Open or DownloadAction.OpenReview)))
-            {
-                var label = DownloadRowModel.LabelOf(action);
-                var button = Ui.Button(label, () => _ = row.Owner.ExecuteAsync(row, action), first ? "secondary" : "text");
-                button.Name = $"DownloadAction.{action}.{row.Id}";
-                button.PropertyChanged += ActionPressedChanged;
-                button.MinHeight = 48;
-                AutomationProperties.SetName(button, $"{label}: {row.Title}");
-                _actions.Children.Add(button);
-                first = false;
-            }
-        }
-
-        _actions.IsVisible = _actions.Children.Count > 0;
     }
 }

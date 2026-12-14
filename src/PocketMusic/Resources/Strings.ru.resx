@@ -2482,6 +2482,7 @@
   <data name="Downloads.ReasonNoNetwork" xml:space="preserve"><value>Нет сети</value></data>
   <data name="Downloads.ReasonOther" xml:space="preserve"><value>Не удалось скачать. Попробуйте ещё раз.</value></data>
   <data name="Downloads.ReasonPartialAlbum" xml:space="preserve"><value>Скачано частично</value></data>
+  <data name="Downloads.CopyLost" xml:space="preserve"><value>Не заменён: копия не скачалась</value></data>
   <data name="Downloads.ReasonPeerUnavailable" xml:space="preserve"><value>Пир недоступен</value></data>
   <data name="Downloads.ReasonPrivate" xml:space="preserve"><value>Недоступно: удалено или приватно</value></data>
   <data name="Downloads.ReasonProtected" xml:space="preserve"><value>Защищено, скачать нельзя</value></data>

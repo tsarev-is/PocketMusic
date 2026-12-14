@@ -400,6 +400,7 @@ public static class DownloadTexts
         DownloadState.Failed when job is { RepairFileId: not null, Reason: DownloadReason.Unavailable } => Strings.Downloads_SourceUnavailable,
         DownloadState.Failed when job is { IsReplacement: true, ErrorDetail: "source_changed" } => Reason(DownloadReason.TargetChanged),
         DownloadState.Publishing when job.IsReplacement => Strings.Downloads_ReplacingFile,
+        _ when DownloadActions.IsLostCopy(job) => Strings.Downloads_CopyLost,
         DownloadState.Cancelled when job is { IsReplacement: true, Reason: not DownloadReason.None } => Reason(job.Reason),
         DownloadState.Imported when job.Reason == DownloadReason.AwaitingReview => AwaitingReview(job.ErrorDetail),
         DownloadState.Imported when job.Reason is DownloadReason.AlreadyThisCopy or DownloadReason.DifferentRecording

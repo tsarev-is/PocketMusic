@@ -228,7 +228,7 @@ public sealed class WishlistRecheckViewTests
         scene.OpenWishlist();
         ShellHarness.PumpUntil(() => scene.Model.WishlistItems.Count == 200);
         scene.Settle();
-        var shown = scene.Shell.Window.GetVisualDescendants().OfType<Control>().Where(c => c.Name?.StartsWith("Wished.", StringComparison.Ordinal) == true).ToList();
+        var shown = scene.Shell.Window.GetVisualDescendants().OfType<WishRowView>().ToList();
         Assert.That(shown, Has.Count.InRange(3, 40));
         var first = scene.Model.WishlistItems[0];
         var more = scene.Shell.Get<Button>("WishedMenu." + first.Id);
@@ -238,7 +238,7 @@ public sealed class WishlistRecheckViewTests
         ShellHarness.PumpUntil(() => scene.Model.WishlistItems[0].SearchState == WishlistSearchState.NoSource);
         scene.Settle();
 
-        var after = scene.Shell.Window.GetVisualDescendants().OfType<Control>().Where(c => c.Name?.StartsWith("Wished.", StringComparison.Ordinal) == true).ToList();
+        var after = scene.Shell.Window.GetVisualDescendants().OfType<WishRowView>().ToList();
         Assert.Multiple(() =>
         {
             Assert.That(after, Is.EqualTo(shown), "the same controls");

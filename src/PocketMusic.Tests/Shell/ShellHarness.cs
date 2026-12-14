@@ -392,8 +392,23 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// </returns>
     public static T? Find<T>(Visual root, string name)
         where T : Control =>
-        root.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name)
-        ?? (root as ILogical)?.GetLogicalDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
+        root.GetVisualDescendants().OfType<T>().FirstOrDefault(c => IsNamed(c, name))
+        ?? (root as ILogical)?.GetLogicalDescendants().OfType<T>().FirstOrDefault(c => IsNamed(c, name));
+
+    /// <summary>
+    /// Whether a control has a name. A row that shows one item after another carries the name of the item as its automation ID: the name of a
+    /// control cannot change.
+    /// </summary>
+    /// <param name="control">
+    /// The control.
+    /// </param>
+    /// <param name="name">
+    /// The name.
+    /// </param>
+    /// <returns>
+    /// Whether it has it.
+    /// </returns>
+    public static bool IsNamed(Control control, string name) => control.Name == name || Avalonia.Automation.AutomationProperties.GetAutomationId(control) == name;
 
     /// <summary>
     /// Finds a named control that must exist.

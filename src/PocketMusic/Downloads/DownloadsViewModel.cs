@@ -113,6 +113,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
     private static readonly TimeSpan RefreshDelay = TimeSpan.FromMilliseconds(200);
 
+    // Under a moving list only the number on the button changes: every read of hundreds of jobs brings the next pause for memory nearer.
+    private static readonly TimeSpan ScrollingRefreshDelay = TimeSpan.FromSeconds(1);
+
     private const int CoverSize = 96;
 
     private readonly DownloadCoordinator _coordinator;
@@ -886,7 +889,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
         _ = Task.Run(async () =>
         {
-            await Task.Delay(RefreshDelay).ConfigureAwait(false);
+            await Task.Delay(Ui.Scrolling ? ScrollingRefreshDelay : RefreshDelay).ConfigureAwait(false);
             Interlocked.Exchange(ref _refreshing, 0);
             await RefreshSafeAsync().ConfigureAwait(false);
         });
@@ -1248,8 +1251,32 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             UiThread.Post(() => _ = LoadCoversAsync());
     }
 
+    // The covers of the rows that left the screen last wait there: a list goes back and forth under the finger.
+    private const int MostResting = 48;
+    private readonly LinkedList<DownloadRowModel> _resting = new();
+
+    internal bool TakeRestingCover(DownloadRowModel row) => _resting.Remove(row) && row.Cover is not null;
+
+    internal void RestCover(DownloadRowModel row)
+    {
+        if (_disposed || row.Cover is null || _rows.GetValueOrDefault(row.Id) != row)
+        {
+            ReleaseCover(row);
+            return;
+        }
+
+        _resting.AddLast(row);
+        if (_resting.Count > MostResting) ReleaseCover(_resting.First!.Value);
+    }
+
+    internal void ReleaseRestingCovers()
+    {
+        while (_resting.First is { } oldest) ReleaseCover(oldest.Value);
+    }
+
     internal void ReleaseCover(DownloadRowModel row)
     {
+        _resting.Remove(row);
         _pendingCovers.Remove(row);
         row.CoverLoadVersion++;
         var previous = row.Cover;
@@ -1411,12 +1438,12 @@ public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
 
     void IObservedRow.Attach()
     {
-        if (++_observers == 1) _owner.RequestCover(this);
+        if (++_observers == 1 && !_owner.TakeRestingCover(this)) _owner.RequestCover(this);
     }
 
     void IObservedRow.Detach()
     {
-        if (--_observers == 0) _owner.ReleaseCover(this);
+        if (--_observers == 0) _owner.RestCover(this);
     }
 
     /// <summary>
@@ -1432,7 +1459,7 @@ public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
     /// <summary>
     /// Gets whether a reason or an error is shown (the status takes the error color).
     /// </summary>
-    public bool IsError => Job.State == DownloadState.Failed;
+    public bool IsError => Job.State == DownloadState.Failed || DownloadActions.IsLostCopy(Job);
 
     /// <summary>
     /// Gets the label of an action.
@@ -1460,7 +1487,23 @@ public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
             System.Globalization.CultureInfo.CurrentUICulture.Name);
         if (_shown.Equals(shown)) return;
         _shown = shown;
-        var stateChanged = Job.State != job.State;
+        // What is written below is one change for the row on the screen.
+        _updating = true;
+        try { Write(job, progress, hasChildren, expanded, depth, canWishlist, hasRetryableTracks); }
+        finally { _updating = false; }
+        OnPropertyChanged(string.Empty);
+    }
+
+    private bool _updating;
+
+    /// <inheritdoc />
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (!_updating) base.OnPropertyChanged(e);
+    }
+
+    private void Write(DownloadJob job, DownloadProgress? progress, bool hasChildren, bool expanded, int depth, bool canWishlist, bool hasRetryableTracks)
+    {
         Job = job;
         Depth = depth;
         IsExpandable = hasChildren;
@@ -1504,10 +1547,5 @@ public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
         AccessibleName = DownloadTexts.RowName(job, progress);
         if (job.CoverMissing)
             AccessibleName += ". " + PocketMusic.Resources.Strings.DownloadCoverMissing;
-        if (stateChanged)
-        {
-            OnPropertyChanged(nameof(IsError));
-            OnPropertyChanged(nameof(Title));
-        }
     }
 }

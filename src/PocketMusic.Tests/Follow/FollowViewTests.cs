@@ -69,7 +69,7 @@ public sealed class FollowViewTests
         internal List<T> Controls<T>() where T : Control => Shell.View.GetVisualDescendants().OfType<T>()
             .Where(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled).ToList();
 
-        internal T? Named<T>(string name) where T : Control => Controls<T>().FirstOrDefault(c => c.Name == name);
+        internal T? Named<T>(string name) where T : Control => Controls<T>().FirstOrDefault(c => ShellHarness.IsNamed(c, name));
 
         internal bool HasText(string text) => Controls<TextBlock>().Any(t => t.Text == text);
 
