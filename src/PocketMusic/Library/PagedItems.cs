@@ -56,13 +56,13 @@ internal sealed class PagedItems : IList, INotifyCollectionChanged
         }
     }
 
-    public async Task<int> IndexOfRowAsync(ListSpec spec, long id)
+    public async Task<int> IndexOfRowAsync(ListSpec spec, long id, bool byEntry)
     {
         foreach (var block in blocks)
         {
             var first = block.Slot(0);
             if (first.Spec != spec || first.Source == null) continue;
-            var index = await first.Source.IndexOfAsync(id);
+            var index = byEntry ? await first.Source.IndexOfEntryAsync(id) : await first.Source.IndexOfAsync(id);
             if (index >= 0) return block.Start + index / first.Columns;
         }
         return -1;

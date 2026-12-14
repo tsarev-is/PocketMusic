@@ -64,6 +64,22 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task AddingAPlaylistKeepsTheOverviewShelfAttached()
+    {
+        await using var h = Start(height: 1100, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute(
+            "INSERT INTO playlist(id,name,name_norm) VALUES (10,'Night','night')")).GetAwaiter().GetResult());
+        Rendered(h, "Night");
+        var page = Screen(h);
+        ShellHarness.RunUntil(() => page.Quiet);
+        var shelf = Find<DesignSystem.Controls.Shelf>(page, _ => true)!;
+        var detached = false;
+        shelf.DetachedFromVisualTree += (_, _) => detached = true;
+        await actions.Playlists.CreateAsync("Day", [1]);
+        Refreshed(h, "Day");
+        Assert.That(detached, Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task PlaylistCoverRefreshKeepsUnchangedRowsAndReadsTheNewFirstCover()
     {
         var covers = new CoverReads();

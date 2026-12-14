@@ -21,7 +21,7 @@ public sealed partial class LibraryScreen
         bool adding = model.Target is AddTracksRef;
         bool disabled = adding && existing.Contains(row.Id);
         var label = disabled ? string.Format(Strings.LibAlreadyMember, row.Title) : row.Title;
-        var selected = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(model.SelectionId(row)));
+        var selected = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(model.RowId(row)));
         CheckBox check;
         if (row.Kind is Section.Tracks or Section.History)
         {
@@ -49,7 +49,7 @@ public sealed partial class LibraryScreen
             {
                 if (check.IsChecked == true) picked.Add(row.Id); else picked.Remove(row.Id);
             }
-            else model.Selection.Toggle(model.SelectionId(row));
+            else model.Selection.Toggle(model.RowId(row));
             BuildBottom(model.MakeSpec(), totals);
         };
         return check;
@@ -112,13 +112,13 @@ public sealed partial class LibraryScreen
         {
             var page = await source.GetPageAsync(i / 200 * 200);
             if (source != main || !model.Selecting) return;
-            if (i % 200 < page.Count) model.Selection.Include(model.SelectionId(page[i % 200]));
+            if (i % 200 < page.Count) model.Selection.Include(model.RowId(page[i % 200]));
         }
         syncingChecks = true;
         try
         {
             foreach (var check in list.GetVisualDescendants().OfType<CheckBox>())
-                if (check.Tag is ListRow row) check.IsChecked = model.Selection.Contains(model.SelectionId(row));
+                if (check.Tag is ListRow row) check.IsChecked = model.Selection.Contains(model.RowId(row));
         }
         finally { syncingChecks = false; }
         BuildBottom(model.MakeSpec(), totals);
@@ -145,7 +145,11 @@ public sealed partial class LibraryScreen
             {
                 var ids = (await actions.Catalogue.List(model.MakeSpec() with { Query = "" }).IdsAsync()).Where(picked.Contains).ToList();
                 var result = await actions.Playlists.AddAsync(add.PlaylistId, ids);
-                actions.Shell?.SelectedTab.Stack.Pop();
+                var stack = actions.Shell?.SelectedTab.Stack;
+                if (result.Added > 0 && stack is { CanPop: true } && stack.Pages[^2].ViewModel is LibraryScreenModel previous &&
+                    previous.Target == new PlaylistRef(add.PlaylistId))
+                    previous.RevealAddedTracks = true;
+                stack?.Pop();
                 actions.PlaylistSheets.Added(add.PlaylistId, add.Name, result, true);
             }), "primary");
             button.HorizontalAlignment = HorizontalAlignment.Stretch;

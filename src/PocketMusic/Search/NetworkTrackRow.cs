@@ -164,13 +164,19 @@ public sealed class NetworkTrackRow : Grid
         AttachedToVisualTree += (_, _) =>
         {
             if (_actions is not null)
+            {
                 _actions.StatesChanged += Refresh;
+                _actions.Watch(_card);
+            }
             Refresh();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             if (_actions is not null)
+            {
                 _actions.StatesChanged -= Refresh;
+                _actions.Leave(_card);
+            }
         };
     }
 

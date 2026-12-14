@@ -39,6 +39,7 @@ public sealed class DownloadsViewModelTests
     {
         public string? Hash { get; set; } = "abc";
         public int Reads { get; private set; }
+        public TaskCompletionSource<Bitmap?>? Pending { get; init; }
 
         public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds)
         {
@@ -47,7 +48,7 @@ public sealed class DownloadsViewModelTests
         }
 
         public Task<Bitmap?> LoadCoverAsync(string? artworkHash, int size) =>
-            Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(4, 4), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul));
+            Pending?.Task ?? Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(4, 4), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul));
     }
 
     private static DownloadsViewModel Model(DownloadHarness h, INavigator navigator, ITrackInfoSource? covers = null, FileSwapService? swaps = null) =>
@@ -238,6 +239,39 @@ public sealed class DownloadsViewModelTests
             Assert.That(other.IsReleased, Is.True);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ARemovedDownloadDisposesItsLateCoverEvenWhileTheOldViewIsAttached()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        await h.RunAsync();
+        var covers = new Covers { Pending = new() };
+        using var model = Model(h, new Navigator(), covers);
+        await model.RefreshAsync();
+        var row = model.Rows[id];
+        var window = new Window { Content = new DownloadRowView(row) };
+        window.Show();
+        try
+        {
+            ShellHarness.PumpUntil(() => covers.Reads > 0);
+            await h.Store.RemoveAsync([id]);
+            await model.RefreshAsync();
+            Assert.That(model.Rows.ContainsKey(id), Is.False);
+            using var bitmap = new WriteableBitmap(new PixelSize(4, 4), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            covers.Pending.SetResult(bitmap);
+            ShellHarness.PumpUntil(() => IsDisposed(bitmap));
+            Assert.That(IsDisposed(bitmap), Is.True);
+            Assert.That(row.Cover, Is.Null);
+        }
+        finally { window.Close(); }
+
+        static bool IsDisposed(Bitmap bitmap)
+        {
+            try { _ = bitmap.Size; return false; }
+            catch (ObjectDisposedException) { return true; }
+        }
     }
 
     [AvaloniaTest]

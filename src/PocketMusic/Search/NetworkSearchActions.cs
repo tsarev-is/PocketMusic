@@ -91,11 +91,12 @@ public sealed class NetworkSearchActions : IDisposable
     private readonly IServiceProvider _services;
     private readonly TimeProvider _time;
     private readonly Dictionary<string, long> _jobs = [];
-    private readonly Dictionary<long, DownloadJob> _snapshot = [];
+    private readonly Dictionary<string, int> _watchers = [];
+    private readonly Dictionary<string, DownloadJob> _snapshot = [];
     private readonly Dictionary<string, NetworkDownloadState> _completed = [];
+    private readonly HashSet<string> _pending = [];
     private Task? _refresh;
     private bool _disposed;
-    private bool _refreshAgain;
 
     /// <summary>
     /// Creates the actions.
@@ -200,6 +201,29 @@ public sealed class NetworkSearchActions : IDisposable
             _services.GetService<Core.Platform.ISourceLinkLauncher>()?.Open(uri);
     }
 
+    // A copy may occur on more than one visible card, including among the alternatives.
+    internal void Watch(TrackCard card)
+    {
+        foreach (var copy in card.Alternatives.Prepend(card.Primary))
+        {
+            var count = _watchers[copy.Ref] = _watchers.GetValueOrDefault(copy.Ref) + 1;
+            if (count == 1 && _jobs.ContainsKey(copy.Ref)) _pending.Add(copy.Ref);
+        }
+        _ = RefreshPendingAsync();
+    }
+
+    internal void Leave(TrackCard card)
+    {
+        foreach (var copy in card.Alternatives.Prepend(card.Primary))
+        {
+            if (--_watchers[copy.Ref] > 0) continue;
+            _watchers.Remove(copy.Ref);
+            _pending.Remove(copy.Ref);
+            // Keep the ID for a return to this copy, without the candidates and artwork of its job.
+            _snapshot.Remove(copy.Ref);
+        }
+    }
+
     /// <summary>
     /// Gets the state of the button of a card from the jobs started by this screen.
     /// </summary>
@@ -215,9 +239,10 @@ public sealed class NetworkSearchActions : IDisposable
             return new NetworkDownloadState(NetworkPhase.Done, null, null, card.Owned.TrackId);
         foreach (var copy in card.Alternatives.Prepend(card.Primary))
         {
-            if (_jobs.TryGetValue(copy.Ref, out var id) && _snapshot.TryGetValue(id, out var job))
+            if (_snapshot.TryGetValue(copy.Ref, out var job))
                 return StateOf(job);
             if (_completed.TryGetValue(copy.Ref, out var completed)) return completed;
+            if (_jobs.TryGetValue(copy.Ref, out var id)) return new(NetworkPhase.Waiting, JobId: id);
         }
 
         return NetworkDownloadState.Idle;
@@ -236,7 +261,7 @@ public sealed class NetworkSearchActions : IDisposable
     {
         foreach (var copy in card.Alternatives.Prepend(card.Primary))
         {
-            if (_jobs.TryGetValue(copy.Ref, out var id) && _snapshot.TryGetValue(id, out var job))
+            if (_snapshot.TryGetValue(copy.Ref, out var job))
                 return job;
         }
 
@@ -304,8 +329,10 @@ public sealed class NetworkSearchActions : IDisposable
             ? await _downloads.EnqueueAsync(NetworkDownloads.Track(copy)).ConfigureAwait(true)
             : await _trackDownloads.DownloadAsync(copy).ConfigureAwait(true);
         _completed.Remove(copy.Ref);
+        _snapshot.Remove(copy.Ref);
         _jobs[copy.Ref] = id;
-        await RequestRefreshAsync();
+        _pending.Add(copy.Ref);
+        await RefreshPendingAsync();
         SayStarted(id);
     }
 
@@ -445,27 +472,33 @@ public sealed class NetworkSearchActions : IDisposable
     };
 
     // The store reports from any thread; the jobs and the snapshot belong to the UI thread.
-    private void OnStoreChanged() => UiThread.Run(() => _ = RequestRefreshAsync());
-
-    private Task RequestRefreshAsync()
+    private void OnStoreChanged() => UiThread.Run(() =>
     {
-        if (_jobs.Count == 0 || _disposed) return Task.CompletedTask;
-        _refreshAgain = true;
-        return _refresh is { IsCompleted: false } ? _refresh : _refresh = RefreshAsync();
+        if (_jobs.Count == 0 || _disposed) return;
+        foreach (var copy in _watchers.Keys)
+            if (_jobs.ContainsKey(copy)) _pending.Add(copy);
+        _ = RefreshPendingAsync();
+    });
+
+    private Task RefreshPendingAsync()
+    {
+        if (_pending.Count == 0 || _disposed) return Task.CompletedTask;
+        if (_refresh is not { IsCompleted: false }) _refresh = RefreshAsync();
+        return _refresh;
     }
 
     private async Task RefreshAsync()
     {
         // Several downloads can report progress in the same turn of the dispatcher.
         await Task.Yield();
-        while (_refreshAgain && _jobs.Count > 0 && !_disposed)
+        while (_pending.Count > 0 && !_disposed)
         {
-            _refreshAgain = false;
-            var requested = _jobs.ToArray();
+            var requested = _pending.ToDictionary(copy => copy, copy => _jobs[copy]);
+            _pending.Clear();
             IReadOnlyDictionary<long, DownloadJob> fresh;
             try
             {
-                fresh = await _downloads.Store.GetByIdsAsync(requested.Select(pair => pair.Value).Distinct().ToArray());
+                fresh = await _downloads.Store.GetByIdsAsync(requested.Values);
             }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
             {
@@ -474,16 +507,17 @@ public sealed class NetworkSearchActions : IDisposable
             }
 
             if (_disposed) return;
-            _snapshot.Clear();
             foreach (var (copy, id) in requested)
             {
                 if (!_jobs.TryGetValue(copy, out var current) || current != id) continue;
                 if (fresh.TryGetValue(id, out var job) && !job.IsFinished)
                 {
-                    _snapshot[id] = job;
+                    if (_watchers.ContainsKey(copy)) _snapshot[copy] = job;
                     continue;
                 }
+                _pending.Remove(copy);
                 _jobs.Remove(copy);
+                _snapshot.Remove(copy);
                 if (job?.State == DownloadState.Imported) _completed[copy] = StateOf(job);
             }
             StatesChanged?.Invoke();

@@ -57,7 +57,7 @@ public sealed partial class LibraryScreen
             {
                 if (row == null) return;
                 if (!screen.model.Editing && spec == screen.model.MakeSpec() && (row.Status != "not_in_library" || screen.model.EditablePlaylist))
-                    screen.SelectRows(screen.model.SelectionId(row));
+                    screen.SelectRows(screen.model.RowId(row));
                 else Menu();
             };
             track.MenuRequested += Menu;

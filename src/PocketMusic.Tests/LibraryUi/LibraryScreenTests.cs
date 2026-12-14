@@ -156,6 +156,20 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task TheAlbumMenuKeepsTheLastGroupForVisibilityAndRemoval()
+    {
+        await using var h = Start(recommendations: true);
+        h.Navigator.Open(new AlbumRef(1));
+        Rendered(h, "Album 1");
+        h.Click(Button(Screen(h), "Ещё"));
+        var trash = Button(h.View.Sheets, LibraryLabels.Action(LibraryAction.Trash));
+        var rows = ((StackPanel)trash.Parent!).Children;
+        Assert.That(rows.OfType<Border>().Count(), Is.LessThanOrEqualTo(3));
+        Assert.That(rows.OfType<Button>().Last(), Is.SameAs(trash));
+        Assert.That(rows.OfType<Button>().Select(b => Find<PmIcon>(b, _ => true)!.Text), Is.Unique);
+    }
+
+    [AvaloniaTest]
     public async Task TheTrackMenuSharesAndIsPaleWithTheReasonWhileNothingCanGiveTheFile()
     {
         await using var h = Start(height: 1100, sharing: true);
@@ -1280,6 +1294,10 @@ public sealed partial class LibraryScreenTests
         var menu = Button(track, string.Format(PocketMusic.Resources.Strings.More, track.Model.Title));
         var menuBounds = h.BoundsInWindow(menu);
         Assert.That(menuBounds.Right, Is.LessThanOrEqualTo(bounds.Left));
+        h.Tap(menu);
+        Button(h.View.Sheets, LibraryLabels.Action(LibraryAction.Next));
+        h.View.Sheets.TryCloseTop();
+        h.View.FinishTransitions();
         scrubber.IsVisible = false;
         h.Pump();
         Assert.That(h.BoundsInWindow(menu), Is.EqualTo(menuBounds));

@@ -112,8 +112,15 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, T
     }
 
     /// <inheritdoc />
-    public Task<int> IndexOfAsync(long id) => ReadAsync((c, sql) => c.Scalar<int?>(
-        $"SELECT idx FROM (SELECT id,row_number() OVER ({sql.Order})-1 idx {sql.From}) WHERE id=@id",
+    public Task<int> IndexOfAsync(long id) => IndexOfAsync(id, "id");
+
+    /// <summary>
+    /// Finds a particular occurrence in a playlist, including an unmatched import.
+    /// </summary>
+    public Task<int> IndexOfEntryAsync(long entryId) => IndexOfAsync(entryId, "entry_id");
+
+    private Task<int> IndexOfAsync(long id, string column) => ReadAsync((c, sql) => c.Scalar<int?>(
+        $"SELECT idx FROM (SELECT {column},row_number() OVER ({sql.Order})-1 idx {sql.From}) WHERE {column}=@id",
         [.. sql.Parameters, ("@id", id)]) ?? -1);
 
     /// <inheritdoc />
