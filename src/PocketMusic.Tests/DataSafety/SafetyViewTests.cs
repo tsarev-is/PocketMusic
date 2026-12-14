@@ -476,6 +476,31 @@ public sealed class RestoreViewTests
     }
 
     [AvaloniaTest]
+    public void PasswordSheetStaysOpenAndDisabledWhileRestoring()
+    {
+        Open();
+        _viewModel.RestoreCommand.Execute(null);
+        WaitFor(() => _viewModel.IsPasswordSheetOpen);
+        var sheet = Sheets().Current!;
+        _viewModel.SubmitPasswordCommand.Execute("wrong password");
+        try
+        {
+            Assert.That(_viewModel.IsBusy, Is.True);
+            Assert.That(sheet.Footer!.IsEffectivelyEnabled, Is.False);
+            _viewModel.CancelPasswordCommand.Execute(null);
+            _viewModel.RestoreWithoutHistoryCommand.Execute(null);
+            Assert.That(_viewModel.IsHistoryWarningVisible, Is.False);
+            Assert.That(Sheets().TryCloseTop(), Is.False);
+            Assert.That(_viewModel.IsPasswordSheetOpen, Is.True);
+        }
+        finally { WaitFor(() => !_viewModel.IsBusy); }
+
+        Assert.That(Sheets().Current, Is.SameAs(sheet));
+        Assert.That(sheet.Footer.IsEffectivelyEnabled, Is.True);
+        Assert.That(Sheets().TryCloseTop(), Is.True);
+    }
+
+    [AvaloniaTest]
     public void ATouchBesideThePasswordSheet_CancelsTheQuestion_AndTheNextOneIsSeen()
     {
         Open();

@@ -109,7 +109,7 @@ public sealed class SheetHost : Grid
     /// </summary>
     public void Show(BottomSheet value, InputElement? source = null)
     {
-        TryCloseTop();
+        if (IsOpen && !TryCloseTop()) return;
         invoker = source ?? top?.FocusManager?.GetFocusedElement() as InputElement;
         sheet = value;
         background.IsHitTestVisible = false;
@@ -156,7 +156,7 @@ public sealed class SheetHost : Grid
     /// </summary>
     public bool TryCloseTop()
     {
-        if (sheet == null || overlay == null) return false;
+        if (sheet == null || overlay == null || !sheet.IsEnabled) return false;
         var closing = overlay;
         var closedSheet = sheet;
         var offset = sheet.TakeDismissOffset();
