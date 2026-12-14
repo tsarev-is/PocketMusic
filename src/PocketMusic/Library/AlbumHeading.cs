@@ -7,7 +7,10 @@ namespace PocketMusic.Library;
 
 internal static class AlbumHeading
 {
-    internal static TextBlock Add(StackPanel header, Control picture, string title, string artist, string metadata, Action? openArtist)
+    /// <summary>
+    /// Adds the picture, the title, the artist and the line of facts, and returns the title and that line.
+    /// </summary>
+    internal static (TextBlock Title, TextBlock Metadata) Add(StackPanel header, Control picture, string title, string artist, string metadata, Action? openArtist)
     {
         header.Children.Add(picture);
         var heading = Ui.Text(title, "Title1", 2);
@@ -28,7 +31,8 @@ internal static class AlbumHeading
             link.Role(Button.ForegroundProperty, "Accent");
             header.Children.Add(link);
         }
-        header.Children.Add(Ui.Text(metadata, "Subhead", 3));
-        return heading;
+        var facts = Ui.Text(metadata, "Subhead", 3);
+        header.Children.Add(facts);
+        return (heading, facts);
     }
 }

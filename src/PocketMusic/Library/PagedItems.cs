@@ -35,10 +35,15 @@ internal sealed class PagedItems : IList, INotifyCollectionChanged
         blocks = next.blocks;
         Count = next.Count;
         int common = Math.Min(old.Count, Count);
-        if (Count > common)
-            CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Add, Slice(next, common, Count - common), common));
-        if (old.Count > common)
-            CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Remove, Slice(old, common, old.Count - common), common));
+        // The same controls at the end (the shelf under the tracks of an album) stay in their containers: rows come and go before them.
+        int tail = 0;
+        while (tail < common && ((ListSlot)old[old.Count - 1 - tail]!).Content is { } last &&
+            ReferenceEquals(last, ((ListSlot)this[Count - 1 - tail]!).Content)) tail++;
+        common -= tail;
+        if (Count > old.Count)
+            CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Add, Slice(next, common, Count - old.Count), common));
+        if (old.Count > Count)
+            CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Remove, Slice(old, common, old.Count - Count), common));
         int end = Math.Min(common, lastRealized + 1);
         if (firstRealized < 0) return;
         for (var start = firstRealized; start < end; start++)

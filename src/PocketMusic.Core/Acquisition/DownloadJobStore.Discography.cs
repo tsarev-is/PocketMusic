@@ -114,12 +114,14 @@ public sealed partial class DownloadJobStore
             var otherBytes = root is { Kind: DownloadKind.Discography }
                 ? Children(c, root.Id).Where(j => j.Id != id).Sum(j => j.Discography?.EstimatedBytes ?? 0) : 0;
 
+            var hidden = DiscographyMatching.Presence(edition, DiscographyStore.Collection(c, edition.Artist, edition.ArtistMbid, edition.GroupId)).HiddenMissing;
+
             // The candidates are tried as AlbumTask tries them: the same format first; the first one that fits the space and the profile
             // is taken, and only when none does the album waits for the owner at the first of them.
             int? held = null;
             foreach (var next in AlbumTask.SameFormatFirst(open, i => candidates[i], candidates.ElementAtOrDefault(plan.CandidateIndex)))
             {
-                var prepared = new PreparedAlbum(edition, new(found, edition.Tracks.Count), candidates, Selected: next);
+                var prepared = new PreparedAlbum(edition, new(found, edition.Tracks.Count) { HiddenMissing = hidden }, candidates, Selected: next);
                 var expected = finishedBytes + prepared.Estimate;
                 var known = candidates[next].Copy.Format;
                 if (expected + otherBytes > root?.Discography?.Budget ||

@@ -214,7 +214,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             return (await PrepareBatchAsync(edition.Artist, [(edition, edition.Title)], token, partial: partial).ConfigureAwait(false))[edition.Id];
 
         var presence = await PresenceAsync(edition).ConfigureAwait(false);
-        var missing = edition.Tracks.Where(track => !presence.Tracks.ContainsKey(track.Position)).ToArray();
+        var missing = edition.Tracks.Where(track => presence.IsMissing(track.Position)).ToArray();
         var picks = new ConcurrentDictionary<int, DownloadRequest>();
         var searchFailed = 0;
         var unresolved = missing.Where(track =>
@@ -562,7 +562,9 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                 : EditionArtwork(edition),
         };
         var noSource = copy is null && album.Singles is null && !album.Presence.Complete;
-        var tracks = edition.Tracks.Select(track =>
+        // What the owner hid is not downloaded again after its file is gone.
+        var wanted = edition.Tracks.Where(track => !album.Presence.HiddenMissing.ContainsKey(track.Position)).ToList();
+        var tracks = wanted.Select(track =>
         {
             var match = copy?.Matches.GetValueOrDefault(track.Position);
             var single = album.Singles?.GetValueOrDefault(track.Position);
@@ -596,7 +598,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         DownloadCoverReference? reference = null;
         if (!edition.IsMusicBrainz && YouTubeCoverSource.IsAlbumId(edition.Id))
         {
-            var map = edition.Tracks.Zip(tracks).Where(t => t.Second.Item is { Source: "YouTubeMusic", SourceId: not null } &&
+            var map = wanted.Zip(tracks).Where(t => t.Second.Item is { Source: "YouTubeMusic", SourceId: not null } &&
                 t.First.VideoId is { Length: > 0 })
                 .Select(t => new AlbumCopyTrack(t.First.Position, t.Second.Item.SourceId!, t.First.Title, t.First.DurationMs)).ToList();
             reference = CaptureCover(edition, map, coverSource);

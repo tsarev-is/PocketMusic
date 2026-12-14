@@ -474,7 +474,7 @@ internal sealed partial class DiscographyAlbumView : Grid
 
     private void UpdatePresence(DiscographyEdition edition, EditionPresence presence)
     {
-        var missing = edition.Tracks.Count(t => t.StreamAvailable != false && !presence.Tracks.ContainsKey(t.Position));
+        var missing = edition.Tracks.Count(t => t.StreamAvailable != false && presence.IsMissing(t.Position));
         var actions = (missing, presence.Tracks.Count > 0, presence.Review?.Title, presence.Review?.Tracks.Count);
         if (presence.Review is { } review)
             _reviewRows.SetRows(review.Tracks.Select(track => new WindowedRow($"owned:{track.Id}", track.Title,
@@ -597,8 +597,8 @@ internal sealed partial class DiscographyAlbumView : Grid
         if (_model.Edition != edition || _model.Presence is not { } presence)
             return;
         var present = edition.Tracks.Count(track => presence.Tracks.ContainsKey(track.Position));
-        var text = PocketMusic.Texts.HealthTexts.Completed(present, edition.Tracks.Count);
-        if (present < edition.Tracks.Count)
+        var text = PocketMusic.Texts.HealthTexts.Completed(present, presence.Wanted);
+        if (present < presence.Wanted)
             _pages.Message(text, OnlineSearchTexts.AddToWishlist, () => _ = _pages.WishAsync(edition));
         else
             _pages.Message(text);

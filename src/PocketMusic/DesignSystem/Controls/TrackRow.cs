@@ -18,7 +18,7 @@ using PocketMusic.Resources;
 namespace PocketMusic.DesignSystem.Controls;
 
 /// <summary>
-/// Displays track metadata and provides independent playback, menu and queue gestures.
+/// Displays track metadata and provides independent playback, menu and swipe gestures.
 /// </summary>
 public sealed class TrackRow : TemplatedControl
 {
@@ -35,6 +35,10 @@ public sealed class TrackRow : TemplatedControl
     private readonly Equalizer equalizer = new();
     private readonly Button more;
     private readonly Border stripe = new();
+    private readonly PmIcon cueIcon = new() { Text = Icons.PlaylistAdd };
+    private readonly TextBlock cueLabel = Ui.Text(Strings.QueueAtEnd, "Subhead");
+    private (string Label, string Glyph, Action Run)? leftAction;
+    private bool toLeft, brightAction;
     private readonly TranslateTransform translate = new();
     private readonly HorizontalSwipeTracker swipe = new();
     private LongPressTracker? hold;
@@ -151,11 +155,9 @@ public sealed class TrackRow : TemplatedControl
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
-            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center
         };
-        cue.Children.Add(new PmIcon { Text = Icons.PlaylistAdd });
-        var cueLabel = Ui.Text(Strings.QueueAtEnd, "Subhead");
+        cue.Children.Add(cueIcon);
         cueLabel.Role(TextBlock.ForegroundProperty, "Accent.Label");
         cue.Children.Add(cueLabel);
         stripe.Child = cue;
@@ -168,7 +170,6 @@ public sealed class TrackRow : TemplatedControl
         layout.Place(play, 0);
         Grid.SetColumnSpan(play, 8);
         Grid.SetRowSpan(play, 4);
-        stripe.HorizontalAlignment = HorizontalAlignment.Left;
         stripe.ClipToBounds = true;
         stripe.IsHitTestVisible = false;
         layout.Place(stripe, 0);
@@ -240,7 +241,45 @@ public sealed class TrackRow : TemplatedControl
         play.AddHandler(PointerReleasedEvent, Release, RoutingStrategies.Tunnel);
         play.PointerCaptureLost += (_, _) => Cancel();
         DetachedFromVisualTree += (_, _) => { Cancel(); ResetPosition(); };
+        ShowCue(left: false);
+        RowActions.Attach(play, SwipeActions);
         Refresh();
+    }
+
+    /// <summary>
+    /// Gives the row an action for a swipe to the left, shown under the finger as the one of the queue is, or takes it away.
+    /// </summary>
+    /// <param name="label">
+    /// What the swipe does, or <see langword="null"/> when a swipe to the left does nothing.
+    /// </param>
+    /// <param name="glyph">
+    /// The picture beside the label.
+    /// </param>
+    /// <param name="action">
+    /// The action.
+    /// </param>
+    internal void SetLeftSwipe(string? label, string glyph = "", Action? action = null) =>
+        leftAction = label is null || action is null ? null : (label, glyph, action);
+
+    private bool CanSwipeRight => Model.CanQueue && Model.UnavailableReason == null;
+
+    // What the swipes do, for a screen reader that has no swipes of its own for a row.
+    private List<RowAction> SwipeActions()
+    {
+        var actions = new List<RowAction>();
+        if (CanSwipeRight && QueueAtEndRequested is { } queue) actions.Add(new(Strings.QueueAtEnd, queue));
+        if (leftAction is { } left) actions.Add(new(left.Label, left.Run));
+        return actions;
+    }
+
+    // The hint lies under the side the row leaves.
+    private void ShowCue(bool left)
+    {
+        toLeft = left;
+        (cueLabel.Text, cueIcon.Text) = left && leftAction is { } action ? (action.Label, action.Glyph) : (Strings.QueueAtEnd, Icons.PlaylistAdd);
+        stripe.HorizontalAlignment = stripe.Child!.HorizontalAlignment = left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        // The icon has an empty margin of its own, the word at the other side has not.
+        stripe.Child.Margin = left ? new Thickness(0, 0, 16, 0) : default;
     }
 
     internal void SetOwned(bool owned)
@@ -270,8 +309,16 @@ public sealed class TrackRow : TemplatedControl
     /// <param name="action">
     /// What the action does.
     /// </param>
-    public void SetInlineAction(string? label, Action? action, string? glyph = null)
+    /// <param name="glyph">
+    /// The picture shown instead of the label.
+    /// </param>
+    /// <param name="bright">
+    /// Whether the action stays bright on the pale row of an unavailable track: it is what makes the track available again.
+    /// </param>
+    public void SetInlineAction(string? label, Action? action, string? glyph = null, bool bright = false)
     {
+        brightAction = bright && label is not null && action is not null;
+        Dim();
         if (label is null || action is null)
         {
             if (inline is { IsVisible: true })
@@ -391,7 +438,7 @@ public sealed class TrackRow : TemplatedControl
         if (handle != null) handle.IsVisible = model.Variant == RowVariant.Queue;
         (ControlAutomationPeer.FromElement(this) as RowPeer)?.Refresh();
         equalizer.State = model.State;
-        Opacity = model.UnavailableReason == null ? 1 : .5;
+        Dim();
         bool active = model.State != TrackState.Idle;
         if (activeTitle != active)
         {
@@ -401,6 +448,14 @@ public sealed class TrackRow : TemplatedControl
         }
         UpdatePlayName();
         AutomationProperties.SetName(more, string.Format(Strings.More, model.Title));
+    }
+
+    private void Dim()
+    {
+        var pale = Model.UnavailableReason != null;
+        Opacity = pale && !brightAction ? .5 : 1;
+        foreach (var visual in new Control[] { title, subtitle, badges, timing, number, equalizer, artwork })
+            visual.Opacity = pale && brightAction ? .5 : 1;
     }
 
     private void UpdatePlayName() =>
@@ -428,7 +483,8 @@ public sealed class TrackRow : TemplatedControl
             holdTimer.Interval = holdTime;
             holdTimer.Start();
         }
-        if (Model.CanQueue && Model.UnavailableReason == null) swipe.Start(origin.X, origin.Y, Bounds.Width, Exclusion);
+        if (CanSwipeRight || leftAction is not null)
+            swipe.Start(origin.X, origin.Y, Bounds.Width, Exclusion, CanSwipeRight, leftAction is not null);
     }
 
     private void OnHold(object? sender, EventArgs args)
@@ -456,8 +512,9 @@ public sealed class TrackRow : TemplatedControl
             lastX = point.X;
         }
         hold?.Move(point.X, point.Y);
-        if (Model.CanQueue && swipe.Move(point.X, point.Y)) Haptics?.Perform(Haptic.Confirm);
+        if (swipe.Move(point.X, point.Y)) Haptics?.Perform(Haptic.Confirm);
         if (hold is { Pending: false } || swipe.Horizontal) { holdTimer?.Stop(); suppressClick = true; }
+        if (swipe.Horizontal && !stripe.IsVisible) ShowCue(swipe.Offset < 0);
         SetOffset(swipe.Offset);
         stripe.IsVisible = swipe.Horizontal;
     }
@@ -466,9 +523,11 @@ public sealed class TrackRow : TemplatedControl
     {
         if (!tracking) return;
         Move(sender, args);
-        bool queued = swipe.Release() && Model.CanQueue && Model.UnavailableReason == null;
+        var left = swipe.Offset < 0;
+        var done = swipe.Release();
         Cancel();
-        if (queued) QueueAtEndRequested?.Invoke();
+        if (done && left) leftAction?.Run();
+        else if (done && CanSwipeRight) QueueAtEndRequested?.Invoke();
     }
 
     private void Cancel()
@@ -476,7 +535,7 @@ public sealed class TrackRow : TemplatedControl
         if (!tracking) return;
         tracking = false;
         hold?.Cancel(); hold = null; holdTimer?.Stop(); swipe.Cancel();
-        if (translate.X > 0 && Ui.Animations)
+        if (translate.X != 0 && Ui.Animations)
         {
             spring = new(translate.X, Elapsed - lastMove < TimeSpan.FromMilliseconds(80) ? velocity : 0);
             if (springTimer == null)
@@ -496,8 +555,8 @@ public sealed class TrackRow : TemplatedControl
 
     private void SetOffset(double value)
     {
-        translate.X = Math.Max(0, value);
-        stripe.Width = translate.X;
+        translate.X = toLeft ? Math.Min(0, value) : Math.Max(0, value);
+        stripe.Width = Math.Abs(translate.X);
     }
 
     private void ResetPosition() { springTimer?.Stop(); SetOffset(0); stripe.IsVisible = false; }

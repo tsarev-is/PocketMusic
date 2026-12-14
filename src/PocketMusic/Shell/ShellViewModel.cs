@@ -148,6 +148,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         if (miniPlayer is not null)
         {
             miniPlayer.OpenRequested += OpenNowPlaying;
+            miniPlayer.PropertyChanged += OnMiniPlayerChanged;
         }
 
         if (nowPlaying is not null)
@@ -502,11 +503,21 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         if (MiniPlayer is not null)
         {
             MiniPlayer.OpenRequested -= OpenNowPlaying;
+            MiniPlayer.PropertyChanged -= OnMiniPlayerChanged;
         }
 
         if (NowPlaying is not null)
         {
             NowPlaying.CloseRequested -= CloseNowPlaying;
+        }
+    }
+
+    // The last track of the queue was hidden from its menu: there is nothing left to show.
+    private void OnMiniPlayerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MiniPlayerViewModel.IsVisible) && MiniPlayer?.IsVisible == false)
+        {
+            CloseNowPlaying();
         }
     }
 

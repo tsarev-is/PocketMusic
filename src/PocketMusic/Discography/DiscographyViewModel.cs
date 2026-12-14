@@ -17,7 +17,7 @@ internal sealed record DiscographyRow(CatalogRelease Release, DiscographyEdition
     internal bool Complete => Presence?.Complete ?? Job?.State == DownloadState.Imported;
     internal bool Review => Presence?.Review is not null;
     internal bool Active => Job is { } job && DownloadStateMachine.IsUnfinished(job.State);
-    internal long Estimate => Edition?.Tracks.Where(t => Presence?.Tracks.ContainsKey(t.Position) != true)
+    internal long Estimate => Edition?.Tracks.Where(t => Presence?.IsMissing(t.Position) != false)
         .Sum(t => DiscographyMatching.TrackEstimate(t.DurationMs)) ?? 0;
 }
 

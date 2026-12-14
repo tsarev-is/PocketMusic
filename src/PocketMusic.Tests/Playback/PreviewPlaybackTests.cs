@@ -58,6 +58,22 @@ public sealed class PreviewPlaybackTests
     }
 
     [Test]
+    public void ATrackHiddenDuringAPreviewIsNotGivenBack()
+    {
+        var rig = new Rig();
+        rig.StartAlbum();
+        rig.Player.PositionMs = 40_000;
+        rig.Engine.StartPreview(Stream);
+
+        rig.Engine.OnLibraryChange(new([1], Core.Library.LibraryChangeKind.Hidden));
+        Assert.That(rig.Engine.IsPreviewing, Is.True, "the fragment goes on");
+        rig.Engine.EndPreview();
+
+        Assert.That(rig.Engine.State.Queue.Entries.Select(entry => entry.TrackId), Is.EqualTo(new[] { 2L, 3L }));
+        Assert.That((rig.Engine.State.Queue.Current!.TrackId, rig.Engine.PositionMs, rig.Engine.State.IsPlaying), Is.EqualTo((2L, 0L, true)));
+    }
+
+    [Test]
     public void RepeatOne_DoesNotLoopTheFragmentAndComesBackWithTheQueue()
     {
         var rig = new Rig();

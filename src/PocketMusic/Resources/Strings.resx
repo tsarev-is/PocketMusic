@@ -102,6 +102,7 @@
   <data name="LibActionDetails" xml:space="preserve"><value>Track details</value></data>
   <data name="LibActionRemove" xml:space="preserve"><value>Remove from playlist</value></data>
   <data name="LibActionHide" xml:space="preserve"><value>Hide</value></data>
+  <data name="LibActionHideOthers" xml:space="preserve"><value>Hide other tracks</value></data>
   <data name="LibActionTrash" xml:space="preserve"><value>Move to trash</value></data>
   <data name="LibActionFind" xml:space="preserve"><value>Find file</value></data>
   <data name="LibActionRemoveMissing" xml:space="preserve"><value>Remove from library</value></data>
@@ -184,6 +185,9 @@
   <data name="LibSingles" xml:space="preserve"><value>Singles</value></data>
   <data name="LibHiddenTrack" xml:space="preserve"><value>Hidden</value></data>
   <data name="LibHidden" xml:space="preserve"><value>Hidden</value></data>
+  <data name="LibHiddenCount" xml:space="preserve"><value>Hidden: {0}</value></data>
+  <data name="LibUnhideAll" xml:space="preserve"><value>Unhide all</value></data>
+  <data name="LibAllHidden" xml:space="preserve"><value>All tracks are hidden</value></data>
   <data name="LibCreate" xml:space="preserve"><value>Create</value></data>
   <data name="LibSort" xml:space="preserve"><value>Sort</value></data>
   <data name="LibOnlyFavorites" xml:space="preserve"><value>Liked only</value></data>
@@ -1728,6 +1732,10 @@
   <data name="Library.SmartWithinDays" xml:space="preserve"><value>In the last days</value></data>
   <data name="Library.SmartYes" xml:space="preserve"><value>Yes</value></data>
   <data name="Library.ToFolder" xml:space="preserve"><value>Move to folder…</value></data>
+  <data name="Library.TracksHidden.One" xml:space="preserve"><value>{0} hidden</value></data>
+  <data name="Library.TracksHidden.Other" xml:space="preserve"><value>{0} hidden</value></data>
+  <data name="Library.TracksReturned.One" xml:space="preserve"><value>{0} unhidden</value></data>
+  <data name="Library.TracksReturned.Other" xml:space="preserve"><value>{0} unhidden</value></data>
   <data name="Links.Channel" xml:space="preserve"><value>YouTube Music artist</value></data>
   <data name="Links.FailedSearching" xml:space="preserve"><value>Couldn't read the {0} link. Searching by the link text</value></data>
   <data name="Links.FailedTryAgain" xml:space="preserve"><value>Couldn't read the {0} link. Try again</value></data>

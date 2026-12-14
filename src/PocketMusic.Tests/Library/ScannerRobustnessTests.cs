@@ -1,4 +1,5 @@
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
 
 namespace PocketMusic.Tests.Library;
@@ -212,6 +213,26 @@ public sealed class ScannerRobustnessTests
             Assert.That(tracks[id].FileCount, Is.EqualTo(1), "The new file is not a copy of the vanished one.");
             Assert.That(tracks.Values.Single(t => t.Id != id).PlayablePath, Is.EqualTo(moved));
         });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AnotherFileOfAHiddenTrackWhoseFileIsGone_StaysHidden(bool missingBefore)
+    {
+        var path = AudioFiles.Tagged(_library.Lib("A", "01.mp3"), title: "Song", artist: "Artist", album: "Album", trackNo: 1);
+        await _library.ScanAsync();
+        var id = (await _library.Queries.GetAllTracksAsync()).Single().Id;
+        await _library.Commands.HideTracksAsync([id]);
+
+        File.Delete(path);
+        if (missingBefore)
+            await _library.ScanAsync();
+        var other = AudioFiles.Tagged(_library.Lib("B", "01.mp3"), title: "Song", artist: "Artist", album: "Album", trackNo: 1, comment: "other bytes");
+        await _library.ScanAsync();
+
+        var track = (await _library.Queries.GetAllTracksAsync()).Single();
+        Assert.That((track.Id, track.Status, track.PlayablePath), Is.EqualTo((id, "hidden", other)));
+        Assert.That(_library.Read(c => c.Scalar<string>("SELECT f.path FROM track_file tf JOIN file f ON f.id=tf.file_id WHERE tf.is_primary=1")), Is.EqualTo(other));
     }
 
     [Test]
