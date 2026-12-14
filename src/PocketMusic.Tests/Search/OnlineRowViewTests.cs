@@ -523,6 +523,27 @@ public sealed class OnlineRowViewTests
     }
 
     [AvaloniaTest]
+    public async Task ReturningToAnOffscreenDownloadDoesNotReviveARemovedTrack()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        var copy = ResultNormalizer.Normalize(Raws.Track("vid00000001", "Creep", "Radiohead"));
+        var card = new TrackCard("first", copy, [], false, new OwnedMark(OwnedState.No));
+        await scene.Actions.DownloadAsync(copy);
+        var id = scene.Actions.StateOf(card).JobId!.Value;
+        await downloads.Store.ApplyAsync(id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4242 });
+        scene.Rig.Harness.Library.Events.Raise(new([4242], LibraryChangeKind.Deleted));
+
+        scene.Actions.Watch(card);
+        try
+        {
+            scene.Until(() => scene.Actions.StateOf(card).Phase != NetworkPhase.Waiting);
+            Assert.That(scene.Actions.StateOf(card), Is.EqualTo(NetworkDownloadState.Idle));
+        }
+        finally { scene.Actions.Leave(card); }
+    }
+
+    [AvaloniaTest]
     public async Task ARemovedJobLeavesSearchWhileAFinishedCopyStillPlays()
     {
         await using var downloads = await DownloadHarness.CreateAsync();

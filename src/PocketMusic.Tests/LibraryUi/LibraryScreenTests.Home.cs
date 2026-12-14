@@ -461,7 +461,7 @@ public sealed partial class LibraryScreenTests
         h.HomeSource.Snapshot = new(24, [FakeHomeSource.Item(1, "Длинное название для двух строк"), FakeHomeSource.Item(2, "Второй")], [], 0);
         await h.Home.RefreshAsync();
         ShowHome(h);
-        ShellHarness.PumpUntil(() => h.Find<Shelf>("ForYouShelf") != null && Cards(h).Length == 3);
+        ShellHarness.RunUntil(() => h.Find<Shelf>("ForYouShelf") != null && Cards(h).Length == 3);
         h.Pump();
         Assert.That(h.Get<UniformGrid>("ContinueTiles").Columns, Is.EqualTo(1));
         Assert.That(h.BoundsInWindow(Cards(h)[2]).Left, Is.LessThan(360));

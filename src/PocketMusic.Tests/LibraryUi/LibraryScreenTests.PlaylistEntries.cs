@@ -55,12 +55,16 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task FinishingAnAddAfterBackLeavesThePlaylistOpen()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task FinishingAnAddClosesOnlyTheOriginalPicker(bool switchTab)
     {
         await using var h = Start();
         var id = await actions.Playlists.CreateAsync("Night", [1]);
         h.Navigator.Open(new PlaylistRef(id));
-        var playlist = h.Shell.SelectedTab.Stack.Top;
+        var origin = h.Shell.SelectedTab.Stack;
+        var playlist = origin.Top;
+        var expected = playlist;
         h.Click(Button(Screen(h), "Добавить треки"));
         var picker = Screen(h);
         CheckBox? check = null;
@@ -74,13 +78,19 @@ public sealed partial class LibraryScreenTests
         try
         {
             h.Click(Button(picker, "Добавить (1)"));
-            h.Shell.HandleBack();
-            Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(playlist));
+            if (switchTab)
+            {
+                h.Shell.SelectTab(TabId.Home);
+                h.Navigator.Open(new AlbumRef(1));
+                expected = h.Shell.SelectedTab.Stack.Top;
+            }
+            else h.Shell.HandleBack();
         }
         finally { release.Set(); }
         await pending;
-        ShellHarness.PumpUntil(() => h.Snackbars.Current?.Text.Contains("Night") == true);
-        Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(playlist));
+        ShellHarness.RunUntil(() => h.Snackbars.Current?.Text.Contains("Night") == true);
+        Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(expected));
+        Assert.That(origin.Top, Is.SameAs(playlist));
         Assert.That(await actions.Playlists.ItemsAsync(id), Has.Count.EqualTo(2));
     }
 
