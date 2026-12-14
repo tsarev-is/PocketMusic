@@ -32,6 +32,7 @@ public sealed class EditionView : UserControl
     private readonly IHealthNavigation? _find;
     private readonly RowWatcher _watcher;
     private readonly RowListBox _list;
+    private readonly SharedCovers _covers;
     private readonly Control _error;
     private bool _canResume;
 
@@ -57,6 +58,7 @@ public sealed class EditionView : UserControl
             Name = "EditionRows", ItemsSource = model.Items,
             ItemTemplate = new FuncDataTemplate<EditionItem>((item, _) => item is null ? null : Row(item)),
         };
+        _covers = new(_list, actions.Artwork);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _error = new ErrorState(EditionTexts.Failed, Strings.Editions_ReadFailed, "", new RelayCommand(model.Refresh)) { Name = "EditionFailed", IsVisible = false };
         Content = SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _list, _error } });
@@ -140,7 +142,7 @@ public sealed class EditionView : UserControl
         var surface = _model.List.Generator;
         var track = new TrackRow
         {
-            Name = "EditionTrack", Tag = row, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
+            Name = "EditionTrack", Tag = row, TrackId = id, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
             Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing),
         };
         track.PlayRequested += () => Play(row.Position, false);
@@ -165,7 +167,7 @@ public sealed class EditionView : UserControl
             }, Icons.Info);
         }
 
-        Cover(track, row.Cover);
+        _covers.Show(track, row.Cover, image => track.ArtworkSource = image);
         return track;
     }
 
@@ -175,7 +177,7 @@ public sealed class EditionView : UserControl
         var (row, id, surface) = (item.Row, item.Row.TrackId!.Value, _model.List.Generator);
         var track = new TrackRow
         {
-            Name = "EditionTrack", Tag = row, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
+            Name = "EditionTrack", Tag = row, TrackId = id, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
             Model = new(row.Title, row.Artist, string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: NetworkTrackTexts.Refusal(item.Refusal)) { FromNetwork = true },
         };
         void Menu()
@@ -198,40 +200,6 @@ public sealed class EditionView : UserControl
         }
 
         return track;
-    }
-
-    private void Cover(TrackRow track, string? hash)
-    {
-        if (hash is null)
-        {
-            return;
-        }
-
-        CoverImage? image = null;
-        var request = 0;
-        track.AttachedToVisualTree += (_, _) =>
-        {
-            var current = ++request;
-            _actions.Run(async () =>
-            {
-                var bitmap = await _actions.Artwork.LoadCoverAsync(hash, 160);
-                if (current != request)
-                {
-                    bitmap?.Dispose();
-                    return;
-                }
-
-                image = bitmap is null ? null : new CoverImage(bitmap);
-                track.ArtworkSource = image;
-            });
-        };
-        track.DetachedFromVisualTree += (_, _) =>
-        {
-            request++;
-            track.ArtworkSource = null;
-            image?.Dispose();
-            image = null;
-        };
     }
 
     private ItemRow Offer(OfferItem item)

@@ -613,7 +613,7 @@ internal sealed partial class DiscographyAlbumView : Grid
         {
             var line = string.Join(" · ", new[] { edition.Title, edition.Date, edition.Country,
                 PocketMusic.Core.Text.Nouns.Track.Count(edition.Tracks.Count), edition == _model.Edition ? Strings.Discography_Selected : null }.Where(s => s is not null));
-            list.Children.Add(Ui.Row(line, () =>
+            list.Children.Add(Ui.SheetRow(line, () =>
             {
                 host.TryCloseTop();
                 _preview?.Cancel();

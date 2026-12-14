@@ -135,6 +135,7 @@ public sealed partial class LibraryScreen
                 track.IsVisible = true;
             }
             UpdateModel();
+            track.TrackId = next.Status == "visible" ? next.Id : null;
             screen.ShowReason(track, next);
             OfferVisibility(next);
             if (attached && next.Status == "missing") screen.actions.FindingChanged += UpdateModel;

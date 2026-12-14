@@ -527,7 +527,7 @@ internal sealed class DiscographySection : StackPanel
             return;
         var choices = new StackPanel();
         foreach (var (label, set) in Sorts)
-            choices.Children.Add(Ui.Row(label, () =>
+            choices.Children.Add(Ui.SheetRow(label, () =>
             {
                 host.TryCloseTop();
                 _ = _model.SetOptionsAsync(set(_model.Options));
@@ -809,12 +809,13 @@ internal sealed class DiscographySection : StackPanel
                 Children = { Ui.Text(artist.Name, "Headline", 2), Ui.Text(description, "Subhead", 2), covers },
             };
             var option = new ItemSurface { Content = contents, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56, Padding = new Thickness(12, 8) };
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56,
+                Margin = new Thickness(-BottomSheet.Inset, 0), Padding = new Thickness(BottomSheet.Inset, 8) };
             AutomationProperties.SetName(option, artist.Name + " · " + description);
             option.Click += (_, _) => Select(choice);
             list.Children.Add(option);
         }
-        list.Children.Add(Ui.Row(Strings.Discography_NotListed, () => Select(null)));
+        list.Children.Add(Ui.SheetRow(Strings.Discography_NotListed, () => Select(null)));
         var sheet = new BottomSheet(Ui.Text(Strings.Discography_ChooseArtistTitle, "Title2"), list, Ui.Button(Strings.Discography_Back, () => host.TryCloseTop(), "text"))
         {
             Name = "DiscographyArtistChoice",

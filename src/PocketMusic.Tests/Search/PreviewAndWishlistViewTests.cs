@@ -135,6 +135,51 @@ public sealed class PreviewAndWishlistViewTests
     }
 
     [AvaloniaTest]
+    public async Task WhileAPreviewLoads_PauseCancelsIt_AndNothingSkipsTheMusicUnderIt()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.StartAlbum();
+        using var controller = new Core.Preview.PreviewController(shell.Playback, new EnginePreview(shell.Playback.Engine), new HeldResolver(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Core.Preview.PreviewController>.Instance);
+        using var session = new PlaybackSession(shell.Playback, shell.TrackInfo, shell.Playback.Clock, previews: controller);
+        using var mini = new MiniPlayerViewModel(session, shell.Playback.Clock, menu: shell.Menu, preview: controller);
+        using var now = new NowPlayingViewModel(session, shell.NowPlaying.Favorite, shell.Navigator, shell.Queue, shell.Facts, shell.Haptics, shell.Menu,
+            shell.Announcer);
+        var view = new MiniPlayerView(mini);
+        var window = new Window { Width = 360, Height = 120, Content = view };
+        window.Show();
+        var copy = Core.Search.Online.ResultNormalizer.Normalize(Raws.Track("vid00000003", "Creep", "Radiohead"));
+        var calls = shell.Playback.Calls.Count;
+
+        foreach (var pause in new Action[] { mini.PlayPause, now.PlayPause })
+        {
+            var start = controller.StartAsync(copy);
+            shell.Pump();
+            Assert.That((session.Title, session.IsPreviewPending, session.CanSkipNext, session.CanSkipPrevious), Is.EqualTo(("Creep", true, false, false)));
+            Assert.That(view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MiniNext").IsEnabled, Is.False);
+            mini.Next();
+            mini.Swiped(next: false);
+            mini.ShowMenu();
+            now.Next();
+            now.Previous();
+            now.Swiped(next: true);
+            await now.DoubleTapCoverAsync();
+            Assert.That(controller.PendingRef, Is.Not.Null, "nothing but the pause ends the wait");
+
+            pause();
+            ShellHarness.PumpUntil(() => controller.PendingRef is null);
+            Assert.That(controller.PendingRef, Is.Null, "the pause cancels the preview");
+            await start;
+            shell.Pump();
+            Assert.That((controller.PendingRef, session.IsPreviewPending, session.Title), Is.EqualTo(((string?)null, false, "Трек 1")));
+        }
+
+        Assert.That(shell.Playback.Calls.Skip(calls), Is.Empty, "the music under the preview neither paused nor moved on");
+        Assert.That((shell.Menu.Shown.Count, shell.Playback.Player.WantsPlayback), Is.EqualTo((0, true)));
+        window.Close();
+    }
+
+    [AvaloniaTest]
     public async Task MiniPlayer_FragmentOfAnotherCopyOfTheCardNamesItsSource()
     {
         await using var shell = ShellHarness.Create();

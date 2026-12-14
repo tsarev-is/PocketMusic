@@ -20,6 +20,11 @@ public sealed class BottomSheet : Border
     private static readonly StyledProperty<IBrush?> OnSheetPressedBackgroundProperty =
         AvaloniaProperty.Register<BottomSheet, IBrush?>("OnSheetPressedBackground");
 
+    /// <summary>
+    /// The space between the sides of a sheet and its content.
+    /// </summary>
+    internal const double Inset = 16;
+
     internal Control Header { get; }
     internal bool FullHeight { get; init; }
 
@@ -62,7 +67,7 @@ public sealed class BottomSheet : Border
         VerticalAlignment = VerticalAlignment.Bottom;
         this.Role(CornerRadiusProperty, "Radius.Sheet");
         BoxShadow = BoxShadows.Parse("0 -2 16 0 #66000000");
-        Padding = new(16, 8, 16, 8);
+        Padding = new(Inset, 8, Inset, 8);
         this.Role(BackgroundProperty, "Surface2");
         this.Role(OnSheetBackgroundProperty, "Surface.OnSheet");
         this.Role(OnSheetPressedBackgroundProperty, "Surface.OnSheet.Pressed");
@@ -71,7 +76,9 @@ public sealed class BottomSheet : Border
         handle.Role(BackgroundProperty, "Text.Tertiary");
         layout.Place(handle, 0);
         layout.Place(header, 0, 1);
-        Body = new ScrollViewer { Content = body };
+
+        // The body reaches the sides of the sheet: the press fill of its rows does too, and the scroll indicator stays clear of them.
+        Body = new ScrollViewer { Content = body, Margin = new(-Inset, 0), Padding = new(Inset, 0) };
         layout.Place(Body, 0, 2);
         if (footer != null) layout.Place(footer, 0, 3);
         Footer = footer;

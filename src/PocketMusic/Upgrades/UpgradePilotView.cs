@@ -36,7 +36,6 @@ public sealed class UpgradePilotView : UserControl
         _rows = new ItemsControl { Name = "PilotRows" };
         DockPanel.SetDock(_footer, Dock.Bottom);
         var scroll = SettingsLayout.VirtualRows(_rows, MakeRow);
-        Player.ScrollIndicator.ShowWhileScrolling(scroll);
         Content = SettingsLayout.PageWithContent(UpgradeTexts.Pilot, new DockPanel { Children = { _footer, scroll } });
         ViewLifetime.Observe(this, model, Update);
         ViewLifetime.While(this, model.StartObserving, model.StopObserving);

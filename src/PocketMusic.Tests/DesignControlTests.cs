@@ -440,7 +440,11 @@ public sealed class DesignControlTests
         var choice = Player.PlayerSheets.Row("Выбор", () => choiceClicks++);
         var filter = Ui.CheckRow("Фильтр", false);
         filter.IsCheckedChanged += (_, _) => toggles++;
-        var window = DesignTestApp.Show(new StackPanel { Children = { settings, choice, filter } });
+        var window = DesignTestApp.Show(new StackPanel
+        {
+            // A row of a sheet reaches over the padding of the sheet to its sides.
+            Children = { settings, new Decorator { Child = choice, Padding = new Thickness(BottomSheet.Inset, 0) }, filter },
+        });
         try
         {
             foreach (var row in new Control[] { settings, choice, filter })

@@ -131,19 +131,19 @@ public sealed class ThemeService
     }
 
     /// <summary>
-    /// Owns the accent brush for one resource dictionary and tracks its artwork requests.
+    /// Owns the accent brushes for one resource dictionary and tracks its artwork requests. The application has one for each theme: the
+    /// player and other surfaces that are dark in both themes take the dark one by the theme of their own.
     /// </summary>
     public sealed class AccentScope : IDisposable
     {
         private readonly ThemeService owner;
         private readonly IResourceDictionary resources;
         private readonly Control? screen;
-        private readonly SolidColorBrush brush = new();
+        private readonly Tone[] tones;
         private readonly long origin;
         private static readonly TimeSpan FrameTime = TimeSpan.FromMilliseconds(16);
         private ITimer? timer;
         private TimeSpan Elapsed => owner.clock.GetElapsedTime(origin);
-        private AccentAnimator animator = new(default);
         private TimeSpan end;
         private ArtworkPalette? palette;
         private long revision;
@@ -166,7 +166,18 @@ public sealed class ThemeService
                 screen.DetachedFromVisualTree += Detach;
                 screen.ActualThemeVariantChanged += ThemeChanged;
             }
-            resources["Accent"] = brush;
+            if (screen is null)
+            {
+                tones = [new(), new()];
+                resources.ThemeDictionaries[ThemeVariant.Light] = new ResourceDictionary { ["Accent"] = tones[0].Brush };
+                resources.ThemeDictionaries[ThemeVariant.Dark] = new ResourceDictionary { ["Accent"] = tones[1].Brush };
+            }
+            else
+            {
+                tones = [new()];
+                resources["Accent"] = tones[0].Brush;
+            }
+
             owner.scopes.Add(this);
             Update(false);
         }
@@ -208,27 +219,30 @@ public sealed class ThemeService
 
         internal void Update(bool animate)
         {
-            bool dark = (screen?.ActualThemeVariant ?? owner.app.ActualThemeVariant) == ThemeVariant.Dark;
-            var target = AccentResolver.Resolve(palette, dark, owner.ArtworkEnabled);
             var now = Elapsed;
+            for (var i = 0; i < tones.Length; i++)
+            {
+                var dark = screen is null ? i == 1 : screen.ActualThemeVariant == ThemeVariant.Dark;
+                var target = Target(dark);
+                if (animate) tones[i].Animator.Retarget(now, target, dark);
+                else tones[i].Animator = new(target);
+            }
+
             if (animate)
             {
-                animator.Retarget(now, target, dark);
                 end = now + Motion.Motion.Long;
                 timer ??= owner.clock.CreateTimer(_ => Dispatcher.UIThread.Post(Paint), null, FrameTime, FrameTime);
             }
-            else
-            {
-                animator = new(target);
-                StopTimer();
-            }
+            else StopTimer();
             Paint();
             if (screen is null && owner.Global is not null)
             {
                 owner.Ambient.Refresh(animate);
-                owner.AccentChanged?.Invoke(target);
+                owner.AccentChanged?.Invoke(Target(owner.app.ActualThemeVariant == ThemeVariant.Dark));
             }
         }
+
+        private Rgb Target(bool dark) => AccentResolver.Resolve(palette, dark, owner.ArtworkEnabled);
 
         private void StopTimer()
         {
@@ -240,8 +254,8 @@ public sealed class ThemeService
         {
             if (disposed) return;
             var now = Elapsed;
-            var color = animator.At(now).Packed;
-            brush.Color = Avalonia.Media.Color.FromUInt32(0xff000000 | color);
+            foreach (var tone in tones)
+                tone.Brush.Color = Color.FromUInt32(0xff000000 | tone.Animator.At(now).Packed);
             if (now >= end) StopTimer();
         }
 
@@ -260,7 +274,19 @@ public sealed class ThemeService
             }
             StopTimer();
             owner.scopes.Remove(this);
-            if (resources.TryGetValue("Accent", out var value) && ReferenceEquals(value, brush)) resources.Remove("Accent");
+            if (screen is null)
+            {
+                resources.ThemeDictionaries.Remove(ThemeVariant.Light);
+                resources.ThemeDictionaries.Remove(ThemeVariant.Dark);
+            }
+            else if (resources.TryGetValue("Accent", out var value) && ReferenceEquals(value, tones[0].Brush)) resources.Remove("Accent");
+        }
+
+        private sealed class Tone
+        {
+            internal SolidColorBrush Brush { get; } = new();
+
+            internal AccentAnimator Animator { get; set; } = new(default);
         }
     }
 }

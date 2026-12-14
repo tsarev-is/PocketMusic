@@ -2,6 +2,7 @@ using PocketMusic.Resources;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Metadata.AcoustId;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Playback;
@@ -256,6 +257,15 @@ public sealed record TrackInfo(IReadOnlyList<TrackInfoLine> File, IReadOnlyList<
         if (link is not null)
         {
             lines.Add(new(ShellTexts.SourceLinkLabel, link.ToString()));
+        }
+        else if (details.OriginId?.StartsWith(SourceIds.Soulseek + ":", StringComparison.Ordinal) == true)
+        {
+            // The ID of a file of Soulseek is the name of its user and its path, encoded: only these say something to a person.
+            if (SoulseekReference.ReadId(details.OriginId[(SourceIds.Soulseek.Length + 1)..]) is { } file)
+            {
+                lines.Add(new(Strings.Shell_SourceUserLabel, file.Peer));
+                lines.Add(new(Strings.Shell_SourceFileLabel, file.Path[(file.Path.LastIndexOfAny(['\\', '/']) + 1)..]));
+            }
         }
         else if (!string.IsNullOrWhiteSpace(details.OriginId))
         {

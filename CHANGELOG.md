@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - «Поделиться» in «Сейчас играет» and in the track menus sends a track to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
 - Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
 - Single tracks of an album can be hidden: by a swipe to the left on the page of the album, or with «Скрыть» and «Скрыть остальные треки» in the menu of a track. The hidden ones wait under the tracks in «Скрыто» with «Вернуть»; they are not played, not counted and not downloaded again.
+- The track that plays now is marked in every list of tracks: its title takes the accent and small bars stand in place of the number or over the cover. The rows of «Очередь» show the covers.
 
 ### Changed
 
@@ -32,6 +33,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The page of an artist shows the albums of YouTube Music as cards at once while MusicBrainz is still asked, then completes them in place; the row of plain names above them is gone. The order and the filters take one line above the albums. New albums go first («Сначала старые» brings the former order back), and the cards look as everywhere else.
 - The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
 - «Восстановление из копии» shows the backups as choices with the details of the chosen one on a card, and the first-run step «Где музыка» says what the search does and what skipping it means.
+- Every list, page and sheet has the same thin scroll line, only while it moves; the queue no longer shows a wide scroll bar with arrows. The rows of sheets stand level with the heading, and «Таймер сна» and «Скорость» mark the value in use.
 
 ### Fixed
 
@@ -55,6 +57,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - When MusicBrainz is overloaded, an open artist, album or «Кредиты» says so after about four seconds with «Повторить» instead of waiting for half a minute.
 - A typing error in one word of a long name no longer hides the artist or the album in the search of the collection.
 - «Найти и скачать» offers «Найти „…“» for a text that is already typed. The menu sign of an album card is seen over a light cover, and the texts of empty screens stand in the middle.
+- While a preview is being loaded, pause cancels it, and the buttons and swipes no longer switch the music that plays under it.
+- A track in the queue that has just been downloaded loses the mark and the buttons of a track from the network at once.
+- In the light theme the seek bar, ♥ and the other marks of «Сейчас играет» had a dark accent on its dark background. «О треке» names the user and the file of a track from Soulseek instead of a long code.
 
 ## [0.13.0] - 2026-12-13
 

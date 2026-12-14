@@ -41,7 +41,6 @@ public sealed class AccountTransferView : UserControl
         _hint = SettingsLayout.Text("", "Subhead");
         _hint.Name = "TransferApplyHint";
         var scroll = new ScrollViewer { Content = _body };
-        ScrollIndicator.ShowWhileScrolling(scroll);
         DockPanel.SetDock(_footer, Dock.Bottom);
         Content = SettingsLayout.PageWithContent(AccountTransferTexts.Transfer, new DockPanel { Children = { _footer, scroll } });
         model.PropertyChanged += (_, change) =>

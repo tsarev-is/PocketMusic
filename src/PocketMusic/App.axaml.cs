@@ -56,21 +56,10 @@ public partial class App : Application
     {
         var services = HostServices;
         AvaloniaXamlLoader.Load(this);
-        ApplyScrollNames();
-        UiLanguage.Changed += ApplyScrollNames;
         Motion = new(services.GetService<IMotionPreferences>());
         Theme = new ThemeService(this, services.GetRequiredService<ISettingsStore>(),
             services.GetService<HostAppearance>()?.ApplyTheme, services.GetRequiredService<TimeProvider>());
         if (services.GetService<IFontScale>() is { } font) Typography.Apply(Resources, font);
-    }
-
-    private void ApplyScrollNames()
-    {
-        foreach (var part in new[] { "LineUp", "PageUp", "PageDown", "LineDown", "LineLeft", "PageLeft", "PageRight", "LineRight", "Position" })
-        {
-            var key = "A11y.Scroll" + part;
-            Resources[key] = Strings.ResourceManager.GetString(key, System.Globalization.CultureInfo.CurrentUICulture);
-        }
     }
 
     /// <summary>

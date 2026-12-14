@@ -192,13 +192,18 @@ public sealed class DesignColorTests
         clock.Advance(TimeSpan.FromMilliseconds(400));
         Dispatcher.UIThread.RunJobs();
 
-        var brush = (ISolidColorBrush)application.Resources["Accent"]!;
+        uint Accent(ThemeVariant variant) => application.Resources.TryGetResource("Accent", variant, out var brush) ? ((ISolidColorBrush)brush!).Color.ToUInt32() : 0;
         var palette = new ArtworkPalette(new Swatch(new(1, 0, 0), 1));
-        Assert.That(brush.Color.ToUInt32(), Is.EqualTo(0xff000000 | AccentResolver.Resolve(palette, true).Packed));
-        await theme.ApplyAsync(Appearance.Light);
-        Assert.That(brush.Color.ToUInt32(), Is.EqualTo(0xff000000 | AccentResolver.Resolve(palette, false).Packed));
+        foreach (var appearance in new[] { Appearance.Dark, Appearance.Light })
+        {
+            // The player stays dark in a light app, so both accents are kept whatever the theme is.
+            await theme.ApplyAsync(appearance);
+            Assert.That(Accent(ThemeVariant.Dark), Is.EqualTo(0xff000000 | AccentResolver.Resolve(palette, true).Packed));
+            Assert.That(Accent(ThemeVariant.Light), Is.EqualTo(0xff000000 | AccentResolver.Resolve(palette, false).Packed));
+        }
+
         await theme.SetArtworkEnabledAsync(false);
-        Assert.That(brush.Color.ToUInt32(), Is.EqualTo(0xff000000 | AccentResolver.Default(false).Packed));
+        Assert.That(Accent(ThemeVariant.Light), Is.EqualTo(0xff000000 | AccentResolver.Default(false).Packed));
         Assert.That(shell.Session.IsPlaying, Is.True);
     }
 

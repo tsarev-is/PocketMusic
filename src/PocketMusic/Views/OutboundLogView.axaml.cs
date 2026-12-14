@@ -35,11 +35,6 @@ public partial class OutboundLogView : UserControl
             AutomationProperties.SetAutomationId(heading, HeadingMarker.Prefix + row.HeadingId);
             return heading;
         });
-        Entries.TemplateApplied += (_, args) =>
-        {
-            if (args.NameScope.Find<ScrollViewer>("PART_ScrollViewer") is { } scroller)
-                ScrollIndicator.ShowWhileScrolling(scroller);
-        };
         Loaded += (_, _) => (DataContext as OutboundLogViewModel)?.RefreshCommand.Execute(null);
         Unloaded += (_, _) => (DataContext as OutboundLogViewModel)?.RefreshCommand.Cancel();
     }

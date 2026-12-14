@@ -70,6 +70,30 @@ internal static class Ui
         MinHeight = 56,
     };
 
+    /// <summary>
+    /// A row of a sheet: its label stands level with the heading, its press fill reaches the sides. The chosen one of several values is
+    /// marked by the accent and a check.
+    /// </summary>
+    internal static ItemSurface SheetRow(string label, Action click, bool chosen = false)
+    {
+        var row = Row(label, click);
+        row.Margin = new Thickness(-BottomSheet.Inset, 0);
+        row.Padding = new Thickness(BottomSheet.Inset, 4);
+        if (!chosen)
+            return row;
+
+        var content = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16 };
+        var text = Text(label, "Body", 2);
+        var check = new PmIcon { Text = Icons.Check };
+        content.Place(text, 0);
+        content.Place(check, 1);
+        foreach (var part in new[] { text, check })
+            part.Role(TextBlock.ForegroundProperty, "Accent");
+        row.Content = content;
+        AutomationProperties.SetName(row, string.Format(Strings.ActionState, label, Strings.Controls_Selected));
+        return row;
+    }
+
     internal static CheckBox CheckRow(string label, bool isChecked) => new()
     {
         Content = label,

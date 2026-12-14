@@ -105,7 +105,7 @@ public sealed partial class SearchView
                 break;
             case OnlineScreenState.Hint when _model.Query.Trim() is { Length: >= 3 } query:
                 // A text typed for the collection is enough for a search here, but only a touch sends it.
-                _content.Children.Add(Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, "",
+                _content.Children.Add(NetworkPageParts.Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, "",
                     OnlineSearchTexts.FindQuery(query), () => Run(_model.SubmitAsync)));
                 break;
             case OnlineScreenState.Hint:
