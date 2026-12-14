@@ -128,6 +128,13 @@ public sealed class DownloadsView : Grid
                 _ => new Control(),
             }, supportsRecycling: false),
         };
+        var interaction = new PointerInteraction(_list);
+        interaction.Ended += model.ResumeUpdates;
+        ViewLifetime.While(this, () => model.Interactions.Add(interaction), () =>
+        {
+            model.Interactions.Remove(interaction);
+            model.ResumeUpdates();
+        });
         var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
         if (model.Recheck is { } recheck)
             content.Children.Add(_recheck = WishlistRecheckControls.Header(recheck));

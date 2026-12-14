@@ -15,6 +15,86 @@ namespace PocketMusic.Tests.LibraryUi;
 public sealed partial class LibraryScreenTests
 {
     [AvaloniaTest]
+    public async Task EditingAFilteredPlaylistDropsTheSelectionBeforeShowingAllTracks()
+    {
+        await using var h = Start();
+        var id = await actions.Playlists.CreateAsync("Night", [1, 2]);
+        h.Navigator.Open(new PlaylistRef(id));
+        var page = Screen(h);
+        Rendered(h, "Song 000001");
+        page.Model.Searching = page.Model.Selecting = true;
+        page.Model.Query = "000001";
+        page.Model.Selection.SelectAll();
+
+        page.BeginEdit();
+
+        Assert.That(page.Model.Query, Is.Empty);
+        Assert.That(page.Model.Selecting, Is.False);
+        Assert.That(page.Model.Selection.Count(2), Is.Zero);
+    }
+
+    [AvaloniaTest]
+    public async Task LeavingBeforeTheEditorLoadsKeepsThePlaylistDescription()
+    {
+        await using var h = Start();
+        var id = await actions.Playlists.CreateAsync("Night", [1, 2]);
+        await actions.Playlists.EditAsync(id, "Night", "Late tracks", null);
+        h.Navigator.Open(new PlaylistRef(id));
+        Rendered(h, "Late tracks");
+        var page = Screen(h);
+        var gate = new TaskCompletionSource();
+        page.ReadGate = () => gate.Task;
+        try
+        {
+            page.BeginEdit();
+            h.Click(Button(page, "Готово"));
+            ShellHarness.PumpUntil(() => !page.Model.Editing);
+        }
+        finally { gate.SetResult(); }
+        Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Subtitle, Is.EqualTo("Late tracks"));
+    }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task FinishingAnAddClosesOnlyTheOriginalPicker(bool switchTab)
+    {
+        await using var h = Start();
+        var id = await actions.Playlists.CreateAsync("Night", [1]);
+        h.Navigator.Open(new PlaylistRef(id));
+        var origin = h.Shell.SelectedTab.Stack;
+        var playlist = origin.Top;
+        var expected = playlist;
+        h.Click(Button(Screen(h), "Добавить треки"));
+        var picker = Screen(h);
+        CheckBox? check = null;
+        ShellHarness.PumpUntil(() => (check = Find<CheckBox>(picker, c => c.Tag is ListRow { Id: 2 })) != null);
+        check!.IsChecked = true;
+        using var release = new ManualResetEventSlim();
+        var pending = h.Library.Writer.ExecuteAsync(_ =>
+        {
+            if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+        });
+        try
+        {
+            h.Click(Button(picker, "Добавить (1)"));
+            if (switchTab)
+            {
+                h.Shell.SelectTab(TabId.Home);
+                h.Navigator.Open(new AlbumRef(1));
+                expected = h.Shell.SelectedTab.Stack.Top;
+            }
+            else h.Shell.HandleBack();
+        }
+        finally { release.Set(); }
+        await pending;
+        ShellHarness.RunUntil(() => h.Snackbars.Current?.Text.Contains("Night") == true);
+        Assert.That(h.Shell.SelectedTab.Stack.Top, Is.SameAs(expected));
+        Assert.That(origin.Top, Is.SameAs(playlist));
+        Assert.That(await actions.Playlists.ItemsAsync(id), Has.Count.EqualTo(2));
+    }
+
+    [AvaloniaTest]
     public async Task PlaylistRefreshKeepsTheVisibleOccurrenceOfARepeatedTrack()
     {
         await using var h = Start(48, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute("""

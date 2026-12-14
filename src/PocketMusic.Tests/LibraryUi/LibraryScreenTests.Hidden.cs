@@ -161,6 +161,25 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task UndoReturningTracksRestoresBothAlbumAndIndividualHiding(bool all)
+    {
+        await using var h = OpenAlbum();
+        await h.Library.Commands.HideTracksAsync([4, 7]);
+        await h.Library.Commands.HideReleaseAsync(1);
+        if (all) await actions.UnhideAlbumAsync(1);
+        else await actions.UnhideAsync([4], 1);
+        Assert.That(await actions.Catalogue.IsAlbumHiddenAsync(1), Is.False);
+        Assert.That(Hidden(h), Is.EqualTo(all ? Array.Empty<long>() : new[] { 1L, 7, 10 }));
+
+        h.Snackbars.Activate(h.Snackbars.Current!);
+        ShellHarness.RunUntil(() => Hidden(h).Contains(4));
+        Assert.That(await actions.Catalogue.IsAlbumHiddenAsync(1), Is.True);
+        Assert.That(Hidden(h), Is.EqualTo(new[] { 4L, 7 }));
+    }
+
+    [AvaloniaTest]
     public async Task OneTrackOfAnAlbumHiddenAsAWholeReturnsAlone()
     {
         await using var h = OpenAlbum();

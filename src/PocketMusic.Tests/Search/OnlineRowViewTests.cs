@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Preview;
@@ -64,7 +65,8 @@ public sealed class OnlineRowViewTests
                     Preview = new PreviewController(h.Playback, _previewPlayback, resolver ?? new Resolver(), NullLogger<PreviewController>.Instance);
                     Wishlist = new WishlistStore(h.Library.Writer, h.Library.Time);
                     // The browser the test gives, or one that records what it was asked to open.
-                    actionServices = new ServiceCollection().AddSingleton(browser ?? Links).AddSingleton<INavigator>(h.Navigator).BuildServiceProvider();
+                    actionServices = new ServiceCollection().AddSingleton(browser ?? Links).AddSingleton<INavigator>(h.Navigator)
+                        .AddSingleton(h.Library.Events).BuildServiceProvider();
                     return Actions = new NetworkSearchActions(downloads.Coordinator, Preview, Wishlist, OnlineRig.Create(h.Library, sources), h.Snackbars,
                         actionServices, h.Library.Time);
                 }, configureRoots: (h, _) => h.AddDownloads(new DownloadsViewModel(downloads.Coordinator, h.Navigator, h.Settings)));
@@ -502,6 +504,43 @@ public sealed class OnlineRowViewTests
         scene.Until(() => scene.Actions.StateOf(second).Phase == NetworkPhase.Blocked);
         Assert.That(reads, Has.Count.EqualTo(1));
         Assert.That(scene.Actions.StateOf(first).TrackId, Is.EqualTo(4242));
+    }
+
+    [AvaloniaTest]
+    public async Task TrashingAnImportedTrackLetsSearchDownloadItAgain()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        var (first, second, one, two) = await DownloadPairAsync(scene);
+        await downloads.Store.ApplyAsync(one, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4242 });
+        await downloads.Store.ApplyAsync(two, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4243 });
+        scene.Until(() => scene.Actions.StateOf(first).Phase == NetworkPhase.Done && scene.Actions.StateOf(second).Phase == NetworkPhase.Done);
+
+        scene.Rig.Harness.Library.Events.Raise(new([4242], LibraryChangeKind.Trashed));
+
+        Assert.That(scene.Actions.StateOf(first), Is.EqualTo(NetworkDownloadState.Idle));
+        Assert.That(scene.Actions.StateOf(second).TrackId, Is.EqualTo(4243));
+    }
+
+    [AvaloniaTest]
+    public async Task ReturningToAnOffscreenDownloadDoesNotReviveARemovedTrack()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        var copy = ResultNormalizer.Normalize(Raws.Track("vid00000001", "Creep", "Radiohead"));
+        var card = new TrackCard("first", copy, [], false, new OwnedMark(OwnedState.No));
+        await scene.Actions.DownloadAsync(copy);
+        var id = scene.Actions.StateOf(card).JobId!.Value;
+        await downloads.Store.ApplyAsync(id, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4242 });
+        scene.Rig.Harness.Library.Events.Raise(new([4242], LibraryChangeKind.Deleted));
+
+        scene.Actions.Watch(card);
+        try
+        {
+            scene.Until(() => scene.Actions.StateOf(card).Phase != NetworkPhase.Waiting);
+            Assert.That(scene.Actions.StateOf(card), Is.EqualTo(NetworkDownloadState.Idle));
+        }
+        finally { scene.Actions.Leave(card); }
     }
 
     [AvaloniaTest]

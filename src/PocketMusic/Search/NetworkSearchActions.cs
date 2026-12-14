@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search.Matching;
@@ -94,6 +95,8 @@ public sealed class NetworkSearchActions : IDisposable
     private readonly Dictionary<string, int> _watchers = [];
     private readonly Dictionary<string, DownloadJob> _snapshot = [];
     private readonly Dictionary<string, NetworkDownloadState> _completed = [];
+    private readonly LibraryEvents? _library;
+    private readonly HashSet<long> _removedWhilePending = [];
     private readonly HashSet<string> _pending = [];
     private Task? _refresh;
     private bool _disposed;
@@ -136,6 +139,8 @@ public sealed class NetworkSearchActions : IDisposable
         _messages = messages;
         _services = services;
         _time = time ?? TimeProvider.System;
+        _library = services.GetService<LibraryEvents>();
+        if (_library is not null) _library.Changed += OnLibraryChanged;
         _downloads.Store.Changed += OnStoreChanged;
         _preview.PendingChanged += OnPreviewChanged;
         _preview.Unavailable += OnUnavailable;
@@ -452,6 +457,7 @@ public sealed class NetworkSearchActions : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        if (_library is not null) _library.Changed -= OnLibraryChanged;
         _downloads.Store.Changed -= OnStoreChanged;
         _preview.PendingChanged -= OnPreviewChanged;
         _preview.Unavailable -= OnUnavailable;
@@ -470,6 +476,25 @@ public sealed class NetworkSearchActions : IDisposable
         DownloadState.WaitingForNetwork when job.Reason == DownloadReason.WifiRequired => new NetworkDownloadState(NetworkPhase.Held, null, job.Id),
         _ => new NetworkDownloadState(NetworkPhase.Waiting, null, job.Id),
     };
+
+    private void OnLibraryChanged(object? sender, LibraryChange change) => UiThread.Run(() =>
+    {
+        if (_disposed) return;
+        if (change.Kind is LibraryChangeKind.Restored or LibraryChangeKind.Added)
+        {
+            _removedWhilePending.ExceptWith(change.TrackIds);
+            return;
+        }
+        if (change.Kind is not (LibraryChangeKind.Trashed or LibraryChangeKind.Deleted or LibraryChangeKind.Missing)) return;
+
+        // A job can finish off screen. Its first read on return can be later than the removal.
+        var removed = change.TrackIds.ToHashSet();
+        if (_jobs.Count > 0) _removedWhilePending.UnionWith(removed);
+        var count = _completed.Count;
+        foreach (var (copy, state) in _completed)
+            if (state.TrackId is long id && removed.Contains(id)) _completed.Remove(copy);
+        if (count != _completed.Count) StatesChanged?.Invoke();
+    });
 
     // The store reports from any thread; the jobs and the snapshot belong to the UI thread.
     private void OnStoreChanged() => UiThread.Run(() =>
@@ -518,8 +543,10 @@ public sealed class NetworkSearchActions : IDisposable
                 _pending.Remove(copy);
                 _jobs.Remove(copy);
                 _snapshot.Remove(copy);
-                if (job?.State == DownloadState.Imported) _completed[copy] = StateOf(job);
+                if (job?.State == DownloadState.Imported && (job.TrackId is not long track || !_removedWhilePending.Contains(track)))
+                    _completed[copy] = StateOf(job);
             }
+            if (_jobs.Count == 0) _removedWhilePending.Clear();
             StatesChanged?.Invoke();
         }
     }

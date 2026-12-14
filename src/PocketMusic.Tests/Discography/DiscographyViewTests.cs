@@ -781,6 +781,32 @@ public sealed class DiscographyViewTests
     }
 
     [AvaloniaTest]
+    public async Task SelectingASectionSkipsAnAlbumCompletedSinceItWasShown()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(2);
+        CatalogFixture(rig, [edition]);
+        var artist = new DiscographyArtist(edition.Artist, NetworkId: "UCtest");
+        await rig.Store.SaveOptionsAsync(artist, new(CatalogTests.Nirvana));
+        await using var view = new Screen(rig);
+        var model = view.Pages.Artist(artist);
+        await model.AttachAsync();
+        try
+        {
+            model.EnterSelection();
+            var section = model.Shown;
+            Assert.That(section.Single().Complete, Is.False);
+            await rig.SeedAlbumAsync(edition, 2);
+            await model.RefreshLocalAsync(hydrate: true);
+            Assert.That(model.Rows.Single().Complete, Is.True);
+
+            await model.SelectAllAsync(false, false, section);
+            Assert.That(model.Selected, Is.Empty);
+        }
+        finally { model.Detach(); }
+    }
+
+    [AvaloniaTest]
     public async Task EstimatesContinuePastFailuresAndRememberHowEachAlbumWasSelected()
     {
         await using var rig = await DiscographyRig.CreateAsync();
@@ -1434,6 +1460,23 @@ public sealed class DiscographyViewTests
         });
         Assert.That(view.Controls<Border>().Single(c => c.Name == "DiscographySelectionBar").GetVisualDescendants()
             .OfType<Button>().Any(b => b.Name == "DiscographyConfirmSelection"), Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task AnotherArtistOverridesTheArtistChosenInSearch()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        CatalogTests.ArtistFixtures(rig);
+        var artist = new DiscographyArtist("Nirvana", NetworkId: "UCnirvana");
+        var model = new DiscographyViewModel(artist, rig.Store, rig.Catalog, rig.Downloads, rig.Work.Store,
+            NullLogger<DiscographyViewModel>.Instance, presetMbid: CatalogTests.Nirvana);
+        await model.LoadAsync();
+        Assert.That(model.Catalog?.ArtistMbid, Is.EqualTo(CatalogTests.Nirvana));
+        await model.LoadAsync(chooseAgain: true);
+        await model.ChooseArtistAsync(model.Catalog!.Choices.Single(c => c.Artist.Id == CatalogTests.BritishNirvana));
+
+        Assert.That(model.Catalog?.ArtistMbid, Is.EqualTo(CatalogTests.BritishNirvana));
+        Assert.That((await rig.Store.OptionsAsync(artist)).ArtistMbid, Is.EqualTo(CatalogTests.BritishNirvana));
     }
 
     [AvaloniaTest]

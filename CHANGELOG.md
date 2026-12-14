@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Editing a playlist clears the selection from a search and keeps the description even if you leave right away. The password sheet stays open while a backup is being restored.
 - Hearts, «Никогда» and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
 - A swipe over a track works on the phone again: the areas of the system gestures were looked up inside the row instead of the window.
 - Saved search results show the tracks that were downloaded or removed since.

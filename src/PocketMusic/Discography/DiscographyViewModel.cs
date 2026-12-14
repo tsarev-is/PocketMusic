@@ -360,6 +360,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     internal async Task ChooseArtistAsync(ArtistChoice? chosen)
     {
         await catalog.ChooseArtistAsync(artist, Options, chosen?.Artist.Id);
+        presetMbid = null;
         Rows = [];
         Catalog = null;
         _coverChecks.Clear();
@@ -411,14 +412,17 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     {
         var entering = !Selecting;
         Selecting = true;
-        foreach (var row in section ?? Rows)
+        // A section can outlive a download or a collection refresh.
+        var ids = section?.Select(row => row.Release.Id).ToHashSet();
+        var current = ids is null ? Rows : Rows.Where(row => ids.Contains(row.Release.Id)).ToList();
+        foreach (var row in current)
         {
             if ((onlyAlbums ? CanAutoSelect(row) : !row.Complete && !row.Active && (!ignoreReviews || !row.Review)) &&
                 _selected.Add(row.Release.Id) && (onlyAlbums || ignoreReviews))
                 _excludeReviews.Add(row.Release.Id);
         }
         Changed(entering ? nameof(Selecting) : nameof(Selected));
-        CardsChanged?.Invoke(section ?? Rows);
+        CardsChanged?.Invoke(current);
         return EstimateAsync();
     }
 

@@ -105,6 +105,7 @@ public sealed class SoundCloudDiscographyTests
         Assert.That(catalog.Releases.Select(r => r.Title), Is.EquivalentTo(new[] { "Embrace the Infinity", "Dig Deep (Instrumental)", "Evergreen" }),
             "the releases of the account of the artist, a release the account gives twice once");
         var release = catalog.Releases.Single(r => r.Title == "Evergreen");
+        Assert.That(catalog.Releases.Select(r => r.CoverUrl), Is.All.StartsWith("https://i1.sndcdn.com/"), "every album has its picture");
         Assert.That(release.Id, Is.EqualTo(DiscographyCatalog.SoundCloudPrefix + Evergreen));
 
         var edition = (await rig.Catalog.EditionsAsync(artist, release, null, true, default)).Single();

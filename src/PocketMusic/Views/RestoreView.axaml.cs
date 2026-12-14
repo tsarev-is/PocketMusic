@@ -105,6 +105,7 @@ public partial class RestoreView : UserControl
     {
         switch (e.PropertyName)
         {
+            case nameof(RestoreViewModel.IsBusy):
             case nameof(RestoreViewModel.IsPasswordSheetOpen):
                 SyncPasswordSheet();
                 break;
@@ -145,6 +146,7 @@ public partial class RestoreView : UserControl
 
     private void SyncPasswordSheet()
     {
+        if (_sheet is not null) _sheet.IsEnabled = _viewModel?.IsBusy != true;
         if (_viewModel?.IsPasswordSheetOpen == true)
         {
             if (_sheet is null) ShowPasswordSheet();
@@ -210,7 +212,7 @@ public partial class RestoreView : UserControl
         footer.Children.Add(withoutHistory);
         footer.Children.Add(cancel);
 
-        _sheet = new BottomSheet(header, body, footer);
+        _sheet = new BottomSheet(header, body, footer) { IsEnabled = !viewModel.IsBusy };
         _password.SubmitWith(submit);
         _sheets.Show(_sheet, RestoreButton);
         _password.Focus();

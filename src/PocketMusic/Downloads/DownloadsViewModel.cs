@@ -10,6 +10,8 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.DesignSystem;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Discography;
 using PocketMusic.Library;
 using PocketMusic.Player;
@@ -501,7 +503,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
                 _expanded.Add(row.Id);
             }
 
-            Apply(_snapshot.Values.ToList());
+            Apply(_pendingJobs ?? _snapshot.Values.ToArray());
         }
         else
         {
@@ -895,7 +897,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private void OnComparing(bool comparing) => UiThread.Run(() =>
     {
         _comparing = comparing;
-        Apply(_snapshot.Values.ToArray());
+        Apply(_pendingJobs ?? _snapshot.Values.ToArray());
     });
 
     internal sealed record ReviewHeading
@@ -1032,9 +1034,24 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         Apply(jobs);
     }
 
+    // Two tabs can show the same downloads. Keep only the latest update until the finger lifts.
+    internal HashSet<PointerInteraction> Interactions { get; } = [];
+    private IReadOnlyList<DownloadJob>? _pendingJobs;
+
+    internal void ResumeUpdates()
+    {
+        if (_pendingJobs != null) Apply(_pendingJobs);
+    }
+
     private void Apply(IReadOnlyList<DownloadJob> jobs)
     {
         if (_disposed) return;
+        if (Interactions.Any(interaction => interaction.IsActive))
+        {
+            _pendingJobs = jobs;
+            return;
+        }
+        _pendingJobs = null;
         var previous = _snapshot;
         _snapshot = jobs.ToDictionary(j => j.Id);
         var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
@@ -1080,7 +1097,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             _rows.Remove(gone);
         }
 
-        Reconcile(items);
+        KeyedRows.Apply(Items, items, item => item, Equals);
         // A copy whose time to decide is over only says so: there is nothing to check any more.
         AttentionCount = DownloadAggregation.CountForOwner(jobs) + _reviews.Count(review => review.Status.State != "expired") + _finds.Count;
         var tracks = jobs.Where(j => j.IsWorkItem).ToList();
@@ -1093,33 +1110,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         if (_jobToReveal is not null)
         {
             RevealRequested?.Invoke();
-        }
-    }
-
-    private void Reconcile(List<object> next)
-    {
-        // Only the changed middle of the list is replaced, so a change of one row does not rebuild a long open playlist.
-        var common = Math.Min(next.Count, Items.Count);
-        var prefix = 0;
-        while (prefix < common && ReferenceEquals(Items[prefix], next[prefix]) || prefix < common && Equals(Items[prefix], next[prefix]))
-        {
-            prefix++;
-        }
-
-        var suffix = 0;
-        while (suffix < common - prefix && Equals(Items[Items.Count - 1 - suffix], next[next.Count - 1 - suffix]))
-        {
-            suffix++;
-        }
-
-        for (var i = Items.Count - suffix - 1; i >= prefix; i--)
-        {
-            Items.RemoveAt(i);
-        }
-
-        for (var i = prefix; i < next.Count - suffix; i++)
-        {
-            Items.Insert(i, next[i]);
         }
     }
 
@@ -1139,7 +1129,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         }
 
         var due = next - now + TimeSpan.FromSeconds(1);
-        _expiry = _time.CreateTimer(_ => UiThread.Run(() => Apply(_snapshot.Values.ToList())), null, due, Timeout.InfiniteTimeSpan);
+        _expiry = _time.CreateTimer(_ => UiThread.Run(() => Apply(_pendingJobs ?? _snapshot.Values.ToArray())), null, due, Timeout.InfiniteTimeSpan);
     }
 
     private void AddRow(List<object> items, HashSet<long> seen, DownloadJob job, ILookup<long, DownloadJob> children, int depth)

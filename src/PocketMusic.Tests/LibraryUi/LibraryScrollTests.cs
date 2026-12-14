@@ -271,17 +271,17 @@ public sealed partial class LibraryScreenTests
         {
             // Begin on a numbered track, below the album header's playback buttons.
             scroll.Offset = new Vector(0, scroll.Viewport.Height);
-            TrackRow? target = null;
+            // Render the new offset before checking a row. The previous viewport can still accept a hit.
+            h.Pump();
             ShellHarness.RunUntil(() =>
             {
-                target = list.GetVisualDescendants().OfType<TrackRow>().FirstOrDefault(row => row.IsEffectivelyVisible &&
+                var target = list.GetVisualDescendants().OfType<TrackRow>().FirstOrDefault(row => row.IsEffectivelyVisible &&
                     row.Tag is ListRow && h.BoundsInWindow(row).Center.Y > bounds.Center.Y && h.BoundsInWindow(row).Center.Y < bounds.Bottom);
-                return target is not null;
+                if (target is null) return false;
+                point = h.BoundsInWindow(target).Center;
+                var hit = h.Window.GetVisualsAt(point, v => v is InputElement { IsHitTestVisible: true }).FirstOrDefault();
+                return hit is not null && (hit == target || target.IsVisualAncestorOf(hit));
             });
-            h.Pump();
-            point = h.BoundsInWindow(target!).Center;
-            var hit = h.Window.GetVisualsAt(point, v => v is InputElement { IsHitTestVisible: true }).FirstOrDefault();
-            Assert.That(hit is not null && (hit == target || target!.IsVisualAncestorOf(hit)), Is.True, "The swipe starts on a numbered track.");
             Assert.That(scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y, Is.GreaterThan(scroll.Viewport.Height));
         }
         Fling(h.Window, point);

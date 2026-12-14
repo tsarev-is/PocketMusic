@@ -291,7 +291,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
     [RelayCommand]
     private Task RestoreWithoutHistoryAsync()
     {
-        if (_passwordFor is not { } item)
+        if (IsBusy || _passwordFor is not { } item)
         {
             return Task.CompletedTask;
         }
@@ -312,8 +312,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
     [RelayCommand]
     private void CancelPassword()
     {
-        IsPasswordSheetOpen = false;
-        PasswordError = null;
+        if (IsPasswordSheetOpen) HandleBack();
     }
 
     [RelayCommand]

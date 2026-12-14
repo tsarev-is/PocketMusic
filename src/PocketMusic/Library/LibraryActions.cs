@@ -540,11 +540,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal async Task UnhideAsync(IReadOnlyList<long> ids, long? release)
     {
         if (ids.Count == 0) return;
-        var whole = release is long id && await catalogue.IsAlbumHiddenAsync(id);
-        if (whole) await commands.HideTracksAsync([.. (await catalogue.List(HiddenOf(release!.Value)).IdsAsync()).Except(ids)]);
-        await commands.UnhideTracksAsync(ids);
-        if (whole) await commands.UnhideReleaseAsync(release!.Value);
-        Notice(ids.Count == 1 ? Strings.SettingsReturned : Counted("Library.TracksReturned", ids.Count), new(() => commands.HideTracksAsync(ids)));
+        var undo = await commands.UnhideWithUndoAsync(ids, release);
+        Notice(ids.Count == 1 ? Strings.SettingsReturned : Counted("Library.TracksReturned", ids.Count), undo);
     }
 
     private static string Counted(string key, int tracks) => Loc.Format(Loc.Plural(key).Form(tracks), Nouns.Track.Count(tracks));

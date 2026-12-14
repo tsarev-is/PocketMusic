@@ -43,7 +43,14 @@ internal sealed class AlphabetScrubber : Grid
         list.Margin = new(0, 0, RailWidth, 0);
         void Move(double y)
         {
-            var i = Math.Clamp((int)(y / Math.Max(1, rail.Bounds.Height) * keys.Length), 0, keys.Length - 1);
+            // Interpolate between the buckets at the two nearest label centers.
+            var count = rail.Children.Count;
+            var position = Math.Clamp(y / Math.Max(1, rail.Bounds.Height), 0, 1);
+            var row = Math.Clamp(position * count - .5, 0, count - 1);
+            var start = (int)row;
+            var first = Bucket(start, count);
+            var last = Bucket(Math.Min(start + 1, count - 1), count);
+            var i = count == 1 ? (int)Math.Round(position * (keys.Length - 1)) : first + (int)Math.Round((row - start) * (last - first));
             var top = y - bubble.Height / 2;
             if (Parent is Control viewport && rail.TranslatePoint(default, viewport) is { } origin)
                 top = Math.Clamp(top, -origin.Y, Math.Max(0, viewport.Bounds.Height - bubble.Height) - origin.Y);
@@ -56,6 +63,9 @@ internal sealed class AlphabetScrubber : Grid
         rail.PointerReleased += (_, e) => e.Pointer.Capture(null);
         rail.PointerCaptureLost += (_, _) => { held = false; index = -1; bubble.IsVisible = false; };
     }
+
+    private int Bucket(int row, int count) => count == 1 ? (int)Math.Round((keys.Length - 1) * .5) : row * (keys.Length - 1) / (count - 1);
+
     protected override Size MeasureOverride(Size availableSize)
     {
         var lineHeight = Math.Max(16, sample.FontSize * 1.5);
@@ -68,7 +78,7 @@ internal sealed class AlphabetScrubber : Grid
             rail.Rows = count;
             for (int i = 0; i < count; i++)
             {
-                var key = keys[i * (keys.Length - 1) / Math.Max(1, count - 1)];
+                var key = keys[Bucket(i, count)];
                 var label = Ui.Text(key, "Caption");
                 label.HorizontalAlignment = HorizontalAlignment.Center;
                 label.VerticalAlignment = VerticalAlignment.Center;

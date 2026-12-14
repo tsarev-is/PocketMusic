@@ -208,6 +208,25 @@ public sealed class DesignColorTests
     }
 
     [AvaloniaTest]
+    public void TheThemeDoesNotKeepAScreenThatNeverAttached()
+    {
+        var service = ((App)Application.Current!).Theme;
+        var screen = CreateHeader(service);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.That(screen.IsAlive, Is.False);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference CreateHeader(ThemeService theme)
+        {
+            var header = new StackPanel();
+            theme.ForScreen(header);
+            return new WeakReference(header);
+        }
+    }
+
+    [AvaloniaTest]
     public async Task ScreenAndAppAccentsFollowThemeAndPreferenceInPlace()
     {
         var app = (App)Application.Current!;
