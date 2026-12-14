@@ -153,7 +153,7 @@ public sealed class ArtistMergeTests
             [new(1, 1, 1, "Opening", 120000, VideoId: "video")]);
         var job = new DownloadJob { Artist = "Splean", Album = "Live", Discography = new DiscographyJob(edition, 1) };
         var jobs = new DownloadJobStore(_lib.Writer, _lib.Time, _lib.Log.For<DownloadJobStore>());
-        Assert.That(await jobs.FindEditionTrackAsync(job), Is.EqualTo(track.TrackId));
+        Assert.That(await jobs.FindEditionTrackAsync(job), Is.EqualTo((track.TrackId, false)));
         Assert.That(await jobs.HasPublishedCoverAsync(job, edition, default), Is.True);
 
         await _lib.Writer.ExecuteAsync(c => c.Execute("""

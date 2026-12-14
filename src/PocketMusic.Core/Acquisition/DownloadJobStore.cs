@@ -707,7 +707,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     {
         var item = request.Item;
         if (item.Discography is { Position: not null } job)
-            return FindEditionTrack(c, job.TrackDetails, job.Edition ?? parentEdition, item.SourceId is { } sourceId ? item.Source + ":" + sourceId : null) ??
+            return FindEditionTrack(c, job.TrackDetails, job.Edition ?? parentEdition, item.SourceId is { } sourceId ? item.Source + ":" + sourceId : null).TrackId ??
                 (item.ExistingTrackId is { } known && c.Scalar<long>("""
                     SELECT EXISTS(SELECT 1 FROM track t JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
                         WHERE t.id=@id AND t.state='active' AND f.publish_state='published')
