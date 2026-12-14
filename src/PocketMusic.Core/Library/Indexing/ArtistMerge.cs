@@ -219,13 +219,20 @@ internal static class ArtistMerge
         c.Execute($"UPDATE taste_signal SET target_id=@to WHERE {ofOther}", ("@from", from), ("@to", to));
         if (c.Execute($"UPDATE OR IGNORE feedback SET target_id=@to WHERE {ofOther}", ("@from", from), ("@to", to)) > 0) return;
         var keeps = c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM artist_name WHERE artist_id=@from AND never_at IS NOT NULL)", ("@from", from)) != 0;
-        if (keeps && neverBefore is null) return;
+        if (neverBefore is null && (keeps || OfThis() != 0)) return;
         c.Execute("""
             INSERT OR IGNORE INTO feedback(target_type,target_id,kind,created_at_utc,surface)
                 SELECT target_type,@to,kind,coalesce(@at,created_at_utc),surface FROM feedback WHERE target_type='artist' AND target_id=@from AND kind='never'
             """, ("@from", from), ("@to", to), ("@at", neverBefore));
-        if (!keeps && neverBefore is not null)
+        if (!keeps && neverBefore is not null && OfThis() == 0)
             c.Execute("DELETE FROM feedback WHERE target_type='artist' AND target_id=@from AND kind='never'", ("@from", from));
+
+        // The track that played tells that the artist who stays was meant.
+        long OfThis() => c.Scalar<long>("""
+            SELECT EXISTS(SELECT 1 FROM feedback WHERE target_type='artist' AND target_id=@from AND kind='never'
+                AND context_track_id IN (SELECT t.id FROM track t JOIN recording_artist ra ON ra.recording_id=t.recording_id WHERE ra.artist_id=@from)
+                AND context_track_id NOT IN (SELECT t.id FROM track t JOIN recording_artist ra ON ra.recording_id=t.recording_id WHERE ra.artist_id=@to))
+            """, ("@from", from), ("@to", to));
     }
 
     private static void MoveCredits(SqliteConnection c, long from, long to, string? norm)
