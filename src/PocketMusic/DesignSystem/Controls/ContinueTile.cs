@@ -24,5 +24,6 @@ public sealed class ContinueTile : MediaCard
         row.Place(Cover, 0);
         row.Place(wrap ? Ui.Paragraph(title) : Ui.Text(title, "Body", 2), 1);
         Content = row;
+        KeepPicture();
     }
 }

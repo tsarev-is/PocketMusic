@@ -23,6 +23,7 @@ internal sealed class EditionCard : MediaCard
         Tag = state;
         Width = wide ? double.NaN : Edge;
         MinHeight = wide ? Edge : ReservedHeight;
+        KeepPicture();
         VerticalContentAlignment = VerticalAlignment.Top;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var (caption, glyph, tint, description) = Look(state);
@@ -177,6 +178,7 @@ internal sealed class RadioCard : Grid
                 },
             },
         };
+        body.KeepPicture();
         body.Click += (_, _) => open();
         var button = Ui.IconButton(Icons.PlayArrow, Strings.Recommendations_PlayMyRadio, play);
         button.Role(Button.BackgroundProperty, "Accent");

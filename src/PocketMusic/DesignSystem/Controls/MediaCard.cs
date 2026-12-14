@@ -1,3 +1,5 @@
+using Avalonia.Media;
+
 namespace PocketMusic.DesignSystem.Controls;
 
 /// <summary>
@@ -13,4 +15,10 @@ public class MediaCard : ItemSurface
         Classes.Add("card");
         if (useSurface) this.Role(BackgroundProperty, "Surface.Card");
     }
+
+    /// <summary>
+    /// Draws the card once into a picture of its own: a page of many cards then moves as a few pictures. A card is a rounded cover under
+    /// gradients and texts, and all of it would be drawn again in every frame of a fling.
+    /// </summary>
+    internal void KeepPicture() => CacheMode = new BitmapCache();
 }

@@ -393,6 +393,7 @@ public sealed partial class HomeView : Grid
         var clock = Ui.Service<TimeProvider>() ?? TimeProvider.System;
         var card = new AlbumCard(album.Title, album.AlbumArtist, DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock);
         if (_large) card.WrapLabels();
+        card.KeepPicture();
         AutomationProperties.SetName(card, Loc.Format(Strings.Home_AlbumCard, album.Title, album.AlbumArtist) +
             (TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock.GetUtcNow()) ? ", " + Strings.Home_New : ""));
         card.Cover.Fallback = ArtworkPlaceholders.ForRelease(album.Id);
