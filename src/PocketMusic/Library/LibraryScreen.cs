@@ -177,7 +177,7 @@ public sealed partial class LibraryScreen : Grid
         DetachedFromVisualTree += (_, _) =>
         {
             var anchor = Anchor();
-            model.AnchorId = anchor?.Row.Id;
+            model.AnchorId = anchor is { } at ? model.RowId(at.Row) : null;
             model.AnchorSpec = anchor?.Spec;
             smartWatch?.Dispose();
             smartWatch = null;
@@ -700,8 +700,8 @@ public sealed partial class LibraryScreen : Grid
             // Do not change the collection under a moving finger or interrupt an inertial scroll.
             if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
             var anchor = preserve ? Anchor() : null;
-            anchorId = anchor?.Row.Id ?? anchorId;
-            var position = anchorId is long id ? await items.IndexOfRowAsync(anchor?.Spec ?? anchorSpec ?? spec, id) : -1;
+            if (anchor is { } at) anchorId = model.RowId(at.Row);
+            var position = anchorId is long id ? await items.IndexOfRowAsync(anchor?.Spec ?? anchorSpec ?? spec, id, model.EditablePlaylist) : -1;
             if (generation != version) return;
             if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
             if (info != null) title.Text = info.Title;

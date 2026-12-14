@@ -15,6 +15,33 @@ namespace PocketMusic.Tests.LibraryUi;
 public sealed partial class LibraryScreenTests
 {
     [AvaloniaTest]
+    public async Task PlaylistRefreshKeepsTheVisibleOccurrenceOfARepeatedTrack()
+    {
+        await using var h = Start(48, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO playlist(id,name,name_norm,kind) VALUES(1,'Night','night','imported');
+            INSERT INTO playlist_item(entry_id,playlist_id,pos,track_id)
+                SELECT id,1,id,1 FROM track;
+            """)).GetAwaiter().GetResult());
+        h.Navigator.Open(new PlaylistRef(1));
+        Rendered(h, "Song 000001");
+        h.View.FinishTransitions();
+        var page = Screen(h);
+        var list = Find<ListBox>(page, _ => true)!;
+        list.ScrollIntoView(30);
+        h.Pump();
+        ShellHarness.RunUntil(() => page.Quiet);
+        long? FirstEntry() => list.GetVisualDescendants().OfType<TrackRow>()
+            .Where(row => h.BoundsInWindow(row).Bottom > h.BoundsInWindow(list).Top)
+            .OrderBy(row => h.BoundsInWindow(row).Top)
+            .Select(row => (row.Tag as ListRow)?.PlaylistEntryId).FirstOrDefault();
+        var before = FirstEntry();
+        Assert.That(before, Is.GreaterThan(5));
+        page.RefreshCatalogue();
+        ShellHarness.RunUntil(() => page.Quiet);
+        Assert.That(FirstEntry(), Is.EqualTo(before));
+    }
+
+    [AvaloniaTest]
     [TestCase(true)]
     [TestCase(false)]
     public async Task RepeatedPlaylistTracksKeepTheirOwnPositionAndRemoval(bool play)

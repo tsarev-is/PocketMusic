@@ -31,7 +31,7 @@ public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = 
     /// </summary>
     public bool Smart { get; internal set; }
     internal bool EditablePlaylist => Target is PlaylistRef && !Generated && !Smart;
-    internal long SelectionId(ListRow row) => EditablePlaylist ? row.PlaylistEntryId ?? row.Id : row.Id;
+    internal long RowId(ListRow row) => EditablePlaylist ? row.PlaylistEntryId ?? row.Id : row.Id;
     public bool Editing { get; internal set; }
 
     /// <summary>

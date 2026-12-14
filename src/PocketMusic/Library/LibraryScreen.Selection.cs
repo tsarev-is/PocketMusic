@@ -24,7 +24,7 @@ public sealed partial class LibraryScreen
         var check = new CheckBox
         {
             Content = label,
-            IsChecked = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(model.SelectionId(row))),
+            IsChecked = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(model.RowId(row))),
             IsEnabled = !disabled,
             MinHeight = 64,
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -38,7 +38,7 @@ public sealed partial class LibraryScreen
             {
                 if (check.IsChecked == true) picked.Add(row.Id); else picked.Remove(row.Id);
             }
-            else model.Selection.Toggle(model.SelectionId(row));
+            else model.Selection.Toggle(model.RowId(row));
             BuildBottom(model.MakeSpec(), totals);
         };
         return check;
@@ -101,13 +101,13 @@ public sealed partial class LibraryScreen
         {
             var page = await source.GetPageAsync(i / 200 * 200);
             if (source != main || !model.Selecting) return;
-            if (i % 200 < page.Count) model.Selection.Include(model.SelectionId(page[i % 200]));
+            if (i % 200 < page.Count) model.Selection.Include(model.RowId(page[i % 200]));
         }
         syncingChecks = true;
         try
         {
             foreach (var check in list.GetVisualDescendants().OfType<CheckBox>())
-                if (check.Tag is ListRow row) check.IsChecked = model.Selection.Contains(model.SelectionId(row));
+                if (check.Tag is ListRow row) check.IsChecked = model.Selection.Contains(model.RowId(row));
         }
         finally { syncingChecks = false; }
         BuildBottom(model.MakeSpec(), totals);
