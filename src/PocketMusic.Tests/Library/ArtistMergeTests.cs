@@ -355,6 +355,30 @@ public sealed class ArtistMergeTests
     }
 
     [Test]
+    public async Task DiscographyChoicesFollowAMergeButNotAReusedArtistId()
+    {
+        await using var metadata = MetadataRig.Over(_lib);
+        var store = new DiscographyStore(_lib.Writer, _lib.Events, metadata.Rewriter);
+        await Add(1, "Сплин", "A");
+        await Add(2, "Splean");
+        var kept = _lib.Count("SELECT id FROM artist WHERE name='Сплин'");
+        var gone = _lib.Count("SELECT id FROM artist WHERE name='Splean'");
+        await store.SaveOptionsAsync(new("Splean", gone), new("chosen"));
+
+        await Aliases("A", "Splean");
+        Assert.That((await store.OptionsAsync(new("Сплин", kept))).ArtistMbid, Is.EqualTo("chosen"));
+        var orphan = await _lib.Writer.ExecuteAsync(c => c.Insert("INSERT INTO artist(name,name_norm,sort_name) VALUES('Other','other','other')"));
+        Assert.That(orphan, Is.EqualTo(gone));
+        Assert.That((await store.OptionsAsync(new("Other", orphan))).ArtistMbid, Is.Null);
+
+        await store.SaveOptionsAsync(new("Other", orphan), new("other"));
+        await _lib.Writer.ExecuteAsync(c => LibraryIndexer.Cleanup(c, null));
+        await Add(3, "New");
+        Assert.That(_lib.Count("SELECT id FROM artist WHERE name='New'"), Is.EqualTo(orphan));
+        Assert.That((await store.OptionsAsync(new("New", orphan))).ArtistMbid, Is.Null);
+    }
+
+    [Test]
     public async Task ADeletedOrJoinedArtistLeavesNothingToTheNextOne()
     {
         await Add(1, "Сплин", "A");

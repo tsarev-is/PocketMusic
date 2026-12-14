@@ -258,6 +258,7 @@ internal static class ArtistMerge
                 """, ("@from", from), ("@to", to));
         }
         ArtistAlbums.Combine(c, from, to);
+        Acquisition.Discography.DiscographyStore.MergeArtistPreferences(c, from, to);
         MoveReferences(c, "artist", from, to);
         MoveCredits(c, from, to, null);
         c.Execute("""

@@ -713,6 +713,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
             """);
 
         // Artist IDs can be reused by the next insert: the next artist must not get what belonged to the one that is gone.
+        if (removedArtists > 0)
+            Acquisition.Discography.DiscographyStore.RemoveOrphanPreferences(c);
         if (removedArtists > 0 && JointCredits.Available(c))
         {
             const string gone = "LIKE 'local:%' AND NOT EXISTS (SELECT 1 FROM artist WHERE id=CAST(substr({0},7) AS INTEGER))";
