@@ -429,8 +429,11 @@ public sealed partial class LibraryScreen
         {
             if (!keptRows.TryGetValue("playlistEditor", out var editor))
             {
+                var version = generation;
+                var artwork = await Mosaic(info, 128);
+                if (version != generation) return;
                 var fields = new StackPanel();
-                AddEditor(fields, info, await Mosaic(info, 128));
+                AddEditor(fields, info, artwork);
                 editor = (info.Id, fields);
                 keptRows["playlistEditor"] = editor;
             }
@@ -756,8 +759,12 @@ public sealed partial class LibraryScreen
 
     internal void BeginEdit()
     {
+        model.Selecting = false;
+        model.Selection.Clear();
+        bottom.Content = null;
         model.Editing = true;
         model.Searching = false; model.Query = "";
+        query.SetText("");
         BuildTop(); Reload();
     }
 
@@ -820,18 +827,18 @@ public sealed partial class LibraryScreen
 
     private async Task SaveEdit(bool validate)
     {
-        if (owner is not { } info || !model.Editing) return;
-        var name = nameField?.Text?.Trim();
+        if (owner is not { } info || !model.Editing || nameField == null || descriptionField == null) return;
+        var name = nameField.Text?.Trim();
         if (string.IsNullOrEmpty(name))
         {
             if (validate)
             {
-                if (nameField != null) nameField.Text = info.Title;
+                nameField.Text = info.Title;
                 actions.Notice(Strings.LibEmptyNameRejected);
             }
             name = info.Title;
         }
-        var desc = descriptionField?.Text ?? "";
+        var desc = descriptionField.Text ?? "";
         if (info.Title == name && info.Subtitle == desc) return;
         owner = info with { Title = name, Subtitle = desc };
         metadataWrites++;
@@ -843,6 +850,7 @@ public sealed partial class LibraryScreen
     {
         await SaveEdit(true);
         model.Editing = false;
+        nameField = descriptionField = null;
         keptRows.Remove("playlistEditor");
         BuildTop();
         Reload();

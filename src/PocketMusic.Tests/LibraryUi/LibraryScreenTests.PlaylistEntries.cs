@@ -15,6 +15,46 @@ namespace PocketMusic.Tests.LibraryUi;
 public sealed partial class LibraryScreenTests
 {
     [AvaloniaTest]
+    public async Task EditingAFilteredPlaylistDropsTheSelectionBeforeShowingAllTracks()
+    {
+        await using var h = Start();
+        var id = await actions.Playlists.CreateAsync("Night", [1, 2]);
+        h.Navigator.Open(new PlaylistRef(id));
+        var page = Screen(h);
+        Rendered(h, "Song 000001");
+        page.Model.Searching = page.Model.Selecting = true;
+        page.Model.Query = "000001";
+        page.Model.Selection.SelectAll();
+
+        page.BeginEdit();
+
+        Assert.That(page.Model.Query, Is.Empty);
+        Assert.That(page.Model.Selecting, Is.False);
+        Assert.That(page.Model.Selection.Count(2), Is.Zero);
+    }
+
+    [AvaloniaTest]
+    public async Task LeavingBeforeTheEditorLoadsKeepsThePlaylistDescription()
+    {
+        await using var h = Start();
+        var id = await actions.Playlists.CreateAsync("Night", [1, 2]);
+        await actions.Playlists.EditAsync(id, "Night", "Late tracks", null);
+        h.Navigator.Open(new PlaylistRef(id));
+        Rendered(h, "Late tracks");
+        var page = Screen(h);
+        var gate = new TaskCompletionSource();
+        page.ReadGate = () => gate.Task;
+        try
+        {
+            page.BeginEdit();
+            h.Click(Button(page, "Готово"));
+            ShellHarness.PumpUntil(() => !page.Model.Editing);
+        }
+        finally { gate.SetResult(); }
+        Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Subtitle, Is.EqualTo("Late tracks"));
+    }
+
+    [AvaloniaTest]
     public async Task PlaylistRefreshKeepsTheVisibleOccurrenceOfARepeatedTrack()
     {
         await using var h = Start(48, arrange: shell => shell.Library.Writer.ExecuteAsync(c => c.Execute("""
