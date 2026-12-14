@@ -94,6 +94,76 @@ public sealed class OnlineSearchViewTests
     // Triggers
 
     [AvaloniaTest]
+    public async Task EditingInTheCollectionDropsOnlineResultsWithoutSendingAnotherRequest()
+    {
+        await using var s = new Setup(src => src.Results = Found);
+        await s.Model.SubmitAsyncWith("radiohead");
+        Assert.That(s.Model.Online!.HasCards, Is.True);
+
+        await s.Model.SelectModeAsync(SearchMode.Collection);
+        await s.TypeAsync("portishead");
+        await s.Model.SelectModeAsync(SearchMode.FindAndDownload);
+
+        Assert.That(s.Model.OnlineState, Is.EqualTo(OnlineScreenState.Hint));
+        Assert.That(s.Model.Online, Is.Null);
+        Assert.That(s.Source.Calls, Has.Count.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public async Task ADelayedAnswerDuringTheTypingPauseCannotBeShownOrSavedWithTheNewText()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var s = new Setup(src => { src.Gate = gate; src.Results = Found; },
+            session: handle => new(handle.Library.Writer, handle.Library.Time));
+        var search = s.Model.SubmitAsyncWith("radiohead");
+        s.Until(() => s.Source.Calls.Count > 0);
+        var typing = s.TypeAsync("portishead");
+        gate.SetResult();
+        await search;
+        s.Model.SaveSession();
+        var library = s.Rig.Harness.Library;
+        s.Until(() => library.Count("SELECT count(*) FROM search_session WHERE query='portishead'") == 1);
+        Assert.That((await new SearchSessionStore(library.Writer, library.Time).LoadAsync())!.Results, Is.Null);
+        Assert.That(s.Model.Online, Is.Null);
+        s.WaitPause();
+        await typing;
+        Assert.That(s.Model.Online!.Query, Is.EqualTo("portishead"));
+    }
+
+    [AvaloniaTest]
+    public async Task SwitchingModesSettlesAnInterruptedSearchAndKeepsItsCards()
+    {
+        var slow = new FakeSource { Id = "Other", DisplayName = "Other", Gate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using var s = new Setup(src => src.Results = Found, extra: slow);
+        var search = s.Model.SubmitAsyncWith("radiohead");
+        s.Until(() => s.Model.Online is { Searching: true, HasCards: true });
+        await s.Model.SelectModeAsync(SearchMode.Collection);
+        slow.Gate.SetResult();
+        await search;
+        await s.Model.SelectModeAsync(SearchMode.FindAndDownload);
+
+        Assert.That(s.Model.Online, Is.Not.Null);
+        Assert.That(s.Model.Online!.Searching, Is.False);
+        Assert.That(s.Model.Online.HasCards, Is.True);
+        Assert.That(s.Source.Calls, Has.Count.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public async Task RestoringAMismatchedSessionKeepsOnlyTheField()
+    {
+        await using var original = new Setup(src => src.Results = Found);
+        await original.Model.SubmitAsyncWith("radiohead");
+        var library = original.Rig.Harness.Library;
+        var store = new SearchSessionStore(library.Writer, library.Time);
+        await store.SaveAsync(new("portishead", "Tracks", 360, original.Model.Online));
+
+        await using var reopened = new Setup(session: _ => store);
+        reopened.Until(() => reopened.Model.Query == "portishead");
+        Assert.That(reopened.Model.Online, Is.Null);
+        Assert.That(reopened.Source.Calls, Is.Empty);
+    }
+
+    [AvaloniaTest]
     public async Task Typing_SendsOneRequestWhenTheTypingStopsForHalfASecond()
     {
         await using var s = new Setup(src => src.Results = Found);

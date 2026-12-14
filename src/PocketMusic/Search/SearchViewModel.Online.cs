@@ -287,7 +287,11 @@ public sealed partial class SearchViewModel
         _debounce?.Cancel();
         _onlineCancellation?.Cancel();
         if (mode == SearchMode.Collection)
+        {
             ClearMusicLink();
+            if (_online is { Searching: true } partial)
+                _online = partial.HasCards ? partial.Settled() : null;
+        }
         Mode = mode;
         OnPropertyChanged(nameof(Chip));
         _settings?.Set(ModeKey, mode.ToString());
@@ -471,12 +475,19 @@ public sealed partial class SearchViewModel
         _onlineCancellation?.Cancel();
     }
 
-    internal void ResetOnline()
+    private void InvalidateOnline()
     {
         _debounce?.Cancel();
         _onlineCancellation?.Cancel();
         _noNetwork = false;
         _online = null;
+        _artworkIntent = null;
+        RestoredAnchor = null;
+    }
+
+    internal void ResetOnline()
+    {
+        InvalidateOnline();
         Link = null;
         NotifyOnline();
         SaveSession();
@@ -486,10 +497,7 @@ public sealed partial class SearchViewModel
     internal void UnsentOnline()
     {
         _searchIntent = null;
-        _debounce?.Cancel();
-        _onlineCancellation?.Cancel();
-        _noNetwork = false;
-        _online = null;
+        InvalidateOnline();
         Link = DownloadLinks.Extract(Query).FirstOrDefault();
         if (Link?.Music is { } music)
             BeginMusicLink(music);
@@ -499,8 +507,6 @@ public sealed partial class SearchViewModel
 
     private Task EditOnlineQuery(string text, SearchInput input)
     {
-        _debounce?.Cancel();
-        _noNetwork = false;
         Link = DownloadLinks.Extract(text).FirstOrDefault();
         if (Link?.Music is { } music)
         {
@@ -510,8 +516,6 @@ public sealed partial class SearchViewModel
         if (Link is not null || input != SearchInput.Typed || text.Trim().Length < 3)
         {
             // Short, pasted or an address: nothing is sent (an address gets its own card).
-            _onlineCancellation?.Cancel();
-            _online = null;
             NotifyOnline();
             SaveSession();
             return Task.CompletedTask;
@@ -519,12 +523,13 @@ public sealed partial class SearchViewModel
 
         NotifyOnline();
         ScheduleSessionSave();
-        var pause = _debounce = new CancellationTokenSource();
-        return SendAfterPauseAsync(text, pause.Token);
+        return SendAfterPauseAsync(text);
     }
 
-    private async Task SendAfterPauseAsync(string text, CancellationToken token)
+    private async Task SendAfterPauseAsync(string text)
     {
+        using var pause = _debounce = new CancellationTokenSource();
+        var token = pause.Token;
         try
         {
             await Task.Delay(TypingPause, _clock, token);
@@ -532,6 +537,11 @@ public sealed partial class SearchViewModel
         catch (OperationCanceledException)
         {
             return;
+        }
+        finally
+        {
+            if (_debounce == pause)
+                _debounce = null;
         }
 
         // The pause ended, but the owner may have switched the mode or changed the text while the continuation waited: the text that
@@ -602,25 +612,22 @@ public sealed partial class SearchViewModel
         }
 
         var openedFrom = _searchIntent is { } current && current.Query == query ? current.OpenedFrom : null;
-        _debounce?.Cancel();
-        _onlineCancellation?.Cancel();
+        InvalidateOnline();
         if (!search.HasNetwork)
         {
             // Nothing is sent without a network; the collection stays usable.
             search.ReportOffline();
             _noNetwork = true;
-            _online = null;
             NotifyOnline();
             SaveSession();
             return;
         }
 
-        _noNetwork = false;
         Link = null;
         _artworkIntent = intent;
-        var cancellation = _onlineCancellation = new CancellationTokenSource();
-        _online = null;
-        RestoredAnchor = null;
+        // The source identifies this request even when the owner edits the text and then changes it back.
+        var field = Query;
+        using var cancellation = _onlineCancellation = new CancellationTokenSource();
         // The filters belong to the results of one search.
         _filter = ResultFilter.None;
         using var opening = _albumOpening = target?.Kind == MusicLinkKind.Album
@@ -631,7 +638,7 @@ public sealed partial class SearchViewModel
             var checkedAlbums = new HashSet<string>(StringComparer.Ordinal);
             await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token, openedFrom))
             {
-                if (cancellation != _onlineCancellation || cancellation.IsCancellationRequested)
+                if (cancellation != _onlineCancellation || cancellation.IsCancellationRequested || Query != field || snapshot.Query != query)
                 {
                     return;
                 }
@@ -688,6 +695,8 @@ public sealed partial class SearchViewModel
         {
             if (_albumOpening == opening)
                 _albumOpening = null;
+            if (_onlineCancellation == cancellation)
+                _onlineCancellation = null;
         }
     }
 
@@ -710,7 +719,7 @@ public sealed partial class SearchViewModel
 
             if (_onlineChip == SearchChip.All && Enum.TryParse<SearchChip>(saved.Chip, out var chip))
                 Chip = chip;
-            var results = saved.Results;
+            var results = ResultsFor(saved.Query, saved.Results);
             if (results is not null && _onlineSearch is { } search)
             {
                 results = await search.RestoreArtistArtworkAsync(results);
@@ -719,6 +728,7 @@ public sealed partial class SearchViewModel
             }
 
             // Restoring the field does not run a search. Visible results can load their saved artwork.
+            ReplaceQuery(saved.Query);
             _online = results is null ? null : results with { Anchor = null };
             RestoredAnchor = results?.Anchor;
             Music = saved.Music;
@@ -729,11 +739,9 @@ public sealed partial class SearchViewModel
                 Link = null;
             }
             _artworkIntent = results is null ? null : OutboundIntent.RestoreSearchArtwork;
-            ScrollOffset = saved.Scroll;
-            ReplaceQuery(saved.Query);
             if (results?.OpenedFrom is { } origin)
                 _searchIntent = new(saved.Query, Chip, origin);
-            ScrollOffset = saved.Scroll;
+            ScrollOffset = results is null ? 0 : saved.Scroll;
             NotifyOnline();
         }
         catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException or System.Text.Json.JsonException)
@@ -752,6 +760,9 @@ public sealed partial class SearchViewModel
     /// </summary>
     internal ResultAnchor? RestoredAnchor { get; set; }
 
+    private static OnlineResults? ResultsFor(string field, OnlineResults? results) =>
+        results is not null && (results.Query == field || results.Query == field.Trim()) ? results : null;
+
     internal void SaveSession()
     {
         if (_session is not { } store || !InOnline)
@@ -759,7 +770,9 @@ public sealed partial class SearchViewModel
             return;
         }
 
-        var results = _online is { } shown && ReadAnchor?.Invoke() is { } anchor ? shown with { Anchor = anchor } : _online;
+        var results = ResultsFor(Query, _online);
+        if (results is not null && ReadAnchor?.Invoke() is { } anchor)
+            results = results with { Anchor = anchor };
         var snapshot = new SearchSession(Query, _onlineChip.ToString(), ScrollOffset, results, Music);
         _ = SaveAsync(store, snapshot);
     }
