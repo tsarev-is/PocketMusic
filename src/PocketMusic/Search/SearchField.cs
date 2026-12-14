@@ -106,7 +106,7 @@ public sealed class SearchField : Border
         };
         _clear = Ui.IconButton(Icons.Close, SearchTexts.Clear, clear ?? (() => { _box.Clear(); _box.Focus(); }));
         _clear.Name = "SearchClear";
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { _clear } };
+        var actions = new StackPanel { MinWidth = 16, Orientation = Orientation.Horizontal, Children = { _clear } };
         if (voice is not null)
         {
             _voice = Ui.IconButton(Icons.Mic, SearchTexts.Voice, voice);

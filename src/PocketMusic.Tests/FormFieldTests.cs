@@ -36,6 +36,10 @@ public sealed class FormFieldTests
             Assert.That(search.Background, Is.EqualTo(name.Background));
             Assert.That(search.Box.Background, Is.EqualTo(Brushes.Transparent));
             Assert.That(search.Bounds.Height, Is.EqualTo(48));
+            var defaultHint = search.Box.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "PART_Placeholder");
+            Assert.That(defaultHint.IsEffectivelyVisible && defaultHint.Opacity > 0, Is.False);
+            var hint = search.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "SearchPlaceholder");
+            Assert.That(hint.TranslatePoint(new Point(hint.Bounds.Width, 0), search)!.Value.X, Is.LessThanOrEqualTo(search.Bounds.Width - 12));
             search.Box.Focus();
             window.UpdateLayout();
             var inner = search.Box.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_BorderElement");
