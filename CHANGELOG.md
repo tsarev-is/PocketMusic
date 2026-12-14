@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Downloads wait until you lift your finger before moving a finished track. Moving tracks and shuffling long queues takes less work.
 - Adding tracks to a playlist leaves the page you switched to open. Selecting a section of an artist’s releases skips albums that finished downloading while you were choosing.
 - If you return tracks from a hidden album and tap Undo, the album stays hidden, including tracks added later.
 - Editing a playlist clears the selection from a search, so removing matches cannot remove the whole list. Closing the editor while it opens keeps the description.

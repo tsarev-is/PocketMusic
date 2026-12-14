@@ -3,7 +3,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
@@ -790,6 +792,34 @@ public sealed class DownloadsViewTests
             Assert.That(s.Shell.Find<Button>("NoneFitsButton"), Is.Not.Null);
             Assert.That(youtube.Calls, Is.Empty);
         });
+    }
+
+    [AvaloniaTest]
+    public async Task MovingADownloadToDoneWaitsForReleaseAndKeepsTheWaitingRow()
+    {
+        await using var s = Screen.Create();
+        var active = (await s.Store.EnqueueAsync(Track("first", "First"))).Id;
+        await s.Store.ApplyAsync(active, DownloadTrigger.Start);
+        var waiting = (await s.Store.EnqueueAsync(Track("second", "Second"))).Id;
+        s.Open();
+        await s.RefreshAsync();
+        var row = s.Shell.Get<Control>("DownloadRow." + waiting);
+        var detached = false;
+        row.DetachedFromVisualTree += (_, _) => detached = true;
+        var point = s.Shell.BoundsInWindow(s.Shell.Get<Button>("DownloadRowSurface." + waiting)).Center;
+        var before = s.Model.Items.ToList();
+        s.Shell.Window.MouseDown(point, MouseButton.Left);
+        try
+        {
+            await s.Store.ApplyAsync(active, DownloadTrigger.AlreadyImported);
+            await s.RefreshAsync();
+            Assert.That(s.Model.Items, Is.EqualTo(before));
+        }
+        finally { s.Shell.Window.MouseUp(point, MouseButton.Left); }
+        ShellHarness.PumpUntil(() => s.Model.Items.OfType<DownloadSectionHeader>().Any(h => h.Section == DownloadSection.Done));
+        Assert.That(s.Model.Items.OfType<DownloadRowModel>().Select(r => r.Id), Is.EqualTo(new[] { waiting, active }));
+        Assert.That(detached, Is.False);
+        Assert.That(s.Shell.Get<Control>("DownloadRow." + waiting), Is.SameAs(row));
     }
 
     [AvaloniaTest]

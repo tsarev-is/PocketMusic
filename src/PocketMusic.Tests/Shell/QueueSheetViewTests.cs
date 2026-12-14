@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Shell;
@@ -170,6 +171,29 @@ public sealed class QueueSheetViewTests
 
         Assert.That(shell.Playback.Calls.Where(c => c.StartsWith("Move")).ToList(), Is.EqualTo(new[] { $"Move({fifth.EntryId}→0)" }));
         Assert.That(shell.Session.Queue.Upcoming.Select(e => e.EntryId).Take(2), Is.EqualTo(new[] { fifth.EntryId, upcoming[1].EntryId }));
+    }
+
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ReorderingALongQueueSendsOneChangeAndKeepsRowData(bool shuffle)
+    {
+        await using var shell = ShellHarness.Create();
+        var rows = shell.Queue.Rows;
+        var original = Enumerable.Range(1, 300).Select(i => new QueueRow(QueueRowKind.Source, "Track", EntryId: i)).ToArray();
+        foreach (var row in original) rows.Add(row);
+        var order = shuffle ? original.Reverse() : original.Skip(1).Append(original[0]);
+        var next = order.Select((r, i) => r with { UpcomingIndex = i }).ToList();
+        var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        rows.CollectionChanged += (_, e) => changes.Add(e.Action);
+        var reads = 0;
+        KeyedRows.Apply(rows, next, row => { reads++; return row.Key; }, (a, b) => a.LooksLike(b), (a, b) => a.TakePlaceOf(b));
+
+        Assert.That(changes, Has.Count.EqualTo(1));
+        if (!shuffle) Assert.That(changes.Single(), Is.EqualTo(System.Collections.Specialized.NotifyCollectionChangedAction.Move));
+        Assert.That(reads, Is.LessThan(original.Length * 10));
+        Assert.That(rows.Zip(order).All(pair => ReferenceEquals(pair.First, pair.Second)), Is.True);
+        Assert.That(rows.Select(r => r.UpcomingIndex), Is.EqualTo(Enumerable.Range(0, original.Length)));
     }
 
     [AvaloniaTest]

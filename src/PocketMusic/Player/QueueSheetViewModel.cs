@@ -262,7 +262,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Gets the rows in order.
     /// </summary>
-    public ObservableCollection<QueueRow> Rows { get; } = [];
+    public ObservableCollection<QueueRow> Rows { get; } = new ResettableRows<QueueRow>();
 
     /// <summary>
     /// Gets the sheet «Сохранить как плейлист», if the app has playlists.
