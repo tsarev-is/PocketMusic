@@ -1,4 +1,5 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:PocketMusic.DesignSystem.Controls">
     <Styles.Resources>
         <DataTemplate x:Key="ButtonLabel" DataType="x:String">
             <TextBlock Text="{ReflectionBinding}" Classes="button-label" TextWrapping="Wrap"
@@ -126,6 +127,11 @@
     </Style>
     <Style Selector="Button.chip:not(.selected):not(.primary)">
         <Setter Property="Background" Value="{DynamicResource ChipBackground}" />
+    </Style>
+    <!-- On a sheet the outline tells the control from the surface, and the fill stays quiet. -->
+    <Style Selector="c|BottomSheet Button.chip:not(.selected):not(.primary), c|BottomSheet Button.secondary:not(.primary):not(.selected)">
+        <Setter Property="BorderBrush" Value="{DynamicResource Surface.OnSheet.Border}" />
+        <Setter Property="BorderThickness" Value="1" />
     </Style>
     <!-- The touch target stays whole; the dark circle under the sign is smaller, so it hides little of the picture. -->
     <Style Selector="Button.icon.on-picture">

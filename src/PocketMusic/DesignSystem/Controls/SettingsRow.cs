@@ -50,6 +50,7 @@ public sealed class SettingsRow : Grid
     private readonly Control _trailing;
     private PmIcon? _chevron;
     private PmIcon? _icon;
+    private readonly Control? _picture;
     private string? _current;
     private string? _detail;
     private Control? _action;
@@ -127,6 +128,23 @@ public sealed class SettingsRow : Grid
             }
             _icon.Text = value;
             _icon.IsVisible = value is not null;
+            ArrangeValue(GetValue(FontScaleProperty));
+        }
+    }
+
+    /// <summary>
+    /// A picture before the label, in place of the glyph.
+    /// </summary>
+    internal Control? Picture
+    {
+        get => _picture;
+        init
+        {
+            if (value is null) return;
+            _picture = value;
+            value.VerticalAlignment = VerticalAlignment.Center;
+            AutomationProperties.SetAccessibilityView(value, AccessibilityView.Raw);
+            _layout.Children.Add(value);
             ArrangeValue(GetValue(FontScaleProperty));
         }
     }
@@ -361,7 +379,7 @@ public sealed class SettingsRow : Grid
     {
         var stacked = (PlaceValueBelowLabel || scale >= 1.5) && _trailing == _valueSlot;
         var hasTrailingValue = _trailing == _valueSlot && (_valueSlot.Children.Count > 1 || _value.IsVisible);
-        var first = _icon is { IsVisible: true } ? 1 : 0;
+        var first = _picture is not null || _icon is { IsVisible: true } ? 1 : 0;
         var inCard = GetValue(InsetProperty) > 0;
         var columns = hasTrailingValue && !inCard ? "3*,2*" : "*,Auto";
         var maxWidth = _labelRoom is null ? MaxCardValueWidth : MaxCountWidth;
@@ -385,6 +403,8 @@ public sealed class SettingsRow : Grid
         SetColumn(_labels, first);
         if (_icon is not null)
             SetRowSpan(_icon, _layout.RowDefinitions.Count);
+        if (_picture is not null)
+            SetRowSpan(_picture, _layout.RowDefinitions.Count);
         if (_rowActionLabel is not null)
         {
             SetRow(_rowActionLabel, stacked ? 2 : 1);

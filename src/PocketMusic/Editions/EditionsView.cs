@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Media;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Recommendations.Editions;
@@ -62,9 +63,11 @@ public sealed class EditionsView : UserControl
         (_store, _navigator, _clock, _logger, _radio, _soundModel) = (store, navigator, clock, logger, radio, soundModel);
         var list = new RowListBox
         {
-            Name = "Editions", Margin = new Thickness(16, 8, 16, 24), ItemsSource = _items,
+            Name = "Editions", Margin = new Thickness(0, 8, 0, 0), ItemsSource = _items,
             ItemTemplate = new FuncDataTemplate<Item>((item, _) => item is null ? null : Row(item)),
         };
+        // The press of a row runs from edge to edge, its content keeps the margins of the page.
+        list.SetValue(SettingsRow.InsetProperty, 16d);
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         Content = SettingsLayout.PageWithContent(EditionTexts.Title, list);
         var timer = new EditionTimer(clock, () => Pending = LoadAsync());
@@ -104,12 +107,22 @@ public sealed class EditionsView : UserControl
             var items = new List<Item>();
             if (_radio is not null)
             {
-                items.Add(new Item("radio", EditionTexts.MyRadio, EditionTexts.MyRadioHint, null));
+                items.Add(new Item("radio", EditionTexts.MyRadio, EditionTexts.MyRadioHint, Icons.PlayArrow, RadioCard.Tint, null));
             }
 
             var soundModelOffered = _soundModel?.IsOffered == true;
-            items.AddRange(states.Select(s => new Item(s.List.Generator + "." + s.Slot, EditionTexts.Name(s),
-                EditionTexts.Line(s, today, soundModelOffered), new EditionRef(s.List.Generator, s.Slot))));
+            items.AddRange(states.Select(s =>
+            {
+                var look = EditionCard.Look(s);
+                return new Item(s.List.Generator + "." + s.Slot, EditionTexts.Name(s), EditionTexts.Line(s, today, soundModelOffered),
+                    look.Glyph, look.Tint, new EditionRef(s.List.Generator, s.Slot));
+            }));
+            // Said once for the whole list, not under every row.
+            if (states.Any(state => state is { IssueId: not null, ColdStart: true }))
+            {
+                items.Insert(0, new Item("cold", "", EditionTexts.ColdStart, "", default, null));
+            }
+
             KeyedRows.Apply(_items, items, item => item.Key);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -118,9 +131,21 @@ public sealed class EditionsView : UserControl
         }
     }
 
-    private SettingsRow Row(Item item) => item.Target is { } target
-        ? new SettingsRow(item.Title, Strings.SettingsOpen, () => _navigator.Open(target)) { Name = "Edition." + item.Key, Description = item.Detail }
-        : new SettingsRow(item.Title, EditionTexts.Play, () => _radio?.StartMine()) { Name = "MyRadio", Description = item.Detail };
+    private Control Row(Item item)
+    {
+        if (item.Title.Length == 0)
+        {
+            var note = Ui.Paragraph(item.Detail, "Subhead");
+            note.Margin = new Thickness(16, 0, 16, 8);
+            note.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            return note;
+        }
 
-    private sealed record Item(string Key, string Title, string Detail, EditionRef? Target);
+        var picture = EditionCard.Tile(item.Glyph, item.Tint);
+        return item.Target is { } target
+            ? new SettingsRow(item.Title, Strings.SettingsOpen, () => _navigator.Open(target)) { Name = "Edition." + item.Key, Description = item.Detail, Picture = picture, OpensPage = true }
+            : new SettingsRow(item.Title, EditionTexts.Play, () => _radio?.StartMine()) { Name = "MyRadio", Description = item.Detail, Picture = picture };
+    }
+
+    private sealed record Item(string Key, string Title, string Detail, string Glyph, Color Tint, EditionRef? Target);
 }

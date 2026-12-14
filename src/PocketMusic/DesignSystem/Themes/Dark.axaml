@@ -4,8 +4,9 @@
     <!-- A veil the size of Surface1 over the plain background: a card on a page takes the hue of the backdrop. -->
     <SolidColorBrush x:Key="Surface.Card" Color="#0CCAE1FF" />
     <SolidColorBrush x:Key="Surface2" Color="#1C1F26" />
-    <SolidColorBrush x:Key="Surface.OnSheet" Color="#686F7C" />
-    <SolidColorBrush x:Key="Surface.OnSheet.Pressed" Color="#636A77" />
+    <SolidColorBrush x:Key="Surface.OnSheet" Color="#2B303B" />
+    <SolidColorBrush x:Key="Surface.OnSheet.Pressed" Color="#3A404D" />
+    <SolidColorBrush x:Key="Surface.OnSheet.Border" Color="#686F7C" />
     <StaticResource x:Key="ChipBackground" ResourceKey="Surface2" />
     <StaticResource x:Key="SecondaryButtonBackground" ResourceKey="Surface2" />
     <SolidColorBrush x:Key="Surface3" Color="#262A33" />

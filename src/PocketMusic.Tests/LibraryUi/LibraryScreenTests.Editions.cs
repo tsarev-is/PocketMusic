@@ -514,7 +514,8 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => (page = (h.Shell.SelectedTab.Stack.Top.GetOrCreateView() as EditionsView)!) is not null && Find<SettingsRow>(page, r => r.Name == "Edition.mix.1") is not null);
         Assert.That(page.GetVisualDescendants().OfType<SettingsRow>().Select(r => r.Label),
             Is.EqualTo(new[] { "Моё радио", "Микс 1", "На повторе", "Любимое, микс", "Настроение недели", "Сейчас подходит", "Радар релизов", "Открытия недели", "Забытое любимое" }));
-        Assert.That(Find<SettingsRow>(page, r => r.Name == "Edition.mix.1")!.Description, Is.EqualTo("Рок · Pearl Jam\nОбновится завтра\nПодборки станут точнее через несколько дней"));
+        Assert.That(Find<SettingsRow>(page, r => r.Name == "Edition.mix.1")!.Description, Is.EqualTo("Рок · Pearl Jam\nОбновится завтра"));
+        Assert.That(VisibleTexts(page).Count(text => text == "Подборки станут точнее через несколько дней"), Is.EqualTo(1), "said once for the whole list");
 
         h.Click((Button)Find<SettingsRow>(page, r => r.Name == "MyRadio")!.FocusTarget);
         ShellHarness.PumpUntil(() => h.Session.Queue.Source?.Type == "my_radio");

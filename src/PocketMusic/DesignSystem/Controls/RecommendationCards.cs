@@ -25,18 +25,8 @@ internal sealed class EditionCard : MediaCard
         MinHeight = wide ? Edge : ReservedHeight;
         VerticalContentAlignment = VerticalAlignment.Top;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        var (caption, glyph, color, description) = state.List.Generator switch
-        {
-            RecommendationSurfaces.ReleaseRadar => (Strings.Recommendations_CardReleaseRadar, Icons.Album, "#643176", Strings.Recommendations_CardReleaseRadarHint),
-            RecommendationSurfaces.WeeklyDiscoveries => (Strings.Recommendations_CardDiscoveries, Icons.Headphones, "#165965", Strings.Recommendations_CardDiscoveriesHint),
-            RecommendationSurfaces.ForgottenFavorites => (Strings.Recommendations_CardForgotten, Icons.Restore, "#624239", Strings.Recommendations_CardForgottenHint),
-            RecommendationSurfaces.OnRepeat => (state.Title, Icons.Repeat, "#38487A", Strings.Recommendations_CardOnRepeatHint),
-            RecommendationSurfaces.FavoritesMix => (Strings.Recommendations_CardFavorites, Icons.Favorite, "#782C52", Strings.Recommendations_CardFavoritesHint),
-            RecommendationSurfaces.WeeklyMood => (Strings.Recommendations_CardMood, Icons.MusicNote, "#4E3A6E", Strings.Recommendations_CardMoodHint),
-            RecommendationSurfaces.RightNow => (Strings.Recommendations_CardRightNow, Icons.Timer, "#1F5A4A", Strings.Recommendations_CardRightNowHint),
-            _ => (state.Title, Icons.GraphicEq, MixColors[Math.Clamp(state.Slot - 1, 0, MixColors.Length - 1)], Strings.Recommendations_CardMixHint),
-        };
-        Tint = Color.Parse(color);
+        var (caption, glyph, tint, description) = Look(state);
+        Tint = tint;
         var cover = new Grid { Width = Edge, Height = Edge, Background = new SolidColorBrush(Tint) };
         cover.Children.Add(Mosaic);
         cover.Children.Add(new Border
@@ -98,6 +88,34 @@ internal sealed class EditionCard : MediaCard
             (state.Delayed ? status + ", " : "") + spokenDate + (state.FirstBySound ? ", " + char.ToLowerInvariant(EditionTexts.FirstBySound[0]) + EditionTexts.FirstBySound[1..] : ""));
     }
 
+    /// <summary>
+    /// The face of a generated list on the pages that show it: its short name, sign, color and what it is.
+    /// </summary>
+    internal static (string Caption, string Glyph, Color Tint, string Description) Look(EditionState state)
+    {
+        var (caption, glyph, color, description) = state.List.Generator switch
+        {
+            RecommendationSurfaces.ReleaseRadar => (Strings.Recommendations_CardReleaseRadar, Icons.Album, "#643176", Strings.Recommendations_CardReleaseRadarHint),
+            RecommendationSurfaces.WeeklyDiscoveries => (Strings.Recommendations_CardDiscoveries, Icons.Headphones, "#165965", Strings.Recommendations_CardDiscoveriesHint),
+            RecommendationSurfaces.ForgottenFavorites => (Strings.Recommendations_CardForgotten, Icons.Restore, "#624239", Strings.Recommendations_CardForgottenHint),
+            RecommendationSurfaces.OnRepeat => (state.Title, Icons.Repeat, "#38487A", Strings.Recommendations_CardOnRepeatHint),
+            RecommendationSurfaces.FavoritesMix => (Strings.Recommendations_CardFavorites, Icons.Favorite, "#782C52", Strings.Recommendations_CardFavoritesHint),
+            RecommendationSurfaces.WeeklyMood => (Strings.Recommendations_CardMood, Icons.MusicNote, "#4E3A6E", Strings.Recommendations_CardMoodHint),
+            RecommendationSurfaces.RightNow => (Strings.Recommendations_CardRightNow, Icons.Timer, "#1F5A4A", Strings.Recommendations_CardRightNowHint),
+            _ => (state.Title, Icons.GraphicEq, MixColors[Math.Clamp(state.Slot - 1, 0, MixColors.Length - 1)], Strings.Recommendations_CardMixHint),
+        };
+        return (caption, glyph, Color.Parse(color), description);
+    }
+
+    /// <summary>
+    /// The small picture of a generated list in a row.
+    /// </summary>
+    internal static Border Tile(string glyph, Color tint) => new()
+    {
+        Width = 48, Height = 48, CornerRadius = new(8), Background = new SolidColorBrush(tint),
+        Child = new PmIcon { Text = glyph, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+    };
+
     private static readonly string[] MixColors = ["#344574", "#75314C", "#176356", "#6F4420", "#4C3378", "#255470"];
     private static string[] Week =>
     [
@@ -131,6 +149,7 @@ internal sealed class RadioCard : Grid
 {
     internal Border Mosaic { get; } = new();
     internal const int ReservedHeight = 112;
+    internal static readonly Color Tint = Color.Parse("#344574");
 
     internal RadioCard(string subtitle, Action open, Action play)
     {
@@ -147,7 +166,7 @@ internal sealed class RadioCard : Grid
             Name = "OpenMyRadio", VerticalContentAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Content = new Border
             {
-                CornerRadius = new(10), ClipToBounds = true, Background = new SolidColorBrush(Color.Parse("#344574")),
+                CornerRadius = new(10), ClipToBounds = true, Background = new SolidColorBrush(Tint),
                 Child = new Grid
                 {
                     Children =

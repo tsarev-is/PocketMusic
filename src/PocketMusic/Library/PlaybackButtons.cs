@@ -23,6 +23,11 @@ internal static class PlaybackButtons
         return grid;
     }
 
+    /// <summary>
+    /// The wide button of a page that only plays, without an order of its own to shuffle.
+    /// </summary>
+    internal static Button Play(Action play) => Button(false, _ => play(), compact: false);
+
     private static Button Button(bool shuffle, Action<bool> play, bool compact)
     {
         var label = shuffle ? Strings.LibActionShuffle : Strings.LibActionPlay;

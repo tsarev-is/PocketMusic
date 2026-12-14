@@ -185,9 +185,10 @@ public sealed partial class DesignResourceTests
             var label = Read("Text.Primary");
             Assert.That(pressed, Is.Not.EqualTo(fill));
             Assert.That(Read("ChipAndSecondaryPressedBackground"), Is.EqualTo(Read("Surface3")));
+            Assert.That(Read("Surface.OnSheet.Border").Contrast(sheet), Is.GreaterThanOrEqualTo(3), "the outline tells the control from the sheet");
             foreach (var color in new[] { fill, pressed })
             {
-                Assert.That(color.Contrast(sheet), Is.GreaterThanOrEqualTo(3));
+                Assert.That(color, Is.Not.EqualTo(sheet));
                 Assert.That(color.Contrast(label), Is.GreaterThanOrEqualTo(4.5));
             }
         }

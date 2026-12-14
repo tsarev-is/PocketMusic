@@ -622,7 +622,7 @@ public sealed partial class LibraryScreen
         if (slot.Content is { } content)
         {
             // A row of a track has the margins of the page itself, and its press runs from edge to edge.
-            if (content is not (Shelf or TrackRow)) content.Margin = new(16, 0);
+            if (content is not (Shelf or LibraryTrackCell)) content.Margin = new(16, 0);
             return content;
         }
         var spec = slot.Spec!;

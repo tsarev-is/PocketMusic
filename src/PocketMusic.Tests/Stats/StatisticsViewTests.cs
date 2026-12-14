@@ -128,7 +128,7 @@ public sealed class StatisticsViewTests
         source.Listen = (_, _) => Task.FromResult(Sample);
         shell.Shell.SelectTab(TabId.Home);
         shell.Pump();
-        Assert.That(Controls<SettingsRow>(shell).Single().Description, Does.Contain("12\u00a0400 прослушиваний"));
+        Assert.That(Controls<TextBlock>(shell).Any(t => t.Text?.Contains("12\u00a0400 прослушиваний") == true), Is.True);
         Assert.That(Period(shell, "Всё время").Selected, Is.True);
     }
 
@@ -162,8 +162,8 @@ public sealed class StatisticsViewTests
         shell.Pump();
         Assert.That(model.State, Is.EqualTo(ReportState.Ready));
         Assert.That(Controls<Skeleton>(shell), Is.Empty);
-        var summary = Controls<SettingsRow>(shell).First().FocusTarget;
-        Assert.That(shell.BoundsInWindow(summary).Top + 8, Is.EqualTo(top).Within(1));
+        var summary = Controls<TextBlock>(shell).Single(text => text.Classes.Contains("TextDisplay"));
+        Assert.That(shell.BoundsInWindow(summary).Top, Is.EqualTo(top).Within(5), "the total stands where its placeholder stood");
         Assert.That(AutomationProperties.GetName(summary), Is.EqualTo("12 часов 40 минут, 12\u00a0400 прослушиваний, 2 исполнителя"));
     }
 

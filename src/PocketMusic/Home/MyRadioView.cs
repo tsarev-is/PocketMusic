@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Editions;
+using PocketMusic.Library;
 using PocketMusic.Resources;
 using PocketMusic.Recommendations;
 using PocketMusic.Settings;
@@ -35,7 +36,7 @@ internal sealed class MyRadioView : UserControl
 {
     internal MyRadioView(MyRadioRef target, RadioActions radio, RecommendationActions recommendations, MoodChipsViewModel? moods = null)
     {
-        var content = new List<Control> { Ui.Paragraph(target.Subtitle, "Subhead"), Ui.Button(EditionTexts.Play, radio.StartMine, "primary") };
+        var content = new List<Control> { Ui.Paragraph(target.Subtitle, "Subhead"), PlaybackButtons.Play(radio.StartMine) };
         if (moods is not null)
         {
             content.Add(new MoodChips(moods, 0));

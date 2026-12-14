@@ -244,7 +244,7 @@ public static class EditionTexts
         }
 
         var update = state.Delayed ? Delayed : Next(state, today);
-        return string.Join("\n", new[] { state.Subtitle, update, state.FirstBySound ? FirstBySound : null, state.ColdStart ? ColdStart : null }.Where(line => !string.IsNullOrEmpty(line)));
+        return string.Join("\n", new[] { state.Subtitle, update, state.FirstBySound ? FirstBySound : null }.Where(line => !string.IsNullOrEmpty(line)));
     }
 
     /// <summary>
