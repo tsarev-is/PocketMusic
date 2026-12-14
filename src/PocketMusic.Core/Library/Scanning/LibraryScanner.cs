@@ -961,49 +961,59 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     /// <summary>
     /// Finds, once, the artists of the joint credits indexed before the library told them apart. Each portion is saved with its decisions,
     /// so a pass cut off by a kill goes on where it stopped. Only the tags of credits that may be joint ones are read; no file is written.
+    /// A credit whose files are gone or cannot be read waits for the pass after they are back.
     /// </summary>
     private async Task CreditsPassAsync(CancellationToken cancellationToken)
     {
-        while (await _writer.Database.ReadAsync(c => JointCredits.Pending(c, CreditsPortion), cancellationToken).ConfigureAwait(false) is { Count: > 0 } portion)
+        var after = 0L;
+        while (await _writer.Database.ReadAsync(c => JointCredits.Pending(c, after, CreditsPortion), cancellationToken).ConfigureAwait(false) is { Count: > 0 } portion)
         {
+            after = portion[^1].Id;
             cancellationToken.ThrowIfCancellationRequested();
             await WaitIfPausedAsync(cancellationToken).ConfigureAwait(false);
             var named = new ConcurrentBag<ArtistRef>();
+            var unread = new ConcurrentBag<long>(portion.Where(artist => artist.Away).Select(artist => artist.Id));
             await Parallel.ForEachAsync(
                 portion.Where(artist => artist.Path is not null),
                 new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
                 (artist, _) =>
                 {
-                    if (ReadCredit(artist.Path!, artist.Name) is { } credit)
+                    if (!TryReadCredit(artist.Path!, artist.Name, out var credit))
+                    {
+                        unread.Add(artist.Id);
+                    }
+                    else if (credit is not null)
                     {
                         named.Add(credit);
                     }
 
                     return ValueTask.CompletedTask;
                 }).ConfigureAwait(false);
-            await _writer.ExecuteAsync(c => JointCredits.Take(c, portion.Select(artist => artist.Id), named.OrderBy(credit => credit.Name, StringComparer.Ordinal)), cancellationToken)
-                .ConfigureAwait(false);
+            await _writer.ExecuteAsync(c => JointCredits.Take(c, portion.Select(artist => artist.Id), named.OrderBy(credit => credit.Name, StringComparer.Ordinal), unread.ToHashSet()),
+                cancellationToken).ConfigureAwait(false);
         }
     }
 
-    // The artists a file names behind the credit, for its track or for its album.
-    private ArtistRef? ReadCredit(string path, string name)
+    // The artists a file names behind the credit, for its track or for its album; false when the file cannot be read now.
+    private bool TryReadCredit(string path, string name, out ArtistRef? credit)
     {
+        credit = null;
         try
         {
             var sniff = _tags.Sniff(path);
             if (sniff.Status != SniffStatus.Supported)
             {
-                return null;
+                return true;
             }
 
-            var credits = TrackDescriptor.From(path, _tags.Read(path, sniff, withArtwork: false));
-            return credits.Artists.Append(credits.AlbumArtist).FirstOrDefault(credit => credit.Parts.Count > 1 && credit.NameNorm == NameNormalizer.Normalize(name));
+            var tags = _tags.Read(path, sniff, withArtwork: false);
+            var credits = TrackDescriptor.From(path, tags);
+            credit = credits.Artists.Append(credits.AlbumArtist).FirstOrDefault(credit => credit.Parts.Count > 1 && credit.NameNorm == NameNormalizer.Normalize(name));
+            return !tags.ReadInterrupted;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // The collection itself still has its say about the credit.
-            return null;
+            return false;
         }
     }
 

@@ -1,10 +1,13 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.MusicBrainz;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.Core.Recommendations.Ranking;
 using PocketMusic.Core.Recommendations.Taste;
@@ -396,6 +399,58 @@ public sealed class JointCreditTests
         Assert.That(_lib.Count("SELECT count(*) FROM credit_pending"), Is.Zero);
         Assert.That(_lib.Count("SELECT target_id FROM feedback"), Is.EqualTo(2));
         Assert.That(_lib.Count("SELECT count(*) FROM pragma_foreign_key_check"), Is.Zero);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AFileThatIsBackAfterTheUpgradeStillNamesItsArtists(bool ofAlbum)
+    {
+        var path = AudioFiles.Tagged(_lib.Lib("1.mp3"), title: "Song", artist: ofAlbum ? "Solo" : "A & B", album: "Album");
+        new TagWriter(NullLogger<TagWriter>.Instance, new LocalFileSystem()).Write(path, ofAlbum
+            ? new TagEdit { AlbumArtist = "A & B", CreditedAlbumArtists = [new("A", "A-ID"), new("B", "B-ID")] }
+            : new TagEdit { CreditedArtists = [new("A", "A-ID"), new("B", "B-ID")] });
+        await _lib.ScanAsync();
+        await _lib.Writer.ExecuteAsync(c =>
+        {
+            // As the version before left it: the credit is one artist.
+            var id = c.Scalar<long>("SELECT id FROM artist WHERE name = 'A & B'");
+            c.Execute("""
+                DELETE FROM credit_part;
+                DELETE FROM recording_artist WHERE credit_id = @id;
+                INSERT INTO recording_artist (recording_id, artist_id, role, position, credit_norm) SELECT id, @id, 'primary', 0, 'a & b' FROM recording WHERE @album = 0;
+                DELETE FROM artist_name WHERE name_norm IN ('a', 'b');
+                DELETE FROM artist WHERE name IN ('A', 'B');
+                INSERT INTO credit_pending SELECT id FROM artist;
+                DELETE FROM credit_name;
+                DELETE FROM search_dirty;
+                """, ("@id", id), ("@album", ofAlbum));
+        });
+        var away = Path.Combine(_lib.Root, "away.mp3");
+        File.Move(path, away);
+        await _lib.ScanAsync();
+        await _lib.ScanAsync();
+        Assert.That(_lib.Count("SELECT count(*) FROM credit_part"), Is.Zero);
+        Assert.That(_lib.Count("SELECT count(*) FROM credit_pending"), Is.EqualTo(1), "only the credit waits");
+
+        File.Move(away, path);
+        await _lib.ScanAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_lib.Read(c => c.Query("SELECT a.mbid FROM credit_part p JOIN artist a ON a.id = p.artist_id ORDER BY p.position", r => r.GetStringOrNull(0))), Is.EqualTo(new[] { "A-ID", "B-ID" }));
+            Assert.That(_lib.Count("SELECT count(*) FROM credit_pending"), Is.Zero);
+            Assert.That(_lib.Count("SELECT count(*) FROM pragma_foreign_key_check"), Is.Zero);
+        });
+    }
+
+    [Test]
+    public void TheTracksOfACreditAreFoundFromItsName()
+    {
+        foreach (var (sql, name) in new[] { (JointCredits.AlbumTracks, "@n"), (JointCredits.CreditFile("published"), "@id") })
+        {
+            var plan = _lib.Read(c => c.Query("EXPLAIN QUERY PLAN " + sql, r => r.GetString(3), (name, 1)));
+            Assert.That(plan, Has.None.Contains("ix_track_state").And.None.Match("SCAN (ra|r|t|tf|f)( |$)"));
+        }
     }
 
     [Test]

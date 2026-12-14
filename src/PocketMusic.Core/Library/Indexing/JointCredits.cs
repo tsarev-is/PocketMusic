@@ -230,20 +230,40 @@ internal static class JointCredits
     /// <param name="c">
     /// A connection.
     /// </param>
+    /// <param name="after">
+    /// The last artist of the portion before.
+    /// </param>
     /// <param name="count">
     /// How many artists at most.
     /// </param>
     /// <returns>
-    /// The artists with their names, and a file of each whose name may be a joint credit: its tags may name the artists separately.
+    /// The artists with their names, and a file of each whose name may be a joint credit, of a track or of an album of the credit: its tags may
+    /// name the artists separately. <c>Away</c>: there is no such file now, but a missing one may come back.
     /// </returns>
-    internal static IReadOnlyList<(long Id, string Name, string? Path)> Pending(SqliteConnection c, int count) => c.Query(
-        "SELECT p.artist_id, coalesce(a.name, '') FROM credit_pending p LEFT JOIN artist a ON a.id = p.artist_id ORDER BY p.artist_id LIMIT @n",
-        r => (Id: r.GetInt64(0), Name: r.GetString(1)), ("@n", count))
-        .ConvertAll(artist => (artist.Id, artist.Name, CreditText.MayBeJoint(artist.Name) ? c.Scalar<string>(
-            """
-            SELECT p.path FROM recording_artist ra JOIN track t ON t.recording_id = ra.recording_id AND t.state = 'active'
-            JOIN v_track_playable_file p ON p.track_id = t.id WHERE ra.artist_id = @id LIMIT 1
-            """, ("@id", artist.Id)) : null));
+    internal static IReadOnlyList<(long Id, string Name, string? Path, bool Away)> Pending(SqliteConnection c, long after, int count) => c.Query(
+        "SELECT p.artist_id, coalesce(a.name, '') FROM credit_pending p LEFT JOIN artist a ON a.id = p.artist_id WHERE p.artist_id > @after ORDER BY p.artist_id LIMIT @n",
+        r => (Id: r.GetInt64(0), Name: r.GetString(1)), ("@after", after), ("@n", count))
+        .ConvertAll(artist =>
+        {
+            var joint = CreditText.MayBeJoint(artist.Name);
+            var path = joint ? c.Scalar<string>(CreditFile("published"), ("@id", artist.Id)) : null;
+            return (artist.Id, artist.Name, path, joint && path is null && c.Scalar<string>(CreditFile("missing"), ("@id", artist.Id)) is not null);
+        });
+
+    // The joins go from the artist, and «+» keeps the index of the states out: the planner would go through every active track.
+    internal static string CreditFile(string state)
+    {
+        var files = $"CROSS JOIN track_file tf ON tf.track_id = t.id CROSS JOIN file f ON f.id = tf.file_id AND f.publish_state = '{state}'";
+        return $"""
+            SELECT f.path FROM recording_artist ra CROSS JOIN track t ON t.recording_id = ra.recording_id AND +t.state = 'active' {files}
+                WHERE ra.artist_id = @id AND ra.credit_id IS NULL
+            UNION ALL SELECT f.path FROM recording_artist ra CROSS JOIN track t ON t.recording_id = ra.recording_id AND +t.state = 'active' {files}
+                WHERE ra.credit_id = @id
+            UNION ALL SELECT f.path FROM release r CROSS JOIN track t ON t.release_id = r.id AND +t.state = 'active' {files}
+                WHERE r.album_artist_id = @id
+            LIMIT 1
+            """;
+    }
 
     /// <summary>
     /// Hands a portion of <see cref="Pending"/> over to the decisions of this transaction. The order of the portions does not matter: an
@@ -258,7 +278,10 @@ internal static class JointCredits
     /// <param name="named">
     /// The credits whose tags name the artists separately.
     /// </param>
-    internal static void Take(SqliteConnection c, IEnumerable<long> portion, IEnumerable<ArtistRef> named)
+    /// <param name="unread">
+    /// The artists whose file cannot be read now: the collection has its say about them, and they wait for a later pass.
+    /// </param>
+    internal static void Take(SqliteConnection c, IEnumerable<long> portion, IEnumerable<ArtistRef> named, IReadOnlySet<long> unread)
     {
         foreach (var credit in named)
         {
@@ -267,7 +290,17 @@ internal static class JointCredits
 
         foreach (var id in portion)
         {
-            c.Execute("INSERT OR IGNORE INTO search_dirty (kind, id) VALUES ('artist-credit', @id); DELETE FROM credit_pending WHERE artist_id = @id", ("@id", id));
+            if (!unread.Contains(id))
+            {
+                c.Execute("DELETE FROM credit_pending WHERE artist_id = @id", ("@id", id));
+            }
+            else if (c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM credit_name WHERE credit_id = @id)", ("@id", id)) != 0)
+            {
+                // An earlier pass has handed it over.
+                continue;
+            }
+
+            c.Execute("INSERT OR IGNORE INTO search_dirty (kind, id) VALUES ('artist-credit', @id)", ("@id", id));
         }
     }
 
@@ -471,11 +504,13 @@ internal static class JointCredits
             (a.mbid IS NOT NULL OR EXISTS (SELECT 1 FROM credit_part p WHERE p.artist_id = a.id AND p.name_norm = @n AND p.basis = 'structured')))
         """, ("@n", norm)) != 0;
 
-    private static bool HasAlbum(SqliteConnection c, string norm) => c.Scalar<long>(
-        """
-        SELECT count(*) FROM (SELECT 1 FROM artist_spelling n JOIN release r ON r.album_artist_id = n.artist_id JOIN track t ON t.release_id = r.id
-            WHERE n.name_norm = @n AND t.state = 'active' LIMIT 2)
-        """, ("@n", norm)) > 1;
+    private static bool HasAlbum(SqliteConnection c, string norm) => c.Scalar<long>(AlbumTracks, ("@n", norm)) > 1;
+
+    // From the name to the tracks, as in CreditFile.
+    internal const string AlbumTracks = """
+        SELECT count(*) FROM (SELECT 1 FROM artist_spelling n CROSS JOIN release r ON r.album_artist_id = n.artist_id CROSS JOIN track t ON t.release_id = r.id
+            WHERE n.name_norm = @n AND +t.state = 'active' LIMIT 2)
+        """;
 
     // Whether the identifier written beside a joint credit is the one of an artist it names.
     private static bool IsPartIdentity(SqliteConnection c, string credit, string mbid, long? self)
@@ -497,7 +532,7 @@ internal static class JointCredits
         c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM artist_alias WHERE mbid = @m AND name_norm = @n)", ("@m", mbid), ("@n", norm)) != 0;
 
     private static bool HasTracks(SqliteConnection c, long artist) => c.Scalar<long>(
-        "SELECT EXISTS (SELECT 1 FROM recording_artist ra JOIN track t ON t.recording_id = ra.recording_id WHERE ra.artist_id = @id AND t.state = 'active')", ("@id", artist)) != 0;
+        "SELECT EXISTS (SELECT 1 FROM recording_artist ra CROSS JOIN track t ON t.recording_id = ra.recording_id WHERE ra.artist_id = @id AND +t.state = 'active')", ("@id", artist)) != 0;
 
     private static bool IsTrackNumber(SqliteConnection c, long id, int number)
     {
