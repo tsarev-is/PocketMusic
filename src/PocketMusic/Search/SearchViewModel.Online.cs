@@ -636,6 +636,7 @@ public sealed partial class SearchViewModel
         try
         {
             var checkedAlbums = new HashSet<string>(StringComparer.Ordinal);
+            var saved = Task.CompletedTask;
             await foreach (var snapshot in search.SearchAsync(query, intent, cancellation.Token, openedFrom))
             {
                 if (cancellation != _onlineCancellation || cancellation.IsCancellationRequested || Query != field || snapshot.Query != query)
@@ -649,7 +650,7 @@ public sealed partial class SearchViewModel
                 if (snapshot.Searching)
                     ScheduleSessionSave();
                 else
-                    SaveSession();
+                    saved = SaveSessionAsync();
                 if (target?.Kind == MusicLinkKind.Album && opening is not null && _albumOpening == opening && Music is { } music)
                 {
                     NetworkAlbumRef? page;
@@ -671,7 +672,7 @@ public sealed partial class SearchViewModel
                         else
                         {
                             Music = music with { Status = MusicLinkStatus.NoAlbum };
-                            SaveSession();
+                            saved = SaveSessionAsync();
                         }
                     }
                 }
@@ -682,6 +683,8 @@ public sealed partial class SearchViewModel
                     _announcer?.Announce(OnlineSearchTexts.SearchDone(snapshot.CardCount));
                 }
             }
+            // A caller reopening a completed search must be able to read its final snapshot.
+            await saved;
         }
         catch (OperationCanceledException)
         {
@@ -763,18 +766,20 @@ public sealed partial class SearchViewModel
     private static OnlineResults? ResultsFor(string field, OnlineResults? results) =>
         results is not null && (results.Query == field || results.Query == field.Trim()) ? results : null;
 
-    internal void SaveSession()
+    internal void SaveSession() => _ = SaveSessionAsync();
+
+    private Task SaveSessionAsync()
     {
         if (_session is not { } store || !InOnline)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         var results = ResultsFor(Query, _online);
         if (results is not null && ReadAnchor?.Invoke() is { } anchor)
             results = results with { Anchor = anchor };
         var snapshot = new SearchSession(Query, _onlineChip.ToString(), ScrollOffset, results, Music);
-        _ = SaveAsync(store, snapshot);
+        return SaveAsync(store, snapshot);
     }
 
     private async Task SaveAsync(SearchSessionStore store, SearchSession snapshot)
