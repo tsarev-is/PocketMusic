@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Text;
 
 namespace PocketMusic.Core.Library.Indexing;
@@ -53,6 +54,11 @@ public interface ILibraryIndexer
 /// <inheritdoc cref="ILibraryIndexer" />
 public sealed class LibraryIndexer : ILibraryIndexer
 {
+    private const long SameAudioMs = 1500;
+
+    // More than an intro, a fade or a silence that one copy of a recording has and another has not.
+    private const long OtherLengthMs = 10_000;
+
     private readonly LibraryDbWriter _writer;
     private readonly IStorageAccess _storage;
     private readonly LibraryEvents _events;
@@ -122,6 +128,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         events.Raise(new LibraryChange(
             list.Where(o => o.Kind == IndexOutcomeKind.Updated).Select(o => o.TrackId!.Value).Distinct().ToList(),
             LibraryChangeKind.Updated));
+        events.Raise(new LibraryChange(list.SelectMany(o => o.Displaced).Distinct().ToList(), LibraryChangeKind.Missing));
     }
 
     /// <summary>
@@ -174,6 +181,20 @@ public sealed class LibraryIndexer : ILibraryIndexer
             }
         }
 
+        IReadOnlyList<long> displaced = [];
+        if (existing is not null && !redirected && IsOtherRecording(c, existing, request, descriptor, out var left))
+        {
+            // Another song was put under the name of this one: the track keeps its marks, its listens and the row of its file, which may
+            // still come back, and the song that is there now is a track of its own.
+            c.Execute(
+                """
+                UPDATE file SET path = path || char(0) || 'detached:' || id, publish_state = 'missing', missing_since = coalesce(missing_since, @now)
+                WHERE id = @id
+                """, ("@id", existing.Id), ("@now", now));
+            existing = null;
+            displaced = left;
+        }
+
         var artworkId = tags.Artwork is { } artwork ? EnsureArtwork(c, artwork, "embedded", facts.Path) : (long?)null;
         var folderArtworkId = facts.FolderArtwork is { } folder && !IsManagedFolderCopy(c, folder.Path, folder.Artwork.Sha256)
             ? EnsureArtwork(c, folder.Artwork, "folder", folder.Path) : (long?)null;
@@ -195,15 +216,15 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@url", request.Provenance.Url), ("@now", now));
             Metadata.Enrichment.EnrichmentStore.Mark(c, fileId, request.Provenance.Source, now);
             var (trackId, kind) = Attach(c, fileId, descriptor, tags, tagFacts, now, request.VanishedFileIds, request.ReleaseSourceKey);
-            return new IndexOutcome(fileId, trackId, kind);
+            return new IndexOutcome(fileId, trackId, kind) { Displaced = displaced };
         }
 
         // Another copy took the place of the file (a better copy, a returned file): its audio is not the audio indexed before.
         // Editing the tags of a file changes neither its codec nor its duration.
         otherCopy = redirected || request.ReplacesFileId is not null
             || !string.Equals(existing.Codec, facts.Container.Codec, StringComparison.OrdinalIgnoreCase)
-            || (existing.DurationMs is { } oldDuration && tags.DurationMs is { } newDuration && Math.Abs(oldDuration - newDuration) > 1500)
-            || (existing.Bitrate is { } oldBitrate and > 0 && tags.Bitrate is { } newBitrate && Math.Abs(oldBitrate - newBitrate) > oldBitrate * 0.05);
+            || (existing.DurationMs is { } oldDuration && tags.DurationMs is { } newDuration && Math.Abs(oldDuration - newDuration) > SameAudioMs)
+            || IsOtherBitrate(existing.Bitrate, tags.Bitrate);
         var sameContent = existing.Size == facts.Size && existing.Mtime == facts.MtimeMs;
         var newSha = request.Sha256 ?? (sameContent ? existing.Sha256 : null);
         // A tagless WebM scan cannot reconstruct the download's album identity or numbering.
@@ -283,6 +304,67 @@ public sealed class LibraryIndexer : ILibraryIndexer
         RecomputeReleaseArtwork(c, link.ReleaseId);
         return new IndexOutcome(existing.Id, newTrackId, redirected ? IndexOutcomeKind.Redirected : newKind);
     }
+
+    // A file changed outside the app is the song of before with other tags or a better copy of it, unless everything says otherwise: the audio
+    // is another one, and so is the recording by its identifier, or the name together with the length. In doubt the track keeps the file.
+    private static bool IsOtherRecording(SqliteConnection c, FileRow existing, IndexRequest request, TrackDescriptor descriptor, out IReadOnlyList<long> left)
+    {
+        left = [];
+        if (request.KeepTrack || request.ReplacesFileId is not null || request.Provenance.Source != ProvenanceSource.LocalScan
+            || existing.Sha256 is { } sha && sha == request.Sha256)
+        {
+            return false;
+        }
+
+        var tags = request.Tags;
+        var known = c.Query(
+            $"""
+            SELECT t.id, rec.mbid, rec.title, t.title_override, f.fact_title, f.fact_artist, a.name_norm, f.tech_recheck,
+                EXISTS (SELECT 1 FROM track_file o JOIN file other ON other.id = o.file_id WHERE o.track_id = t.id AND o.file_id <> f.id AND other.publish_state = 'published')
+            FROM file f JOIN track_file tf ON tf.file_id = f.id JOIN track t ON t.id = tf.track_id JOIN recording rec ON rec.id = t.recording_id
+            LEFT JOIN artist a ON a.kind = 'normal' AND a.id = (SELECT ra.artist_id FROM {JointCredits.WrittenCredits(c)} ra WHERE ra.recording_id = rec.id ORDER BY ra.position LIMIT 1)
+            WHERE f.id = @f ORDER BY tf.is_primary DESC, t.id
+            """,
+            r => new
+            {
+                Track = r.GetInt64(0), Mbid = r.GetStringOrNull(1), Titles = new[] { r.GetStringOrNull(2), r.GetStringOrNull(3), r.GetStringOrNull(4) },
+                Artists = new[] { r.GetStringOrNull(5), r.GetStringOrNull(6) }, Unmeasured = r.GetBoolean(7), HasCopy = r.GetBoolean(8),
+            }, ("@f", existing.Id));
+        if (known.Count == 0)
+        {
+            return false;
+        }
+
+        var song = known[0];
+        // The length and the bitrate of an MP3 from before the exact measurement say nothing.
+        var difference = !song.Unmeasured && existing.DurationMs is { } before && tags.DurationMs is { } now ? Math.Abs(before - now) : 0;
+        var otherLength = difference > OtherLengthMs;
+        var otherName = IsOtherName(tags.Title, song.Titles) || tags.Artists.Count > 0 && IsOtherName(descriptor.Artists[0].Name, song.Artists);
+        bool other;
+        if (tags.RecordingMbid is { } mbid && song.Mbid is { } old)
+        {
+            var otherAudio = difference > SameAudioMs || !string.Equals(existing.Codec, request.Facts.Container.Codec, StringComparison.OrdinalIgnoreCase)
+                || !song.Unmeasured && IsOtherBitrate(existing.Bitrate, tags.Bitrate);
+            other = mbid != old && otherAudio && (otherName || otherLength);
+        }
+        else
+        {
+            other = otherName && otherLength;
+        }
+
+        left = other ? known.Where(track => !track.HasCopy).Select(track => track.Track).ToList() : [];
+        return other;
+    }
+
+    private static bool IsOtherName(string? written, IReadOnlyList<string?> known)
+    {
+        var name = NameNormalizer.Normalize(written);
+        var names = known.Select(NameNormalizer.Normalize).Where(n => n.Length > 0).ToList();
+        return name.Length > 0 && names.Count > 0 && names.TrueForAll(n => !n.Contains(name, StringComparison.Ordinal) && !name.Contains(n, StringComparison.Ordinal)
+            && TranslitKey.Compute(n) != TranslitKey.Compute(name));
+    }
+
+    private static bool IsOtherBitrate(int? before, int? now) => before is > 0 && now is not null && Math.Abs(before.Value - now.Value) > before.Value * 0.05;
 
     internal static string LocalReleaseGroupKey(long artistId, string titleNorm) => $"{artistId}:{titleNorm}";
 

@@ -179,4 +179,10 @@ public enum IndexOutcomeKind
 /// <param name="Kind">
 /// What happened.
 /// </param>
-public sealed record IndexOutcome(long FileId, long? TrackId, IndexOutcomeKind Kind);
+public sealed record IndexOutcome(long FileId, long? TrackId, IndexOutcomeKind Kind)
+{
+    /// <summary>
+    /// The tracks left without a file: another recording took the place of theirs.
+    /// </summary>
+    internal IReadOnlyList<long> Displaced { get; init; } = [];
+}
