@@ -69,8 +69,8 @@ public sealed partial class LibraryScreen
         items.Add(Keep("liked", liked, () => ObjectRow(liked, false)));
         if (Ui.Service<Core.Recommendations.Editions.EditionStore>() is not null)
         {
-            items.Add(Keep("editions", "", () => new ItemRow(EditionTexts.Title + ", " + EditionTexts.Subtitle,
-                () => actions.Open(new Editions.EditionsRef()), PlaylistFace(Tile(Icons.GraphicEq), EditionTexts.Title, EditionTexts.Subtitle))
+            items.Add(Keep("editions", "", () => new ItemRow(EditionTexts.Mixes + ", " + EditionTexts.Subtitle,
+                () => actions.Open(new Editions.EditionsRef()), PlaylistFace(Tile(Icons.GraphicEq), EditionTexts.Mixes, EditionTexts.Subtitle))
                 { Name = "EditionsEntry" }));
         }
 

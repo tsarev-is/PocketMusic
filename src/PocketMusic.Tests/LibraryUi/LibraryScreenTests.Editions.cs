@@ -500,6 +500,7 @@ public sealed partial class LibraryScreenTests
             actions.Refresh();
             ItemRow? entry = null;
             ShellHarness.RunUntil(() => (entry = Find<ItemRow>(Screen(h), r => r.Name == "EditionsEntry")) is not null);
+            Assert.That(VisibleTexts(entry!), Does.Contain("Миксы"));
             Assert.That(Find<Artwork>(entry!, _ => true)!.Width, Is.EqualTo(48));
             h.Click(entry!.Surface);
         }

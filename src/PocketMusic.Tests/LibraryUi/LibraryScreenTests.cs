@@ -1701,8 +1701,9 @@ public sealed partial class LibraryScreenTests
         Assert.That(blocks[0].Content, Is.TypeOf<UniformGrid>());
         Assert.That(blocks[1].Content, Is.TypeOf<Shelf>());
         Assert.That(blocks[2].Content, Is.TypeOf<Shelf>());
-        Assert.That(Find<Button>(blocks[3].Content!, b => AutomationProperties.GetName(b)?.StartsWith("Любимое") == true), Is.Not.Null);
-        Assert.That(blocks[4].Content, Is.TypeOf<ItemSurface>());
+        Assert.That(VisibleTexts(blocks[3].Content!), Does.Contain("Плейлисты"));
+        Assert.That(Find<Button>(blocks[3].Content!, b => Label(b) == "Создать"), Is.Not.Null);
+        Assert.That(VisibleTexts(blocks[4].Content!), Does.Contain("Любимое"));
         Assert.That(blocks[5].Spec!.Section, Is.EqualTo(Section.Playlists));
         h.Click(Button(blocks[1].Content!, "Все"));
         Rendered(h, "3 альбома");
