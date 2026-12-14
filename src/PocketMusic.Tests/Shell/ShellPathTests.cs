@@ -162,7 +162,7 @@ public sealed class ShellPathTests
         shell.StartAlbum();
 
         var search = Peer(shell.Get<Button>("TabButton.Search"));
-        Assert.That(search.GetName(), Is.EqualTo("Поиск, вкладка, 2 из 4"));
+        Assert.That(search.GetName(), Is.EqualTo("Поиск, вкладка, 2 из 3"));
         Assert.That(search.IsKeyboardFocusable(), Is.True);
         var mini = Peer(shell.Get<MiniPlayerView>("MiniPlayer").OpenButton);
         Assert.That(mini.GetName(), Is.EqualTo("Сейчас играет: „Трек 1“, Исполнитель"));

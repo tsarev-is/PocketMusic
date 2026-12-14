@@ -328,7 +328,7 @@ public sealed partial class LibraryScreen : Grid
         top.Children.Clear();
         if (model.Target == null)
         {
-            rootHeader ??= new RootHeader(Strings.LibLibrary, "LibraryTitle", Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore));
+            rootHeader ??= new RootHeader(Strings.LibLibrary, "LibraryTitle", RootButtons());
             title = rootHeader.Title;
             titleBar = (Grid)title.Parent!;
             top.Children.Add(rootHeader);
@@ -397,6 +397,14 @@ public sealed partial class LibraryScreen : Grid
             }
         }
         RegisterMode();
+    }
+
+    private StackPanel RootButtons()
+    {
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.IconButton(Icons.MoreVert, Strings.LibMore, ShowMore) } };
+        if (actions.Shell is { Downloads: { } downloads } shell)
+            buttons.Children.Insert(0, new Downloads.DownloadsButton(downloads, shell.Navigator));
+        return buttons;
     }
 
     private static ChipStrip Chips(IEnumerable<Control> choices)

@@ -44,7 +44,7 @@ public sealed class FollowViewTests
                 downloadModel = new DownloadsViewModel(rig.Work.Coordinator, h.Navigator, h.Settings, library.Storage,
                     announcer: h.Announcer, time: library.Time, wishlist: new WishlistSink(rig.Wishlist, library.Time),
                     wishlistStore: rig.Wishlist, wishlistDownloads: rig.WishlistDownloads, follows: Follows);
-                DownloadsPages.Root(roots, downloadModel);
+                h.AddDownloads(downloadModel);
                 // The library root of the app is a library screen; its model is enough to see the section «Исполнители» asked for.
                 roots.Register(TabId.Library, () => new ShellPage(new PocketMusic.Library.LibraryScreenModel(null!), _ => new Border()));
             });
@@ -375,7 +375,7 @@ public sealed class FollowViewTests
         var id = await FinishedDiscographyAsync(rig);
         await view.Follows.LoadAsync();
 
-        view.Shell.Click("TabButton.Downloads");
+        view.Shell.OpenDownloads();
         await view.DownloadModel.RefreshAsync();
         view.WaitFor(() => view.Named<Button>("DownloadAction.Follow." + id) is not null);
         view.Shell.Click(view.Named<Button>("DownloadAction.Follow." + id)!);
@@ -406,7 +406,7 @@ public sealed class FollowViewTests
         await view.Follows.FollowAsync(new FollowTarget("Radiohead", Mbid: FollowAnswers.Radiohead));
         var id = await FinishedDiscographyAsync(rig);
 
-        view.Shell.Click("TabButton.Downloads");
+        view.Shell.OpenDownloads();
         await view.DownloadModel.RefreshAsync();
         view.WaitFor(() => view.DownloadModel.Items.OfType<DownloadRowModel>().Any(r => r.Id == id && r.Job.State == DownloadState.Imported));
         Assert.Multiple(() =>
@@ -431,7 +431,7 @@ public sealed class FollowViewTests
         });
         await view.Follows.LoadAsync();
 
-        view.Shell.Click("TabButton.Downloads");
+        view.Shell.OpenDownloads();
         await view.DownloadModel.RefreshAsync();
         view.WaitFor(() => view.Named<Button>("DownloadAction.Follow." + id) is not null);
     }

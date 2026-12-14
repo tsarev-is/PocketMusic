@@ -9,11 +9,14 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Preview;
+using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.Bandcamp;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Downloads;
 using PocketMusic.Search;
+using PocketMusic.Shell;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Shell;
@@ -50,12 +53,9 @@ public sealed class OnlineRowViewTests
                     Raws.Track("vid00000003", "Creep", "Radiohead", durationMs: 239_000, officiality: 0.2),
                 ],
             };
-            // The browser the test gives, or one that records what it was asked to open.
-            var services = new ServiceCollection();
-            services.AddSingleton(browser ?? Links);
-            _actionServices = services.BuildServiceProvider();
             Settings = new MemorySettings();
             Settings.Set(SearchViewModel.ModeKey, "FindAndDownload");
+            ServiceProvider actionServices = null!;
             // Set below, once the shell exists.
             ISearchSource[] sources = extra is null ? [Source] : [Source, extra];
             Rig = SearchRig.Start(golden: false, arrange: arrange, online: library => OnlineRig.Create(library, sources, artwork: artwork), settings: Settings,
@@ -63,9 +63,12 @@ public sealed class OnlineRowViewTests
                 {
                     Preview = new PreviewController(h.Playback, _previewPlayback, resolver ?? new Resolver(), NullLogger<PreviewController>.Instance);
                     Wishlist = new WishlistStore(h.Library.Writer, h.Library.Time);
+                    // The browser the test gives, or one that records what it was asked to open.
+                    actionServices = new ServiceCollection().AddSingleton(browser ?? Links).AddSingleton<INavigator>(h.Navigator).BuildServiceProvider();
                     return Actions = new NetworkSearchActions(downloads.Coordinator, Preview, Wishlist, OnlineRig.Create(h.Library, sources), h.Snackbars,
-                        _actionServices, h.Library.Time);
-                });
+                        actionServices, h.Library.Time);
+                }, configureRoots: (h, _) => h.AddDownloads(new DownloadsViewModel(downloads.Coordinator, h.Navigator, h.Settings)));
+            _actionServices = actionServices;
             // The sheets of the screen take the snackbars from the services of the app.
             _snackbarServices = new ServiceCollection().AddSingleton(Rig.Harness.Snackbars).BuildServiceProvider();
             App.Services = new Layered(_snackbarServices, _previousServices);
@@ -552,6 +555,53 @@ public sealed class OnlineRowViewTests
     }
 
     [AvaloniaTest]
+    public async Task ADownloadLeadsToItsRowFromTheMessageAndFromItsButtonAndBackToTheSameResults()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await using var scene = new Scene(downloads);
+        scene.Source.Results = _ => [.. Enumerable.Range(1, 30).Select(i => Raws.Track($"vid{i:00000000}", "Song " + i, "Radiohead", durationMs: 200_000 + i * 5_000))];
+        await scene.Rig.Model.SetQueryAsync("radiohead", SearchInput.Pasted);
+        await scene.Rig.Model.SubmitAsync();
+        await scene.Rig.Model.SelectChipAsync(SearchChip.Tracks);
+        scene.Until(() => scene.Rig.Model.Online is { Searching: false } && scene.Rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().Count() > 5);
+        var harness = scene.Rig.Harness;
+        var search = scene.Rig.View;
+        search.Scroller.Offset = new(0, 300);
+        harness.Pump();
+        var offset = search.Scroller.Offset;
+        Assert.That(offset.Y, Is.EqualTo(300));
+        var row = scene.Rig.View.GetVisualDescendants().OfType<NetworkTrackRow>().Skip(2).First();
+
+        harness.Click(row.Button);
+        scene.Until(() => harness.Snackbars.Current is not null);
+        var message = harness.Snackbars.Current!;
+        Assert.That((message.Text, message.ActionLabel), Is.EqualTo((OnlineSearchTexts.DownloadStarted, OnlineSearchTexts.Open)));
+        var job = scene.Actions.JobOf(row.Card)!.Id;
+        harness.Snackbars.Activate(message);
+        CheckDownloads();
+
+        // The button of a download that runs or waits leads to the same place.
+        Assert.That(row.Button.State, Is.EqualTo(DownloadButtonState.Waiting));
+        harness.Click(row.Button);
+        CheckDownloads();
+
+        void CheckDownloads()
+        {
+            harness.View.FinishTransitions();
+            harness.Pump();
+            var stack = harness.Shell.SelectedTab.Stack;
+            Assert.That(harness.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+            Assert.That(stack.Top.Target, Is.EqualTo(new DownloadsRef(DownloadSegment.Downloads, job)));
+            Assert.That(stack.Pages, Has.Count.EqualTo(2));
+            harness.View.HandleBack();
+            harness.View.FinishTransitions();
+            harness.Pump();
+            Assert.That(scene.Rig.View, Is.SameAs(search));
+            Assert.That(search.Scroller.Offset, Is.EqualTo(offset));
+        }
+    }
+
+    [AvaloniaTest]
     public async Task Wishlist_FromTheMenuAddsTheCopyAndTheSnackbarOffersToOpenTheList()
     {
         await using var downloads = await DownloadHarness.CreateAsync();
@@ -565,6 +615,10 @@ public sealed class OnlineRowViewTests
         Assert.That((await scene.Wishlist.ListAsync()).Single().SourceId, Is.EqualTo("vid00000001"));
         Assert.That(scene.Rig.Harness.Snackbars.Current!.Text, Is.EqualTo(OnlineSearchTexts.AddedToWishlist));
         Assert.That(scene.Rig.Harness.Snackbars.Current.ActionLabel, Is.EqualTo(OnlineSearchTexts.Open));
+
+        scene.Rig.Harness.Snackbars.Activate(scene.Rig.Harness.Snackbars.Current);
+        Assert.That(scene.Rig.Harness.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new DownloadsRef(DownloadSegment.Wishlist)));
+        Assert.That(scene.Rig.Harness.Downloads!.Segment, Is.EqualTo(DownloadSegment.Wishlist));
     }
 
     [AvaloniaTest]

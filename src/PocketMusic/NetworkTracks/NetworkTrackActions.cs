@@ -202,15 +202,16 @@ public sealed class NetworkTrackActions : IDisposable
     /// </summary>
     internal void Download(long trackId)
     {
-        if (StateOf(trackId) is { Phase: NetworkPhase.Held, JobId: { } held } && _mobile is { } mobile)
+        var state = StateOf(trackId);
+        if (state is { Phase: NetworkPhase.Held, JobId: { } held } && _mobile is { } mobile)
         {
             Run(() => mobile.AskAsync(held));
             return;
         }
 
-        if (StateOf(trackId).Phase is NetworkPhase.Held or NetworkPhase.Choice or NetworkPhase.Blocked or NetworkPhase.Waiting or NetworkPhase.Downloading)
+        if (state.Phase is NetworkPhase.Held or NetworkPhase.Choice or NetworkPhase.Blocked or NetworkPhase.Waiting or NetworkPhase.Downloading)
         {
-            ((_navigator as ShellNavigator)?.Host as ShellViewModel)?.SelectTab(TabId.Downloads);
+            OpenDownloads(state.JobId);
             return;
         }
 
@@ -218,9 +219,12 @@ public sealed class NetworkTrackActions : IDisposable
         {
             var job = await _keeper.KeepAsync(trackId);
             Read();
-            _messages.Show(new(job is null ? EditionTexts.AlreadyOwned : EditionTexts.DownloadStarted));
+            _messages.Show(job is null ? new(EditionTexts.AlreadyOwned)
+                : new(EditionTexts.DownloadStarted, ActionLabel: OnlineSearchTexts.Open, Action: () => OpenDownloads(job)));
         });
     }
+
+    private void OpenDownloads(long? job) => _navigator.Open(new Downloads.DownloadsRef(Downloads.DownloadSegment.Downloads, job));
 
     /// <summary>
     /// Opens the menu of a track.
@@ -347,7 +351,8 @@ public sealed class NetworkTrackActions : IDisposable
         var copy = NetworkTrackKeeper.CopyOf(track);
         var added = await _wishlist.AddAsync(new WishlistItem(0, copy.Raw.Source, copy.Raw.Id, NetworkDownloads.UrlOf(copy.Raw), track.Title, track.Artist, track.Album,
             track.DurationMs > 0 ? track.DurationMs : null, _clock.GetUtcNow()));
-        _messages.Show(new(added ? OnlineSearchTexts.AddedToWishlist : OnlineSearchTexts.AlreadyInWishlist));
+        _messages.Show(new(added ? OnlineSearchTexts.AddedToWishlist : OnlineSearchTexts.AlreadyInWishlist, ActionLabel: OnlineSearchTexts.Open,
+            Action: () => _navigator.Open(new Downloads.DownloadsRef(Downloads.DownloadSegment.Wishlist))));
     }
 
     /// <summary>

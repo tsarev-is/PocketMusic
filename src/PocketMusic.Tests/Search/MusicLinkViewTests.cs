@@ -149,7 +149,7 @@ public sealed class MusicLinkViewTests
     {
         await using var screen = new Screen(online: false);
         await using var downloads = await DownloadHarness.CreateAsync();
-        screen.Shell.Shell.SelectTab(TabId.Downloads);
+        screen.Shell.Shell.SelectTab(TabId.Library);
         using var services = new ServiceCollection().AddSingleton(screen.Shell.Shell).BuildServiceProvider();
         var intake = new LinkIntake(downloads.Coordinator, screen.Shell.Snackbars, services);
         screen.Resolver.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -282,7 +282,7 @@ public sealed class MusicLinkViewTests
         screen.Source.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var search = screen.Model.ShareMusicLinkAsync(MusicLinks.Parse(Track)!, Track);
         screen.Wait(() => screen.Source.Calls.Count > 0 && screen.Model.Online is { Searching: true });
-        screen.Shell.Shell.SelectTab(TabId.Downloads);
+        screen.Shell.Shell.SelectTab(TabId.Library);
         screen.Shell.View.FinishTransitions();
         screen.Source.Gate.SetResult();
         await search;
@@ -301,7 +301,7 @@ public sealed class MusicLinkViewTests
         var search = screen.Model.ShareMusicLinkAsync(MusicLinks.Parse(Album)!, Album);
         screen.Wait(() => screen.Rig.Host.EditionToken.CanBeCanceled);
         screen.Wait(() => screen.Rig.View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "OK Computer"));
-        screen.Shell.Shell.SelectTab(TabId.Downloads);
+        screen.Shell.Shell.SelectTab(TabId.Library);
         screen.Shell.View.FinishTransitions();
         screen.Wait(() => screen.Rig.Host.EditionToken.IsCancellationRequested);
         await search;
@@ -359,7 +359,7 @@ public sealed class MusicLinkViewTests
         Assert.That(screen.Model.Music, Is.Null);
         read = screen.Model.SetQueryAsync(Track, SearchInput.Pasted);
         screen.Wait(() => screen.Resolver.Calls == 2);
-        screen.Shell.Shell.SelectTab(TabId.Downloads);
+        screen.Shell.Shell.SelectTab(TabId.Library);
         screen.Shell.View.FinishTransitions();
         screen.Wait(() => screen.Resolver.LastToken.IsCancellationRequested);
         await read;

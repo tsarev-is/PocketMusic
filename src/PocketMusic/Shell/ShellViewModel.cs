@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem;
+using PocketMusic.Downloads;
 using PocketMusic.Onboarding;
 using PocketMusic.Player;
 using PocketMusic.Search;
@@ -12,7 +13,7 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Shell;
 
 /// <summary>
-/// The app shell: four tabs with their stacks, the mini player and «Сейчас играет» over them, the first run, the access screen
+/// The app shell: three tabs with their stacks, the mini player and «Сейчас играет» over them, the first run, the access screen
 /// and the data safety screens, and the one route of «назад».
 /// </summary>
 public sealed partial class ShellViewModel : ObservableObject, INavigationHost, IDisposable
@@ -90,6 +91,9 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     /// <param name="carMode">
     /// The full-screen controls for the phone in the car.
     /// </param>
+    /// <param name="downloads">
+    /// «Загрузки»: what waits for the owner is marked on «Библиотека» before the page was ever opened.
+    /// </param>
     public ShellViewModel(
         TabRootRegistry roots,
         ShellNavigator navigator,
@@ -107,9 +111,11 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         IAppLifecycle? lifecycle = null,
         ILogger<ShellViewModel>? logger = null,
         PlaybackMessagePresenter? playbackMessages = null,
-        CarModeViewModel? carMode = null)
+        CarModeViewModel? carMode = null,
+        DownloadsViewModel? downloads = null)
     {
         CarMode = carMode;
+        Downloads = downloads;
         PlaybackMessages = playbackMessages;
         Navigator = navigator;
         ScanStatus = scanStatus;
@@ -124,24 +130,16 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         Snackbars = snackbars;
         _lifecycle = lifecycle;
         _logger = logger ?? NullLogger<ShellViewModel>.Instance;
-        var ids = new[] { TabId.Home, TabId.Search, TabId.Library, TabId.Downloads };
+        var ids = new[] { TabId.Home, TabId.Search, TabId.Library };
         Tabs = ids.Select((id, i) => new TabViewModel(id, roots.Create(id), i + 1, ids.Length)).ToList();
-        foreach (var requests in Tabs.Select(t => t.Stack.Root.ViewModel).OfType<ITabRequests>())
+        if (downloads is not null)
         {
-            requests.FindAndDownloadRequested += async (_, action) =>
-            {
-                if (action is SearchIntent intent)
-                {
-                    await OpenFindAndDownloadAsync(intent);
-                    return;
-                }
-
-                var root = OpenSearchRoot();
-                EnterFindAndDownload(root);
-                if (action is ChannelLookupEventArgs channel && root is IChannelLookupRoot lookup)
-                    await lookup.FindArtistAsync(channel.Artist);
-            };
+            // The model outlives its pages, which may stand in several tabs: the shell listens to it once.
+            downloads.FindAndDownloadRequested += OnFindAndDownloadRequested;
+            downloads.PropertyChanged += OnDownloadsChanged;
+            UpdateAttention();
         }
+
         _selectedTab = Tabs[0];
         _selectedTab.IsSelected = true;
         navigator.Host = this;
@@ -263,6 +261,11 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     public NowPlayingViewModel? NowPlaying { get; }
 
     internal CarModeViewModel? CarMode { get; }
+
+    /// <summary>
+    /// Gets «Загрузки»; absent when the downloads are not part of the host.
+    /// </summary>
+    public DownloadsViewModel? Downloads { get; }
 
     /// <summary>
     /// Gets the data safety screens.
@@ -400,6 +403,30 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         return Task.CompletedTask;
     }
 
+    private async void OnFindAndDownloadRequested(object? sender, EventArgs action)
+    {
+        if (action is SearchIntent intent)
+        {
+            await OpenFindAndDownloadAsync(intent);
+            return;
+        }
+
+        var root = OpenSearchRoot();
+        EnterFindAndDownload(root);
+        if (action is ChannelLookupEventArgs channel && root is IChannelLookupRoot lookup)
+            await lookup.FindArtistAsync(channel.Artist);
+    }
+
+    private void OnDownloadsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DownloadsViewModel.AttentionCount))
+        {
+            UpdateAttention();
+        }
+    }
+
+    private void UpdateAttention() => Tabs.First(t => t.Id == TabId.Library).NeedsAttention = Downloads is { AttentionCount: > 0 };
+
     private object OpenSearchRoot()
     {
         var search = Tabs.First(t => t.Id == TabId.Search);
@@ -429,6 +456,37 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         CloseNowPlaying();
         SelectTab(TabId.Home);
         SelectedTab.Stack.PopToRoot();
+    }
+
+    /// <summary>
+    /// Opens «Загрузки» in «Библиотека» after a touch outside of the app (the notification). In the car the page waits for the end of
+    /// car mode.
+    /// </summary>
+    public void OpenDownloadsFromOutside()
+    {
+        if (CarMode is { Controller: { IsOpen: true } car })
+        {
+            // Two touches open one page.
+            car.PropertyChanged -= OpenDownloadsAfterCar;
+            car.PropertyChanged += OpenDownloadsAfterCar;
+            return;
+        }
+
+        if (SelectedTab.Id != TabId.Library)
+        {
+            SelectTab(TabId.Library);
+        }
+
+        Navigator.Open(new DownloadsRef(DownloadSegment.Downloads));
+    }
+
+    private void OpenDownloadsAfterCar(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is CarModeController { IsOpen: false } car)
+        {
+            car.PropertyChanged -= OpenDownloadsAfterCar;
+            OpenDownloadsFromOutside();
+        }
     }
 
     /// <summary>
@@ -481,12 +539,36 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
             SelectedTab.Stack.Pop();
         }
 
+        if (page.Target is DownloadsRef)
+        {
+            // A message and the notification open it also over a sheet, which would hide it; the menu of a row may lie over another one.
+            for (var sheet = 0; sheet < 2 && Surface?.HasSheet == true; sheet++)
+            {
+                Surface.CloseTopSheet();
+            }
+
+            // The page has one model, which already shows what was asked for: a stack holds it once, and «назад» leads to where it was
+            // opened from.
+            if (SelectedTab.Stack.Top.Target is DownloadsRef)
+            {
+                return;
+            }
+
+            SelectedTab.Stack.DropBelowTop<DownloadsRef>();
+        }
+
         SelectedTab.Stack.Push(page);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
+        if (Downloads is not null)
+        {
+            Downloads.FindAndDownloadRequested -= OnFindAndDownloadRequested;
+            Downloads.PropertyChanged -= OnDownloadsChanged;
+        }
+
         AccessGate.PropertyChanged -= OnOverlayChanged;
         if (Safety is not null)
         {

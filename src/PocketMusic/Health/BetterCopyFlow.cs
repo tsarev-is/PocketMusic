@@ -299,7 +299,7 @@ public sealed class BetterCopyFlow
                 {
                     BetterCopyStart.Queued or BetterCopyStart.AlreadyQueued => new SnackbarMessage(
                         start == BetterCopyStart.Queued ? HealthTexts.ReplaceQueued : HealthTexts.ReplaceAlreadyQueued,
-                        ActionLabel: OnlineSearchTexts.Open, Action: OpenDownloads),
+                        ActionLabel: OnlineSearchTexts.Open, Action: () => Open(DownloadSegment.Downloads)),
                     BetterCopyStart.NoAccess => new SnackbarMessage(HealthTexts.ReplaceNoAccess),
                     _ => new SnackbarMessage(HealthTexts.ReplaceChanged),
                 });
@@ -325,7 +325,7 @@ public sealed class BetterCopyFlow
             {
                 var added = await wish().ConfigureAwait(true);
                 _messages.Show(new SnackbarMessage(added ? OnlineSearchTexts.AddedToWishlist : OnlineSearchTexts.AlreadyInWishlist,
-                    ActionLabel: OnlineSearchTexts.Open, Action: OpenWishlist));
+                    ActionLabel: OnlineSearchTexts.Open, Action: () => Open(DownloadSegment.Wishlist)));
                 Close();
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -376,13 +376,7 @@ public sealed class BetterCopyFlow
     private void Replaced(CopyReplaced replaced) =>
         _messages.Show(new SnackbarMessage(replaced.Album ? HealthTexts.AlbumReplaced : HealthTexts.CopyReplaced, new SwapUndo(this, replaced.SwapId)));
 
-    private void OpenDownloads() => _services.GetService<ShellViewModel>()?.SelectTab(TabId.Downloads);
-
-    private void OpenWishlist()
-    {
-        _services.GetService<DownloadsViewModel>()?.SelectSegment(DownloadSegment.Wishlist);
-        _services.GetService<ShellViewModel>()?.SelectTab(TabId.Downloads);
-    }
+    private void Open(DownloadSegment segment) => _services.GetService<INavigator>()?.Open(new DownloadsRef(segment));
 
     private sealed class SwapUndo(BetterCopyFlow flow, long id) : IUndoableOperation
     {

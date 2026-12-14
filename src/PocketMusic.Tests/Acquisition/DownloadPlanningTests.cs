@@ -85,6 +85,62 @@ public sealed class DownloadPlanningTests
         });
     }
 
+    [TestCase(DownloadState.Failed, DownloadReason.Blocked, 1)]
+    [TestCase(DownloadState.WaitingForUser, DownloadReason.ChoiceRequired, 1)]
+    [TestCase(DownloadState.WaitingForUser, DownloadReason.SignInRequired, 1)]
+    [TestCase(DownloadState.WaitingForUser, DownloadReason.FileAccessRequired, 1)]
+    [TestCase(DownloadState.WaitingForUser, DownloadReason.LowSpace, 1)]
+    [TestCase(DownloadState.WaitingForUser, DownloadReason.RecheckMismatch, 1)]
+    [TestCase(DownloadState.WaitingForNetwork, DownloadReason.WifiRequired, 0)]
+    [TestCase(DownloadState.WaitingForNetwork, DownloadReason.NoNetwork, 0)]
+    [TestCase(DownloadState.Queued, DownloadReason.None, 0)]
+    [TestCase(DownloadState.Downloading, DownloadReason.PeerQueued, 0)]
+    [TestCase(DownloadState.Verifying, DownloadReason.None, 0)]
+    [TestCase(DownloadState.Paused, DownloadReason.None, 0)]
+    [TestCase(DownloadState.Imported, DownloadReason.None, 0)]
+    [TestCase(DownloadState.Cancelled, DownloadReason.None, 0)]
+    public void OnlyWhatTheOwnerHasToSolveIsCounted(DownloadState state, DownloadReason reason, int count)
+    {
+        Assert.That(DownloadAggregation.CountForOwner([Track(1, 0, 1, state, reason) with { ParentId = null }]), Is.EqualTo(count));
+    }
+
+    [Test]
+    public void AnAlbumWithAProblemIsOneAndTheChoicesOfItsTracksAreCountedApart()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(DownloadAggregation.CountForOwner([Album() with { State = DownloadState.Failed, Reason = DownloadReason.PartialAlbum },
+                Track(2, 1, 1, DownloadState.Imported), Track(3, 1, 2, DownloadState.Failed), Track(4, 1, 3, DownloadState.Failed)]), Is.EqualTo(1));
+            Assert.That(DownloadAggregation.CountForOwner([Album() with { State = DownloadState.Downloading }, Track(2, 1, 1, DownloadState.Downloading),
+                Track(3, 1, 2, DownloadState.Failed)]), Is.Zero, "the album is not ended yet");
+            Assert.That(DownloadAggregation.CountForOwner([Album() with { State = DownloadState.WaitingForUser },
+                Track(2, 1, 1, DownloadState.WaitingForUser, DownloadReason.SignInRequired),
+                Track(3, 1, 2, DownloadState.WaitingForUser, DownloadReason.SignInRequired)]), Is.EqualTo(1), "one sign-in for all the tracks");
+            Assert.That(DownloadAggregation.CountForOwner([Album() with { State = DownloadState.Downloading }, Track(2, 1, 1, DownloadState.Downloading),
+                Track(3, 1, 2, DownloadState.WaitingForUser, DownloadReason.ChoiceRequired),
+                Track(4, 1, 3, DownloadState.WaitingForUser, DownloadReason.ChoiceRequired)]), Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public void ADiscographyIsTheSumOfItsAlbumsWithoutTheSettledOnes()
+    {
+        DownloadJob Part(long id, bool handled) => Album(id) with
+        {
+            ParentId = 1, State = DownloadState.Failed, Reason = DownloadReason.PartialAlbum, Discography = new() { Handled = handled },
+        };
+        var discography = Album(1, DownloadKind.Discography) with { State = DownloadState.Failed, Discography = new() };
+        DownloadJob[] jobs = [discography, Part(2, false), Part(3, false), Part(4, true), Track(5, 2, 1, DownloadState.Failed)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(DownloadAggregation.CountForOwner(jobs), Is.EqualTo(2));
+            Assert.That(DownloadAggregation.CountForOwner([discography]), Is.EqualTo(1), "its albums were never found");
+            Assert.That(DownloadAggregation.CountForOwner([discography with { State = DownloadState.Cancelled }, .. jobs[1..]]), Is.Zero,
+                "a cancelled one is not on the screen");
+        });
+    }
+
     [Test]
     public void ProgressWithAnUnknownSize_HasNoTotalBytes()
     {

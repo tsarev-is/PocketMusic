@@ -215,7 +215,7 @@ public sealed class PreviewAndWishlistViewTests
                 store = rig.Wishlist;
                 model = new DownloadsViewModel(downloads.Coordinator, h.Navigator, h.Settings, downloads.Library.Storage, announcer: h.Announcer,
                     time: h.Library.Time, wishlistStore: store, wishlistDownloads: rig.WishlistDownloads);
-                DownloadsPages.Root(roots, model);
+                h.AddDownloads(model);
             });
             var scene = new Scene { Rig = rig, Shell = shell, Model = model!, Store = store! };
             App.Services = new Layered(new ServiceCollection().AddSingleton(shell.Snackbars).BuildServiceProvider(), scene._previous);
@@ -250,7 +250,7 @@ public sealed class PreviewAndWishlistViewTests
     public async Task Wishlist_SegmentListsTheItemsAndShowsTheEmptyStateWhenThereAreNone()
     {
         await using var scene = await Scene.CreateAsync();
-        scene.Shell.Click("TabButton.Downloads");
+        scene.Shell.OpenDownloads();
         scene.Settle();
         scene.Shell.Click("SegmentWishlist");
         scene.Settle();
@@ -294,7 +294,7 @@ public sealed class PreviewAndWishlistViewTests
         await model.ImportAsync();
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Assert.That(await scene.Store.ListAsync(), Has.Count.EqualTo(1), $"{model.Phase} {model.Message} {model.Summary}");
-        scene.Shell.Click("TabButton.Downloads");
+        scene.Shell.OpenDownloads();
         scene.Settle();
         scene.Shell.Click("SegmentWishlist");
         ShellHarness.PumpUntil(() => scene.Model.WishlistItems.Count == 1);
@@ -349,7 +349,7 @@ public sealed class PreviewAndWishlistViewTests
     {
         await using var scene = await Scene.CreateAsync();
         await scene.Store.AddAsync(Item("vid00000001", "Creep"));
-        scene.Shell.Click("TabButton.Downloads");
+        scene.Shell.OpenDownloads();
         scene.Settle();
         scene.Shell.Click("SegmentWishlist");
         ShellHarness.PumpUntil(() => scene.Model.WishlistItems.Count == 1);
