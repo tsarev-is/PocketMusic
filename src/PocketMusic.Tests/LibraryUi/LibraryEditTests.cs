@@ -178,7 +178,8 @@ public sealed class LibraryEditTests
         Assert.That(track[1], Is.EqualTo(new[] { LibraryAction.ToPlaylist, LibraryAction.Like, LibraryAction.Artist, LibraryAction.Album }));
         Assert.That(track[2], Is.EqualTo(new[] { LibraryAction.Lyrics, LibraryAction.Details }));
         Assert.That(track[3], Is.EqualTo(new[] { LibraryAction.Hide, LibraryAction.Trash }));
-        Assert.That(TrackMenuBuilder.Build("visible", false, true, false, false, false, reactions: true)[3], Is.EqualTo(new[] { LibraryAction.LessLike }),
+        Assert.That(TrackMenuBuilder.Build("visible", false, true, false, false, false, reactions: true)[3],
+            Is.EqualTo(new[] { LibraryAction.LessLike, LibraryAction.Hide, LibraryAction.Trash }),
             "«Меньше такого» stands before «Скрыть» and «В корзину»");
         Assert.That(TrackMenuBuilder.Build("visible", false, true, false, true, false, hideOthers: true)[3],
             Is.EqualTo(new[] { LibraryAction.Hide, LibraryAction.HideOthers, LibraryAction.Trash }));
@@ -187,7 +188,8 @@ public sealed class LibraryEditTests
         Assert.That(ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true)[1],
             Is.EqualTo(new[] { LibraryAction.Edit, LibraryAction.Pin, LibraryAction.ToFolder, LibraryAction.ExcludeFromRecommendations }));
         Assert.That(ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true, generated: true), Has.Length.EqualTo(1));
-        Assert.That(TrackMenuBuilder.Build("visible", false, true, false, false, false, reactions: true)[2], Is.EqualTo(new[] { LibraryAction.Radio, LibraryAction.Lyrics, LibraryAction.Details }),
+        Assert.That(TrackMenuBuilder.Build("visible", false, true, false, false, false, reactions: true)[0],
+            Is.EqualTo(new[] { LibraryAction.Next, LibraryAction.Append, LibraryAction.Radio }),
             "«Радио по треку»");
         foreach (var list in new[] { Section.Albums, Section.Playlists })
         {

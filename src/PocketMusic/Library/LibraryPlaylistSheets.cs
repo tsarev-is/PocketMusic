@@ -139,7 +139,7 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
 
         void Menu() => actions.Menu(folder.Name, subtitle, [
             [actions.Item(LibraryAction.Play, () => Play(false)), actions.Item(LibraryAction.Shuffle, () => Play(true))],
-            [new(Strings.Library_Rename, Icons.ChevronRight, () => { FolderName(folder); return null; }),
+            [new(Strings.Library_Rename, Icons.Edit, () => { FolderName(folder); return null; }),
              new(Strings.Library_DeleteFolder, Icons.Delete, () =>
              {
                  actions.Run(async () => actions.Notice(Strings.Library_FolderDeleted, await actions.Playlists.DeleteFolderAsync(folder.Id)));

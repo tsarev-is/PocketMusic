@@ -21,15 +21,19 @@ public static class TrackMenuBuilder
         List<LibraryAction> links = [LibraryAction.ToPlaylist, liked ? LibraryAction.Unlike : LibraryAction.Like];
         if (!atSoleArtist) links.Add(LibraryAction.Artist);
         if (!atAlbum) links.Add(LibraryAction.Album);
-        List<LibraryAction[]> menu = [
-            [LibraryAction.Next, LibraryAction.Append], links.ToArray(),
-            // «Текст» is there for every track: one without lyrics opens the screen with «Текста нет» and «Найти текст».
-            reactions ? [LibraryAction.Radio, LibraryAction.Lyrics, LibraryAction.Details] : [LibraryAction.Lyrics, LibraryAction.Details],
-            playlist ? [LibraryAction.Remove, LibraryAction.Hide, LibraryAction.Trash]
-                : hideOthers ? [LibraryAction.Hide, LibraryAction.HideOthers, LibraryAction.Trash] : [LibraryAction.Hide, LibraryAction.Trash],
+        List<LibraryAction> last = [];
+        if (reactions) last.Add(LibraryAction.LessLike);
+        if (playlist) last.Add(LibraryAction.Remove);
+        last.Add(LibraryAction.Hide);
+        if (hideOthers) last.Add(LibraryAction.HideOthers);
+        last.Add(LibraryAction.Trash);
+        return [
+            reactions ? [LibraryAction.Next, LibraryAction.Append, LibraryAction.Radio] : [LibraryAction.Next, LibraryAction.Append],
+            links.ToArray(),
+            // «Текст» also opens the lyrics search for tracks without lyrics.
+            [LibraryAction.Lyrics, LibraryAction.Details],
+            last.ToArray(),
         ];
-        if (reactions) menu.Insert(menu.Count - 1, [LibraryAction.LessLike]);
-        return menu;
     }
 }
 

@@ -200,7 +200,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 model is { Target: PlaylistRef, Generated: false, Smart: false }, model?.Target is AlbumRef || row.ReleaseId == null,
                 artists.Count == 0 || (model?.Target is ArtistRef a && artists.Count == 1 && artists[0].Id == a.ArtistId),
                 recommendations is not null, await HasOthersAsync(row, model));
-            if (model?.Editing == true) menu.Insert(0, [Up, Down]);
+            if (model?.Editing == true) menu[0] = [Up, Down, .. menu[0]];
             groups = menu.ToArray();
         }
         else
@@ -222,7 +222,13 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             List<MenuAction> elsewhere = [FindElsewhere.Action(intent, Shell, online: false)];
             if (share is not null && row.Kind == Section.Tracks && row.Status is not ("missing" or "hidden" or "trashed"))
                 elsewhere.Insert(0, await share.ItemAsync(row.Id));
-            items.Add(elsewhere);
+            if (row.Kind == Section.Tracks)
+            {
+                var more = Array.FindIndex(groups, group => group.Contains(Details));
+                var index = more < 0 ? 0 : more;
+                items[index] = items[index].Concat(elsewhere);
+            }
+            else items.Add(elsewhere);
         }
         if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
         {
@@ -242,7 +248,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             [
                 new MenuAction(ShellTexts.FindBetterCopy, Icons.Search, () => { albumFiles.FindBetterCopy(release); return null; }),
                 new MenuAction(ShellTexts.CompleteAlbum, Icons.Download, () => { albumFiles.Complete(release); return null; }),
-                new MenuAction(ShellTexts.EditTags, Icons.ChevronRight, () => { albumFiles.EditTags(release); return null; }),
+                new MenuAction(ShellTexts.EditTags, Icons.Edit, () => { albumFiles.EditTags(release); return null; }),
             ]);
         }
         if (row.Kind == Section.Artists && Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
@@ -282,7 +288,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal MenuAction Item(LibraryAction action, Func<Task> execute) => new(LibraryLabels.Action(action), action switch
     {
         Play => Icons.PlayArrow,
-        Shuffle or SmartShuffle => Icons.Shuffle,
+        Shuffle => Icons.Shuffle,
+        SmartShuffle => Icons.AutoAwesome,
         LibraryAction.Radio => Icons.GraphicEq,
         Like or Unlike => Icons.Favorite,
         Trash or Delete => Icons.Delete,
@@ -290,13 +297,25 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         LibraryAction.Album => Icons.Album,
         LibraryAction.Artist => Icons.Person,
         Unhide => Icons.Undo,
-        Next or Append or Replace => Icons.QueueMusic,
+        Next => Icons.SkipNext,
+        Append => Icons.QueueMusic,
+        Replace => Icons.SwapHoriz,
+        Details => Icons.Info,
+        Find => Icons.ManageSearch,
+        Edit => Icons.Edit,
+        Remove => Icons.PlaylistRemove,
+        RemoveMissing => Icons.Remove,
+        Restore => Icons.Restore,
+        Up or Earlier => Icons.KeyboardArrowUp,
+        Down or Later => Icons.KeyboardArrowDown,
         ToFolder => Icons.Folder,
         EditRules => Icons.Settings,
-        CopyPlaylist or ToPlaylist => Icons.PlaylistAdd,
+        CopyPlaylist => Icons.ContentCopy,
+        ToPlaylist => Icons.PlaylistAdd,
         Lyrics => Icons.Lyrics,
-        LessLike => Icons.Remove,
-        Hide or HideOthers or Never or ExcludeFromRecommendations => Icons.Block,
+        LessLike => Icons.ThumbDown,
+        Hide => Icons.VisibilityOff,
+        HideOthers or Never or ExcludeFromRecommendations => Icons.Block,
         _ => Icons.ChevronRight,
     }, () => { Run(execute); return null; }, IsDestructive: action is Trash or Delete);
 

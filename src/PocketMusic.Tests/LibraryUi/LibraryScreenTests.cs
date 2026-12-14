@@ -125,6 +125,30 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task LibraryMenusUseDistinctIconsAndKeepSharingAboveTheLastDivider()
+    {
+        await using var h = Start(recommendations: true, sharing: true);
+        actions.Show(1, TrackMenuContext.Search);
+        var sheet = h.View.Sheets;
+        var last = Button(sheet, LibraryLabels.Action(LibraryAction.Trash));
+        var rows = ((StackPanel)last.Parent!).Children;
+        var labels = rows.OfType<Button>().Select(AutomationProperties.GetName).ToList();
+        Assert.That(labels.IndexOf(PocketMusic.Texts.EditionTexts.TrackRadio), Is.EqualTo(2));
+        Assert.That(labels[^3], Is.EqualTo(LibraryLabels.Action(LibraryAction.LessLike)));
+        Assert.That(rows.OfType<Border>().Count(), Is.LessThanOrEqualTo(3));
+        foreach (var group in new[]
+        {
+            TrackMenuBuilder.Build("visible", false, true, true, false, false, reactions: true).SelectMany(a => a),
+            ObjectMenuBuilder.Build(Section.Playlists, false, reactions: true).SelectMany(a => a),
+        })
+        {
+            var icons = group.Select(a => actions.Item(a, () => Task.CompletedTask).Glyph).ToArray();
+            Assert.That(icons, Is.Unique);
+            Assert.That(icons, Does.Not.Contain(Icons.ChevronRight));
+        }
+    }
+
+    [AvaloniaTest]
     public async Task TheTrackMenuSharesAndIsPaleWithTheReasonWhileNothingCanGiveTheFile()
     {
         await using var h = Start(height: 1100, sharing: true);
