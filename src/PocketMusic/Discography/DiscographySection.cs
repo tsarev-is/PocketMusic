@@ -513,7 +513,7 @@ internal sealed class DiscographySection : StackPanel
         return picture.Art;
     }
 
-    private sealed class CoverPicture
+    internal sealed class CoverPicture
     {
         private readonly int _width;
         private string? _path;

@@ -23,7 +23,7 @@ namespace PocketMusic.Discography;
 internal sealed partial class DiscographyAlbumView
 {
     private sealed record RowState(bool Owned, bool Closed, long? JobId, DownloadState? State, DownloadReason? Reason,
-        StopKind? Stop, string? Error, string? Source, int? Percent);
+        StopKind? Stop, string? Error, string? Source, int? Percent, bool CanDownload);
 
     private OwnedTrack? Owned(DiscographyTrack track) => _model.Presence?.Tracks.GetValueOrDefault(track.Position);
 
@@ -38,7 +38,8 @@ internal sealed partial class DiscographyAlbumView
         var closed = !owned && track.StreamAvailable == false;
         int? percent = job is { State: DownloadState.Downloading, BytesTotal: > 0 }
             ? (int)Math.Round(Math.Clamp(100d * job.BytesDone / job.BytesTotal.Value, 0, 100)) : null;
-        var state = new RowState(owned, closed, job?.Id, job?.State, job?.Reason, job?.StopKind, job?.ErrorDetail, job?.Source, percent);
+        var state = new RowState(owned, closed, job?.Id, job?.State, job?.Reason, job?.StopKind, job?.ErrorDetail, job?.Source, percent,
+            CanDownload(edition, track, job));
         if (row.Tag is RowState previous && previous == state)
             return;
         row.Tag = state;
@@ -57,7 +58,7 @@ internal sealed partial class DiscographyAlbumView
         row.SetFullAlbumTrackTitle(closed);
         AutomationProperties.SetName(row, $"{track.Title} · {mark}");
         // «Дополнить альбом»: a missing track that can be downloaded has «Скачать» on its row, not only in its menu.
-        row.SetInlineAction(CanDownload(edition, track, job) ? DiscographyText.Download : null, () => Run(() => DownloadTrackAsync(edition, track)), Icons.Download);
+        row.SetInlineAction(state.CanDownload ? DiscographyText.Download : null, () => Run(() => DownloadTrackAsync(edition, track)), Icons.Download);
     }
 
     private bool CanDownload(DiscographyEdition edition, DiscographyTrack track, DownloadJob? job) =>
@@ -68,6 +69,8 @@ internal sealed partial class DiscographyAlbumView
     // «Скачать трек»: «Дополнить альбом» takes it from the copy the album came from (its Soulseek folder, its MP3 320) when that copy has it.
     private async Task DownloadTrackAsync(DiscographyEdition edition, DiscographyTrack track)
     {
+        if (_model.Edition != edition)
+            return;
         var found = _model.Found.GetValueOrDefault((edition.Id, track.Position));
         AlbumCandidate? from = null;
         if (_model.Target.Completion is { } completion)
@@ -75,7 +78,9 @@ internal sealed partial class DiscographyAlbumView
             from = PocketMusic.Core.Library.Health.AlbumCompletion.TrackCopy(await _model.CompletionCopiesAsync(edition), completion, track.Position);
         }
 
-        if (await _pages.Downloads.StartTrackAsync(edition, track.Position, found, _model.Cover, from) is { } id)
+        if (_model.Edition != edition || !this.IsAttachedToVisualTree())
+            return;
+        if (await _pages.Downloads.StartTrackAsync(edition, track.Position, found, _model.Cover, from) is { } id && _model.Edition == edition)
         {
             _pages.Message(Strings.Discography_TrackAdded, OnlineSearchTexts.Open, () => _pages.Shell?.SelectTab(TabId.Downloads));
             _awaitingChoice = id;
@@ -225,7 +230,7 @@ internal sealed partial class DiscographyAlbumView
         actions.Add(FindElsewhere.Action(SearchIntent.Track(track.Artist ?? edition.Artist, track.Title, origin), _pages.Shell));
 
         var cover = await MenuCoverAsync();
-        if (!this.IsAttachedToVisualTree())
+        if (!this.IsAttachedToVisualTree() || _model.Edition != edition)
         {
             cover?.Dispose();
             return;
