@@ -104,11 +104,7 @@ public sealed partial class LibraryScreen : Grid
         this.discographyPages = discographyPages;
         actions = model.Actions;
         options = new(model, Change);
-        model.SectionRequested += section =>
-        {
-            if (model.RootSection != section)
-                Select(section);
-        };
+        ViewLifetime.While(this, () => model.SectionRequested += OnSectionRequested, () => model.SectionRequested -= OnSectionRequested);
         DataContext = model;
         RowDefinitions = new("Auto,*,Auto");
         list = new LibraryListBox(this) { Name = "LibraryList" };
@@ -284,6 +280,12 @@ public sealed partial class LibraryScreen : Grid
         else { Select(null); return; }
         BuildTop();
         Reload();
+    }
+
+    private void OnSectionRequested(Section section)
+    {
+        if (model.RootSection != section)
+            Select(section);
     }
 
     private void Select(Section? section)
