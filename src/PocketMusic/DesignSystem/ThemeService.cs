@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Settings;
 using PocketMusic.Core.Presentation.Color;
@@ -178,7 +179,7 @@ public sealed class ThemeService
                 resources["Accent"] = tones[0].Brush;
             }
 
-            owner.scopes.Add(this);
+            if (screen is null || screen.IsAttachedToVisualTree()) owner.scopes.Add(this);
             Update(false);
         }
 
