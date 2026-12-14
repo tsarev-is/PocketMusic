@@ -16,7 +16,7 @@ public sealed class NetworkCoversTests
     [Test]
     public async Task ATrackFromTheNetworkShowsItsPictureAndAsksForItOnce()
     {
-        await using var library = new TempLibrary();
+        await using var library = await TempLibrary.CreateAsync();
         await library.Writer.ExecuteAsync(c => Add(c, "with", Picture) && Add(c, "without", null));
         var catalogue = new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new LocalFileSystem());
         var artwork = new Pictures();
