@@ -131,7 +131,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             _gate.Release();
         }
 
-        return new LegacyTagsResult(done.Count, failed, new LibraryUndo(() => UndoAsync(done), () => _ = ForgetAsync(done)));
+        return new LegacyTagsResult(done.Count, failed, new LibraryUndo(() => UndoAsync(done), () => _ = DiscardAsync(done)));
     }
 
     /// <summary>
@@ -185,6 +185,9 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         try
         {
             await SettleAllAsync(token).ConfigureAwait(false);
+
+            // The message with «Отменить» went with the process that showed it: nobody else deletes its copies.
+            await PruneAsync(token).ConfigureAwait(false);
         }
         finally
         {
@@ -456,6 +459,29 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         }, token).ConfigureAwait(false);
         LibraryIndexer.RaiseEvents(events, [outcome]);
         LibraryIndexer.RaiseAssembled(events, assembled);
+    }
+
+    /// <summary>
+    /// Ends «Отменить» of a fix. A file the index has not caught up with keeps its row and its copy for the next settling.
+    /// </summary>
+    private async Task DiscardAsync(IReadOnlyList<long> fileIds)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var settled = await writer.Database.ReadAsync(c => c.Query("SELECT file_id FROM legacy_tags_fix WHERE state = 'done'", r => r.GetInt64(0)))
+                .ConfigureAwait(false);
+            await ForgetAsync([.. settled.Intersect(fileIds)]).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Nobody waits for this work; the copies that stayed are deleted when they are a day old.
+            logger.LogInformation("The copies before a fix of tags were not deleted ({ErrorType}).", exception.GetType().Name);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>

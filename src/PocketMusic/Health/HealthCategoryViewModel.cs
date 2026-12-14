@@ -704,8 +704,11 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     [GeneratedRegex(@"\s+")]
     private static partial Regex Spaces();
 
-    private sealed class UndoAction(LibraryUndo undo, HealthCategoryViewModel owner) : IUndoableOperation
+    private sealed class UndoAction(LibraryUndo undo, HealthCategoryViewModel owner) : IUndoableOperation, IDisposable
     {
+        // «Отменить» is gone with the message, and so are the copies of the files kept for it.
+        public void Dispose() => undo.Dispose();
+
         public void Undo() => _ = owner.RunAsync(async () =>
         {
             await undo.UndoAsync();

@@ -677,6 +677,31 @@ public sealed class HealthViewTests
     }
 
     [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task FixTags_DeletesTheCopiesWhenUndoIsNoLongerOffered(bool dismissed)
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Copy("cp1251-id3v23.mp3", library.Lib("Кино", "Группа крови", "01.mp3"));
+        await library.ScanAsync();
+        using var fixture = new Fixture(library);
+        var files = new PocketMusic.Core.Platform.LocalFileSystem();
+        var fix = new LegacyTagsFix(library.Writer, files, library.Tags, new TagWriter(NullLogger<TagWriter>.Instance, files),
+            new PocketMusic.Core.Platform.AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "no-backup")), library.Storage,
+            new FakePlaying(), library.MediaIndex, library.Events, library.Time, NullLogger<LegacyTagsFix>.Instance, library.ScanGate);
+        var model = fixture.Category(HealthCategory.LegacyTags, legacyTags: fix);
+        await model.LoadAsync();
+        await model.FixTagsAsync();
+        var backups = Path.Combine(library.Root, "no-backup", "legacy-tags");
+        Assert.That(Directory.GetFiles(backups), Has.Length.EqualTo(1), "kept while «Отменить» is offered");
+
+        if (dismissed) fixture.Messages.Dismiss(fixture.Messages.Current!);
+        else fixture.Messages.Show(new("Later", new DesignBehaviorTests.UndoAction(() => { })));
+
+        Assert.That(() => Directory.GetFiles(backups), Is.Empty.After(5000, 20));
+    }
+
+    [AvaloniaTest]
     public async Task FixTags_ShowsHowFarItIsInPlaceOfTheButton_AndASecondPressWaitsForNothing()
     {
         await using var library = await TempLibrary.CreateAsync();
