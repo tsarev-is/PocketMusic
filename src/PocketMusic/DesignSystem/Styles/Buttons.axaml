@@ -1,7 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Styles.Resources>
         <DataTemplate x:Key="ButtonLabel" DataType="x:String">
-            <TextBlock Text="{ReflectionBinding}" TextAlignment="Center" TextWrapping="Wrap"
+            <TextBlock Text="{ReflectionBinding}" Classes="button-label" TextWrapping="Wrap"
                        Foreground="{ReflectionBinding Foreground, RelativeSource={RelativeSource AncestorType=ContentPresenter}}"
                        FontSize="{ReflectionBinding FontSize, RelativeSource={RelativeSource AncestorType=Button}}" />
         </DataTemplate>
@@ -17,6 +17,12 @@
             </Setter>
         </ControlTheme>
     </Styles.Resources>
+    <Style Selector="TextBlock.button-label">
+        <Setter Property="TextAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.link TextBlock.button-label">
+        <Setter Property="TextAlignment" Value="Left" />
+    </Style>
     <Style Selector="Button">
         <Setter Property="MinWidth" Value="{StaticResource Size.Touch}" />
         <Setter Property="MinHeight" Value="{StaticResource Size.Touch}" />

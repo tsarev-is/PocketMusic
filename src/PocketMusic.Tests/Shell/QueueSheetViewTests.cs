@@ -306,6 +306,20 @@ public sealed class QueueSheetViewTests
     }
 
     [AvaloniaTest]
+    public async Task WrappedPlaylistActionLinesStartUnderTheQueueTotal()
+    {
+        await using var shell = ShellHarness.Create(tracks: 3, width: 320, fontScale: 1.5);
+        shell.StartAlbum();
+        OpenQueue(shell);
+
+        var label = shell.Get<Button>("QueueSave").GetVisualDescendants().OfType<TextBlock>().Single();
+        Assert.That(label.TextLayout.TextLines.Count, Is.GreaterThan(1));
+        foreach (var line in label.TextLayout.TextLines)
+            Assert.That(shell.BoundsInWindow(label).Left + line.Start,
+                Is.EqualTo(shell.BoundsInWindow(shell.Get<TextBlock>("QueueTotal")).Left).Within(1));
+    }
+
+    [AvaloniaTest]
     public async Task SaveAsPlaylist_NeedsAName_SavesTheQueue_AndOpenOpensThePlaylist()
     {
         await using var shell = ShellHarness.Create(tracks: 3);
