@@ -58,13 +58,22 @@ public sealed class Shelf : StackPanel
     internal void SetActionEnabled(bool enabled) => all.IsEnabled = enabled;
 
     /// <summary>
-    /// Replaces the shelf content and adapts the layout to the new item count.
+    /// Replaces the shelf content and adapts the layout to the new item count. A card that is already here stays in the tree: a card that
+    /// leaves it and comes back loses its cover for a moment.
     /// </summary>
     public void SetItems(IEnumerable<Control> items)
     {
         if (cards.Children.Count == 1 && cards.Children[0] is AlbumCard previous) previous.SetWide(false);
-        cards.Children.Clear();
-        cards.Children.AddRange(items);
+        var next = items.ToList();
+        cards.Children.RemoveAll(cards.Children.Except(next).ToList());
+        for (var i = 0; i < next.Count; i++)
+        {
+            var now = cards.Children.IndexOf(next[i]);
+            if (now < 0)
+                cards.Children.Insert(i, next[i]);
+            else if (now != i)
+                cards.Children.Move(now, i);
+        }
         IsVisible = cards.Children.Count != 0;
         bool single = cards.Children.Count == 1;
         cards.Classes.Set("single", single);

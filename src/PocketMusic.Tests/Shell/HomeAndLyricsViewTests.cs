@@ -387,6 +387,30 @@ public sealed class HomeAndLyricsViewTests
         finally { window.Close(); }
     }
 
+    [AvaloniaTest]
+    public async Task RecentAlbumsStayWhenATrackIsDownloadedIntoOneOfThem()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Core.Library.RecentAlbum first = new(1, "Альбом А", "Исполнитель", null, now - 5000), second = new(2, "Альбом Б", "Исполнитель", null, now - 9000);
+        var source = new FakeHomeSource { Snapshot = new(10, [], [first, second], 0) };
+        using var model = new HomeViewModel(source, new ShellNavigator(ShellPages.All()));
+        var window = DesignTestApp.Show(new HomeView(model));
+        try
+        {
+            AlbumCard[] Cards() => ShellHarness.Find<Shelf>(window, "RecentShelf")!.GetVisualDescendants().OfType<AlbumCard>().ToArray();
+            ShellHarness.PumpUntil(() => { window.UpdateLayout(); return Cards().Length == 2; });
+            var cards = Cards();
+            var left = 0;
+            foreach (var card in cards) card.DetachedFromVisualTree += (_, _) => left++;
+            source.Snapshot = source.Snapshot with { Recent = [second with { AddedAt = now }, first] };
+            await model.RefreshAsync();
+            window.UpdateLayout();
+            Assert.That(Cards(), Is.EquivalentTo(cards));
+            Assert.That(left, Is.Zero);
+        }
+        finally { window.Close(); }
+    }
+
     [Test]
     public async Task HomeIsNotReadAgainWhenOnlyTheSavedPositionMoves()
     {

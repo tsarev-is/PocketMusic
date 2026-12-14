@@ -33,6 +33,8 @@ public sealed partial class LibraryScreen : Grid
     private Discography.DiscographyViewModel? discography;
     private Discography.DiscographySection? discographySection;
     private Control? artistSongs;
+    private const int MostWholeRows = 80;
+    private ITemplate<Panel?>? wholePanel;
     private bool? hasArtistDiscography;
     private Task pendingListState = Task.CompletedTask;
     private readonly StackPanel top = new() { Spacing = 4 };
@@ -681,6 +683,8 @@ public sealed partial class LibraryScreen : Grid
                 anchorId = await actions.Catalogue.CommonReleaseAsync([recent.TrackIds[0]]);
             }
             if (generation != version) return;
+            var unchanged = preserve && list.ItemsSource is PagedItems before ? await UnchangedAsync(before, items) : [];
+            if (generation != version) return;
             // Do not change the collection under a moving finger or interrupt an inertial scroll.
             if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
             var anchor = preserve ? Anchor() : null;
@@ -692,16 +696,17 @@ public sealed partial class LibraryScreen : Grid
             bool lettersChanged = !letters.SequenceEqual(buckets);
             firstRow = start;
             main = source; totals = total; buckets = letters;
+            items.Shown();
             if (preserve && list.ItemsSource is PagedItems current)
             {
-                if (model.Overview)
+                if (model.Overview && current.Count != items.Count)
                 {
                     list.ItemsSource = items;
                 }
                 else
                 {
                     var realized = list.GetRealizedContainers().Select(list.IndexFromContainer).Order().ToList();
-                    current.RefreshFrom(items, realized.FirstOrDefault(-1), realized.LastOrDefault(-1));
+                    current.RefreshFrom(items, realized.FirstOrDefault(-1), realized.LastOrDefault(-1), unchanged);
                 }
                 if (letterButton != null)
                 {
@@ -711,6 +716,10 @@ public sealed partial class LibraryScreen : Grid
             }
             else
             {
+                // The blocks of an artist differ in height by hundreds of points, and a panel that guesses the height of what is not built
+                // throws the page back and forth under the finger. There are few of them: all are built.
+                if (model.Target is ArtistRef && items.Count <= MostWholeRows && wholePanel is null)
+                    list.ItemsPanel = wholePanel = new FuncTemplate<Panel?>(() => new StackPanel());
                 list.ItemsSource = items;
                 if (!model.Searching && model.Target is not AddTracksRef && !model.Editing) BuildTop();
                 else { BuildTools(); RegisterMode(); }
@@ -737,7 +746,7 @@ public sealed partial class LibraryScreen : Grid
                     container.TranslatePoint(default, scroll) is { } p)
                     scroll.Offset = new(scroll.Offset.X, scroll.Offset.Y + p.Y - (anchor?.Offset ?? 0));
             }
-            else if (preserve && model.Overview && initialOffset is { } offset && listScroller is { } overviewScroll)
+            else if (preserve && model.Overview && initialOffset != listScroller?.Offset && initialOffset is { } offset && listScroller is { } overviewScroll)
             {
                 list.UpdateLayout();
                 overviewScroll.Offset = offset;

@@ -27,7 +27,6 @@ internal sealed class ArtistSongsSection : StackPanel
     /// </summary>
     internal const int FirstRows = 20;
 
-    private sealed record NamesakesRow;
 
     private readonly ArtistSongsViewModel _model;
     private readonly DiscographyPages _pages;
@@ -122,17 +121,16 @@ internal sealed class ArtistSongsSection : StackPanel
 
     private void AddSongs()
     {
-        List<object> rows = [.. _model.Songs];
+        List<WindowedRow> rows = [.. _model.Songs.Select((card, i) => new WindowedRow("song" + i, "", () => Row(card)))];
         if (_model.Namesakes.Count > 0)
-            rows.AddRange([new NamesakesRow(), .. _model.Namesakes]);
-        var list = new ItemsControl
+            rows.AddRange([new("namesakes", "", Namesakes), .. _model.Namesakes.Select((card, i) => new WindowedRow("namesake" + i, "", () => Row(card)))]);
+        // A row of a track has the margin of the screen in itself.
+        var list = new WindowedRows { Name = "ArtistSongsRows", Margin = new Thickness(-16, 0) };
+        list.SetRows(_all ? rows : rows.Take(FirstRows).ToList());
+        list.ShiftedAbove += shift =>
         {
-            Name = "ArtistSongsRows",
-            ItemsSource = _all ? rows : rows.Take(FirstRows).ToList(),
-            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
-            ItemTemplate = new FuncDataTemplate<object>((row, _) => row is TrackCard card ? Row(card) : Namesakes(), supportsRecycling: false),
-            // A row of a track has the margin of the screen in itself.
-            Margin = new Thickness(-16, 0),
+            if (list.FindAncestorOfType<ScrollViewer>() is { Offset.Y: >= 1 } scroll)
+                scroll.Offset = scroll.Offset.WithY(Math.Max(0, scroll.Offset.Y + shift));
         };
         Children.Add(list);
         if (!_all && rows.Count > FirstRows)
@@ -141,7 +139,7 @@ internal sealed class ArtistSongsSection : StackPanel
             more = Ui.Button(Strings.Search_ShowAll, () =>
             {
                 _all = true;
-                list.ItemsSource = rows;
+                list.SetRows(rows);
                 Children.Remove(more!);
             }, "secondary");
             more.Name = "ArtistSongsShowAll";

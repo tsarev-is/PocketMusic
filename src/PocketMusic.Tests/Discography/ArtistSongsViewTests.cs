@@ -112,16 +112,16 @@ public sealed class ArtistSongsViewTests
         var source = Songs(90);
         await using var view = new Screen(rig, source);
         view.Open();
-        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows") is not null);
-        var list = view.Find<ItemsControl>("ArtistSongsRows")!;
-        Assert.That(list.ItemCount, Is.EqualTo(ArtistSongsSection.FirstRows));
+        view.Until(() => view.Find<WindowedRows>("ArtistSongsRows") is not null);
+        var list = view.Find<WindowedRows>("ArtistSongsRows")!;
+        Assert.That(list.Rows.Count, Is.EqualTo(ArtistSongsSection.FirstRows));
         view.ShowSection();
         view.Until(() => view.Rows.Count > 0);
         Assert.That(view.Rows, Has.Count.LessThan(ArtistSongsSection.FirstRows));
         Assert.That(view.Artwork.Calls.Select(c => c.Intent?.Operation), Has.All.EqualTo(Core.Metadata.Outbound.OutboundOperation.ArtistCatalog));
 
         view.Shell.Click("ArtistSongsShowAll");
-        Assert.That(list.ItemCount, Is.GreaterThan(60));
+        Assert.That(list.Rows.Count, Is.GreaterThan(60));
         Assert.That(view.Rows, Has.Count.LessThan(30), "a long list is not made at once");
         Assert.That(view.Find<Button>("ArtistSongsShowAll"), Is.Null);
         Assert.That(source.Calls, Has.Count.EqualTo(1));
@@ -134,7 +134,7 @@ public sealed class ArtistSongsViewTests
         NoCatalog(rig);
         await using var view = new Screen(rig, Songs(2));
         view.Open();
-        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows") is not null);
+        view.Until(() => view.Find<WindowedRows>("ArtistSongsRows") is not null);
         view.ShowSection();
         view.Until(() => view.Rows.Count == 2);
 
@@ -169,7 +169,7 @@ public sealed class ArtistSongsViewTests
         Assert.That(source.Calls, Is.Empty);
         Assert.That(view.Find<Button>("ArtistSongsFind")!.Content, Is.EqualTo("Найти другие треки"));
         view.Shell.Click("ArtistSongsFind");
-        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows") is not null);
+        view.Until(() => view.Find<WindowedRows>("ArtistSongsRows") is not null);
         Assert.That(source.Calls, Has.Count.EqualTo(1));
     }
 
@@ -185,7 +185,7 @@ public sealed class ArtistSongsViewTests
         await rig.SongSearch(source).FindAsync(new(Name, NetworkId: string.Empty), default);
         await using var view = new Screen(rig, source);
         view.Open();
-        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows")?.ItemCount == 1);
+        view.Until(() => view.Find<WindowedRows>("ArtistSongsRows")?.Rows.Count == 1);
         view.ShowSection();
         view.Until(() => view.Rows.Count == 1);
         Assert.That(view.Rows[0].Card.Primary.Title, Is.EqualTo("Dusk"));
@@ -208,7 +208,7 @@ public sealed class ArtistSongsViewTests
         await using var view = new Screen(rig, source);
         view.Open();
         // The song of the collection's artist, the heading of the namesakes and the one song no release holds.
-        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows")?.ItemCount == 3);
+        view.Until(() => view.Find<WindowedRows>("ArtistSongsRows")?.Rows.Count == 3);
     }
 
     [AvaloniaTest]
@@ -236,7 +236,7 @@ public sealed class ArtistSongsViewTests
         view.Until(() => view.Status == "Источники музыки выключены в настройках");
         (source.IsEnabled, source.Failure, source.Results) = (true, null, Songs(1).Results);
         view.Shell.Click("ArtistSongsFind");
-        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows") is not null);
+        view.Until(() => view.Find<WindowedRows>("ArtistSongsRows") is not null);
     }
 
     [AvaloniaTest]
@@ -265,7 +265,7 @@ public sealed class ArtistSongsViewTests
         Assert.That(answered, Is.EqualTo(1), "only the page on the screen hears the answer");
         view.Shell.Shell.HandleBack();
         view.Shell.View.FinishTransitions();
-        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows") is not null);
+        view.Until(() => view.Find<WindowedRows>("ArtistSongsRows") is not null);
         Assert.That(source.Calls.Count(c => c.Query == Name), Is.EqualTo(2), "the search the owner left goes on when the page is back");
     }
 
@@ -281,7 +281,7 @@ public sealed class ArtistSongsViewTests
         await using var view = new Screen(rig, source);
         rig.Work.Network.IsConnected = false;
         view.Open();
-        view.Until(() => view.Find<ItemsControl>("ArtistSongsRows") is not null);
+        view.Until(() => view.Find<WindowedRows>("ArtistSongsRows") is not null);
         view.ShowSection();
         view.Until(() => view.Rows.Count == 2);
         Assert.That(source.Calls, Is.Empty);

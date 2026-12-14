@@ -71,13 +71,16 @@ public sealed partial class LibraryScreen
         }
         var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
         if (!overview || likes > 0 || await actions.Catalogue.List(new(Section.Albums, new(ListSort.Liked, true), Favorites: true)).CountAsync() > 0)
-            items.Add(ObjectRow(new(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : Nouns.Track.Count(likes), Section.Playlists), false));
+        {
+            var liked = new ListRow(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : Nouns.Track.Count(likes), Section.Playlists);
+            items.Add(Keep("liked", liked, () => ObjectRow(liked, false)));
+        }
         if (Ui.Service<Core.Recommendations.Editions.EditionStore>() is not null)
         {
-            items.Add(new SettingsRow(EditionTexts.Title, Strings.SettingsOpen, () => actions.Open(new Editions.EditionsRef()))
+            items.Add(Keep("editions", "", () => new SettingsRow(EditionTexts.Title, Strings.SettingsOpen, () => actions.Open(new Editions.EditionsRef()))
             {
                 Name = "EditionsEntry", Description = EditionTexts.Subtitle,
-            });
+            }));
         }
         var emptyPlaylists = !overview && noPlaylists && folders.All(folder => folder.Count == 0) &&
             (likes > 0 || await actions.Catalogue.List(new(Section.Tracks, SortCatalog.Default(Section.Tracks))).CountAsync() > 0);
@@ -91,15 +94,18 @@ public sealed partial class LibraryScreen
         }
         else
         {
-            var create = Ui.Row(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist());
-            create.Padding = new(0);
-            create.MinHeight = 64;
-            create.HorizontalAlignment = HorizontalAlignment.Stretch;
-            create.HorizontalContentAlignment = HorizontalAlignment.Left;
-            create.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
-                Children = { new PmIcon { Text = Icons.Add }, Ui.Text(Strings.CreatePlaylist) } };
-            AutomationProperties.SetName(create, Strings.CreatePlaylist);
-            items.Add(create);
+            items.Add(Keep("create", "", () =>
+            {
+                var create = Ui.Row(Strings.CreatePlaylist, () => actions.PlaylistSheets.NewPlaylist());
+                create.Padding = new(0);
+                create.MinHeight = 64;
+                create.HorizontalAlignment = HorizontalAlignment.Stretch;
+                create.HorizontalContentAlignment = HorizontalAlignment.Left;
+                create.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
+                    Children = { new PmIcon { Text = Icons.Add }, Ui.Text(Strings.CreatePlaylist) } };
+                AutomationProperties.SetName(create, Strings.CreatePlaylist);
+                return create;
+            }));
             if (!overview) items.Add(Ui.Row(SmartPlaylistEditor.Create, OpenSmartEditor));
         }
         if (!overview)
@@ -122,15 +128,94 @@ public sealed partial class LibraryScreen
             rows = recentOrder.Arrange(rows, row => row.Id);
         }
         if (rows.Count == 0) return;
-        var shelf = new Shelf(label, rows.Select(row => ObjectRow(row, true)));
-        shelf.AllRequested += () => actions.Open(target);
-        items.Add(shelf);
+        var states = new List<(ListRow Row, string Covers)>();
+        foreach (var row in rows)
+            states.Add((ShownPart(row), await CoversOfAsync(row)));
+        if (!shelves.TryGetValue(label, out var kept))
+        {
+            kept = new(new Shelf(label, []), []);
+            kept.Shelf.AllRequested += () => actions.Open(target);
+            shelves[label] = kept;
+        }
+        items.Add(kept.Shelf);
+        items.WhenShown(() =>
+        {
+            var cards = rows.Zip(states, (row, state) => (State: state, Card: kept.Cards.Remove(state, out var card) ? card : ObjectRow(row, true))).ToList();
+            kept.Cards.Clear();
+            foreach (var (state, card) in cards) kept.Cards[state] = card;
+            kept.Shelf.SetItems(cards.Select(card => card.Card));
+        });
+    }
+
+    private sealed record KeptShelf(Shelf Shelf, Dictionary<(ListRow Row, string Covers), Control> Cards);
+    private readonly Dictionary<string, KeptShelf> shelves = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (object State, Control Control)> keptRows = new(StringComparer.Ordinal);
+
+    // The library changes after every downloaded track: what shows the same stays the same control, or its covers blink.
+    private Control Keep(string key, object state, Func<Control> make)
+    {
+        if (!keptRows.TryGetValue(key, out var kept) || !Equals(kept.State, state))
+            keptRows[key] = kept = (state, make());
+        return kept.Control;
+    }
+
+    // What a card of an object shows of its row: the numbers an album does not show change with every track downloaded into it.
+    private ListRow ShownPart(ListRow row) => row.Kind == Section.Albums
+        ? row with { Timestamp = TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp), actions.Time.GetUtcNow()) ? 1 : 0, Tracks = 0, Duration = 0 }
+        : row with { Timestamp = 0 };
+
+    // The covers of the mosaic of a playlist; the pictures of the other objects are told by their rows.
+    private async Task<string> CoversOfAsync(ListRow row) => row.Kind == Section.Playlists && row.Id != 0
+        ? string.Join('|', await actions.Catalogue.CoversAsync(row.Id, row.Kind)) : string.Empty;
+
+    // The built slots of the shown list that the new one shows the same way.
+    private async Task<HashSet<int>> UnchangedAsync(PagedItems shown, PagedItems next)
+    {
+        var same = new HashSet<int>();
+        foreach (var index in list.GetRealizedContainers().Select(list.IndexFromContainer).Where(i => i >= 0 && i < Math.Min(shown.Count, next.Count)).ToList())
+        {
+            if (shown[index] is not ListSlot before || next[index] is not ListSlot after) continue;
+            if (before.Content is not null || after.Content is not null)
+            {
+                if (ReferenceEquals(before.Content, after.Content)) same.Add(index);
+            }
+            else if (!model.Selecting && before.Spec == after.Spec && before.Spec?.Section is Section.Albums or Section.Artists or Section.Playlists &&
+                (before.Index, before.Columns, before.Length) == (after.Index, after.Columns, after.Length) &&
+                await ShownAsync(before) is { } old && await ShownAsync(after) is { } now && old.SequenceEqual(now))
+                same.Add(index);
+        }
+
+        return same;
+
+        async Task<List<(ListRow, string)>?> ShownAsync(ListSlot slot)
+        {
+            var parts = new List<(ListRow, string)>();
+            for (var i = slot.Index; i < slot.Index + slot.Length; i++)
+            {
+                var page = await slot.Source!.GetPageAsync(i / LibraryListSource.PageSize * LibraryListSource.PageSize);
+                if (i % LibraryListSource.PageSize >= page.Count) return null;
+                var row = page[i % LibraryListSource.PageSize];
+                parts.Add((ShownPart(row), string.Empty));
+            }
+
+            return parts;
+        }
     }
 
     private async Task AddPins(PagedItems items)
     {
         var pins = await actions.Pins.ReadAsync();
-        var panel = new UniformGrid { Columns = GetValue(FontScaleProperty) >= 1.5 ? 1 : 3 };
+        var columns = GetValue(FontScaleProperty) >= 1.5 ? 1 : 3;
+        var state = columns.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var pin in pins)
+            if (await actions.ObjectAsync(LibraryActions.NavTargetOf(pin.Target)) is { } shown)
+                state += $"|{pin}|{ShownPart(shown)}|{await CoversOfAsync(shown)}";
+        if (keptRows.TryGetValue("pins", out var kept) && Equals(kept.State, state))
+        {
+            if (kept.Control is UniformGrid { Children.Count: > 0 }) items.Add(kept.Control);
+            return;
+        }
+        var panel = new UniformGrid { Columns = columns };
         for (var index = 0; index < pins.Count; index++)
         {
             var pin = pins[index];
@@ -161,6 +246,7 @@ public sealed partial class LibraryScreen
             LibraryDrag.Pin(tile, panel, position, actions.Haptics,
                 to => actions.Run(() => MovePin(pin, to, pins.Count)), () => PinMenu(pin, row, position, pins.Count));
         }
+        keptRows["pins"] = (state, panel);
         if (panel.Children.Count > 0) items.Add(panel);
     }
 

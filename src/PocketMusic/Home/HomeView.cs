@@ -41,6 +41,7 @@ public sealed partial class HomeView : Grid
     private readonly PointerInteraction _recentInteraction;
     private readonly RecentAlbumOrder _recentOrder = new();
     private IReadOnlyList<RecentAlbum> _shownRecent = [];
+    private readonly Dictionary<(RecentAlbum Album, bool New, bool Large), AlbumCard> _recentCards = [];
     private IReadOnlyList<ContinueItem> _shownContinue = [];
     private List<ResumeTile> _resumeTiles = [];
     private string? _favoritesText;
@@ -300,7 +301,7 @@ public sealed partial class HomeView : Grid
                     CornerRadius = new(10), IsHitTestVisible = false,
                 }));
             else
-                _recent.SetItems(_recentOrder.Arrange(snapshot.Recent, album => album.Id).Select(RecentCard).ToList());
+                UpdateRecentCards(snapshot.Recent);
         }
         _recent.SetActionEnabled(!snapshot.RecentPending);
         _recent.IsVisible = ShowRecent();
@@ -328,6 +329,20 @@ public sealed partial class HomeView : Grid
         SlotState.Data => true,
         _ => false,
     };
+
+    // An album gets a later date with every track downloaded into it: its card stays, only the order may change.
+    private void UpdateRecentCards(IReadOnlyList<RecentAlbum> albums)
+    {
+        var now = (Ui.Service<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
+        var cards = _recentOrder.Arrange(albums, album => album.Id).Select(album =>
+        {
+            var key = (album with { AddedAt = 0 }, TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), now), _large);
+            return (Key: key, Card: _recentCards.Remove(key, out var card) ? card : RecentCard(album));
+        }).ToList();
+        _recentCards.Clear();
+        foreach (var (key, card) in cards) _recentCards[key] = card;
+        _recent.SetItems(cards.Select(card => card.Card));
+    }
 
     private AlbumCard RecentCard(RecentAlbum album)
     {

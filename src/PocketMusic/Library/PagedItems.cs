@@ -16,8 +16,20 @@ internal sealed class PagedItems : IList, INotifyCollectionChanged
     private List<(int Start, int Count, Func<int, ListSlot> Slot)> blocks = [];
     public event NotifyCollectionChangedEventHandler? CollectionChanged;
 
-    // Keep the ListBox and its scrolling surface attached. Only realized slots need new templates.
-    public void RefreshFrom(PagedItems next, int firstRealized, int lastRealized)
+    // What has to change inside the kept controls once this list is the shown one, and not while it is being read: the finger may hold them.
+    private readonly List<Action> updates = [];
+
+    public void WhenShown(Action update) => updates.Add(update);
+
+    public void Shown()
+    {
+        foreach (var update in updates) update();
+        updates.Clear();
+    }
+
+    // Keep the ListBox and its scrolling surface attached. Only realized slots need new templates, and of them only those that changed:
+    // a slot made anew shows its covers a moment later.
+    public void RefreshFrom(PagedItems next, int firstRealized, int lastRealized, IReadOnlySet<int> unchanged)
     {
         var old = new PagedItems { blocks = blocks, Count = Count };
         blocks = next.blocks;
@@ -28,9 +40,15 @@ internal sealed class PagedItems : IList, INotifyCollectionChanged
         if (old.Count > common)
             CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Remove, Slice(old, common, old.Count - common), common));
         int end = Math.Min(common, lastRealized + 1);
-        if (firstRealized >= 0 && end > firstRealized)
-            CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace,
-                Slice(next, firstRealized, end - firstRealized), Slice(old, firstRealized, end - firstRealized), firstRealized));
+        if (firstRealized < 0) return;
+        for (var start = firstRealized; start < end; start++)
+        {
+            if (unchanged.Contains(start)) continue;
+            var length = 1;
+            while (start + length < end && !unchanged.Contains(start + length)) length++;
+            CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, Slice(next, start, length), Slice(old, start, length), start));
+            start += length;
+        }
     }
 
     public async Task<int> IndexOfRowAsync(ListSpec spec, long id)
