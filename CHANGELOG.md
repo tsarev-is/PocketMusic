@@ -36,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The page of an artist shows the albums of YouTube Music as cards at once while MusicBrainz is still asked, then completes them in place; the row of plain names above them is gone. The order and the filters take one line above the albums. New albums go first («Сначала старые» brings the former order back), and the cards look as everywhere else.
 - The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
 - «Восстановление из копии» shows the backups as choices with the details of the chosen one on a card, and the first-run step «Где музыка» says what the search does and what skipping it means.
+- «Статистика» shows the covers of albums and tracks, the artist beside a track and the time heard in large figures. «Подборки» has a picture for every list, «Желаемое» for every wish.
+- Choosing several albums keeps their covers and artists in the list, and the bar with the actions stands apart from it.
 - Every list, page and sheet has the same thin scroll line, only while it moves; the queue no longer shows a wide scroll bar with arrows. The rows of sheets stand level with the heading, and «Таймер сна» and «Скорость» mark the value in use.
 
 ### Fixed
@@ -62,6 +64,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Settings, Home, the trash, the hidden items and the lists of «Здоровье библиотеки» say when they cannot read their data and offer to try again, instead of staying empty or closing the app; a search for music on the phone that failed is no longer remembered as one that found nothing.
 - Restoring a backup keeps to the chosen one while the password is asked for, and the password is asked again after a touch beside its sheet.
 - When MusicBrainz is overloaded, an open artist, album or «Кредиты» says so after about four seconds with «Повторить» instead of waiting for half a minute.
+- Albums from SoundCloud have covers on the page of an artist, and an album you have is recognized there also when its title ends with the number of the label.
+- Another song put into a file of the collection no longer takes over the hearts, «Никогда» and the listens of the song that was there, and undoing an edit of tags keeps the identifiers of the artists.
+- A track hidden while its album waits for Wi-Fi is not downloaded, and a live recording is no longer shown as one you have when only the studio version is in the collection.
 - A typing error in one word of a long name no longer hides the artist or the album in the search of the collection.
 - «Найти и скачать» offers «Найти „…“» for a text that is already typed. The menu sign of an album card is seen over a light cover, and the texts of empty screens stand in the middle.
 - While a preview is being loaded, pause cancels it, and the buttons and swipes no longer switch the music that plays under it.
