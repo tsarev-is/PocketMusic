@@ -626,8 +626,8 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                             match = open.FirstOrDefault(c => c.Sha256 is not null && c.Sha256 == sha);
                         }
 
-                        var digest = item.Tags!.Digest();
-                        match ??= open.FirstOrDefault(c => c.Sha256 is null && c.Mtime == item.Entry.Mtime && c.TagDigest == digest);
+                        string[] digests = [item.Tags!.Digest(), item.Tags.EarlierDigest()];
+                        match ??= open.FirstOrDefault(c => c.Sha256 is null && c.Mtime == item.Entry.Mtime && digests.Contains(c.TagDigest));
                         if (match is not null)
                         {
                             claimed.Add(match.Id);

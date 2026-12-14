@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
+using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Text;
 
@@ -307,6 +308,30 @@ public sealed class LibraryScannerTests
             Assert.That(track.Status, Is.EqualTo("visible"));
             Assert.That(track.PlayablePath, Is.EqualTo(_library.Lib("A", "renamed.mp3")));
             Assert.That(result.MissingFiles, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task AFileWithTheArtistsOfACreditMovedBeforeItsHashIsKnownAfterTheUpgrade_KeepsItsTrack()
+    {
+        var path = AudioFiles.Tagged(_library.Lib("A", "01.mp3"), title: "Song", artist: "A & B");
+        new Core.Metadata.Enrichment.TagWriter(Microsoft.Extensions.Logging.Abstractions.NullLogger<Core.Metadata.Enrichment.TagWriter>.Instance, new LocalFileSystem()).Write(path,
+            new Core.Metadata.Enrichment.TagEdit { ArtistMbid = "A-ID/B-ID" });
+        await _library.ScanAsync();
+        var tags = _library.Tags.Read(path, ContainerSniffer.Sniff(path));
+        Assert.That(tags.CreditedArtists, Is.EqualTo(new[] { new CreditedArtist("A", "A-ID"), new CreditedArtist("B", "B-ID") }));
+        var earlier = (tags with { CreditedArtists = [], ArtistMbid = "A-ID/B-ID" }).Digest();
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET sha256 = NULL, tag_digest = @d", ("@d", earlier)));
+        var id = (await _library.Queries.GetAllTracksAsync()).Single().Id;
+
+        File.Move(path, _library.Lib("A", "renamed.mp3"));
+        await _library.ScanAsync();
+
+        var track = (await _library.Queries.GetAllTracksAsync()).Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((track.Id, track.Status), Is.EqualTo((id, "visible")));
+            Assert.That(_library.Read(c => c.Scalar<string>("SELECT tag_digest FROM file")), Is.EqualTo(tags.Digest()), "the digest of this version from now on");
         });
     }
 
