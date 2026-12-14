@@ -93,7 +93,7 @@ public sealed class UpgradesView : UserControl
         {
             Name = "SoulseekMarksRow", Description = UpgradeTexts.MarksHint, PlaceValueBelowLabel = true,
         };
-        Content = SettingsLayout.Page(UpgradeTexts.Title, pilot, marks);
+        Content = SettingsLayout.CardPage(UpgradeTexts.Title, new SettingsCard(pilot, marks));
         ViewLifetime.Observe(this, model, _ =>
         {
             pilot.IsVisible = model.Status is { Stage: not PilotStage.Closed };

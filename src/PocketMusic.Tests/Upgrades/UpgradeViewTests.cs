@@ -152,6 +152,8 @@ public sealed class UpgradeViewTests
         using var page = Page.Show(new UpgradesView(new UpgradesViewModel(rig.Pilot, marks.Marks, navigator, NullLogger<UpgradesViewModel>.Instance)));
         await page.WaitAsync(() => page.Rows.Contains("Проба улучшений"), "the pilot");
 
+        Assert.That(page.All<SettingsCard>().Single().Children, Has.Count.EqualTo(2));
+
         // The look finds nothing better: 0 % of the tracks.
         await Task.Run(() => rig.Work.RunAsync(CancellationToken.None));
         await page.WaitAsync(() => page.Find<SettingsRow>("UpgradePilotRow").Value == "Закончена", "the end of the pilot");
