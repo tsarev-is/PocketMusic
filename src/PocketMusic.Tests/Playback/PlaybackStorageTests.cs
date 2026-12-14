@@ -135,7 +135,7 @@ public sealed class PlaybackStorageTests
             """));
 
         if (editQueue)
-            engine.Insert([4], next: false);
+            engine.Remove(engine.State.Queue.Entries[^1].EntryId);
         engine.Next();
         Assert.That(await engine.WaitForPendingWritesAsync(), Is.False);
         if (!editQueue)

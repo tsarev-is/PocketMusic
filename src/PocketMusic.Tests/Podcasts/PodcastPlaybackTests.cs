@@ -115,6 +115,9 @@ public sealed class PodcastPlaybackTests
 
         Assert.That(await engine.WaitForPendingWritesAsync(), Is.False);
         Assert.That(engine.NeedsTick, Is.False);
+        engine.RevokePodcasts();
+        Assert.That(await engine.WaitForPendingWritesAsync(), Is.False);
+        Assert.That(engine.NeedsTick, Is.False, "a failed podcast write must not schedule a music queue retry");
     }
 
     [Test]

@@ -60,7 +60,7 @@ public sealed partial class PlaybackCoordinator
     private OutputDevice _output = new(OutputKind.Speaker);
     private float _volume = 1;
     private Task<bool>? _queueWrite;
-    private Task<bool> _lastCheckpoint = Task.FromResult(true);
+    private Task<bool> _queueCheckpoint = Task.FromResult(true);
     private readonly Func<bool>? _autoplay;
     private long _skips;
     private int _crossfadeSeconds;
@@ -124,9 +124,9 @@ public sealed partial class PlaybackCoordinator
     /// Indicates whether playback, an active timer, or a queue write needs periodic attention.
     /// </summary>
     public bool NeedsTick => _player.WantsPlayback || _timer.Choice != SleepChoice.Off || _radio?.RetryFrom is not null ||
-        IsQueueActive && (!_lastCheckpoint.IsCompleted || _queueWrite is { IsCompleted: false } || RetryCheckpoint);
+        IsQueueActive && (!_queueCheckpoint.IsCompleted || RetryCheckpoint);
 
-    private bool RetryCheckpoint => RetryQueueWrite || _lastCheckpoint is { IsCompletedSuccessfully: true, Result: false };
+    private bool RetryCheckpoint => _queueCheckpoint is { IsCompletedSuccessfully: true, Result: false };
     private bool RetryQueueWrite => _queueWrite is { IsCompletedSuccessfully: true, Result: false };
     private bool NativeRepeatOne => !_queue.StopAfterCurrent &&
         (_queue.Repeat == RepeatMode.One || _queue.RepeatsSingleEntry);
@@ -425,7 +425,7 @@ public sealed partial class PlaybackCoordinator
     /// <returns>
     /// Whether the checkpoint was saved.
     /// </returns>
-    public Task<bool> WaitForPendingWritesAsync() => _lastCheckpoint;
+    public Task<bool> WaitForPendingWritesAsync() => _episodeCheckpoint ?? _queueCheckpoint;
 
     /// <summary>
     /// Restores the edit identified by an undo token; a removal stays undoable after later edits of the same queue.
@@ -1807,7 +1807,8 @@ public sealed partial class PlaybackCoordinator
         var updateQueue = writeQueue || RetryQueueWrite;
         // A saved index is useful only if the queue it refers to was also written.
         var write = SaveCore(() => _store.SaveAsync(snapshot, updateQueue), updateQueue ? null : _queueWrite);
-        _lastCheckpoint = write;
+        _episodeCheckpoint = null;
+        _queueCheckpoint = write;
         if (updateQueue)
             _queueWrite = write;
     }
