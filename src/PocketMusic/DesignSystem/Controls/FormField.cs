@@ -56,7 +56,7 @@ internal static class FormField
         AutomationProperties.SetHelpText(field, message);
     }
 
-    internal static TextBlock RequiredName(this TextBox field, Button save, string message)
+    internal static TextBlock RequiredName(this TextBox field, Button save, string message, Action? checkOtherFields = null)
     {
         var hint = Ui.Paragraph(message, "Caption");
         hint.Role(TextBlock.ForegroundProperty, "State.Error");
@@ -65,7 +65,11 @@ internal static class FormField
         AutomationProperties.SetName(field, field.PlaceholderText);
         field.SubmitWith(save, () =>
         {
-            if (!string.IsNullOrWhiteSpace(field.Text)) return;
+            if (!string.IsNullOrWhiteSpace(field.Text))
+            {
+                checkOtherFields?.Invoke();
+                return;
+            }
             hint.IsVisible = true;
             field.Error(message);
         });

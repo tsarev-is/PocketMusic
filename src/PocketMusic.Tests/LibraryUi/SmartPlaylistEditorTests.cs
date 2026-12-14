@@ -100,6 +100,26 @@ public sealed class SmartPlaylistEditorTests
     }
 
     [AvaloniaTest]
+    public async Task AnIncompleteRuleWaitsForDoneBeforeAskingForCorrections()
+    {
+        await using var h = harness.Start();
+        await SmartPlaylistEditor.OpenAsync(Screen(h).Model.Actions);
+        var host = h.View.Sheets;
+        h.Click(Button(host, "Добавлено за 30 дней"));
+        var days = Find<TextBox>(host, b => b.Text == "30")!;
+        days.Focus();
+        days.Text = "";
+        h.Pump();
+        var summary = Find<TextBlock>(host, t => t.Name == "SmartCount")!;
+        Assert.That(summary.Text, Is.Not.EqualTo("Проверьте значения"));
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Assert.That(summary.Text, Is.EqualTo("Проверьте значения"));
+        days.Text = "15";
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        ShellHarness.PumpUntil(() => !host.IsOpen);
+    }
+
+    [AvaloniaTest]
     public async Task CombineRulesPickAnOrdinaryPlaylistAndSetTheLimit()
     {
         await using var h = harness.Start();

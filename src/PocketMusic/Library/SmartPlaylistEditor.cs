@@ -24,12 +24,14 @@ internal sealed partial class SmartPreview(SmartPlaylistService service, TimePro
 
     internal void Cancel() => revision++;
 
+    internal void ShowInvalid() => Summary = Strings.Library_SmartCheckValues;
+
     internal async Task UpdateAsync(SmartRules? rules)
     {
         var request = ++revision;
         if (rules is null)
         {
-            Summary = Strings.Library_SmartCheckValues;
+            Summary = "";
             return;
         }
         await Task.Delay(TimeSpan.FromMilliseconds(300), time);
@@ -141,7 +143,7 @@ internal sealed class SmartPlaylistEditor
             templateChips.Add(template, chip);
             templates.Children.Add(chip);
         }
-        var hint = name.RequiredName(save, Strings.LibNameHint);
+        var hint = name.RequiredName(save, Strings.LibNameHint, CheckValues);
         body.Children.AddRange([name, hint, Ui.Paragraph(Strings.Library_SmartTemplates, "Headline"), templates, confirmation, rulesPanel]);
     }
 
@@ -175,6 +177,12 @@ internal sealed class SmartPlaylistEditor
         Render();
         host.Show(sheet);
         name.Focus();
+    }
+
+    private void CheckValues()
+    {
+        if (current is null) preview.ShowInvalid();
+        else if (string.IsNullOrWhiteSpace(name.Text)) name.Focus();
     }
 
     private void Save()
@@ -338,14 +346,14 @@ internal sealed class SmartPlaylistEditor
         var box = new TextBox { Text = value, PlaceholderText = title };
         TextInputOptions.SetContentType(box, TextInputContentType.Digits);
         AutomationProperties.SetName(box, title);
-        box.SubmitWith(save);
+        box.SubmitWith(save, CheckValues);
         Watch(box, value, write, editsRules);
         return box;
     }
 
     private void Watch(TextBox box, string value, Action<string> write, bool editsRules = true)
     {
-        box.TextChanged += (_, _) =>
+        box.TextChanging += (_, _) =>
         {
             var text = box.Text ?? "";
             if (text == value) return;
