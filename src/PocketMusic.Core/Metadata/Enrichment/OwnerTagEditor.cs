@@ -6,6 +6,8 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Search.Text;
+using PocketMusic.Core.Text;
 using SkiaSharp;
 
 namespace PocketMusic.Core.Metadata.Enrichment;
@@ -168,7 +170,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
             FROM track t JOIN recording rec ON rec.id = t.recording_id
             LEFT JOIN release r ON r.id = t.release_id
             LEFT JOIN artist aa ON aa.id = r.album_artist_id
-            LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_artist ra WHERE ra.recording_id = rec.id AND ra.role = 'primary'
+            LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_credit ra WHERE ra.recording_id = rec.id AND ra.role = 'primary'
                 ORDER BY ra.position LIMIT 1)
             LEFT JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1
             LEFT JOIN file f ON f.id = tf.file_id
@@ -362,6 +364,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         FileRewriter.OwnerPlan plan;
         try
         {
+            edit = await WithoutFormerIdentityAsync(fileId, edit).ConfigureAwait(false);
             plan = await rewriter.PlanOwnerEditAsync(fileId, edit, default).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
@@ -405,6 +408,43 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
 
         return (OwnerTagResult.Saved, Restore);
     }
+
+    // Another name is another artist, and the MBID of the one before would join the two. It stays when the new name is a spelling of the same artist.
+    private Task<TagEdit> WithoutFormerIdentityAsync(long fileId, TagEdit edit) => writer.Database.ReadAsync(c =>
+    {
+        var clear = new List<string>(edit.Clear ?? []);
+        void Check(string? name, bool replaced, string written, string field)
+        {
+            if (!replaced)
+            {
+                return;
+            }
+
+            var norm = NameNormalizer.Normalize(name);
+            var artist = c.Query(written, r => (Id: r.GetInt64(0), Norm: r.GetString(1)), ("@f", fileId)).FirstOrDefault();
+            var same = norm.Length > 0 && artist.Norm is not null && (TranslitKey.Compute(norm) == TranslitKey.Compute(artist.Norm) || c.Scalar<long>(
+                """
+                SELECT EXISTS (SELECT 1 FROM artist_spelling WHERE artist_id = @id AND name_norm = @n)
+                    OR EXISTS (SELECT 1 FROM artist_alias al JOIN artist a ON a.mbid = al.mbid WHERE a.id = @id AND al.name_norm = @n)
+                """, ("@id", artist.Id), ("@n", norm)) != 0);
+            if (!same)
+            {
+                clear.Add(field);
+            }
+        }
+
+        Check(edit.Artist, edit.ReplacesArtist,
+            """
+            SELECT a.id, a.name_norm FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN recording_credit ra ON ra.recording_id = t.recording_id
+            JOIN artist a ON a.id = ra.artist_id WHERE tf.file_id = @f AND ra.position = 0 LIMIT 1
+            """, TagEdit.ArtistIdentity);
+        Check(edit.AlbumArtist, edit.ReplacesAlbumArtist,
+            """
+            SELECT a.id, a.name_norm FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN release r ON r.id = t.release_id
+            JOIN artist a ON a.id = r.album_artist_id WHERE tf.file_id = @f LIMIT 1
+            """, TagEdit.AlbumArtistIdentity);
+        return clear.Count == (edit.Clear?.Count ?? 0) ? edit : edit with { Clear = clear };
+    });
 
     private Task<bool> WriteFailedAsync(long fileId) => writer.Database.ReadAsync(c =>
         c.Scalar<long>("SELECT coalesce(max(write_failures), 0) FROM enrichment_item WHERE file_id = @f", ("@f", fileId)) > 0);
@@ -461,8 +501,14 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         ClearIf(edit.DiscNumber is not null || Changes("disc"), before.DiscNumber is null, "disc");
         ClearIf(genre, before.Genres.Count == 0, "genre");
         var cover = edit.CoverPath is not null && pictures is not null;
+        var forgotten = Changes(TagEdit.ArtistIdentity);
+        var albumForgotten = Changes(TagEdit.AlbumArtistIdentity);
         return new TagEdit
         {
+            ArtistMbid = forgotten ? before.ArtistMbid : null,
+            AlbumArtistMbid = albumForgotten ? before.AlbumArtistMbid : null,
+            CreditedArtists = artist && before.CreditedArtists.Count > 0 ? before.CreditedArtists : null,
+            CreditedAlbumArtists = edit.ReplacesAlbumArtist && before.CreditedAlbumArtists.Count > 0 ? before.CreditedAlbumArtists : null,
             Clear = clear.Count == 0 ? null : clear,
             Title = edit.Title is not null || Changes("title") ? before.Title : null,
             Artists = artist && before.Artists.Count > 0 ? before.Artists : null,

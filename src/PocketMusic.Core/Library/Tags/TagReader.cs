@@ -263,6 +263,9 @@ public sealed class TagReader
             albumGain = R128ToReplayGain(Extra("r128albumgain")) ?? albumGain;
         }
 
+        var artists = Split(fields["TPE1"]);
+        var artistIds = Identifiers(Extra("musicbrainzartistid"));
+        var albumArtistIds = Identifiers(Extra("musicbrainzalbumartistid"));
         var compilation = Extra("tcmp", "cpil", "compilation", "itunescompilation");
         var date = track.Year is > 0 and var y ? y.ToString(CultureInfo.InvariantCulture) : null;
         if (track.Date is { Year: > 1 } d && (d.Month != 1 || d.Day != 1 || HasExplicitDay(track, id3, sniff)))
@@ -274,10 +277,12 @@ public sealed class TagReader
         {
             Title = fields["TIT2"],
             Comment = Clean(track.Comment),
-            Artists = Split(fields["TPE1"]),
+            Artists = artists,
+            CreditedArtists = Credited(artists, Split(Extra("artists")), artistIds),
             Album = fields["TALB"],
             Label = Clean(track.Publisher) ?? Extra("label", "publisher", "tpub"),
             AlbumArtist = fields["TPE2"],
+            CreditedAlbumArtists = Credited(Split(fields["TPE2"]), Split(Extra("albumartists")), albumArtistIds),
             Genres = Split(fields["TCON"]),
             TrackNumber = track.TrackNumber is > 0 and var t ? t : null,
             DiscNumber = track.DiscNumber is > 0 and var dn ? dn : null,
@@ -289,8 +294,8 @@ public sealed class TagReader
             ReleaseMbid = Extra("musicbrainzalbumid"),
             ReleaseGroupMbid = Extra("musicbrainzreleasegroupid"),
             ReleaseType = FirstValue(Extra("musicbrainzalbumtype", "releasetype")),
-            ArtistMbid = FirstValue(Extra("musicbrainzartistid")),
-            AlbumArtistMbid = FirstValue(Extra("musicbrainzalbumartistid")),
+            ArtistMbid = artistIds.FirstOrDefault(),
+            AlbumArtistMbid = albumArtistIds.FirstOrDefault(),
             Isrc = Clean(track.ISRC) ?? Extra("isrc", "tsrc"),
             RgTrackGain = trackGain,
             RgTrackPeak = ParseNumber(Extra("replaygaintrackpeak")),
@@ -418,7 +423,7 @@ public sealed class TagReader
         }
     }
 
-    private static string NormalizeKey(string key)
+    internal static string NormalizeKey(string key)
     {
         var colon = key.LastIndexOf(':');
         var name = colon >= 0 ? key[(colon + 1)..] : key;
@@ -444,6 +449,25 @@ public sealed class TagReader
         }
 
         return value.Split('\0', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    // Several identifiers stand in one field with the separator of the program that wrote them; no separator is part of an identifier.
+    private static IReadOnlyList<string> Identifiers(string? value) =>
+        value?.Split(['\0', '/', ';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList() ?? [];
+
+    // The field with the separate names tells who is behind a credit; without it, as many identifiers as the credit has names do.
+    private static IReadOnlyList<CreditedArtist> Credited(IReadOnlyList<string> written, IReadOnlyList<string> names, IReadOnlyList<string> ids)
+    {
+        if (names.Count < 2)
+        {
+            names = written.Count == 1 && ids.Count > 1 ? Indexing.CreditText.Names(written[0]) : written;
+            if (names.Count != ids.Count)
+            {
+                return [];
+            }
+        }
+
+        return names.Count < 2 ? [] : names.Select((name, i) => new CreditedArtist(name, names.Count == ids.Count ? ids[i] : null)).ToList();
     }
 
     private static string? FirstValue(string? value)

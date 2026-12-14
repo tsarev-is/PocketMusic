@@ -57,4 +57,47 @@ public sealed class TagWriterTests
             Directory.Delete(Path.GetDirectoryName(path)!, true);
         }
     }
+
+    [TestCase("plain.mp3")]
+    [TestCase("plain.flac")]
+    [TestCase("plain.ogg")]
+    [TestCase("plain.opus")]
+    [TestCase("plain.m4a")]
+    public void AJointCreditKeepsItsArtistsApartAndAnotherArtistForgetsThem(string fixture)
+    {
+        var path = AudioFiles.Copy(fixture, Path.Combine(Path.GetTempPath(), "pm-tagw-" + Guid.NewGuid().ToString("N"), fixture));
+        try
+        {
+            var writer = new TagWriter(NullLogger<TagWriter>.Instance, new Core.Platform.LocalFileSystem());
+            TagSnapshot Read() => new TagReader(NullLogger<TagReader>.Instance, new Core.Platform.LocalFileSystem()).Read(path, ContainerSniffer.Sniff(path));
+            CreditedArtist[] artists = [new("Nick Cave", Guid.NewGuid().ToString()), new("Kylie Minogue", Guid.NewGuid().ToString())];
+            var before = Read();
+            var edit = Edit with { Artist = "Nick Cave & Kylie Minogue", ArtistMbid = artists[0].Mbid, CreditedArtists = artists };
+            writer.Write(path, edit);
+            var tags = Read();
+            Assert.Multiple(() =>
+            {
+                Assert.That(tags.Artists, Is.EqualTo(new[] { "Nick Cave & Kylie Minogue" }), "the credit as it is written");
+                Assert.That(tags.CreditedArtists, Is.EqualTo(artists));
+                Assert.That(tags.ArtistMbid, Is.EqualTo(artists[0].Mbid));
+                Assert.That(tags.CreditedAlbumArtists, Is.Empty);
+                Assert.That((tags with { Title = "x" }).Digest(), Is.EqualTo((edit.ApplyTo(before) with { Title = "x", Year = tags.Year, Date = tags.Date }).Digest()), "the library and the file agree");
+            });
+
+            writer.Write(path, new TagEdit { Artist = "Somebody", Clear = [TagEdit.ArtistIdentity] });
+            tags = Read();
+            Assert.Multiple(() =>
+            {
+                Assert.That(tags.Artists, Is.EqualTo(new[] { "Somebody" }));
+                Assert.That(tags.CreditedArtists, Is.Empty);
+                Assert.That(tags.ArtistMbid, Is.Null);
+                Assert.That(tags.AlbumArtistMbid, Is.EqualTo(Edit.AlbumArtistMbid));
+                Assert.That(tags.RecordingMbid, Is.EqualTo(Edit.RecordingMbid));
+            });
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, true);
+        }
+    }
 }

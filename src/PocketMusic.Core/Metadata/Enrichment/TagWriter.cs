@@ -167,8 +167,8 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
             Set(track, keys.Recording, edit.RecordingMbid);
             Set(track, keys.Release, edit.ReleaseMbid);
             Set(track, keys.ReleaseGroup, edit.ReleaseGroupMbid);
-            Set(track, keys.Artist, edit.ArtistMbid);
-            Set(track, keys.AlbumArtist, edit.AlbumArtistMbid);
+            SetArtists(track, keys.Artist, "ARTISTS", edit.ArtistMbid, edit.CreditedArtists, edit.ReplacesArtist, edit.Clears(TagEdit.ArtistIdentity));
+            SetArtists(track, keys.AlbumArtist, "ALBUMARTISTS", edit.AlbumArtistMbid, edit.CreditedAlbumArtists, edit.ReplacesAlbumArtist, edit.Clears(TagEdit.AlbumArtistIdentity));
             Set(track, keys.ReleaseType, edit.ReleaseType);
             if (!track.Save())
             {
@@ -268,6 +268,42 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
         if (key is not null && !string.IsNullOrWhiteSpace(value))
         {
             track.AdditionalFields[key] = value;
+        }
+    }
+
+    // The identifiers stand in the order of the names; a list with a gap would give them to the wrong artists.
+    private static void SetArtists(Track track, string idKey, string namesKey, string? mbid, IReadOnlyList<CreditedArtist>? credits, bool replaces, bool forget)
+    {
+        if (idKey.LastIndexOf(':') is >= 0 and var colon)
+        {
+            namesKey = idKey[..(colon + 1)] + namesKey;
+        }
+
+        if (credits is { Count: > 0 } || replaces)
+        {
+            Remove(track, namesKey);
+        }
+
+        if (credits is { Count: > 0 } || forget)
+        {
+            Remove(track, idKey);
+        }
+
+        if (credits is { Count: > 0 })
+        {
+            Set(track, namesKey, string.Join(global::ATL.Settings.DisplayValueSeparator, credits.Select(c => c.Name)));
+            mbid = credits.All(c => c.Mbid is not null) ? string.Join(global::ATL.Settings.DisplayValueSeparator, credits.Select(c => c.Mbid)) : null;
+        }
+
+        Set(track, idKey, mbid);
+    }
+
+    // Programs write one field under different prefixes.
+    private static void Remove(Track track, string key)
+    {
+        foreach (var known in track.AdditionalFields.Keys.Where(known => TagReader.NormalizeKey(known) == TagReader.NormalizeKey(key)).ToList())
+        {
+            track.AdditionalFields.Remove(known);
         }
     }
 

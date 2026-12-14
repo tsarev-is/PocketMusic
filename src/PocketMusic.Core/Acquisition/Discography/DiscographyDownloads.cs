@@ -636,6 +636,8 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
     {
         if (edition is null || job.Discography?.TrackDetails is not { } track)
             return null;
+        // What is not known about the artist of a track is not taken from another artist, the one of the album.
+        var ofAlbum = track.Artist is null || Text.NameNormalizer.Normalize(track.Artist) == Text.NameNormalizer.Normalize(edition.Artist);
         return new()
         {
             Title = track.Title,
@@ -651,7 +653,9 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
             RecordingMbid = track.RecordingMbid,
             ReleaseMbid = edition.IsMusicBrainz ? edition.Id : null,
             ReleaseGroupMbid = edition.IsMusicBrainz ? edition.GroupId : null,
-            ArtistMbid = track.ArtistMbid ?? edition.ArtistMbid,
+            ArtistMbid = track.ArtistMbid ?? (ofAlbum ? edition.ArtistMbid : null),
+            CreditedArtists = track.CreditedArtists ?? (ofAlbum ? edition.CreditedArtists : null),
+            CreditedAlbumArtists = edition.CreditedArtists,
             AlbumArtistMbid = edition.ArtistMbid,
             ReleaseType = edition.PrimaryType?.ToLowerInvariant(),
         };

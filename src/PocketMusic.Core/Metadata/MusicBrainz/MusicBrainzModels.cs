@@ -194,6 +194,27 @@ public static class MbCreditText
         var text = string.Concat(credits.Select(c => c.Name + c.JoinPhrase));
         return text.Trim();
     }
+
+    /// <summary>
+    /// The credit as the tags keep it.
+    /// </summary>
+    /// <param name="credits">
+    /// The credits.
+    /// </param>
+    /// <returns>
+    /// The written credit; the MBID of its first artist; and, when it names several artists, each of them with the own MBID. An identifier
+    /// is never given to another artist of the credit: when one is missing, the joint credit has none.
+    /// </returns>
+    internal static (string? Text, string? Mbid, IReadOnlyList<Library.Tags.CreditedArtist>? Artists) Tags(IReadOnlyList<MbCredit> credits)
+    {
+        if (credits.Count < 2)
+        {
+            return credits.Count == 0 ? (null, null, null) : (Join(credits), credits[0].ArtistId, null);
+        }
+
+        var complete = credits.All(c => c.ArtistId is not null);
+        return (Join(credits), complete ? credits[0].ArtistId : null, credits.Select(c => new Library.Tags.CreditedArtist(c.Name, complete ? c.ArtistId : null)).ToList());
+    }
 }
 
 /// <summary>

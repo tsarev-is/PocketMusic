@@ -1762,7 +1762,9 @@ public sealed partial class DownloadRunner
                 cover = _downloadCovers.PrepareStagedRelease(peerCover, reference);
         }
 
-        var hints = new TagHints(job.Title, job.Artist, album, job.Link?.TrackNumber ?? (job.Link is null ? job.ItemIndex : null),
+        // The artists the source named separately, unless the job got another artist since.
+        var artist = job.Link?.Artists is { Count: > 1 } artists && TagHints.JoinArtists(artists) == job.Artist ? string.Join(TagHints.ArtistSeparator, artists) : job.Artist;
+        var hints = new TagHints(job.Title, artist, album, job.Link?.TrackNumber ?? (job.Link is null ? job.ItemIndex : null),
             job.Link?.Year, job.Link?.AlbumArtist ?? (releaseKey is not null ? job.Artist : null))
         {
             Edition = edit,

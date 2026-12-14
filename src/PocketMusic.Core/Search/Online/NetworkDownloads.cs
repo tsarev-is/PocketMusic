@@ -69,7 +69,12 @@ public static class NetworkDownloads
                     ? Sources.SoundCloud.SoundCloudOfficiality.Label(raw.Officiality)
                     : raw.Officiality >= 1 ? "music_track" : raw.Officiality >= 0.8 ? "official_channel" : "video",
                     Matched: raw.Source != SourceIds.Bandcamp, BandId: raw.Source == SourceIds.Bandcamp ? raw.ArtistId : null,
-                    ReleaseId: raw.Source == SourceIds.Bandcamp ? raw.AlbumId : null, SourcePage: raw.SourcePage) { Isrc = copy.TargetIsrc },
+                    ReleaseId: raw.Source == SourceIds.Bandcamp ? raw.AlbumId : null, SourcePage: raw.SourcePage)
+                {
+                    Isrc = copy.TargetIsrc,
+                    // Several artists of YouTube Music each have a page of their own. A text with commas is only a text.
+                    Artists = raw is { Source: "YouTubeMusic", ArtistId: not null, ArtistIsChannel: false, Artists.Count: > 1 } ? copy.Artists : null,
+                },
             });
     }
 

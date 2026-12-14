@@ -1,6 +1,7 @@
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Text;
 
 namespace PocketMusic.Core.DataSafety.Publishing;
 
@@ -297,6 +298,13 @@ public sealed record TagHints(string? Title, string? Artist, string? Album, int?
     internal string? ReleaseSourceKey { get; init; }
 
     /// <summary>
+    /// Stands between the artists in <see cref="Artist"/> when the source names them separately.
+    /// </summary>
+    internal const char ArtistSeparator = '\u001f';
+
+    internal static string JoinArtists(IReadOnlyList<string> artists) => string.Join(", ", artists);
+
+    /// <summary>
     /// Fills the empty fields of <paramref name="tags"/> from the hints.
     /// </summary>
     /// <param name="tags">
@@ -311,10 +319,17 @@ public sealed record TagHints(string? Title, string? Artist, string? Album, int?
     {
         if (Edition is not null)
             return Edition.ApplyTo(tags);
+
+        // The source may name several artists; the file gets them written together.
+        IReadOnlyList<string> artists = Artist?.Split(ArtistSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+        var written = JoinArtists(artists);
+        var ofSource = (preferSource || tags.Artists.Count == 0) && artists.Count > 0;
         return tags with
         {
             Title = (preferSource || string.IsNullOrWhiteSpace(tags.Title)) && !string.IsNullOrWhiteSpace(Title) ? Title : tags.Title,
-            Artists = (preferSource || tags.Artists.Count == 0) && !string.IsNullOrWhiteSpace(Artist) ? [Artist] : tags.Artists,
+            Artists = ofSource ? [written] : tags.Artists,
+            CreditedArtists = ofSource || tags.Artists.Count == 1 && tags.CreditedArtists.Count == 0 && NameNormalizer.Normalize(tags.Artists[0]) == NameNormalizer.Normalize(written)
+                ? artists.Count > 1 ? artists.Select(name => new CreditedArtist(name)).ToList() : [] : tags.CreditedArtists,
             Album = (preferSource || string.IsNullOrWhiteSpace(tags.Album)) && !string.IsNullOrWhiteSpace(Album) ? Album : tags.Album,
             TrackNumber = preferSource ? TrackNumber ?? tags.TrackNumber : tags.TrackNumber ?? TrackNumber,
             Date = tags.Date ?? (Year is > 0 and <= 9999 ? Year.Value.ToString("D4", System.Globalization.CultureInfo.InvariantCulture) : null),

@@ -22,10 +22,32 @@ namespace PocketMusic.Core.Library.Tags;
 public sealed record ArtworkFacts(string Sha256, string Mime, int? Width, int? Height);
 
 /// <summary>
+/// One of the artists a joint credit names.
+/// </summary>
+/// <param name="Name">
+/// The name.
+/// </param>
+/// <param name="Mbid">
+/// The MusicBrainz ID of this very artist.
+/// </param>
+public sealed record CreditedArtist(string Name, string? Mbid = null);
+
+/// <summary>
 /// Tags and technical data read from one file. Text is already decoded (cp1251 rule applied), not normalised.
 /// </summary>
 public sealed record TagSnapshot
 {
+    /// <summary>
+    /// The artists behind a joint credit, when the tags or the source name them separately; empty otherwise. <see cref="Artists"/> keeps
+    /// the credit as it is written.
+    /// </summary>
+    public IReadOnlyList<CreditedArtist> CreditedArtists { get; init; } = [];
+
+    /// <summary>
+    /// The artists behind the joint credit of the album, as <see cref="CreditedArtists"/>.
+    /// </summary>
+    public IReadOnlyList<CreditedArtist> CreditedAlbumArtists { get; init; } = [];
+
     /// <summary>
     /// A file whose tags are absent or unreadable.
     /// </summary>
@@ -254,6 +276,15 @@ public sealed record TagSnapshot
         Add(Artwork?.Sha256);
         if (Label != null) { Add(nameof(Label)); Add(Label); }
         if (ReleaseType != null) { Add(nameof(ReleaseType)); Add(ReleaseType); }
+        foreach (var (field, credits) in new[] { (nameof(CreditedArtists), CreditedArtists), (nameof(CreditedAlbumArtists), CreditedAlbumArtists) })
+        {
+            if (credits.Count > 0)
+            {
+                Add(field);
+                Add(string.Join('\u001e', credits.Select(c => c.Name + '\u001d' + c.Mbid)));
+            }
+        }
+
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
     }
 }

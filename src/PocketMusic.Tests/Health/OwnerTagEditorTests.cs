@@ -335,6 +335,48 @@ public sealed class OwnerTagEditorTests
     }
 
     [Test]
+    public async Task AnotherArtistDoesNotBringTheIdentifierOfTheOneBefore()
+    {
+        var (fileId, trackId, path) = await _rig.ImportAsync("Song", "Artist A", album: "Album");
+        new TagWriter(NullLogger<TagWriter>.Instance, _rig.Files).Write(path, new TagEdit { ArtistMbid = "A-ID", AlbumArtistMbid = "A-ID" });
+        await _rig.Library.ScanAsync();
+        await _rig.ImportAsync("Other", "Artist A", album: "Third");
+        var untagged = await _rig.ImportAsync("Another", "Artist B", album: "Second");
+        long Artists() => _rig.Library.Count("SELECT count(*) FROM artist WHERE name IN ('Artist A', 'Artist B')");
+        string? Mbid(string name) => _rig.Library.Read(c => c.Scalar<string>("SELECT mbid FROM artist WHERE name = @n", ("@n", name)));
+        Assert.That(Mbid("Artist A"), Is.EqualTo("A-ID"));
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+
+        var outcome = await editor.SaveTrackAsync(trackId, form.Tags with { Artist = "Artist B" }, form.Tags);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_rig.TagsOf(PathOf(fileId)).ArtistMbid, Is.Null);
+            Assert.That(ArtistOf(trackId), Is.EqualTo("Artist B"));
+            Assert.That(Artists(), Is.EqualTo(2), "two artists, not one under two names");
+            Assert.That((Mbid("Artist A"), Mbid("Artist B")), Is.EqualTo(("A-ID", (string?)null)));
+            Assert.That(ArtistOf(untagged.TrackId), Is.EqualTo("Artist B"));
+        });
+
+        await outcome.Undo.UndoAsync();
+        Assert.That(_rig.TagsOf(PathOf(fileId)).ArtistMbid, Is.EqualTo("A-ID"));
+        Assert.That((ArtistOf(trackId), Mbid("Artist A"), Mbid("Artist B")), Is.EqualTo(("Artist A", "A-ID", (string?)null)));
+    }
+
+    [Test]
+    public async Task ACorrectedSpellingKeepsTheIdentifier()
+    {
+        var (fileId, trackId, path) = await _rig.ImportAsync("Song", "artist a", album: "Album");
+        new TagWriter(NullLogger<TagWriter>.Instance, _rig.Files).Write(path, new TagEdit { ArtistMbid = "A-ID" });
+        await _rig.Library.ScanAsync();
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        await editor.SaveTrackAsync(trackId, form.Tags with { Artist = "Artist A" }, form.Tags);
+        Assert.That(_rig.TagsOf(PathOf(fileId)).ArtistMbid, Is.EqualTo("A-ID"));
+    }
+
+    [Test]
     public async Task AFileThatRefusesTheWriteIsReportedAndTheLibraryStaysAsItWas()
     {
         var (fileId, trackId, path) = await _rig.ImportAsync("Song", "Artist");
