@@ -27,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- If a preview fails, the player returns to the saved queue, and rescanning the collection leaves a paused preview in place.
+- The home screen widget shows the station playing and lets you like tracks from the network.
 - The app froze and was closed by the system when a search had found hundreds of copies and the list of tracks was open. Only the rows around the screen are built now, and the results are sorted and saved in the background.
 - The covers in «Библиотека», in the grids of albums, artists and playlists and in «Недавно добавленные» on Home no longer blink after every downloaded track: only what changed is built anew.
 - The page of an artist of the collection no longer jumps under the finger and has no empty space above the picture.
