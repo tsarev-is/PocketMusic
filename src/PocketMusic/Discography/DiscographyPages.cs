@@ -174,24 +174,11 @@ public sealed class DiscographyPages(IServiceProvider services)
         }, "primary");
         button.Name = "DiscographyConfirmSelection";
         button.IsEnabled = rows.Count != 0 && !model.Estimating;
-        var panel = new Border
-        {
-            Name = "DiscographySelectionBar",
-            Padding = new Thickness(16, 8),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = new StackPanel
-            {
-                Spacing = 4,
-                Children =
-                {
-                    Ui.Text(model.Estimating ? Loc.Format(Strings.Discography_SelectionEstimating, rows.Count, DiscographyText.Size(model.Free))
-                        : DiscographyText.Selection(rows.Count, rows.Sum(r => r.Estimate), model.Free), "Subhead", 2),
-                    button,
-                },
-            },
-        };
-        panel.Role(Border.BackgroundProperty, "Surface.Card");
-        panel.Role(Border.BorderBrushProperty, "Line.Divider");
+        var panel = Ui.SelectionBar(
+            Ui.Text(model.Estimating ? Loc.Format(Strings.Discography_SelectionEstimating, rows.Count, DiscographyText.Size(model.Free))
+                : DiscographyText.Selection(rows.Count, rows.Sum(r => r.Estimate), model.Free), "Subhead", 2),
+            button);
+        panel.Name = "DiscographySelectionBar";
         return panel;
     }
 

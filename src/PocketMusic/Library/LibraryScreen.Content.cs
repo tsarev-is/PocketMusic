@@ -63,7 +63,7 @@ public sealed partial class LibraryScreen
             await AddShelf(items, Strings.LibRecentlyAdded, new(Section.Albums, SortCatalog.Default(Section.Albums), Limit: LibraryOverviewViewModel.MaxAlbums), new RecentlyAddedRef());
             await AddShelf(items, Strings.LibSectionHistory, new(Section.History, new(ListSort.LastPlayed, true)), new RecentlyPlayedRef());
         }
-        items.Add(Keep("playlist heading", overview, () => PlaylistHeading(overview)));
+        items.Add(Keep("playlist heading", "", PlaylistHeading));
         var likes = await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true)).CountAsync();
         var liked = new ListRow(0, Strings.LibFavorites, likes == 0 ? Strings.LibNothingYet : Nouns.Track.Count(likes), Section.Playlists);
         items.Add(Keep("liked", liked, () => ObjectRow(liked, false)));
@@ -96,7 +96,7 @@ public sealed partial class LibraryScreen
         return emptyPlaylists;
     }
 
-    private Control PlaylistHeading(bool overview)
+    private Control PlaylistHeading()
     {
         var heading = Ui.Text(Strings.LibSectionPlaylists, "Title2");
         AutomationProperties.SetHeadingLevel(heading, 2);
@@ -107,7 +107,7 @@ public sealed partial class LibraryScreen
             (Strings.Library_SmartPlaylist, () => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions))),
             (Strings.Player_Folder, () => actions.PlaylistSheets.FolderName()),
         ])), 1);
-        return new Border { Child = line, Padding = new(0, overview ? 16 : 4, 0, 4) };
+        return new Border { Child = line, Padding = new(0, 4) };
     }
 
     internal static Artwork Tile(string icon)
@@ -142,7 +142,7 @@ public sealed partial class LibraryScreen
             states.Add((ShownPart(row), await CoversOfAsync(row)));
         if (!shelves.TryGetValue(label, out var kept))
         {
-            kept = new(new Shelf(label, []), []);
+            kept = new(new Shelf(label, []) { Margin = new(0, 0, 0, 12) }, []);
             kept.Shelf.AllRequested += () => actions.Open(target);
             shelves[label] = kept;
         }
@@ -372,13 +372,13 @@ public sealed partial class LibraryScreen
                 foreach (var id in picks)
                     if ((await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: id)).GetPageAsync(0)).FirstOrDefault() is { } pick)
                     {
-                        var row = Track(pick, LibraryScreenModel.Contents(a), 0);
-                        // The row has the margins of the page itself, and its press runs from edge to edge.
-                        row.Margin = new(-16, 0);
-                        items.Add(row);
+                        items.Add(Track(pick, LibraryScreenModel.Contents(a), 0));
                     }
             }
             var types = artistTypes;
+            // The albums that follow the picks stand under a title of their own.
+            if (picks.Count > 0 && total.Count > 0)
+                items.Add(new Border { Padding = new(0, 16, 0, types.Count > 1 ? 0 : 8), Child = Ui.Text(Strings.LibSectionAlbums, "Title2") });
             if (types.Count > 1)
             {
                 var chips = new WrapPanel();
@@ -621,7 +621,8 @@ public sealed partial class LibraryScreen
     {
         if (slot.Content is { } content)
         {
-            if (content is not Shelf) content.Margin = new(16, 0);
+            // A row of a track has the margins of the page itself, and its press runs from edge to edge.
+            if (content is not (Shelf or TrackRow)) content.Margin = new(16, 0);
             return content;
         }
         var spec = slot.Spec!;
@@ -632,7 +633,7 @@ public sealed partial class LibraryScreen
             _ => 64,
         };
         var albumGrid = spec.Section == Section.Albums && !model.Selecting && spec.State.Grid;
-        var host = new Border { MinHeight = height, Margin = spec.Section == Section.Tracks ? default : new(16, 0, 16, albumGrid ? 16 : 0) };
+        var host = new Border { MinHeight = height, Margin = spec.Section == Section.Tracks || (model.Selecting && slot.Source == main) ? default : new(16, 0, 16, albumGrid ? 16 : 0) };
         actions.Run(async () =>
         {
             var cells = new Grid { ColumnSpacing = 16 };
@@ -659,21 +660,23 @@ public sealed partial class LibraryScreen
         return host;
     }
 
+    private string SecondLine(ListRow row) => row.Kind switch
+    {
+        _ when row.Status == "excluded" => RecommendationTexts.NotCounted,
+        Section.Artists when row.Id < 0 => EditionTexts.NotInCollection,
+        Section.Artists => $"{Nouns.Album.Count(row.Albums)} · {Nouns.Track.Count(row.Tracks)}",
+        Section.Folders => Nouns.Track.Count(row.Tracks),
+        Section.Playlists when row.Status == "smart" => Loc.Format(Strings.Library_SmartSubtitle, Nouns.Track.Count(row.Tracks)),
+        Section.Playlists when row.Id != 0 => Nouns.Track.Count(row.Tracks),
+        Section.Albums => TextFormat.JoinParts(row.Subtitle, Year(row.Date)),
+        _ => row.Subtitle,
+    };
+
     private Control ObjectRow(ListRow row, bool card, bool gridCell = false)
     {
         void Open() => actions.Open(LibraryScreenModel.TargetOf(row));
         void Menu() => actions.Run(() => actions.MenuAsync(row, model));
-        string subtitle = row.Kind switch
-        {
-            _ when row.Status == "excluded" => RecommendationTexts.NotCounted,
-            Section.Artists when row.Id < 0 => EditionTexts.NotInCollection,
-            Section.Artists => $"{Nouns.Album.Count(row.Albums)} · {Nouns.Track.Count(row.Tracks)}",
-            Section.Folders => Nouns.Track.Count(row.Tracks),
-            Section.Playlists when row.Status == "smart" => Loc.Format(Strings.Library_SmartSubtitle, Nouns.Track.Count(row.Tracks)),
-            Section.Playlists when row.Id != 0 => Nouns.Track.Count(row.Tracks),
-            Section.Albums => TextFormat.JoinParts(row.Subtitle, Year(row.Date)),
-            _ => row.Subtitle,
-        };
+        var subtitle = SecondLine(row);
         if (card && row.Kind == Section.Albums)
         {
             var album = new AlbumCard(row.Title, subtitle, DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp), actions.Time);

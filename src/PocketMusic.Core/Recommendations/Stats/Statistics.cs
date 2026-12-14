@@ -45,7 +45,16 @@ public enum RecommendationPeriod
 /// <summary>
 /// A ranked artist, album or track with its library ID, display name and counted plays.
 /// </summary>
-public sealed record TopEntry(long Id, string Name, long Plays);
+/// <param name="Artist">
+/// The artist of an album or a track; empty for an artist.
+/// </param>
+/// <param name="Artwork">
+/// The cover in the library, or <see langword="null"/> when there is none.
+/// </param>
+/// <param name="Release">
+/// The album of a track, or <see langword="null"/> when it has none.
+/// </param>
+public sealed record TopEntry(long Id, string Name, long Plays, string Artist = "", long? Artwork = null, long? Release = null);
 
 /// <summary>
 /// Time heard, counted plays, distinct artists and the three top tens for a listening period.

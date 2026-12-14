@@ -90,21 +90,25 @@ public sealed class StatisticsReader(LibraryDbWriter writer, TimeProvider clock)
                 SELECT r.id, r.title, r.sort_key, sum(v.n) n FROM visible v JOIN release r ON r.id = v.release_id
                 GROUP BY r.id ORDER BY n DESC, r.sort_key, r.id LIMIT 10
             ), tracks AS (
-                SELECT id, name, sort_key, n FROM visible ORDER BY n DESC, sort_key, id LIMIT 10
+                SELECT id, name, sort_key, n, recording_id, release_id FROM visible ORDER BY n DESC, sort_key, id LIMIT 10
             )
             SELECT 0 kind, 0 id, '' name, coalesce(sum(n), 0) n, coalesce(sum(ms), 0) played_ms,
                 (SELECT count(DISTINCT artist_id) FROM (SELECT ra.artist_id FROM plays p JOIN recording_artist ra ON ra.recording_id = p.recording_id WHERE p.n > 0
-                    UNION ALL SELECT artist_id FROM credits WHERE id < 0)) artists, '' sort_key FROM plays
-            UNION ALL SELECT 1, id, name, n, 0, 0, sort_name FROM artists
-            UNION ALL SELECT 2, id, title, n, 0, 0, sort_key FROM albums
-            UNION ALL SELECT 3, id, name, n, 0, 0, sort_key FROM tracks
+                    UNION ALL SELECT artist_id FROM credits WHERE id < 0)) artists, '' sort_key, '' artist, NULL artwork, NULL release_id FROM plays
+            UNION ALL SELECT 1, id, name, n, 0, 0, sort_name, '', NULL, NULL FROM artists
+            UNION ALL SELECT 2, l.id, l.title, l.n, 0, 0, l.sort_key, coalesce(a.name, ''), r.artwork_id, l.id
+                FROM albums l JOIN release r ON r.id = l.id LEFT JOIN artist a ON a.id = r.album_artist_id
+            UNION ALL SELECT 3, t.id, t.name, t.n, 0, 0, t.sort_key, coalesce(w.artist,
+                (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_credit c JOIN artist a ON a.id = c.artist_id
+                    WHERE c.recording_id = t.recording_id ORDER BY c.position)), ''), r.artwork_id, t.release_id
+                FROM tracks t LEFT JOIN release r ON r.id = t.release_id LEFT JOIN network_track w ON w.num = -t.id
             ORDER BY kind, n DESC, sort_key, id
             """, r => (Kind: r.GetInt32(0), Id: r.GetInt64(1), Name: r.GetString(2), Plays: r.GetInt64(3),
-                PlayedMs: r.GetInt64(4), Artists: r.GetInt64(5)),
+                PlayedMs: r.GetInt64(4), Artists: r.GetInt64(5), Artist: r.GetString(7), Artwork: r.GetInt64OrNull(8), Release: r.GetInt64OrNull(9)),
             ("@first", start - margin), ("@last", end + margin), ("@start", start), ("@end", end));
 
         TopEntry[] Top(int kind) => rows.Where(row => row.Kind == kind)
-            .Select(row => new TopEntry(row.Id, row.Name, row.Plays)).ToArray();
+            .Select(row => new TopEntry(row.Id, row.Name, row.Plays, row.Artist, row.Artwork, row.Release)).ToArray();
         var total = rows[0];
         var any = total.PlayedMs > 0 || (period != ListeningPeriod.All &&
             db.Scalar<bool>($"SELECT EXISTS(SELECT 1 FROM play_event WHERE {Audible})"));

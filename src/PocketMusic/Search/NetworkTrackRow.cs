@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
@@ -72,6 +73,7 @@ public sealed class NetworkTrackRow : Grid
 
         // The title ends with an ellipsis inside its own column; the labels after it never clip.
         var title = Ui.Text(card.Primary.Title, "Headline");
+        title.FontWeight = FontWeight.Medium;
         var labels = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         labels.ClipToBounds = true;
         foreach (var label in OnlineSearchTexts.Badges(card.Version))

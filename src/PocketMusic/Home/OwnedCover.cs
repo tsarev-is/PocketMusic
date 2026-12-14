@@ -44,6 +44,27 @@ internal sealed class OwnedCover(Artwork target, Func<long, Task<Bitmap?>> read)
         Put(null);
     }
 
+    /// <summary>
+    /// Decodes a thumbnail away from the UI thread.
+    /// </summary>
+    /// <param name="path">
+    /// Finds the file of the thumbnail.
+    /// </param>
+    /// <returns>
+    /// The picture, or <see langword="null"/> when there is none: the placeholder stays.
+    /// </returns>
+    internal static async Task<Bitmap?> ReadAsync(Func<Task<string?>> path)
+    {
+        try
+        {
+            return await Task.Run(async () => await path().ConfigureAwait(false) is { } file ? new Bitmap(file) : null);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     private async Task LoadAsync(long artwork, int version)
     {
         _loading = true;

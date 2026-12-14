@@ -433,22 +433,7 @@ public sealed partial class HomeView : Grid
         return tile;
     }
 
-    private async Task<Bitmap?> ReadCoverAsync(long artworkId)
-    {
-        try
-        {
-            return await Task.Run(async () =>
-            {
-                var path = await _model.Source.GetThumbnailAsync(artworkId).ConfigureAwait(false);
-                return path == null ? null : new Bitmap(path);
-            });
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            // A missing thumbnail keeps the placeholder.
-            return null;
-        }
-    }
+    private Task<Bitmap?> ReadCoverAsync(long artworkId) => OwnedCover.ReadAsync(() => _model.Source.GetThumbnailAsync(artworkId));
 
     private sealed record Covered<TCard>(TCard Card, OwnedCover Cover);
 

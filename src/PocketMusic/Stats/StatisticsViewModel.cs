@@ -3,8 +3,10 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Recaps;
 using PocketMusic.Core.Recommendations.Stats;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
@@ -22,7 +24,7 @@ internal enum ReportState { Pending, Skeleton, Empty, EmptyPeriod, Error, Ready 
 internal abstract record StatsRow;
 internal sealed record SectionHeading(string Title) : StatsRow;
 internal sealed record Readout(string Title, string Detail, string Speech, bool Summary = false) : StatsRow;
-internal sealed record RankedItem(int Rank, string Name, string Count, string Speech, Action Activate) : StatsRow;
+internal sealed record RankedItem(int Rank, string Name, string Detail, string Speech, PlaceholderArt Fallback, long? Artwork, bool Round, Action Activate) : StatsRow;
 
 /// <summary>
 /// Remembers the selected periods, reads the current report and supplies accessible rows and playback actions.
@@ -139,16 +141,16 @@ public sealed class StatisticsViewModel(
     private List<StatsRow> ListeningRows(ListeningReport report)
     {
         List<StatsRow> rows = [StatsText.Totals(report)];
-        Add(Strings.Stats_Artists, Strings.Stats_Artist, report.TopArtists, i =>
+        Add(Strings.Stats_Artists, Strings.Stats_Artist, report.TopArtists, entry => ArtworkPlaceholders.ForArtist(entry.Name), i =>
         {
             // An artist heard only by streams has no page in the library.
             if (report.TopArtists[i].Id > 0) navigator.Open(new ArtistRef(report.TopArtists[i].Id));
         });
-        Add(Strings.Stats_Albums, Strings.Stats_Album, report.TopAlbums, i => navigator.Open(new AlbumRef(report.TopAlbums[i].Id)));
-        Add(Strings.Stats_Tracks, Strings.Stats_Track, report.TopTracks, i => _ = PlayAsync(report.TopTracks, i));
+        Add(Strings.Stats_Albums, Strings.Stats_Album, report.TopAlbums, entry => ArtworkPlaceholders.ForRelease(entry.Id), i => navigator.Open(new AlbumRef(report.TopAlbums[i].Id)));
+        Add(Strings.Stats_Tracks, Strings.Stats_Track, report.TopTracks, entry => ArtworkPlaceholders.ForTrack(entry.Id, entry.Release), i => _ = PlayAsync(report.TopTracks, i));
         return rows;
 
-        void Add(string heading, string kind, IReadOnlyList<TopEntry> items, Action<int> open)
+        void Add(string heading, string kind, IReadOnlyList<TopEntry> items, Func<TopEntry, PlaceholderArt> fallback, Action<int> open)
         {
             if (items.Count == 0) return;
             rows.Add(new SectionHeading(heading));
@@ -157,7 +159,9 @@ public sealed class StatisticsViewModel(
                 var i = index;
                 var entry = items[i];
                 var count = StatsText.Plays.Count(entry.Plays);
-                rows.Add(new RankedItem(i + 1, entry.Name, count, Loc.Format(Strings.Stats_RankedName, i + 1, kind, entry.Name, count), () => open(i)));
+                rows.Add(new RankedItem(i + 1, entry.Name, TextFormat.JoinParts(entry.Artist, count),
+                    Loc.Format(Strings.Stats_RankedName, i + 1, kind, entry.Name, entry.Artist.Length == 0 ? count : entry.Artist + ", " + count),
+                    fallback(entry), entry.Artwork, ReferenceEquals(items, report.TopArtists), () => open(i)));
             }
         }
     }

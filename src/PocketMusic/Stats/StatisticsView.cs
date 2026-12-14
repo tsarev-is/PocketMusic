@@ -8,8 +8,10 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
+using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Recommendations.Stats;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Home;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Resources;
@@ -70,9 +72,12 @@ public sealed class StatisticsView : UserControl
         };
         _listeningPeriods = Periods(_days.Values);
         _recommendationPeriods = Periods(_weeks.Values);
-        var recaps = new SettingsRow(RecapTexts.Shelf, null, model.OpenRecaps)
+        var recaps = new SettingsCard(new SettingsRow(RecapTexts.Shelf, Strings.SettingsChoice, model.OpenRecaps)
         {
-            Name = "StatsRecaps", Description = RecapTexts.SectionHint, IsVisible = model.HasRecaps, Margin = new Thickness(16, 0, 16, 8),
+            Name = "StatsRecaps", Description = RecapTexts.SectionHint,
+        })
+        {
+            IsVisible = model.HasRecaps, Margin = new Thickness(16, 8, 16, 16),
         };
         var controls = new StackPanel { Children = { recaps, segments, _listeningPeriods, _recommendationPeriods } };
         DockPanel.SetDock(controls, Dock.Top);
@@ -184,28 +189,57 @@ public sealed class StatisticsView : UserControl
             return heading;
         }
 
+        if (item is Readout { Summary: true } total)
+        {
+            // The time heard leads the report; TalkBack reads it together with the counts.
+            var time = Ui.Paragraph(total.Title, "Display");
+            AutomationProperties.SetName(time, total.Speech);
+            var counts = Ui.Paragraph(total.Detail, "Subhead");
+            AutomationProperties.SetAccessibilityView(counts, AccessibilityView.Raw);
+            counts.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+            return new StackPanel { Margin = new Thickness(16, 12, 16, 0), Children = { time, counts } };
+        }
+
         if (item is Readout value)
         {
             var row = new SettingsRow(value.Title.Length > 0 ? value.Title : value.Detail)
             {
                 Description = value.Title.Length > 0 ? value.Detail : null,
                 Margin = new Thickness(16, 0),
-                MinHeight = value.Summary ? 88 : 56,
+                MinHeight = 56,
             };
             AutomationProperties.SetName(row.FocusTarget, value.Speech);
             return row;
         }
 
         var entry = (RankedItem)item;
-        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 6) };
+        var face = new Grid { ColumnDefinitions = new("Auto,Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 4) };
         var rank = Ui.Paragraph(entry.Rank.ToString(), "Subhead");
-        rank.MinWidth = 24;
+        rank.MinWidth = 20;
+        rank.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         var titleText = Ui.Paragraph(entry.Name, "Headline");
-        var count = Ui.Paragraph(entry.Count, "Subhead");
-        foreach (var label in new[] { rank, titleText, count })
+        titleText.FontWeight = FontWeight.Medium;
+        var detail = Ui.Paragraph(entry.Detail, "Subhead");
+        detail.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        foreach (var label in new[] { rank, titleText, detail })
             AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
         face.Place(rank, 0);
-        face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { titleText, count } }, 1);
+        face.Place(Picture(entry), 1);
+        face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { titleText, detail } }, 2);
         return new ItemRow(entry.Speech, entry.Activate, face) { MinHeight = 64 };
+    }
+
+    private static Artwork Picture(RankedItem entry)
+    {
+        // An artist is round, as everywhere in the app.
+        var picture = new Artwork(48, entry.Round ? 24 : 8) { Fallback = entry.Fallback, VerticalAlignment = VerticalAlignment.Center };
+        if (entry.Artwork is { } artwork && Ui.Service<IArtworkProvider>() is { } thumbnails)
+        {
+            var cover = new OwnedCover(picture, id => OwnedCover.ReadAsync(() => thumbnails.GetThumbnailAsync(id, ThumbnailSizes.Small)));
+            picture.AttachedToVisualTree += (_, _) => cover.Show(artwork);
+            picture.DetachedFromVisualTree += (_, _) => cover.Dispose();
+        }
+
+        return picture;
     }
 }

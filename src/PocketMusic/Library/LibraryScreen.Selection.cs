@@ -22,22 +22,16 @@ public sealed partial class LibraryScreen
         bool disabled = adding && existing.Contains(row.Id);
         var label = disabled ? string.Format(Strings.LibAlreadyMember, row.Title) : row.Title;
         var selected = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(model.RowId(row)));
-        CheckBox check;
-        if (row.Kind is Section.Tracks or Section.History)
+        var isTrack = row.Kind is Section.Tracks or Section.History;
+        var subtitle = isTrack ? row.Subtitle : SecondLine(row);
+        var picture = new TrackRow
         {
-            var track = new TrackRow
-            {
-                Model = new(row.Title, row.Subtitle, row.Album, TimeSpan.FromMilliseconds(row.Duration)),
-                ArtworkFallback = Fallback(row),
-            };
-            if (row.Cover is { } cover) LoadArt(track, cover, 160, image => track.ArtworkSource = image);
-            check = track.AsChoice(string.IsNullOrEmpty(row.Subtitle) ? label : label + ", " + row.Subtitle, selected);
-        }
-        else
-        {
-            check = Ui.CheckRow(label, selected);
-            AutomationProperties.SetName(check, label);
-        }
+            Model = new(row.Title, subtitle, isTrack ? row.Album : "", TimeSpan.FromMilliseconds(isTrack ? row.Duration : 0)),
+            ArtworkFallback = Fallback(row),
+        };
+        if (row.Kind == Section.Artists) picture.ArtworkSlot.CornerRadius = new(picture.ArtworkSlot.Width / 2);
+        if (row.Cover is { } cover) LoadArt(picture, cover, 160, image => picture.ArtworkSource = image);
+        var check = picture.AsChoice(string.IsNullOrEmpty(subtitle) ? label : label + ", " + subtitle, selected);
         check.Tag = row;
         check.IsEnabled = !disabled;
         if (disabled) check.Opacity = Ui.MutedOpacity;
@@ -160,7 +154,8 @@ public sealed partial class LibraryScreen
         else if (model.Selecting)
         {
             var count = model.Selection.Count(total.Count);
-            var buttons = new WrapPanel { IsEnabled = count > 0 };
+            // The labels of the buttons start on the line of the count.
+            var buttons = new WrapPanel { IsEnabled = count > 0, Margin = new(-12, 0) };
             foreach (var action in new[] { LibraryAction.Play, LibraryAction.Append, LibraryAction.ToPlaylist })
                 buttons.Children.Add(Ui.Button(LibraryLabels.Action(action), () => actions.Run(() => ApplySelection(action))));
             buttons.Children.Add(Ui.Button(Strings.LibMore, () =>
@@ -170,7 +165,8 @@ public sealed partial class LibraryScreen
                 more.AddRange([LibraryAction.Hide, LibraryAction.Trash]);
                 actions.Menu(Strings.LibMore, "", [more.Select(action => actions.Item(action, () => ApplySelection(action)))]);
             }));
-            bottom.Content = new StackPanel { Children = { Ui.Text(string.Format(Strings.LibSelectedCount, TextFormat.Number(count)), "Headline"), buttons } };
+            bottom.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            bottom.Content = Ui.SelectionBar(Ui.Text(string.Format(Strings.LibSelectedCount, TextFormat.Number(count)), "Headline"), buttons);
         }
         else if (discography is { Selecting: true } && discographyPages is not null)
             bottom.Content = discographyPages.SelectionBar(this, discography);

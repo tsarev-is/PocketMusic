@@ -101,6 +101,19 @@ internal static class Ui
         Classes = { "row" },
     };
 
+    /// <summary>
+    /// The bar at the foot of a list in which rows are chosen: what is chosen, and what can be done with it.
+    /// </summary>
+    internal static Border SelectionBar(params Control[] children)
+    {
+        var content = new StackPanel { Spacing = 4 };
+        content.Children.AddRange(children);
+        var bar = new Border { Padding = new Thickness(16, 8), BorderThickness = new Thickness(0, 1, 0, 0), Child = content };
+        bar.Role(Border.BackgroundProperty, "Surface.Card");
+        bar.Role(Border.BorderBrushProperty, "Line.Divider");
+        return bar;
+    }
+
     internal static Button Segment(string label, string name, Action activate)
     {
         var button = Button(label, activate, "secondary");
