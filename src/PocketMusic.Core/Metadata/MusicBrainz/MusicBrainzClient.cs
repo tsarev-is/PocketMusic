@@ -457,14 +457,14 @@ public sealed class MusicBrainzClient
         }
     }
 
-    internal async Task<IReadOnlyList<MbRelease>> BrowseEditionsAsync(string groupMbid, CancellationToken token)
+    internal async Task<IReadOnlyList<MbRelease>> BrowseEditionsAsync(string groupMbid, OutboundIntent intent, CancellationToken token)
     {
         var editions = new List<MbRelease>();
         for (var offset = 0; ; )
         {
             var uri = new Uri(Root + $"release?release-group={Uri.EscapeDataString(groupMbid)}&inc=media+recordings+artist-credits&limit=100&offset={offset}&fmt=json");
             var answer = await GetCachedAsync($"discography-editions:{groupMbid}:{offset}", _tuning.ReleaseGroupsTtl, uri,
-                OutboundIntent.ArtistDiscography, token).ConfigureAwait(false);
+                intent, token).ConfigureAwait(false);
             if (answer.Json is null)
                 break;
             var (page, total) = MusicBrainzParser.ParseReleasePage(answer.Json);
@@ -585,7 +585,7 @@ public sealed class MusicBrainzClient
             request.Headers.UserAgent.ParseAdd(_agent.Value);
             request.Headers.Accept.ParseAdd("application/json");
             return await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, token).ConfigureAwait(false);
-        }, cancellationToken, repeat: automatic is null).ConfigureAwait(false);
+        }, cancellationToken, repeat: automatic is null, intent.Repeats).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;

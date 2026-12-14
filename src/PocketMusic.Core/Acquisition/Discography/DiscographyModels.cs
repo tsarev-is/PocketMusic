@@ -56,8 +56,8 @@ public sealed record CatalogRelease(string Id, string Title, ReleaseTypes Types,
     public IReadOnlyList<CatalogRelease> Alternates { get; init; } = [];
 
     /// <summary>
-    /// The other IDs of the same release in its own source (the channel playlist of a release of the page of YouTube Music), under
-    /// which earlier downloads of it were made.
+    /// The other IDs of the same release (the channel playlist of a release of the page of YouTube Music; the releases of the sources a
+    /// release group of MusicBrainz took the place of), under which earlier downloads of it were made.
     /// </summary>
     public IReadOnlyList<string> Aliases { get; init; } = [];
 
@@ -66,6 +66,12 @@ public sealed record CatalogRelease(string Id, string Title, ReleaseTypes Types,
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IEnumerable<string> AllIds => Aliases.Prepend(Id);
+
+    /// <summary>
+    /// The category the release is filtered and grouped by: the one MusicBrainz gave, or the one its source names.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReleaseTypes Category => IsMusicBrainz ? Types : SourceType == "t" ? ReleaseTypes.Single : DiscographyMatching.TypeOf(PrimaryType ?? "Album");
 
     /// <summary>
     /// Whether the title of another catalog matches only without «Deluxe» or «Remastered»: «Проверьте издание».
@@ -84,8 +90,29 @@ public sealed record CatalogRelease(string Id, string Title, ReleaseTypes Types,
     public int? Year => Date is { Length: >= 4 } && int.TryParse(Date.AsSpan(0, 4), out var year) ? year : null;
 }
 
+/// <summary>
+/// The choices of the owner for the discography of an artist.
+/// </summary>
+/// <param name="ArtistMbid">
+/// The artist of MusicBrainz.
+/// </param>
+/// <param name="ByName">
+/// Whether the releases go by their names; otherwise by their dates, the newest first.
+/// </param>
+/// <param name="IncludeUnofficial">
+/// Whether bootlegs and other unofficial releases are shown.
+/// </param>
+/// <param name="Types">
+/// The categories that are shown.
+/// </param>
+/// <param name="UseYouTube">
+/// Whether the owner said that MusicBrainz does not have the artist.
+/// </param>
+/// <param name="OldestFirst">
+/// Whether the releases in the order of their dates begin with the oldest.
+/// </param>
 public sealed record DiscographyOptions(string? ArtistMbid = null, bool ByName = false, bool IncludeUnofficial = false,
-    ReleaseTypes Types = ReleaseTypes.Album | ReleaseTypes.Ep, bool UseYouTube = false);
+    ReleaseTypes Types = ReleaseTypes.Album | ReleaseTypes.Ep, bool UseYouTube = false, bool OldestFirst = false);
 
 public sealed record ArtistCatalog(string? ArtistMbid, IReadOnlyList<CatalogRelease> Releases, int Total,
     IReadOnlyList<ArtistChoice> Choices, bool YouTube = false, bool Capped = false, string? Source = null)
@@ -104,6 +131,12 @@ public sealed record ArtistCatalog(string? ArtistMbid, IReadOnlyList<CatalogRele
     /// Whether MusicBrainz is switched off in «Внешние сервисы» and the catalogs of the sources are shown in its place.
     /// </summary>
     public bool MusicBrainzDisabled { get; init; }
+
+    /// <summary>
+    /// Whether these are the releases of the sources that answered first: MusicBrainz is still asked, and the catalog that follows
+    /// completes this one.
+    /// </summary>
+    public bool Completing { get; init; }
 }
 
 public sealed record DiscographyTrack(int Position, int Disc, int Number, string Title, long? DurationMs,
@@ -273,14 +306,16 @@ public static partial class DiscographyMatching
                 "Mixtape/Street" => ReleaseTypes.Mixtape,
                 _ => ReleaseTypes.Other,
             };
-        return type != ReleaseTypes.None ? type : group.PrimaryType switch
-        {
-            "Album" => ReleaseTypes.Album,
-            "EP" => ReleaseTypes.Ep,
-            "Single" => ReleaseTypes.Single,
-            _ => ReleaseTypes.Other,
-        };
+        return type != ReleaseTypes.None ? type : TypeOf(group.PrimaryType);
     }
+
+    internal static ReleaseTypes TypeOf(string? primary) => primary switch
+    {
+        "Album" => ReleaseTypes.Album,
+        "EP" => ReleaseTypes.Ep,
+        "Single" => ReleaseTypes.Single,
+        _ => ReleaseTypes.Other,
+    };
 
     public static DiscographyEdition? SelectEdition(IEnumerable<DiscographyEdition> editions, string? selected)
     {

@@ -15,6 +15,10 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
     // This value belongs to the catalog preference, not the library's MBID columns.
     private const string YouTubeChoice = "youtube";
 
+    // The orders of the releases the owner can choose in place of the default one, the newest first.
+    private const int ByName = 1;
+    private const int OldestFirst = 2;
+
     /// <summary>
     /// The release group whose preferred edition was changed by the listener.
     /// </summary>
@@ -48,7 +52,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
     private static DiscographyOptions? ReadOptions(SqliteConnection c, string key) => c.Query("""
         SELECT artist_mbid, sort_by_name, include_unofficial, types FROM discography_preference WHERE artist_key=@key
         """, r => new DiscographyOptions(r.GetStringOrNull(0) is YouTubeChoice ? null : r.GetStringOrNull(0),
-            r.GetBoolean(1), r.GetBoolean(2), (ReleaseTypes)r.GetInt32(3), r.GetStringOrNull(0) == YouTubeChoice),
+            r.GetInt32(1) == ByName, r.GetBoolean(2), (ReleaseTypes)r.GetInt32(3), r.GetStringOrNull(0) == YouTubeChoice, r.GetInt32(1) == OldestFirst),
         ("@key", key)).FirstOrDefault();
 
     public async Task SaveOptionsAsync(DiscographyArtist artist, DiscographyOptions options)
@@ -62,7 +66,7 @@ public sealed class DiscographyStore(LibraryDbWriter writer, LibraryEvents chang
         VALUES(@key,@mbid,@sort,@all,@types)
         ON CONFLICT(artist_key) DO UPDATE SET artist_mbid=excluded.artist_mbid, sort_by_name=excluded.sort_by_name,
             include_unofficial=excluded.include_unofficial, types=excluded.types
-        """, ("@key", key), ("@mbid", options.UseYouTube ? YouTubeChoice : options.ArtistMbid), ("@sort", options.ByName),
+        """, ("@key", key), ("@mbid", options.UseYouTube ? YouTubeChoice : options.ArtistMbid), ("@sort", options.ByName ? ByName : options.OldestFirst ? OldestFirst : 0),
         ("@all", options.IncludeUnofficial), ("@types", (int)options.Types));
 
     public async Task<string?> SelectedEditionAsync(string group)

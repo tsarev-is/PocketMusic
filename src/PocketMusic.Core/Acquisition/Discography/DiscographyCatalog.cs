@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using PocketMusic.Core.Sources;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -30,8 +32,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     public const string SoundCloudPrefix = "soundcloud:";
 
     /// <summary>
-    /// Opens the catalog of an artist: the release groups of MusicBrainz, or the catalogs of the sources when MusicBrainz does not know
-    /// the artist, knows no release of it or does not answer.
+    /// Opens the catalog of an artist and waits for the whole of it: the last step of <see cref="OpenStepsAsync"/>.
     /// </summary>
     /// <param name="artist">
     /// The artist.
@@ -53,59 +54,157 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     /// </returns>
     public async Task<ArtistCatalog> OpenAsync(DiscographyArtist artist, DiscographyOptions options, bool chooseAgain, CancellationToken token, ArtistPage? network = null)
     {
+        ArtistCatalog? last = null;
+        await foreach (var step in OpenStepsAsync(artist, options, chooseAgain, network, token).ConfigureAwait(false))
+            last = step;
+        return last!;
+    }
+
+    /// <summary>
+    /// Opens the catalog of an artist: the release groups of MusicBrainz with the releases of the sources it does not know, or the
+    /// catalogs of the sources when MusicBrainz does not know the artist, knows no release of it or does not answer. While MusicBrainz is
+    /// asked, the releases of the sources that already answered are given first.
+    /// </summary>
+    /// <param name="artist">
+    /// The artist.
+    /// </param>
+    /// <param name="options">
+    /// The choices of the owner for this artist.
+    /// </param>
+    /// <param name="chooseAgain">
+    /// Whether the owner asked to choose the artist of MusicBrainz again.
+    /// </param>
+    /// <param name="network">
+    /// The page of the artist on YouTube Music, when the owner opened the artist from it.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the opening.
+    /// </param>
+    /// <returns>
+    /// The catalogs, each more complete than the one before: the last one is the catalog or the artists of MusicBrainz to choose from, and
+    /// those before it are <see cref="ArtistCatalog.Completing"/>.
+    /// </returns>
+    public async IAsyncEnumerable<ArtistCatalog> OpenStepsAsync(DiscographyArtist artist, DiscographyOptions options, bool chooseAgain, ArtistPage? network,
+        [EnumeratorCancellation] CancellationToken token)
+    {
         // A page of Bandcamp is one catalog of the artist: without an MBID the page joins the other catalogs below; with the MBID the owner
         // chose in the search, MusicBrainz is the catalog as for any other artist.
         var bandcampPage = bandcamp is not null && artist.Source == SourceIds.Bandcamp ? artist.NetworkId : null;
         if (bandcampPage is not null && options.ArtistMbid is null && !chooseAgain)
-            return await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false);
+        {
+            yield return await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false);
+            yield break;
+        }
 
         // MusicBrainz switched off in «Внешние сервисы» is not read at all, not even from its remembered answers: the catalogs of the
         // sources are the discography, with a line that says so.
         if (services?.IsEnabled(OutboundProvider.MusicBrainz) == false)
-            return await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false) with { MusicBrainzDisabled = true };
+        {
+            yield return await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false) with { MusicBrainzDisabled = true };
+            yield break;
+        }
 
-        ArtistCatalog? catalog;
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task<ArtistCatalog>? sources = null;
+        var opening = MusicBrainzCatalogAsync(artist, options, chooseAgain, network, token);
         try
         {
-            catalog = await MusicBrainzCatalogAsync(artist, options, chooseAgain, network, token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException && !token.IsCancellationRequested)
-        {
-            // MusicBrainz that does not answer (an error, a timeout) is not an artist without releases: the catalogs of the sources are
-            // shown, with a line that says so. The owner leaving the page is not a failure and falls back to nothing.
-            logger.LogInformation("MusicBrainz could not open the discography ({Error}); the catalogs of the sources are shown.", ex.GetType().Name);
-            var sources = await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false);
-            // MusicBrainz that could not be reached and no catalog that answered: the phone has no network, the page says so.
-            if (sources.Releases.Count == 0 && sources.FailedSources.Count > 0 && ex is MetadataUnavailableException { InnerException: HttpRequestException })
-                throw;
-            return sources with
-            {
-                MusicBrainzUnavailable = ex is MetadataUnavailableException,
-                MusicBrainzDisabled = ex is OutboundServiceDisabledException,
-            };
-        }
+            // The releases of the page of YouTube Music are here already. The owner who asked for the choice of the artist waits for it.
+            IReadOnlyList<CatalogRelease> shown = chooseAgain ? [] : CatalogMerge.Merge([new SourceCatalog("YouTubeMusic", PageReleases(network))]);
+            // Remembered answers of MusicBrainz come in a moment: the page shows them without this step.
+            if (shown.Count > 0 && await Task.WhenAny(opening, Task.Delay(RememberedWait, token)).ConfigureAwait(false) != opening && !token.IsCancellationRequested)
+                yield return Shown(shown) with { Completing = true };
 
-        return catalog ?? await NetworkCatalogAsync(artist, bandcampPage, network, token).ConfigureAwait(false);
+            // MusicBrainz takes its time: the other sources are asked too, and what they know is shown before its answer.
+            if (!chooseAgain && await Task.WhenAny(opening, Task.Delay(SourcesWait, token)).ConfigureAwait(false) != opening && !token.IsCancellationRequested)
+            {
+                sources = NetworkCatalogAsync(artist, bandcampPage, network, leave.Token);
+                if (await Task.WhenAny((Task)opening, sources).ConfigureAwait(false) == sources && sources is { IsCompletedSuccessfully: true, Result: { Releases.Count: > 0 } found })
+                {
+                    shown = found.Releases;
+                    yield return found with { Completing = true };
+                }
+            }
+
+            ArtistCatalog? catalog = null;
+            Exception? failure = null;
+            try
+            {
+                catalog = await opening.ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException && !token.IsCancellationRequested)
+            {
+                failure = ex;
+            }
+
+            if (catalog is not null)
+            {
+                // Until the owner chooses the artist, the releases of the sources stay.
+                yield return catalog.Choices.Count > 0 ? Shown(shown) with { Choices = catalog.Choices } : CatalogMerge.Complete(catalog, shown);
+                yield break;
+            }
+
+            catalog = await (sources ?? NetworkCatalogAsync(artist, bandcampPage, network, token)).ConfigureAwait(false);
+            if (failure is not null)
+            {
+                // MusicBrainz that does not answer (an error, a timeout) is not an artist without releases: the catalogs of the sources are
+                // shown, with a line that says so. The owner leaving the page is not a failure and falls back to nothing.
+                logger.LogInformation("MusicBrainz could not open the discography ({Error}); the catalogs of the sources are shown.", failure.GetType().Name);
+                // MusicBrainz that could not be reached and no catalog that answered: the phone has no network, the page says so.
+                if (catalog.Releases.Count == 0 && catalog.FailedSources.Count > 0 && failure is MetadataUnavailableException { InnerException: HttpRequestException })
+                    ExceptionDispatchInfo.Throw(failure);
+                catalog = catalog with
+                {
+                    MusicBrainzUnavailable = failure is MetadataUnavailableException,
+                    MusicBrainzDisabled = failure is OutboundServiceDisabledException,
+                };
+            }
+
+            yield return catalog;
+        }
+        finally
+        {
+            // What was asked for nothing ends here, and its failure is nobody's.
+            await leave.CancelAsync().ConfigureAwait(false);
+            foreach (var asked in new Task?[] { opening, sources })
+                _ = asked?.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
     }
+
+    // How long the remembered answers of MusicBrainz take at most.
+    private static readonly TimeSpan RememberedWait = TimeSpan.FromMilliseconds(200);
+
+    // How long MusicBrainz may take before the other sources are asked beside it.
+    private static readonly TimeSpan SourcesWait = TimeSpan.FromSeconds(2);
+
+    private static ArtistCatalog Shown(IReadOnlyList<CatalogRelease> releases) => new(null, releases, releases.Count, [], YouTube: true);
+
+    // The releases the page of YouTube Music gave; each is one card (a deluxe edition and a single of an album's title stay apart).
+    private static List<CatalogRelease> PageReleases(ArtistPage? network) => (network?.Releases ?? []).DistinctBy(r => r.BrowseId)
+        .Select(r => new CatalogRelease(r.BrowseId, r.Title, ReleaseTypes.None, r.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            PrimaryType: r.Type, CoverUrl: r.CoverUrl)).ToList();
 
     // The release groups of the artist in MusicBrainz, the artists to choose from, or null when MusicBrainz knows no such artist or no
     // release of it: the catalogs of the sources are the discography then.
     private async Task<ArtistCatalog?> MusicBrainzCatalogAsync(DiscographyArtist artist, DiscographyOptions options, bool chooseAgain,
         ArtistPage? network, CancellationToken token)
     {
+        // All the requests of one opening share the time for the pauses MusicBrainz asks for.
+        var intent = OutboundIntent.OpenScreen;
         var mbid = chooseAgain ? null : options.ArtistMbid;
         if (mbid is null && (chooseAgain || !options.UseYouTube))
         {
-            var artists = (await musicBrainz.SearchArtistsAsync(artist.Name, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)).Value;
+            var artists = (await musicBrainz.SearchArtistsAsync(artist.Name, intent, token).ConfigureAwait(false)).Value;
             var exact = artists.Where(a => NameNormalizer.Normalize(a.Name) == NameNormalizer.Normalize(artist.Name)).ToList();
             var matches = (exact.Count > 0 ? exact : artists.Where(a => a.Score is >= 85).ToList()).Take(5).ToList();
             if (!chooseAgain && matches.Count > 1 && network is { Releases.Count: > 0 })
-                mbid = await MatchCatalogAsync(matches, network, token).ConfigureAwait(false);
+                mbid = await MatchCatalogAsync(matches, network, intent, token).ConfigureAwait(false);
             if (mbid is null && (matches.Count > 1 || matches.Count > 0 && (chooseAgain || exact.Count == 0)))
             {
                 var choices = new List<ArtistChoice>();
                 foreach (var candidate in matches)
-                    choices.Add(new(candidate, await ArtistCoversAsync(candidate.Id, token).ConfigureAwait(false)));
+                    choices.Add(new(candidate, await ArtistCoversAsync(candidate.Id, intent, token).ConfigureAwait(false)));
                 return new(null, [], 0, choices);
             }
             if (mbid is null && matches.FirstOrDefault() is { } single)
@@ -114,14 +213,14 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
 
         if (mbid is null)
             return null;
-        var result = await musicBrainz.BrowseDiscographyAsync(mbid, options.IncludeUnofficial, token).ConfigureAwait(false);
+        var result = await musicBrainz.BrowseDiscographyAsync(mbid, options.IncludeUnofficial, token, intent: intent).ConfigureAwait(false);
         if (result.Groups.Count == 0)
         {
             logger.LogInformation("MusicBrainz knows no release of the artist; the catalogs of the sources are shown.");
             return null;
         }
         var official = options.IncludeUnofficial
-            ? (await musicBrainz.BrowseDiscographyAsync(mbid, false, token).ConfigureAwait(false)).Groups.Select(g => g.Id).ToHashSet()
+            ? (await musicBrainz.BrowseDiscographyAsync(mbid, false, token, intent: intent).ConfigureAwait(false)).Groups.Select(g => g.Id).ToHashSet()
             : null;
         return new(mbid, result.Groups.Select(g => new CatalogRelease(g.Id, g.Title, DiscographyMatching.TypeOf(g), g.FirstReleaseDate,
             official?.Contains(g.Id) ?? true, g.PrimaryType)).ToList(), result.Total, [], Capped: result.Capped);
@@ -132,11 +231,8 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     // source the owner opened the artist from. A failed channel is passed over when another source found releases.
     private async Task<ArtistCatalog> NetworkCatalogAsync(DiscographyArtist artist, string? bandcampPage, ArtistPage? network, CancellationToken token)
     {
-        // The releases the page of YouTube Music already gave are the catalog of YouTube Music, whatever the search of the channel finds;
-        // each page release is one card (a deluxe edition and a single of an album's title stay apart).
-        var pageReleases = (network?.Releases ?? []).DistinctBy(r => r.BrowseId).Select(r => new CatalogRelease(r.BrowseId, r.Title,
-                ReleaseTypes.None, r.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture), PrimaryType: r.Type, CoverUrl: r.CoverUrl))
-            .ToList();
+        // The releases the page of YouTube Music already gave are the catalog of YouTube Music, whatever the search of the channel finds.
+        var pageReleases = PageReleases(network);
         var channelTask = ChannelAsync(artist.Name, OutboundIntent.ArtistDiscography, token);
         var bandcampTask = bandcampPage is not null ? BandcampPageAsync(bandcampPage, token) : FindBandcampAsync(artist.Name, token);
         var soundCloudTask = SoundCloudReleasesAsync(artist.Name, token);
@@ -253,7 +349,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         }
     }
 
-    private async Task<string?> MatchCatalogAsync(IReadOnlyList<MbArtist> candidates, ArtistPage network, CancellationToken token)
+    private async Task<string?> MatchCatalogAsync(IReadOnlyList<MbArtist> candidates, ArtistPage network, OutboundIntent intent, CancellationToken token)
     {
         var titles = network.Releases.Select(r => DiscographyMatching.AlbumKey(r.Title)).ToHashSet(StringComparer.Ordinal);
         string? match = null;
@@ -261,7 +357,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         // catalogs of the sources, rather than asking the owner to choose among the artists.
         foreach (var candidate in candidates)
         {
-            var (groups, _, _) = await musicBrainz.BrowseDiscographyAsync(candidate.Id, false, token, limit: 100).ConfigureAwait(false);
+            var (groups, _, _) = await musicBrainz.BrowseDiscographyAsync(candidate.Id, false, token, limit: 100, intent: intent).ConfigureAwait(false);
             if (!groups.Any(g => titles.Contains(DiscographyMatching.AlbumKey(g.Title))))
                 continue;
             if (match is not null)
@@ -299,16 +395,17 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
             return (chosen, []);
         if (options.UseYouTube || services?.IsEnabled(OutboundProvider.MusicBrainz) == false)
             return (null, []);
+        var intent = OutboundIntent.OpenScreen;
         try
         {
-            var artists = (await musicBrainz.SearchArtistsAsync(artist.Name, OutboundIntent.ArtistDiscography, token).ConfigureAwait(false)).Value;
+            var artists = (await musicBrainz.SearchArtistsAsync(artist.Name, intent, token).ConfigureAwait(false)).Value;
             var exact = artists.Where(a => NameNormalizer.Normalize(a.Name) == NameNormalizer.Normalize(artist.Name)).ToList();
             if (exact.Count == 1)
                 return (exact[0].Id, []);
             var matches = (exact.Count > 0 ? exact : artists.Where(a => a.Score is >= 85).ToList()).Take(5).ToList();
             var choices = new List<ArtistChoice>();
             foreach (var candidate in matches)
-                choices.Add(new(candidate, await ArtistCoversAsync(candidate.Id, token).ConfigureAwait(false)));
+                choices.Add(new(candidate, await ArtistCoversAsync(candidate.Id, intent, token).ConfigureAwait(false)));
             return (null, choices);
         }
         catch (Exception ex) when (ex is MetadataUnavailableException or OutboundServiceDisabledException && !token.IsCancellationRequested)
@@ -321,19 +418,45 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     public Task ChooseArtistAsync(DiscographyArtist artist, DiscographyOptions options, string? mbid) =>
         store.SaveOptionsAsync(artist, options with { ArtistMbid = mbid, UseYouTube = mbid is null });
 
+    /// <summary>
+    /// Reads the editions of a release with their tracks.
+    /// </summary>
+    /// <param name="artist">
+    /// The artist.
+    /// </param>
+    /// <param name="release">
+    /// The release of the catalog.
+    /// </param>
+    /// <param name="mbid">
+    /// The artist of MusicBrainz, when it is known.
+    /// </param>
+    /// <param name="fetch">
+    /// Whether the network may be asked; otherwise only the remembered editions are read.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the reading.
+    /// </param>
+    /// <param name="intent">
+    /// The purpose of the requests to MusicBrainz, when one screen reads several releases and shares <see cref="OutboundIntent.OpenScreen"/>
+    /// among them.
+    /// </param>
+    /// <returns>
+    /// The editions.
+    /// </returns>
     public async Task<IReadOnlyList<DiscographyEdition>> EditionsAsync(DiscographyArtist artist, CatalogRelease release,
-        string? mbid, bool fetch, CancellationToken token)
+        string? mbid, bool fetch, CancellationToken token, OutboundIntent? intent = null)
     {
+        intent ??= OutboundIntent.OpenScreen;
         if (release.Alternates.Count == 0)
-            return await SourceEditionsAsync(artist, release, mbid, fetch, token).ConfigureAwait(false);
+            return await SourceEditionsAsync(artist, release, mbid, fetch, intent, token).ConfigureAwait(false);
         // A release several catalogs know opens from the first one that gives its tracks; the others give their copies as candidates.
         var all = release.Alternates.Prepend(release with { Alternates = [] }).ToList();
         foreach (var known in all)
         {
             try
             {
-                if (await SourceEditionsAsync(artist, known, mbid, fetch, token).ConfigureAwait(false) is { Count: > 0 } editions)
-                    return fetch ? await WithOtherCopiesAsync(artist, editions, all.Where(r => !ReferenceEquals(r, known)), mbid, token).ConfigureAwait(false)
+                if (await SourceEditionsAsync(artist, known, mbid, fetch, intent, token).ConfigureAwait(false) is { Count: > 0 } editions)
+                    return fetch ? await WithOtherCopiesAsync(artist, editions, all.Where(r => !ReferenceEquals(r, known)), mbid, intent, token).ConfigureAwait(false)
                         : editions;
             }
             catch (Exception ex) when (DiscographyDownloads.IsSourceFailure(ex) && !ReferenceEquals(known, release.Alternates[^1]))
@@ -347,14 +470,14 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
 
     // The tracks of the other catalogs of a release, as album copies: a catalog that does not answer adds nothing.
     private async Task<IReadOnlyList<DiscographyEdition>> WithOtherCopiesAsync(DiscographyArtist artist, IReadOnlyList<DiscographyEdition> editions,
-        IEnumerable<CatalogRelease> others, string? mbid, CancellationToken token)
+        IEnumerable<CatalogRelease> others, string? mbid, OutboundIntent intent, CancellationToken token)
     {
         var copies = new List<AlbumCopy>();
         foreach (var other in others)
         {
             try
             {
-                if ((await SourceEditionsAsync(artist, other, mbid, true, token).ConfigureAwait(false)).FirstOrDefault() is { } edition &&
+                if ((await SourceEditionsAsync(artist, other, mbid, true, intent, token).ConfigureAwait(false)).FirstOrDefault() is { } edition &&
                     CopyOf(edition) is { } copy)
                     copies.Add(copy);
             }
@@ -401,12 +524,12 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
     }
 
     private async Task<IReadOnlyList<DiscographyEdition>> SourceEditionsAsync(DiscographyArtist artist, CatalogRelease release,
-        string? mbid, bool fetch, CancellationToken token)
+        string? mbid, bool fetch, OutboundIntent intent, CancellationToken token)
     {
         if (release.IsMusicBrainz)
         {
             var releases = fetch
-                ? await musicBrainz.BrowseEditionsAsync(release.Id, token).ConfigureAwait(false)
+                ? await musicBrainz.BrowseEditionsAsync(release.Id, intent, token).ConfigureAwait(false)
                 : await musicBrainz.RememberedEditionsAsync(release.Id, token).ConfigureAwait(false);
             var ids = releases.Select(r => r.Id).ToList();
             var durations = releases.SelectMany(r => r.Media).SelectMany(m => m.Tracks)
@@ -606,8 +729,16 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
 
     public async Task<string?> ReleaseCoverAsync(CatalogRelease release, CancellationToken token)
     {
+        // A group without a cover in the archive has the picture its source gave with the release, if any.
+        var id = release.Id;
         if (release.IsMusicBrainz)
-            return await CoverAsync(release.Id, token).ConfigureAwait(false);
+        {
+            var archived = await CoverAsync(release.Id, token).ConfigureAwait(false);
+            if (archived is not null || release.CoverUrl is null)
+                return archived;
+            id = release.Aliases.FirstOrDefault() ?? id;
+        }
+
         try
         {
             var image = release.ArtworkUrl ?? release.CoverUrl;
@@ -622,7 +753,7 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
                 return null;
             return release.Source == SourceIds.Bandcamp
                 ? await covers.GetArtistPictureAsync(release.Id, url, token).ConfigureAwait(false)
-                : await covers.GetOpenedAlbumArtAsync(release.Id, url, token).ConfigureAwait(false);
+                : await covers.GetOpenedAlbumArtAsync(id, url, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is MetadataUnavailableException || DiscographyDownloads.IsSourceFailure(ex) ||
             ex is OperationCanceledException && !token.IsCancellationRequested)
@@ -648,11 +779,11 @@ public sealed class DiscographyCatalog(DiscographyStore store, MusicBrainzClient
         }
     }
 
-    private async Task<IReadOnlyList<string>> ArtistCoversAsync(string mbid, CancellationToken token)
+    private async Task<IReadOnlyList<string>> ArtistCoversAsync(string mbid, OutboundIntent intent, CancellationToken token)
     {
         try
         {
-            var (groups, _, _) = await musicBrainz.BrowseDiscographyAsync(mbid, false, token, limit: 3).ConfigureAwait(false);
+            var (groups, _, _) = await musicBrainz.BrowseDiscographyAsync(mbid, false, token, limit: 3, intent: intent).ConfigureAwait(false);
             var files = await Task.WhenAll(groups.Select(g => CoverAsync(g.Id, token))).ConfigureAwait(false);
             return files.OfType<string>().ToList();
         }

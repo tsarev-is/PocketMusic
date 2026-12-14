@@ -173,6 +173,52 @@ public sealed class MusicBrainzQueueTests
     }
 
     [Test]
+    public async Task OpenScreen_WaitsForAShortPause_AndEndsBeforeThePausesOfTheBackgroundWork()
+    {
+        var recovered = _queue.SendAsync(Answer("recovered", HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK), repeats: new(TimeSpan.FromSeconds(4)));
+        using var response = await RunAsync(recovered);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        var opened = _time.GetUtcNow();
+        var sent = Starts.Count;
+        var down = _queue.SendAsync(Answer("down", HttpStatusCode.ServiceUnavailable), repeats: new(TimeSpan.FromSeconds(4)));
+        Assert.ThrowsAsync<MetadataUnavailableException>(() => RunAsync(down));
+        Assert.That(_time.GetUtcNow() - opened, Is.LessThanOrEqualTo(TimeSpan.FromSeconds(5)));
+        Assert.That(Starts, Has.Count.EqualTo(sent + 2), "the request and one repeat");
+    }
+
+    [Test]
+    public async Task OpenScreen_DoesNotWaitBehindTheRepeatsOfTheBackgroundWork()
+    {
+        var background = _queue.SendAsync(Answer("background", HttpStatusCode.ServiceUnavailable, HttpStatusCode.ServiceUnavailable,
+            HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK));
+        var opened = _time.GetUtcNow();
+        var screen = _queue.SendAsync(Answer("screen", HttpStatusCode.OK), repeats: new(TimeSpan.FromSeconds(4)));
+        Assert.ThrowsAsync<MetadataUnavailableException>(() => RunAsync(screen));
+        Assert.That(_time.GetUtcNow() - opened, Is.LessThanOrEqualTo(TimeSpan.FromSeconds(5)));
+
+        // The background request keeps all of its repeats; the request of the screen that ended is not sent after it.
+        using var response = await RunAsync(background);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(Starts, Has.Count.EqualTo(4));
+    }
+
+    [Test]
+    public void RequestsOfOneScreen_ShareTheTimeOfTheirPauses()
+    {
+        var shared = new Core.Metadata.Outbound.RepeatAllowance(TimeSpan.FromSeconds(4));
+        var opened = _time.GetUtcNow();
+        for (var i = 0; i < 5; i++)
+        {
+            var request = _queue.SendAsync(Answer("edition" + i, HttpStatusCode.ServiceUnavailable), repeats: shared);
+            Assert.ThrowsAsync<MetadataUnavailableException>(() => RunAsync(request));
+        }
+
+        Assert.That(_time.GetUtcNow() - opened, Is.LessThanOrEqualTo(TimeSpan.FromSeconds(5)));
+        Assert.That(Starts, Has.Count.EqualTo(2), "a service that asked to slow down is not asked for the other releases");
+    }
+
+    [Test]
     public void NoNetwork_IsUnavailable()
     {
         var task = _queue.SendAsync(Answer("offline"));
