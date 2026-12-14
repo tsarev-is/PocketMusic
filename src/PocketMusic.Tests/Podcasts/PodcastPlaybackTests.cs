@@ -154,6 +154,51 @@ public sealed class PodcastPlaybackTests
     }
 
     [Test]
+    public async Task MissingCompletedFileCanBeDownloadedAgainUnderCurrentGrant()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        await rig.Downloads.EnqueueAsync(item);
+        await rig.Downloads.RunAsync(default);
+        var completed = (await rig.Store.EpisodesAsync()).Single();
+        Assert.That(completed.Downloaded);
+        File.Delete(completed.FilePath!);
+        await rig.Services.Podcasts.SetAsync(false);
+        await rig.Services.Podcasts.SetAsync(true);
+
+        Assert.That(await rig.Downloads.EnqueueAsync(item));
+        Assert.That((await rig.Store.QueuedAsync(default)).Single().Id, Is.EqualTo(item.Id));
+        Assert.That(await rig.Downloads.SizeAsync(), Is.Zero);
+        await rig.Downloads.RunAsync(default);
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Downloaded);
+    }
+
+    [Test]
+    public async Task ExistingFileOrUnavailableStoreDoesNotScheduleAnotherDownload()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        await rig.Downloads.EnqueueAsync(item);
+        await rig.Downloads.RunAsync(default);
+        var completed = (await rig.Store.EpisodesAsync()).Single();
+        Assert.That(await rig.Downloads.EnqueueAsync(item), Is.False);
+        var root = rig.Store.DirectoryPath;
+        Directory.Move(root, root + ".away");
+        try
+        {
+            Assert.That(await rig.Downloads.EnqueueAsync(completed), Is.False);
+            Assert.That(await rig.Store.QueuedAsync(default), Is.Empty);
+        }
+        finally
+        {
+            Directory.Move(root + ".away", root);
+        }
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Downloaded);
+    }
+
+    [Test]
     public async Task ResumeFromRangeAndListenOfflineEvenAfterWithdrawal()
     {
         await using var rig = await CreateAsync();
