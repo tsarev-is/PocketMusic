@@ -146,7 +146,7 @@ public sealed partial class LibraryScreen : Grid
                 scrubber?.Reveal();
             }
         });
-        query.Box.FocusOnOpen();
+        query.Box.FocusOnOpen(when: () => model.Searching);
         query.Submitted += () => actions.Shell?.Surface?.HideKeyboard();
         query.Box.TextChanged += (_, _) =>
         {

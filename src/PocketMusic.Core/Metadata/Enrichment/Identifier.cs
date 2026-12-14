@@ -187,7 +187,7 @@ public sealed class Identifier(MusicBrainzClient client)
         {
             // Both the title and the artist must agree: one alike field is not enough to call the tags and the identifier the same song.
             var candidate = Candidate(recording);
-            var agree = Math.Min(RecordingMatcher.TitleSimilarity(query.Title, candidate.Title), RecordingMatcher.ArtistSimilarity(query.Artists, candidate.Artists));
+            var agree = Math.Min(RecordingMatcher.TitleSimilarity(query.Title, candidate.Title), candidate.ArtistSimilarity(query.Artists));
             if (agree < ContradictionLimit)
             {
                 return await ConflictAsync(tags, query, recording, null, intent, cancellationToken).ConfigureAwait(false);
@@ -312,9 +312,11 @@ public sealed class Identifier(MusicBrainzClient client)
 
     private static MatchCandidate<MbRecording> Candidate(MbRecording recording)
     {
-        var names = recording.Credits.Select(c => c.Name).Append(recording.ArtistText).Where(n => n.Length > 0).Distinct().ToList();
-        return new MatchCandidate<MbRecording>(recording, recording.Title, names, recording.LengthMs, recording.Disambiguation);
+        return new MatchCandidate<MbRecording>(recording, recording.Title, NamesOf(recording.Credits), recording.LengthMs, recording.Disambiguation)
+            { OtherCredits = [recording.ArtistText] };
     }
+
+    private static List<string> NamesOf(IReadOnlyList<MbCredit> credits) => credits.Select(c => c.Name).Where(n => n.Length > 0).ToList();
 
     private static string StripForSearch(string title) => title.Trim();
 
@@ -327,7 +329,8 @@ public sealed class Identifier(MusicBrainzClient client)
     {
         var tracks = release.Media.SelectMany(m => m.Tracks.Select(t => (Medium: m, Track: t))).ToList();
         var decision = RecordingMatcher.Decide(query, tracks.Select(t =>
-            new MatchCandidate<MbTrack>(t.Track, t.Track.Title, t.Track.Credits.Select(c => c.Name).Append(MbCreditText.Join(t.Track.Credits)).Where(n => n.Length > 0).ToList(), t.Track.LengthMs)));
+            new MatchCandidate<MbTrack>(t.Track, t.Track.Title, NamesOf(t.Track.Credits), t.Track.LengthMs)
+                { OtherCredits = [MbCreditText.Join(t.Track.Credits)] }));
         var close = decision.Ranked.Where(s => RecordingMatcher.TitleSimilarity(query.Title, s.Item.Title) >= CloseTitleLimit).Take(MaxCandidates).Select(s => s.Item).ToList();
         if (decision.Kind == MatchKind.Accepted)
         {

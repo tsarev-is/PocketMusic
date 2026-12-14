@@ -11,6 +11,16 @@ public sealed class RecordingMatcherTests
 
     private static MatchQuery Query(string title, string artist, long? ms) => new(title, [artist], ms);
 
+    [TestCase("Queen", "David Bowie")]
+    [TestCase("Queen & David Bowie", null)]
+    [TestCase("Queen", null)]
+    public void AJointCreditMatchesInEveryWayItIsWritten(string first, string? second)
+    {
+        var query = new MatchQuery("Under Pressure", second is null ? [first] : [first, second], 248_000);
+        var credit = new MatchCandidate<int>(1, "Under Pressure", ["Queen", "David Bowie"], 248_000) { OtherCredits = ["Queen & David Bowie"] };
+        Assert.That(RecordingMatcher.Score(query, credit).Identity, Is.EqualTo(1).Within(.001));
+    }
+
     [Test]
     public void SureMatch_IsAcceptedAutomatically()
     {

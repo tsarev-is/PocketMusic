@@ -35,11 +35,8 @@ public sealed record LinkQuery(OutboundProvider Service, MusicLinkKind Kind, str
         static MatchCandidate<TrackCard> Candidate(TrackCard card)
         {
             var copy = card.Primary;
-            var artists = copy.AllArtistNames;
-            if (copy.Artists.Count > 1)
-                artists = [.. artists, string.Join(' ', copy.Artists)];
             var title = copy.Version == RecordingVersion.Original ? copy.Title : copy.Raw.Title;
-            return new(card, title, artists, copy.Raw.DurationMs);
+            return new(card, title, copy.Artists, copy.Raw.DurationMs) { OtherCredits = copy.ArtistFields };
         }
 
         var decision = RecordingMatcher.Decide(new(Title, [Artist], DurationMs),

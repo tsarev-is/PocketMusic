@@ -9,7 +9,7 @@ namespace PocketMusic.DesignSystem.Controls;
 internal static class FormField
 {
     // A field may appear after the page loads, for example after consent or when sign-in becomes available.
-    internal static void FocusOnOpen(this TextBox field, Control? section = null)
+    internal static void FocusOnOpen(this TextBox field, Control? section = null, Func<bool>? when = null)
     {
         field.Loaded += (_, _) => Focus();
         (section ?? field).PropertyChanged += (_, change) =>
@@ -19,7 +19,7 @@ internal static class FormField
 
         void Focus()
         {
-            if (field.IsLoaded && field.IsEffectivelyVisible && field.IsEffectivelyEnabled)
+            if (when?.Invoke() != false && field.IsLoaded && field.IsEffectivelyVisible && field.IsEffectivelyEnabled)
                 field.Focus();
         }
     }

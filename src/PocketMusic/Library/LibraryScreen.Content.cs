@@ -766,7 +766,6 @@ public sealed partial class LibraryScreen
         descriptionField = new TextBox { Text = info.Subtitle, PlaceholderText = Strings.LibDescription, AcceptsReturn = true, MinLines = 2, MaxLines = 5 };
         AutomationProperties.SetName(nameField, Strings.LibSortName);
         AutomationProperties.SetName(descriptionField, Strings.LibDescription);
-        nameField.FocusOnOpen();
         nameField.OnSubmit(FinishEdit);
         descriptionField.OnSubmit(FinishEdit);
         nameField.TextChanged += (_, _) => actions.Run(() => SaveEdit(false));

@@ -1106,7 +1106,7 @@ public sealed partial class LibraryScreenTests
         }
         Assert.That(Check("Song 000001").IsEnabled, Is.False);
         var second = Check("Song 000002");
-        Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Поиск в списке")!.IsFocused, Is.True);
+        Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Поиск в списке")!.IsFocused, Is.False, "the keyboard would cover the list to choose from");
         Assert.That(Find<Button>(Screen(h), b => Label(b) == "Добавить (0)"), Is.Null);
         Assert.That(second.Classes, Does.Contain("row"));
         var track = Find<DesignSystem.Controls.TrackRow>(second, _ => true)!;
@@ -1219,7 +1219,7 @@ public sealed partial class LibraryScreenTests
         h.Navigator.Open(new PlaylistRef(id));
         h.Click(Button(Screen(h), "Изменить"));
         TextBox? name = null;
-        ShellHarness.PumpUntil(() => (name = Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название"))?.IsFocused == true);
+        ShellHarness.PumpUntil(() => (name = Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название")) is not null);
         var restore = Find<SettingsRow>(Screen(h), row => row.Label == "Вернуть мозаику")!;
         Assert.That(restore.IsEnabled, Is.False);
         ((Picker)actions.Picker).Photo = "chosen.jpg";

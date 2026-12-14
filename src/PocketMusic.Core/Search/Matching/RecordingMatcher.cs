@@ -131,6 +131,17 @@ public sealed record MatchQuery(string Title, IReadOnlyList<string> Artists, lon
 public sealed record MatchCandidate<T>(T Item, string Title, IReadOnlyList<string> Artists, long? DurationMs, string? Comment = null)
 {
     public RecordingVersion Version { get; init; }
+
+    /// <summary>
+    /// The whole credit written in other ways: as one text, or as a folder or a file names it. The best match counts.
+    /// </summary>
+    public IReadOnlyList<string> OtherCredits { get; init; } = [];
+
+    /// <summary>
+    /// Compares the credit, in whatever way it is written, with the wanted artists.
+    /// </summary>
+    internal double ArtistSimilarity(IReadOnlyList<string> wanted) =>
+        OtherCredits.Select(credit => RecordingMatcher.ArtistSimilarity(wanted, [credit])).Append(RecordingMatcher.ArtistSimilarity(wanted, Artists)).Max();
 }
 
 /// <summary>
@@ -239,7 +250,7 @@ public static partial class RecordingMatcher
         }
 
         var title = Similarity(StripMarks(query.Title), StripMarks(candidate.Title));
-        var artist = ArtistSimilarity(query.Artists, candidate.Artists);
+        var artist = candidate.ArtistSimilarity(query.Artists);
         if (query.DurationMs is not { } wantedMs || candidate.DurationMs is not { } foundMs)
         {
             return new ScoredCandidate<T>(candidate.Item, (0.40 * title + 0.35 * artist) / 0.75, false, found);
