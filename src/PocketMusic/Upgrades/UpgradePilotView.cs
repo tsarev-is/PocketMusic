@@ -42,7 +42,6 @@ public sealed class UpgradePilotView : UserControl
         };
         DockPanel.SetDock(_footer, Dock.Bottom);
         var scroll = new ScrollViewer { Content = _rows, Margin = new Thickness(16, 8, 16, 0) };
-        Player.ScrollIndicator.ShowWhileScrolling(scroll);
         Content = SettingsLayout.PageWithContent(UpgradeTexts.Pilot, new DockPanel { Children = { _footer, scroll } });
         ViewLifetime.Observe(this, model, Update);
         ViewLifetime.While(this, model.StartObserving, model.StopObserving);

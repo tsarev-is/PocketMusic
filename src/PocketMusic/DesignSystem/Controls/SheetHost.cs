@@ -98,7 +98,7 @@ public sealed class SheetHost : Grid
         // in the original slot when its maximum height is smaller than the slot.
         var topInset = safeArea.Top + 8;
         sheet.Margin = new Thickness(0, topInset, 0, keyboard);
-        sheet.Padding = new Thickness(16, 8, 16, 8 + inset);
+        sheet.Padding = new Thickness(BottomSheet.Inset, 8, BottomSheet.Inset, 8 + inset);
         sheet.MaxHeight = Math.Max(0, (Bounds.Height - keyboard) * (sheet.FullHeight ? 1 : .9));
         sheet.Padding = new Thickness(sheet.Padding.Left + safeArea.Left, sheet.Padding.Top, sheet.Padding.Right + safeArea.Right, sheet.Padding.Bottom);
         sheet.MaxHeight = Math.Min(sheet.MaxHeight, Math.Max(0, Bounds.Height - keyboard - topInset));

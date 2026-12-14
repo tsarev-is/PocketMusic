@@ -107,11 +107,8 @@ internal static class SettingsLayout
         return PageWithList(title, new ScrollViewer { Content = list });
     }
 
-    internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false)
-    {
-        ScrollIndicator.ShowWhileScrolling(scroller);
-        return PageWithContent(title, scroller, statusAtBottom);
-    }
+    internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false) =>
+        PageWithContent(title, scroller, statusAtBottom);
 
     internal static Control PageWithContent(string title, Control content, bool statusAtBottom = false, TextBlock? subtitle = null)
     {

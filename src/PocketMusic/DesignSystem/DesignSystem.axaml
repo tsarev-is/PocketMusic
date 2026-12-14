@@ -1,4 +1,5 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:PocketMusic.DesignSystem.Controls">
     <Styles.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -12,31 +13,46 @@
     <Style Selector="TextBox.search-query /template/ TextBlock#PART_Placeholder">
         <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_LineUpButton">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineUp}" />
+    <!-- One scroll bar for the whole app: a thin line over the content without buttons. It takes no touches, so the buttons at the edge
+         of the rows stay reachable, and no room, so the content keeps its width. -->
+    <Style Selector="ScrollBar">
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
     </Style>
-    <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_PageUpButton">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPageUp}" />
+    <Style Selector="ScrollBar:vertical">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <controls:ScrollIndicator Position="{TemplateBinding Value}">
+                    <Track Name="PART_Track" Classes="scroll-line" Width="3" Margin="0,4,3,4" IsDirectionReversed="True" Orientation="Vertical"
+                           Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}">
+                        <Thumb Name="thumb" MinHeight="32" />
+                    </Track>
+                </controls:ScrollIndicator>
+            </ControlTemplate>
+        </Setter>
     </Style>
-    <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_PageDownButton">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPageDown}" />
+    <Style Selector="ScrollBar:horizontal">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <controls:ScrollIndicator Position="{TemplateBinding Value}">
+                    <Track Name="PART_Track" Classes="scroll-line" Height="3" Margin="4,0,4,3" Orientation="Horizontal"
+                           Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}">
+                        <Thumb Name="thumb" MinWidth="32" />
+                    </Track>
+                </controls:ScrollIndicator>
+            </ControlTemplate>
+        </Setter>
     </Style>
-    <Style Selector="ScrollBar:vertical /template/ RepeatButton#PART_LineDownButton">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineDown}" />
-    </Style>
-    <Style Selector="ScrollBar:horizontal /template/ RepeatButton#PART_LineUpButton">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineLeft}" />
-    </Style>
-    <Style Selector="ScrollBar:horizontal /template/ RepeatButton#PART_PageUpButton">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPageLeft}" />
-    </Style>
-    <Style Selector="ScrollBar:horizontal /template/ RepeatButton#PART_PageDownButton">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPageRight}" />
-    </Style>
-    <Style Selector="ScrollBar:horizontal /template/ RepeatButton#PART_LineDownButton">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollLineRight}" />
-    </Style>
-    <Style Selector="ScrollBar:vertical /template/ Thumb, ScrollBar:horizontal /template/ Thumb">
-        <Setter Property="AutomationProperties.Name" Value="{DynamicResource A11y.ScrollPosition}" />
+    <Style Selector="Track.scroll-line > Thumb">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{DynamicResource Text.Tertiary}" CornerRadius="1.5" />
+            </ControlTemplate>
+        </Setter>
     </Style>
 </Styles>

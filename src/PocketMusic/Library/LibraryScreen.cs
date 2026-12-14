@@ -121,8 +121,6 @@ public sealed partial class LibraryScreen : Grid
         list.TemplateApplied += (_, e) =>
         {
             listScroller = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer");
-            if (listScroller is { } scroll)
-                ScrollIndicator.ShowWhileScrolling(scroll);
         };
         AutomationProperties.SetHeadingLevel(title, 1);
         this.Place(top, 0);

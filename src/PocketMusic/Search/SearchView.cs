@@ -100,7 +100,6 @@ public sealed partial class SearchView : Grid
 
         _content.Role(MarginProperty, "Search.ContentMargin");
         _scroll.Content = _content;
-        ScrollIndicator.ShowWhileScrolling(_scroll);
         _scroll.ScrollChanged += OnScrolled;
         this.Place(_scroll, 0, 5);
 

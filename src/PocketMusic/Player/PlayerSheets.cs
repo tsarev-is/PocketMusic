@@ -33,6 +33,11 @@ internal static class PlayerSheets
     }
 
     /// <summary>
+    /// Puts the label of a text button level with the text above it; the button itself reaches a little further to the left.
+    /// </summary>
+    internal static readonly Thickness LevelWithText = new(-12, 0, 0, 0);
+
+    /// <summary>
     /// Builds a row of a sheet.
     /// </summary>
     /// <param name="label">
@@ -44,12 +49,15 @@ internal static class PlayerSheets
     /// <param name="name">
     /// Its name in the tree.
     /// </param>
+    /// <param name="chosen">
+    /// Whether it is the value in use.
+    /// </param>
     /// <returns>
     /// The row.
     /// </returns>
-    public static Button Row(string label, Action click, string? name = null)
+    public static Button Row(string label, Action click, string? name = null, bool chosen = false)
     {
-        var row = Ui.Row(label, click);
+        var row = Ui.SheetRow(label, click, chosen);
         row.Name = name;
         return row;
     }
@@ -73,7 +81,7 @@ internal static class PlayerSheets
         {
             sheets.TryCloseTop();
             model.SetTimer(choice);
-        }, name));
+        }, name, choice != SleepChoice.Off && choice == model.Session.State.Sleep.Choice));
         Add(ShellTexts.Timer15, SleepChoice.Minutes15, "Timer15");
         Add(ShellTexts.Timer30, SleepChoice.Minutes30, "Timer30");
         Add(ShellTexts.Timer45, SleepChoice.Minutes45, "Timer45");
@@ -110,9 +118,7 @@ internal static class PlayerSheets
     public static BottomSheet About(TrackInfo info, Core.Platform.ISourceLinkLauncher? sourceLauncher = null, TrackSheetActions? actions = null, SheetHost? sheets = null)
     {
         var body = new AboutBody(info, sourceLauncher, actions, sheets);
-        var sheet = new BottomSheet(Header(ShellTexts.AboutTrack), body);
-        ScrollIndicator.ShowWhileScrolling(sheet.Body);
-        return sheet;
+        return new BottomSheet(Header(ShellTexts.AboutTrack), body);
     }
 
     /// <summary>
@@ -308,6 +314,7 @@ internal static class PlayerSheets
             button.Name = name;
             button.MinHeight = 48;
             button.HorizontalAlignment = HorizontalAlignment.Left;
+            button.Margin = LevelWithText;
             button.Role(Button.ForegroundProperty, "Accent");
             if (button.Content is string)
             {
@@ -429,7 +436,7 @@ internal static class PlayerSheets
                 return;
             }
 
-            var button = new Button { Content = label };
+            var button = new Button { Content = label, Margin = LevelWithText };
             button.Classes.Add("text");
             AutomationProperties.SetName(button, label);
             button.Click += async (_, _) =>
@@ -519,8 +526,6 @@ internal static class PlayerSheets
         queue.PropertyChanged += OnChanged;
         Update();
         var sheet = new BottomSheet(Header(ShellTexts.Queue), view, footer);
-        // Keep the scrollbar out of the row's hit area.
-        sheet.Body.AllowAutoHide = false;
         view.Sheet = sheet;
         void OnClosed(BottomSheet closed)
         {

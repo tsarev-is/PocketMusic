@@ -233,7 +233,7 @@ public sealed class SettingsViewTests
             var subpage = shell.Shell.SelectedTab.Stack.Top.View!;
             Assert.That(subpage, Is.TypeOf(view));
             Assert.That(VisibleText(subpage).Count(label => label.Text == title), Is.EqualTo(1));
-            Assert.That(Scroller(subpage).VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
+            Assert.That(ScrollIndicatorTests.Shown(Scroller(subpage)), Is.False);
             return subpage;
         }
 
@@ -327,13 +327,12 @@ public sealed class SettingsViewTests
         try
         {
             var scroller = Scroller(page);
-            Assert.That(scroller.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
+            Assert.That(ScrollIndicatorTests.Shown(scroller), Is.False);
             scroller.Offset = new Vector(0, 150);
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
-            Assert.That(scroller.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Auto));
-            ShellHarness.Wait(ScrollIndicator.Linger + TimeSpan.FromMilliseconds(150));
-            Assert.That(scroller.VerticalScrollBarVisibility, Is.EqualTo(ScrollBarVisibility.Hidden));
+            Assert.That(ScrollIndicatorTests.Shown(scroller), Is.True);
+            ShellHarness.RunUntil(() => !ScrollIndicatorTests.Shown(scroller));
         }
         finally { window.Close(); }
     }
