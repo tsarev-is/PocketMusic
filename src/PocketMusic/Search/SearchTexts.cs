@@ -323,7 +323,7 @@ public static class SearchTexts
     public static string AlbumLine(string artist, string? date)
     {
         var year = date is { Length: >= 4 } && int.TryParse(date.AsSpan(0, 4), out var parsed) ? parsed.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
-        return string.Join(" · ", new[] { artist, year }.Where(s => !string.IsNullOrEmpty(s)));
+        return TextFormat.JoinParts(artist, year);
     }
 
     /// <summary>

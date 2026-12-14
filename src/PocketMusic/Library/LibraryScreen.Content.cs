@@ -277,8 +277,13 @@ public sealed partial class LibraryScreen
     private void PinMenu(Pin pin, ListRow row, int index, int count)
     {
         var group = new List<MenuAction>();
-        foreach (var (value, label) in new[] { ("open", Strings.Open), ("play", Strings.LibActionPlay), ("shuffle", Strings.LibActionShuffle) })
-            group.Add(new(label, value == pin.Action ? Icons.Check : Icons.ChevronRight, () =>
+        foreach (var (value, label, icon) in new[]
+        {
+            ("open", Strings.Open, Icons.ChevronRight),
+            ("play", Strings.LibActionPlay, Icons.PlayArrow),
+            ("shuffle", Strings.LibActionShuffle, Icons.Shuffle),
+        })
+            group.Add(new(label, value == pin.Action ? Icons.Check : icon, () =>
             {
                 actions.Run(async () => { await actions.Pins.SetActionAsync(pin.Target, value); Reload(); }); return null;
             }));

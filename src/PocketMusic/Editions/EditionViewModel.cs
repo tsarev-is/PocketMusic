@@ -10,6 +10,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.NetworkTracks;
@@ -575,7 +576,7 @@ public sealed class EditionViewModel : ObservableObject
     {
         var busy = _offers?.BusyWith(offer);
         var reason = offer.Reason is { } why ? RecommendationTexts.Reason(why) : EditionTexts.NotInCollection;
-        return new OfferItem(key, offer.Title ?? offer.Artist, offer.Title is null ? reason : offer.Artist + " · " + reason,
+        return new OfferItem(key, offer.Title ?? offer.Artist, offer.Title is null ? reason : TextFormat.JoinParts(offer.Artist, reason),
             busy ?? EditionTexts.Status(offer, offer.JobId is long id ? _jobs.GetValueOrDefault(id) : null), offer.Status, busy is not null, offer, list);
     }
 }

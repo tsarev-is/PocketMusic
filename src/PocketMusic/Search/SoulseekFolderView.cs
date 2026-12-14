@@ -113,7 +113,7 @@ internal sealed class SoulseekFolderView : UserControl
                         var title = parsed.Number is { } number ? $"{number}. {parsed.Title}" : parsed.Title;
                         body.Children.Add(new SettingsRow(title, activate: () => _ = model.DownloadAsync(file))
                         {
-                            Description = $"{parsed.Quality} · {TextFormat.Size(file.Size)}",
+                            Description = TextFormat.JoinParts(parsed.Quality, TextFormat.Size(file.Size)),
                             Value = Strings.Soulseek_Download,
                         });
                     }
@@ -129,7 +129,7 @@ internal static class SoulseekResultDetails
     {
         var parsed = SoulseekPaths.Parse(result.Hit.File);
         var album = parsed.Album is { } title ? parsed.Year is { } year ? $"{title} ({year})" : title : null;
-        return string.Join(" · ", new[] { album, parsed.Quality, Peer(result.Hit.Peer) }.OfType<string>());
+        return TextFormat.JoinParts(album, parsed.Quality, Peer(result.Hit.Peer));
     }
 
     internal static string Peer(SoulseekPeer peer) => (peer.FreeSlot ? Strings.Soulseek_FreeSlot
