@@ -157,6 +157,39 @@ public sealed class NetworkTrackAdoptionTests
         Assert.That(await rig.Writer.ExecuteAsync(c => NetworkTrackAdoption.Adopt(c, "YouTubeMusic:abc", track, 1)), Is.Null, "once");
     }
 
+    [Test]
+    public async Task NamesakesOfTheNetworkAreTwoArtists()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.NetworkTrackAsync("One", "Aria", id: "1", mbid: "A");
+        var namesake = await rig.NetworkTrackAsync("Two", "Aria", id: "2", mbid: "B");
+        await rig.Reactions.NeverAsync((await rig.Reactions.TargetsAsync(track))!.Artists.Single(), "menu", track);
+        Assert.That(rig.Library.Count("SELECT count(*) FROM network_artist"), Is.EqualTo(2));
+        Assert.That(rig.Library.Count("SELECT count(*) FROM network_artist WHERE never_at IS NOT NULL"), Is.EqualTo(1));
+        Assert.That((await rig.Reactions.TargetsAsync(namesake))!.Artists.Single().Name, Is.EqualTo("Aria"));
+
+        // The library gets the second one: what was said about the first does not go to it.
+        var own = await rig.ArtistAsync("Aria", "B");
+        await rig.TrackAsync("Three", "Aria");
+        await rig.Library.Writer.ExecuteAsync(NetworkTrackTable.LinkArtists);
+        Assert.That(rig.Library.Count("SELECT artist_id FROM network_artist WHERE mbid = 'B'"), Is.EqualTo(own));
+        Assert.That(rig.Library.Count("SELECT count(*) FROM network_artist WHERE mbid = 'A' AND artist_id IS NULL"), Is.EqualTo(1));
+        Assert.That(rig.Library.Count($"SELECT count(*) FROM feedback WHERE target_id = {own}"), Is.Zero);
+    }
+
+    [Test]
+    public async Task ADownloadByAnotherArtistTakesNothingOver()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var network = await rig.NetworkTrackAsync("Песня", "Чужой", id: "abc");
+        await rig.Reactions.ReactAsync(network, Core.Recommendations.Control.TasteReaction.LessLike, "my_radio");
+        var track = await rig.TrackAsync("Песня", "Другой, Чужой");
+        await rig.TrackAsync("Своя", "Другой");
+        await rig.Library.Writer.ExecuteAsync(c => NetworkTrackAdoption.Adopt(c, "YouTubeMusic:abc", track, 1));
+        Assert.That(rig.Library.Count("SELECT artist_id FROM network_artist"), Is.EqualTo(rig.Library.Count("SELECT id FROM artist WHERE name = 'Чужой'")));
+        Assert.That(rig.Library.Count("SELECT count(*) FROM taste_signal s JOIN artist a ON a.id = s.target_id WHERE s.target_type = 'artist' AND a.name = 'Другой'"), Is.Zero);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task NeverTakesATrackOutOfAnEditionThatIsOutAlready(bool artist)

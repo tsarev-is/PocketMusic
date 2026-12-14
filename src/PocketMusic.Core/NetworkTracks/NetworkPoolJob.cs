@@ -291,19 +291,28 @@ public sealed class NetworkPoolJob
         var own = connection.Query("SELECT name, mbid FROM artist", r => (Name: TextNormalizer.Normalize(r.GetString(0)), Mbid: r.GetStringOrNull(1)));
         var names = own.Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
         var nodes = own.Where(a => a.Mbid is not null).Select(a => ArtistGraph.Node(a.Mbid!)).ToHashSet(StringComparer.Ordinal);
-        names.UnionWith(connection.Query("SELECT key FROM network_artist WHERE never_at IS NOT NULL", r => r.GetString(0)));
-        var asked = connection.Query("SELECT a.key, s.asked_at FROM network_search s JOIN network_artist a ON a.num = s.artist_num", r => (r.GetString(0), r.GetInt64(1)))
-            .ToDictionary(a => a.Item1, a => a.Item2, StringComparer.Ordinal);
+        var before = now.ToUnixTimeMilliseconds() - (long)Fresh.TotalMilliseconds;
+
+        // «Никогда» and the last answer belong to the artist, not to a namesake with another identifier.
+        var known = connection.Query("SELECT a.name, a.mbid, a.never_at IS NOT NULL, coalesce(s.asked_at, 0) FROM network_artist a LEFT JOIN network_search s ON s.artist_num = a.num",
+            r => (Key: TextNormalizer.Normalize(r.GetString(0)), Node: r.GetStringOrNull(1) is { } mbid ? ArtistGraph.Node(mbid) : null, Never: r.GetBoolean(2), Asked: r.GetInt64(3)))
+            .ToLookup(a => a.Key, StringComparer.Ordinal);
+        (bool Never, long Asked) Known(string? node, string key)
+        {
+            var same = known[key].Where(a => a.Node is null || node is null || a.Node == node).ToList();
+            return (same.Any(a => a.Never), same.Select(a => a.Asked).DefaultIfEmpty().Max());
+        }
+
         var styles = data.Pool.Where(t => t.ArtistIds.Count > 0).GroupBy(t => data.Nodes[t.ArtistIds[0]]).ToDictionary(g => g.Key,
             g => g.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(s => s.Key, s => (double)s.Count() / g.Count(), StringComparer.Ordinal), StringComparer.Ordinal);
         var neighbours = graph.Rank(seeds).Where(r => r.Key.StartsWith("mbid:", StringComparison.Ordinal) && !nodes.Contains(r.Key) && data.Names.ContainsKey(r.Key))
             .OrderByDescending(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).Select(r => (Node: (string?)r.Key, Name: data.Names[r.Key]));
         var shelf = connection.Query("SELECT offer_json FROM discovery_candidate ORDER BY prior DESC, key", r => r.GetString(0)).Select(ReadOffer).OfType<ReleaseOffer>()
             .Select(o => (Node: o.ArtistMbid is { } mbid ? ArtistGraph.Node(mbid) : null, Name: o.Artist)).Where(a => a.Node is null || !nodes.Contains(a.Node));
-        var before = now.ToUnixTimeMilliseconds() - (long)Fresh.TotalMilliseconds;
         return neighbours.Concat(shelf).Select(a => (a.Node, a.Name, Key: TextNormalizer.Normalize(a.Name))).Where(a => a.Key.Length > 0 && !names.Contains(a.Key))
-            .DistinctBy(a => a.Key).Take(Artists).Where(a => asked.GetValueOrDefault(a.Key) < before)
-            .OrderBy(a => asked.GetValueOrDefault(a.Key)).ThenBy(a => a.Key, StringComparer.Ordinal)
+            .Select(a => (a.Node, a.Name, a.Key, Known: Known(a.Node, a.Key))).Where(a => !a.Known.Never)
+            .DistinctBy(a => a.Key).Take(Artists).Where(a => a.Known.Asked < before)
+            .OrderBy(a => a.Known.Asked).ThenBy(a => a.Key, StringComparer.Ordinal)
             .Select(a => new Artist(a.Name, a.Node?["mbid:".Length..], a.Node is null ? [] : StylesOf(graph, a.Node, styles))).ToList();
     }
 
