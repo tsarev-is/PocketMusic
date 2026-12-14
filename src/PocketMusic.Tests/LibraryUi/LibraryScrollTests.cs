@@ -271,7 +271,8 @@ public sealed partial class LibraryScreenTests
         {
             // Begin on a numbered track, below the album header's playback buttons.
             scroll.Offset = new Vector(0, scroll.Viewport.Height);
-            // A row can have bounds before the rendered scene contains it for hit testing.
+            // Render the new offset before checking a row. The previous viewport can still accept a hit.
+            h.Pump();
             ShellHarness.RunUntil(() =>
             {
                 var target = list.GetVisualDescendants().OfType<TrackRow>().FirstOrDefault(row => row.IsEffectivelyVisible &&
