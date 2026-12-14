@@ -91,6 +91,11 @@ public sealed class HealthViewTests
             var gap = Places(view).First().Top - header.TranslatePoint(new Point(0, header.Bounds.Height), view)!.Value.Y;
             Assert.That(gap, Is.InRange(0, 12), "only the page margin separates the report from its header");
             Assert.That(view.GetVisualDescendants().OfType<SettingsCard>().Single().Children, Has.Count.EqualTo(9));
+            var first = Row(view, "Без обложки");
+            var description = VisibleText(first).Single(t => t.Text == first.Description);
+            var count = VisibleText(first).Single(t => t.Text == first.Value);
+            var end = description.TranslatePoint(new Point(description.Bounds.Width, 0), first)!.Value.X;
+            Assert.That(count.TranslatePoint(default, first)!.Value.X - end, Is.InRange(0, 16));
             var names = Names(view).ToList();
             Assert.Multiple(() =>
             {
