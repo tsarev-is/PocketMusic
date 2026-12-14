@@ -27,7 +27,7 @@
                                          GroupName="Snapshots"
                                          IsChecked="{Binding IsChosen, Mode=TwoWay}"
                                          AutomationProperties.Name="{Binding Label}">
-                                <StackPanel Margin="0,8" Spacing="2">
+                                <StackPanel Margin="{StaticResource Row.VerticalMargin}" Spacing="{StaticResource Space.2}">
                                     <TextBlock Text="{Binding Title}" Classes="TextBody" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Details}"
                                                Classes="TextSubhead"
