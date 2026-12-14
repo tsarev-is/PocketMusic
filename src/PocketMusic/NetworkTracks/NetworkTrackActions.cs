@@ -124,12 +124,12 @@ public sealed class NetworkTrackActions : IDisposable
     internal NetworkTrackRefusal Refusal => _access.Refusal;
 
     /// <summary>
-    /// Whether a track would play now, also without a network when its whole stream is here.
+    /// Whether the whole stream of a track is here, so it plays without a network.
     /// </summary>
     /// <param name="networkId">
     /// The stable ID.
     /// </param>
-    internal bool IsReady(string networkId) => _network?.CanPlay(networkId) == true;
+    internal bool IsReady(string networkId) => _network?.IsWhole(networkId) == true;
 
     /// <summary>
     /// The last reading of the downloads, for the tests.

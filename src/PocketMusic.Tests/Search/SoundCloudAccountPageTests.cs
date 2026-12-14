@@ -11,7 +11,6 @@ using PocketMusic.Core.Preview;
 using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Presentation;
-using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
