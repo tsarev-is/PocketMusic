@@ -278,6 +278,7 @@ public sealed partial class LibraryScreenTests
                     row.Tag is ListRow && h.BoundsInWindow(row).Center.Y > bounds.Center.Y && h.BoundsInWindow(row).Center.Y < bounds.Bottom);
                 return target is not null;
             });
+            h.Pump();
             point = h.BoundsInWindow(target!).Center;
             var hit = h.Window.GetVisualsAt(point, v => v is InputElement { IsHitTestVisible: true }).FirstOrDefault();
             Assert.That(hit is not null && (hit == target || target!.IsVisualAncestorOf(hit)), Is.True, "The swipe starts on a numbered track.");

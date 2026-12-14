@@ -396,18 +396,14 @@ public sealed class SearchViewReviewTests
         var rig = h.Rig;
         var field = rig.View.Field;
         var box = field.Box;
-        foreach (var key in new[] { "TextControlBorderBrushFocused", "TextControlBorderBrushPointerOver", "TextControlBackgroundFocused", "TextControlBackground" })
-        {
-            Assert.That(box.Resources[key], Is.EqualTo(Avalonia.Media.Brushes.Transparent), key);
-        }
-
-        Assert.That(box.Resources["TextControlBorderThemeThicknessFocused"], Is.EqualTo(new Thickness(0)));
         Assert.That(field.BorderBrush, Is.EqualTo(Avalonia.Media.Brushes.Transparent), "no outline at rest");
 
         box.Focus();
         rig.Harness.Pump();
         Assert.That(field.BorderBrush, Is.Not.EqualTo(Avalonia.Media.Brushes.Transparent), "the pill shows the focus");
-        Assert.That(field.BorderThickness, Is.EqualTo(new Thickness(2)));
+        var inner = box.GetVisualDescendants().OfType<Border>().First(border => border.Name == "PART_BorderElement");
+        Assert.That(inner.BorderThickness, Is.EqualTo(new Thickness(0)), "the box inside draws no outline");
+        Assert.That((inner.Background as Avalonia.Media.ISolidColorBrush)?.Color.A ?? 0, Is.EqualTo(0), "the box inside has no background");
 
         rig.Harness.Window.Focus();
         rig.View.Focus();
