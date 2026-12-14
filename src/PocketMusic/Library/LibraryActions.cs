@@ -213,47 +213,41 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         {
             var item = Marked(Item(action, () => ExecuteAsync(action, row, model, surface)), action == ExcludeFromRecommendations && excluded);
             return action == LibraryAction.Radio && row.Kind == Section.Tracks ? item with { Label = EditionTexts.TrackRadio } : item;
-        })).ToList();
+        }).ToList()).ToList();
         if (row.Kind is Section.Albums or Section.Tracks)
         {
+            // Extend the group for details and links, keeping hide and delete together at the end.
+            var link = row.Kind == Section.Albums ? LibraryAction.Artist : Details;
+            var index = Array.FindIndex(groups, group => group.Contains(link));
+            var more = items[Math.Max(index, 0)];
             var intent = row.Kind == Section.Albums
                 ? SearchIntent.Album(row.AlbumArtist, row.Title)
                 : SearchIntent.Track(row.Subtitle, row.Title);
-            List<MenuAction> elsewhere = [FindElsewhere.Action(intent, Shell, online: false)];
             if (share is not null && row.Kind == Section.Tracks && row.Status is not ("missing" or "hidden" or "trashed"))
-                elsewhere.Insert(0, await share.ItemAsync(row.Id));
-            if (row.Kind == Section.Tracks)
+                more.Add(await share.ItemAsync(row.Id));
+            more.Add(FindElsewhere.Action(intent, Shell, online: false));
+            if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
             {
-                var more = Array.FindIndex(groups, group => group.Contains(Details));
-                var index = more < 0 ? 0 : more;
-                items[index] = items[index].Concat(elsewhere);
+                var details = new AlbumCoverDetailsViewModel(row.Id, covers);
+                await details.LoadAsync();
+                if (details.Details.HasContent)
+                    more.Add(new MenuAction(Strings.CoverAlbumDetails, Icons.Album, () =>
+                    {
+                        Run(() => ShowAlbumDetailsAsync(albumHost, row, details));
+                        return null;
+                    }));
             }
-            else items.Add(elsewhere);
-        }
-        if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
-        {
-            var details = new AlbumCoverDetailsViewModel(row.Id, covers);
-            await details.LoadAsync();
-            if (details.Details.HasContent)
-                items.Add([new MenuAction(Strings.CoverAlbumDetails, Icons.Album, () =>
-                {
-                    Run(() => ShowAlbumDetailsAsync(albumHost, row, details));
-                    return null;
-                })]);
-        }
-        if (row.Kind == Section.Albums && albumFiles is not null)
-        {
-            var release = row.Id;
-            items.Add(
-            [
-                new MenuAction(ShellTexts.FindBetterCopy, Icons.Search, () => { albumFiles.FindBetterCopy(release); return null; }),
-                new MenuAction(ShellTexts.CompleteAlbum, Icons.Download, () => { albumFiles.Complete(release); return null; }),
-                new MenuAction(ShellTexts.EditTags, Icons.Edit, () => { albumFiles.EditTags(release); return null; }),
-            ]);
+            if (row.Kind == Section.Albums && albumFiles is not null)
+            {
+                var release = row.Id;
+                more.Add(new(ShellTexts.FindBetterCopy, Icons.ManageSearch, () => { albumFiles.FindBetterCopy(release); return null; }));
+                more.Add(new(ShellTexts.CompleteAlbum, Icons.Download, () => { albumFiles.Complete(release); return null; }));
+                more.Add(new(ShellTexts.EditTags, Icons.Edit, () => { albumFiles.EditTags(release); return null; }));
+            }
         }
         if (row.Kind == Section.Artists && Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
-            items.Add([await FollowItemAsync(follows, row)]);
-        if (extra?.Count > 0) items.Insert(0, extra);
+            items.Insert(1, [await FollowItemAsync(follows, row)]);
+        if (extra?.Count > 0) items[0].InsertRange(0, extra);
         // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
         var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);
         var cover = bitmap == null ? null : new CoverImage(bitmap);
@@ -320,7 +314,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     }, () => { Run(execute); return null; }, IsDestructive: action is Trash or Delete);
 
     private static MenuAction Marked(MenuAction item, bool on) =>
-        on ? item with { Glyph = Icons.CheckCircle, State = RecommendationTexts.On } : item;
+        on ? item with { Glyph = Icons.Check, State = RecommendationTexts.On } : item;
 
     internal void Menu(string title, string subtitle, IEnumerable<IEnumerable<MenuAction>> groups)
     {
