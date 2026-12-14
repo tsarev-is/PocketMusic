@@ -1,9 +1,13 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Home;
+using PocketMusic.Player;
 using PocketMusic.Resources;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
@@ -50,7 +54,10 @@ public sealed class UpgradePilotView : UserControl
                 return;
             case nameof(UpgradePilotViewModel.CanConfirm):
                 if (_confirm is not null)
+                {
                     _confirm.IsEnabled = _model.CanConfirm;
+                    _footer.IsVisible = _model.CanConfirm || _model.Busy;
+                }
                 return;
             case nameof(UpgradePilotViewModel.Busy):
                 _footer.IsEnabled = !_model.Busy;
@@ -71,7 +78,7 @@ public sealed class UpgradePilotView : UserControl
         else if (_model.Status is { } status)
             Show(rows, status);
         _rows.ItemsSource = rows;
-        _footer.IsVisible = _footer.Children.Count > 0;
+        _footer.IsVisible = _confirm is null ? _footer.Children.Count > 0 : _model.CanConfirm;
     }
 
     private void Choose(List<object> rows)
@@ -88,6 +95,7 @@ public sealed class UpgradePilotView : UserControl
         rows.AddRange(_model.Candidates);
         _confirm = SettingsLayout.Button(UpgradeTexts.ConfirmList, () => _ = _model.ConfirmAsync(), "primary");
         _confirm.Name = "PilotConfirm";
+        _confirm.HorizontalAlignment = HorizontalAlignment.Stretch;
         _confirm.IsEnabled = _model.CanConfirm;
         _footer.Children.Add(_confirm);
     }
@@ -148,7 +156,7 @@ public sealed class UpgradePilotView : UserControl
         // A control shown again after the list was drawn anew leaves its old place first.
         Control control => Detached(control),
         string text => new Border { Child = SettingsLayout.Text(text), Padding = new Thickness(0, 8) },
-        PilotCandidate track => TrackRow(track),
+        PilotCandidate track => CandidateRow(track),
         _ => new Control(),
     };
 
@@ -159,12 +167,25 @@ public sealed class UpgradePilotView : UserControl
         return new Border { Child = control, Padding = control is TextBlock ? new Thickness(0, 8) : default };
     }
 
-    private CheckBox TrackRow(PilotCandidate track)
+    private CheckBox CandidateRow(PilotCandidate track)
     {
         var details = string.Join(" · ", new[] { track.Artist, track.Format, track.FromClip ? Strings.Upgrades_FromClip : null }.Where(part => !string.IsNullOrEmpty(part)));
-        var check = Ui.CheckRow(track.Title, _model.IsChosen(track.TrackId));
-        check.Content = new StackPanel { Spacing = 2, Children = { SettingsLayout.Text(track.Title), SettingsLayout.Text(details, "Subhead") } };
-        AutomationProperties.SetName(check, track.Title + ", " + details);
+        var row = new TrackRow
+        {
+            Model = new(track.Title, track.Artist, track.Format, TimeSpan.Zero) { Status = details },
+            ArtworkFallback = ArtworkPlaceholders.ForTrack(track.TrackId, null),
+        };
+        if (Ui.Service<ITrackInfoSource>() is { } library)
+        {
+            var cover = new OwnedCover(row.ArtworkSlot, async id =>
+            {
+                var item = (await library.GetTracksAsync([id])).GetValueOrDefault(id);
+                return item?.ArtworkHash is { } hash ? await library.LoadCoverAsync(hash, 160) : null;
+            });
+            row.AttachedToVisualTree += (_, _) => cover.Show(track.TrackId);
+            row.DetachedFromVisualTree += (_, _) => cover.Dispose();
+        }
+        var check = row.AsChoice(track.Title + ", " + details, _model.IsChosen(track.TrackId));
         check.IsCheckedChanged += (_, _) => _model.Choose(track.TrackId, check.IsChecked == true);
         return check;
     }
@@ -189,7 +210,7 @@ public sealed class UpgradePilotView : UserControl
             _ = _model.AllowAsync();
         }, "primary");
         allow.Name = "PilotConsentAllow";
-        var later = SettingsLayout.Button(UpgradeTexts.NotNow, () => host.TryCloseTop());
+        var later = SettingsLayout.Button(UpgradeTexts.NotNow, () => host.TryCloseTop(), "link");
         host.Show(new BottomSheet(SettingsLayout.Heading(UpgradeTexts.ConsentTitle), body, new StackPanel { Spacing = 4, Children = { allow, later } }));
     }
 }

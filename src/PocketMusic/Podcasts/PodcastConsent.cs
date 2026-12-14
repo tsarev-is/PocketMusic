@@ -37,7 +37,7 @@ public sealed class PodcastConsent(ExternalServices services, ILogger<PodcastCon
             _ = SetAsync(grant, true, accepted);
         }, "primary");
         enable.Name = name + "ConsentAccept";
-        var later = SettingsLayout.Button(Strings.Podcasts_NotNow, () => host.TryCloseTop());
+        var later = SettingsLayout.Button(Strings.Podcasts_NotNow, () => host.TryCloseTop(), "link");
         later.Name = name + "ConsentLater";
         host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_WhatGoesOut), text,
             new StackPanel { Children = { enable, later } }));

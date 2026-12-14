@@ -210,8 +210,16 @@ public sealed class DesignSystemGalleryView : UserControl
         var quarter = new ProgressIndicator(true);
         quarter.Report(Strings.Scan, 1, 4);
         sections.Children.AddRange([bar,ring,quarter,new Skeleton(),new EmptyState(Icons.LibraryMusic,Strings.EmptyPlaylists,Strings.EmptyHelp,
-            Strings.CreatePlaylist,new RelayCommand(() => sheets.Show(new BottomSheet(Ui.Text(Strings.CreatePlaylist),
-                new TextBox { PlaceholderText = ShellTexts.PlaylistName },Ui.Button(Strings.Gallery_Create,() => sheets.TryCloseTop(),"primary"))))),
+            Strings.CreatePlaylist, new RelayCommand(() =>
+            {
+                var field = new TextBox { PlaceholderText = ShellTexts.PlaylistName };
+                var create = Ui.Button(Strings.Gallery_Create, () => sheets.TryCloseTop(), "primary");
+                create.IsEnabled = false;
+                field.TextChanging += (_, _) => create.IsEnabled = !string.IsNullOrWhiteSpace(field.Text);
+                var hint = field.RequiredName(create, ShellTexts.EnterName);
+                sheets.Show(new BottomSheet(Ui.Text(Strings.CreatePlaylist), new StackPanel { Children = { field, hint } }, create));
+                field.Focus();
+            })),
             new ErrorState(Strings.Gallery_LibraryFailed,Strings.Gallery_LibraryFailedHint,"EIO",
                 new RelayCommand(() => messages.Show(new(Strings.Gallery_ReadingLibrary))))]);
     }

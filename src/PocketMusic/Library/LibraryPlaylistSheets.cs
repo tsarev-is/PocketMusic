@@ -1,4 +1,3 @@
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -20,7 +19,6 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
     {
         if (actions.Sheets is not { } sheets) return;
         var name = new TextBox { PlaceholderText = Strings.LibSortName };
-        var hint = Ui.Text(Strings.LibNameHint, "Caption");
         var create = Ui.Button(Strings.LibCreate, () => actions.Run(async () =>
         {
             if (string.IsNullOrWhiteSpace(name.Text)) return;
@@ -29,13 +27,16 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
             if (tracks == null) actions.Open(new PlaylistRef(id));
             else Added(id, name.Text.Trim(), new(tracks.Count, 0));
         }), "primary");
-        create.IsEnabled = false;
-        name.TextChanged += (_, _) =>
-        {
-            hint.IsVisible = string.IsNullOrWhiteSpace(name.Text);
-            create.IsEnabled = !hint.IsVisible;
-        };
-        sheets.Show(new BottomSheet(PlayerSheets.Header(Strings.CreatePlaylist), new StackPanel { Children = { name, hint } }, create));
+        ShowName(sheets, Strings.CreatePlaylist, name, create);
+    }
+
+    private static void ShowName(SheetHost sheets, string title, TextBox name, Button save)
+    {
+        var hint = name.RequiredName(save, Strings.LibNameHint);
+        save.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+        save.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
+        name.TextChanging += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
+        sheets.Show(new BottomSheet(PlayerSheets.Header(title), new StackPanel { Spacing = 4, Children = { name, hint } }, save));
         name.Focus();
     }
 
@@ -89,17 +90,13 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
     {
         if (actions.Sheets is not { } host) return;
         var name = new TextBox { PlaceholderText = ShellTexts.PlaylistName, Text = initial };
-        AutomationProperties.SetName(name, ShellTexts.PlaylistName);
         var button = Ui.Button(ShellTexts.Save, () =>
         {
             if (string.IsNullOrWhiteSpace(name.Text)) return;
             host.TryCloseTop();
             actions.Run(() => save(name.Text.Trim()));
         }, "primary");
-        button.IsEnabled = initial.Length > 0;
-        name.TextChanged += (_, _) => button.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
-        host.Show(new BottomSheet(PlayerSheets.Header(title), name, button));
-        name.Focus();
+        ShowName(host, title, name, button);
     }
 
     internal void Copy(ListRow row) => NameSheet(Strings.Library_SaveAsCopy, Loc.Format(Strings.Library_CopyName, row.Title), async name =>

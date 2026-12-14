@@ -42,12 +42,17 @@ public sealed class ExternalServicesView : UserControl
         var hint = SettingsLayout.Text(string.Empty, "Subhead");
         hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         var edit = new Button { Command = model.EditKeyCommand };
-        edit.Classes.Add("text");
+        edit.Classes.Add("link");
         var input = new TextBox { PasswordChar = '●', PlaceholderText = Strings.AcoustIdInput };
         AutomationProperties.SetName(input, Strings.AcoustIdInput);
         input.TextChanged += (_, _) => model.KeyInput = input.Text ?? string.Empty;
         var save = new Button { Content = Strings.SettingsSave, Command = model.SaveKeyCommand };
         save.Classes.Add("primary");
+        input.FocusOnOpen();
+        input.OnSubmit(() =>
+        {
+            if (save.IsEffectivelyEnabled) model.SaveKeyCommand.Execute(null);
+        });
         AutomationProperties.SetName(save, Strings.SettingsSave);
         var key = new StackPanel { Spacing = 8, Margin = new Avalonia.Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 12), IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
         // The nightly recheck of the wishlist: the same switch as in «Желаемое», and its limit.
@@ -83,9 +88,7 @@ public sealed class ExternalServicesView : UserControl
             AutomationProperties.SetName(edit, model.KeyAction);
             edit.IsVisible = model.CanEditKey && !model.EditingKey;
             if (input.Text != model.KeyInput) input.Text = model.KeyInput;
-            var focus = model.EditingKey && !input.IsVisible;
             input.IsVisible = save.IsVisible = model.EditingKey;
-            if (focus) input.Focus();
             acoustId.IsOn = model.AcoustIdEnabled;
             musicBrainz.IsOn = model.MusicBrainzEnabled;
             coverArt.IsOn = model.CoverArtEnabled;

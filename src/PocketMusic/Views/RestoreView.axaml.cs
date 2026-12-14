@@ -116,6 +116,7 @@ public partial class RestoreView : UserControl
                 {
                     _passwordError.Text = _viewModel!.PasswordError;
                     _passwordError.IsVisible = _viewModel.HasPasswordError;
+                    _password?.Error(_viewModel.PasswordError);
                     if (_viewModel.HasPasswordError)
                     {
                         // Wrong password: the field stays for another try.
@@ -210,7 +211,9 @@ public partial class RestoreView : UserControl
         footer.Children.Add(cancel);
 
         _sheet = new BottomSheet(header, body, footer);
+        _password.SubmitWith(submit);
         _sheets.Show(_sheet, RestoreButton);
+        _password.Focus();
         ApplyHistoryWarning();
     }
 

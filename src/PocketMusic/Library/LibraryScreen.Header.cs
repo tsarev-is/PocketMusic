@@ -57,7 +57,6 @@ public sealed partial class LibraryScreen
             {
                 var label = string.Format(Strings.LibContinueTrack, saved.Track);
                 var resume = Ui.Button(label, () => screen.actions.Run(() => screen.actions.Resume.ResumeAsync(saved.Target)), "link");
-                resume.Padding = default;
                 resume.HorizontalAlignment = HorizontalAlignment.Stretch;
                 var text = Ui.Text(label, "Subhead");
                 text.Role(TextBlock.ForegroundProperty, "Text.Secondary");

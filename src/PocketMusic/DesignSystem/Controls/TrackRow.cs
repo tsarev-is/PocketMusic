@@ -154,6 +154,20 @@ public sealed class TrackRow : TemplatedControl
         }
     }
 
+    internal CheckBox AsChoice(string label, bool selected)
+    {
+        // The check row supplies the insets and is the only tap and accessibility target.
+        layout.ColumnDefinitions[0].Width = layout.ColumnDefinitions[^1].Width = new GridLength(0);
+        ShowActions = false;
+        IsHitTestVisible = false;
+        AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
+        if (Model.Duration == TimeSpan.Zero) time.IsVisible = false;
+        var check = Ui.CheckRow(label, selected);
+        check.Content = this;
+        AutomationProperties.SetName(check, label);
+        return check;
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

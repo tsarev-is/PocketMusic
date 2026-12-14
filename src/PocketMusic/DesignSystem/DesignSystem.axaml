@@ -10,9 +10,7 @@
     <StyleInclude Source="Styles/Typography.axaml" />
     <StyleInclude Source="Styles/Buttons.axaml" />
     <StyleInclude Source="Styles/Choices.axaml" />
-    <Style Selector="TextBox.search-query /template/ TextBlock#PART_Placeholder">
-        <Setter Property="IsVisible" Value="False" />
-    </Style>
+    <StyleInclude Source="Styles/Fields.axaml" />
     <!-- One scroll bar for the whole app: a thin line over the content without buttons. It takes no touches, so the buttons at the edge
          of the rows stay reachable, and no room, so the content keeps its width. -->
     <Style Selector="ScrollBar">

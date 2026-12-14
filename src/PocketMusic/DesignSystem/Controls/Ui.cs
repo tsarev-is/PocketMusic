@@ -160,9 +160,13 @@ internal static class Ui
     /// Gives a panel its children in an order. A control that stays keeps its place in the tree, so its picture, a press and the focus
     /// survive the change.
     /// </summary>
-    internal static void SetChildren(this Panel panel, IReadOnlyList<Control> desired)
+    internal static void SetChildren(this Panel panel, IReadOnlyList<Control> desired) => panel.Children.SetTo(desired);
+
+    /// <summary>
+    /// Brings the children of a card or a panel to the wanted ones, as <see cref="SetChildren"/> does.
+    /// </summary>
+    internal static void SetTo(this Avalonia.Controls.Controls children, IReadOnlyList<Control> desired)
     {
-        var children = panel.Children;
         if (children.SequenceEqual(desired))
             return;
         children.RemoveAll(children.Except(desired).ToList());

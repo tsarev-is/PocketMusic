@@ -385,6 +385,7 @@ public sealed class HealthReportView : UserControl
 {
     private readonly HealthReportViewModel _model;
     private readonly StackPanel _list = new() { Margin = new Thickness(16, 8, 16, 0), Spacing = 0 };
+    private readonly SettingsCard _categories = new();
     private readonly TextBlock _analysis = SettingsLayout.Text(string.Empty, "Subhead");
     private readonly TextRoom _analysisRoom;
     private readonly Dictionary<HealthCategory, (SettingsRow Open, SettingsRow Info)> _rows = [];
@@ -466,6 +467,7 @@ public sealed class HealthReportView : UserControl
     private void Update()
     {
         var children = new List<Control>();
+        var categories = new List<Control>();
         switch (_model.State)
         {
             case HealthReportState.Loading:
@@ -480,7 +482,7 @@ public sealed class HealthReportView : UserControl
                         var last = LastTexts.TryGetValue(category, out var texts) ? texts : (Description: HealthTexts.Hint(category), Value: HealthTexts.Ok);
                         skeletonRow.Description = last.Description;
                         reserve.Text = last.Value;
-                        children.Add(skeletonRow);
+                        categories.Add(skeletonRow);
                     }
                 }
 
@@ -499,19 +501,15 @@ public sealed class HealthReportView : UserControl
                 children.Add(_analysisRoom);
                 foreach (var row in _model.Rows)
                 {
-                    children.Add(Row(row));
+                    categories.Add(Row(row));
                 }
 
                 break;
         }
 
-        if (_list.Children.SequenceEqual(children))
-        {
-            return;
-        }
-
-        _list.Children.Clear();
-        _list.Children.AddRange(children);
+        _categories.Children.SetTo(categories);
+        if (categories.Count > 0) children.Add(_categories);
+        _list.SetChildren(children);
     }
 
     // Counts far over the size of a phone library: the room of the longest numbers.

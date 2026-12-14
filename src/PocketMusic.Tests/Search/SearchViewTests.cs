@@ -681,6 +681,25 @@ public sealed class SearchViewTests
     // Клавиатура и сохранение экрана
 
     [AvaloniaTest]
+    public async Task OpeningAnEmptySearchFromTheTabFocusesItButReturningToResultsKeepsTheKeyboardAway()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        void Open()
+        {
+            rig.Harness.Click("TabButton.Home");
+            rig.Harness.Click("TabButton.Search");
+            rig.Harness.View.FinishTransitions();
+            rig.Harness.Pump();
+        }
+        Open();
+        Assert.That(rig.View.Field.Box.IsFocused, Is.True);
+        Show(rig, "земфира");
+        Open();
+        Assert.That(rig.View.Field.Box.IsFocused, Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task RepeatedTouchOfTheTab_FocusesTheFieldAndSelectsTheQuery()
     {
         await using var h = new Disposer(SearchRig.Start());

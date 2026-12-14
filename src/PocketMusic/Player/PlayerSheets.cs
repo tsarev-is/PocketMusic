@@ -496,24 +496,22 @@ internal static class PlayerSheets
         total.Name = "QueueTotal";
         var clear = Ui.Button(ShellTexts.Clear, queue.Clear);
         clear.Name = "QueueClear";
-        var save = Ui.Button(ShellTexts.SaveAsPlaylist, () => ShowSave(queue, sheets));
+        clear.Classes.Add("link");
+        clear.HorizontalAlignment = HorizontalAlignment.Right;
+        clear.HorizontalContentAlignment = HorizontalAlignment.Right;
+        var save = Ui.Button(ShellTexts.SaveAsPlaylist, () => ShowSave(queue, sheets), "link");
         save.Name = "QueueSave";
         AutomationProperties.SetName(clear, ShellTexts.Clear);
         AutomationProperties.SetName(save, ShellTexts.SaveAsPlaylist);
-        // Give the total the full content width above the action buttons.
-        foreach (var action in new[] { save, clear })
-        {
-            action.Classes.Add("text");
-            action.Role(Button.ForegroundProperty, "Accent");
-            action.MinHeight = 48;
-            action.Padding = new Thickness(12, 0);
-        }
+        clear.Role(Button.ForegroundProperty, "Accent");
+        save.Role(Button.ForegroundProperty, "Accent");
 
         total.TextWrapping = TextWrapping.Wrap;
         total.TextTrimming = TextTrimming.None;
         total.MaxLines = 0;
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { save, clear } };
-        actions.Margin = new Thickness(0, 0, -12, 0);
+        var actions = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
+        actions.Place(save, 0);
+        actions.Place(clear, 1);
         var footer = new StackPanel { Children = { total, actions } };
         void Update()
         {
@@ -558,20 +556,15 @@ internal static class PlayerSheets
 
         model.Reset();
         var field = new TextBox { Name = "PlaylistNameBox", PlaceholderText = ShellTexts.PlaylistName, MaxLength = 200 };
-        AutomationProperties.SetName(field, ShellTexts.PlaylistName);
-        var hint = Ui.Text(ShellTexts.EnterName, "Caption");
-        hint.Name = "PlaylistNameHint";
-        hint.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         var save = new Button { Name = "PlaylistSaveButton", Content = ShellTexts.Save, HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false };
         save.Classes.Add("primary");
         AutomationProperties.SetName(save, ShellTexts.Save);
-        AutomationProperties.SetHelpText(save, ShellTexts.EnterName);
-        field.TextChanged += (_, _) =>
+        var hint = field.RequiredName(save, ShellTexts.EnterName);
+        hint.Name = "PlaylistNameHint";
+        field.TextChanging += (_, _) =>
         {
             model.Name = field.Text ?? string.Empty;
             save.IsEnabled = model.CanSave;
-            hint.IsVisible = !model.CanSave;
-            AutomationProperties.SetHelpText(save, model.Hint);
         };
         save.Click += (_, _) => _ = model.SaveAsync();
         void OnClosed() => sheets.TryCloseTop();

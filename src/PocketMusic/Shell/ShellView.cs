@@ -533,7 +533,14 @@ public sealed class ShellView : UserControl, IShellSurface
                 Content = new StackPanel { Spacing = 2, Children = { new Panel { Children = { icon, Dot(tab) } }, label } },
             };
             button.Classes.AddRange(["flat", "text"]);
-            button.Click += (_, _) => model.SelectTab(tab.Id);
+            button.Click += (_, _) =>
+            {
+                var entering = model.SelectedTab != tab;
+                model.SelectTab(tab.Id);
+                // Raise the keyboard on a fresh search. Returning to results leaves them in view.
+                if (entering && !model.IsTabContentGated && tab.Stack.Top.ViewModel is ISearchTabRoot { Query.Length: 0 } search)
+                    search.FocusQueryAndSelectAll();
+            };
             AutomationProperties.SetPositionInSet(button, tab.Position);
             AutomationProperties.SetSizeOfSet(button, tab.Count);
             Grid.SetColumn(button, tab.Position - 1);

@@ -1,6 +1,8 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -53,6 +55,15 @@ public sealed class RadioViewTests
         ShellHarness.PumpUntil(() => scene.Model.Tags.Count > 0);
         Assert.That(scene.Transport.Requests.Select(r => r.AbsolutePath), Is.EquivalentTo(new[] { "/json/tags", "/json/countries" }),
             "with the consent only the lists of the chips are read until a search");
+
+        var query = scene.Get<TextBox>("RadioSearch");
+        Assert.That(query.IsFocused, Is.True);
+        query.Text = "jazz";
+        scene.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        ShellHarness.PumpUntil(() => scene.Model.Results.Count > 0);
+        scene.Library.Time.Advance(RadioViewModel.TypingPause);
+        scene.Settle();
+        Assert.That(scene.Transport.Requests.Count(r => r.AbsolutePath == "/json/stations/search"), Is.EqualTo(1));
     }
 
     [AvaloniaTest]
@@ -117,6 +128,7 @@ public sealed class RadioViewTests
         var hold = new TaskCompletionSource();
         scene.Transport.Hold = hold;
 
+        Assert.That(scene.Get<PocketMusic.Search.SearchField>("SearchField").Box, Is.SameAs(scene.Get<TextBox>("RadioSearch")));
         scene.Get<TextBox>("RadioSearch").Text = "jazz";
         scene.Settle();
         Assert.That(scene.Transport.Requests.Count(r => r.AbsolutePath == "/json/stations/search"), Is.Zero, "the search waits 400 ms after the last letter");
@@ -242,8 +254,10 @@ public sealed class RadioViewTests
     {
         await using var scene = await Scene.CreateAsync();
         scene.Press(scene.Get<SettingsRow>("RadioAddByLink").FocusTarget as Button ?? throw new AssertionException("no button"));
-        scene.Get<TextBox>("RadioLinkInput").Text = "https://radio.example/cover.png";
-        scene.Press(scene.Get<Button>("RadioLinkAdd"));
+        var input = scene.Get<TextBox>("RadioLinkInput");
+        Assert.That(input.IsFocused, Is.True);
+        input.Text = "https://radio.example/cover.png";
+        scene.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         ShellHarness.PumpUntil(() => scene.Get<TextBlock>("RadioLinkStatus").Text == RadioTexts.NoStream);
 
         Assert.That(scene.Host.IsOpen, Is.True);

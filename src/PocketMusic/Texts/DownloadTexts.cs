@@ -94,7 +94,7 @@ public static class DownloadTexts
     {
         if (health.Total == 0) return Strings.Downloads_NoOperations;
         var state = health.ExtractionErrors ? Strings.Downloads_SourceExtractionErrors
-            : health.Blocked ? Strings.Downloads_SourceBlockedLower : Strings.Downloads_SourceWorkingLower;
+            : health.Blocked ? Strings.Downloads_SourceBlocked : Strings.Downloads_SourceWorking;
         return state + " · " + Loc.Format(Strings.Downloads_SuccessShare, health.SuccessPercent);
     }
 

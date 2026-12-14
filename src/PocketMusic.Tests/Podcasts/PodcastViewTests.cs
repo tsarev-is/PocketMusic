@@ -1,6 +1,8 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -86,19 +88,28 @@ public sealed class PodcastViewTests
     {
         await using var rig = await CreateAsync(false);
         using var scene = new PodcastScene(rig, new PodcastsRef());
+        Assert.That(scene.All<TextBlock>().Select(t => t.Text), Does.Not.Contain(PodcastConsent.Explanation));
         scene.Click(scene.Get<Button>("PodcastEnable"));
         Assert.That(scene.Get<TextBlock>("PodcastConsentSheet").Text, Does.Contain("счётчиков").And.Contains("адрес телефона"));
         Assert.That(rig.Services.Podcasts.Enabled, Is.False);
         scene.Click(scene.Get<Button>("PodcastConsentAccept"));
         scene.Wait(() => rig.Services.Podcasts.Enabled && !rig.Model.Busy && scene.All<SettingsRow>().Any(r => r.Name == "PodcastLink"));
-        Assert.That(scene.All<TextBlock>().Select(t => t.Text), Does.Contain("Новых эпизодов пока нет"));
+        Assert.That(scene.Get<Border>("PodcastEmpty").GetVisualDescendants().OfType<TextBlock>().Single().Text, Does.Contain("подкаст"));
+        foreach (var action in new[] { "PodcastSearch", "PodcastLink", "PodcastOpml" })
+        {
+            var row = scene.Get<SettingsRow>(action);
+            Assert.That(row.Icon, Is.Not.Null.And.Not.Empty);
+            Assert.That(row.FindAncestorOfType<SettingsCard>(), Is.Not.Null);
+        }
         scene.Click((Button)scene.Get<SettingsRow>("PodcastSearch").FocusTarget);
         Assert.That(scene.Get<TextBlock>("PodcastSearchConsentSheet").Text, Does.Contain("itunes.apple.com"));
         scene.Click(scene.Get<Button>("PodcastSearchConsentLater"));
         Assert.That(rig.Http.Calls, Is.Empty);
         scene.Click((Button)scene.Get<SettingsRow>("PodcastLink").FocusTarget);
-        scene.Get<TextBox>("PodcastAddress").Text = Link;
-        scene.Click(scene.All<Button>().Single(b => AutomationProperties.GetName(b) == "Подписаться"));
+        var address = scene.Get<TextBox>("PodcastAddress");
+        Assert.That(address.IsFocused, Is.True);
+        address.Text = Link;
+        scene.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         scene.Wait(() => !rig.Model.Busy);
         Assert.That(rig.Model.Shows.Single().Title, Is.EqualTo("Космос"));
         Assert.That(rig.Services.PodcastSearch.Enabled, Is.False);

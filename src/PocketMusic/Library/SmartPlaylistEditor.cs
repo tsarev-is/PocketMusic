@@ -11,6 +11,7 @@ using PocketMusic.Core.Library.Ui;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
+using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
 
@@ -23,12 +24,14 @@ internal sealed partial class SmartPreview(SmartPlaylistService service, TimePro
 
     internal void Cancel() => revision++;
 
+    internal void ShowInvalid() => Summary = Strings.Library_SmartCheckValues;
+
     internal async Task UpdateAsync(SmartRules? rules)
     {
         var request = ++revision;
         if (rules is null)
         {
-            Summary = Strings.Library_SmartCheckValues;
+            Summary = "";
             return;
         }
         await Task.Delay(TimeSpan.FromMilliseconds(300), time);
@@ -122,8 +125,7 @@ internal sealed class SmartPlaylistEditor
         preview = new(actions.Smart, actions.Time);
         name.Text = existing?.Title ?? "";
         name.Name = "SmartName";
-        AutomationProperties.SetName(name, ShellTexts.PlaylistName);
-        name.TextChanged += (_, _) => EnableSave();
+        name.TextChanging += (_, _) => EnableSave();
         rows = rules.Rules.Select(r => new Draft(r)).ToList();
         match = rules.Match;
         limit = rules.Limit.Kind;
@@ -141,7 +143,8 @@ internal sealed class SmartPlaylistEditor
             templateChips.Add(template, chip);
             templates.Children.Add(chip);
         }
-        body.Children.AddRange([name, Ui.Paragraph(Strings.Library_SmartTemplates, "Headline"), templates, confirmation, rulesPanel]);
+        var hint = name.RequiredName(save, Strings.LibNameHint, CheckValues);
+        body.Children.AddRange([name, hint, Ui.Paragraph(Strings.Library_SmartTemplates, "Headline"), templates, confirmation, rulesPanel]);
     }
 
     internal static async Task OpenAsync(LibraryActions actions, ListRow? existing = null)
@@ -173,6 +176,13 @@ internal sealed class SmartPlaylistEditor
         sheet.DetachedFromVisualTree += (_, _) => preview.Cancel();
         Render();
         host.Show(sheet);
+        name.Focus();
+    }
+
+    private void CheckValues()
+    {
+        if (current is null) preview.ShowInvalid();
+        else if (string.IsNullOrWhiteSpace(name.Text)) name.Focus();
     }
 
     private void Save()
@@ -331,12 +341,19 @@ internal sealed class SmartPlaylistEditor
         rulesPanel.Children.Add(panel);
     }
 
-    private TextBox Input(string title, string value, Action<string> write, bool digits = true, bool editsRules = true)
+    private TextBox Input(string title, string value, Action<string> write, bool editsRules = true)
     {
         var box = new TextBox { Text = value, PlaceholderText = title };
-        if (digits) TextInputOptions.SetContentType(box, TextInputContentType.Digits);
+        TextInputOptions.SetContentType(box, TextInputContentType.Digits);
         AutomationProperties.SetName(box, title);
-        box.TextChanged += (_, _) =>
+        box.SubmitWith(save, CheckValues);
+        Watch(box, value, write, editsRules);
+        return box;
+    }
+
+    private void Watch(TextBox box, string value, Action<string> write, bool editsRules = true)
+    {
+        box.TextChanging += (_, _) =>
         {
             var text = box.Text ?? "";
             if (text == value) return;
@@ -345,18 +362,21 @@ internal sealed class SmartPlaylistEditor
             write(text);
             Changed();
         };
-        return box;
     }
 
     private void AddLookup(StackPanel panel, Draft row, string label)
     {
         var playlist = row.Field == "playlist";
         var options = new WrapPanel();
-        var input = Input(label, playlist ? row.Playlist ?? "" : row.Input, text =>
+        var search = new SearchField("SmartLookup", label) { Margin = new Thickness(0) };
+        var input = search.Box;
+        var value = playlist ? row.Playlist ?? "" : row.Input;
+        search.SetText(value);
+        Watch(input, value, text =>
         {
             row.Input = playlist ? "" : text;
             row.Playlist = null;
-        }, false);
+        });
         var request = 0;
         void Suggest()
         {
@@ -381,7 +401,8 @@ internal sealed class SmartPlaylistEditor
             });
         }
         input.TextChanged += (_, _) => Suggest();
-        panel.Children.Add(input);
+        search.Submitted += Suggest;
+        panel.Children.Add(search);
         panel.Children.Add(options);
         Suggest();
     }

@@ -49,7 +49,14 @@ public sealed partial class LibraryScreenTests
     }
     private sealed class Picker : IImagePicker
     {
-        public Task<string?> PickCoverAsync(long playlist) => Task.FromResult<string?>(null);
+        public int Calls { get; private set; }
+        public string? Photo { get; set; }
+
+        public Task<string?> PickCoverAsync(long playlist)
+        {
+            Calls++;
+            return Task.FromResult(Photo);
+        }
     }
 
     private LibraryActions actions = null!;
@@ -718,6 +725,7 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(h.View.Sheets, "S"));
         h.Click(Button(Screen(h), "Поиск в списке"));
         var query = Find<TextBox>(Screen(h), t => t.PlaceholderText == "Поиск в списке")!;
+        Assert.That(query.FindAncestorOfType<PocketMusic.Search.SearchField>(), Is.Not.Null);
         query.Text = "Song 000014";
         Rendered(h, "1 трек · 1 мин");
         h.Click(Button(Screen(h), "Выбрать"));
@@ -773,9 +781,14 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(h.View.Sheets, "Плейлист"));
         var name = Find<TextBox>(h.View.Sheets, _ => true)!;
         var create = Button(h.View.Sheets, "Создать");
+        Assert.That(name.IsFocused, Is.True);
+        Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Text == "Введите название"), Is.Null);
         name.Text = "  ";
         h.Pump();
         Assert.That(create.IsEnabled, Is.False);
+        Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Text == "Введите название"), Is.Null);
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        h.Pump();
         Assert.That(Find<TextBlock>(h.View.Sheets, t => t.Text == "Введите название"), Is.Not.Null);
         name.Text = "Дорога";
         h.Pump();
@@ -796,7 +809,8 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(Screen(h), "Создать"));
         h.Click(Button(h.View.Sheets, "Плейлист"));
         Find<TextBox>(h.View.Sheets, _ => true)!.Text = "Дорога";
-        h.Click(Button(h.View.Sheets, "Создать"));
+        h.Pump();
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         ShellHarness.PumpUntil(() => h.Shell.SelectedTab.Stack.Top.Target is PlaylistRef);
         Rendered(h, "Плейлист пока пуст");
         Assert.That(Button(Screen(h), "Добавить треки").IsEnabled, Is.True);
@@ -1073,12 +1087,26 @@ public sealed partial class LibraryScreenTests
         CheckBox Check(string label)
         {
             CheckBox? result = null;
-            ShellHarness.PumpUntil(() => (result = Find<CheckBox>(Screen(h), c => c.Content is string s && s.StartsWith(label))) != null);
+            ShellHarness.PumpUntil(() => (result = Find<CheckBox>(Screen(h), c => c.Tag is ListRow row && row.Title == label)) != null);
             return result!;
         }
         Assert.That(Check("Song 000001").IsEnabled, Is.False);
-        foreach (var n in new[] { 2, 3, 4 }) Check($"Song {n:D6}").IsChecked = true;
-        h.Click(Button(Screen(h), "Добавить (3)"));
+        var second = Check("Song 000002");
+        Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Поиск в списке")!.IsFocused, Is.True);
+        Assert.That(Find<Button>(Screen(h), b => Label(b) == "Добавить (0)"), Is.Null);
+        Assert.That(second.Classes, Does.Contain("row"));
+        var track = Find<DesignSystem.Controls.TrackRow>(second, _ => true)!;
+        Assert.That(track.ShowActions, Is.False);
+        Assert.That(track.Model.Artist, Is.Not.Empty);
+        Assert.That(track.ArtworkSlot.IsEffectivelyVisible, Is.True);
+        Assert.That(AutomationProperties.GetName(second), Does.Contain(track.Model.Artist));
+        h.Tap(second);
+        Assert.That(second.IsChecked, Is.True);
+        Check("Song 000003").IsChecked = true;
+        Check("Song 000004").IsChecked = true;
+        var add = Button(Screen(h), "Добавить (3)");
+        Assert.That(add.Bounds.Width, Is.EqualTo(Screen(h).Bounds.Width - 32).Within(1));
+        h.Click(add);
         ShellHarness.PumpUntil(() => Screen(h).Model.Target is PlaylistRef);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Добавлено 3 трека в „Вечер“"));
         var model = Screen(h).Model;
@@ -1153,13 +1181,58 @@ public sealed partial class LibraryScreenTests
         // would run before the screen is quiet.
         ShellHarness.RunUntil(() => Screen(h).Quiet);
         Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название"), Is.SameAs(name));
-        h.Click(Button(Screen(h), "Выбрать обложку"));
+        var cover = Find<Button>(Screen(h), button => button.Name == "PlaylistCoverButton")!;
+        Assert.That(AutomationProperties.GetName(cover), Is.EqualTo("Выбрать обложку"));
+        h.Tap(cover);
+        Assert.That(((Picker)actions.Picker).Calls, Is.EqualTo(1));
+        var choose = Find<SettingsRow>(Screen(h), row => row.Label == "Выбрать обложку")!;
+        Assert.That(choose.FindAncestorOfType<SettingsCard>(), Is.Not.Null);
+        h.Click((Button)choose.FocusTarget);
+        Assert.That(((Picker)actions.Picker).Calls, Is.EqualTo(2));
         Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Cover, Is.EqualTo("original.jpg"));
         name.Text = "  ";
         h.Click(Button(Screen(h), "Готово"));
         Rendered(h, "Дорога");
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Название не может быть пустым"));
         Assert.That(await actions.Playlists.FindByNameAsync("Дорога"), Is.EqualTo(id));
+    }
+
+    [AvaloniaTest]
+    public async Task TypingAsTheCoverIsSavedKeepsThePhotoAndDoneFinishesTheEdit()
+    {
+        await using var h = Start();
+        var id = await actions.Playlists.CreateAsync("Вечер", [1, 2, 3]);
+        h.Navigator.Open(new PlaylistRef(id));
+        h.Click(Button(Screen(h), "Изменить"));
+        TextBox? name = null;
+        ShellHarness.PumpUntil(() => (name = Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название"))?.IsFocused == true);
+        var restore = Find<SettingsRow>(Screen(h), row => row.Label == "Вернуть мозаику")!;
+        Assert.That(restore.IsEnabled, Is.False);
+        ((Picker)actions.Picker).Photo = "chosen.jpg";
+        using var release = new ManualResetEventSlim();
+        var pending = h.Library.Writer.ExecuteAsync(_ =>
+        {
+            if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+        });
+        try
+        {
+            h.Tap(Find<Button>(Screen(h), b => b.Name == "PlaylistCoverButton")!);
+            name!.Text = "Дорога";
+            h.Pump();
+        }
+        finally { release.Set(); }
+        await pending;
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Cover, Is.EqualTo("chosen.jpg"));
+        Assert.That(restore.IsEnabled, Is.True);
+        h.Click((Button)restore.FocusTarget);
+        ShellHarness.RunUntil(() => Screen(h).Quiet);
+        Assert.That((await actions.ObjectAsync(new PlaylistRef(id)))!.Cover, Is.Null);
+        Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Название"), Is.SameAs(name));
+        name!.Focus();
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Rendered(h, "Дорога");
+        Assert.That(Screen(h).Model.Editing, Is.False);
     }
 
     [AvaloniaTest]
@@ -1584,7 +1657,7 @@ public sealed partial class LibraryScreenTests
         Point Check(int index)
         {
             CheckBox? box = null;
-            ShellHarness.PumpUntil(() => (box = Find<CheckBox>(Screen(h), b => Equals(b.Content, $"Song {index:D6}"))) != null);
+            ShellHarness.PumpUntil(() => (box = Find<CheckBox>(Screen(h), b => b.Tag is ListRow row && row.Title == $"Song {index:D6}")) != null);
             h.Pump();
             var bounds = h.BoundsInWindow(box!);
             return new(bounds.Left + 16, bounds.Center.Y);

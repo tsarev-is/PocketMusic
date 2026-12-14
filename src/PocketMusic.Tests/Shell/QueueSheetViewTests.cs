@@ -307,17 +307,37 @@ public sealed class QueueSheetViewTests
     }
 
     [AvaloniaTest]
+    public async Task WrappedPlaylistActionLinesStartUnderTheQueueTotal()
+    {
+        await using var shell = ShellHarness.Create(tracks: 3, width: 320, fontScale: 1.5);
+        shell.StartAlbum();
+        OpenQueue(shell);
+
+        var label = shell.Get<Button>("QueueSave").GetVisualDescendants().OfType<TextBlock>().Single();
+        Assert.That(label.TextLayout.TextLines.Count, Is.GreaterThan(1));
+        foreach (var line in label.TextLayout.TextLines)
+            Assert.That(shell.BoundsInWindow(label).Left + line.Start,
+                Is.EqualTo(shell.BoundsInWindow(shell.Get<TextBlock>("QueueTotal")).Left).Within(1));
+    }
+
+    [AvaloniaTest]
     public async Task SaveAsPlaylist_NeedsAName_SavesTheQueue_AndOpenOpensThePlaylist()
     {
         await using var shell = ShellHarness.Create(tracks: 3);
         shell.StartAlbum();
         OpenQueue(shell);
 
+        var action = shell.Get<Button>("QueueSave");
+        var label = action.GetVisualDescendants().OfType<TextBlock>().Single();
+        Assert.That(shell.BoundsInWindow(label).Left, Is.EqualTo(shell.BoundsInWindow(shell.Get<TextBlock>("QueueTotal")).Left).Within(1));
+        Assert.That(action.Bounds.Height, Is.GreaterThanOrEqualTo(48));
         shell.Click("QueueSave");
         var name = shell.Get<TextBox>("PlaylistNameBox");
         var save = shell.Get<Button>("PlaylistSaveButton");
         Assert.That(save.IsEnabled, Is.False);
         Assert.That(name.PlaceholderText, Is.EqualTo("Название"));
+        Assert.That(name.IsFocused, Is.True);
+        Assert.That(shell.Get<TextBlock>("PlaylistNameHint").IsVisible, Is.False);
 
         name.Text = "   ";
         shell.Pump();
@@ -326,7 +346,7 @@ public sealed class QueueSheetViewTests
         name.Text = "Дорога";
         shell.Pump();
         Assert.That(save.IsEnabled, Is.True);
-        shell.Click(save);
+        shell.Window.KeyPress(Avalonia.Input.Key.Enter, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Enter, null);
         ShellHarness.PumpUntil(() => shell.Snackbars.Current?.ActionLabel == "Открыть");
 
         Assert.That(shell.Playback.Calls, Does.Contain("SaveQueueAsPlaylist(Дорога)"));

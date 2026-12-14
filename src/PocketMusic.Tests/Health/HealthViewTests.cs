@@ -2,7 +2,9 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -88,6 +90,12 @@ public sealed class HealthViewTests
             var header = view.GetVisualDescendants().OfType<RootHeader>().Single();
             var gap = Places(view).First().Top - header.TranslatePoint(new Point(0, header.Bounds.Height), view)!.Value.Y;
             Assert.That(gap, Is.InRange(0, 12), "only the page margin separates the report from its header");
+            Assert.That(view.GetVisualDescendants().OfType<SettingsCard>().Single().Children, Has.Count.EqualTo(9));
+            var first = Row(view, "Без обложки");
+            var description = VisibleText(first).Single(t => t.Text == first.Description);
+            var count = VisibleText(first).Single(t => t.Text == first.Value);
+            var end = description.TranslatePoint(new Point(description.Bounds.Width, 0), first)!.Value.X;
+            Assert.That(count.TranslatePoint(default, first)!.Value.X - end, Is.InRange(0, 16));
             var names = Names(view).ToList();
             Assert.Multiple(() =>
             {
@@ -1213,8 +1221,11 @@ public sealed class HealthViewTests
                     "«Сохранить» is visible without scrolling at 200 %");
             });
 
+            year.Focus();
             year.Text = "20О3";
             Dispatcher.UIThread.RunJobs();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Not.Contain("Год: четыре цифры"));
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Assert.Multiple(() =>
             {
                 Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Год: четыре цифры"));
@@ -1263,8 +1274,12 @@ public sealed class HealthViewTests
         {
             Dispatcher.UIThread.RunJobs();
             Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Теги этого формата хранятся только в библиотеке"));
-            view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldTitle").Text = " ";
+            var title = view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldTitle");
+            Assert.That(title.IsFocused, Is.True);
+            title.Text = " ";
             Dispatcher.UIThread.RunJobs();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Not.Contain("Укажите название"));
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Assert.Multiple(() =>
             {
                 Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Укажите название"));

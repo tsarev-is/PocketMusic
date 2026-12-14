@@ -28,6 +28,7 @@ public sealed class SettingsRow : Grid
 
     // In a card a value takes only the width it needs up to this one; the label and its description get the rest.
     private const double MaxCardValueWidth = 160;
+    private const double MaxCountWidth = 84;
 
     /// <summary>
     /// Allows the displayed switch state to follow a view model binding.
@@ -57,6 +58,7 @@ public sealed class SettingsRow : Grid
     private Control? _preview;
     private int _reservedLines;
     private bool _placeValueBelowLabel;
+    private StackPanel? _labelRoom;
 
     /// <summary>
     /// Creates an information, action, or switch row using the supplied labels.
@@ -315,11 +317,16 @@ public sealed class SettingsRow : Grid
     /// </param>
     public void ReserveRoom(IReadOnlyList<string> labels, IReadOnlyList<string> descriptions, IReadOnlyList<string> values)
     {
-        _labels.Children.Clear();
-        _label.VerticalAlignment = VerticalAlignment.Top;
-        _description.VerticalAlignment = VerticalAlignment.Top;
-        _labels.Children.Add(new TextRoom(_label, labels));
-        _labels.Children.Add(new TextRoom(_description, descriptions));
+        // Measure the longest labels alongside a full value column, even when a short count
+        // leaves the visible labels more space. This keeps both lines together and centred.
+        _labelRoom = new StackPanel
+        {
+            Spacing = _labels.Spacing,
+            IsHitTestVisible = false,
+            Children = { new TextRoom(MakeText("Body"), labels), new TextRoom(MakeText("Subhead"), descriptions) },
+        };
+        AutomationProperties.SetAccessibilityView(_labelRoom, AccessibilityView.Raw);
+        _layout.Children.Add(_labelRoom);
         _valueSlot.Children.Remove(_value);
         _valueSlot.Children.Insert(0, new TextRoom(_value, values));
         ArrangeValue(GetValue(FontScaleProperty));
@@ -357,12 +364,19 @@ public sealed class SettingsRow : Grid
         var first = _icon is { IsVisible: true } ? 1 : 0;
         var inCard = GetValue(InsetProperty) > 0;
         var columns = hasTrailingValue && !inCard ? "3*,2*" : "*,Auto";
-        _valueSlot.MaxWidth = inCard && !stacked ? MaxCardValueWidth : double.PositiveInfinity;
+        var maxWidth = _labelRoom is null ? MaxCardValueWidth : MaxCountWidth;
+        _valueSlot.MaxWidth = inCard && !stacked ? maxWidth : double.PositiveInfinity;
         _layout.ColumnDefinitions = new((first == 0 ? "" : "Auto,") + (stacked ? "*" : columns) + (_chevron is null ? "" : ",Auto"));
         var rows = stacked ? "Auto,Auto" : "Auto";
         if (_rowActionLabel is not null) rows += ",Auto";
         if (_preview is not null) rows += ",Auto";
         _layout.RowDefinitions = new(rows);
+        if (_labelRoom is not null)
+        {
+            SetColumn(_labelRoom, first);
+            SetColumnSpan(_labelRoom, stacked ? 1 : 2);
+            _labelRoom.Margin = new Thickness(0, 0, stacked ? 0 : maxWidth + _layout.ColumnSpacing, 0);
+        }
         if (_preview is not null)
         {
             SetRow(_preview, _layout.RowDefinitions.Count - 1);

@@ -242,6 +242,7 @@ public sealed class RecommendationSettingsViewTests
         Fixture.Pump();
 
         fixture.Open("YearsRow");
+        Assert.That(fixture.Get<TextBox>("YearFrom").IsFocused, Is.True);
         fixture.Get<TextBox>("YearFrom").Text = "2005";
         fixture.Get<TextBox>("YearTo").Text = "1990";
         fixture.Click("SaveYears");

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Input.TextInput;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -105,6 +106,9 @@ public sealed class SoulseekSettingsView : UserControl
                 password.Text = "";
         }, "primary");
         enter.Name = "SoulseekSignIn";
+        name.FocusOnOpen();
+        name.SubmitWith(enter);
+        password.SubmitWith(enter);
         var retry = SettingsLayout.Button(Strings.Settings_SoulseekRetry, () =>
         {
             if (session.SignedIn)
@@ -130,8 +134,8 @@ public sealed class SoulseekSettingsView : UserControl
         Content = SettingsLayout.CardPage("Soulseek", new SettingsCard(enabled, status, signOut), name, password, enter, message, retry,
             new SettingsCard(share, sharing, slots, speed));
 
-        name.TextChanged += (_, _) => Render();
-        password.TextChanged += (_, _) => Render();
+        name.TextChanging += (_, _) => Render();
+        password.TextChanging += (_, _) => Render();
         AttachedToVisualTree += async (_, _) =>
         {
             if (lifetime.IsCancellationRequested)
@@ -209,6 +213,20 @@ public sealed class SoulseekSettingsView : UserControl
                 await model.LimitsAsync(slots ? (int)selected : current.Slots, slots ? current.Speed : (int)selected);
                 host.TryCloseTop();
             }, "primary");
+            value.TemplateApplied += (_, e) =>
+            {
+                if (e.NameScope.Find<TextBox>("PART_TextBox") is not { } field) return;
+                AutomationProperties.SetName(field, AutomationProperties.GetName(value));
+                TextInputOptions.SetReturnKeyType(field, TextInputReturnKeyType.Done);
+                field.FocusOnOpen();
+            };
+            // NumericUpDown first commits the number and handles Enter itself if the input is invalid.
+            value.KeyDown += (_, e) =>
+            {
+                if (e.Key != Avalonia.Input.Key.Enter || !save.IsEffectivelyEnabled) return;
+                e.Handled = true;
+                save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            };
             var body = new StackPanel { Spacing = 8, Children = { value } };
             if (!slots)
                 body.Children.Add(new SettingsRow(Strings.Settings_SoulseekNoLimit, activate: async () =>
@@ -238,7 +256,7 @@ public sealed class SoulseekSettingsView : UserControl
         var confirm = new Button { Name = "SoulseekConfirmShare", Content = Strings.Settings_SoulseekConfirmShare, IsEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         confirm.Classes.Add("primary");
-        var cancel = SettingsLayout.Button(Strings.Settings_SoulseekNotNow, () => host.TryCloseTop());
+        var cancel = SettingsLayout.Button(Strings.Settings_SoulseekNotNow, () => host.TryCloseTop(), "link");
         var buttons = new StackPanel { Spacing = 4, Children = { confirm, cancel } };
         var sheet = new BottomSheet(SettingsLayout.Heading(ShareLabel), body, buttons);
         confirm.Click += async (_, _) =>

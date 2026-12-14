@@ -416,9 +416,14 @@ public sealed partial class LibraryScreen
     {
         if (model.Editing)
         {
-            var editor = new StackPanel { Spacing = 6, Children = { await Mosaic(info, 144) } };
-            AddEditor(editor, info);
-            items.Add(editor);
+            if (!keptRows.TryGetValue("playlistEditor", out var editor))
+            {
+                var fields = new StackPanel();
+                AddEditor(fields, info, await Mosaic(info, 128));
+                editor = (info.Id, fields);
+                keptRows["playlistEditor"] = editor;
+            }
+            items.Add(editor.Control);
             return;
         }
 
@@ -432,14 +437,14 @@ public sealed partial class LibraryScreen
             var result = new LibraryHeader(this, info, ArtSlot(info, 144), metadata, saved);
             if (info.Subtitle.Length > 0) result.Children.Add(Ui.Text(info.Subtitle, "Body", 4));
             if (excluded) result.Children.Add(Ui.Text(RecommendationTexts.PlaylistExcluded, "Subhead", 3));
-            var buttons = new WrapPanel();
+            var buttons = new WrapPanel { ItemSpacing = 16 };
             if (model.Smart)
                 buttons.Children.Add(Ui.Button(LibraryLabels.Action(LibraryAction.EditRules),
-                    () => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions, info))));
+                    () => actions.Run(() => SmartPlaylistEditor.OpenAsync(actions, info)), "link"));
             else if (!model.Generated)
             {
-                buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit));
-                buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(info.Id, info.Title))));
+                buttons.Children.Add(Ui.Button(Strings.LibActionEdit, BeginEdit, "link"));
+                buttons.Children.Add(Ui.Button(Strings.LibAddTracks, () => actions.Open(new AddTracksRef(info.Id, info.Title)), "link"));
             }
             if (buttons.Children.Count > 0) result.Children.Add(buttons);
             return result;
@@ -745,28 +750,62 @@ public sealed partial class LibraryScreen
         BuildTop(); Reload();
     }
 
-    private void AddEditor(StackPanel header, ListRow info)
+    private void AddEditor(StackPanel header, ListRow info, Control artwork)
     {
+        header.Spacing = 12;
+        var cover = new ItemSurface(Strings.LibPickCover)
+        {
+            Name = "PlaylistCoverButton",
+            Content = artwork,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(12),
+        };
+        header.Children.Add(cover);
         nameField = new TextBox { Text = info.Title, PlaceholderText = Strings.LibSortName };
-        descriptionField = new TextBox { Text = info.Subtitle, PlaceholderText = Strings.LibDescription, AcceptsReturn = true };
+        descriptionField = new TextBox { Text = info.Subtitle, PlaceholderText = Strings.LibDescription, AcceptsReturn = true, MinLines = 2, MaxLines = 5 };
+        AutomationProperties.SetName(nameField, Strings.LibSortName);
+        AutomationProperties.SetName(descriptionField, Strings.LibDescription);
+        nameField.FocusOnOpen();
+        nameField.OnSubmit(FinishEdit);
+        descriptionField.OnSubmit(FinishEdit);
         nameField.TextChanged += (_, _) => actions.Run(() => SaveEdit(false));
         descriptionField.TextChanged += (_, _) => actions.Run(() => SaveEdit(false));
-        nameField.LostFocus += (_, _) => actions.Run(() => SaveEdit(true));
-        header.Children.Add(nameField); header.Children.Add(descriptionField);
-        header.Children.Add(Ui.Button(Strings.LibPickCover, () => actions.Run(async () =>
+        header.Children.Add(nameField);
+        header.Children.Add(descriptionField);
+        SettingsRow restore = null!;
+        restore = new SettingsRow(Strings.LibRestoreMosaic, activate: () => actions.Run(() => SaveCover(null)))
+        {
+            Icon = Icons.Restore,
+            IsEnabled = info.Cover is not null,
+        };
+        cover.Click += (_, _) => Choose();
+        var choose = new SettingsRow(Strings.LibPickCover, activate: Choose) { Icon = Icons.Album };
+        var options = new SettingsCard(choose, restore);
+        AddExcludeSwitch(options, info.Id);
+        header.Children.Add(options);
+
+        void Choose() => actions.Run(async () =>
         {
             if (await actions.Picker.PickCoverAsync(info.Id) is { } path) await SaveCover(path);
-        })));
-        header.Children.Add(Ui.Button(Strings.LibRestoreMosaic, () => actions.Run(() => SaveCover(null))));
-        AddExcludeSwitch(header, info.Id);
-    }
+        });
 
-    private async Task SaveCover(string? path)
-    {
-        if (owner == null) return;
-        await actions.Playlists.EditAsync(owner.Id, owner.Title, owner.Subtitle, path);
-        owner = owner with { Cover = path };
-        Reload(true);
+        async Task SaveCover(string? path)
+        {
+            if (!model.Editing || owner is not { } current) return;
+            metadataWrites++;
+            try
+            {
+                // Each edit writes all three fields. Typing during this write must keep the new cover.
+                owner = current with { Cover = path };
+                await actions.Playlists.EditAsync(current.Id, current.Title, current.Subtitle, path);
+                if (!model.Editing || owner is null || owner.Cover != path) return;
+                restore.IsEnabled = path is not null;
+                var artwork = await Mosaic(owner, 128);
+                if (owner?.Cover == path) cover.Content = artwork;
+            }
+            finally { metadataWrites--; }
+        }
     }
 
     private async Task SaveEdit(bool validate)
@@ -792,6 +831,10 @@ public sealed partial class LibraryScreen
 
     private void FinishEdit() => actions.Run(async () =>
     {
-        await SaveEdit(true); model.Editing = false; BuildTop(); Reload();
+        await SaveEdit(true);
+        model.Editing = false;
+        keptRows.Remove("playlistEditor");
+        BuildTop();
+        Reload();
     });
 }

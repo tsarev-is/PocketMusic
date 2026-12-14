@@ -40,6 +40,7 @@ public sealed class SmartPlaylistEditorTests
         var sheets = h.View.Sheets;
         foreach (var template in new[] { "Добавлено за 30 дней", "Любимое, которое давно не звучало", "Ни разу не слушал", "Быстрое: от 120 BPM" })
             Assert.That(Button(sheets, template).IsEnabled, Is.True);
+        Assert.That(Find<TextBox>(sheets, b => b.Name == "SmartName")!.IsFocused, Is.True);
         const string longestTemplate = "Любимое, которое давно не звучало";
         var longLabel = Button(sheets, longestTemplate).GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == longestTemplate);
         Assert.That(longLabel.TextLayout.TextLines.Count, Is.GreaterThan(1));
@@ -98,6 +99,26 @@ public sealed class SmartPlaylistEditorTests
         h.Pump();
         Assert.That(sheets.Current!.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text),
             Does.Not.Contain("Убрать из плейлиста"));
+    }
+
+    [AvaloniaTest]
+    public async Task AnIncompleteRuleWaitsForDoneBeforeAskingForCorrections()
+    {
+        await using var h = harness.Start();
+        await SmartPlaylistEditor.OpenAsync(Screen(h).Model.Actions);
+        var host = h.View.Sheets;
+        h.Click(Button(host, "Добавлено за 30 дней"));
+        var days = Find<TextBox>(host, b => b.Text == "30")!;
+        days.Focus();
+        days.Text = "";
+        h.Pump();
+        var summary = Find<TextBlock>(host, t => t.Name == "SmartCount")!;
+        Assert.That(summary.Text, Is.Not.EqualTo("Проверьте значения"));
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Assert.That(summary.Text, Is.EqualTo("Проверьте значения"));
+        days.Text = "15";
+        h.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        ShellHarness.PumpUntil(() => !host.IsOpen);
     }
 
     [AvaloniaTest]
