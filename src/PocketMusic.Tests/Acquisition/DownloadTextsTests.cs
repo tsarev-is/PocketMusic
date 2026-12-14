@@ -163,13 +163,13 @@ public sealed class DownloadTextsTests
     }
 
     [Test]
-    public void Badge_IsSpokenWithTheNumberOfActiveDownloads()
+    public void WhatWaitsForTheOwnerIsSpokenOnTheButtonAndTheTab()
     {
         Assert.Multiple(() =>
         {
-            Assert.That(DownloadTexts.TabBadge("Загрузки", 3), Is.EqualTo("Загрузки, 3 активных"));
-            Assert.That(DownloadTexts.TabBadge("Загрузки", 1), Is.EqualTo("Загрузки, 1 активная"));
-            Assert.That(DownloadTexts.TabBadge("Загрузки", 0), Is.EqualTo("Загрузки"));
+            Assert.That(DownloadTexts.ButtonName(2), Is.EqualTo("Загрузки, требуют внимания 2"));
+            Assert.That(DownloadTexts.TabAttention("Библиотека"), Is.EqualTo("Библиотека, есть загрузки, требующие внимания"));
+            Assert.That(DownloadTexts.ButtonName(0), Is.EqualTo("Загрузки"));
         });
     }
 

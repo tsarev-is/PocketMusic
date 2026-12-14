@@ -117,7 +117,7 @@ public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue mess
                 if (alreadyCollected)
                     services.GetRequiredService<INavigator>().Open(release is { } album ? new AlbumRef(album, tracks[0]) : new RecentlyAddedRef(tracks));
                 else
-                    services.GetRequiredService<ShellViewModel>().SelectTab(TabId.Downloads);
+                    services.GetRequiredService<INavigator>().Open(new DownloadsRef(DownloadSegment.Downloads));
             })));
     }
 }

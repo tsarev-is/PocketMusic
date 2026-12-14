@@ -23,14 +23,14 @@ public static class DuplicateFinder
     public const long DurationWindowMs = 2000;
 
     /// <summary>
-    /// The SQL of the files that take part: the primary published file of every active track, with its fingerprint.
+    /// The SQL of the files that take part: the primary published file of every visible track, with its fingerprint.
     /// </summary>
     internal const string CandidateSql =
         """
         SELECT t.id, f.id, coalesce(t.title_override, rec.title), coalesce(ar.name, ''), coalesce(r.title, ''), f.codec,
             coalesce(a.effective_bitrate_kbps, f.bitrate), coalesce(p.source, 'local_scan'), f.path, f.sha256,
             coalesce(f.duration_ms, a.fp_duration_ms), a.fingerprint, r.mbid
-        FROM track t
+        FROM v_track_visible t
         JOIN recording rec ON rec.id = t.recording_id
         JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1
         JOIN file f ON f.id = tf.file_id AND f.publish_state = 'published'
@@ -39,7 +39,6 @@ public static class DuplicateFinder
         LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_credit ra
             WHERE ra.recording_id = rec.id AND ra.role = 'primary' ORDER BY ra.position LIMIT 1)
         LEFT JOIN provenance p ON p.id = (SELECT max(id) FROM provenance WHERE file_id = f.id)
-        WHERE t.state = 'active' AND t.hidden_at IS NULL
         """;
 
     /// <summary>

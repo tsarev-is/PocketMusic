@@ -32,11 +32,11 @@ public sealed class DownloadsLanguageTests
         {
             model = new DownloadsViewModel(rig.H.Coordinator, h.Navigator, h.Settings, rig.Library.Storage, announcer: h.Announcer, time: rig.Time,
                 wishlistStore: rig.Wishlist, wishlistDownloads: rig.Wishes, recheck: recheck);
-            DownloadsPages.Root(roots, model);
+            h.AddDownloads(model);
         });
         try
         {
-            shell.Click("TabButton.Downloads");
+            shell.OpenDownloads();
             await model!.RefreshAsync();
             Settle(shell);
             Assert.That(Texts(shell), Does.Contain(Text("Downloads.Downloads", language)).And.Contain(Text("Downloads.Wishlist", language))

@@ -1,7 +1,17 @@
-using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Shell;
 
 namespace PocketMusic.Downloads;
+
+/// <summary>
+/// The page «Загрузки».
+/// </summary>
+/// <param name="Segment">
+/// The segment it opens on; <see langword="null"/> keeps the last one, unless a download waits for the owner.
+/// </param>
+/// <param name="JobId">
+/// The job whose row it shows, or <see langword="null"/>.
+/// </param>
+public sealed record DownloadsRef(DownloadSegment? Segment = null, long? JobId = null) : NavRef;
 
 /// <summary>
 /// The sign-in of a source («Войти» of a download that waits with «Нужен вход»). The page is registered by the source that has
@@ -13,41 +23,24 @@ namespace PocketMusic.Downloads;
 public sealed record SourceSignInRef(string Source) : NavRef;
 
 /// <summary>
-/// Registers the root of the «Загрузки» tab.
+/// Registers the page «Загрузки».
 /// </summary>
 public static class DownloadsPages
 {
     /// <summary>
-    /// Makes the list of downloads the root of the «Загрузки» tab.
+    /// Registers the page. It opens also without the access to the collection: the list says what waits for it.
     /// </summary>
-    /// <param name="roots">
-    /// The registry of tab roots.
+    /// <param name="pages">
+    /// The registry.
     /// </param>
     /// <param name="model">
-    /// The root of the tab; it lives as long as the process, so the segment, the open albums and the scroll position survive a
-    /// switch to another tab.
+    /// Gives the one model of the page; it lives as long as the process, so the segment and the open albums survive the page.
     /// </param>
-    /// <returns>
-    /// The registry.
-    /// </returns>
-    public static TabRootRegistry Root(TabRootRegistry roots, DownloadsViewModel model)
-    {
-        roots.Register(TabId.Downloads, () => new ShellPage(model, m => new DownloadsView((DownloadsViewModel)m), availableWithoutCollection: true));
-        return roots;
-    }
-
-    /// <summary>
-    /// Makes the list of downloads the root of the «Загрузки» tab, taking the view model from the container.
-    /// </summary>
-    /// <param name="roots">
-    /// The registry of tab roots.
-    /// </param>
-    /// <param name="services">
-    /// The container.
-    /// </param>
-    /// <returns>
-    /// The registry.
-    /// </returns>
-    public static TabRootRegistry Root(TabRootRegistry roots, IServiceProvider services) =>
-        Root(roots, services.GetRequiredService<DownloadsViewModel>());
+    public static void Register(PageRegistry pages, Func<DownloadsViewModel> model) =>
+        pages.Register<DownloadsRef>(target =>
+        {
+            var downloads = model();
+            downloads.Enter(target);
+            return downloads;
+        }, shown => new DownloadsView((DownloadsViewModel)shown), availableWithoutCollection: true);
 }

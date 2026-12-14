@@ -14,7 +14,7 @@ internal static class EditionFlow
     private const int MostTries = 20_000;
 
     /// <summary>
-    /// Orders the rows: from a track of the middle energy always to the nearest one of another artist. A track nobody has heard yet takes the place
+    /// Orders the rows: from the opener or a track of the middle energy always to the nearest one of another artist. A track nobody has heard yet takes the place
     /// where the ones around it are closest to each other.
     /// </summary>
     /// <param name="picks">
@@ -36,7 +36,7 @@ internal static class EditionFlow
 
         var unknown = picks.Where(p => Of(p, sound) is null).ToArray();
         var ordered = new List<EditionPick>(picks.Count);
-        var current = left.OrderBy(p => sound[p.Row.RecordingId].Arousal ?? (1 + ArousalRange / 2)).ElementAt(left.Count / 2);
+        var current = left.FirstOrDefault(p => p.Opener) ?? left.OrderBy(p => sound[p.Row.RecordingId].Arousal ?? (1 + ArousalRange / 2)).ElementAt(left.Count / 2);
         while (true)
         {
             ordered.Add(current);

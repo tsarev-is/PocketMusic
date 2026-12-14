@@ -235,7 +235,7 @@ public sealed class DiscographyPages(IServiceProvider services)
         host.Show(DiscographyConfirmation.Create(host, model, Navigator, () =>
         {
             success?.Invoke();
-            Message(Strings.Discography_AddedToDownloads);
+            Message(Strings.Discography_AddedToDownloads, OnlineSearchTexts.Open, () => Navigator?.Open(new DownloadsRef(DownloadSegment.Downloads)));
         }, WishAsync));
     }
 
@@ -256,7 +256,8 @@ public sealed class DiscographyPages(IServiceProvider services)
     internal async Task WishAsync(DiscographyEdition edition)
     {
         var added = await services.GetRequiredService<WishlistStore>().AddAsync(WishlistItem.ForEdition(edition));
-        Message(added ? OnlineSearchTexts.AddedToWishlist : OnlineSearchTexts.AlreadyInWishlist, OnlineSearchTexts.Open, OpenWishlist);
+        Message(added ? OnlineSearchTexts.AddedToWishlist : OnlineSearchTexts.AlreadyInWishlist, OnlineSearchTexts.Open,
+            () => Navigator?.Open(new DownloadsRef(DownloadSegment.Wishlist)));
     }
 
     internal async Task RetryAsync(DownloadJob album, bool missingTracks = false)
@@ -273,12 +274,6 @@ public sealed class DiscographyPages(IServiceProvider services)
 
     internal void Message(string text, string? label = null, Action? action = null) =>
         services.GetService<SnackbarQueue>()?.Show(new SnackbarMessage(text, ActionLabel: label, Action: action));
-
-    private void OpenWishlist()
-    {
-        Shell?.SelectTab(TabId.Downloads);
-        services.GetService<DownloadsViewModel>()?.SelectSegment(DownloadSegment.Wishlist);
-    }
 
     internal async Task PlayAsync(long album, string title)
     {

@@ -70,7 +70,7 @@ public static class DownloadStateMachine
     }
 
     /// <summary>
-    /// Tells whether a job in the state is not finished (counts in the badge of «Загрузки»).
+    /// Tells whether a job in the state is not finished.
     /// </summary>
     /// <param name="state">
     /// The state.

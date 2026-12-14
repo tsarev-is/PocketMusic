@@ -127,13 +127,12 @@ internal static class SmartRuleCompiler
         var files = missingFiles ? "ff.publish_state IN ('published','missing')" : "ff.publish_state='published'";
         var fileOrder = missingFiles ? "ff.publish_state='published' DESC," : "";
         var source = $"""
-            FROM track t JOIN recording rec ON rec.id=t.recording_id
+            FROM v_track_visible t JOIN recording rec ON rec.id=t.recording_id
             LEFT JOIN release r ON r.id=t.release_id
             JOIN file f ON f.id=(SELECT tf.file_id FROM track_file tf JOIN file ff ON ff.id=tf.file_id
                 WHERE tf.track_id=t.id AND {files} ORDER BY {fileOrder}tf.is_primary DESC,tf.file_id LIMIT 1)
             {stats}
-            WHERE t.state='active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL
-              AND {PlayableFeedback}
+            WHERE {PlayableFeedback}
               AND ({filter})
             """;
         // Unplayed tracks sort first by ID. Fill that prefix with an ordered scan, then sort listening

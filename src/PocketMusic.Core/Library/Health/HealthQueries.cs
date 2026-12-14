@@ -23,14 +23,12 @@ public sealed class HealthQueries(LibraryDatabase database)
     // Visible tracks with their primary file; the artist is the first primary artist of the recording.
     private const string TrackBase =
         """
-        FROM track t
+        FROM v_track_visible t
         JOIN recording rec ON rec.id = t.recording_id
         JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1
         JOIN file f ON f.id = tf.file_id
-        LEFT JOIN release r ON r.id = t.release_id
         LEFT JOIN artist ar ON ar.id = (SELECT ra.artist_id FROM recording_credit ra
             WHERE ra.recording_id = rec.id AND ra.role = 'primary' ORDER BY ra.position LIMIT 1)
-        WHERE t.state = 'active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL
         """;
 
     private const string TrackColumns = "t.id, coalesce(t.title_override, rec.title), coalesce(ar.name, ''), t.release_id, f.id, f.sha256";
@@ -198,7 +196,7 @@ public sealed class HealthQueries(LibraryDatabase database)
         """, r => new HealthAnalysis(r.GetInt64(0), r.GetInt64(1))).Single();
 
     private static long Tracks(SqliteConnection c) => c.Scalar<long>(
-        "SELECT count(*) FROM track t LEFT JOIN release r ON r.id = t.release_id WHERE t.state = 'active' AND t.hidden_at IS NULL AND r.hidden_at IS NULL");
+        "SELECT count(*) FROM v_track_visible");
 
     private static HealthItem Track(SqliteDataReader r, HealthCategory category) => new(category, r.GetString(1), r.GetString(2))
     {
@@ -207,10 +205,12 @@ public sealed class HealthQueries(LibraryDatabase database)
 
     private static readonly string NoTagsSql = $"""
         SELECT {TrackColumns},
-            CASE WHEN EXISTS (SELECT 1 FROM health_recognize h WHERE h.file_id = f.id) OR e.outcome = 'pending' THEN 'recognizing' ELSE e.outcome END {TrackBase}
-          AND (f.fact_title = 0 OR (f.facts_read_at IS NOT NULL AND f.fact_artist IS NULL) OR ar.id IS NULL OR ar.kind = 'unknown')
+            CASE WHEN EXISTS (SELECT 1 FROM health_recognize h WHERE h.file_id = f.id) OR e.outcome = 'pending' THEN 'recognizing' ELSE e.outcome END
+        {TrackBase}
+        LEFT JOIN enrichment_item e ON e.file_id = f.id
+        WHERE (f.fact_title = 0 OR (f.facts_read_at IS NOT NULL AND f.fact_artist IS NULL) OR ar.id IS NULL OR ar.kind = 'unknown')
           AND coalesce(e.outcome, '') <> 'found'
-        """.Replace("LEFT JOIN release r", "LEFT JOIN enrichment_item e ON e.file_id = f.id LEFT JOIN release r", StringComparison.Ordinal);
+        """;
 
     private static List<HealthItem> NoTags(SqliteConnection c) => c.Query(
         NoTagsSql + " ORDER BY coalesce(t.title_override, rec.title) COLLATE NOCASE, t.id",
@@ -227,7 +227,7 @@ public sealed class HealthQueries(LibraryDatabase database)
 
     private static readonly string LegacyTagsSql = $"""
         SELECT {TrackColumns} {TrackBase}
-          AND f.fact_legacy_tags = 1 AND f.publish_state = 'published'
+        WHERE f.fact_legacy_tags = 1 AND f.publish_state = 'published'
         """;
 
     private static List<HealthItem> LegacyTags(SqliteConnection c) => c.Query(
@@ -257,8 +257,9 @@ public sealed class HealthQueries(LibraryDatabase database)
         });
 
     private static readonly string BrokenSql = $"""
-        SELECT {TrackColumns} {TrackBase.Replace("LEFT JOIN release r", "JOIN file_analysis a ON a.file_id = f.id LEFT JOIN release r", StringComparison.Ordinal)}
-          AND f.publish_state = 'published' AND a.state = 'failed'
+        SELECT {TrackColumns} {TrackBase}
+        JOIN file_analysis a ON a.file_id = f.id
+        WHERE f.publish_state = 'published' AND a.state = 'failed'
         """;
 
     private const string UnreadableSql = "SELECT path FROM scan_skip WHERE code = '" + LibraryCodes.Unreadable + "'";
@@ -279,8 +280,9 @@ public sealed class HealthQueries(LibraryDatabase database)
         return c.Query(
             $"""
             SELECT {TrackColumns}, a.band_limit_hz, f.codec, coalesce(a.effective_bitrate_kbps, a.nominal_bitrate_kbps, f.bitrate), f.sample_rate
-            {TrackBase.Replace("LEFT JOIN release r", "JOIN file_analysis a ON a.file_id = f.id LEFT JOIN release r", StringComparison.Ordinal)}
-              AND f.publish_state = 'published' AND a.state = 'done' AND a.band_limit_hz IS NOT NULL
+            {TrackBase}
+            JOIN file_analysis a ON a.file_id = f.id
+            WHERE f.publish_state = 'published' AND a.state = 'done' AND a.band_limit_hz IS NOT NULL
             ORDER BY coalesce(t.title_override, rec.title) COLLATE NOCASE, t.id
             """,
             r => (Item: Track(r, HealthCategory.Upscale) with { CutoffHz = r.GetInt32(6) }, Codec: r.GetString(7),
@@ -296,8 +298,9 @@ public sealed class HealthQueries(LibraryDatabase database)
         SELECT {TrackColumns}, f.codec, a.effective_bitrate_kbps, a.bitrate_mode,
             a.transcode_confidence = 'high' AND a.transcode_reference_cutoff_hz IS NOT NULL,
             EXISTS (SELECT 1 FROM clip_counterpart k WHERE k.file_id = f.id AND k.file_sha256 = f.sha256)
-        {TrackBase.Replace("LEFT JOIN release r", "JOIN file_analysis a ON a.file_id = f.id LEFT JOIN release r", StringComparison.Ordinal)}
-          AND f.publish_state = 'published' AND a.state = 'done'
+        {TrackBase}
+        JOIN file_analysis a ON a.file_id = f.id
+        WHERE f.publish_state = 'published' AND a.state = 'done'
         ORDER BY coalesce(t.title_override, rec.title) COLLATE NOCASE, t.id
         """,
         r =>
@@ -330,8 +333,9 @@ public sealed class HealthQueries(LibraryDatabase database)
     }
 
     private static readonly string NoLyricsSql = $"""
-        SELECT {TrackColumns} {TrackBase.Replace("LEFT JOIN release r", "JOIN lyrics l ON l.recording_id = rec.id LEFT JOIN release r", StringComparison.Ordinal)}
-          AND l.outcome = 'none'
+        SELECT {TrackColumns} {TrackBase}
+        JOIN lyrics l ON l.recording_id = rec.id
+        WHERE l.outcome = 'none'
         """;
 
     private static List<HealthItem> NoLyrics(SqliteConnection c) => c.Query(
@@ -343,8 +347,9 @@ public sealed class HealthQueries(LibraryDatabase database)
     /// </summary>
     internal static int UncheckedLyrics(SqliteConnection c) => (int)c.Scalar<long>(
         $"""
-        SELECT count(*) {TrackBase.Replace("LEFT JOIN release r", "LEFT JOIN lyrics l ON l.recording_id = rec.id LEFT JOIN release r", StringComparison.Ordinal)}
-          AND (l.recording_id IS NULL OR l.outcome IN ('unchecked', 'unavailable'))
+        SELECT count(*) {TrackBase}
+        LEFT JOIN lyrics l ON l.recording_id = rec.id
+        WHERE (l.recording_id IS NULL OR l.outcome IN ('unchecked', 'unavailable'))
         """);
 
     /// <summary>
@@ -352,8 +357,9 @@ public sealed class HealthQueries(LibraryDatabase database)
     /// </summary>
     internal static List<long> UncheckedLyricsTracks(SqliteConnection c) => c.Query(
         $"""
-        SELECT t.id {TrackBase.Replace("LEFT JOIN release r", "LEFT JOIN lyrics l ON l.recording_id = rec.id LEFT JOIN release r", StringComparison.Ordinal)}
-          AND (l.recording_id IS NULL OR l.outcome IN ('unchecked', 'unavailable'))
+        SELECT t.id {TrackBase}
+        LEFT JOIN lyrics l ON l.recording_id = rec.id
+        WHERE (l.recording_id IS NULL OR l.outcome IN ('unchecked', 'unavailable'))
         ORDER BY t.id
         """, r => r.GetInt64(0));
 

@@ -21,7 +21,7 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Downloads;
 
 /// <summary>
-/// The segments of the root of «Загрузки».
+/// The segments of «Загрузки».
 /// </summary>
 public enum DownloadSegment
 {
@@ -96,10 +96,11 @@ public interface ICandidatePreview
 }
 
 /// <summary>
-/// The root of «Загрузки»: segments «Загрузки | Желаемое», the banner after «Стоп», the header actions, the sections in the
-/// order «Нужно ваше действие», «Ошибки», «Активные», «Ожидают», «Готово», and the actions of each row.
+/// The page «Загрузки»: segments «Загрузки | Желаемое», the banner after «Стоп», the header actions, the sections in the
+/// order «Нужно ваше действие», «Ошибки», «Активные», «Ожидают», «Готово», and the actions of each row. One model serves the page in
+/// every tab, and counts what waits for the owner also while no page is open.
 /// </summary>
-public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITabBadge, ITabRequests, IDisposable
+public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 {
     /// <summary>
     /// The setting that keeps the chosen segment.
@@ -132,7 +133,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     private int _refreshing;
     private long _readVersion;
     private long _displayedVersion;
-    private int _badge;
+    private long? _jobToReveal;
     private ITimer? _expiry;
 
     [ObservableProperty]
@@ -158,14 +159,18 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     [ObservableProperty]
     private bool _isLoaded;
 
+    // How many downloads and copies wait for the owner: the number on the button «Загрузки».
+    [ObservableProperty]
+    private int _attentionCount;
+
     /// <summary>
-    /// Creates the root of «Загрузки».
+    /// Creates the model of «Загрузки».
     /// </summary>
     /// <param name="coordinator">
     /// The downloads.
     /// </param>
     /// <param name="navigator">
-    /// Opens albums, settings and other screens in the stack of «Загрузки».
+    /// Opens albums, settings and other screens over «Загрузки».
     /// </param>
     /// <param name="settings">
     /// Keeps the segment.
@@ -240,16 +245,15 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         _ = RefreshSafeAsync();
     }
 
-    /// <inheritdoc />
-    public event EventHandler? BadgeCountChanged;
-
-    /// <inheritdoc />
+    /// <summary>
+    /// Raised to open «Поиск» in the mode «Найти и скачать», with what to look for when it is known.
+    /// </summary>
     public event EventHandler? FindAndDownloadRequested;
 
     /// <summary>
-    /// Raised when a repeated touch on «Загрузки» asks to scroll to the start.
+    /// Raised when the list may have the row the page was opened for; the page on the screen takes it.
     /// </summary>
-    public event Action? ScrollToTopRequested;
+    internal event Action? RevealRequested;
 
     /// <summary>
     /// Raised when a row asks for the sheet «Нужен ваш выбор».
@@ -292,9 +296,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// </summary>
     public DownloadCoordinator Coordinator => _coordinator;
 
-    /// <inheritdoc />
-    public int BadgeCount => _badge;
-
     /// <summary>
     /// Gets whether the segment «Загрузки» is chosen.
     /// </summary>
@@ -310,8 +311,42 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
     /// </summary>
     public IReadOnlyDictionary<long, DownloadRowModel> Rows => _rows;
 
-    /// <inheritdoc />
-    public void ScrollToTop() => ScrollToTopRequested?.Invoke();
+    /// <summary>
+    /// The page is being opened: the segment and the row follow what opened it.
+    /// </summary>
+    /// <param name="target">
+    /// What to show.
+    /// </param>
+    public void Enter(DownloadsRef target)
+    {
+        if ((target.Segment ?? (AttentionCount > 0 ? DownloadSegment.Downloads : null)) is { } segment)
+        {
+            SelectSegment(segment);
+        }
+
+        _jobToReveal = target.JobId;
+        RevealRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Takes the row of the job the page was opened for: its own, or the one of its album while the album is closed.
+    /// </summary>
+    /// <returns>
+    /// The row, once; <see langword="null"/> when there is none, or while the list does not have a job queued a moment ago.
+    /// </returns>
+    internal DownloadRowModel? TakeRowToReveal()
+    {
+        for (var id = _jobToReveal; id is { } job; id = _snapshot.GetValueOrDefault(job)?.ParentId)
+        {
+            if (_rows.TryGetValue(job, out var row) && Items.Contains(row))
+            {
+                _jobToReveal = null;
+                return row;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Reads the jobs again and rebuilds the sections.
@@ -1037,14 +1072,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         }
 
         Reconcile(items);
-        var badge = jobs.Count(DownloadAggregation.CountsAsActive);
-        if (badge != _badge)
-        {
-            _badge = badge;
-            OnPropertyChanged(nameof(BadgeCount));
-            BadgeCountChanged?.Invoke(this, EventArgs.Empty);
-        }
-
+        // A copy whose time to decide is over only says so: there is nothing to check any more.
+        AttentionCount = DownloadAggregation.CountForOwner(jobs) + _reviews.Count(review => review.Status.State != "expired") + _finds.Count;
         var tracks = jobs.Where(j => j.IsWorkItem).ToList();
         HasStopBanner = tracks.Any(j => j.State == DownloadState.Paused && j.StopKind == StopKind.UserStop);
         CanPauseAll = tracks.Any(j => DownloadStateMachine.Transitions.ContainsKey((j.State, DownloadTrigger.Pause)));
@@ -1052,6 +1081,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, ITabRoot, ITa
         IsEmpty = items.Count == 0;
         IsLoaded = true;
         ScheduleExpiry(jobs, now);
+        if (_jobToReveal is not null)
+        {
+            RevealRequested?.Invoke();
+        }
     }
 
     private void Reconcile(List<object> next)

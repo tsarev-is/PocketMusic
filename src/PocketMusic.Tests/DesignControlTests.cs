@@ -317,6 +317,35 @@ public sealed class DesignControlTests
         finally { window.Close(); }
     }
 
+    private sealed class TopAndSides : IGestureExclusion
+    {
+        public bool Contains(double x, double y) => y < 100 || x < 24 || x > 340;
+    }
+
+    [AvaloniaTest]
+    public void ARowIsSwipedWhereverItStandsExceptFromTheEdgesOfTheWindow()
+    {
+        var row = new TrackRow { Model = new("Трек", "Исполнитель", "Альбом", TimeSpan.FromMinutes(3)), Exclusion = new TopAndSides() };
+        var queued = 0;
+        row.QueueAtEndRequested += () => queued++;
+        var window = DesignTestApp.Show(new StackPanel { Children = { new Border { Height = 200 }, row } });
+        try
+        {
+            void Swipe(double from)
+            {
+                window.MouseDown(new(from, 230), MouseButton.Left);
+                window.MouseMove(new(from + row.Bounds.Width * .5, 230));
+                window.MouseUp(new(from + row.Bounds.Width * .5, 230), MouseButton.Left);
+            }
+
+            Swipe(10);
+            Assert.That(queued, Is.Zero, "the edge belongs to the system");
+            Swipe(60);
+            Assert.That(queued, Is.EqualTo(1), "the area of the status bar is above the row, not in it");
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTest]
     public void ASwipeToTheLeftHasAHintOfItsOwnAndTheScreenReaderHasTheSwipesAsActions()
     {

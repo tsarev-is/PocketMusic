@@ -12,7 +12,7 @@
             <ControlTemplate>
                 <Border Name="Face"
                         MinHeight="{StaticResource Size.Touch}"
-                        Padding="16,0"
+                        Padding="16,8"
                         Background="Transparent"
                         BorderBrush="{DynamicResource Line.Divider}"
                         BorderThickness="1"

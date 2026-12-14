@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
@@ -36,7 +37,7 @@ public sealed class DownloadsViewTests
     }
 
     /// <summary>
-    /// The shell with the «Загрузки» root over the library of the harness.
+    /// The shell with «Загрузки» over the library of the harness.
     /// </summary>
     private sealed class Screen : IAsyncDisposable
     {
@@ -69,14 +70,14 @@ public sealed class DownloadsViewTests
         /// </summary>
         public static Screen Create(Action<ShellHarness>? before = null, Func<ShellHarness, FileSwapService>? swaps = null,
             Func<ShellHarness, FileSwapService, DownloadJobStore, IDownloadFiles, (IAppDirectories Directories, DownloadFileReplacement Publisher)>? replacement = null,
-            FakeEngine? engine = null, FakeSource[]? sources = null, bool localSearch = false, ISearchTabRoot? searchRoot = null)
+            FakeEngine? engine = null, FakeSource[]? sources = null, bool localSearch = false, ISearchTabRoot? searchRoot = null, bool access = true)
         {
             DownloadsViewModel? model = null;
             DownloadJobStore? store = null;
             DownloadCoordinator? coordinator = null;
             DownloadRunner? runner = null;
             var work = new FakeBackgroundWork();
-            var shell = ShellHarness.Create(search: searchRoot, configureRoots: (h, roots) =>
+            var shell = ShellHarness.Create(search: searchRoot, access: access, configureRoots: (h, roots) =>
             {
                 before?.Invoke(h);
                 IAppDirectories directories = new AppDirectories(Path.Combine(h.Library.Root, "files"), Path.Combine(h.Library.Root, "nobackup"));
@@ -93,7 +94,7 @@ public sealed class DownloadsViewTests
                     NullLogger<DownloadCoordinator>.Instance);
                 model = new DownloadsViewModel(coordinator, h.Navigator, h.Settings, h.Library.Storage, announcer: h.Announcer, time: h.Library.Time,
                     details: new DetailsPresenter(() => h.NowPlaying), swaps: journal);
-                DownloadsPages.Root(roots, model);
+                h.AddDownloads(model);
                 if (sources is not null || localSearch)
                 {
                     var index = new FakeIndexStatus();
@@ -114,7 +115,7 @@ public sealed class DownloadsViewTests
 
         public void Open()
         {
-            Shell.Click("TabButton.Downloads");
+            Shell.OpenDownloads();
             Settle();
         }
 
@@ -189,9 +190,9 @@ public sealed class DownloadsViewTests
         await using var screen = Screen.Create();
         using var settings = new SettingsViewFixture(screen.Shell.Navigator, screen.Shell.Library.Storage);
         using var routes = SettingsViewTests.Register(screen.Shell, settings, new RecordingLibraryCommands());
+        screen.Open();
         var (id, _) = await screen.Store.EnqueueAsync(Track("low-space", "Кукушка"));
         await screen.Store.ApplyAsync(id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace);
-        screen.Open();
         await screen.RefreshAsync();
         var downloads = screen.Shell.Shell.SelectedTab.Stack.Top;
         Assert.That(screen.Model.Rows[id].Actions, Does.Contain(DownloadAction.FreeSpace));
@@ -200,37 +201,130 @@ public sealed class DownloadsViewTests
         var target = screen.Shell.Shell.SelectedTab.Stack.Top;
         Assert.That(target.Target, Is.TypeOf<SettingsStorageRef>());
         Assert.That(target.View, Is.TypeOf<StorageSettingsView>());
-        Assert.That(screen.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Downloads));
+        Assert.That(screen.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Library));
         Assert.That(screen.Shell.View.HandleBack(), Is.True);
         screen.Settle();
         Assert.That(screen.Shell.Shell.SelectedTab.Stack.Top, Is.SameAs(downloads));
     }
 
     [AvaloniaTest]
-    public async Task DownloadsTab_IsLastAndBehavesLikeTheOthers()
+    public async Task ThePageStandsOnceOverTheLibraryAndBackClosesIt()
     {
         await using var s = Screen.Create();
         s.Open();
-        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Downloads));
+        var stack = s.Shell.Shell.SelectedTab.Stack;
+        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Library));
         Assert.That(s.Shell.Find<Control>("Downloads")?.IsEffectivelyVisible, Is.True);
+        var view = stack.Top.View;
 
-        // A page inside the tab, then a repeated touch: back to the root.
+        // Opened twice in a row: the same page.
+        s.Open();
+        Assert.That(stack.Pages, Has.Count.EqualTo(2));
+        Assert.That(stack.Top.View, Is.SameAs(view));
+
+        // Opened again from a page over it: it moves to the top, and «назад» leads to that page.
         s.Shell.Navigator.Open(new SettingsRef());
         s.Settle();
-        Assert.That(s.Shell.Shell.SelectedTab.Stack.Pages, Has.Count.EqualTo(2));
         s.Open();
-        Assert.That(s.Shell.Shell.SelectedTab.Stack.Pages, Has.Count.EqualTo(1));
-
-        // On the root a repeated touch scrolls to the top.
-        var scrolled = 0;
-        s.Model.ScrollToTopRequested += () => scrolled++;
-        s.Open();
-        Assert.That(scrolled, Is.EqualTo(1));
-
-        // «Назад» on the root opens «Главная».
-        Assert.That(s.Shell.View.HandleBack(), Is.True);
         s.Settle();
-        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));
+        Assert.That(stack.Pages.Select(page => page.Target?.GetType()), Is.EqualTo(new[] { null, typeof(SettingsRef), typeof(DownloadsRef) }));
+        Assert.That(s.Shell.Find<Control>("Downloads")?.IsEffectivelyVisible, Is.True);
+        s.Shell.Click("DownloadsBack");
+        s.Settle();
+        Assert.That(stack.Top.Target, Is.TypeOf<SettingsRef>());
+        s.Shell.View.HandleBack();
+        s.Settle();
+        Assert.That(stack.CanPop, Is.False);
+        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Library));
+    }
+
+    [AvaloniaTest]
+    public async Task ThePageOpenInTwoTabsAsksOnceAndSearchIsAskedOnce()
+    {
+        await using var s = Screen.Create(localSearch: true);
+        var id = (await s.Store.EnqueueAsync(DownloadHarness.Album("A", "Группа крови", "Раз", "Два"))).Id;
+        s.Shell.Shell.SelectTab(TabId.Search);
+        s.Shell.Navigator.Open(new DownloadsRef());
+        s.Settle();
+        s.Open();
+        await s.RefreshAsync();
+        Assert.That(s.Shell.View.GetVisualDescendants().OfType<DownloadsView>().Count(), Is.EqualTo(2), "both pages are alive");
+
+        var closed = 0;
+        s.Shell.View.Sheets.Closed += _ => closed++;
+        await s.Model.ExecuteAsync(s.Model.Rows[id], DownloadAction.Cancel);
+        s.Settle();
+        Assert.That(s.Sheet(), Is.Not.Null);
+        Assert.That(closed, Is.Zero, "a second sheet would have closed the first");
+        s.Shell.View.HandleBack();
+
+        var focused = 0;
+        s.Search.FocusRequested += _ => focused++;
+        s.Model.FindMusic();
+        s.Settle();
+        Assert.That(focused, Is.EqualTo(1));
+        Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Search));
+        Assert.That(s.Shell.Shell.SelectedTab.Stack.CanPop, Is.False, "the search itself is shown, not «Загрузки» over it");
+    }
+
+    [AvaloniaTest]
+    public async Task ATouchOutsideOfTheAppClosesWhatCoversThePageFirst()
+    {
+        await using var s = Screen.Create();
+        s.Shell.StartAlbum();
+        s.Shell.OpenNowPlaying();
+        s.Shell.View.Sheets.Show(new BottomSheet(Ui.Text("Лист"), new Border()));
+        s.Model.SelectSegment(DownloadSegment.Wishlist);
+
+        s.Shell.Shell.OpenDownloadsFromOutside();
+        s.Shell.Shell.OpenDownloadsFromOutside();
+        s.Settle();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Shell.IsNowPlayingOpen, Is.False);
+            Assert.That(s.Shell.View.HasSheet, Is.False);
+            Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Library));
+            Assert.That(s.Shell.Shell.SelectedTab.Stack.Pages, Has.Count.EqualTo(2));
+            Assert.That(s.Model.Segment, Is.EqualTo(DownloadSegment.Downloads));
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task ThePageOpenedForAJobShowsItsRow()
+    {
+        await using var s = Screen.Create();
+        var ids = new List<long>();
+        for (var i = 0; i < 40; i++)
+        {
+            ids.Add((await s.Store.EnqueueAsync(Track("v" + i, "Трек " + i))).Id);
+        }
+
+        await s.RefreshAsync();
+        var last = s.Model.Items.OfType<DownloadRowModel>().Last().Id;
+        s.Shell.Navigator.Open(new DownloadsRef(DownloadSegment.Downloads, last));
+        s.Settle();
+        var view = (DownloadsView)s.Shell.Shell.SelectedTab.Stack.Top.View!;
+        Assert.That(InSight(last), Is.True);
+
+        // The page is open already: the other row comes into sight in it.
+        var first = s.Model.Items.OfType<DownloadRowModel>().First().Id;
+        Assert.That(InSight(first), Is.False);
+        s.Shell.Navigator.Open(new DownloadsRef(DownloadSegment.Downloads, first));
+        s.Settle();
+        Assert.That(InSight(first), Is.True);
+
+        // Another page in another tab: the row is shown there, the page left behind does not take it.
+        s.Shell.Shell.SelectTab(TabId.Search);
+        s.Settle();
+        s.Shell.Navigator.Open(new DownloadsRef(DownloadSegment.Downloads, last));
+        s.Settle();
+        Assert.That(s.Shell.Shell.SelectedTab.Stack.Top.View, Is.Not.SameAs(view));
+        view = (DownloadsView)s.Shell.Shell.SelectedTab.Stack.Top.View!;
+        Assert.That(InSight(last), Is.True);
+
+        bool InSight(long id) => view.GetVisualDescendants().OfType<DownloadRowView>().FirstOrDefault(row => row.Name == "DownloadRow." + id) is { } row
+            && row.TranslatePoint(default, view.Scroller) is { } top && top.Y >= -1 && top.Y + row.Bounds.Height <= view.Scroller.Bounds.Height + 1;
     }
 
     [AvaloniaTest]
@@ -250,12 +344,14 @@ public sealed class DownloadsViewTests
         s.Open();
         await s.RefreshAsync();
         Assert.That(ReviewRow(s).Description, Is.EqualTo("1 трек"));
+        Assert.That(s.Model.AttentionCount, Is.EqualTo(1), "the copy waits for the owner");
 
         data.Library.Time.Advance(TimeSpan.FromDays(30));
         await swaps.ReconcileAsync();
         await s.RefreshAsync();
         var expired = ReviewRow(s);
         Assert.That(expired.Description, Is.EqualTo("Срок решения истёк"));
+        Assert.That(s.Model.AttentionCount, Is.Zero, "there is nothing to decide any more");
 
         Assert.That(expired.FocusTarget, Is.Not.InstanceOf<Button>());
         s.Shell.Click(expired.GetVisualDescendants().OfType<Button>().Single(b =>
@@ -270,35 +366,86 @@ public sealed class DownloadsViewTests
     }
 
     [AvaloniaTest]
-    public async Task Badge_ShowsUnfinishedTracksAndHidesAtZero()
+    public async Task TheDotOfTheLibraryComesWithAProblemBeforeThePageWasOpenedAndMovesNothing()
     {
         await using var s = Screen.Create();
-        var badge = s.Shell.Get<Border>("TabBadge.Downloads");
-        var tab = s.Shell.Get<Button>("TabButton.Downloads");
-        Assert.That(badge.IsVisible, Is.False);
-
-        var (album, _) = await s.Store.EnqueueAsync(DownloadHarness.Album("A", "Группа крови", "Раз", "Два"));
+        var dot = s.Shell.Get<Border>("TabDot.Library");
+        var tab = s.Shell.Get<Button>("TabButton.Library");
+        var places = Places();
         await s.Store.EnqueueAsync(Track("v1", "Кукушка"));
         await s.RefreshAsync();
+        Assert.That(dot.IsVisible, Is.False, "what runs by itself asks for nothing");
 
+        var id = (await s.Store.EnqueueAsync(Track("v2", "Пачка сигарет"))).Id;
+        await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Blocked);
+
+        // No one refreshes the list here: the model hears of the change itself.
+        ShellHarness.RunUntil(() => dot.IsVisible);
+        s.Shell.Pump();
         Assert.Multiple(() =>
         {
-            Assert.That(badge.IsVisible, Is.True);
-            Assert.That(badge.GetVisualDescendants().OfType<TextBlock>().Single().Text, Is.EqualTo("3"));
-            Assert.That(AutomationProperties.GetName(tab), Does.StartWith("Загрузки, 3 активных"));
+            Assert.That(dot.Bounds.Size, Is.EqualTo(new Size(6, 6)));
+            Assert.That(Places(), Is.EqualTo(places));
+            Assert.That(AutomationProperties.GetName(tab), Is.EqualTo("Библиотека, есть загрузки, требующие внимания, вкладка, 3 из 3"));
+            Assert.That(AutomationProperties.GetAccessibilityView(dot), Is.EqualTo(AccessibilityView.Raw));
         });
 
-        foreach (var job in await s.Store.GetAllAsync())
-        {
-            if (job.Kind == DownloadKind.Track)
-            {
-                await s.Store.ApplyAsync(job.Id, DownloadTrigger.AlreadyImported);
-            }
-        }
+        // The open tab shows the number on its button instead.
+        s.Shell.Shell.SelectTab(TabId.Library);
+        s.Settle();
+        Assert.That(dot.IsVisible, Is.False);
+        Assert.That(AutomationProperties.GetName(tab), Is.EqualTo("Библиотека, вкладка, 3 из 3"));
 
+        // A visit of the page solves nothing; the end of the job does.
+        s.Open();
+        s.Shell.Shell.SelectTab(TabId.Home);
+        s.Settle();
+        Assert.That(dot.IsVisible, Is.True);
+        await s.Coordinator.RemoveAsync([id]);
         await s.RefreshAsync();
-        Assert.That(badge.IsVisible, Is.False);
-        Assert.That(album, Is.Positive);
+        Assert.That(dot.IsVisible, Is.False);
+
+        List<Rect> Places() => s.Shell.Get<Grid>("TabButtons").GetVisualDescendants().OfType<TextBlock>().Select(s.Shell.BoundsInWindow).ToList();
+    }
+
+    [AvaloniaTest]
+    public async Task TheUsualOpeningKeepsTheSegmentUnlessAProblemWaits()
+    {
+        await using var s = Screen.Create();
+        s.Model.SelectSegment(DownloadSegment.Wishlist);
+        s.Open();
+        Assert.That(s.Model.Segment, Is.EqualTo(DownloadSegment.Wishlist));
+
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
+        await s.Store.ApplyAsync(id, DownloadTrigger.NeedsChoice);
+        await s.RefreshAsync();
+        s.Open();
+        Assert.That(s.Model.Segment, Is.EqualTo(DownloadSegment.Downloads));
+        s.Shell.Navigator.Open(new DownloadsRef(DownloadSegment.Wishlist));
+        Assert.That(s.Model.Segment, Is.EqualTo(DownloadSegment.Wishlist), "what was added to the wishlist is shown there");
+    }
+
+    [AvaloniaTest]
+    public async Task WithoutTheAccessToFilesTheDownloadsStayReachableFromTheLibrary()
+    {
+        await using var s = Screen.Create(access: false);
+        var corner = s.Shell.Get<DownloadsButton>("AccessGateDownloads");
+        Assert.That(corner.IsEffectivelyVisible, Is.False, "«Главная» has the settings there");
+        s.Shell.Shell.SelectTab(TabId.Library);
+        s.Settle();
+        Assert.That(s.Shell.Shell.IsTabContentGated, Is.True);
+
+        s.Shell.Tap(corner.Button);
+        s.Settle();
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Shell.Find<Control>("Downloads")?.IsEffectivelyVisible, Is.True);
+            Assert.That(s.Shell.Get<Control>("AccessGate").IsVisible, Is.False);
+            Assert.That(corner.IsVisible, Is.False);
+        });
+        s.Shell.View.HandleBack();
+        s.Settle();
+        Assert.That(corner.IsEffectivelyVisible && s.Shell.Get<Control>("AccessGate").IsVisible, Is.True);
     }
 
     [AvaloniaTest]
@@ -638,7 +785,7 @@ public sealed class DownloadsViewTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Downloads));
+            Assert.That(s.Shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Library));
             Assert.That(s.Sheet()?.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Нужен ваш выбор"), Is.True);
             Assert.That(s.Shell.Find<Button>("NoneFitsButton"), Is.Not.Null);
             Assert.That(youtube.Calls, Is.Empty);

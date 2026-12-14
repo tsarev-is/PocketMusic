@@ -99,7 +99,7 @@ internal static class SeedSound
 
         var listens = connection.Query(
             $"""
-            SELECT e.track_id, e.recording_id, e.outcome, EXISTS (SELECT 1 FROM feedback f WHERE f.target_type = 'recording' AND f.kind = 'like' AND f.target_id = e.recording_id
+            SELECT coalesce(e.track_id, e.recording_id), e.recording_id, e.outcome, EXISTS (SELECT 1 FROM feedback f WHERE f.target_type = 'recording' AND f.kind = 'like' AND f.target_id = e.recording_id
                 AND f.created_at_utc >= e.started_at_utc)
             FROM play_event e WHERE e.session_id = @session AND e.list_id IN (SELECT value FROM json_each(@lists)) AND e.started_at_utc <= @now AND {TasteEvents.CountedListen}
             ORDER BY e.started_at_utc, e.id

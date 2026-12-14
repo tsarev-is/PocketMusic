@@ -46,8 +46,7 @@ public sealed partial class LibraryScreen
             this.screen = screen;
             this.Role(MinHeightProperty, "Size.TrackRow");
             Children.Add(track);
-            if (Ui.Service<ISystemGestureInsets>() is { } insets)
-                track.Exclusion = new SystemGestureExclusion(insets, () => (screen.Bounds.Width, screen.Bounds.Height));
+            track.Exclusion = WindowGestureZone.Of(screen);
             var actions = screen.actions;
             track.PlayRequested += () =>
             {

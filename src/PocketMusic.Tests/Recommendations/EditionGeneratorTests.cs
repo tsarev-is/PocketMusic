@@ -15,6 +15,27 @@ namespace PocketMusic.Tests.Recommendations;
 /// </summary>
 public sealed class EditionGeneratorTests
 {
+    [TestCase("skip_next", 0.01, 200, true)]
+    [TestCase("completed", 0.5, 200, true)]
+    [TestCase("completed", 0.5, 400, false)]
+    [TestCase("completed", 1.0, 200, false)]
+    public async Task OnlyTheFinishedShareOfImportsWarmsDiscoveries(string reason, double weight, int count, bool cold)
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.ArtistAsync("Unheard", 12);
+        await rig.WarmUpAsync(count);
+        await rig.Writer.ExecuteAsync(c => c.Execute(
+            """
+            UPDATE play_event SET counted = 0, surface_type = 'import', end_reason = @reason, import_weight = @weight,
+                played_ms = CASE WHEN @weight = 0.5 THEN 0 ELSE duration_ms * @weight END
+            WHERE session_id = 'warm'
+            """, ("@reason", reason), ("@weight", weight)));
+
+        var edition = await rig.MakeAsync(EditionCatalog.Discoveries);
+
+        Assert.That(edition!.ColdStart, Is.EqualTo(cold));
+    }
+
     [Test]
     public async Task HeardIsHalfATrackOrFourMinutesOfALongOne()
     {

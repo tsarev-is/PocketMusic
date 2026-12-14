@@ -2352,9 +2352,6 @@
   <data name="Downloads.ActionSignIn" xml:space="preserve"><value>Войти</value></data>
   <data name="Downloads.ActionStartAgain" xml:space="preserve"><value>Запустить снова</value></data>
   <data name="Downloads.ActionUpdateExtractor" xml:space="preserve"><value>Обновить yt-dlp</value></data>
-  <data name="Downloads.ActiveCount.Few" xml:space="preserve"><value>активных</value></data>
-  <data name="Downloads.ActiveCount.Many" xml:space="preserve"><value>активных</value></data>
-  <data name="Downloads.ActiveCount.One" xml:space="preserve"><value>активная</value></data>
   <data name="Downloads.AddingToCollection" xml:space="preserve"><value>Добавляем в коллекцию</value></data>
   <data name="Downloads.AlbumFormatMismatch" xml:space="preserve"><value>Формат трека отличается от формата альбома</value></data>
   <data name="Downloads.AlreadyCollected" xml:space="preserve"><value>Уже в коллекции</value></data>
@@ -2368,6 +2365,7 @@
   <data name="Downloads.ButtonChoiceName" xml:space="preserve"><value>Нужен ваш выбор: {0}</value></data>
   <data name="Downloads.ButtonDoneName" xml:space="preserve"><value>Скачано: {0}</value></data>
   <data name="Downloads.ButtonDownloadName" xml:space="preserve"><value>Скачать: {0}</value></data>
+  <data name="Downloads.ButtonAttention" xml:space="preserve"><value>Загрузки, требуют внимания {0}</value></data>
   <data name="Downloads.ButtonDownloading" xml:space="preserve"><value>Загрузка</value></data>
   <data name="Downloads.ButtonDownloadingName" xml:space="preserve"><value>Загрузка: {0}</value></data>
   <data name="Downloads.ButtonPlayName" xml:space="preserve"><value>Играть: {0}</value></data>
@@ -2546,6 +2544,7 @@
   <data name="Downloads.MobileText" xml:space="preserve"><value>Включено «Только по Wi-Fi», а телефон сейчас в мобильной сети. Загрузка ждёт Wi-Fi.</value></data>
   <data name="Downloads.MobileTitle" xml:space="preserve"><value>Скачать по мобильной сети?</value></data>
   <data name="Downloads.MobileWait" xml:space="preserve"><value>Подождать Wi-Fi</value></data>
+  <data name="Downloads.TabAttention" xml:space="preserve"><value>{0}, есть загрузки, требующие внимания</value></data>
   <data name="Downloads.WifiOnly" xml:space="preserve"><value>Только по Wi-Fi</value></data>
   <data name="Downloads.Wishlist" xml:space="preserve"><value>Желаемое</value></data>
   <data name="Downloads.WishlistEmptyText" xml:space="preserve"><value>Добавляйте сюда треки и альбомы, которых нет в библиотеке</value></data>
@@ -2754,7 +2753,6 @@
   <data name="Home.DiscoveriesHint" xml:space="preserve"><value>Здесь появятся треки, которые вы ещё не слушали</value></data>
   <data name="Home.ForYou" xml:space="preserve"><value>Подборки для вас</value></data>
   <data name="Home.ForYouHint" xml:space="preserve"><value>Послушайте немного, и здесь появятся миксы</value></data>
-  <data name="Home.ForgottenHint" xml:space="preserve"><value>Появится, когда накопится история за несколько месяцев</value></data>
   <data name="Home.MixFailed" xml:space="preserve"><value>Не удалось открыть подборку</value></data>
   <data name="Home.New" xml:space="preserve"><value>новый</value></data>
   <data name="Home.OpenItem" xml:space="preserve"><value>{0} „{1}“, открыть</value></data>
@@ -2765,7 +2763,6 @@
   <data name="Home.RadioFromCollection" xml:space="preserve"><value>На основе вашей коллекции</value></data>
   <data name="Home.RadioFromOne" xml:space="preserve"><value>На основе {0} и других</value></data>
   <data name="Home.RadioFromTwo" xml:space="preserve"><value>На основе {0}, {1} и других</value></data>
-  <data name="Home.RadioHint" xml:space="preserve"><value>Здесь появятся радио ваших исполнителей</value></data>
   <data name="Home.TypeAlbum" xml:space="preserve"><value>Альбом</value></data>
   <data name="Home.TypeEdition" xml:space="preserve"><value>Подборка</value></data>
   <data name="Home.TypePlaylist" xml:space="preserve"><value>Плейлист</value></data>

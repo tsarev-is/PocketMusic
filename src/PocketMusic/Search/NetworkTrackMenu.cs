@@ -22,18 +22,15 @@ namespace PocketMusic.Search;
 internal static class NetworkTrackMenu
 {
     /// <summary>
-    /// Does what the button of a row shows: downloads, plays the downloaded track, or opens what waits for the owner.
+    /// Does what the button of a row shows: downloads, plays the downloaded track, asks for the choice, or opens the download in the list.
     /// </summary>
     internal static void Act(Control anchor, TrackCard card, NetworkDownloadState state, NetworkSearchActions? network, SnackbarQueue? messages,
-        Func<long, Task> play, bool chooseInDownloads = false)
+        Func<long, Task> play)
     {
         switch (state.Phase)
         {
             case NetworkPhase.Idle when network is not null && NetworkSearchActions.CanDownload(card.Primary):
                 Run(() => network.DownloadAsync(card.Primary, card.Alternatives), messages);
-                break;
-            case NetworkPhase.Choice when chooseInDownloads:
-                network?.OpenDownloads();
                 break;
             case NetworkPhase.Choice when network?.JobOf(card) is { } job && anchor.FindAncestorOfType<SheetHost>() is { } host:
                 host.Show(CandidateSheet.Create(host, card.Primary.Title, DownloadCandidates.Read(job.CandidatesJson), Ui.Service<ICandidatePreview>(),
@@ -42,8 +39,8 @@ internal static class NetworkTrackMenu
             case NetworkPhase.Held when state.JobId is { } held:
                 network?.AskMobile(held);
                 break;
-            case NetworkPhase.Blocked:
-                network?.OpenDownloads();
+            case NetworkPhase.Waiting or NetworkPhase.Downloading or NetworkPhase.Blocked:
+                network?.OpenDownloads(state.JobId);
                 break;
             case NetworkPhase.Done when state.TrackId is { } track:
                 Run(() => play(track), messages);

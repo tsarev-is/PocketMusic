@@ -128,7 +128,7 @@ internal sealed class EditionData
 
     internal required IReadOnlyDictionary<long, string> ReleaseTitles { get; init; }
 
-    internal required int TotalListens { get; init; }
+    internal required double TotalListens { get; init; }
 
     internal required long? FirstListenUtc { get; init; }
 
@@ -220,7 +220,7 @@ internal sealed class EditionData
                 """, r => r.GetInt64(0), ("@since", Math.Max(reset, now - (long)(RefusedDays * DayMs)))).ToHashSet(),
             AddedAt = connection.Query("SELECT id, added_at FROM track WHERE state = 'active'", r => (Id: r.GetInt64(0), At: r.GetInt64OrNull(1) ?? 0)).ToDictionary(t => t.Id, t => t.At),
             ReleaseTitles = connection.Query("SELECT id, title FROM release", r => (r.GetInt64(0), r.GetString(1))).ToDictionary(r => r.Item1, r => r.Item2),
-            TotalListens = connection.Scalar<int>($"SELECT count(*) FROM play_event e WHERE (e.counted = 1 OR e.surface_type = 'import') AND e.started_at_utc <= @now", ("@now", now)),
+            TotalListens = TasteEvents.CompletedListens(connection, now),
             FirstListenUtc = connection.Scalar<long?>("SELECT min(started_at_utc) FROM play_event WHERE counted = 1 OR surface_type = 'import'"),
             NewReleases = ReadNewReleases(connection, today),
             Sound = sound,

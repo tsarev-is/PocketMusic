@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Search.Matching;
 
 namespace PocketMusic.Core.Recommendations.Ranking;
 
@@ -106,10 +108,18 @@ public sealed record TrackCandidate(long TrackId, long RecordingId, IReadOnlyLis
     /// </summary>
     public bool LittleKnown { get; init; }
 
+    internal bool Liked { get; init; }
+
+    internal int Plays { get; init; }
+
+    internal string? InstrumentalOf { get; init; }
+
     /// <summary>
     /// The track belongs to the share of the new: the owner has not heard it or hardly knows its artist, or it is outside the collection.
     /// </summary>
     internal bool IsNew => Network || !Heard || LittleKnown;
+
+    internal bool Filler => RecommendationFilter.Filler(InstrumentalOf ?? Title, DisplayTitle, DurationMs);
 
     /// <summary>
     /// How it sounds, or <see langword="null"/> when it was not analysed.
@@ -140,12 +150,55 @@ public sealed record NeverList(IReadOnlySet<long> Recordings, IReadOnlySet<long>
 /// <summary>
 /// The hard filters before the ranking. Hidden tracks, tracks in the trash and tracks without a file are never loaded as candidates.
 /// </summary>
-internal static class RecommendationFilter
+internal static partial class RecommendationFilter
 {
     private const long SameLengthMs = 3_000;
 
+    private const string Marker = @"(?:скит|интро|аутро|вступление|интерлюдия|skit|intro|outro|interlude)";
+
+    // Match a track label or a version in brackets. A word in the middle of a song title is not a label.
+    [GeneratedRegex(@"^(?:prelude|(?:\d+ )?" + Marker + @"(?: (?:no ?)?\d+)?)$")]
+    private static partial Regex Standalone();
+
+    [GeneratedRegex(@"[\[(]\s*" + Marker + @"(?:\s+\d+)?\s*[\])]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex InBrackets();
+
+    [GeneratedRegex(@"(?:^| )" + RecordingMatcher.InstrumentalMark + @"(?: version)?$")]
+    private static partial Regex InstrumentalSuffix();
+
+    [GeneratedRegex(@"\b(?:instrumentals?|инструменталы?|инструментальная версия)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex InstrumentalAlbum();
+
+    internal static string? InstrumentalOf(string normalized, string version, string? album)
+    {
+        var mark = InstrumentalSuffix().Match(normalized);
+        if (mark.Success) return normalized[..mark.Index];
+        return version == "instrumental" || album is not null && InstrumentalAlbum().IsMatch(album) ? normalized : null;
+    }
+
+    internal static bool Filler(string normalized, string title, long duration) =>
+        duration is > 0 and < 60_000 || Standalone().IsMatch(normalized) || InBrackets().IsMatch(title);
+
+    internal static Func<TrackCandidate, bool> Suitable(IReadOnlyCollection<TrackCandidate> pool, RecommendationPreferences preferences)
+    {
+        // Look for originals before excluding queued or resting tracks. A different edition must not slip in for one of them.
+        var originals = pool.Any(t => t.InstrumentalOf is not null)
+            ? pool.Where(t => !t.Network && t.InstrumentalOf is null && t.Version is "original" or "unknown" or "remaster" && FitsVoice(t, preferences.Voice))
+                .SelectMany(t => t.ArtistIds.Select(id => (id, t.Title))).ToHashSet()
+            : [];
+        return track =>
+        {
+            if (!FitsVoice(track, preferences.Voice) || !track.Liked && track.Filler) return false;
+            if (track.InstrumentalOf is not { } title) return true;
+
+            return !preferences.ExcludedVersions.Contains("instrumental") && preferences.Voice != VoiceFilter.Vocal &&
+                (track.Liked || track.Plays >= 2 || preferences.Voice == VoiceFilter.Instrumental) &&
+                !track.ArtistIds.Any(id => originals.Contains((id, title)));
+        };
+    }
+
     internal static List<TrackCandidate> Apply(IReadOnlyCollection<TrackCandidate> pool, NeverList never, RecommendationPreferences preferences, long nowUtc,
-        out bool onlyCooldown, IReadOnlySet<long>? among = null, IReadOnlySet<long>? except = null)
+        out bool onlyCooldown, IReadOnlySet<long>? among = null, IReadOnlySet<long>? except = null, Func<TrackCandidate, bool>? suitable = null)
     {
         // Copies are recognised in the whole library: a track rests, or is already in the queue, also when its other edition is outside
         // of what is asked for.
@@ -163,14 +216,15 @@ internal static class RecommendationFilter
             }
         }
 
+        suitable ??= Suitable(pool, preferences);
         var allowed = new List<TrackCandidate>();
         var rested = false;
         foreach (var track in pool)
         {
-            if (among?.Contains(track.TrackId) == false || taken.Contains(track) || track.ArtistIds.Concat(track.GuestIds).Any(never.Artists.Contains) ||
+            if (among?.Contains(track.TrackId) == false || !suitable(track) || taken.Contains(track) || track.ArtistIds.Concat(track.GuestIds).Any(never.Artists.Contains) ||
                 track.Styles.Any(never.Styles.Contains) || preferences.ExcludedVersions.Contains(track.Version) ||
                 preferences.Languages.Count > 0 && track.Language != TrackLanguage.Unknown && !preferences.Languages.Contains(track.Language) ||
-                track.Year is { } year && (year < preferences.YearFrom || year > preferences.YearTo) || !FitsVoice(track, preferences.Voice))
+                track.Year is { } year && (year < preferences.YearFrom || year > preferences.YearTo))
             {
                 continue;
             }

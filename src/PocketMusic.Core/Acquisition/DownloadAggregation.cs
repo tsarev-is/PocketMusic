@@ -156,16 +156,40 @@ public static class DownloadAggregation
     }
 
     /// <summary>
-    /// Tells whether a track job is counted by the badge of «Загрузки»: it runs, waits or needs an action.
+    /// Counts what waits for the owner: an error, an album with missing tracks, a choice, a sign-in, an access, a place to free. What
+    /// runs, waits by itself (Wi-Fi, the queue, the night), was paused or is done is not counted.
     /// </summary>
-    /// <param name="job">
-    /// The job.
+    /// <param name="jobs">
+    /// Every job.
     /// </param>
     /// <returns>
-    /// <see langword="true"/> for an unfinished track job.
+    /// The number of decisions: one album with a problem is one, however many of its tracks have it.
     /// </returns>
-    public static bool CountsAsActive(DownloadJob job)
+    public static int CountForOwner(IReadOnlyList<DownloadJob> jobs)
     {
-        return job.IsWorkItem && DownloadStateMachine.IsUnfinished(job.State);
+        var children = jobs.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
+        return jobs.Where(j => j.ParentId is null).Sum(CountOf);
+
+        int CountOf(DownloadJob job)
+        {
+            if (job.State == DownloadState.Cancelled)
+            {
+                // The errors of its albums went from the screen with it.
+                return 0;
+            }
+
+            var parts = children[job.Id].ToList();
+            if (parts.Any(part => !part.IsWorkItem))
+            {
+                // A discography is the sum of its albums.
+                return parts.Sum(CountOf);
+            }
+
+            // A version is chosen for every track by itself; a sign-in or an access ends the wait of the whole album.
+            var waiting = parts.Append(job).Where(j => j.State == DownloadState.WaitingForUser).ToList();
+            var choices = waiting.Count(j => j.IsWorkItem && j.Reason is DownloadReason.ChoiceRequired or DownloadReason.RecheckMismatch);
+            return choices > 0 ? choices
+                : waiting.Count > 0 || job is { State: DownloadState.Failed, Discography: null or { Handled: false } } ? 1 : 0;
+        }
     }
 }

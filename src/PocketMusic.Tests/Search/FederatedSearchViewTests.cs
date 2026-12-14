@@ -363,6 +363,11 @@ public sealed class FederatedSearchViewTests
         Assert.That(s.Find<Chip>("FilterFormat"), Is.Not.Null);
         Assert.That(s.Find<Chip>("FilterFullAlbum"), Is.Not.Null);
         Assert.That(s.Find<Chip>("FilterReset"), Is.Null, "nothing to reset yet");
+        await s.Model.SelectChipAsync(SearchChip.Tracks);
+        s.Rig.Harness.Pump();
+        Assert.That(s.Find<Chip>("FilterFullAlbum"), Is.Null, "a list of tracks has no albums");
+        await s.Model.SelectChipAsync(SearchChip.All);
+        s.Rig.Harness.Pump();
 
         s.Model.SetFilter(new ResultFilter(Source: "Soulseek"));
         s.Rig.Harness.Pump();

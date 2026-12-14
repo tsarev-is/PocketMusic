@@ -26,6 +26,28 @@ public sealed class SoundRadioTests
     }
 
     [Test]
+    public async Task ASeededRadioRefillsAfterFinishingAndSkippingStreams()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var seed = await rig.TrackAsync("Seed", "Band");
+        var next = await rig.TrackAsync("Next", "Other");
+        await rig.SoundAsync(seed, TasteRig.Near(0, 1));
+        await rig.SoundAsync(next, TasteRig.Near(0, 2));
+        await LikeElsewhereAsync(rig);
+        var accepted = await rig.NetworkTrackAsync("Accepted", "First");
+        var skipped = await rig.NetworkTrackAsync("Skipped", "Second");
+        await rig.ListenAsync(accepted, automatic: true, ago: TimeSpan.FromMinutes(5), surface: RecommendationSurfaces.Radio, session: "now", list: List);
+        await rig.SkipAsync(skipped, surface: RecommendationSurfaces.Radio, session: "now", list: List);
+
+        var refill = await AskAsync(rig, new(RadioSeedKind.Track, seed), 5, seed, accepted, skipped);
+
+        Assert.That(refill.Tracks.Select(t => t.Track.TrackId), Does.Contain(next));
+        var session = rig.Library.Read(c => SeedSound.ReadSession(c, [List], rig.Now.ToUnixTimeMilliseconds()));
+        Assert.That(session.Accepted, Is.EqualTo(new[] { accepted }));
+        Assert.That(session.Skipped, Is.EqualTo(new[] { skipped }));
+    }
+
+    [Test]
     public async Task ARadioOfATrackFindsStrangersThatSoundLikeIt()
     {
         await using var rig = await TasteRig.CreateAsync();

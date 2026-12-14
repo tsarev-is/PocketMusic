@@ -317,7 +317,7 @@ public sealed partial class DiscoveryShelf
             return null;
         }
 
-        var chosen = releases.Where(r => !pool.IsUnwelcome(r.Artist) && !pool.IsOwned(r.Artist, r.Title) && !pool.Offered.Contains(ReleaseOffer.BandcampPrefix + r.Id))
+        var chosen = releases.Where(r => Suitable(r.Track) && !pool.IsUnwelcome(r.Artist) && !pool.IsOwned(r.Artist, r.Title) && !pool.Offered.Contains(ReleaseOffer.BandcampPrefix + r.Id))
             .DistinctBy(r => TextNormalizer.Normalize(r.Artist)).Take(most).Select(release => new ReleaseOffer(0, ReleaseOffer.BandcampPrefix + release.Id, release.Artist, release.Title)
             {
                 Date = release.Date, Url = release.Url, Copy = release.Track, Reason = new Explanation(ExplanationKind.NewInStyle, null, release.Artist, style),
@@ -351,7 +351,7 @@ public sealed partial class DiscoveryShelf
             try
             {
                 var copies = (await source.FindTracksAsync(artist.Artist, run.Intent, run.Token).ConfigureAwait(false)).Where(r =>
-                    !r.ArtistIsChannel && r.Restriction == SourceRestriction.None && r.StreamAvailable != false && RecordingMatcher.ArtistSimilarity([artist.Artist], r.Artists) >= SameArtist);
+                    Suitable(r) && !r.ArtistIsChannel && r.Restriction == SourceRestriction.None && r.StreamAvailable != false && RecordingMatcher.ArtistSimilarity([artist.Artist], r.Artists) >= SameArtist);
                 if ((original ? copies.FirstOrDefault(IsOriginal) : copies.FirstOrDefault()) is { } copy)
                 {
                     return (copy, false);
@@ -379,6 +379,14 @@ public sealed partial class DiscoveryShelf
         }
 
         return (null, everyoneAnswered);
+    }
+
+    // A preview of an unfamiliar artist has no hearts or repeat listens to justify an exception.
+    private static bool Suitable(RawResult copy)
+    {
+        var title = TextNormalizer.Normalize(copy.Title);
+        return !RecommendationFilter.Filler(title, copy.Title, copy.DurationMs ?? 0)
+            && RecommendationFilter.InstrumentalOf(title, "unknown", copy.Album) is null;
     }
 
     // A live take or a remix does not tell how the artist sounds.

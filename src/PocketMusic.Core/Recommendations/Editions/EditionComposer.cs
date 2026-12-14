@@ -27,6 +27,8 @@ internal sealed record EditionPick(DraftRow Row, IReadOnlyList<long> Artists, lo
     /// It is outside the collection: at least half of the smaller share of a mix, while there are such candidates.
     /// </summary>
     internal bool Network => NetworkTracks.NetworkTrackIds.IsNetwork(Row.RecordingId);
+
+    internal bool Opener { get; init; }
 }
 
 /// <summary>
@@ -195,16 +197,21 @@ internal static class EditionComposer
         var albums = new Dictionary<long, int>();
         var result = new List<EditionPick>();
         var half = Math.Min(rules.PerArtist, count / 2 + count % 2);
-        var apart = true;
+        // The fixed quota assumes a full edition. Start at a fifth of the planned length, then use
+        // tracks left over from the best represented artists only if the others cannot fill the list.
+        var firstLimit = rules.PerArtist == int.MaxValue ? half : Math.Min(half, Diversifier.ArtistLimit(count));
+        var limits = Enumerable.Range(firstLimit, half - firstLimit + 1).Append(rules.PerArtist).Distinct();
+        var limit = firstLimit;
         var kept = 0;
         var order = Enumerable.Range(0, ranked.Count).OrderBy(i => freshFirst && ranked[i].Repeated).ToArray();
         if (rules.LessPlayedShare is not { } share)
         {
             var left = repeats;
             var taken = new bool[ranked.Count];
-            foreach (var pass in (bool[])[true, false])
+            foreach (var pass in limits)
             {
-                apart = pass;
+                if (result.Count == count) break;
+                limit = pass;
                 for (var n = 0; n < order.Length && result.Count < count; n++)
                 {
                     var (i, pick) = (order[n], ranked[order[n]]);
@@ -216,7 +223,7 @@ internal static class EditionComposer
                     }
                 }
 
-                kept = pass ? result.Count : kept;
+                if (limit <= half) kept = result.Count;
             }
 
             // In the order of the candidates, also the ones that came back.
@@ -230,9 +237,10 @@ internal static class EditionComposer
             order.Select(i => ranked[i]).Where(p => p is { LessPlayed: true, Network: true }).ToList(),
         };
         var own = new[] { repeats - (int)(repeats * share), (int)(repeats * share) };
-        foreach (var pass in (bool[])[true, false])
+        foreach (var pass in limits)
         {
-            apart = pass;
+            if (result.Count == count) break;
+            limit = pass;
             while (result.Count < count)
             {
                 // The place belongs to the less played when their share of the rows so far is behind.
@@ -255,7 +263,7 @@ internal static class EditionComposer
                 }
             }
 
-            kept = pass ? result.Count : kept;
+            if (limit <= half) kept = result.Count;
         }
 
         return (result, kept == result.Count);
@@ -281,7 +289,7 @@ internal static class EditionComposer
             return true;
         }
 
-        bool Fits(EditionPick pick, int? perArtist = null) => !pick.Artists.Any(id => artists.GetValueOrDefault(id) >= (perArtist ?? (apart ? half : rules.PerArtist))) &&
+        bool Fits(EditionPick pick, int? perArtist = null) => !pick.Artists.Any(id => artists.GetValueOrDefault(id) >= (perArtist ?? limit)) &&
             !(pick.Album is { } album && albums.GetValueOrDefault(album) >= rules.PerAlbum);
 
         void Take(EditionPick pick)
@@ -321,15 +329,34 @@ internal static class EditionComposer
     {
         var left = new List<EditionPick>(picks);
         var result = new List<EditionPick>(picks.Count);
-        IReadOnlyList<long> previous = [];
+        var recent = new List<IReadOnlyList<long>>();
         while (left.Count > 0)
         {
-            var heavy = left.SelectMany(p => p.Artists.Distinct()).GroupBy(id => id).Where(g => g.Count() * 2 > left.Count).Select(g => (long?)g.Key)
-                .FirstOrDefault(id => !previous.Contains(id!.Value));
-            var next = left.FindIndex(p => !p.Artists.Any(previous.Contains) && (heavy is null || p.Artists.Contains(heavy.Value)));
-            if (next < 0)
+            var counts = left.SelectMany(p => p.Artists).CountBy(id => id).ToDictionary();
+            // Artists tied for the most remaining tracks each need their own last place.
+            var most = counts.Values.DefaultIfEmpty().Max();
+            var tight = (most - 1) * (Diversifier.ArtistGap + 1) + counts.Values.Count(n => n == most) >= left.Count;
+            var next = -1;
+            var best = (Gap: 0, Urgency: 0);
+            for (var i = 0; i < left.Count; i++)
             {
-                next = left.FindIndex(p => !p.Artists.Any(previous.Contains));
+                if (result.Count == 0 && left[i].Opener)
+                {
+                    next = i;
+                    break;
+                }
+
+                var artists = left[i].Artists;
+                var gap = Math.Min(Diversifier.ArtistGap, Diversifier.Gap(recent, artists));
+                if (gap == 0) continue;
+
+                // Use the last safe place for an artist before its remaining tracks would bunch up at the end.
+                var urgency = tight ? artists.Select(id => counts[id]).DefaultIfEmpty().Max() : 0;
+                if ((gap, urgency).CompareTo(best) > 0)
+                {
+                    next = i;
+                    best = (gap, urgency);
+                }
             }
 
             if (next < 0)
@@ -337,7 +364,7 @@ internal static class EditionComposer
                 return (Even(picks), false);
             }
 
-            previous = left[next].Artists;
+            recent.Add(left[next].Artists);
             result.Add(left[next]);
             left.RemoveAt(next);
         }

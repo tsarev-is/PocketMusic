@@ -63,7 +63,7 @@ public sealed class TrackRow : TemplatedControl
     public IHaptics? Haptics { get; set; } = Ui.Service<IHaptics>();
 
     /// <summary>
-    /// Gets or sets the system areas excluded from swipe recognition.
+    /// Gets or sets the areas of the window where a swipe does not begin.
     /// </summary>
     public IGestureExclusion? Exclusion { get; set; }
 
@@ -483,8 +483,10 @@ public sealed class TrackRow : TemplatedControl
             holdTimer.Interval = holdTime;
             holdTimer.Start();
         }
-        if (CanSwipeRight || leftAction is not null)
-            swipe.Start(origin.X, origin.Y, Bounds.Width, Exclusion, CanSwipeRight, leftAction is not null);
+        // The areas of the system are those of the window, the swipe is measured in the row.
+        var inWindow = args.GetPosition(TopLevel.GetTopLevel(this));
+        if ((CanSwipeRight || leftAction is not null) && Exclusion?.Contains(inWindow.X, inWindow.Y) != true)
+            swipe.Start(origin.X, origin.Y, Bounds.Width, null, CanSwipeRight, leftAction is not null);
     }
 
     private void OnHold(object? sender, EventArgs args)

@@ -131,7 +131,7 @@ public sealed class NetworkTrackRow : Grid
         _status.IsVisible = false;
 
         // Keep the ownership and length together, clear of the title.
-        var face = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12, Margin = new Thickness(16, 4, 0, 4), IsHitTestVisible = false };
+        var face = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12, Margin = new Thickness(16, 7, 0, 7), IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(face, AccessibilityView.Raw);
         face.Place(Cover, 0);
         face.Place(texts, 1);

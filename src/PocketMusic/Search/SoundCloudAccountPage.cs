@@ -600,7 +600,7 @@ public sealed class SoundCloudAccountView : Grid
     private SnackbarQueue? Messages => _shell?.Snackbars ?? _services.GetService<SnackbarQueue>();
 
     private void Act(TrackCard card, NetworkDownloadState state) =>
-        NetworkTrackMenu.Act(this, card, state, _actions, Messages, PlayAsync, chooseInDownloads: true);
+        NetworkTrackMenu.Act(this, card, state, _actions, Messages, PlayAsync);
 
     private async Task PlayAsync(long track)
     {

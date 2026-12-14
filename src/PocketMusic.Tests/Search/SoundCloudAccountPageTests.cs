@@ -11,13 +11,16 @@ using PocketMusic.Core.Preview;
 using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Preview;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Downloads;
 using PocketMusic.Search;
 using PocketMusic.Shell;
+using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Metadata;
 using PocketMusic.Tests.Shell;
 using PocketMusic.Tests.Sources;
@@ -404,6 +407,57 @@ public sealed class SoundCloudAccountPageTests
         Assert.That(playback.Calls, Is.EqualTo(new[] { "PlayContext(search)" }));
         Assert.That(playback.State.Queue.Entries.Select(e => e.TrackId), Is.EqualTo(new[] { local }), "the local track, not a download");
         window.Close();
+    }
+
+    [AvaloniaTest]
+    public async Task ADownloadOfATrackLeadsToItsRowInTheDownloadsAndAChoiceIsMadeHere()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        await downloads.Coordinator.SetSoundCloudAsync(true);
+        // The tracks of the account above are closed without an account; this one is not.
+        _rig.Web.Route(u => u.AbsolutePath == "/users/" + Account + "/tracks",
+            _ => FakeWeb.JsonAnswer($$"""{"collection":[{{SoundCloudFixtures.Read("track-downloadable.json")}}],"next_href":null}"""));
+        await using var shell = ShellHarness.Create(height: 1600, configureRoots: (h, _) =>
+            h.AddDownloads(new DownloadsViewModel(downloads.Coordinator, h.Navigator, h.Settings, time: downloads.Library.Time)));
+        using var model = shell.Downloads!;
+        using var routes = new ServiceCollection().AddSingleton<INavigator>(shell.Navigator).BuildServiceProvider();
+        using var preview = new PreviewController(shell.Playback, shell.Playback, new Silent(), NullLogger<PreviewController>.Instance);
+        using var network = new NetworkSearchActions(downloads.Coordinator, preview, new WishlistStore(shell.Library.Writer, shell.Library.Time),
+            OnlineRig.Create(shell.Library, new FakeSource()), shell.Snackbars, routes, shell.Library.Time);
+        using var services = new ServiceCollection().AddSingleton(shell.Shell).AddSingleton(shell.Snackbars).AddSingleton(network).BuildServiceProvider();
+        shell.Navigator.Pages.Register<SoundCloudAccountRef>(_ => Model(), m => new SoundCloudAccountView((SoundCloudAccountViewModel)m, services));
+        shell.Shell.SelectTab(TabId.Search);
+        shell.Navigator.Open(new SoundCloudAccountRef(Account, "After The Burial"));
+        shell.View.FinishTransitions();
+        var stack = shell.Shell.SelectedTab.Stack;
+        await Settle((SoundCloudAccountViewModel)stack.Top.ViewModel);
+        shell.Pump();
+        var row = stack.Top.View!.GetVisualDescendants().OfType<NetworkTrackRow>().Single();
+
+        shell.Click(row.Button);
+        await Until(() => shell.Snackbars.Current is not null);
+        Assert.That(shell.Snackbars.Current!.ActionLabel, Is.EqualTo(OnlineSearchTexts.Open));
+        var job = network.JobOf(row.Card)!.Id;
+        Assert.That(row.Button.State, Is.EqualTo(DesignSystem.Controls.DownloadButtonState.Waiting));
+        shell.Click(row.Button);
+        Assert.That(stack.Top.Target, Is.EqualTo(new DownloadsRef(DownloadSegment.Downloads, job)));
+        shell.View.HandleBack();
+        shell.View.FinishTransitions();
+        shell.Pump();
+
+        await downloads.Store.ApplyAsync(job, DownloadTrigger.NeedsChoice, update: j => j with
+        {
+            CandidatesJson = DownloadCandidates.Write([new DownloadCandidate("one", "One", null, null, "SoundCloud", null)]),
+        });
+        await Until(() => row.Button.State == DesignSystem.Controls.DownloadButtonState.Choice);
+        shell.Click(row.Button);
+        Assert.That(stack.Top.Target, Is.TypeOf<SoundCloudAccountRef>());
+        Assert.That(shell.View.Sheets.IsOpen, Is.True);
+    }
+
+    private sealed class Silent : IPreviewStreamResolver
+    {
+        public Task<Core.Playback.PreviewItem> ResolveAsync(NormalizedCopy copy, CancellationToken token) => throw new NotSupportedException();
     }
 
     private async Task<long> IndexAsync(string title, long durationMs)

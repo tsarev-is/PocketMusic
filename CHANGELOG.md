@@ -22,6 +22,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - A track by several artists («A feat. B», «A, B и C») now belongs to each of them: it and its album are on the page of every artist, and the list of artists has no separate row for such a credit. The track still shows the credit as it is written, and names like «Crosby, Stills & Nash» stay whole. The collection you have is sorted out once in the background; its files do not change.
 - Hiding the track that plays starts the next one at once, and the hidden track leaves the queue and its history.
+- Radio, autoplay, smart shuffle, mixes and discoveries spread out tracks by the same artist and skip intros, outros, skits, interludes and tracks under a minute unless you gave them a heart.
+- Empty sections on Home take one line when there is an action you can take and stay hidden otherwise.
+- «Загрузки» with «Желаемое» opens from a button at the top of «Библиотека» instead of a tab of its own. The number on the button counts only what waits for you: errors, choices, sign-ins and copies to check; a dot on «Библиотека» tells about it on the other tabs.
+- After «Скачать» the message has «Открыть», and a touch on the ring of a running download opens it in the list; «Назад» returns to the same results.
 - «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
 - The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
 - A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.
@@ -32,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 
 - Hearts, «Никогда» and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
+- A swipe over a track works on the phone again: the areas of the system gestures were looked up inside the row instead of the window.
+- Saved search results show the tracks that were downloaded or removed since.
 - If a preview fails, the player returns to the saved queue, and rescanning the collection leaves a paused preview in place.
 - The home screen widget shows the station playing and lets you like tracks from the network.
 - Search clears old results as soon as you edit the query and stops offering to download tracks you just saved. Switching album editions now shows the cover and track list for the edition you chose.

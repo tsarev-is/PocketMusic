@@ -3,7 +3,7 @@ using PocketMusic.Search;
 namespace PocketMusic.Shell;
 
 /// <summary>
-/// The tabs of the bottom bar: three of M1 and «Загрузки» of M2.
+/// The tabs of the bottom bar.
 /// </summary>
 public enum TabId
 {
@@ -21,11 +21,6 @@ public enum TabId
     /// «Библиотека».
     /// </summary>
     Library,
-
-    /// <summary>
-    /// «Загрузки».
-    /// </summary>
-    Downloads,
 }
 
 /// <summary>
@@ -48,33 +43,6 @@ public interface ISearchTabRoot : ITabRoot
     /// Focuses the query field, selects the query and raises the keyboard.
     /// </summary>
     void FocusQueryAndSelectAll();
-}
-
-/// <summary>
-/// A tab root with a number on the icon of its tab (the active downloads of «Загрузки»).
-/// </summary>
-public interface ITabBadge
-{
-    /// <summary>
-    /// Gets the number; the circle is hidden at zero.
-    /// </summary>
-    int BadgeCount { get; }
-
-    /// <summary>
-    /// Raised when <see cref="BadgeCount"/> changes.
-    /// </summary>
-    event EventHandler? BadgeCountChanged;
-}
-
-/// <summary>
-/// A tab root that asks the shell to open another tab («Найти музыку» of «Загрузки» opens «Поиск»).
-/// </summary>
-public interface ITabRequests
-{
-    /// <summary>
-    /// Raised when the root asks to open «Поиск» in the mode «Найти и скачать».
-    /// </summary>
-    event EventHandler? FindAndDownloadRequested;
 }
 
 /// <summary>

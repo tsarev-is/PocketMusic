@@ -70,12 +70,12 @@ public sealed class SearchViewTests
         var rig = SearchRig.Start(golden: false, online: library => OnlineRig.Create(library, source), configureRoots: (host, roots) =>
         {
             downloads = new(h.Coordinator, host.Navigator, h.Settings, h.Library.Storage, time: h.Library.Time);
-            Downloads.DownloadsPages.Root(roots, downloads);
+            host.AddDownloads(downloads);
         });
         await using var shell = rig.Harness;
         using var model = downloads!;
         var id = await h.Coordinator.EnqueueAsync(Core.Acquisition.DownloadLinks.Parse("https://youtube.com/@Example")!.Request(true));
-        shell.Click("TabButton.Downloads");
+        shell.OpenDownloads();
         await model.RefreshAsync();
         shell.View.FinishTransitions();
         shell.Pump();

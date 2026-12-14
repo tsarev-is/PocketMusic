@@ -241,14 +241,14 @@ public sealed class FindElsewhereViewTests
         var rig = Start(source, online: false, configureRoots: (shell, roots) =>
         {
             model = new(downloads.Coordinator, shell.Navigator, shell.Settings);
-            DownloadsPages.Root(roots, model);
+            shell.AddDownloads(model);
         });
         await using var shell = rig.Harness;
         var row = new DownloadRowModel(model!);
         var job = new DownloadJob { Kind = DownloadKind.Track, State = DownloadState.Failed, Title = "Creep", Artist = "Radiohead",
             Source = original.Source, SourceId = original.Id };
         row.Update(job, null, false, false, 0, false);
-        shell.Shell.SelectTab(TabId.Downloads);
+        shell.OpenDownloads();
         await model!.ExecuteAsync(row, DownloadAction.OtherSource);
         CheckSearch(rig, source, "Radiohead Creep", SearchChip.Tracks, 1);
         Assert.That(rig.Model.Online!.Tracks.Single().Copies.Last().Raw.Ref, Is.EqualTo(original.Ref));
@@ -263,11 +263,11 @@ public sealed class FindElsewhereViewTests
         row.Update(job with { CandidatesJson = """
             [{"ref":"a","title":"Creep","source":"YouTube Music"},{"ref":"b","title":"Creep","source":"SoundCloud"}]
             """ }, null, false, false, 0, false);
-        shell.Shell.SelectTab(TabId.Downloads);
+        shell.OpenDownloads();
         await model.ExecuteAsync(row, DownloadAction.OtherSource);
         Assert.That(choices, Is.EqualTo(1));
         Assert.That(source.Calls, Has.Count.EqualTo(1));
-        Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Downloads));
+        Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Library));
     }
 
     [TestCase(DownloadKind.Track, "Creep", "Radiohead", "Pablo Honey", "Radiohead Creep", SearchChip.Tracks)]

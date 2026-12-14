@@ -75,7 +75,7 @@ public sealed partial class LibraryScreenTests
         string?[] Order() => h.Get<StackPanel>("HomeSections").Children.Where(c => c.IsVisible).Select(c => c.Name).ToArray();
         var order = Order();
         Assert.That(order, Is.EqualTo(new[] { "HomeRadio", "ContinueSection", "HomeForYou", "HomeRadar", "HomeDiscoveries",
-            "HomeForgotten", "RecentShelf", "FavoritesCard", "HomeArtists" }));
+            "RecentShelf", "FavoritesCard" }));
         var titles = new[] { "Микс 1", "Микс 2", "Микс 3", "Микс 4", "Микс 5", "Микс 6", "На повторе", "Любимое, микс" };
         var cards = Cards(h);
         Assert.That(cards.Select(c => ((EditionState)c.Tag!).Title), Is.EqualTo(titles));
@@ -368,30 +368,25 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
-    public async Task HomeHintsOpenImportAndLibraryArtistsAndLeaveHistoryOnlyHintsWithoutButtons()
+    public async Task HomeKeepsEmptyShelfActionsAndHidesSectionsThatOnlyWaitForHistory()
     {
-        await using var h = StartEditions(home: true, soundModelOffered: true);
+        await using var h = StartEditions(home: true, scale: 1.5, soundModelOffered: true);
         h.Navigator.Pages.Register<HistoryImportRef>(target => target, _ => new Panel());
         var home = ShowHome(h);
-        Assert.That(Texts(home), Does.Contain("Послушайте немного, и здесь появятся миксы"));
-
-        // The two cards with a place of their own stand beside the hint, the first one in sight.
-        var waiting = h.Get<Shelf>("ForYouShelf").GetVisualDescendants().OfType<EditionHintCard>().ToArray();
-        Assert.That(waiting.Select(c => ((EditionList)c.Tag!).Title), Is.EqualTo(new[] { "Настроение недели", "Сейчас подходит" }));
-        Assert.That(h.BoundsInWindow(waiting[0]).X, Is.LessThan(h.Window.Bounds.Width - 48));
+        Assert.That(h.Get<Control>("HomeForgotten").IsVisible, Is.False);
+        Assert.That(h.Get<Control>("HomeArtists").IsVisible, Is.False);
+        foreach (var section in new[] { "HomeForYou", "HomeRadar", "HomeDiscoveries" })
+        {
+            var row = h.Get<Control>(section);
+            Assert.That(row.Bounds.Height, Is.InRange(48, 64));
+            Assert.That(row.GetVisualDescendants().OfType<Button>().Single().Bounds.Height, Is.GreaterThanOrEqualTo(48));
+        }
         h.Click(Button(home, "Импорт истории"));
         Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.InstanceOf<HistoryImportRef>());
         h.Shell.HandleBack();
         h.View.FinishTransitions();
         home = ShowHome(h);
-        Assert.That(Texts(home), Does.Contain("Подпишитесь на исполнителей, чтобы видеть их новинки"));
-        home.Scroller.ScrollToEnd();
-        h.Pump();
-        Assert.That(Texts(home), Does.Contain("Здесь появятся треки, которые вы ещё не слушали")
-            .And.Contain("Появится, когда накопится история за несколько месяцев").And.Contain("Здесь появятся радио ваших исполнителей"));
-        foreach (var name in new[] { "ForgottenShelf", "ArtistsShelf" })
-            Assert.That(Find<Button>(h.Get<Shelf>(name), _ => true), Is.Null);
-        h.Click(Button(h.Get<Shelf>("DiscoveriesShelf"), "Открыть"));
+        h.Click(Button(h.Get<Control>("HomeDiscoveries"), "Открыть"));
         Assert.That(h.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new EditionRef(EditionCatalog.Discoveries.Generator)));
         h.Shell.HandleBack();
         h.View.FinishTransitions();

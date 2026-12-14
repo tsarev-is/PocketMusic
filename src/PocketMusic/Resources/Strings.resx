@@ -2327,8 +2327,6 @@
   <data name="Downloads.ActionSignIn" xml:space="preserve"><value>Sign in</value></data>
   <data name="Downloads.ActionStartAgain" xml:space="preserve"><value>Start again</value></data>
   <data name="Downloads.ActionUpdateExtractor" xml:space="preserve"><value>Update yt-dlp</value></data>
-  <data name="Downloads.ActiveCount.One" xml:space="preserve"><value>active</value></data>
-  <data name="Downloads.ActiveCount.Other" xml:space="preserve"><value>active</value></data>
   <data name="Downloads.AddingToCollection" xml:space="preserve"><value>Adding to the collection</value></data>
   <data name="Downloads.AlbumFormatMismatch" xml:space="preserve"><value>The track format differs from the album format</value></data>
   <data name="Downloads.AlreadyCollected" xml:space="preserve"><value>Already in the collection</value></data>
@@ -2342,6 +2340,7 @@
   <data name="Downloads.ButtonChoiceName" xml:space="preserve"><value>Your choice needed: {0}</value></data>
   <data name="Downloads.ButtonDoneName" xml:space="preserve"><value>Downloaded: {0}</value></data>
   <data name="Downloads.ButtonDownloadName" xml:space="preserve"><value>Download: {0}</value></data>
+  <data name="Downloads.ButtonAttention" xml:space="preserve"><value>Downloads, {0} needing attention</value></data>
   <data name="Downloads.ButtonDownloading" xml:space="preserve"><value>Downloading</value></data>
   <data name="Downloads.ButtonDownloadingName" xml:space="preserve"><value>Downloading: {0}</value></data>
   <data name="Downloads.ButtonPlayName" xml:space="preserve"><value>Play: {0}</value></data>
@@ -2518,6 +2517,7 @@
   <data name="Downloads.MobileText" xml:space="preserve"><value>“Wi-Fi only” is on and the phone is on a mobile network. The download waits for Wi-Fi.</value></data>
   <data name="Downloads.MobileTitle" xml:space="preserve"><value>Download over mobile data?</value></data>
   <data name="Downloads.MobileWait" xml:space="preserve"><value>Wait for Wi-Fi</value></data>
+  <data name="Downloads.TabAttention" xml:space="preserve"><value>{0}, some downloads need attention</value></data>
   <data name="Downloads.WifiOnly" xml:space="preserve"><value>Wi-Fi only</value></data>
   <data name="Downloads.Wishlist" xml:space="preserve"><value>Wishlist</value></data>
   <data name="Downloads.WishlistEmptyText" xml:space="preserve"><value>Add tracks and albums that aren't in your library</value></data>
@@ -2723,7 +2723,6 @@
   <data name="Home.DiscoveriesHint" xml:space="preserve"><value>Tracks you haven't heard yet will appear here</value></data>
   <data name="Home.ForYou" xml:space="preserve"><value>Mixes for you</value></data>
   <data name="Home.ForYouHint" xml:space="preserve"><value>Listen for a while and mixes will appear here</value></data>
-  <data name="Home.ForgottenHint" xml:space="preserve"><value>Appears once you have a few months of history</value></data>
   <data name="Home.MixFailed" xml:space="preserve"><value>Couldn't open the mix</value></data>
   <data name="Home.New" xml:space="preserve"><value>new</value></data>
   <data name="Home.OpenItem" xml:space="preserve"><value>{0} “{1}”, open</value></data>
@@ -2734,7 +2733,6 @@
   <data name="Home.RadioFromCollection" xml:space="preserve"><value>Based on your collection</value></data>
   <data name="Home.RadioFromOne" xml:space="preserve"><value>Based on {0} and others</value></data>
   <data name="Home.RadioFromTwo" xml:space="preserve"><value>Based on {0}, {1} and others</value></data>
-  <data name="Home.RadioHint" xml:space="preserve"><value>Radio of your artists will appear here</value></data>
   <data name="Home.TypeAlbum" xml:space="preserve"><value>Album</value></data>
   <data name="Home.TypeEdition" xml:space="preserve"><value>Mix</value></data>
   <data name="Home.TypePlaylist" xml:space="preserve"><value>Playlist</value></data>

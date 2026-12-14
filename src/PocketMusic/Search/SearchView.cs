@@ -660,11 +660,7 @@ public sealed partial class SearchView : Grid
             Model = new TrackRowModel(track.Title, track.Artist, track.Album, TimeSpan.FromMilliseconds(track.DurationMs),
                 RowVariant.Library, UnavailableReason: track.IsMissing ? Strings.FileMissing : null),
         };
-        if (Ui.Service<ISystemGestureInsets>() is { } insets)
-        {
-            row.Exclusion = new SystemGestureExclusion(insets, () => (Bounds.Width, Bounds.Height));
-        }
-
+        row.Exclusion = WindowGestureZone.Of(this);
         row.ArtworkFallback = ArtworkPlaceholders.ForTrack(track.Id, track.ReleaseId);
         if (track.Cover is not null)
         {
