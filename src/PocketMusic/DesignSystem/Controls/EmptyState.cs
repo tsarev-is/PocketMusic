@@ -2,6 +2,7 @@ using System.Windows.Input;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace PocketMusic.DesignSystem.Controls;
 
@@ -26,12 +27,20 @@ public class EmptyState : StackPanel
         };
         icon.Role(Border.BackgroundProperty, "Surface2");
         Children.Add(icon);
-        if (!string.IsNullOrEmpty(title)) Children.Add(Ui.Text(title, "Headline", 2));
-        if (!string.IsNullOrEmpty(explanation)) Children.Add(Ui.Text(explanation, "Body", 3));
+        if (!string.IsNullOrEmpty(title)) AddText(title, "Headline", 2);
+        if (!string.IsNullOrEmpty(explanation)) AddText(explanation, "Body", 3);
         if (command != null && actionLabel != null)
         {
             AddAction(actionLabel, command, "primary");
         }
+    }
+
+    // The sign, the texts and the buttons stand on one axis, also when a text takes several lines.
+    private void AddText(string text, string style, int lines)
+    {
+        var label = Ui.Text(text, style, lines);
+        label.TextAlignment = TextAlignment.Center;
+        Children.Add(label);
     }
 
     internal Button AddAction(string label, ICommand command, string style = "secondary")

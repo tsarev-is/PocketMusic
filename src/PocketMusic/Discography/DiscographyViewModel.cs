@@ -61,10 +61,19 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
     internal bool Selecting { get; private set; }
     internal bool Estimating { get; private set; }
     internal IReadOnlyList<DiscographyRow> Selected => Rows.Where(r => _selected.Contains(r.Release.Id)).ToList();
-    internal IReadOnlyList<DiscographyRow> Shown => (Options.ByName
-            ? Rows.OrderBy(r => r.Release.Title, StringComparer.CurrentCultureIgnoreCase)
-            : Rows.OrderBy(r => DiscographyMatching.DateSortKey(r.Release.Date), StringComparer.Ordinal).ThenBy(r => r.Release.Title, StringComparer.CurrentCultureIgnoreCase))
-        .Where(r => Catalog?.YouTube == true || Catalog?.Source == SourceIds.Bandcamp || (Options.Types & r.Release.Types) != 0).ToList();
+    internal IReadOnlyList<DiscographyRow> Shown => InOrder()
+        .Where(r => Catalog?.YouTube == true || Catalog?.Source == SourceIds.Bandcamp || (Options.Types & r.Release.Category) != 0).ToList();
+
+    // The releases without a date stand last in both orders of the dates.
+    private IOrderedEnumerable<DiscographyRow> InOrder()
+    {
+        if (Options.ByName)
+            return Rows.OrderBy(r => r.Release.Title, StringComparer.CurrentCultureIgnoreCase);
+        var dated = Rows.OrderBy(r => string.IsNullOrWhiteSpace(r.Release.Date));
+        return (Options.OldestFirst ? dated.ThenBy(r => r.Release.Date, StringComparer.Ordinal) : dated.ThenByDescending(r => r.Release.Date, StringComparer.Ordinal))
+            .ThenBy(r => r.Release.Title, StringComparer.CurrentCultureIgnoreCase);
+    }
+
     internal bool Offline => network?.IsConnected == false;
     internal bool HasMissingAlbums => !LoadingPresence && Catalog?.YouTube == false && Rows.Any(CanAutoSelect);
     internal long Free => downloads.FreeSpace;
@@ -135,19 +144,32 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
                 if (!string.IsNullOrEmpty(artist.NetworkId))
                     await store.SaveOptionsAsync(artist, Options);
             }
-            var result = await catalog.OpenAsync(artist, Options, chooseAgain, token, NetworkPage);
-            token.ThrowIfCancellationRequested();
-            Catalog = result;
-            _jobStates = null;
-            _editionChecks.Clear();
-            Rows = result.Releases.Select(r => Rows.FirstOrDefault(e => e.Release.Id == r.Id) is { } row
-                ? row with { Release = r } : new DiscographyRow(r)).ToList();
+            await foreach (var step in catalog.OpenStepsAsync(artist, Options, chooseAgain, NetworkPage, token))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!step.Completing)
+                {
+                    Show(step);
+                    break;
+                }
+
+                // The releases that are on the page already say more than the beginning of the same catalog.
+                if (Rows.Count > 0 && Catalog is not { Completing: true })
+                    continue;
+                Show(step);
+                Changed();
+                await RefreshLocalAsync(token);
+                await RefreshJobsAsync(token);
+            }
+
             _ready = true;
             Loading = false;
-            LoadingPresence = result.Choices.Count == 0;
+            LoadingPresence = Rows.Count > 0;
             Changed();
-            if (result.Choices.Count > 0)
+            if (Rows.Count == 0)
                 return;
+            if (Selecting)
+                _ = EstimateAsync();
             await RefreshLocalAsync(token, hydrate: true);
             await RefreshJobsAsync(token);
             token.ThrowIfCancellationRequested();
@@ -177,6 +199,33 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         }
     }
 
+    // A release of the next catalog that is on the page under another ID (MusicBrainz took the place of its source) keeps its cover, its
+    // download and its choice. Its tracks are those of the new catalog and are read again.
+    private void Show(ArtistCatalog next)
+    {
+        var known = new Dictionary<string, DiscographyRow>(StringComparer.Ordinal);
+        foreach (var row in Rows)
+            foreach (var id in row.Release.AllIds)
+                known.TryAdd(id, row);
+        var selected = _selected.Count;
+        Catalog = next;
+        _jobStates = null;
+        _editionChecks.Clear();
+        Rows = next.Releases.Select(release =>
+        {
+            if (release.AllIds.Select(id => known.GetValueOrDefault(id)).FirstOrDefault(row => row is not null) is not { } row)
+                return new DiscographyRow(release);
+            if (row.Release.Id == release.Id)
+                return row with { Release = release };
+            foreach (var choice in new[] { _selected, _excludeReviews })
+                if (choice.Remove(row.Release.Id))
+                    choice.Add(release.Id);
+            return new DiscographyRow(release, Job: row.Job, Cover: row.Cover);
+        }).ToList();
+        if (selected > 0)
+            Changed(nameof(Selected));
+    }
+
     internal Task RefreshLocalAsync(CancellationToken token = default, bool hydrate = false,
         bool refreshSelection = false, string? changedGroup = null) =>
         RefreshAsync(async ct =>
@@ -187,6 +236,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
             var titles = owned.Select(a => DiscographyMatching.AlbumKey(a.Title)).ToHashSet(StringComparer.Ordinal);
             var recordings = owned.SelectMany(a => a.Tracks).Select(t => DiscographyMatching.AlbumKey(t.Title)).ToHashSet(StringComparer.Ordinal);
             var resolved = new Dictionary<string, (DiscographyEdition? Edition, EditionPresence? Presence)>();
+            var intent = OutboundIntent.OpenScreen;
             foreach (var row in Rows)
             {
                 ct.ThrowIfCancellationRequested();
@@ -199,7 +249,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
                     await store.SelectedEditionAsync(release.Id) is { } selected && selected != edition.Id;
                 if (changed || edition is null && (hydrate && associated || _editionChecks.Add(release.Id)))
                 {
-                    try { edition = await ResolveEditionAsync(release, hydrate && associated, ct) ?? edition; }
+                    try { edition = await ResolveEditionAsync(release, hydrate && associated, intent, ct) ?? edition; }
                     catch (Exception ex) when (IsReadFailure(ex))
                     {
                         logger.LogInformation("The edition could not be read ({Error}).", ex.GetType().Name);
@@ -282,11 +332,12 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
             await _coverSlots.WaitAsync(token);
             try
             {
-                var release = Rows.FirstOrDefault(r => r.Release.Id == group)?.Release;
+                // The release may stand under another ID by now, when MusicBrainz answered meanwhile.
+                var release = Rows.FirstOrDefault(r => r.Release.AllIds.Contains(group))?.Release;
                 var cover = release is null ? null : await catalog.ReleaseCoverAsync(release, token);
                 token.ThrowIfCancellationRequested();
                 if (cover is not null)
-                    UpdateRows(row => row.Release.Id == group ? row with { Cover = cover } : row);
+                    UpdateRows(row => row.Cover is null && row.Release.AllIds.Contains(group) ? row with { Cover = cover } : row);
             }
             finally
             {
@@ -379,6 +430,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         _estimate = operation;
         var token = operation.Token;
         var attempted = new HashSet<string>(StringComparer.Ordinal);
+        var intent = OutboundIntent.OpenScreen;
         Estimating = true;
         Changed(nameof(Estimating));
         try
@@ -388,7 +440,7 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    if (await ResolveEditionAsync(row.Release, true, token) is not { } edition)
+                    if (await ResolveEditionAsync(row.Release, true, intent, token) is not { } edition)
                         continue;
                     var presence = await downloads.PresenceAsync(edition);
                     token.ThrowIfCancellationRequested();
@@ -413,9 +465,9 @@ internal sealed class DiscographyViewModel(DiscographyArtist artist, Discography
         }
     }
 
-    private async Task<DiscographyEdition?> ResolveEditionAsync(CatalogRelease release, bool fetch, CancellationToken token)
+    private async Task<DiscographyEdition?> ResolveEditionAsync(CatalogRelease release, bool fetch, OutboundIntent intent, CancellationToken token)
     {
-        var editions = await catalog.EditionsAsync(artist, release, Catalog?.ArtistMbid ?? Options.ArtistMbid, fetch, token);
+        var editions = await catalog.EditionsAsync(artist, release, Catalog?.ArtistMbid ?? Options.ArtistMbid, fetch, token, intent);
         return await catalog.SelectedEditionAsync(release, editions);
     }
 

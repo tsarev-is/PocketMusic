@@ -286,4 +286,65 @@ public sealed class CatalogFallbackTests
         Assert.That(catalog.Releases, Is.Empty);
         Assert.That(catalog.MusicBrainzUnavailable, Is.True);
     }
+
+    [Test]
+    public async Task ReleasesOfThePageComeBeforeMusicBrainz_WhichTakesTheirPlaceAndKeepsTheirIds()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Metadata.Network.Route(FakeWeb.Path("/ws/2/release-group"), _ =>
+        {
+            answer.Task.Wait(TimeSpan.FromSeconds(30));
+            return FakeWeb.JsonAnswer("""
+                {"release-group-count":3,"release-groups":[
+                  {"id":"mb-single","title":"Red Alert","primary-type":"Single","first-release-date":"2024-01-01"},
+                  {"id":"mb-album","title":"Red alert","primary-type":"Album","first-release-date":"2024-03-01"},
+                  {"id":"mb-new","title":"Новый","primary-type":"Album"}]}
+                """);
+        });
+        NoChannel(rig);
+        var steps = new List<ArtistCatalog>();
+        await foreach (var step in rig.Catalog.OpenStepsAsync(Dessar, new(CatalogTests.Nirvana), false, Page, default))
+        {
+            steps.Add(step);
+            answer.TrySetResult();
+        }
+
+        Assert.That(steps[0].Completing, Is.True);
+        Assert.That(steps[0].Releases.Select(r => r.Id), Is.EqualTo(Page.Releases.Select(r => r.BrowseId)));
+        var last = steps[^1];
+        Assert.Multiple(() =>
+        {
+            Assert.That(last.Completing, Is.False);
+            Assert.That(last.ArtistMbid, Is.EqualTo(CatalogTests.Nirvana));
+            Assert.That(last.Releases.Single(r => r.Id == "mb-album").Aliases, Is.EqualTo(new[] { "MPREb_red" }), "the album of the same title, not its single");
+            Assert.That(last.Releases.Single(r => r.Id == "mb-single").Aliases, Is.Empty);
+            Assert.That(last.Releases.Select(r => r.Id), Is.EqualTo(new[] { "mb-single", "mb-album", "mb-new" }.Concat(Page.Releases.Skip(1).Select(r => r.BrowseId))));
+            Assert.That(last.Total, Is.EqualTo(last.Releases.Count));
+        });
+    }
+
+    [Test]
+    public async Task MusicBrainzThatTakesLongIsNotWaitedForWithoutAPage()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Metadata.Network.Route(FakeWeb.Path("/ws/2/artist"), _ =>
+        {
+            answer.Task.Wait(TimeSpan.FromSeconds(30));
+            return FakeWeb.JsonAnswer("""{"artists":[]}""");
+        });
+        rig.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal)
+            ? ["""{"entries":[{"id":"UCdessar","title":"Dessar"}]}"""] : ["""{"entries":[{"id":"OLAK5uyRed","title":"Red Alert"}]}"""];
+        var completing = new List<bool>();
+        await foreach (var step in rig.Catalog.OpenStepsAsync(new DiscographyArtist("Dessar"), new(), false, null, default))
+        {
+            Assert.That(step.Releases.Select(r => r.Id), Is.EqualTo(new[] { "OLAK5uyRed" }));
+            completing.Add(step.Completing);
+            answer.TrySetResult();
+        }
+
+        Assert.That(completing, Is.EqualTo(new[] { true, false }));
+        Assert.That(rig.Runtime.Calls, Has.Count.EqualTo(2), "the sources are asked once");
+    }
 }

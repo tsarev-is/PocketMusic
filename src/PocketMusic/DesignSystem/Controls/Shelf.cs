@@ -64,7 +64,7 @@ public sealed class Shelf : StackPanel
     public void SetItems(IEnumerable<Control> items)
     {
         if (cards.Children.Count == 1 && cards.Children[0] is AlbumCard previous) previous.SetWide(false);
-        cards.Children.Arrange(items.ToList());
+        cards.SetChildren(items.ToList());
         IsVisible = cards.Children.Count != 0;
         bool single = cards.Children.Count == 1;
         cards.Classes.Set("single", single);

@@ -142,4 +142,18 @@ public sealed class TextTransformTests
             Assert.That(JaroWinkler.Similarity("abc", "abc"), Is.EqualTo(1));
         });
     }
+
+    [TestCase("creeence", "creedence", 1, true)]
+    [TestCase("beatels", "beatles", 1, true)]
+    [TestCase("clearwatr", "clearwater", 1, true)]
+    [TestCase("danger", "dancer", 1, true)]
+    [TestCase("danger", "dance", 1, false)]
+    [TestCase("creedens", "creedence", 2, true)]
+    [TestCase("creedens", "creedence", 1, false)]
+    [TestCase("", "ab", 1, false)]
+    public void EditDistance_CountsTypingErrors(string a, string b, int errors, bool close)
+    {
+        Assert.That(EditDistance.IsWithin(a, b, errors), Is.EqualTo(close));
+        Assert.That(EditDistance.IsWithin(b, a, errors), Is.EqualTo(close));
+    }
 }

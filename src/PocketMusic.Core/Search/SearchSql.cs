@@ -34,7 +34,8 @@ internal static class SearchSql
     }
 
     /// <summary>
-    /// Finds artists and albums whose names are close to a text.
+    /// Finds artists and albums whose names are close to a text, as a whole or by a word with a typing error: «creeence» is far from
+    /// «Creedence Clearwater Revival» but close to its first word.
     /// </summary>
     /// <param name="connection">
     /// A connection to the library.
@@ -73,8 +74,12 @@ internal static class SearchSql
             }
         }
 
+        var whole = found.Select(f => (f.Kind, f.Id)).ToHashSet();
+        found.AddRange(ByWords(connection, snapshot, text).Where(f => !whole.Contains((f.Kind, f.Id))));
+
+        // Of equally close names the artist goes first: it brings its albums and tracks.
         var builder = new StringBuilder("[");
-        foreach (var (kind, id, similarity) in found.OrderByDescending(f => f.Similarity).ThenBy(f => f.Id).Take(SearchTuning.TypoCandidates))
+        foreach (var (kind, id, similarity) in found.OrderByDescending(f => f.Similarity).ThenBy(f => f.Kind).ThenBy(f => f.Id).Take(SearchTuning.TypoCandidates))
         {
             if (builder.Length > 1)
             {
@@ -92,6 +97,67 @@ internal static class SearchSql
 
         return json;
     }
+
+    // The names that have every word of the query, at least one of them with a typing error. A word some track has is not an error, and
+    // neither is the beginning of one at the end of the query, so a right query brings nothing from here.
+    private static List<(SearchKind Kind, long Id, double Similarity)> ByWords(SqliteConnection connection, NameSnapshot snapshot, string text)
+    {
+        var words = TextNormalizer.Words(text);
+        if (snapshot.Names.Length == 0 || words.All(word => word.Length < SearchTuning.TypoWordMinLength))
+        {
+            return [];
+        }
+
+        Dictionary<int, double>? matches = null;
+        var typo = false;
+        for (var i = 0; i < words.Length && matches is not { Count: 0 }; i++)
+        {
+            var word = words[i];
+            var last = i == words.Length - 1;
+            Dictionary<int, double> found = [];
+            if (IsKnown(connection, word, last))
+            {
+                foreach (var (candidate, names) in snapshot.Words)
+                {
+                    if (last ? candidate.StartsWith(word, StringComparison.Ordinal) : candidate == word)
+                    {
+                        Add(names, 1);
+                    }
+                }
+            }
+            else if (word.Length >= SearchTuning.TypoWordMinLength)
+            {
+                typo = true;
+                var errors = word.Length >= SearchTuning.TypoLongWord ? 2 : 1;
+                foreach (var (candidate, names) in snapshot.Words)
+                {
+                    // People rarely miss the first letter; without this rule many other words are close.
+                    if (candidate[0] == word[0] && EditDistance.IsWithin(word, candidate, errors))
+                    {
+                        Add(names, JaroWinkler.Similarity(word, candidate));
+                    }
+                }
+            }
+
+            matches = matches is null ? found
+                : found.Where(f => matches.ContainsKey(f.Key)).ToDictionary(f => f.Key, f => Math.Min(f.Value, matches[f.Key]));
+
+            void Add(List<int> names, double similarity)
+            {
+                foreach (var name in names)
+                {
+                    found[name] = Math.Max(similarity, found.GetValueOrDefault(name));
+                }
+            }
+        }
+
+        return !typo || matches is null ? []
+            : matches.Select(m => (snapshot.Names[m.Key].Kind, snapshot.Names[m.Key].Id, m.Value * SearchTuning.TypoWordPart)).ToList();
+    }
+
+    private static bool IsKnown(SqliteConnection connection, string word, bool unfinished) => connection.Scalar<long>(
+        "SELECT EXISTS (SELECT 1 FROM track_fts WHERE track_fts MATCH @match)",
+        ("@match", "{title artist album} : \"" + word + "\"" + (unfinished ? "*" : ""))) == 1;
 
     private static NameSnapshot Load(SqliteConnection connection)
     {
@@ -131,5 +197,22 @@ internal static class SearchSql
         public static NameSnapshot Empty { get; } = new("\0", []);
 
         public ConcurrentDictionary<string, string> Results { get; } = new();
+
+        // The names each word is in, made at the first query that needs it.
+        public Dictionary<string, List<int>> Words => _words.Value;
+
+        private readonly Lazy<Dictionary<string, List<int>>> _words = new(() =>
+        {
+            var words = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            for (var i = 0; i < Names.Length; i++)
+            {
+                foreach (var word in TextNormalizer.Words(Names[i].Name).Distinct())
+                {
+                    (words.TryGetValue(word, out var names) ? names : words[word] = []).Add(i);
+                }
+            }
+
+            return words;
+        });
     }
 }

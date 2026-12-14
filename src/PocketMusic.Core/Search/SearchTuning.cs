@@ -77,6 +77,21 @@ public static class SearchTuning
     public const double TypoThreshold = 0.90;
 
     /// <summary>
+    /// Shortest word of a query that is compared with the single words of the names: shorter ones are close to too many other words.
+    /// </summary>
+    public const int TypoWordMinLength = 6;
+
+    /// <summary>
+    /// Length of a word that may have two typing errors instead of one.
+    /// </summary>
+    public const int TypoLongWord = 9;
+
+    /// <summary>
+    /// Part of the similarity of a word that a name found by it gets: a name that is close as a whole goes before.
+    /// </summary>
+    public const double TypoWordPart = 0.9;
+
+    /// <summary>
     /// Most typo candidates.
     /// </summary>
     public const int TypoCandidates = 5;

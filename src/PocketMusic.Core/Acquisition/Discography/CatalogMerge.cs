@@ -15,7 +15,7 @@ namespace PocketMusic.Core.Acquisition.Discography;
 public sealed record SourceCatalog(string Source, IReadOnlyList<CatalogRelease> Releases, bool Failed = false);
 
 /// <summary>
-/// Joins the catalogs of the sources of an artist that MusicBrainz does not know: one
+/// Joins the catalogs of the sources of an artist, and completes them with MusicBrainz when it knows the artist. Between the sources one
 /// release is one card with every source that knows it. Releases are one when their normalized titles are equal, their years at most one
 /// apart and their numbers of tracks at most one apart (each only when both catalogs tell it). Titles that are equal only without «Deluxe»
 /// or «Remastered» are not joined: both are marked «Проверьте издание».
@@ -60,6 +60,48 @@ public static class CatalogMerge
                 g.SelectMany(r => r.KnownSources).Distinct(StringComparer.Ordinal).Count() > 1)
             .SelectMany(g => g).ToHashSet();
         return merged.Select(r => fuzzy.Contains(r) ? r with { CheckEdition = true } : r).ToList();
+    }
+
+    /// <summary>
+    /// Completes the releases the sources gave with the catalog of MusicBrainz: a release group takes the place of the releases with its
+    /// title and keeps their IDs and picture, and a release MusicBrainz does not know stays.
+    /// </summary>
+    /// <param name="musicBrainz">
+    /// The catalog of MusicBrainz.
+    /// </param>
+    /// <param name="shown">
+    /// The releases of the sources.
+    /// </param>
+    /// <returns>
+    /// One catalog.
+    /// </returns>
+    public static ArtistCatalog Complete(ArtistCatalog musicBrainz, IReadOnlyList<CatalogRelease> shown)
+    {
+        var releases = musicBrainz.Releases.ToList();
+        var rest = new List<CatalogRelease>();
+        foreach (var release in shown)
+        {
+            var key = DiscographyMatching.ExactKey(release.Title);
+            // An album and its single often share the title: the group of the same category comes first, then the nearest year.
+            var same = key.Length == 0 ? -1 : Enumerable.Range(0, musicBrainz.Releases.Count)
+                .Where(i => DiscographyMatching.ExactKey(releases[i].Title) == key)
+                .OrderBy(i => (releases[i].Category & release.Category) == 0)
+                .ThenBy(i => Math.Abs((releases[i].Year ?? 0) - (release.Year ?? releases[i].Year ?? 0)))
+                .DefaultIfEmpty(-1).First();
+            if (same < 0)
+            {
+                rest.Add(release);
+                continue;
+            }
+
+            releases[same] = releases[same] with
+            {
+                Aliases = [.. releases[same].Aliases, .. release.AllIds, .. release.Alternates.SelectMany(a => a.AllIds)],
+                CoverUrl = releases[same].CoverUrl ?? release.CoverUrl,
+            };
+        }
+
+        return musicBrainz with { Releases = [.. releases, .. rest], Total = musicBrainz.Total + rest.Count };
     }
 
     /// <summary>

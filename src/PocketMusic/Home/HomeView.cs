@@ -389,7 +389,7 @@ public sealed partial class HomeView : Grid
         }).ToList();
         var left = _resumeTiles.Except(tiles).ToList();
         _resumeTiles = tiles;
-        _continueTiles.Children.Arrange(tiles.Select(tile => tile.View).ToList());
+        _continueTiles.SetChildren(tiles.Select(tile => tile.View).ToList());
         foreach (var tile in left) tile.Cover.Dispose();
     }
 

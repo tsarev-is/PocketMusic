@@ -1262,7 +1262,9 @@
   <data name="Discography.Back" xml:space="preserve"><value>Назад</value></data>
   <data name="Discography.BindFailed" xml:space="preserve"><value>Не удалось связать альбом с изданием</value></data>
   <data name="Discography.ByName" xml:space="preserve"><value>По названию</value></data>
-  <data name="Discography.ByYear" xml:space="preserve"><value>По году</value></data>
+  <data name="Discography.NewestFirst" xml:space="preserve"><value>Сначала новые</value></data>
+  <data name="Discography.OldestFirst" xml:space="preserve"><value>Сначала старые</value></data>
+  <data name="Discography.Completing" xml:space="preserve"><value>Каталог дополняется…</value></data>
   <data name="Discography.Cancel" xml:space="preserve"><value>Отменить</value></data>
   <data name="Discography.CatalogOf" xml:space="preserve"><value>Каталог {0}</value></data>
   <data name="Discography.CatalogYouTubeMusic" xml:space="preserve"><value>Каталог по YouTube Music, может быть неполным</value></data>
@@ -1336,7 +1338,8 @@
   <data name="Discography.SelectionEstimating" xml:space="preserve"><value>Выбрано {0} · Считаем размер… · свободно {1}</value></data>
   <data name="Discography.Shortage" xml:space="preserve"><value>Не хватает ~{0}</value></data>
   <data name="Discography.ShortageReserve" xml:space="preserve"><value>Не хватает ~{0} для запаса</value></data>
-  <data name="Discography.ShowUnofficial" xml:space="preserve"><value>Показывать бутлеги и промо</value></data>
+  <data name="Discography.Unofficial" xml:space="preserve"><value>Бутлеги и промо</value></data>
+  <data name="Discography.Releases" xml:space="preserve"><value>Релизы</value></data>
   <data name="Discography.ShowingCatalog" xml:space="preserve"><value>{0}, показан каталог {1}</value></data>
   <data name="Discography.ShowingCatalogs" xml:space="preserve"><value>{0}, показаны каталоги {1}</value></data>
   <data name="Discography.Sort" xml:space="preserve"><value>Сортировка</value></data>
@@ -1370,7 +1373,6 @@
   <data name="Discography.WhichEditionHint" xml:space="preserve"><value>От издания зависит, каких треков не хватает</value></data>
   <data name="Discography.WifiOnly" xml:space="preserve"><value>Только по Wi-Fi</value></data>
   <data name="Discography.WillSkip" xml:space="preserve"><value>Будет пропущено · издание недоступно</value></data>
-  <data name="Discography.YouTubeMusicReleases" xml:space="preserve"><value>Релизы на YouTube Music</value></data>
   <data name="Discography.YourAlbum" xml:space="preserve"><value>Ваш альбом · {0} · {1}</value></data>
   <data name="ArtistSongs.Title" xml:space="preserve"><value>Ещё треки</value></data>
   <data name="ArtistSongs.Find" xml:space="preserve"><value>Найти другие треки</value></data>
@@ -1815,6 +1817,7 @@
   <data name="Search.ErrorTitle" xml:space="preserve"><value>Не удалось выполнить поиск</value></data>
   <data name="Search.FieldName" xml:space="preserve"><value>Поиск в коллекции</value></data>
   <data name="Search.FindInNetwork" xml:space="preserve"><value>Найти „{0}“ в сети</value></data>
+  <data name="Search.FindQuery" xml:space="preserve"><value>Найти „{0}“</value></data>
   <data name="Search.Folders" xml:space="preserve"><value>Папки</value></data>
   <data name="Search.Genres" xml:space="preserve"><value>Жанры</value></data>
   <data name="Search.InLyrics" xml:space="preserve"><value>В текстах</value></data>

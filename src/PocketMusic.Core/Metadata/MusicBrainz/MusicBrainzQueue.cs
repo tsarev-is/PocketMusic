@@ -21,8 +21,11 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     private Task? _consumer;
     private Task? _shutdown;
 
-    // Until when MusicBrainz asked to slow down (a 503 or 429): no request of any feature is sent before. Only the consumer touches it.
+    // Until when MusicBrainz asked to slow down (a 503 or 429): no request of any feature is sent before. Changed under the lock.
     private DateTimeOffset _cooldownUntil;
+
+    // The requests of open screens behind the one that runs: a pause longer than they may wait ends them at once.
+    private readonly List<Item> _limited = [];
 
     /// <summary>
     /// Creates the queue.
@@ -56,20 +59,33 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     /// Whether a 503 or 429 is repeated in place after its pause. An automatic request passes <see langword="false"/>: it fails at
     /// once and frees the queue, so the work behind it is not held for the pause; the pause still holds every later request.
     /// </param>
+    /// <param name="repeats">
+    /// The time the screen that waits for the answer gives to such pauses, its own and those of the requests before it: a pause that does
+    /// not fit in it ends the request at once. <see langword="null"/> keeps every pause.
+    /// </param>
     /// <returns>
     /// The answer with any status except 503 and 429; the caller disposes it.
     /// </returns>
     /// <exception cref="MetadataUnavailableException">
-    /// There was no answer: no network, a time-out, a 503 of a request that is not repeated, or the repeats ran out.
+    /// There was no answer: no network, a time-out, a 503 of a request that is not repeated, or the repeats or their time ran out.
     /// </exception>
-    public Task<HttpResponseMessage> SendAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken cancellationToken = default, bool repeat = true)
+    public Task<HttpResponseMessage> SendAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken cancellationToken = default, bool repeat = true,
+        Outbound.RepeatAllowance? repeats = null)
     {
         lock (_gate)
         {
             if (_shutdown is not null || cancellationToken.IsCancellationRequested)
                 return Task.FromCanceled<HttpResponseMessage>(cancellationToken.IsCancellationRequested ? cancellationToken : new(true));
 
-            var item = new Item(send, cancellationToken, repeat, Outbound.OutboundIntent.CurrentAutomatic);
+            var item = new Item(send, cancellationToken, repeat, Outbound.OutboundIntent.CurrentAutomatic, repeats);
+            if (repeats is not null)
+            {
+                var pause = _cooldownUntil - _time.GetUtcNow();
+                if (pause > TimeSpan.Zero && !repeats.TryTake(pause))
+                    return Task.FromException<HttpResponseMessage>(Busy());
+                _limited.Add(item);
+            }
+
             var result = item.WaitAsync(_stop.Token);
             _consumer ??= Task.Run(ConsumeAsync);
             if (!_items.Writer.TryWrite(item))
@@ -104,12 +120,41 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
         _stop.Dispose();
     }
 
+    private static MetadataUnavailableException Busy() => new("MusicBrainz asked to slow down for longer than the screen waits.");
+
+    // MusicBrainz asked for a pause: it holds every request, and the waiting requests of open screens it is too long for end now.
+    private void Pause(TimeSpan pause)
+    {
+        List<Item> ended;
+        lock (_gate)
+        {
+            _cooldownUntil = _time.GetUtcNow() + pause;
+            ended = _limited.Where(item => !item.Repeats!.TryTake(pause)).ToList();
+            _limited.RemoveAll(ended.Contains);
+        }
+
+        foreach (var item in ended)
+        {
+            item.Result.TrySetException(Busy());
+        }
+    }
+
     private async Task ConsumeAsync()
     {
         try
         {
             await foreach (var item in _items.Reader.ReadAllAsync(_stop.Token).ConfigureAwait(false))
             {
+                lock (_gate)
+                {
+                    _limited.Remove(item);
+                }
+
+                if (item.Result.Task.IsCompleted)
+                {
+                    continue;
+                }
+
                 try
                 {
                     var response = await RunAsync(item).ConfigureAwait(false);
@@ -176,7 +221,7 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
 
             response.Dispose();
             var pause = _tuning.RetryPauses.Count == 0 ? TimeSpan.Zero : _tuning.RetryPauses[Math.Min(attempt, _tuning.RetryPauses.Count - 1)];
-            _cooldownUntil = _time.GetUtcNow() + pause;
+            Pause(pause);
             if (!item.Repeat)
             {
                 _logger.LogInformation("MusicBrainz answered {Status}; the automatic request waits for a later portion.", (int)response.StatusCode);
@@ -188,12 +233,21 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
                 throw new MetadataUnavailableException("MusicBrainz kept answering " + (int)response.StatusCode + ".");
             }
 
+            if (item.Repeats?.TryTake(pause) == false)
+            {
+                _logger.LogInformation("MusicBrainz answered {Status}; the open screen does not wait for {Pause}.", (int)response.StatusCode, pause);
+                throw Busy();
+            }
+
             _logger.LogInformation("MusicBrainz answered {Status}; the request is repeated after {Pause}.", (int)response.StatusCode, pause);
         }
     }
 
-    private sealed class Item(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken token, bool repeat, Outbound.AutomaticWork? automatic)
+    private sealed class Item(Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken token, bool repeat, Outbound.AutomaticWork? automatic,
+        Outbound.RepeatAllowance? repeats)
     {
+        public Outbound.RepeatAllowance? Repeats { get; } = repeats;
+
         public Outbound.AutomaticWork? Automatic { get; } = automatic;
 
         public bool Repeat { get; } = repeat;
