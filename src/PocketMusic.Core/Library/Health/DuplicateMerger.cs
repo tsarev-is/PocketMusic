@@ -76,8 +76,8 @@ public sealed class DuplicateMerger(LibraryDbWriter writer, LibraryEvents events
 
     private static bool Current(SqliteConnection c, DuplicateCopy copy) => c.Scalar<long>(
         """
-        SELECT count(*) FROM track t JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
-        WHERE t.id = @t AND t.state = 'active' AND f.id = @f AND f.sha256 IS @sha AND f.publish_state = 'published'
+        SELECT count(*) FROM v_track_visible t JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
+        WHERE t.id = @t AND f.id = @f AND f.sha256 IS @sha AND f.publish_state = 'published'
         """, ("@t", copy.TrackId), ("@f", copy.FileId), ("@sha", copy.Sha256)) == 1;
 
     /// <summary>

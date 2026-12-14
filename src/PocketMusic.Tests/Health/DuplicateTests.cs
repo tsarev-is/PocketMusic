@@ -21,6 +21,28 @@ public sealed class DuplicateTests
     public async Task Dispose() => await _library.DisposeAsync();
 
     [Test]
+    public async Task HidingAnAlbumRemovesItsCopiesAndStopsAPendingMerge()
+    {
+        var kept = await _library.TrackAsync("Song", album: "Kept");
+        var other = await _library.TrackAsync("Song", album: "Other");
+        await _library.AnalysedAsync(kept.File, kbps: 320, fingerprint: HealthSupport.Fingerprint(1));
+        await _library.AnalysedAsync(other.File, kbps: 128, fingerprint: HealthSupport.Fingerprint(1));
+        var copies = (await _library.Queries().ReadDuplicatesAsync()).Single().Copies;
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE release SET hidden_at = 1 WHERE title = 'Other'"));
+
+        var groups = await _library.Queries().ReadDuplicatesAsync();
+        var merger = new DuplicateMerger(_library.Writer, _library.Events, new HealthSignals(), _library.Time);
+        var result = await merger.MergeAsync(copies[0], [copies[1]]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(groups, Is.Empty);
+            Assert.That(result.Changed, Is.True);
+            Assert.That(State(other.Track), Is.EqualTo("active"));
+        });
+    }
+
+    [Test]
     public void TheCodecReadsWhatItWritesAndComparesByBits()
     {
         var items = new uint[] { 0, 1, 0x80000000, 0xFFFFFFFF, 0x12345678, 0x12345678, 7 };
