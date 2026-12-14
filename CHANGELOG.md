@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 
+- Search clears old results as soon as you edit the query and stops offering to download tracks you just saved. Switching album editions now shows the cover and track list for the edition you chose.
 - The app froze and was closed by the system when a search had found hundreds of copies and the list of tracks was open. Only the rows around the screen are built now, and the results are sorted and saved in the background.
 - The covers in «Библиотека», in the grids of albums, artists and playlists and in «Недавно добавленные» on Home no longer blink after every downloaded track: only what changed is built anew.
 - The page of an artist of the collection no longer jumps under the finger and has no empty space above the picture.
