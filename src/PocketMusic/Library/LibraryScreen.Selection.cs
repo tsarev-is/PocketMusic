@@ -24,7 +24,7 @@ public sealed partial class LibraryScreen
         var check = new CheckBox
         {
             Content = label,
-            IsChecked = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(row.Id)),
+            IsChecked = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(model.SelectionId(row))),
             IsEnabled = !disabled,
             MinHeight = 64,
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -38,7 +38,7 @@ public sealed partial class LibraryScreen
             {
                 if (check.IsChecked == true) picked.Add(row.Id); else picked.Remove(row.Id);
             }
-            else model.Selection.Toggle(row.Id);
+            else model.Selection.Toggle(model.SelectionId(row));
             BuildBottom(model.MakeSpec(), totals);
         };
         return check;
@@ -101,13 +101,13 @@ public sealed partial class LibraryScreen
         {
             var page = await source.GetPageAsync(i / 200 * 200);
             if (source != main || !model.Selecting) return;
-            if (i % 200 < page.Count) model.Selection.Include(page[i % 200].Id);
+            if (i % 200 < page.Count) model.Selection.Include(model.SelectionId(page[i % 200]));
         }
         syncingChecks = true;
         try
         {
             foreach (var check in list.GetVisualDescendants().OfType<CheckBox>())
-                if (check.Tag is ListRow row) check.IsChecked = model.Selection.Contains(row.Id);
+                if (check.Tag is ListRow row) check.IsChecked = model.Selection.Contains(model.SelectionId(row));
         }
         finally { syncingChecks = false; }
         BuildBottom(model.MakeSpec(), totals);
@@ -136,7 +136,7 @@ public sealed partial class LibraryScreen
             buttons.Children.Add(Ui.Button(Strings.LibMore, () =>
             {
                 var more = new List<LibraryAction> { LibraryAction.Next, LibraryAction.Like };
-                if (spec.Playlist != null && !model.Smart && !model.Generated) more.Add(LibraryAction.Remove);
+                if (model.EditablePlaylist) more.Add(LibraryAction.Remove);
                 more.AddRange([LibraryAction.Hide, LibraryAction.Trash]);
                 actions.Menu(Strings.LibMore, "", [more.Select(action => actions.Item(action, () => ApplySelection(action)))]);
             }));
@@ -152,10 +152,24 @@ public sealed partial class LibraryScreen
         if (main == null) return;
         var spec = model.MakeSpec();
         var playable = action is LibraryAction.Play or LibraryAction.Append or LibraryAction.Next;
-        var ids = (await main.IdsAsync(playable)).Where(model.Selection.Contains).ToList();
-        if (spec.Section == Section.Albums)
-            ids = await actions.Catalogue.TrackIdsForAlbumsAsync(ids, playable);
-        await actions.BatchAsync(action, ids, model);
+        if (model.EditablePlaylist && spec.Playlist is long playlist)
+        {
+            var selected = (await main.EntriesAsync(playable)).Where(item => model.Selection.Contains(item.Entry));
+            if (action == LibraryAction.Remove)
+                await actions.RemoveEntriesAsync(playlist, selected.Select(item => item.Entry).ToList());
+            else
+            {
+                var tracks = selected.Select(item => item.Track).Where(id => id > 0);
+                await actions.BatchAsync(action, (playable ? tracks : tracks.Distinct()).ToList(), model);
+            }
+        }
+        else
+        {
+            var ids = (await main.IdsAsync(playable)).Where(model.Selection.Contains).ToList();
+            if (spec.Section == Section.Albums)
+                ids = await actions.Catalogue.TrackIdsForAlbumsAsync(ids, playable);
+            await actions.BatchAsync(action, ids, model);
+        }
         model.Selection.Clear(); model.Selecting = false; BuildTop(); Reload();
     }
 }

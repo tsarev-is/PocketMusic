@@ -144,10 +144,11 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, T
         "SELECT id" + sql.From + (playable ? " WHERE status='visible'" : "") + sql.Order, r => r.GetInt64(0), sql.Parameters));
 
     /// <summary>
-    /// Reads the playable tracks of a playlist in display order with the stable IDs of their entries: one track may stand in it twice.
+    /// Reads playlist entries in display order. Unmatched imports have a negative track ID.
     /// </summary>
-    internal Task<List<(long Track, long Entry)>> EntriesAsync() => ReadAsync((c, sql) => c.Query(
-        "SELECT id,entry_id" + sql.From + " WHERE status='visible'" + sql.Order, r => (r.GetInt64(0), r.GetInt64(1)), sql.Parameters));
+    public Task<List<(long Track, long Entry)>> EntriesAsync(bool playableOnly = true) => ReadAsync((c, sql) => c.Query(
+        "SELECT id,entry_id" + sql.From + (playableOnly ? " WHERE status='visible'" : "") + sql.Order,
+        r => (r.GetInt64(0), r.GetInt64(1)), sql.Parameters));
 }
 
 /// <summary>

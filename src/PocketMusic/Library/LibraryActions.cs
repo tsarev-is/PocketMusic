@@ -331,7 +331,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
 
     internal Task PlayQueueAsync(QueueContext queue) => playback.PlayContext(queue);
 
-    private (long Track, ListSpec Spec, string Title)? lyricsOrigin;
+    private (long Track, ListSpec Spec, string Title, long? Entry)? lyricsOrigin;
 
     /// <summary>
     /// Starts a track from a line of its lyrics (the lyrics screen of a track that does not play): in the list the menu «Текст»
@@ -340,7 +340,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal async Task PlayFromLineAsync(long trackId, long positionMs)
     {
         // The position goes with the queue: a seek sent after it is lost when the previous queue had played to its end.
-        var started = lyricsOrigin is { } origin && origin.Track == trackId && await PlayAsync(origin.Spec, origin.Title, trackId, startPositionMs: positionMs);
+        var started = lyricsOrigin is { } origin && origin.Track == trackId && await PlayAsync(origin.Spec, origin.Title, trackId, startPositionMs: positionMs, startEntry: origin.Entry);
         if (!started)
         {
             var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
@@ -349,14 +349,25 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     }
 
     internal async Task<bool> PlayAsync(ListSpec spec, string title, long? start = null, bool shuffle = false, bool replace = false,
-        long startPositionMs = 0, QueueOrder order = QueueOrder.Owner)
+        long startPositionMs = 0, QueueOrder order = QueueOrder.Owner, long? startEntry = null)
     {
-        var ids = await catalogue.List(spec).IdsAsync(true);
-        if (spec.Section == Section.Albums)
-            ids = await catalogue.TrackIdsForAlbumsAsync(ids, playableOnly: true);
-        if (ids.Count == 0) return false;
-        var index = start == null ? 0 : ids.IndexOf(start.Value);
-        if (index < 0) return false;
+        var source = catalogue.List(spec);
+        List<long> ids;
+        int index;
+        if (spec.Playlist != null && startEntry is long entry)
+        {
+            var entries = await source.EntriesAsync();
+            index = entries.FindIndex(item => item.Entry == entry);
+            ids = entries.Select(item => item.Track).ToList();
+        }
+        else
+        {
+            ids = await source.IdsAsync(true);
+            if (spec.Section == Section.Albums)
+                ids = await catalogue.TrackIdsForAlbumsAsync(ids, playableOnly: true);
+            index = start == null ? 0 : ids.IndexOf(start.Value);
+        }
+        if (ids.Count == 0 || index < 0) return false;
         var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs), Order: order);
         if (spec.Playlist is { } list && recommendations is not null && await recommendations.Exposures.EditionAsync(list, ids) is { } edition)
             context = context with { ListId = edition.ListId, ListRows = edition.Rows };
@@ -375,7 +386,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             case Play:
             case Shuffle:
             case Replace:
-                await PlayAsync(spec, row.Title, track ? row.Id : null, action == Shuffle, action == Replace);
+                await PlayAsync(spec, row.Title, track ? row.Id : null, action == Shuffle, action == Replace, startEntry: row.PlaylistEntryId);
                 return;
             case LibraryAction.Radio:
                 if (radio is not null && row.Kind is (Section.Tracks or Section.Artists or Section.Albums or Section.Playlists))
@@ -426,7 +437,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             case Details: (Shell?.NowPlaying as ITrackDetailsPresenter)?.Show(row.Id); return;
             case Lyrics:
                 // A touch on a line of a track that does not play starts it in the list this menu was opened from.
-                lyricsOrigin = (row.Id, spec, row.Title);
+                lyricsOrigin = (row.Id, spec, row.Title, row.PlaylistEntryId);
                 Open(new TrackLyricsRef(row.Id));
                 return;
             case HideOthers:
@@ -456,7 +467,10 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             case RemoveMissing:
                 Notice(Strings.LibRemovedFromLibrary, await commands.ChangeVisibilityAsync([row.Id], true));
                 return;
-            case Remove: await BatchAsync(Remove, [row.Id], model, row); return;
+            case Remove:
+                if (spec.Playlist is long ownerId && row.PlaylistEntryId is long entryId)
+                    await RemoveEntriesAsync(ownerId, [entryId]);
+                return;
             case LibraryAction.Pin:
                 var pinned = await pins.PinAsync(PinOf(row));
                 if (pinned == PinResult.PinLimitReached)
@@ -583,14 +597,16 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 else if (ids.Count > 1) label = action == Hide ? Counted("Library.TracksHidden", ids.Count) : label + " " + Nouns.Track.Count(ids.Count);
                 Notice(label, undo);
                 break;
-            case Remove when model?.Target is PlaylistRef p:
-                var owner = await ObjectAsync(p);
-                var removed = row?.PlaylistEntryId is long entry
-                    ? await playlists.RemoveEntriesAsync(p.PlaylistId, [entry])
-                    : await playlists.RemoveAsync(p.PlaylistId, ids);
-                Notice(ids.Count == 1 ? string.Format(Strings.LibRemovedFromPlaylist, owner?.Title) : string.Format(Strings.LibTracksRemovedFromPlaylist, Nouns.Track.Count(ids.Count), owner?.Title), removed);
-                break;
         }
+    }
+
+    internal async Task RemoveEntriesAsync(long playlist, IReadOnlyCollection<long> entries)
+    {
+        if (entries.Count == 0) return;
+        var owner = await ObjectAsync(new PlaylistRef(playlist));
+        var undo = await playlists.RemoveEntriesAsync(playlist, entries);
+        Notice(entries.Count == 1 ? string.Format(Strings.LibRemovedFromPlaylist, owner?.Title)
+            : string.Format(Strings.LibTracksRemovedFromPlaylist, Nouns.Track.Count(entries.Count), owner?.Title), undo);
     }
 
     internal void Choices(string title, IEnumerable<(string Label, Action Choose)> choices)

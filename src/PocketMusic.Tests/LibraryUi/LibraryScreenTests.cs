@@ -1059,7 +1059,7 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => Screen(h).Model.Target is PlaylistRef);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Добавлено 3 трека в „Вечер“"));
         var model = Screen(h).Model;
-        await actions.BatchAsync(LibraryAction.Remove, [2, 3, 4], model);
+        await actions.RemoveEntriesAsync(id, (await actions.Playlists.ItemsAsync(id)).Skip(1).Select(item => item.EntryId).ToList());
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Убрано 3 трека из „Вечер“"));
         h.Snackbars.Activate(h.Snackbars.Current);
         ShellHarness.PumpUntil(() => actions.Playlists.ItemsAsync(id).GetAwaiter().GetResult().Count == 4);
