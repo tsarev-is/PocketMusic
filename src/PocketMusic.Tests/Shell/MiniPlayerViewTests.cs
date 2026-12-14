@@ -349,6 +349,30 @@ public sealed class MiniPlayerViewTests
     }
 
     [AvaloniaTest]
+    public void PreviewErrorsReachThePreviewControllerWithoutAQueueSnackbar()
+    {
+        var playback = new CoordinatorPlayback(3);
+        playback.StartAlbum(1);
+        playback.Player.PositionMs = 12_000;
+        using var session = new PlaybackSession(playback, new MemoryTrackInfo(playback.Catalogue), playback.Clock);
+        using var snackbars = new SnackbarQueue(playback.Clock, new DesignBehaviorTests.Timeout());
+        using var presenter = new PlaybackMessagePresenter(session, snackbars);
+        var notices = new List<PlaybackMessageKind>();
+        playback.Message += (_, message) => notices.Add(message.Kind);
+
+        foreach (var issue in new[] { PlaybackIssue.StreamExpired, PlaybackIssue.StreamRestricted, PlaybackIssue.DecodeFailed })
+        {
+            playback.Engine.StartPreview(new("copy", "https://stream.example/a", new Dictionary<string, string>(), "Preview", null, null));
+            playback.Engine.OnPlayerError(issue);
+            Assert.That(playback.Engine.IsPreviewing, Is.EqualTo(issue == PlaybackIssue.StreamExpired));
+            Assert.That(snackbars.Current, Is.Null);
+        }
+
+        Assert.That(notices, Is.EqualTo(new[] { PlaybackMessageKind.PreviewStreamExpired, PlaybackMessageKind.PreviewRestricted, PlaybackMessageKind.PreviewFailed }));
+        Assert.That((playback.State.Queue.Current!.TrackId, playback.PositionMs), Is.EqualTo((2L, 12_000L)));
+    }
+
+    [AvaloniaTest]
     public void ARestoredQueueWithNoFileLeft_OffersTheRescan_WhenTheScreenComesUp()
     {
         var earlier = new CoordinatorPlayback(3);
