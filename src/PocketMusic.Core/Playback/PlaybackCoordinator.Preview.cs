@@ -12,7 +12,7 @@ public sealed partial class PlaybackCoordinator
 {
     private PreviewSession? _preview;
 
-    private sealed record PreviewSession(PreviewItem Item, long PositionMs, bool WasPlaying)
+    private sealed record PreviewSession(PreviewItem Item, long PositionMs, bool WasPlaying, PlaybackQueue Queue, bool Ended)
     {
         public PreviewInfo Info => new(Item.Ref, Item.Title, Item.Artist, Item.DurationMs);
     }
@@ -54,7 +54,7 @@ public sealed partial class PlaybackCoordinator
                 _journal.Stopped(StopReason.Stop, position);
             _position = position;
             Save(writeQueue: true);
-            _preview = new PreviewSession(item, position, playing);
+            _preview = new PreviewSession(item, position, playing, _queue, _ended);
             _window = PlaybackWindow.Empty;
             _reportedSeeks.Clear();
             Fire(_previewMarker?.SetAsync(position, playing));
@@ -108,8 +108,9 @@ public sealed partial class PlaybackCoordinator
         Fire(_previewMarker?.ClearAsync());
         if (restore)
         {
-            StartCurrent(session.PositionMs, session.WasPlaying && _player.WantsPlayback);
-            Save();
+            StartCurrent(session.PositionMs, !session.Ended && session.WasPlaying && _player.WantsPlayback);
+            _ended |= session.Ended && _queue.Current is not null;
+            Save(writeQueue: _queue != session.Queue, skipResumePoint: session.Ended);
         }
         else
         {

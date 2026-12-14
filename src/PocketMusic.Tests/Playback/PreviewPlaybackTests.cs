@@ -74,6 +74,23 @@ public sealed class PreviewPlaybackTests
     }
 
     [Test]
+    public void HidingTheLastTrackDuringAPreviewLeavesTheShorterQueueStopped()
+    {
+        var rig = new Rig();
+        rig.StartAlbum(2);
+        rig.Engine.StartPreview(Stream);
+
+        rig.Engine.OnLibraryChange(new([3], LibraryChangeKind.Hidden));
+        Assert.That(rig.Player.IsPlaying, Is.True);
+        rig.Engine.OnEnded();
+
+        Assert.That(rig.Player.WantsPlayback, Is.False);
+        Assert.That(rig.Store.Last.Ended, Is.True);
+        Assert.That(rig.Store.SavedQueue.Entries.Select(entry => entry.TrackId), Is.EqualTo(new[] { 1L, 2L }));
+        Assert.That(rig.Engine.State.Queue, Is.EqualTo(rig.Store.SavedQueue));
+    }
+
+    [Test]
     public void RepeatOne_DoesNotLoopTheFragmentAndComesBackWithTheQueue()
     {
         var rig = new Rig();
@@ -508,6 +525,8 @@ public sealed class PreviewPlaybackTests
     {
         public PlaybackSnapshot Last { get; private set; } = PlaybackSnapshot.Empty;
 
+        public PlaybackQueue SavedQueue { get; private set; } = PlaybackQueue.Empty;
+
         public int Writes { get; private set; }
 
         public Task<PlaybackSnapshot> ReadAsync() => Task.FromResult(Last);
@@ -516,6 +535,8 @@ public sealed class PreviewPlaybackTests
         {
             Writes++;
             Last = snapshot;
+            if (writeQueue)
+                SavedQueue = snapshot.Queue;
             return Task.CompletedTask;
         }
     }
