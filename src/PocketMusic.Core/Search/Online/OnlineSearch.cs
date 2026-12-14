@@ -463,6 +463,33 @@ public sealed class OnlineSearch(
         return results with { Artists = artists };
     }
 
+    /// <summary>
+    /// Compares the tracks of saved results with the collection again: since they were saved, tracks were downloaded or removed.
+    /// </summary>
+    /// <param name="results">
+    /// The saved results.
+    /// </param>
+    /// <returns>
+    /// The results with the marks of today.
+    /// </returns>
+    public async Task<OnlineResults> RefreshOwnedTracksAsync(OnlineResults results)
+    {
+        if (results.Tracks.Count == 0)
+            return results;
+        var copies = results.Tracks.SelectMany(card => card.Alternatives.Prepend(card.Primary)).DistinctBy(copy => copy.Ref).ToList();
+        if (await SafeAsync<Dictionary<string, OwnedMark>?>(async () => await collection.TracksAsync(copies, default).ConfigureAwait(false), null)
+            .ConfigureAwait(false) is not { } marks)
+            return results;
+        return results with
+        {
+            Tracks = [.. results.Tracks.Select(card => card with
+            {
+                Owned = card.Alternatives.Prepend(card.Primary).Select(copy => marks.GetValueOrDefault(copy.Ref)).FirstOrDefault(mark => mark is not null)
+                    ?? OwnedMark.None,
+            })],
+        };
+    }
+
     private async Task<T> SafeAsync<T>(Func<Task<T>> work, T fallback)
     {
         try

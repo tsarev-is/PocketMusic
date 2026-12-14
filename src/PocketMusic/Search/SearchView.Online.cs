@@ -437,8 +437,11 @@ public sealed partial class SearchView
         host.Show(new BottomSheet(heading, body));
     }
 
+    // A list of tracks or artists has no albums to filter. A filter that is on can be switched off everywhere.
+    private bool FiltersAlbums => _model.Filter.FullAlbumOnly || _model.Chip is not (SearchChip.Tracks or SearchChip.Artists);
+
     private string FiltersVersion(OnlineResults results) =>
-        $"{_model.Filter}|{string.Join(',', ResultFilter.SourcesOf(results))}|{string.Join(',', ResultFilter.FormatsOf(results))}|{results.Albums.Any(a => a.Total is > 0)}";
+        $"{_model.Filter}|{FiltersAlbums}|{string.Join(',', ResultFilter.SourcesOf(results))}|{string.Join(',', ResultFilter.FormatsOf(results))}|{results.Albums.Any(a => a.Total is > 0)}";
 
     // The chips of the filters: a press on «Источник» or «Формат» opens the list of what the results have; «Только полный альбом» toggles;
     // «Сбросить» is there only when something is chosen. Nothing is sent.
@@ -447,7 +450,7 @@ public sealed partial class SearchView
         var filter = _model.Filter;
         var source = new Chip(OnlineSearchTexts.FilterSource) { Name = "FilterSource" };
         var format = new Chip(OnlineSearchTexts.FilterFormat) { Name = "FilterFormat" };
-        var full = new Chip(OnlineSearchTexts.FilterFullAlbum, filter.FullAlbumOnly) { Name = "FilterFullAlbum" };
+        var full = new Chip(OnlineSearchTexts.FilterFullAlbum, filter.FullAlbumOnly) { Name = "FilterFullAlbum", IsVisible = FiltersAlbums };
         var reset = new Chip(OnlineSearchTexts.FilterReset) { Name = "FilterReset", IsVisible = filter.Active };
         Dropdown(source, filter.Source is { } chosen ? OnlineSearchTexts.FilterSource + ": " + _model.SourceName(chosen) : OnlineSearchTexts.FilterSource,
             filter.Source is not null);
@@ -690,6 +693,9 @@ public sealed partial class SearchView
         return OnlineSection(title, [list], chip, more);
     }
 
+    // The rows of a section stand without gaps of the panel: the heading keeps its own distance to the first one.
+    private static readonly Thickness HeadingMargin = new(16, 0, 16, 6);
+
     // One panel per section, kept: its heading stays (it changes only when «Показать все» appears) and its rows are brought in line with the snapshot.
     private StackPanel OnlineSection(string title, IEnumerable<Control> rows, SearchChip chip, bool more)
     {
@@ -698,12 +704,14 @@ public sealed partial class SearchView
         {
             section = Section(title, more ? title : null, chip);
             section.Spacing = 0;
+            section.Children[0].Margin = HeadingMargin;
             _onlineSections[title] = section;
             _onlineMore[title] = more;
         }
         else if (_onlineMore[title] != more)
         {
             section.Children[0] = Heading(title, more ? title : null, more ? () => Run(() => _model.SelectChipAsync(chip)) : null);
+            section.Children[0].Margin = HeadingMargin;
             _onlineMore[title] = more;
         }
 

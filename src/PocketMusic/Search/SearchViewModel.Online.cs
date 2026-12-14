@@ -725,7 +725,7 @@ public sealed partial class SearchViewModel
             var results = ResultsFor(saved.Query, saved.Results);
             if (results is not null && _onlineSearch is { } search)
             {
-                results = await search.RestoreArtistArtworkAsync(results);
+                results = await search.RefreshOwnedTracksAsync(await search.RestoreArtistArtworkAsync(results));
                 if (_ownerTyped || !InOnline || Query.Length > 0)
                     return;
             }

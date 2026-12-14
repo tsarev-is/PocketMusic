@@ -101,11 +101,7 @@ public sealed class RecapView : UserControl
         _through.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         _page = new DockPanel { Name = "RecapPage", IsVisible = false, Children = { bottom, _pager } };
         Content = SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _page, _state } }, subtitle: _through);
-        if (Ui.Service<ISystemGestureInsets>() is { } insets)
-        {
-            _pager.Exclusion = new SystemGestureExclusion(insets, () => TopLevel.GetTopLevel(this) is { } top ? (top.Bounds.Width, top.Bounds.Height) : (Bounds.Width, Bounds.Height));
-        }
-
+        _pager.Exclusion = WindowGestureZone.Of(this);
         _pager.IndexChanged += () => model.Moved(_pager.Index);
         ViewLifetime.Observe(this, model, _ => Render());
         ViewLifetime.While(this, model.Activate, model.Deactivate);

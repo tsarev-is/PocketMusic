@@ -434,6 +434,20 @@ public sealed class ResultModelTests
     }
 
     [Test]
+    public async Task SavedResultsSayWhatWasDownloadedOrRemovedSince()
+    {
+        var source = new FakeSource { Results = _ => [Raws.Track("a", "Группа крови", "Кино", durationMs: 285_000)] };
+        var search = OnlineRig.Create(_library, source);
+        var results = await OnlineRig.RunAsync(search, "кино");
+        Assert.That(results.Tracks.Single().Owned.State, Is.EqualTo(OwnedState.No));
+        await AddAsync("Кино", "Группа крови", "Группа крови", 285_000);
+        var now = await search.RefreshOwnedTracksAsync(results);
+        Assert.That(now.Tracks.Single().Owned.State, Is.EqualTo(OwnedState.Yes));
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET state = 'trashed'"));
+        Assert.That((await search.RefreshOwnedTracksAsync(now)).Tracks.Single().Owned.State, Is.EqualTo(OwnedState.No));
+    }
+
+    [Test]
     public async Task Owned_TrackIsFoundByArtistTitleAndLength()
     {
         await AddAsync("Radiohead", "Pablo Honey", "Creep", 239_000);
