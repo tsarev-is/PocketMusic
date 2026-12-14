@@ -1,7 +1,10 @@
 using System.Net;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
+using Avalonia.Input;
+using Avalonia.Input.TextInput;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Podcasts;
@@ -18,11 +21,13 @@ public sealed class PodcastSearchViewTests
         using var scene = new PodcastScene(rig, new PodcastSearchRef(), large: true);
         var query = scene.Get<TextBox>("PodcastQuery");
         Assert.That(scene.All<PocketMusic.Search.SearchField>().Single().Box, Is.SameAs(query));
+        Assert.That(query.IsFocused, Is.True);
+        Assert.That(TextInputOptions.GetReturnKeyType(query), Is.EqualTo(TextInputReturnKeyType.Search));
         query.Text = "космос";
         rig.Library.Time.Advance(TimeSpan.FromMinutes(2));
         scene.Pump();
         Assert.That(rig.Http.Calls, Is.Empty);
-        scene.Click(scene.Get<Button>("PodcastFind"));
+        scene.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         scene.Wait(() => !rig.Model.Busy);
         var row = scene.Get<ItemRow>("PodcastResult");
         Assert.That(AutomationProperties.GetName(row.Surface), Is.EqualTo("Nerdcast, Nerdcast, feeds.soundcloud.com, Подписаться"));

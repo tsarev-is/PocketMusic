@@ -88,12 +88,19 @@ public sealed class PodcastViewTests
     {
         await using var rig = await CreateAsync(false);
         using var scene = new PodcastScene(rig, new PodcastsRef());
+        Assert.That(scene.All<TextBlock>().Select(t => t.Text), Does.Not.Contain(PodcastConsent.Explanation));
         scene.Click(scene.Get<Button>("PodcastEnable"));
         Assert.That(scene.Get<TextBlock>("PodcastConsentSheet").Text, Does.Contain("счётчиков").And.Contains("адрес телефона"));
         Assert.That(rig.Services.Podcasts.Enabled, Is.False);
         scene.Click(scene.Get<Button>("PodcastConsentAccept"));
         scene.Wait(() => rig.Services.Podcasts.Enabled && !rig.Model.Busy && scene.All<SettingsRow>().Any(r => r.Name == "PodcastLink"));
-        Assert.That(scene.All<TextBlock>().Select(t => t.Text), Does.Contain("Новых эпизодов пока нет"));
+        Assert.That(scene.Get<Border>("PodcastEmpty").GetVisualDescendants().OfType<TextBlock>().Single().Text, Does.Contain("подкаст"));
+        foreach (var action in new[] { "PodcastSearch", "PodcastLink", "PodcastOpml" })
+        {
+            var row = scene.Get<SettingsRow>(action);
+            Assert.That(row.Icon, Is.Not.Null.And.Not.Empty);
+            Assert.That(row.FindAncestorOfType<SettingsCard>(), Is.Not.Null);
+        }
         scene.Click((Button)scene.Get<SettingsRow>("PodcastSearch").FocusTarget);
         Assert.That(scene.Get<TextBlock>("PodcastSearchConsentSheet").Text, Does.Contain("itunes.apple.com"));
         scene.Click(scene.Get<Button>("PodcastSearchConsentLater"));

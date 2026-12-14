@@ -665,11 +665,12 @@
   <data name="Podcasts.DownloadRetry" xml:space="preserve"><value>Couldn't start the download, try again</value></data>
   <data name="Podcasts.Downloaded" xml:space="preserve"><value>Downloaded</value></data>
   <data name="Podcasts.Downloads" xml:space="preserve"><value>Podcast downloads</value></data>
-  <data name="Podcasts.EmptyContinue" xml:space="preserve"><value>Started episodes will appear here</value></data>
-  <data name="Podcasts.EmptyNew" xml:space="preserve"><value>No new episodes yet</value></data>
-  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>No subscriptions yet</value></data>
+  <data name="Podcasts.EmptyContinue" xml:space="preserve"><value>Start listening to an episode. You can resume it here.</value></data>
+  <data name="Podcasts.EmptyNew" xml:space="preserve"><value>No new episodes yet. Pull down to check for new ones.</value></data>
+  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>Find a podcast by name or add its feed link to subscribe.</value></data>
   <data name="Podcasts.Enable" xml:space="preserve"><value>Turn on</value></data>
   <data name="Podcasts.EnablePodcasts" xml:space="preserve"><value>Turn on podcasts</value></data>
+  <data name="Podcasts.Intro" xml:space="preserve"><value>Follow podcasts, download episodes for offline listening and pick up where you left off.</value></data>
   <data name="Podcasts.Explanation" xml:space="preserve"><value>Feeds, covers and episodes are requested from the servers of authors and download counters. They see the phone's address and the chosen episodes. Music listening history and the collection are not sent. Night refresh is turned on separately.</value></data>
   <data name="Podcasts.ExportFailed" xml:space="preserve"><value>Couldn't save the OPML file</value></data>
   <data name="Podcasts.ExportOpml" xml:space="preserve"><value>Export OPML</value></data>

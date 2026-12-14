@@ -665,11 +665,12 @@
   <data name="Podcasts.DownloadRetry" xml:space="preserve"><value>Не удалось начать загрузку, попробуйте ещё раз</value></data>
   <data name="Podcasts.Downloaded" xml:space="preserve"><value>Скачано</value></data>
   <data name="Podcasts.Downloads" xml:space="preserve"><value>Загрузки подкастов</value></data>
-  <data name="Podcasts.EmptyContinue" xml:space="preserve"><value>Здесь появятся начатые эпизоды</value></data>
-  <data name="Podcasts.EmptyNew" xml:space="preserve"><value>Новых эпизодов пока нет</value></data>
-  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>Подписок пока нет</value></data>
+  <data name="Podcasts.EmptyContinue" xml:space="preserve"><value>Начните слушать эпизод. Здесь можно будет продолжить с того же места.</value></data>
+  <data name="Podcasts.EmptyNew" xml:space="preserve"><value>Новых эпизодов пока нет. Потяните список вниз, чтобы проверить ещё раз.</value></data>
+  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>Чтобы подписаться, найдите подкаст по названию или добавьте его по ссылке.</value></data>
   <data name="Podcasts.Enable" xml:space="preserve"><value>Включить</value></data>
   <data name="Podcasts.EnablePodcasts" xml:space="preserve"><value>Включить подкасты</value></data>
+  <data name="Podcasts.Intro" xml:space="preserve"><value>Подписывайтесь на подкасты, скачивайте эпизоды и слушайте без интернета. Плеер запомнит, где вы остановились.</value></data>
   <data name="Podcasts.Explanation" xml:space="preserve"><value>Ленты, обложки и эпизоды запрашиваются с серверов авторов и счётчиков скачиваний. Они видят адрес телефона и выбранные эпизоды. История прослушиваний музыки и коллекция не отправляются. Ночное обновление включается отдельно.</value></data>
   <data name="Podcasts.ExportFailed" xml:space="preserve"><value>Не удалось сохранить файл OPML</value></data>
   <data name="Podcasts.ExportOpml" xml:space="preserve"><value>Выгрузить OPML</value></data>

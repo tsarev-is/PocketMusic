@@ -27,6 +27,7 @@ internal sealed class PodcastView : UserControl
     private readonly PodcastViewModel _model;
     private readonly RowListBox _list = new() { Name = "PodcastRows" };
     private readonly SearchField _query = new("PodcastQuery", Strings.Podcasts_QueryName) { Margin = new Thickness(0) };
+    private readonly Button _find;
     private readonly StackPanel _top = new() { Margin = new Thickness(16, 8), Spacing = 6 };
     private readonly ProgressIndicator _loading = new() { Name = "PodcastLoading" };
     private readonly TextBlock _message = Ui.Paragraph("");
@@ -44,6 +45,8 @@ internal sealed class PodcastView : UserControl
         _query.Box.IsUndoEnabled = false;
         _query.Box.FocusOnOpen();
         _query.Submitted += Find;
+        _find = SettingsLayout.Button(Strings.Podcasts_Find, Find, "primary");
+        _find.Name = "PodcastFind";
         _list.ItemTemplate = new FuncDataTemplate<object>((item, _) => item switch
         {
             Podcast show => ShowRow(show),
@@ -94,7 +97,7 @@ internal sealed class PodcastView : UserControl
         if (!model.Consent.Main.Enabled)
         {
             _query.SetText("");
-            rows.Add(Inset(Ui.Paragraph(PodcastConsent.Explanation)));
+            rows.Add(Inset(Ui.Paragraph(Strings.Podcasts_Intro)));
             var button = SettingsLayout.Button(Strings.Podcasts_EnablePodcasts, () => model.Consent.Ask(this, model.Consent.Main), "primary");
             button.Name = "PodcastEnable";
             rows.Add(Inset(button));
@@ -113,10 +116,8 @@ internal sealed class PodcastView : UserControl
             }
             else
             {
-                var find = SettingsLayout.Button(Strings.Podcasts_Find, Find, "primary");
-                find.Name = "PodcastFind";
-                find.IsEnabled = !model.Busy;
-                top.AddRange([_query, find]);
+                _find.IsEnabled = !model.Busy;
+                top.AddRange([_query, _find]);
                 rows.AddRange(model.Results);
             }
         }
@@ -144,9 +145,10 @@ internal sealed class PodcastView : UserControl
                 _segment = PodcastSegment.New;
             top.Add(new ChipStrip([Segment(Strings.Podcasts_New, PodcastSegment.New), Segment(Strings.Podcasts_Continue, PodcastSegment.Continue),
                 Segment(Strings.Podcasts_Subscriptions, null)]));
-            rows.Add(new SettingsRow(Strings.Podcasts_FindPodcast, Strings.SettingsOpen, AskSearch) { Name = "PodcastSearch" });
-            rows.Add(new SettingsRow(Strings.Podcasts_AddByLink, Strings.SettingsOpen, AddLink) { Name = "PodcastLink" });
-            rows.Add(new SettingsRow(Strings.Podcasts_Opml, Strings.SettingsOpen, Transfer) { Name = "PodcastOpml" });
+            rows.Add(Inset(new SettingsCard(
+                new SettingsRow(Strings.Podcasts_FindPodcast, Strings.SettingsOpen, AskSearch) { Name = "PodcastSearch", Icon = Icons.Search },
+                new SettingsRow(Strings.Podcasts_AddByLink, Strings.SettingsOpen, AddLink) { Name = "PodcastLink", Icon = Icons.Add },
+                new SettingsRow(Strings.Podcasts_Opml, Strings.SettingsOpen, Transfer) { Name = "PodcastOpml", Icon = Icons.UploadFile })));
             var before = rows.Count;
             if (_segment is { } segment)
                 rows.AddRange(EpisodeQueue.For(model.Episodes, segment));
@@ -168,7 +170,7 @@ internal sealed class PodcastView : UserControl
     {
         var empty = Inset(Ui.Paragraph(_segment switch
         {
-            PodcastSegment.New => Strings.Podcasts_EmptyNew,
+            PodcastSegment.New when _model.Shows.Count > 0 => Strings.Podcasts_EmptyNew,
             PodcastSegment.Continue => Strings.Podcasts_EmptyContinue,
             _ => Strings.Podcasts_EmptySubscriptions,
         }));
