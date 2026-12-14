@@ -221,6 +221,12 @@ public sealed class RestoreBuilder
                     CoverRestore.Bind(connection, _files, Path.GetDirectoryName(_directories.DatabaseDirectory)!, cancellationToken);
                     connection.Execute("INSERT OR IGNORE INTO operation_grant VALUES ('CoverFromSources', 0, 1), ('QualityUpgrade', 0, 0), ('SoulseekWishlist', 0, 0), ('WishlistRecheck', 0, 0)");
                 }
+                // The backup omits both refresh queues, even when it includes a copy of the caches.
+                if (connection.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'affinity_dirty'") != 0)
+                {
+                    Recommendations.Taste.AffinityStore.Invalidate(connection);
+                }
+
                 SetRestoreDone(connection);
                 connection.Execute("PRAGMA journal_mode = DELETE");
             }

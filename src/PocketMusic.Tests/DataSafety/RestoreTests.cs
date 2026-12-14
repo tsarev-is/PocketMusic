@@ -7,7 +7,10 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Recommendations.Graph;
+using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Sources;
+using PocketMusic.Tests.Metadata;
 
 namespace PocketMusic.Tests.DataSafety;
 
@@ -216,6 +219,41 @@ public sealed class RestoreBuildTests
             Assert.That(File.Exists(rig.RestoreDb), Is.False);
             Assert.That(fixture.Data.TrackCount(), Is.EqualTo(tracks));
             Assert.That(File.GetLastWriteTimeUtc(rig.LibraryDb), Is.EqualTo(before));
+        });
+    }
+
+    [Test]
+    public async Task FirstLoadAfterOpenRestoreUsesHeartsAndPlaylistNeighbours()
+    {
+        await using var fixture = await BackupFixture.CreateAsync(password: false);
+        var library = fixture.Data.Library;
+        var artist = await library.Writer.ExecuteAsync(c =>
+        {
+            var other = c.Insert("INSERT INTO artist (name, name_norm, sort_name) VALUES ('Other', 'other', 'Other')");
+            c.Execute("UPDATE recording_artist SET artist_id = @id WHERE recording_id = (SELECT recording_id FROM track WHERE id = 3)", ("@id", other));
+            c.Execute("INSERT INTO playlist_item (playlist_id, pos, track_id) VALUES (1, 2, 2)");
+            return other;
+        });
+        await fixture.Service.RunNowAsync();
+        var rig = RestoreRig.For(fixture);
+        Assert.That(await rig.Service.RestoreAsync(rig.Latest(), null, includeHistory: false), Is.EqualTo(RestoreStatus.Ready));
+
+        var store = new AffinityStore(library.Writer, library.Time, NullLogger<AffinityStore>.Instance);
+        var graph = new ArtistGraphStore(library.Writer, new ExternalServices(new HookedSettings(), library.Writer), library.Time);
+        var recording = await library.Database.ReadAsync(c => c.Scalar<long>("SELECT recording_id FROM track WHERE id = 1"));
+        var first = (await store.LoadAsync()).Track(recording, []);
+        var neighbours = await graph.SimilarAsync(artist);
+
+        await store.RebuildAsync();
+        await graph.RebuildLocalAsync();
+        var rebuilt = (await store.LoadAsync()).Track(recording, []);
+        var expected = await graph.SimilarAsync(artist);
+        Assert.That(rebuilt.Value, Is.GreaterThan(0.7));
+        Assert.That(expected, Has.Count.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(first, Is.EqualTo(rebuilt));
+            Assert.That(neighbours, Is.EqualTo(expected));
         });
     }
 
