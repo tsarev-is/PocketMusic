@@ -105,8 +105,9 @@ internal static partial class EditionGenerators
             return data.Liked.Contains(track.RecordingId) || affinity.Value >= LovedAffinity && affinity.Weight > 0 ? affinity.Value : 0;
         }, (_, _) => new Explanation(ExplanationKind.FavoriteTrack)));
 
-        // What has rested for a week stands before everything that sounded since.
-        ranked = ranked.OrderByDescending(r => data.NowUtc - data.Listens[r.Track.RecordingId].LastUtc >= RestDays * EditionData.DayMs).ToList();
+        // Among full tracks, start with what has rested for a week.
+        ranked = ranked.OrderBy(r => r.Track.Filler)
+            .ThenByDescending(r => data.NowUtc - data.Listens[r.Track.RecordingId].LastUtc >= RestDays * EditionData.DayMs).ToList();
         var rules = new EditionRules(EditionCatalog.FavoritesMix.Size) { PerArtist = FavoritesPerArtist, Minimum = FavoritesMinimum };
         return Compose(connection, data, EditionCatalog.FavoritesMix, 0, at, ranked, rules, EditionHint.NoListens);
     }
@@ -143,8 +144,9 @@ internal static partial class EditionGenerators
 
         // A track that got an answer without being heard may return, but not as the same edition. What is new does not wait for the next week:
         // the rest of four weeks already keeps the editions apart.
+        Ranker.ChooseOpener(ranked, data.Profile, data.ColdStart && data.SoundTaste is null);
         var rules = new EditionRules(EditionCatalog.Discoveries.Size) { PerArtist = DiscoveriesPerArtist, PerAlbum = 1, KeepForNext = false };
-        var rows = EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, EditionCatalog.Discoveries, 0, at)), rules, sound: data.Sound);
+        var rows = EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, EditionCatalog.Discoveries, 0, at), open: true), rules, sound: data.Sound);
         return (rows, unheard.Count > 0 ? EditionHint.OfferedRecently : EditionHint.EverythingHeard);
     }
 
@@ -296,6 +298,7 @@ internal static partial class EditionGenerators
         var context = data.ColdStart && outside.Count == 0 ? null : data.Ranking.Context(data.Profile, data.Graph, data.Preferences.Novelty, 0.1, facet);
         var ranked = data.ColdStart ? [.. Cold(data, own), .. context is null ? [] : Ranker.Rank(outside, context, cancellationToken)]
             : Ranker.Rank([.. own, .. outside], context!, cancellationToken);
+        Ranker.ChooseOpener(ranked, data.Profile, data.ColdStart);
         var rules = new EditionRules(EditionCatalog.Mix.Size)
         {
             PerArtist = MixPerArtist, Minimum = MixMinimum, LessPlayedShare = data.Preferences.Novelty,
@@ -592,11 +595,12 @@ internal static partial class EditionGenerators
 
     private static (List<DraftRow>, EditionHint) Compose(SqliteConnection connection, EditionData data, EditionList list, int slot, DateTime at, List<RankedTrack> ranked, EditionRules rules, EditionHint empty,
         Func<RankedTrack, bool>? lessPlayed = null, bool bySound = false) =>
-        (EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, list, slot, at, bySound), lessPlayed), rules, sound: data.Sound), ranked.Count > 0 ? EditionHint.NothingNew : empty);
+        (EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, list, slot, at, bySound), lessPlayed,
+            open: list == EditionCatalog.Mix || list == EditionCatalog.FavoritesMix), rules, sound: data.Sound), ranked.Count > 0 ? EditionHint.NothingNew : empty);
 
-    private static List<EditionPick> Picks(IEnumerable<RankedTrack> ranked, HashSet<string> previous, Func<RankedTrack, bool>? lessPlayed = null) => ranked.Select(r =>
+    private static List<EditionPick> Picks(IEnumerable<RankedTrack> ranked, HashSet<string> previous, Func<RankedTrack, bool>? lessPlayed = null, bool open = false) => ranked.Select((r, i) =>
         new EditionPick(new DraftRow(ExposureEntry.Of(r), r.Track.RecordingId), r.Track.ArtistIds, r.Track.ReleaseId, previous.Contains(EditionData.TrackKey(r.Track.RecordingId)),
-            lessPlayed?.Invoke(r) == true)).ToList();
+            lessPlayed?.Invoke(r) == true) { Opener = open && i == 0 }).ToList();
 
     private static Explanation Reason(ExplanationKind kind, int count) => new(kind, Detail: count.ToString(CultureInfo.InvariantCulture));
 }

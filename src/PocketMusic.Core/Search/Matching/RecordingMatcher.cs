@@ -403,12 +403,14 @@ public static partial class RecordingMatcher
         return true;
     }
 
+    internal const string InstrumentalMark = @"(?:instrumental|инструментал|инструментальная версия|минус)";
+
     private static readonly (Regex Pattern, RecordingVersion Flag)[] Marks =
     [
         (new Regex(@"\b(live|concert|unplugged|вживую|живьем|концерт(?:ный|ная|ное|е|а)?|живой звук|живое выступление)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Live),
         (new Regex(@"\b(remix|rmx|mix by)\b|ремикс", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Remix),
         (new Regex(@"\b(cover|кавер)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Cover),
-        (new Regex(@"\b(instrumental|инструментал|инструментальная версия|минус)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Instrumental),
+        (new Regex(@"\b" + InstrumentalMark + @"\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Instrumental),
         (new Regex(@"\b(karaoke|караоке)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Karaoke),
         (new Regex(@"\b(sped up|speed up|slowed|nightcore|8d(?: ?audio)?|reverb|tik ?tok|bass ?boosted|тик ?ток|(?:ускорен|замедлен)(?:н(?:ая|ый|ое|ые))?)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Altered),
         (new Regex(@"\b(tribute|made famous by|in the style of|originally performed by|трибьют|в стиле)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant), RecordingVersion.Tribute),

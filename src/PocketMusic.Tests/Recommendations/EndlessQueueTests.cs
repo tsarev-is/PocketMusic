@@ -43,6 +43,50 @@ public sealed class EndlessQueueTests
     }
 
     [Test]
+    public async Task AShortSeedCanGuideTheRadioWithoutPlayingTheIntro()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var intro = await rig.Taste.TrackAsync("Intro", "Band", ["рок"], durationMs: 30_000);
+        var seed = new RadioSeed(RadioSeedKind.Track, intro);
+        var (_, queue) = await rig.Endless.ComposeAsync(seed, "Radio");
+
+        Assert.That(queue!.TrackIds, Is.Not.Empty.And.SubsetOf(rig.Rock));
+        await rig.Taste.LikeAsync(intro);
+        var (_, liked) = await rig.Endless.ComposeAsync(seed, "Radio");
+        Assert.That(liked!.TrackIds[0], Is.EqualTo(intro));
+    }
+
+    [Test]
+    public async Task OnlySmartShuffleSkipsFillersInTheSource()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var intro = await rig.Taste.TrackAsync("Intro", "Band", ["рок"]);
+        var own = new[] { intro, rig.Rock[0], rig.Rock[1] };
+        var playlist = await rig.Taste.PlaylistAsync("List", own);
+        var source = new QueueSource(PlaybackSurfaces.Playlist, playlist.ToString(), "List");
+        await rig.Endless.PlaySmartShuffleAsync(source, own, new Random(1));
+        Assert.That(rig.Queue.Entries.Select(e => e.TrackId), Does.Not.Contain(intro));
+        await rig.Playback.PlayContext(new QueueContext(source, own));
+        Assert.That(rig.Queue.Entries.Select(e => e.TrackId), Is.EqualTo(own));
+    }
+
+    [Test]
+    public async Task SmartShuffleOpensWithAHeartAndSeparatesArtistsAcrossInsertions()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var own = rig.Rock.Take(20).ToArray();
+        await rig.Taste.LikeAsync(own[0]);
+        await rig.Endless.PlaySmartShuffleAsync(new QueueSource(PlaybackSurfaces.Playlist, "1", "List"), own, new Random(1));
+
+        var tracks = rig.Queue.Entries.Select(e => e.TrackId).ToArray();
+        Assert.That(tracks[0], Is.EqualTo(own[0]));
+        Assert.That(tracks, Has.Length.GreaterThan(own.Length));
+        var artists = tracks.Select(rig.ArtistOf).ToArray();
+        for (var i = 0; i < artists.Length; i++)
+            Assert.That(artists.Skip(i + 1).Take(3), Does.Not.Contain(artists[i]));
+    }
+
+    [Test]
     public async Task ARadioOfATrackBeginsWithItAndStaysNearIt()
     {
         await using var rig = await Rig.CreateAsync();
@@ -155,10 +199,9 @@ public sealed class EndlessQueueTests
         // At 30 % of the slider every sixth track of the playlist is followed by one of the app.
         Assert.That(inserted, Is.EqualTo(2));
         Assert.That(rig.Queue.Entries.Select((e, i) => (e, i)).Where(p => p.e.EffectiveOrigin.SurfaceType == RecommendationSurfaces.SmartShuffle).Select(p => p.i), Is.EqualTo(new[] { 6, 13 }));
-        var order = own.ToArray();
-        new Random(1).Shuffle(order);
-        Assert.That(order, Is.Not.EqualTo(own));
-        Assert.That(rig.Queue.Entries.Where(e => own.Contains(e.TrackId)).Select(e => e.TrackId), Is.EqualTo(order), "in a random order");
+        var order = rig.Queue.Entries.Where(e => own.Contains(e.TrackId)).Select(e => e.TrackId).ToArray();
+        Assert.That(order, Is.Not.EqualTo(own), "the playlist is shuffled");
+        Assert.That(rig.Queue.Entries.Where(e => own.Contains(e.TrackId)).Select(e => own[e.SourceIndex]), Is.EqualTo(order), "each entry keeps its place in the source");
         var marked = rig.Queue.Entries.Where(e => e.EffectiveOrigin.SurfaceType == RecommendationSurfaces.SmartShuffle).ToArray();
         Assert.That(marked.Select(e => e.TrackId), Has.Exactly(inserted).Items.And.None.Matches<long>(own.Contains));
         Assert.That(marked.Select(e => e.EffectiveOrigin.ExposureId), Has.None.Null);
@@ -169,6 +212,21 @@ public sealed class EndlessQueueTests
         await rig.Playback.PlayContext(new QueueContext(new QueueSource(PlaybackSurfaces.Playlist, playlist.ToString(), "Дорога"), own, Shuffle: true));
         Assert.That(rig.Queue.Entries.Select(e => e.TrackId), Is.EquivalentTo(own));
         Assert.That(rig.Queue.Entries.Select(e => e.EffectiveOrigin.SurfaceType), Has.None.EqualTo(RecommendationSurfaces.SmartShuffle));
+    }
+
+    [Test]
+    public async Task AutoplayOpensWithAFullTrackAndLeavesTheAlbumIntact()
+    {
+        await using var rig = new Rig(await TasteRig.CreateAsync());
+        var seed = await rig.Taste.TrackAsync("Outro", "One", ["rock"]);
+        var shortTrack = await rig.Taste.TrackAsync("Short", "Two", ["rock"], durationMs: 15_000);
+        var full = await rig.Taste.TrackAsync("Road", "Three", ["rock"]);
+        await rig.Taste.LikeAsync(shortTrack);
+        await rig.Playback.PlayContext(new QueueContext(new QueueSource(PlaybackSurfaces.Album, "7", "Album"), [seed]));
+        await rig.Playback.SetAutoplay(true);
+        await rig.SettleAsync();
+        Assert.That(rig.Queue.Current!.TrackId, Is.EqualTo(seed));
+        Assert.That(rig.Guesses.Select(e => e.TrackId), Is.EqualTo(new[] { full, shortTrack }));
     }
 
     [Test]
@@ -315,9 +373,17 @@ public sealed class EndlessQueueTests
         await rig.SettleAsync();
 
         var after = rig.Queue.Upcoming.Select(e => rig.ArtistOf(e.TrackId)).ToArray();
-        Assert.That(after, Has.Some.EqualTo(artist), "the loved artist comes back");
-        Assert.That(after[0], Is.Not.EqualTo(artist), "but not right after himself");
+        Assert.That(after, Has.None.EqualTo(artist), "the next three places go to other artists");
         Assert.That(Near(), Is.GreaterThanOrEqualTo(before), "and no less of the style");
+
+        // The queue only looks three tracks ahead. Watch the next few refills for the loved artist.
+        for (var i = 0; i < 5; i++)
+        {
+            rig.Finish();
+            await rig.SettleAsync();
+            if (rig.Queue.Upcoming.Any(e => rig.ArtistOf(e.TrackId) == artist)) return;
+        }
+        Assert.Fail("the loved artist should come back after the gap");
     }
 
     [Test]
