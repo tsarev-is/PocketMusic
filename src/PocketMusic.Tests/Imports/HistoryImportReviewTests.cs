@@ -18,6 +18,7 @@ using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Recommendations.Signals;
+using PocketMusic.Core.Recommendations.Taste;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Imports;
 using PocketMusic.Search;
@@ -454,11 +455,14 @@ public sealed class HistoryImportReviewTests
         await Apply(service, library, "takeout.json", """[{"header":"YouTube Music","title":"Watched Song","titleUrl":"https://music.youtube.com/watch?v=abcdefghijk","time":"2024-06-02T00:00:00Z","subtitles":[{"name":"Kept"}]}]""");
         var heart = await Apply(service, library, "heart.json", """{"tracks":[{"artist":"Kept","track":"Song"}]}""");
         Assert.That(favorites.IsRecordingFavorite(1), Is.True);
-        var signals = library.Database.Read(ImportTaste.Read);
+        var signals = library.Database.Read(c => TasteEvents.Read(c, 0)).Where(e => e.Kind != TasteSignalKind.Like).ToArray();
         Assert.Multiple(() =>
         {
-            Assert.That(signals.Select(signal => (signal.Completion, signal.Skip > 0)), Is.EqualTo(new[] { (1d, false), (0d, true), (0.5d, false) }));
-            Assert.That(ImportTaste.ColdStartProgress(signals), Is.EqualTo(1.5));
+            Assert.That(signals.Select(e => (e.Kind, e.Factor)), Is.EqualTo(new[]
+            {
+                (TasteSignalKind.Finished, 1d), (TasteSignalKind.EarlySkipManual, 1d / 180), (TasteSignalKind.Finished, 0.5d),
+            }));
+            Assert.That(library.Database.Read(c => TasteEvents.CompletedListens(c, long.MaxValue)), Is.EqualTo(1.5));
             Assert.That(library.Database.Read(c => c.Scalar<long>("SELECT COUNT(*) FROM listen_stats")), Is.Zero);
             Assert.That(library.Database.Read(c => c.Scalar<long>("SELECT played_ms FROM play_event WHERE import_weight = 0.5")), Is.Zero);
         });
