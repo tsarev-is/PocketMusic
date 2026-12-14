@@ -441,6 +441,17 @@ public sealed class PlaybackService : PlaybackLibraryService
         _widgetStart = startId;
         _handler.RemoveCallbacks(_widgetStartCheck);
         _handler.PostDelayed(_widgetStartCheck, (long)WidgetStartLimit.TotalMilliseconds);
+        // Pausing a station releases its media item. Only an explicit press can reopen it, never system resumption.
+        if (_restored && _engine.State.Radio is { } radio && Lead.MediaItemCount == 0)
+        {
+            _fader.Drop();
+            if (radio.Wanted)
+                _engine.Pause();
+            else
+                _engine.Play();
+            return StartCommandResult.NotSticky;
+        }
+
         using var key = new global::Android.Views.KeyEvent(global::Android.Views.KeyEventActions.Down, global::Android.Views.Keycode.MediaPlayPause);
         using var press = new Intent(this, typeof(PlaybackService)).SetAction(Intent.ActionMediaButton)!.PutExtra(Intent.ExtraKeyEvent, key);
         return base.OnStartCommand(press, flags, startId);

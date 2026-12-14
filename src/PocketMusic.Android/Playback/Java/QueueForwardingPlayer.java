@@ -43,16 +43,17 @@ public final class QueueForwardingPlayer extends ForwardingSimpleBasePlayer {
     @Override
     protected State getState() {
         State state = super.getState();
-        Player.Commands.Builder available = state.availableCommands.buildUpon();
-        if (!queueActive) {
-            available.remove(Player.COMMAND_SET_REPEAT_MODE).remove(Player.COMMAND_SET_SHUFFLE_MODE);
+        if (queueActive) {
+            return state.buildUpon().setShuffleModeEnabled(shuffle).setRepeatMode(repeat).build();
         }
+        Player.Commands.Builder available = state.availableCommands.buildUpon()
+                .remove(Player.COMMAND_SET_REPEAT_MODE).remove(Player.COMMAND_SET_SHUFFLE_MODE);
         if (stationSkips) {
             available.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
                     Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM);
         }
-        return state.buildUpon().setAvailableCommands(available.build()).setShuffleModeEnabled(queueActive && shuffle)
-                .setRepeatMode(queueActive ? repeat : Player.REPEAT_MODE_OFF).build();
+        return state.buildUpon().setAvailableCommands(available.build()).setShuffleModeEnabled(false)
+                .setRepeatMode(Player.REPEAT_MODE_OFF).build();
     }
 
     @Override
