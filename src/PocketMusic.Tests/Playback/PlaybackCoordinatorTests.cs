@@ -4,6 +4,7 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Playback.Journal;
 
 namespace PocketMusic.Tests.Playback;
 
@@ -745,6 +746,58 @@ public sealed class PlaybackCoordinatorTests
         setup.Engine.Play();
         Assert.That(setup.Player.Items[0].Track.Path, Is.EqualTo("101"));
         Assert.That(setup.Player.PositionMs, Is.EqualTo(3210));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ReturningToTheStartOfAReplacedTrackPlaysTheNewFile(bool playing)
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        if (!playing) setup.Engine.Pause();
+        setup.Player.PositionMs = 30_000;
+        var queue = setup.Engine.State.Queue.Entries;
+        setup.Catalogue.Paths[1] = "101";
+        setup.Engine.OnLibraryChange(new([1], LibraryChangeKind.Updated) { PrimaryFilesChanged = true });
+
+        setup.Engine.SeekTo(20_000);
+        Assert.That(setup.Player.Items[0].Track.Path, Is.EqualTo("1"), "a seek inside the track goes on with the copy that plays");
+
+        setup.Engine.Previous();
+        Assert.That(setup.Player.Items[0].Track.Path, Is.EqualTo("101"));
+        Assert.That(setup.Player.PositionMs, Is.Zero);
+        Assert.That(setup.Player.WantsPlayback, Is.EqualTo(playing));
+        Assert.That(setup.Engine.State.Queue.Entries, Is.EqualTo(queue));
+        Assert.That(setup.Leases.TryRunUnleased("1", () => { }), Is.True);
+
+        var resets = setup.Player.Resets;
+        setup.Player.PositionMs = 30_000;
+        setup.Engine.Previous();
+        Assert.That(setup.Player.Resets, Is.EqualTo(resets), "the new file is open already: the player only seeks");
+        Assert.That(setup.Player.PositionMs, Is.Zero);
+    }
+
+    [Test]
+    public void ARepeatOfAReplacedTrackPlaysTheNewFile()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        setup.Engine.SetRepeat(RepeatMode.One);
+        setup.Catalogue.Paths[1] = "101";
+        setup.Engine.OnLibraryChange(new([1], LibraryChangeKind.Updated) { PrimaryFilesChanged = true });
+        Assert.That(setup.Player.Items[0].Track.Path, Is.EqualTo("1"));
+
+        setup.Engine.OnMediaTransition(setup.Engine.State.Queue.Current!.EntryId, MediaTransitionReason.Repeat, 120_000);
+
+        Assert.That(setup.Player.Items[0].Track.Path, Is.EqualTo("101"));
+        Assert.That(setup.Player.PositionMs, Is.Zero);
+        Assert.That(setup.Player.WantsPlayback, Is.True);
+        Assert.That(setup.Player.RepeatOne, Is.True);
+        Assert.That(setup.Leases.TryRunUnleased("1", () => { }), Is.True);
+
+        var resets = setup.Player.Resets;
+        setup.Engine.OnMediaTransition(setup.Engine.State.Queue.Current!.EntryId, MediaTransitionReason.Repeat, 120_000);
+        Assert.That(setup.Player.Resets, Is.EqualTo(resets));
     }
 
     [TestCase(true)]

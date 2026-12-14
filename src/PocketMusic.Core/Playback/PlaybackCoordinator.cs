@@ -615,11 +615,20 @@ public sealed partial class PlaybackCoordinator
             _ended = false;
             _advanceOnPlay = false;
             _position = Math.Clamp(positionMs, 0, _player.DurationMs ?? long.MaxValue);
-            _player.Seek(_player.CurrentIndex, _position);
-            if (entryId is { } id)
+            if (_position == 0 && PlaysReplacedCopy())
             {
-                _reportedSeeks.Enqueue((id, _position));
-                _journal?.Discontinuity(fromPos, _position, DiscontinuityKind.Seek, id);
+                if (entryId is { } restarted)
+                    _journal?.Discontinuity(fromPos, 0, DiscontinuityKind.Seek, restarted);
+                StartCurrent(0, _player.WantsPlayback);
+            }
+            else
+            {
+                _player.Seek(_player.CurrentIndex, _position);
+                if (entryId is { } id)
+                {
+                    _reportedSeeks.Enqueue((id, _position));
+                    _journal?.Discontinuity(fromPos, _position, DiscontinuityKind.Seek, id);
+                }
             }
 
             Save();
@@ -948,6 +957,9 @@ public sealed partial class PlaybackCoordinator
                 _resumePoints?.OnEntryCompleted(_queue, item.Entry);
                 _queue = _queue with { UserSelectedEntryId = null };
                 _reportedSeeks.Clear();
+                // The player has begun the previous copy again: the new file takes its place from the start.
+                if (PlaysReplacedCopy())
+                    StartCurrent(0, _player.WantsPlayback);
                 SyncJournalPlaybackState();
                 Save();
             }
@@ -1788,6 +1800,13 @@ public sealed partial class PlaybackCoordinator
         Mark(entry, PlaybackIssue.FileMissing);
         return null;
     }
+
+    // The player still holds the copy of the current track that a replacement has retired. It plays on to its end; a new start of the
+    // track opens the new file.
+    private bool PlaysReplacedCopy() =>
+        _catalogue.CanReadFiles && CurrentPlayerItem() is { Track: { NetworkId: null, Path: { } held } } item &&
+        _queue.Current is { } current && current.EntryId == item.Entry.EntryId &&
+        Resolve(current) is { NetworkId: null, Path: { } path } && path != held;
 
     private WindowItem? CurrentPlayerItem()
     {
