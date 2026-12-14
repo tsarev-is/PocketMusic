@@ -153,6 +153,94 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Player.IsPlaying, Is.True);
     }
 
+    private static void Hide(Setup setup, params long[] tracks)
+    {
+        setup.Catalogue.Excluded.UnionWith(tracks);
+        setup.Engine.OnLibraryChange(new(tracks, LibraryChangeKind.Hidden));
+    }
+
+    private static long[] QueueOf(Setup setup) => setup.Engine.State.Queue.Entries.Select(entry => entry.TrackId).ToArray();
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void HidingTheTrackThatPlaysStartsTheNextOneAndAPausedQueueStaysPaused(bool playing)
+    {
+        var setup = new Setup(5);
+        setup.Start(2);
+        setup.Player.PositionMs = 50_000;
+        if (!playing)
+            setup.Engine.Pause();
+
+        Hide(setup, 3);
+
+        Assert.That(QueueOf(setup), Is.EqualTo(new long[] { 1, 2, 4, 5 }));
+        Assert.That(setup.Engine.State.Queue.Current!.TrackId, Is.EqualTo(4));
+        Assert.That((setup.Engine.State.IsPlaying, setup.Engine.PositionMs), Is.EqualTo((playing, 0L)));
+        Assert.That(setup.Player.Items[setup.Player.CurrentIndex].Track.TrackId, Is.EqualTo(4));
+        Assert.That(setup.Store.Last.Queue.Entries.Select(entry => entry.TrackId), Is.EqualTo(new long[] { 1, 2, 4, 5 }));
+
+        // Back goes past the hidden track, and its return to the library does not bring it back into the queue.
+        setup.Engine.Previous();
+        Assert.That(setup.Engine.State.Queue.Current!.TrackId, Is.EqualTo(2));
+        setup.Catalogue.Excluded.Clear();
+        setup.Engine.OnLibraryChange(new([3], LibraryChangeKind.Unhidden));
+        Assert.That(QueueOf(setup), Is.EqualTo(new long[] { 1, 2, 4, 5 }));
+    }
+
+    [Test]
+    public void AHiddenTrackLeavesTheHistoryAndTheRepeat()
+    {
+        var setup = new Setup(3);
+        setup.Start(2);
+        setup.Engine.SetRepeat(RepeatMode.All);
+        Hide(setup, 1);
+        Assert.That(QueueOf(setup), Is.EqualTo(new long[] { 2, 3 }));
+        Assert.That(setup.Engine.State.Queue.Current!.TrackId, Is.EqualTo(3));
+        Assert.That(setup.Player.Resets, Is.EqualTo(1), "the track that plays is not interrupted");
+
+        Hide(setup, 3);
+        Assert.That(setup.Engine.State.Queue.Current!.TrackId, Is.EqualTo(2), "a queue that repeats goes on from its beginning");
+        Assert.That(setup.Engine.State.IsPlaying, Is.True);
+    }
+
+    [Test]
+    public void HidingTheLastTrackOfTheQueueStopsAndHidingAllEmptiesIt()
+    {
+        var setup = new Setup(2);
+        setup.Start(1);
+        Hide(setup, 2);
+        Assert.That((setup.Engine.State.Queue.Current!.TrackId, setup.Engine.State.IsPlaying), Is.EqualTo((1L, false)));
+        setup.Engine.Play();
+        Assert.That(setup.Engine.State.IsPlaying, Is.True);
+
+        Hide(setup, 1);
+        Assert.That(QueueOf(setup), Is.Empty);
+        Assert.That(setup.Engine.State.Queue.Current, Is.Null);
+        Assert.That((setup.Player.IsPlaying, setup.Player.Items.Count), Is.EqualTo((false, 0)));
+    }
+
+    [Test]
+    public void AHiddenTrackComesBackNeitherAfterARestartNorByAnUndoOfTheQueue()
+    {
+        var setup = new Setup(4);
+        setup.Start(1);
+        setup.Player.PositionMs = 40_000;
+        setup.Engine.PlayContext(new(new("album"), [4L], 0), replace: true);
+        var replaced = setup.Messages[^1].UndoToken!.Value;
+        Hide(setup, 2);
+        setup.Engine.Undo(replaced);
+        Assert.That(QueueOf(setup), Is.EqualTo(new long[] { 1, 3, 4 }));
+        Assert.That((setup.Engine.State.Queue.Current!.TrackId, setup.Engine.PositionMs), Is.EqualTo((3L, 0L)));
+
+        // Hidden while the app was closed, or while something else than the queue played.
+        var saved = setup.Store.Last with { PositionMs = 30_000 };
+        var next = new Setup(4);
+        next.Catalogue.Excluded.UnionWith([2, 3]);
+        next.Engine.Restore(saved);
+        Assert.That(QueueOf(next), Is.EqualTo(new long[] { 1, 4 }));
+        Assert.That((next.Engine.State.Queue.Current!.TrackId, next.Engine.PositionMs, next.Player.IsPlaying), Is.EqualTo((4L, 0L, false)));
+    }
+
     [Test]
     public async Task PlaylistContainsCurrentThenManualThenSourceAndIsHiddenForEmptyQueue()
     {

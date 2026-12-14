@@ -147,9 +147,10 @@ public sealed partial class PlaybackCoordinator
     public void Restore(PlaybackSnapshot snapshot, bool installWindow = true)
     {
         var lastId = snapshot.Queue.Entries.Select(entry => entry.EntryId).DefaultIfEmpty().Max();
+        // What was hidden while the app was closed, or while a station or an episode played, does not come back, also not as the current track.
         _queue = (snapshot.Queue with { LastEntryId = Math.Max(snapshot.Queue.LastEntryId, lastId) })
-            .RemoveUpcoming(ExcludedTracks());
-        _position = snapshot.PositionMs;
+            .Remove(ExcludedTracks());
+        _position = _queue.Current?.EntryId == snapshot.Queue.Current?.EntryId ? snapshot.PositionMs : 0;
         _ended = snapshot.Ended;
         _allMissing = false;
         _repairBlocked = null;
@@ -438,7 +439,10 @@ public sealed partial class PlaybackCoordinator
             _undoable.Clear();
         if (_undo == undo)
             _undo = null;
-        _queue = queue.RemoveUpcoming(ExcludedTracks());
+        // A track hidden meanwhile does not come back with an edit; one in the trash that still plays goes on.
+        _queue = queue.Remove(ExcludedTracks(), keep: old.Current?.EntryId);
+        if (position.HasValue && _queue.Current?.EntryId != queue.Current?.EntryId)
+            position = 0;
         if (position.HasValue || _queue.Current?.EntryId != old.Current?.EntryId)
         {
             if (_queue.Current?.EntryId != old.Current?.EntryId)
@@ -521,13 +525,18 @@ public sealed partial class PlaybackCoordinator
     private void Skip(JournalTransitionIntent intent)
     {
         var before = _queue;
+        TakeSkipRefill();
+        Advance(automatic: false, intent: intent);
+        if (!_queue.Entries.Equals(before.Entries))
+            Save(writeQueue: true);
+    }
+
+    private void TakeSkipRefill()
+    {
         if (_onSkip is { } refill && PositionMs < Recommendations.Taste.TasteTuning.EarlySkipMs &&
             _queue.Refill(refill, ExcludedTracks()) is var updated && updated.Upcoming.Any())
             _queue = updated;
         _onSkip = null;
-        Advance(automatic: false, intent: intent);
-        if (!_queue.Entries.Equals(before.Entries))
-            Save(writeQueue: true);
     }
 
     /// <summary>
@@ -1201,8 +1210,18 @@ public sealed partial class PlaybackCoordinator
             _excludedTracks = null;
         var before = _queue;
         var reopenPath = change.ReplacedPath;
-        if (change.Kind is LibraryChangeKind.Hidden or LibraryChangeKind.Trashed or LibraryChangeKind.Deleted)
+        if (change.Kind is LibraryChangeKind.Trashed or LibraryChangeKind.Deleted)
             _queue = _queue.RemoveUpcoming(affected);
+        else if (change.Kind == LibraryChangeKind.Hidden)
+        {
+            if (_queue.Current is { } current && affected.Contains(current.TrackId))
+            {
+                LeaveHiddenTrack(affected);
+                return;
+            }
+
+            _queue = _queue.Remove(affected);
+        }
 
         foreach (var entry in _queue.Entries.Where(entry => affected.Contains(entry.TrackId)))
         {
@@ -1228,6 +1247,33 @@ public sealed partial class PlaybackCoordinator
         RefreshWindow(reopenPath, keepNext: change.PrimaryFilesChanged);
         if (_queue != before)
             Save(writeQueue: true);
+        Publish();
+    }
+
+    // The owner hid the track that plays: the next one starts at once, and a paused queue stays paused. Nothing leads back to the hidden one.
+    private void LeaveHiddenTrack(IReadOnlySet<long> hidden)
+    {
+        if (_episode is not null || _preview is not null || _radio is not null)
+        {
+            // Something else plays now: the queue comes back at the beginning of the track that takes the place.
+            _queue = _queue.Remove(hidden);
+            _position = 0;
+            if (_preview is { } preview)
+                _preview = preview with { PositionMs = 0 };
+            Publish();
+            return;
+        }
+
+        var position = PositionMs;
+        TakeSkipRefill();
+        var ends = _queue.EndsWithout(hidden);
+        _queue = _queue.Remove(hidden);
+        _journal?.Transition(ends ? null : _queue.Current, JournalTransitionIntent.Reaction, finalPositionMs: position);
+        _skips++;
+        StartCurrent(0, !ends && _player.WantsPlayback);
+        // At the end of the queue the music stops, as after its last track; «Играть» begins what is left.
+        _ended |= ends && _queue.Current is not null;
+        Save(writeQueue: true, skipResumePoint: ends);
         Publish();
     }
 
