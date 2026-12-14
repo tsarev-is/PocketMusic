@@ -523,6 +523,7 @@ public static class PartBuilder
             DefaultTimeout = 30,
         }.ToString());
         connection.Open();
+        Search.SearchSql.Register(connection);
         return connection;
     }
 

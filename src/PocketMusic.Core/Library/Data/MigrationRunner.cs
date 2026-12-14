@@ -128,6 +128,8 @@ public sealed partial class MigrationRunner : IMigrationRunner
     /// <inheritdoc />
     public Task ApplyAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
+        // Upgrade and restore can open SQLite directly. The title index needs the same function as a library writer.
+        Search.SearchSql.Register(connection);
         EnsureRecord(connection);
         foreach (var migration in GetPending(connection))
         {

@@ -333,6 +333,8 @@ public sealed class SafeMigrator
             Pooling = false,
         }.ToString());
         connection.Open();
+        // VACUUM INTO rebuilds the expression index on track titles before the upgrade runs.
+        Search.SearchSql.Register(connection);
         return connection;
     }
 
