@@ -2937,6 +2937,8 @@
   <data name="Downloads.SoulseekLinkWaits" xml:space="preserve"><value>The download starts when you turn on Soulseek and sign in</value></data>
   <data name="Shell.Share" xml:space="preserve"><value>Share</value></data>
   <data name="Shell.SoundSection" xml:space="preserve"><value>Sound</value></data>
+  <data name="Shell.SourceFileLabel" xml:space="preserve"><value>Original name</value></data>
+  <data name="Shell.SourceUserLabel" xml:space="preserve"><value>User</value></data>
   <data name="Shell.SourceIdLabel" xml:space="preserve"><value>ID</value></data>
   <data name="Shell.SourceLabel" xml:space="preserve"><value>Source</value></data>
   <data name="Shell.SourceLinkLabel" xml:space="preserve"><value>Link</value></data>
@@ -3039,15 +3041,6 @@
   <data name="Upgrades.WontTurnOnNoData" xml:space="preserve"><value>Won't turn on, no data: {0}</value></data>
   <data name="Upgrades.Yield" xml:space="preserve"><value>{0}% of tracks upgraded</value></data>
   <data name="Downloads.Episode" xml:space="preserve"><value>Downloading episode “{0}”</value></data>
-  <data name="A11y.ScrollLineUp" xml:space="preserve"><value>Line up</value></data>
-  <data name="A11y.ScrollPageUp" xml:space="preserve"><value>Page up</value></data>
-  <data name="A11y.ScrollPageDown" xml:space="preserve"><value>Page down</value></data>
-  <data name="A11y.ScrollLineDown" xml:space="preserve"><value>Line down</value></data>
-  <data name="A11y.ScrollLineLeft" xml:space="preserve"><value>Column left</value></data>
-  <data name="A11y.ScrollPageLeft" xml:space="preserve"><value>Page left</value></data>
-  <data name="A11y.ScrollPageRight" xml:space="preserve"><value>Page right</value></data>
-  <data name="A11y.ScrollLineRight" xml:space="preserve"><value>Column right</value></data>
-  <data name="A11y.ScrollPosition" xml:space="preserve"><value>Position</value></data>
   <data name="Search.ShortPlaceholder" xml:space="preserve"><value>Artist, album, track…</value></data>
   <data name="Updates.Title" xml:space="preserve"><value>App update</value></data>
   <data name="Updates.Unknown" xml:space="preserve"><value>Not checked yet</value></data>
