@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Analysis.Sound;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
@@ -183,7 +184,7 @@ public sealed class NetworkPoolJob
 
     private bool IsNight => Local.Hour is >= EditionSchedule.NightHour and < NightEnd;
 
-    private bool MayAsk() => (_presence is { } presence ? !presence.IsVisible : IsNight) && _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
+    private bool MayAsk() => (OwnerRun.IsAsked || (_presence is { } presence ? !presence.IsVisible : IsNight)) && _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
 
     private void Check(CancellationToken token)
     {

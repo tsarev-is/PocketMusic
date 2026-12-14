@@ -226,6 +226,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             if (share is not null && row.Kind == Section.Tracks && row.Status is not ("missing" or "hidden" or "trashed"))
                 more.Add(await share.ItemAsync(row.Id));
             more.Add(FindElsewhere.Action(intent, Shell, online: false));
+            if (row.Kind == Section.Tracks && row.Status == "visible" && Ui.Service<ITrackFileActions>() is { } files)
+                more.Add(new(ShellTexts.FindBetterCopy, Icons.ManageSearch, () => { files.FindBetterCopy(row.Id); return null; }));
             if (row.Kind == Section.Albums && covers is not null && Sheets is { } albumHost)
             {
                 var details = new AlbumCoverDetailsViewModel(row.Id, covers);

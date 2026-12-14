@@ -185,7 +185,7 @@ public sealed class SoulseekSearch(SoulseekSession session, TimeProvider clock) 
             .ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<AlbumCandidate>> AlbumsAsync(DiscographyEdition edition, CancellationToken token)
+    public async Task<IReadOnlyList<AlbumCandidate>> AlbumsAsync(DiscographyEdition edition, CancellationToken token, bool owned = false)
     {
         if (!IsEnabled || !edition.IsMusicBrainz)
             return [];
@@ -229,7 +229,7 @@ public sealed class SoulseekSearch(SoulseekSession session, TimeProvider clock) 
                 try
                 {
                     var files = await FolderAsync(folder, browseToken.Token).ConfigureAwait(false);
-                    return SoulseekAlbums.Match(edition, folder.Peer, files);
+                    return SoulseekAlbums.Match(edition, folder.Peer, files, owned);
                 }
                 finally
                 {

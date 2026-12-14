@@ -297,9 +297,11 @@ public sealed class SettingsRow : Grid
         ArrangeValue(GetValue(FontScaleProperty));
     }
 
-    internal void OnHold(Action menu)
+    internal void OnHold(Action menu, TimeSpan? after = null)
     {
-        if (_content is ItemSurface button) button.MenuRequested += menu;
+        if (_content is not ItemSurface button) return;
+        button.HoldAfter = after;
+        button.MenuRequested += menu;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)

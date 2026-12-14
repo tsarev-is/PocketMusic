@@ -15,6 +15,9 @@ public sealed class CopyVerificationStorageTests
 {
     internal sealed class Decoder : ICopyAudioAnalyzer, IAudioAnalyzer
     {
+        // The same sound in one channel and in two speaks against a copy, also one the owner chose: they are asked.
+        public static Decoder Doubtful() => new() { Current = CopyVerdictTests.Audio(channels: 1) };
+
         public List<string> Staged { get; } = [];
         public int? Shift { get; set; }
         public AudioMeasurements Current { get; set; } = CopyVerdictTests.Audio();

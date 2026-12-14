@@ -45,13 +45,28 @@ public sealed class BetterCopyTests
     [Test]
     public void ACopyThatReachesTheTargetSoundsGoodAndKeepsTheOthersFolded()
     {
-        var choices = BetterCopyChoices.Choose(new QualityFacts("opus", 132), null, [Candidate("Soulseek", "a", "mp3", 320)], None);
+        var tie = BetterCopyChoices.Choose(new QualityFacts("mp3", 320), null, [Candidate("Soulseek", "a", "aac", 256)], None);
+        var flac = BetterCopyChoices.Choose(new QualityFacts("mp3", 320), null, [Candidate("Soulseek", "a", "flac", 900)], None);
 
         Assert.Multiple(() =>
         {
-            Assert.That(choices.State, Is.EqualTo(BetterCopyState.AlreadyGood));
-            Assert.That(choices.Offered, Is.Empty);
-            Assert.That(choices.Others.Single().Decision.Outcome, Is.EqualTo(ReplacementOutcome.Tie), "no mark «лучше»");
+            Assert.That((tie.State, flac.State), Is.EqualTo((BetterCopyState.AlreadyGood, BetterCopyState.AlreadyGood)));
+            Assert.That(tie.Offered.Concat(flac.Offered), Is.Empty);
+            Assert.That(tie.Others.Single().Decision.Outcome, Is.EqualTo(ReplacementOutcome.Tie), "no mark «лучше»");
+        });
+    }
+
+    [Test]
+    public void NextToOpusAnMp3320AndAFlacAreOffered_EqualCopiesOnce()
+    {
+        var choices = BetterCopyChoices.Choose(new QualityFacts("opus", 132), null, [Candidate("Soulseek", "a", "mp3", 320),
+            Candidate("Soulseek", "b", "mp3", 320), Candidate("Soulseek", "c", "flac", 900), Candidate("YouTube Music", "d", "opus", 160)], None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(choices.State, Is.EqualTo(BetterCopyState.Offered));
+            Assert.That(choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:a", "Soulseek:c" }));
+            Assert.That(choices.Others.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:b", "YouTube Music:d" }));
         });
     }
 
@@ -144,25 +159,6 @@ public sealed class BetterCopyTests
         }
         finally { window.Close(); }
     }
-    [AvaloniaTest]
-    public void AnAlbumThatIsNotTheWholeEditionIsCompletedFirst()
-    {
-        var empty = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [], None);
-        var sheet = BetterCopySheet.Create(new BetterCopyView("Группа крови", empty) { Note = "В библиотеке не все треки этого издания. Сначала дополните альбом" },
-            _ => { }, () => { }, () => { });
-        var window = DesignTestApp.Show(new StackPanel { Children = { sheet } });
-        try
-        {
-            Assert.Multiple(() =>
-            {
-                Assert.That(VisibleText(sheet).Select(t => t.Text), Does.Contain("В библиотеке не все треки этого издания. Сначала дополните альбом")
-                    .And.No.Contain("Лучшей копии не найдено"));
-                Assert.That(sheet.Footer!.IsVisible, Is.False, "nothing to put into «Желаемое»");
-            });
-        }
-        finally { window.Close(); }
-    }
-
     [AvaloniaTest]
     public void ALateAnswerAddsItsRowAtTheEnd_AndKeepsTheRowsShown()
     {

@@ -1,11 +1,13 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Sources;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Analysis;
 using PocketMusic.Tests.DataSafety;
@@ -96,7 +98,7 @@ public sealed class BetterCopyReplaceTests
     }
 
     [Test]
-    public async Task AnAlbumWithOneLowerQualityDownloadIsRefusedWhole()
+    public async Task ATrackOfAnAlbumBelowItsDeclaredQualityKeepsItsFile()
     {
         await using var rig = await Rig.CreateAsync(verify: false, measure: new Effective(call => call == 0 ? 82 : 40));
         var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
@@ -109,13 +111,13 @@ public sealed class BetterCopyReplaceTests
 
         var album = await rig.DownloadAlbumAsync(tracks);
 
-        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State == AlbumReplacementState.Rejected, "the album is refused");
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State == AlbumReplacementState.Replaced, "the other track");
         Assert.Multiple(() =>
         {
-            Assert.That(tracks.Select(rig.PrimaryFile), Is.EqualTo(versions.Select(v => v.FileId)), "no track is replaced");
-            Assert.That(rig.H.Library.Read(c => c.Scalar<string>("SELECT reason FROM album_replacement WHERE id = @a", ("@a", album))),
-                Is.EqualTo("quality_not_confirmed"));
-            Assert.That(rig.H.Library.Count("SELECT count(*) FROM file_swap"), Is.Zero, "nothing goes to the journal");
+            // The copies are measured as they come: either may be the weak one.
+            var kept = tracks.Zip(versions).Where(pair => rig.PrimaryFile(pair.First) == pair.Second.FileId).Select(pair => pair.First).ToList();
+            Assert.That(kept, Has.Count.EqualTo(1));
+            Assert.That(tracks.Select(track => rig.Rejection(track) == "not_confirmed"), Is.EqualTo(tracks.Select(kept.Contains)));
         });
     }
 
@@ -234,9 +236,25 @@ public sealed class BetterCopyReplaceTests
     }
 
     [Test]
-    public async Task AnUncertainCopyWaits_AndKeepingTheFileRefusesTheCandidate()
+    public async Task AChosenCopyOfTheSameSoundReplacesTheFileWithoutAnotherQuestion()
     {
         await using var rig = await Rig.CreateAsync(verify: true);
+        var track = await rig.PublishAsync("Кукушка");
+        var version = await rig.VersionAsync(track);
+        var told = new List<CopyReplaced>();
+        rig.Outcomes.Replaced += told.Add;
+
+        await rig.DownloadAsync(track, version, Opus80);
+
+        await DownloadHarness.WaitUntilAsync(() => told.Count == 1, "the snackbar «Копия заменена»");
+        Assert.That(rig.PrimaryFile(track), Is.Not.EqualTo(version.FileId), "nobody knows the rating or the edition of either file, and the owner chose");
+        Assert.That(await rig.Swaps.GetReviewsAsync(), Is.Empty);
+    }
+
+    [Test]
+    public async Task AnUncertainCopyWaits_AndKeepingTheFileRefusesTheCandidate()
+    {
+        await using var rig = await Rig.CreateAsync(verify: true, CopyVerificationStorageTests.Decoder.Doubtful());
         var track = await rig.PublishAsync("Кукушка");
         var version = await rig.VersionAsync(track);
         var told = 0;
@@ -267,7 +285,7 @@ public sealed class BetterCopyReplaceTests
     [Test]
     public async Task AKillRightAfterKeepingTheFileStillRefusesTheCandidate()
     {
-        await using var rig = await Rig.CreateAsync(verify: true, crash: new ThrowingCrashPoint("file-swap-kept"));
+        await using var rig = await Rig.CreateAsync(verify: true, CopyVerificationStorageTests.Decoder.Doubtful(), crash: new ThrowingCrashPoint("file-swap-kept"));
         var track = await rig.PublishAsync("Кукушка");
         var version = await rig.VersionAsync(track);
         await rig.DownloadAsync(track, version, Opus80);
@@ -286,7 +304,7 @@ public sealed class BetterCopyReplaceTests
     [Test]
     public async Task AnApprovedReviewIsNotToldTwice()
     {
-        await using var rig = await Rig.CreateAsync(verify: true);
+        await using var rig = await Rig.CreateAsync(verify: true, CopyVerificationStorageTests.Decoder.Doubtful());
         var track = await rig.PublishAsync("Кукушка");
         var version = await rig.VersionAsync(track);
         var told = 0;
@@ -302,6 +320,95 @@ public sealed class BetterCopyReplaceTests
     }
 
     // 4.3: an album replaced whole.
+
+    [Test]
+    public async Task AnAlbumReplacesTheTracksItIsSureOf_AsksAboutTheDoubtful_AndLeavesTheOthers()
+    {
+        var decoder = new CopyVerificationStorageTests.Decoder();
+        var compared = 0;
+        decoder.OnCompare = () =>
+        {
+            // The second copy is another recording; the third, also when it is looked at again, has another number of channels.
+            compared++;
+            decoder.Alignment = compared == 2 ? CopyVerdictTests.Agreement with { StartShift = 0, MiddleShift = 0, EndShift = 900 } : CopyVerdictTests.Agreement;
+            decoder.Current = CopyVerdictTests.Audio(channels: compared >= 3 ? 1 : 2);
+        };
+        await using var rig = await Rig.CreateAsync(verify: true, decoder);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда"), await rig.PublishAsync("Пачка сигарет"), await rig.PublishAsync("Спокойная ночь") };
+        var versions = new List<FileSwapVersion>();
+        foreach (var track in tracks)
+            versions.Add(await rig.VersionAsync(track));
+        var told = new List<CopyReplaced>();
+        rig.Outcomes.Replaced += told.Add;
+
+        var album = await rig.StartAlbumAsync(tracks);
+        await rig.H.Coordinator.CancelAsync((await rig.AlbumJobsAsync(album))[3].Id);
+        for (var i = 0; i < 3; i++)
+            rig.H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        await rig.H.RunAsync();
+
+        await DownloadHarness.WaitUntilAsync(() => told.Count == 1 && rig.Swaps.GetReviewsAsync().Result.Count == 1, "the sure track and the question");
+        var review = (await rig.Swaps.GetReviewsAsync()).Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((told[0].Album, told[0].Tracks), Is.EqualTo((true, 1)));
+            Assert.That(tracks.Select(rig.PrimaryFile).Zip(versions).Select(pair => pair.First != pair.Second.FileId), Is.EqualTo(new[] { true, false, false, false }));
+            Assert.That(rig.Rejection(tracks[1]), Is.EqualTo("different_recording"));
+            Assert.That(review.Candidates.Select(candidate => candidate.TrackId), Is.EqualTo(new[] { tracks[2] }));
+            Assert.That(File.Exists(review.Candidates[0].StagingPath), Is.True, "the copy waits with the question");
+        });
+
+        Assert.That((await rig.Swaps.ApproveReviewAsync(review.Id)).Switched, Is.True);
+        Assert.That(rig.PrimaryFile(tracks[2]), Is.Not.EqualTo(versions[2].FileId));
+    }
+
+    [Test]
+    public async Task AnAlbumWithAGapTakesTheTracksTheCopyMakesBetter()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var titles = new[] { "Кукушка", "Звезда", "Пачка сигарет", "Спокойная ночь" };
+        var tracks = new List<long>();
+        foreach (var title in titles)
+            tracks.Add(await rig.PublishAsync(title));
+        foreach (var track in tracks)
+            rig.SetDeclared(track, "opus", 130);
+        // The last one is as good as the copy; the album of the source also has a track the library does not.
+        rig.SetDeclared(tracks[3], "mp3", 320);
+        await rig.H.Library.Commands.HideTracksAsync([tracks[1]]);
+        var release = rig.H.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", tracks[0])));
+        await rig.H.Library.Writer.ExecuteAsync(c =>
+        {
+            for (var i = 0; i < tracks.Count; i++)
+                c.Execute("UPDATE track SET release_id = @r, track_no = @n WHERE id = @t", ("@r", release), ("@n", i * 2 + 1), ("@t", tracks[i]));
+        });
+        var search = new BetterCopySearch(rig.H.Library.Writer, null!, rig.Rejections, rig.Swaps, rig.H.Coordinator, rig.H.Library.Time, NullLogger<BetterCopySearch>.Instance);
+        var albums = new AlbumBetterCopy(rig.H.Library.Writer, null!, rig.Rejections, rig.Albums, search, rig.H.Coordinator, NullLogger<AlbumBetterCopy>.Instance);
+
+        var album = (await albums.ReadAlbumAsync(release))!;
+        var edition = album.Edition;
+        var files = edition.Tracks.Select(t => new AlbumCopyTrack(t.Position, "file" + t.Position, t.Title, t.DurationMs)).Append(new(9, "extra", "Бонус", 200_000)).ToList();
+        var copy = new AlbumCandidate(new AlbumCopy("folder", edition.Title, edition.Artist, files, 1, new AudioFormat("mp3", 320), SourceIds.Soulseek),
+            edition.Tracks.ToDictionary(t => t.Position, t => files[t.Position - 1]), edition.Tracks.Count);
+        var candidate = AlbumBetterCopy.Candidates(edition, [copy]).Single();
+        var choice = BetterCopyChoices.Choose(album.Quality, null, [candidate], new HashSet<string>()).Offered.Single();
+        var found = new AlbumCopyChoices(new(BetterCopyState.Offered, [choice], [], []),
+            new(edition, new(new Dictionary<int, OwnedTrack>(), edition.Tracks.Count), [copy]))
+        {
+            Pairs = edition.Tracks.ToDictionary(t => t.Position, t => album.Tracks[t.Position - 1].TrackId),
+        };
+
+        var start = await albums.ReplaceAsync(album, found, choice);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(album.Tracks.Select(t => t.TrackId), Is.EqualTo(new[] { tracks[0], tracks[2], tracks[3] }), "the hidden track is left alone");
+            Assert.That(edition.Tracks.Select(t => t.Number), Is.EqualTo(new[] { 1, 5, 7 }));
+            Assert.That(candidate.Coverage, Is.EqualTo("3/3"));
+            Assert.That(start, Is.EqualTo(BetterCopyStart.Queued));
+            Assert.That(rig.H.Library.Read(c => c.Query("SELECT track_id FROM better_copy_job ORDER BY track_id", r => r.GetInt64(0))),
+                Is.EqualTo(new[] { tracks[0], tracks[2] }), "an MP3 320 is not downloaded for an MP3 320");
+        });
+    }
 
     [Test]
     public void OnlyACopyOfEveryTrackReplacesAnAlbum()
@@ -350,9 +457,9 @@ public sealed class BetterCopyReplaceTests
     }
 
     [Test]
-    public async Task OneUncertainTrackKeepsTheWholeAlbumWaitingWithItsPosition()
+    public async Task AnAlbumOfDoubtfulCopiesWaitsWithOneQuestion()
     {
-        await using var rig = await Rig.CreateAsync(verify: true);
+        await using var rig = await Rig.CreateAsync(verify: true, CopyVerificationStorageTests.Decoder.Doubtful());
         var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
         var versions = new List<FileSwapVersion>();
         foreach (var track in tracks)
@@ -374,7 +481,7 @@ public sealed class BetterCopyReplaceTests
     }
 
     [Test]
-    public async Task AnotherRecordingInTheAlbumRefusesTheWholeCandidate()
+    public async Task AnAlbumOfOtherRecordingsIsRefused()
     {
         await using var rig = await Rig.CreateAsync(verify: true, new CopyVerificationStorageTests.Decoder
         {
@@ -401,7 +508,7 @@ public sealed class BetterCopyReplaceTests
     }
 
     [Test]
-    public async Task ATrackChangedBeforeTheAlbumIsCheckedCancelsTheAlbum()
+    public async Task ATrackChangedBeforeTheAlbumIsCheckedKeepsItsFile()
     {
         await using var rig = await Rig.CreateAsync(verify: false);
         var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
@@ -417,8 +524,9 @@ public sealed class BetterCopyReplaceTests
             rig.H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
         await rig.H.RunAsync();
 
-        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State is AlbumReplacementState.Cancelled, "the cancel");
-        Assert.That(rig.PrimaryFile(tracks[0]), Is.EqualTo(versions[0].FileId), "no track of the album is replaced alone");
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State is AlbumReplacementState.Replaced, "the other track");
+        Assert.That(rig.PrimaryFile(tracks[0]), Is.Not.EqualTo(versions[0].FileId));
+        Assert.That(rig.PrimaryFile(tracks[1]), Is.EqualTo(versions[1].FileId));
     }
 
     [Test]
@@ -496,7 +604,8 @@ public sealed class BetterCopyReplaceTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(album, Is.Null, "the album does not start");
+            Assert.That(rig.H.Library.Read(c => c.Scalar<long>("SELECT track_count FROM album_replacement WHERE id = @a", ("@a", album))), Is.EqualTo(1),
+                "the album goes on with the other track");
             Assert.That(rig.H.Library.Read(c => c.Scalar<long?>("SELECT album_id FROM better_copy_job WHERE job_id = @j", ("@j", alone))), Is.Null);
             Assert.That(rig.H.JobAsync(alone).Result.State, Is.EqualTo(DownloadState.Queued), "the copy queued alone goes on");
         });

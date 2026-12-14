@@ -39,11 +39,12 @@ public sealed class AlbumCopyTests
     };
 
     [Test]
-    public void OnlyACopyWithEveryTrackIsOfferedForTheAlbum()
+    public void ACopyTellsHowManyTracksOfTheAlbumItHas()
     {
         var album = Album(12);
         var candidates = AlbumBetterCopy.Candidates(album.Edition,
         [
+            Copy(SourceIds.Soulseek, "lossless", 12, 12, new AudioFormat("flac", null), copyTracks: 12),
             Copy(SourceIds.Soulseek, "full", 12, 12, new AudioFormat("mp3", 320), copyTracks: 12),
             Copy(SourceIds.Soulseek, "part", 11, 12, new AudioFormat("mp3", 320), copyTracks: 11),
             Copy(SourceIds.Soulseek, "deluxe", 12, 12, new AudioFormat("mp3", 320), copyTracks: 14),
@@ -52,10 +53,9 @@ public sealed class AlbumCopyTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(candidates.Select(c => c.Ref.Key), Is.EqualTo(new[] { "Soulseek:full" }),
-                "11/12 is not offered, nor a copy of another edition with two more tracks");
-            Assert.That(candidates.Single().Coverage, Is.EqualTo("12/12"));
-            Assert.That(choices.Offered.Single().Decision.Outcome, Is.EqualTo(ReplacementOutcome.Gain));
+            Assert.That(candidates.Select(c => c.Coverage), Is.EqualTo(new[] { "12/12", "12/12", "11/12", "12/12" }));
+            Assert.That(choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:full", "Soulseek:part", "Soulseek:lossless" }), "equal copies once, the one that takes more space last");
+            Assert.That(choices.Offered[0].Decision.Outcome, Is.EqualTo(ReplacementOutcome.Gain));
             Assert.That($"{candidates[0].Source} · {candidates[0].Quality.Caption} · {candidates[0].Coverage}", Is.EqualTo("Soulseek · MP3 320 · 12/12"));
         });
     }
@@ -83,7 +83,7 @@ public sealed class AlbumCopyTests
     }
 
     [Test]
-    public void TheLibraryAlbumKeepsTheDiscsAndNumbersOfItsFiles_AndAGapMakesItIncomplete()
+    public void TheLibraryAlbumKeepsTheDiscsAndNumbersOfItsFiles_AlsoWithAGap()
     {
         var whole = Local((1, 1, "Один", null), (1, 2, "Два", null), (2, 1, "Три", null));
         var gap = Local((1, 1, "Один", null), (1, 3, "Три", null));
@@ -94,9 +94,8 @@ public sealed class AlbumCopyTests
             Assert.That(whole.Edition.Tracks.Select(t => (t.Position, t.Disc, t.Number)), Is.EqualTo(new[] { (1, 1, 1), (2, 1, 2), (3, 2, 1) }),
                 "not renumbered as one disc");
             Assert.That(whole.Edition.DiscCount, Is.EqualTo(2));
-            Assert.That(whole.NumberedWithoutGaps, Is.True);
-            Assert.That(gap.NumberedWithoutGaps, Is.False, "track 2 is missing");
-            Assert.That(unnumbered.NumberedWithoutGaps, Is.False);
+            Assert.That(gap.Edition.Tracks.Select(t => (t.Position, t.Disc, t.Number)), Is.EqualTo(new[] { (1, 1, 1), (2, 1, 3) }));
+            Assert.That(unnumbered.Edition.Tracks.Select(t => t.Number), Is.EqualTo(new[] { 1, 2 }));
         });
     }
 

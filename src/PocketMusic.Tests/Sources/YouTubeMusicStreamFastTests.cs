@@ -233,15 +233,22 @@ public sealed class YouTubeMusicStreamFastTests
     }
 
     [Test]
-    public async Task WorkWithoutAPressKeepsToYtDlp()
+    public async Task ATrackReceivedAheadTakesTheDirectAddressOfItsBestSound()
     {
         Answer("direct.json");
 
         var item = await _resolver.ResolveAsync(Copy(), OutboundIntent.NetworkTrack("yt:9RfVp-GhKfs", false, Guid.NewGuid()),
             YouTubeStreamResolver.FormatSelector, CancellationToken.None);
 
-        Assert.That(item.Origin, Is.EqualTo("yt-dlp"));
-        Assert.That(_web.Requests.Select(r => r.Uri.AbsolutePath), Has.None.EqualTo(Player));
+        Assert.That((item.Origin, _runtime.Calls.Count), Is.EqualTo(("fast", 0)), "yt-dlp would cost the phone half a minute of its processor");
+        Assert.That(item.StreamUrl, Does.Contain("itag=251&"), "nobody waits for the first sound");
+    }
+
+    [Test]
+    public void APreviewOfAutomaticWorkKeepsToYtDlp()
+    {
+        using var automatic = OutboundIntent.BeginAutomatic(new AutomaticWork(() => true, () => true));
+        Assert.That(_resolver.TakesFastPath(Copy(), OutboundIntent.StartedPreview(null)), Is.False);
     }
 
     [Test]

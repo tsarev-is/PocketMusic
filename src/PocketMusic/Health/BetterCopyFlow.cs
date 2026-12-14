@@ -221,9 +221,7 @@ public sealed class BetterCopyFlow
                 {
                     var found = await _albums.SearchAsync(album, token).ConfigureAwait(false);
                     searched = found;
-                    view = found.Incomplete
-                        ? new BetterCopyView(album.Title, Empty) { Note = HealthTexts.AlbumIncomplete }
-                        : new BetterCopyView(album.Title, found.Choices, Offline: found.Prepared?.SearchFailed == true && found.Choices.Offered.Count == 0);
+                    view = new BetterCopyView(album.Title, found.Choices, Offline: found.Prepared?.SearchFailed == true && found.Choices.Offered.Count == 0);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -374,7 +372,7 @@ public sealed class BetterCopyFlow
     private static async Task<BetterCopyStart?> Nullable(Task<BetterCopyStart> start) => await start.ConfigureAwait(true);
 
     private void Replaced(CopyReplaced replaced) =>
-        _messages.Show(new SnackbarMessage(replaced.Album ? HealthTexts.AlbumReplaced : HealthTexts.CopyReplaced, new SwapUndo(this, replaced.SwapId)));
+        _messages.Show(new SnackbarMessage(replaced.Album ? HealthTexts.TracksReplaced(replaced.Tracks) : HealthTexts.CopyReplaced, new SwapUndo(this, replaced.SwapId)));
 
     private void Open(DownloadSegment segment) => _services.GetService<INavigator>()?.Open(new DownloadsRef(segment));
 

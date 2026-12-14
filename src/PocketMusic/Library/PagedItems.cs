@@ -56,6 +56,27 @@ internal sealed class PagedItems : IList, INotifyCollectionChanged
         }
     }
 
+    /// <summary>
+    /// Puts other rows between a control and the last controls of the page, all of which stay in their places.
+    /// </summary>
+    /// <param name="control">
+    /// The control the rows follow.
+    /// </param>
+    /// <param name="rows">
+    /// The rows, none to take away those that are shown.
+    /// </param>
+    public void ReplaceRowsAfter(Control control, PagedItems rows)
+    {
+        var at = blocks.FindIndex(block => ReferenceEquals(block.Slot(0).Content, control));
+        if (at < 0) return;
+        // The rows of a list and the buttons over them end at the first control that follows the last such row.
+        var last = blocks.FindLastIndex(block => block.Slot(0).Source is not null);
+        var next = new PagedItems();
+        foreach (var block in blocks.Take(at + 1).Concat(rows.blocks).Concat(blocks.Skip(Math.Max(at, last) + 1)))
+            next.Add(block.Count, block.Slot);
+        RefreshFrom(next, -1, -1, new HashSet<int>());
+    }
+
     public async Task<int> IndexOfRowAsync(ListSpec spec, long id, bool byEntry)
     {
         foreach (var block in blocks)

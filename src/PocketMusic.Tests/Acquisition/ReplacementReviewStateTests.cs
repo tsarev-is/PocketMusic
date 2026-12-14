@@ -98,7 +98,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task AnUncertainComparisonEndsTheJobAwaitingReview_AndTheTrackKeepsItsFile()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (target, version, id) = await DownloadCandidateAsync(h);
 
         var job = await h.JobAsync(id);
@@ -144,7 +144,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task ARestartLeavesAWaitingCandidateWaiting_WithoutAnotherDownload()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (_, _, id) = await DownloadCandidateAsync(h);
         var before = await h.JobAsync(id);
         var units = h.Engine.Units.Count;
@@ -167,7 +167,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task AProcessKilledAfterTheJournalTookTheReviewEndsAwaitingReviewAtTheStart()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var target = await ReplacementTargetTests.PublishAsync(h, "Кукушка");
         var version = await ReplacementTargetTests.Version(h, target);
         var (id, staged) = await VerifiedCandidateAsync(h, target, version);
@@ -193,7 +193,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task ClearingDoneKeepsAWaitingCandidateAndItsStagedCopy()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (_, _, id) = await DownloadCandidateAsync(h);
         var staged = (await h.Swaps().GetReviewsAsync()).Single().Candidates.Single().StagingPath;
 
@@ -206,7 +206,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task AnIsrcConflictFoundByTheCheckIsKeptOnTheJob()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var target = await PublishWithIsrcConflictAsync(h.Safety);
         var version = await ReplacementTargetTests.Version(h, target);
         h.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
@@ -226,7 +226,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task ARepeatedRequestFindsTheCandidateThatWaitsForReview()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (target, version, id) = await DownloadCandidateAsync(h);
 
         var again = await h.Coordinator.EnqueueReplacementAsync(target, version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("other"));
@@ -242,7 +242,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task CancellingARowReadBeforeItWentToReviewKeepsTheStagedCopy()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (_, _, id) = await DownloadCandidateAsync(h);
         var review = (await h.Swaps().GetReviewsAsync()).Single();
 
@@ -331,7 +331,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task ADecisionMadeBeforeTheRowWentToReviewShowsOnTheRow()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var target = await ReplacementTargetTests.PublishAsync(h, "Кукушка");
         var version = await ReplacementTargetTests.Version(h, target);
         var (id, staged) = await VerifiedCandidateAsync(h, target, version);
@@ -350,7 +350,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task AnAcceptedSwitchTheJournalFinishesInTheBackgroundShowsOnTheRow()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (target, version, id) = await DownloadCandidateAsync(h);
         var review = (await h.Swaps().GetReviewsAsync()).Single();
         // The owner accepted, and the process ended before the switch: the replacement is pending.
@@ -371,7 +371,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task ReplaceInNeedsReviewShowsReplacedOnTheRow()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (target, version, id) = await DownloadCandidateAsync(h);
         var review = (await h.Swaps().GetReviewsAsync()).Single();
         await h.Coordinator.SettleReviewsAsync();
@@ -394,7 +394,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task KeepInNeedsReviewShowsThePreviousFileKept()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (target, version, id) = await DownloadCandidateAsync(h);
         var review = (await h.Swaps().GetReviewsAsync()).Single();
         var staged = review.Candidates.Single().StagingPath;
@@ -423,7 +423,7 @@ public sealed class ReplacementReviewStateTests
     [Test]
     public async Task AnExpiredReviewShowsThePreviousFileKeptAfterTheStart()
     {
-        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder());
+        await using var h = await HarnessAsync(CopyVerificationStorageTests.Decoder.Doubtful());
         var (_, _, id) = await DownloadCandidateAsync(h);
 
         h.Library.Time.Advance(TimeSpan.FromDays(30));

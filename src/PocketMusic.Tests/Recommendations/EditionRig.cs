@@ -1,4 +1,6 @@
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Editions;
 
 namespace PocketMusic.Tests.Recommendations;
@@ -13,12 +15,14 @@ internal sealed class EditionRig : IAsyncDisposable
         Taste = taste;
         Store = new EditionStore(taste.Library.Writer, taste.Library.Time);
         Service = new EditionService(taste.Library.Writer, Store, taste.Affinities, taste.Graph, taste.Settings, taste.Library.Time, taste.Library.Log.For<EditionService>(), taste.Services,
-            Model, taste.Facets, taste.Network);
+            Model, taste.Facets, taste.Network, Switches);
     }
 
     internal TasteRig Taste { get; }
 
     internal FakeSoundModel Model { get; } = new();
+
+    internal BackgroundSwitches Switches { get; } = new(new MemorySettings());
 
     internal EditionStore Store { get; }
 

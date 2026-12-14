@@ -974,7 +974,7 @@ public sealed class DownloadsViewTests
     public async Task AnUncertainCopyIsReplacedOnlyAnyway_AndTheSnackbarNamesOneTrackWithUndo()
     {
         DataSafetyFixture? data = null;
-        var decoder = new Analysis.CopyVerificationStorageTests.Decoder();
+        var decoder = Analysis.CopyVerificationStorageTests.Decoder.Doubtful();
         var engine = new FakeEngine();
         await using var s = Screen.Create(swaps: h =>
         {

@@ -74,7 +74,30 @@ public sealed record FileSwapRequest(FileSwapKind Kind, IReadOnlyList<FileSwapCa
     /// copies of the nightly recheck, so the owner hears what came.
     /// </summary>
     internal bool ReviewsOtherRecording { get; init; }
+
+    /// <summary>
+    /// Whether the owner chose the copies by a press: one that sounds the same replaces the file without another question, and «Отменить»
+    /// brings the file back.
+    /// </summary>
+    internal bool Chosen { get; init; }
+
+    /// <summary>
+    /// Whether the group goes on without the candidates it cannot take: another recording, a file that changed and, next to sure ones, a
+    /// copy that needs a look. <see cref="FileSwapResult.Left"/> names them.
+    /// </summary>
+    internal bool LeavesOut { get; init; }
 }
+
+/// <summary>
+/// A candidate a group went on without; its staged file still belongs to the caller.
+/// </summary>
+/// <param name="TrackId">
+/// The track.
+/// </param>
+/// <param name="Reason">
+/// The code of the refusal, or <see langword="null"/> when the copy needs a look of the owner.
+/// </param>
+internal sealed record FileSwapLeft(long TrackId, string? Reason);
 
 /// <summary>
 /// A persisted outcome. Only the group ID is needed to undo a complete replacement.
@@ -90,6 +113,11 @@ public sealed record FileSwapResult(long Id, string State, string? Reason = null
     /// Rule version used to assess the replacement, if it was compared.
     /// </summary>
     public int? VerifierVersion { get; init; }
+
+    /// <summary>
+    /// The candidates the group went on without.
+    /// </summary>
+    internal IReadOnlyList<FileSwapLeft> Left { get; init; } = [];
 }
 
 /// <summary>

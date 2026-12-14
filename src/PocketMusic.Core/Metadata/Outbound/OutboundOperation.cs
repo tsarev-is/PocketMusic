@@ -141,4 +141,10 @@ public enum OutboundOperation
     /// The update of Pocket Music itself: the newest release on GitHub and its package. Nothing about the owner or the music goes out.
     /// </summary>
     AppUpdate,
+
+    /// <summary>
+    /// «Проверка качества альбомов»: the artist and the title of the downloaded albums that could sound better, about once a month each, and the
+    /// MusicBrainz ID of the album for its tracklist; under a numbered consent of its own. It downloads nothing.
+    /// </summary>
+    AlbumQualityCheck,
 }

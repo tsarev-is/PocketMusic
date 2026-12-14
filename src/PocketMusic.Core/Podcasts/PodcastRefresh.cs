@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Xml;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
@@ -15,6 +16,9 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
 {
     private readonly SemaphoreSlim _slots = new(4);
     private readonly SemaphoreSlim _pass = new(1);
+
+    // The system stops a job after about ten minutes.
+    private static readonly TimeSpan AskedPortion = TimeSpan.FromMinutes(8);
 
     public async Task SubscribeAsync(string link, CancellationToken token = default)
     {
@@ -145,10 +149,12 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
     public async Task NightAsync(IPlayingTracks playing, Func<bool> conditions, CancellationToken token)
     {
         bool Allowed() => services.Podcasts.Enabled && services.PodcastNightRefresh.Enabled;
-        bool CanRun() => Allowed() && time.GetLocalNow().Hour is >= 2 and < 5 && conditions() && !playing.IsPlaying;
+        // The changes of the player are told from other flows.
+        var asked = OwnerRun.IsAsked;
+        bool CanRun() => Allowed() && (asked || time.GetLocalNow().Hour is >= 2 and < 5) && conditions() && !playing.IsPlaying;
         if (!CanRun())
             return;
-        var left = TimeSpan.FromHours(5) - time.GetLocalNow().TimeOfDay;
+        var left = asked ? AskedPortion : TimeSpan.FromHours(5) - time.GetLocalNow().TimeOfDay;
         if (left <= TimeSpan.Zero)
             return;
         using var end = new CancellationTokenSource(left, time);

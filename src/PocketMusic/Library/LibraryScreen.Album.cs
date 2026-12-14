@@ -18,7 +18,8 @@ public sealed partial class LibraryScreen
 {
     // What the header of an album is built of. The counts are not here: they change with every hidden or downloaded track, and the header
     // built anew would blink with its cover.
-    private sealed record AlbumHeaderState(ListRow Album, SavedPlace? Saved, bool Compact, string? Color, string Sources, string? Edition, int Missing);
+    private sealed record AlbumHeaderState(ListRow Album, SavedPlace? Saved, bool Compact, string? Color, string Sources, string? Edition, int Missing,
+        string? BetterCopy);
 
     private async Task AddAlbumHeader(PagedItems items, AlbumRef album, ListTotals total, ListRow info)
     {
@@ -34,10 +35,12 @@ public sealed partial class LibraryScreen
             if (sources.Count > 0) known = await KnownAlbumDownload(album, info);
         }
 
+        var offers = Ui.Service<Core.Library.Health.AlbumQualityOffers>();
         var saved = total.Count > 0 ? await SavedPlaceAsync(ResumeObjectType.Album, info.Id) : null;
         // With every track hidden the page keeps its header: the album is the same one.
         var state = new AlbumHeaderState(ShownPart(info) with { Status = "visible" }, saved, CompactPlayback,
-            info.Cover ?? (await actions.Catalogue.CoversAsync(info.Id, info.Kind)).FirstOrDefault(), string.Join('|', sources), known?.Edition.Id, known?.Missing ?? 0);
+            info.Cover ?? (await actions.Catalogue.CoversAsync(info.Id, info.Kind)).FirstOrDefault(), string.Join('|', sources), known?.Edition.Id, known?.Missing ?? 0,
+            offers is null ? null : (await offers.FindAsync(album.ReleaseId))?.Quality);
         var header = (LibraryHeader)Keep("album", state, () => AlbumHeader(info, state, sources, known?.Download));
         items.Add(header);
         items.WhenShown(() =>
@@ -67,6 +70,13 @@ public sealed partial class LibraryScreen
             header.Children.Add(Ui.Text(AccountTransferTexts.SavedIn(source), "Subhead"));
         if (download is not null)
             header.Children.Add(Ui.Button(Loc.Format(Strings.Library_DownloadMissing, TextFormat.Number(state.Missing)), download));
+        if (state.BetterCopy is { } quality)
+        {
+            var better = Settings.SettingsLayout.Button(AlbumQualityTexts.AlbumButton(quality), () => Ui.Service<IAlbumFileActions>()?.FindBetterCopy(info.Id));
+            better.Name = "AlbumBetterCopy";
+            header.Children.Add(better);
+        }
+
         ApplyHeaderColor(header, state.Color);
         return header;
     }
@@ -80,8 +90,16 @@ public sealed partial class LibraryScreen
         if (count == 0) return;
         var open = model.HiddenOpen;
         items.Add(hiddenFold ??= new HiddenFold(ToggleHidden));
-        items.WhenShown(() => hiddenFold.Show(count, open));
-        if (!open) return;
+        items.WhenShown(() =>
+        {
+            hiddenFold.Show(count, open);
+            (hiddenAlbum, hiddenSource, hiddenCount) = (album, source, count);
+        });
+        if (open) await AddHiddenRows(items, album, source, count);
+    }
+
+    private async Task AddHiddenRows(PagedItems items, AlbumRef album, LibraryListSource source, int count)
+    {
         if (count > 1) items.Add(Keep("unhide all", "", () =>
         {
             var all = Ui.Button(Strings.LibUnhideAll, () => actions.Run(async () =>
@@ -96,15 +114,35 @@ public sealed partial class LibraryScreen
         }));
         // Read before the rows are asked for, or they would show empty places first.
         if (count <= LibraryListSource.PageSize) await source.GetPageAsync(0);
-        items.Add(source, spec, count);
+        items.Add(source, LibraryScreenModel.Contents(album) with { Hidden = true }, count);
     }
 
     private HiddenFold? hiddenFold;
 
+    private AlbumRef? hiddenAlbum;
+    private LibraryListSource? hiddenSource;
+    private int hiddenCount;
+
+    // The rows come and go at once: the rest of the page is neither read nor built again for them.
     private void ToggleHidden()
     {
-        model.HiddenOpen = !model.HiddenOpen;
-        RefreshCatalogue();
+        var open = model.HiddenOpen = !model.HiddenOpen;
+        hiddenFold!.Show(hiddenCount, open);
+        // A page that is being read has asked for the former state.
+        if (loadsRunning > 0)
+        {
+            RefreshCatalogue();
+            return;
+        }
+
+        var version = generation;
+        actions.Run(async () =>
+        {
+            var rows = new PagedItems();
+            if (open) await AddHiddenRows(rows, hiddenAlbum!, hiddenSource!, hiddenCount);
+            if (version != generation || open != model.HiddenOpen || list.ItemsSource is not PagedItems shown) return;
+            shown.ReplaceRowsAfter(hiddenFold, rows);
+        });
     }
 
     private sealed class HiddenFold : ContentControl

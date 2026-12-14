@@ -135,8 +135,8 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                 albums[edition.Id] = albums[edition.Id] with { Candidates = direct, SearchFailed = direct.Count == 0 };
             }
         }
-        // The nightly recheck never opens a connection to Soulseek.
-        if (soulseek?.IsEnabled == true && OutboundIntent.CurrentAutomatic?.Intent is null)
+        // Automatic work never opens a connection to Soulseek, except the check of the albums, whose consent says so.
+        if (soulseek?.IsEnabled == true && OutboundIntent.MayConnectSoulseek)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(42), downloads.Store.Time);
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, token);
@@ -147,7 +147,7 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
                 {
                     try
                     {
-                        results[item.Edition.Id] = await soulseek.AlbumsAsync(item.Edition, stop).ConfigureAwait(false);
+                        results[item.Edition.Id] = await soulseek.AlbumsAsync(item.Edition, stop, owned).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (IsSourceFailure(ex))
                     {

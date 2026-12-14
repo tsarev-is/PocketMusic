@@ -67,7 +67,7 @@ public sealed partial class LibraryScreenTests
         shelf.DetachedFromVisualTree += (_, _) => detached++;
         cover.DetachedFromVisualTree += (_, _) => detached++;
 
-        Swipe(h, 4, -.2);
+        Swipe(h, 4, -.1);
         Assert.That(Hidden(h), Is.Empty, "a short swipe");
         Swipe(h, 4, -.45);
         Settled(h, () => Row(h, 4) is null && Find<TextBlock>(Screen(h), t => t.Text == "Скрыто: 1") is not null, "the fold of the hidden tracks");
@@ -113,6 +113,30 @@ public sealed partial class LibraryScreenTests
         h.Snackbars.Activate(h.Snackbars.Current);
         Settled(h, () => Hidden(h).SequenceEqual([4L]) && Find<TextBlock>(Screen(h), t => t.Text == "Скрыто: 1") is not null, "the undo of the return");
         Settled(h, () => Row(h, 4) is { Model.UnavailableReason: not null }, "the fold stays open while the page lives");
+    }
+
+    [AvaloniaTest]
+    public async Task TheFoldOpensAndClosesWithoutReadingThePageAgain()
+    {
+        await using var h = OpenAlbum();
+        await h.Library.Commands.HideTracksAsync([4, 7]);
+        Settled(h, () => Find<TextBlock>(Screen(h), t => t.Text == "Скрыто: 2") is not null && Screen(h).Quiet, "the fold");
+        var loads = Screen(h).LoadsFinished;
+        var shelf = Find<Shelf>(Screen(h), _ => true)!;
+        var detached = 0;
+        shelf.DetachedFromVisualTree += (_, _) => detached++;
+        var fold = Find<ItemSurface>(Screen(h), c => c.Name == "HiddenTracks")!;
+        for (var i = 0; i < 2; i++)
+        {
+            h.Click(fold);
+            Settled(h, () => Row(h, 4) is not null && Row(h, 7) is not null && Find<Button>(Screen(h), b => b.Name == "UnhideAll") is not null, "the hidden rows");
+            Assert.That(h.BoundsInWindow(Row(h, 4)!).Y, Is.GreaterThan(h.BoundsInWindow(fold).Y).And.LessThan(h.BoundsInWindow(shelf).Y));
+            h.Click(fold);
+            Settled(h, () => Row(h, 4) is null && Row(h, 7) is null && Find<Button>(Screen(h), b => b.Name == "UnhideAll") is null, "the closed fold");
+            Assert.That(Row(h, 10), Is.Not.Null);
+        }
+
+        Assert.That((Screen(h).LoadsFinished - loads, detached), Is.EqualTo((0, 0)));
     }
 
     [AvaloniaTest]

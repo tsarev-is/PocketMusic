@@ -29,7 +29,7 @@ public class MaintenanceJobService : JobService
         if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or AppUpdateScheduler.JobId
                 or PodcastJobs.JobId or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
-            && !AnalysisJobs.IsJob(parameters.JobId) && !NetworkStockScheduler.IsJob(parameters.JobId)))
+            && !AnalysisJobs.IsJob(parameters.JobId) && !NetworkStockScheduler.IsJob(parameters.JobId) && !OwnerJobs.IsJob(parameters.JobId)))
             return false;
 
         var run = new MaintenanceRun();
@@ -51,7 +51,9 @@ public class MaintenanceJobService : JobService
                     (StopReason)parameters.StopReason is StopReason.ConstraintCharging or StopReason.ConstraintBatteryNotLow;
                 run.Stopping = finishFile ? run.Cancellation.CancelAsync() :
                     Task.WhenAll(run.Cancellation.CancelAsync(), run.ActiveFile.CancelAsync());
-                return true;
+
+                // What the owner has started by hand goes on by its own schedule.
+                return !OwnerJobs.IsJob(parameters.JobId);
             }
         }
 
@@ -79,10 +81,13 @@ public class MaintenanceJobService : JobService
             if (parameters.JobId is not (UpgradeJobs.JobId or WishlistRecheckJobs.JobId or BackupScheduler.BackupJobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId
                     or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
                 && !AnalysisJobs.IsJob(parameters.JobId)
+                && !OwnerJobs.IsJob(parameters.JobId)
                 && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
                 && (!EditionScheduler.IsJob(parameters.JobId) || EditionScheduler.UsesNetwork(parameters.JobId)))
                 turn = await services.GetRequiredService<PocketMusic.Core.Platform.BackgroundNetwork>().EnterAsync(cancellation.Token).ConfigureAwait(false);
-            if (parameters.JobId == DownloadJobService.AutomaticJobId)
+            if (OwnerJobs.IsJob(parameters.JobId))
+                await OwnerJobs.RunAsync(parameters.JobId, this, services, cancellation.Token).ConfigureAwait(false);
+            else if (parameters.JobId == DownloadJobService.AutomaticJobId)
             {
                 await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(cancellation.Token).ConfigureAwait(false);
                 await services.GetRequiredService<DownloadRunner>().RunAsync(cancellation.Token, DownloadScope.Subscriptions)

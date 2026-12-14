@@ -78,6 +78,11 @@ public sealed record SettingsCarRef : NavRef;
 public sealed record SettingsMoreRef : NavRef;
 
 /// <summary>
+/// What the app does by itself.
+/// </summary>
+public sealed record SettingsBackgroundRef : NavRef;
+
+/// <summary>
 /// Version, updates, privacy, licenses and diagnostics.
 /// </summary>
 public sealed record SettingsAboutRef : NavRef;
@@ -123,6 +128,8 @@ public static class SettingsPages
             model => new CarSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsMoreRef>(_ => services.GetRequiredService<SettingsViewModel>(),
             model => new MoreSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<SettingsBackgroundRef>(_ => services.GetRequiredService<BackgroundSettingsViewModel>(),
+            model => new BackgroundSettingsView((BackgroundSettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsAboutRef>(_ => services.GetRequiredService<SettingsViewModel>(),
             model => new AboutSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsTrashRef>(_ => services.GetRequiredService<StoredItemsViewModel>(),

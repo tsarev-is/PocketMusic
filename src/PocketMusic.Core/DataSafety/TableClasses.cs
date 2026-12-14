@@ -209,6 +209,11 @@ public static class TableClasses
         ["wishlist_recheck_budget"] = TableClass.Excluded,
         ["wishlist_recheck_run"] = TableClass.Excluded,
 
+        // The better copies of albums and what the owner answered go with the library; without the offers a checked album would lose its own for
+        // a month. An album whose files are others on the restored phone is checked again.
+        ["album_quality_check"] = TableClass.Open,
+        ["album_quality_offer"] = TableClass.Open,
+
         // A digest of the listening history, as private as the history itself.
         ["recap"] = TableClass.Private,
 

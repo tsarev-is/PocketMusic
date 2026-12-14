@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 
 namespace PocketMusic.Core.Analysis.Sound;
 
@@ -66,7 +67,7 @@ internal sealed class SoundWork(SoundAnalysis sound, SoundStore store, AnalysisW
     }
 
     private TimeSpan? Conditions() => device.Hot ? AnalysisWork.ThermalRetry
-        : !device.CanRead || preferences.OnlyCharging && !device.Charging ? TimeSpan.FromMinutes(1) : null;
+        : !device.CanRead || preferences.OnlyCharging && !device.Charging && !OwnerRun.IsAsked ? TimeSpan.FromMinutes(1) : null;
 
     private async Task<TimeSpan?> DescribeAsync(SoundAnalysis.Portion portion, SoundJob job, CancellationToken stop)
     {

@@ -106,6 +106,7 @@ internal sealed class FakeWeb : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        Func<HttpRequestMessage, HttpResponseMessage>? found = null;
         lock (_gate)
         {
             Requests.Add(new Seen(request.RequestUri!, request.Headers.UserAgent.ToString(), _time.GetUtcNow()));
@@ -118,12 +119,16 @@ internal sealed class FakeWeb : HttpMessageHandler
             {
                 if (match(request.RequestUri!))
                 {
-                    return Task.FromResult(answer(request));
+                    found = answer;
+                    break;
                 }
             }
         }
 
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        // An answer may be held back by its test. As with a real network, neither the thread of the interface nor another request waits for it.
+        return found is null ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))
+            : SynchronizationContext.Current is null ? Task.FromResult(found(request))
+            : Task.Run(() => found(request), CancellationToken.None);
     }
 }
 

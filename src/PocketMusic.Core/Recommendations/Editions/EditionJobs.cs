@@ -131,7 +131,10 @@ public sealed class EditionJobs(IEditionJobTable table, IReadOnlyDictionary<Edit
     /// <param name="shelf">
     /// Whether the owner allows «Кандидаты "Открытий"».
     /// </param>
-    public void Arm(bool network, bool shelf = false) => Arm(network, shelf, null);
+    /// <param name="editions">
+    /// Whether the mixes are made by themselves; without that their jobs do not exist.
+    /// </param>
+    public void Arm(bool network, bool shelf = false, bool editions = true) => Arm(network, shelf, editions, null);
 
     /// <summary>
     /// Arms the next night after a job has ended.
@@ -148,7 +151,10 @@ public sealed class EditionJobs(IEditionJobTable table, IReadOnlyDictionary<Edit
     /// <param name="shelf">
     /// Whether the owner allows «Кандидаты "Открытий"».
     /// </param>
-    public void Ended(int jobId, bool made, bool network, bool shelf = false)
+    /// <param name="editions">
+    /// Whether the mixes are made by themselves; without that their jobs do not exist.
+    /// </param>
+    public void Ended(int jobId, bool made, bool network, bool shelf = false, bool editions = true)
     {
         var kind = KindOf(jobId);
         EditionJobKind? twin = kind switch
@@ -164,18 +170,18 @@ public sealed class EditionJobs(IEditionJobTable table, IReadOnlyDictionary<Edit
             Cancel(other);
         }
 
-        Arm(network, shelf, jobId, !made && twin is not null && IsShelf(kind!.Value) ? kind : null);
+        Arm(network, shelf, editions, jobId, !made && twin is not null && IsShelf(kind!.Value) ? kind : null);
     }
 
     private static bool IsShelf(EditionJobKind kind) => kind is EditionJobKind.ShelfCharging or EditionJobKind.ShelfIdle;
 
-    private void Arm(bool network, bool shelf, int? ending, EditionJobKind? unfinished = null)
+    private void Arm(bool network, bool shelf, bool editions, int? ending, EditionJobKind? unfinished = null)
     {
         var now = clock.GetUtcNow();
         var zone = clock.LocalTimeZone;
         foreach (var (kind, (first, second)) in ids)
         {
-            if (kind == EditionJobKind.Network && !network || IsShelf(kind) && !shelf)
+            if (kind == EditionJobKind.Network && !network || IsShelf(kind) && !shelf || kind is EditionJobKind.Charging or EditionJobKind.Idle or EditionJobKind.Slots && !editions)
             {
                 Cancel(kind);
                 continue;

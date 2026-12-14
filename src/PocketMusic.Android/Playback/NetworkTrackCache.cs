@@ -124,7 +124,9 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
             }
             catch (Java.Lang.Throwable exception)
             {
-                _logger.LogInformation("A stream could not be received ahead ({ErrorType}).", exception.GetType().Name);
+                var answer = exception as AndroidX.Media3.DataSource.HttpDataSourceInvalidResponseCodeException ?? exception.Cause as AndroidX.Media3.DataSource.HttpDataSourceInvalidResponseCodeException;
+                _logger.LogInformation("A stream could not be received ahead ({ErrorType}, answer {Code}, {Cause}, {Bytes} bytes are here).", exception.GetType().Name,
+                    answer?.ResponseCode ?? 0, exception.Cause?.GetType().Name, CachedBytes(id));
             }
             finally
             {

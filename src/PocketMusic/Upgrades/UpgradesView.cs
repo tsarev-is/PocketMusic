@@ -15,8 +15,14 @@ namespace PocketMusic.Upgrades;
 /// The section «Улучшения»: while no route of YouTube Music has passed the pilot there is no switch «Улучшать качество»; the row of the pilot
 /// leaves once its report is closed, and «Отметки Soulseek» stay.
 /// </summary>
-public sealed partial class UpgradesViewModel(UpgradePilot pilot, SoulseekMarks marks, INavigator navigator, ILogger<UpgradesViewModel> logger) : ObservableObject
+public sealed partial class UpgradesViewModel(UpgradePilot pilot, SoulseekMarks marks, INavigator navigator, ILogger<UpgradesViewModel> logger,
+    AlbumQualityViewModel? albums = null) : ObservableObject
 {
+    /// <summary>
+    /// «Искать альбомы в лучшем качестве».
+    /// </summary>
+    internal AlbumQualityViewModel? Albums => albums;
+
     /// <summary>
     /// The pilot, once it is read.
     /// </summary>
@@ -93,7 +99,10 @@ public sealed class UpgradesView : UserControl
         {
             Name = "SoulseekMarksRow", Description = UpgradeTexts.MarksHint, PlaceValueBelowLabel = true,
         };
-        Content = SettingsLayout.CardPage(UpgradeTexts.Title, new SettingsCard(pilot, marks));
+        var card = new SettingsCard(pilot, marks);
+        if (model.Albums is { } albums)
+            card.Children.Insert(0, AlbumQualityControls.Switch(albums));
+        Content = SettingsLayout.CardPage(UpgradeTexts.Title, card);
         ViewLifetime.Observe(this, model, _ =>
         {
             pilot.IsVisible = model.Status is { Stage: not PilotStage.Closed };

@@ -9,7 +9,7 @@ using PocketMusic.Core.Platform;
 namespace PocketMusic.Core.Library.Health;
 
 /// <summary>
-/// The state of an album replaced whole.
+/// The state of the replacement of an album.
 /// </summary>
 public enum AlbumReplacementState
 {
@@ -24,7 +24,7 @@ public enum AlbumReplacementState
     Submitted,
 
     /// <summary>
-    /// «Альбом заменён»: every track has its new file.
+    /// «Альбом заменён»: every track the check was sure of has its new file.
     /// </summary>
     Replaced,
 
@@ -34,12 +34,12 @@ public enum AlbumReplacementState
     Waiting,
 
     /// <summary>
-    /// One track is another recording or did not download: the album candidate is refused, its files deleted.
+    /// No track of the copy was good: each is another recording, is worse than it was said or did not download.
     /// </summary>
     Rejected,
 
     /// <summary>
-    /// A track of the album changed before the replacement: nothing is replaced, the files are deleted.
+    /// The tracks changed before the replacement: nothing is replaced, the files are deleted.
     /// </summary>
     Cancelled,
 }
@@ -59,7 +59,7 @@ public enum AlbumReplacementState
 public sealed record AlbumTrackCopy(long TrackId, DownloadRequest Request, CopyCandidate Candidate);
 
 /// <summary>
-/// What an album replaced whole came to.
+/// What the replacement of an album came to.
 /// </summary>
 /// <param name="Id">
 /// The album replacement.
@@ -92,9 +92,9 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     private int _listening;
 
     /// <summary>
-    /// Raised when an album was replaced; the argument is the group in the journal («Альбом заменён · Отменить»).
+    /// Raised when an album was replaced: the group in the journal («Отменить» takes it) and how many tracks have a new file.
     /// </summary>
-    public event Action<long>? Replaced;
+    public event Action<long, int>? Replaced;
 
     /// <summary>
     /// Whether an album candidate is offered for replacing an album: it holds the same edition with every track of the album.
@@ -142,15 +142,19 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
         Func<long, FileSwapVersion, DownloadRequest, Action<SqliteConnection, long>, Task<long?>> enqueue,
         Action<SqliteConnection, long, AlbumTrackCopy, long> remember, CancellationToken token = default)
     {
-        var versions = new List<FileSwapVersion>();
+        // A track whose file cannot be read now keeps it; the others are replaced.
+        var versions = new List<(AlbumTrackCopy Copy, FileSwapVersion Version)>();
         foreach (var track in tracks)
         {
-            if (await swaps.GetVersionAsync(track.TrackId, token).ConfigureAwait(false) is not { } version)
+            if (await swaps.GetVersionAsync(track.TrackId, token).ConfigureAwait(false) is { } version)
             {
-                return null;
+                versions.Add((track, version));
             }
+        }
 
-            versions.Add(version);
+        if (versions.Count == 0)
+        {
+            return null;
         }
 
         var id = await writer.ExecuteAsync(c => c.Insert(
@@ -158,30 +162,38 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
             INSERT INTO album_replacement (release_id, candidate_key, state, track_count, created_at)
             VALUES (@r, @k, 'downloading', @n, @now)
             """,
-            ("@r", releaseId), ("@k", candidateKey), ("@n", tracks.Count), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds())), token)
+            ("@r", releaseId), ("@k", candidateKey), ("@n", versions.Count), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds())), token)
             .ConfigureAwait(false);
-        var queued = new List<long>();
-        for (var index = 0; index < tracks.Count; index++)
+        var queued = 0;
+        foreach (var (copy, version) in versions)
         {
-            var copy = tracks[index];
             var created = false;
-            var job = await enqueue(copy.TrackId, versions[index], copy.Request, (c, job) =>
+            var job = await enqueue(copy.TrackId, version, copy.Request, (c, job) =>
             {
                 remember(c, job, copy, id);
                 created = true;
             }).ConfigureAwait(false);
-            if (job is null || !created)
+            // A changed track, or a copy of it queued on its own before: that one goes its own way, the album goes on without the track.
+            if (job is not null && created)
             {
-                // A changed track, or a copy of it queued on its own before: that job stays its own, the album does not start.
-                await FinishAsync(id, AlbumReplacementState.Cancelled, job is null ? FileSwapService.Changed : AlreadyQueued, index + 1, null, queued)
-                    .ConfigureAwait(false);
-                return null;
+                queued++;
             }
-
-            queued.Add(job.Value);
         }
 
-        logger.LogInformation("Album {Release} is replaced whole by {Candidate} ({Tracks} tracks).", releaseId, candidateKey, tracks.Count);
+        if (queued == 0)
+        {
+            await FinishAsync(id, AlbumReplacementState.Cancelled, AlreadyQueued, null, null, []).ConfigureAwait(false);
+            return null;
+        }
+
+        if (queued < versions.Count)
+        {
+            await writer.ExecuteAsync(c => c.Execute("UPDATE album_replacement SET track_count = track_count - @n WHERE id = @id",
+                ("@n", versions.Count - queued), ("@id", id)), token).ConfigureAwait(false);
+            Settle(() => SubmitAsync(id, CancellationToken.None));
+        }
+
+        logger.LogInformation("Album {Release}: {Queued} of {Tracks} tracks are replaced by {Candidate}.", releaseId, queued, tracks.Count, candidateKey);
         return id;
     }
 
@@ -245,8 +257,7 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     }
 
     /// <summary>
-    /// «Качество не подтвердилось» for a track of the album: the album is replaced whole or not at all, so it is refused, its other tracks
-    /// stop and their files go.
+    /// «Качество не подтвердилось» for a track of the album: it keeps its file, and the album goes on without it.
     /// </summary>
     /// <param name="albumId">
     /// The album replacement.
@@ -270,15 +281,19 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                 return;
             }
 
-            var members = await MembersAsync(albumId).ConfigureAwait(false);
-            var position = members.Select(member => member.Job).ToList().IndexOf(job) + 1;
-            await FinishAsync(albumId, AlbumReplacementState.Rejected, DownloadFileReplacement.QualityNotConfirmed, position > 0 ? position : null, null,
-                members.Select(member => member.Job).Where(id => id != job).ToList(), DownloadReason.QualityNotConfirmed).ConfigureAwait(false);
+            // The track keeps its file, the rest of the album goes on.
+            if (await DetachAsync(albumId, [job]).ConfigureAwait(false) == 0)
+            {
+                await FinishAsync(albumId, AlbumReplacementState.Rejected, DownloadFileReplacement.QualityNotConfirmed, null, null, []).ConfigureAwait(false);
+                return;
+            }
         }
         finally
         {
             _gate.Release();
         }
+
+        Settle(() => SubmitAsync(albumId, CancellationToken.None));
     }
 
     /// <summary>
@@ -371,15 +386,19 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                 }
             }
 
-            // A track that could not be downloaded (or stopped) leaves the album without a full copy: the candidate is refused.
-            var lost = downloads.FindIndex(job => job.State is DownloadState.Failed or DownloadState.Cancelled);
-            if (lost >= 0 || downloads.Count < members.Count)
+            // A track that could not be downloaded (or was stopped) keeps its file: the album goes on with the others.
+            var alive = downloads.Where(job => job.State is not (DownloadState.Failed or DownloadState.Cancelled)).Select(job => job.Id).ToHashSet();
+            if (alive.Count < members.Count)
             {
-                var reason = lost >= 0 && downloads[lost].Reason is DownloadReason.TargetChanged or DownloadReason.TargetRemoved
-                    ? FileSwapService.Changed : PublishCodes.Lost;
-                await FinishAsync(albumId, reason == FileSwapService.Changed ? AlbumReplacementState.Cancelled : AlbumReplacementState.Rejected,
-                    reason, lost >= 0 ? lost + 1 : downloads.Count + 1, null, members.Select(m => m.Job).ToList()).ConfigureAwait(false);
-                return;
+                await DetachAsync(albumId, members.Where(member => !alive.Contains(member.Job)).Select(member => member.Job).ToList()).ConfigureAwait(false);
+                members = members.Where(member => alive.Contains(member.Job)).ToList();
+                if (members.Count == 0)
+                {
+                    var changed = downloads.Any(job => job.Reason is DownloadReason.TargetChanged or DownloadReason.TargetRemoved);
+                    await FinishAsync(albumId, changed ? AlbumReplacementState.Cancelled : AlbumReplacementState.Rejected,
+                        changed ? FileSwapService.Changed : PublishCodes.Lost, null, null, []).ConfigureAwait(false);
+                    return;
+                }
             }
 
             if (members.Any(member => member.Staged is null || !File.Exists(member.Staged)))
@@ -392,7 +411,7 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
             // Each file goes to the check with what its source showed.
             var described = await writer.Database.ReadAsync(c => members.Select(member => BetterCopySearch.WithSource(c, member.Job,
                 new FileSwapCandidate(member.TrackId, member.Expected, member.Staged!))).ToList(), token).ConfigureAwait(false);
-            var request = new FileSwapRequest(FileSwapKind.Manual, described);
+            var request = new FileSwapRequest(FileSwapKind.Manual, described) { Chosen = true, LeavesOut = true };
             var result = await swaps.ReplaceAsync(request, token).ConfigureAwait(false);
             if (result.Id > 0)
             {
@@ -465,16 +484,40 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
 
     private async Task ApplyAsync(long albumId, IReadOnlyList<Member> members, FileSwapResult result)
     {
+        if (result.Left.Count > 0)
+        {
+            await LeaveAsync(albumId, members, result.Left).ConfigureAwait(false);
+            var gone = result.Left.Select(track => track.TrackId).ToHashSet();
+            members = members.Where(member => !gone.Contains(member.TrackId)).ToList();
+            if (members.Count == 0)
+            {
+                await FinishAsync(albumId, result.Reason == FileSwapService.Changed ? AlbumReplacementState.Cancelled : AlbumReplacementState.Rejected,
+                    result.Reason, null, null, []).ConfigureAwait(false);
+                return;
+            }
+        }
+
         var ids = members.Select(member => member.Job).ToList();
         if (result.Switched)
         {
+            // After a restart nobody tells which tracks the group went on without: those it does not hold kept their files.
+            var taken = await writer.Database.ReadAsync(c => c.Query(
+                "SELECT track_id FROM file_swap WHERE (id = @id OR parent_id = @id) AND track_id IS NOT NULL",
+                r => r.GetInt64(0), ("@id", result.Id)).ToHashSet()).ConfigureAwait(false);
+            var rest = members.Where(member => !taken.Contains(member.TrackId)).Select(member => member.Job).ToList();
+            if (rest.Count > 0)
+            {
+                await jobs.SettleAlbumTracksAsync(rest, DownloadReason.TargetRevoked).ConfigureAwait(false);
+                ids = ids.Except(rest).ToList();
+            }
+
             // The owner who replaced the album in «Нужна проверка» saw its snackbar there.
             var decided = await StateAsync(albumId).ConfigureAwait(false) == AlbumReplacementState.Waiting;
             await FinishAsync(albumId, AlbumReplacementState.Replaced, null, null, result.Id, ids, DownloadReason.ReviewReplaced, deleteFiles: false)
                 .ConfigureAwait(false);
             if (!decided)
             {
-                Replaced?.Invoke(result.Id);
+                Replaced?.Invoke(result.Id, ids.Count);
             }
 
             return;
@@ -519,6 +562,83 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                 return;
         }
     }
+
+    // The tracks the group went on without. A refused copy is remembered; the copies that need a look of the owner become a replacement of
+    // their own, which waits in «Нужна проверка» and does not hold the others.
+    private async Task LeaveAsync(long albumId, IReadOnlyList<Member> members, IReadOnlyList<FileSwapLeft> left)
+    {
+        foreach (var (track, reason) in left.Where(item => item.Reason is not null))
+        {
+            if (members.FirstOrDefault(member => member.TrackId == track) is not { } member)
+            {
+                continue;
+            }
+
+            if (reason == FileSwapService.DifferentRecording)
+            {
+                await rejections.RecordAsync(member.Candidate, member.TrackId, member.Expected, RejectionReason.DifferentRecording,
+                    CopyVerdict.VerifierVersion).ConfigureAwait(false);
+            }
+
+            await DetachAsync(albumId, [member.Job]).ConfigureAwait(false);
+            await jobs.SettleAlbumTracksAsync([member.Job], reason switch
+            {
+                FileSwapService.DifferentRecording => DownloadReason.DifferentRecording,
+                FileSwapService.Changed => DownloadReason.TargetChanged,
+                _ => DownloadReason.TargetRevoked,
+            }).ConfigureAwait(false);
+            if (member.Staged is { } staged)
+            {
+                File.Delete(staged);
+            }
+        }
+
+        var doubtful = members.Where(member => left.Any(item => item.Reason is null && item.TrackId == member.TrackId)).ToList();
+        if (doubtful.Count == 0)
+        {
+            return;
+        }
+
+        var next = await writer.ExecuteAsync(c =>
+        {
+            var id = c.Insert(
+                """
+                INSERT INTO album_replacement (release_id, candidate_key, state, track_count, created_at)
+                SELECT release_id, candidate_key, 'downloading', @n, @now FROM album_replacement WHERE id = @id
+                """,
+                ("@id", albumId), ("@n", doubtful.Count), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds()));
+            c.Execute("UPDATE album_replacement SET track_count = track_count - @n WHERE id = @id", ("@n", doubtful.Count), ("@id", albumId));
+            foreach (var member in doubtful)
+            {
+                c.Execute("UPDATE better_copy_job SET album_id = @a WHERE job_id = @j", ("@a", id), ("@j", member.Job));
+            }
+
+            return id;
+        }).ConfigureAwait(false);
+        // The folder of the first replacement goes with it.
+        Directory.CreateDirectory(FolderOf(next));
+        foreach (var member in doubtful)
+        {
+            var target = Path.Combine(FolderOf(next), Path.GetFileName(member.Staged!));
+            File.Move(member.Staged!, target, overwrite: true);
+            await writer.ExecuteAsync(c => c.Execute("UPDATE better_copy_job SET staged_path = @p WHERE job_id = @j", ("@p", target), ("@j", member.Job)))
+                .ConfigureAwait(false);
+        }
+
+        Settle(() => SubmitAsync(next, CancellationToken.None));
+    }
+
+    // Takes tracks out of an album and tells how many it still waits for.
+    private Task<long> DetachAsync(long albumId, IReadOnlyList<long> ids) => writer.ExecuteAsync(c =>
+    {
+        foreach (var job in ids)
+        {
+            c.Execute("UPDATE better_copy_job SET album_id = NULL WHERE job_id = @j AND album_id = @a", ("@j", job), ("@a", albumId));
+        }
+
+        c.Execute("UPDATE album_replacement SET track_count = track_count - @n WHERE id = @id", ("@n", ids.Count), ("@id", albumId));
+        return c.Scalar<long>("SELECT track_count FROM album_replacement WHERE id = @id", ("@id", albumId));
+    });
 
     private async Task FinishAsync(long albumId, AlbumReplacementState state, string? reason, int? position, long? swapId, IReadOnlyList<long> ids,
         DownloadReason? tracks = null, bool deleteFiles = true)

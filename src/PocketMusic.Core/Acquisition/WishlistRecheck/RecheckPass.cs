@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata;
@@ -207,7 +208,7 @@ public sealed class RecheckPass
                     if (!found && await pass._runs.CheckedAsync(run.Id).ConfigureAwait(false) >= ChecksPerNight)
                         return RecheckStop.Done;
                     var now = pass._time.GetUtcNow();
-                    if (await _wishlist.NextForRecheckAsync(now - Term, pass._night.Start, _passed, found).ConfigureAwait(false) is not { } item)
+                    if (await _wishlist.NextForRecheckAsync(OwnerRun.IsAsked ? now : now - Term, pass._night.Start, _passed, found).ConfigureAwait(false) is not { } item)
                         break;
                     _passed.Add(item.Id);
                     if (!found && pass._search.Open.Count == 0)

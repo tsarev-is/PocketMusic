@@ -2,6 +2,7 @@ using Android.App.Job;
 using Android.Content;
 using Android.Net;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
@@ -68,7 +69,8 @@ internal sealed class PodcastJobs(Context context, ExternalServices services, Po
     internal async Task RunAsync(CancellationToken token)
     {
         await Task.WhenAll(services.Podcasts.Ready, services.PodcastNightRefresh.Ready).WaitAsync(token).ConfigureAwait(false);
+        var asked = OwnerRun.IsAsked;
         // JobScheduler also cancels the token on loss of charging or of the requested network.
-        await refresh.NightAsync(playback, () => device.Charging && network.IsUnmetered && network.IsTariffFree, token).ConfigureAwait(false);
+        await refresh.NightAsync(playback, () => (asked || device.Charging) && network.IsUnmetered && network.IsTariffFree, token).ConfigureAwait(false);
     }
 }

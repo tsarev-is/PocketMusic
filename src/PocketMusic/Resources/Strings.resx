@@ -1472,7 +1472,6 @@
   <data name="Editions.Wish" xml:space="preserve"><value>Add to Wishlist</value></data>
   <data name="Editions.Wished" xml:space="preserve"><value>In Wishlist</value></data>
   <data name="Health.AddFiles" xml:space="preserve"><value>Add files</value></data>
-  <data name="Health.AlbumIncomplete" xml:space="preserve"><value>Not all tracks of this edition are in the library. Complete the album first</value></data>
   <data name="Health.AlbumNotInCatalog" xml:space="preserve"><value>Album not found in the artist's catalog</value></data>
   <data name="Health.AlbumReplaced" xml:space="preserve"><value>Album replaced</value></data>
   <data name="Health.AlbumTags" xml:space="preserve"><value>Album tags</value></data>
@@ -1616,6 +1615,8 @@
   <data name="Health.ToTrash" xml:space="preserve"><value>Move to trash</value></data>
   <data name="Health.ToWishlist" xml:space="preserve"><value>Add to Wishlist</value></data>
   <data name="Health.TrackTags" xml:space="preserve"><value>Edit tags</value></data>
+  <data name="Health.TracksReplaced.One" xml:space="preserve"><value>{0} track replaced</value></data>
+  <data name="Health.TracksReplaced.Other" xml:space="preserve"><value>{0} tracks replaced</value></data>
   <data name="Health.Unchecked" xml:space="preserve"><value>Not checked: {0}</value></data>
   <data name="Health.Undo" xml:space="preserve"><value>Undo</value></data>
   <data name="Health.WaitingAccess" xml:space="preserve"><value>waiting for folder access</value></data>
@@ -2962,6 +2963,19 @@
   <data name="Shell.UnknownSource" xml:space="preserve"><value>Unknown source · found in the collection folder on {0}</value></data>
   <data name="Shell.Upcoming" xml:space="preserve"><value>Up next</value></data>
   <data name="Shell.VerificationLabel" xml:space="preserve"><value>Check</value></data>
+  <data name="AlbumQuality.AlbumButton" xml:space="preserve"><value>Better copy available: {0}</value></data>
+  <data name="AlbumQuality.Found" xml:space="preserve"><value>Better copies found</value></data>
+  <data name="AlbumQuality.Never" xml:space="preserve"><value>Plays, ♥ marks and search history are never sent.</value></data>
+  <data name="AlbumQuality.Offer" xml:space="preserve"><value>{0} · {1} instead of {2}</value></data>
+  <data name="AlbumQuality.Operation" xml:space="preserve"><value>Album quality check</value></data>
+  <data name="AlbumQuality.Prompt" xml:space="preserve"><value>Look for better copies about once a month and offer a replacement</value></data>
+  <data name="AlbumQuality.Refuse" xml:space="preserve"><value>Don't offer</value></data>
+  <data name="AlbumQuality.Result" xml:space="preserve"><value>Nothing downloads or gets replaced on its own. What is found waits for your decision in “Downloads”.</value></data>
+  <data name="AlbumQuality.Sends" xml:space="preserve"><value>The artist and title of downloaded albums that could sound better. MusicBrainz gets only the ID of the album, to learn its track list.</value></data>
+  <data name="AlbumQuality.ServiceConnects" xml:space="preserve"><value>used, the app connects to it by itself for the search</value></data>
+  <data name="AlbumQuality.Switch" xml:space="preserve"><value>Find albums in better quality</value></data>
+  <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Once a month for downloaded albums. You confirm each replacement</value></data>
+  <data name="AlbumQuality.When" xml:space="preserve"><value>Each album about once a month, at most {0} a day: on unmetered Wi-Fi, while the app is not on the screen and no music is playing.</value></data>
   <data name="Upgrades.Allow" xml:space="preserve"><value>Allow pilot</value></data>
   <data name="Upgrades.AwaitsCheck" xml:space="preserve"><value>Not available yet</value></data>
   <data name="Upgrades.AwaitsCheckText" xml:space="preserve"><value>Copy comparison is still being tuned. Until it can confirm the same version on its own, every copy would wait for your decision and the pilot would waste traffic. It will become available with an app update.</value></data>
@@ -3083,4 +3097,29 @@
   <data name="Settings.Autoplay" xml:space="preserve"><value>Autoplay</value></data>
   <data name="Settings.CoverAccentHint" xml:space="preserve"><value>The background, buttons and switches take their color from the track artwork</value></data>
   <data name="Settings.CurrentOutput" xml:space="preserve"><value>Now: {0}</value></data>
+  <data name="Background.Title" xml:space="preserve"><value>Background processes</value></data>
+  <data name="Background.Hint" xml:space="preserve"><value>What the app does by itself</value></data>
+  <data name="Background.SectionMixes" xml:space="preserve"><value>Mixes and recommendations</value></data>
+  <data name="Background.SectionCollection" xml:space="preserve"><value>Collection</value></data>
+  <data name="Background.SectionUpdates" xml:space="preserve"><value>Updates</value></data>
+  <data name="Background.Editions" xml:space="preserve"><value>Make mixes</value></data>
+  <data name="Background.EditionsHint" xml:space="preserve"><value>At night, while the phone is charging or not in use. When this is off, the latest mixes stay</value></data>
+  <data name="Background.NewMusic" xml:space="preserve"><value>Find new music</value></data>
+  <data name="Background.NewMusicHint" xml:space="preserve"><value>On Wi-Fi: tracks that aren’t in your collection. When this is off, mixes use only your own tracks</value></data>
+  <data name="Background.Releases" xml:space="preserve"><value>Follow new releases</value></data>
+  <data name="Background.ReleasesHint" xml:space="preserve"><value>Once a day on Wi-Fi: new releases by your artists, and similar artists</value></data>
+  <data name="Background.Wishlist" xml:space="preserve"><value>Look for the wishlist at night</value></data>
+  <data name="Background.WishlistHint" xml:space="preserve"><value>On Wi-Fi, while charging: what could not be found before</value></data>
+  <data name="Background.Analysis" xml:space="preserve"><value>Analyze the collection</value></data>
+  <data name="Background.AnalysisHint" xml:space="preserve"><value>Volume, key and sound of the tracks. New tracks are always measured</value></data>
+  <data name="Background.Started" xml:space="preserve"><value>“{0}”: started</value></data>
+  <data name="Background.Running" xml:space="preserve"><value>“{0}”: already running</value></data>
+  <data name="Background.Off" xml:space="preserve"><value>“{0}”: turn it on first</value></data>
+  <data name="Background.NoWifi" xml:space="preserve"><value>“{0}”: needs unmetered Wi-Fi</value></data>
+  <data name="Background.Music" xml:space="preserve"><value>“{0}”: stop the music first</value></data>
+  <data name="Background.Refused" xml:space="preserve"><value>“{0}”: could not be started</value></data>
+  <data name="Background.Done" xml:space="preserve"><value>“{0}”: done</value></data>
+  <data name="Background.Later" xml:space="preserve"><value>“{0}”: the rest will follow later</value></data>
+  <data name="Background.Failed" xml:space="preserve"><value>“{0}”: did not work</value></data>
+  <data name="Background.ExtractorHint" xml:space="preserve"><value>Once a day on Wi-Fi. Without a fresh version, downloads may stop working</value></data>
 </root>

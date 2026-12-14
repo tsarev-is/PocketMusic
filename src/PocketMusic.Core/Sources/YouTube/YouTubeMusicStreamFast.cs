@@ -50,14 +50,19 @@ internal static class StartFormat
     /// <param name="known">
     /// The format of the bytes received already, or <see langword="null"/>.
     /// </param>
+    /// <param name="ahead">
+    /// Whether the track is received before anybody plays it: then the best sound comes before the first one.
+    /// </param>
     /// <returns>
     /// The format, or <see langword="null"/> when no allowed format has a direct address.
     /// </returns>
-    internal static PlayerFormat? Choose(IReadOnlyList<PlayerFormat> formats, string? known)
+    internal static PlayerFormat? Choose(IReadOnlyList<PlayerFormat> formats, string? known, bool ahead = false)
     {
         var allowed = formats.Where(f => f.Url is not null && f.Codec is "opus" or "aac" && f.Bitrate >= MinimumBitrate);
         if (known is not null)
             return allowed.FirstOrDefault(f => f.Format == known);
+        if (ahead)
+            return allowed.OrderBy(f => f.Codec == "opus" ? 0 : 1).ThenByDescending(f => f.Bitrate).FirstOrDefault();
         return allowed.OrderBy(Cost).ThenBy(f => f.Codec == "opus" ? 0 : 1).ThenByDescending(f => f.Bitrate).FirstOrDefault();
     }
 
@@ -139,10 +144,13 @@ internal static partial class YouTubeMusicStreamFast
     /// <param name="known">
     /// The format of the bytes received already, or <see langword="null"/>.
     /// </param>
+    /// <param name="ahead">
+    /// Whether the track is received before anybody plays it.
+    /// </param>
     /// <returns>
     /// The direct address, or <see langword="null"/> when yt-dlp has to find it.
     /// </returns>
-    internal static string? Address(JsonElement root, string? known) => StartFormat.Choose(Formats(root), known)?.Url;
+    internal static string? Address(JsonElement root, string? known, bool ahead = false) => StartFormat.Choose(Formats(root), known, ahead)?.Url;
 
     private static string? Codec(string mime)
     {

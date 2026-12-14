@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
@@ -128,7 +129,7 @@ public sealed class FollowCheck(ArtistFollows follows, LibraryDbWriter writer, M
     private async Task<FollowCheckOutcome> CheckDueAsync(CancellationToken token)
     {
         await writer.Ready.ConfigureAwait(false);
-        var due = time.GetUtcNow().Subtract(Interval).ToUnixTimeMilliseconds();
+        var due = time.GetUtcNow().Subtract(OwnerRun.IsAsked ? TimeSpan.Zero : Interval).ToUnixTimeMilliseconds();
         var artists = await writer.Database.ReadAsync(c => c.Query("""
             SELECT id, mbid, followed_at FROM artist
             WHERE followed=1 AND (follow_last_check_at IS NULL OR follow_last_check_at<=@due)

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Analysis.Sound;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Outbound;
@@ -428,6 +429,9 @@ public sealed partial class DiscoveryShelf
         private readonly CancellationTokenSource _ended = new();
         private readonly ITimer _night;
 
+        // The changes are told from other flows.
+        private readonly bool _asked = OwnerRun.IsAsked;
+
         internal Leave(DiscoveryShelf shelf)
         {
             _shelf = shelf;
@@ -446,7 +450,7 @@ public sealed partial class DiscoveryShelf
 
         private void Look(object? sender, EventArgs e)
         {
-            if (_shelf.MayAsk(sound: true) && _shelf._services.IsOperationEnabled(OutboundOperation.DiscoveryCandidates))
+            if (_shelf.MayAsk(sound: true, _asked) && _shelf._services.IsOperationEnabled(OutboundOperation.DiscoveryCandidates))
             {
                 return;
             }

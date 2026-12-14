@@ -4,6 +4,7 @@ using Android.OS;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Android.Work;
 using PocketMusic.Core.Analysis;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Reconciliation;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
@@ -41,7 +42,7 @@ internal sealed class AnalysisConditions(Context context, IStorageAccess storage
 internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, AnalysisStore store, Reconciler reconciler,
     AcoustIdAccount account, LibraryEvents events, AnalysisPreferences preferences, IAnalysisConditions device,
     IStorageAccess storage, ExternalServices services, IPlaybackService playback, LibraryDbWriter writer,
-    TimeProvider time, BackgroundNetwork network, PocketMusic.Core.Analysis.Sound.SoundModelInstaller soundModel, ILogger<AnalysisJobs> logger)
+    TimeProvider time, BackgroundNetwork network, PocketMusic.Core.Analysis.Sound.SoundModelInstaller soundModel, BackgroundSwitches switches, ILogger<AnalysisJobs> logger)
 {
     internal const int Imports = AnalysisJobQueue.Imports, Collection = AnalysisJobQueue.Collection, Lookup = AnalysisJobQueue.Lookup, Sound = AnalysisJobQueue.Sound;
 
@@ -49,6 +50,9 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
     /// Whether a job ID belongs to this scheduler.
     /// </summary>
     internal static bool IsJob(int job) => AnalysisJobQueue.IsJob(job);
+
+    // A track that has just arrived is measured in any case: its volume and its quality are needed at once.
+    private bool IsOff(int job) => job is Collection or Sound && !switches.Analysis;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<int, long> _due = [];
@@ -70,6 +74,7 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
             power.AddThermalStatusListener(new ThermalListener(() => _ = RefreshAsync(null, default, checkCooling: true)));
         events.Changed += (_, _) => Refresh();
         preferences.Changed += () => Refresh();
+        switches.Changed += () => Refresh();
         store.WorkAdded += () => Refresh();
         account.Changed += () => Refresh();
         // The download reports its progress too; only a model that came or went changes the work.
@@ -93,6 +98,15 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
         Refresh();
     }
 
+    /// <summary>
+    /// Whether some of the collection waits for its turn right now.
+    /// </summary>
+    internal async Task<bool> HasMoreAsync()
+    {
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        return await queue.NextDueAsync(Collection).ConfigureAwait(false) <= now || await queue.NextDueAsync(Sound).ConfigureAwait(false) <= now;
+    }
+
     internal async Task<TimeSpan> RunAsync(int job, CancellationToken token, CancellationToken activeFileToken)
     {
         Interlocked.Increment(ref _running[job - Imports]);
@@ -100,7 +114,17 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
         {
             // The AcoustID lookups wait while a step of the upgrades counts the traffic of the app; the other jobs stay on the phone.
             using var turn = job == Lookup ? await network.EnterAsync(token).ConfigureAwait(false) : null;
-            return await queue.RunAsync(job, writer.Ready, reconciler.Completion, token, activeFileToken).ConfigureAwait(false);
+            using var watch = switches.Follow(() => !IsOff(job), token);
+            using var file = switches.Follow(() => !IsOff(job), activeFileToken);
+            try
+            {
+                return await queue.RunAsync(job, writer.Ready, reconciler.Completion, watch.Token, file.Token).ConfigureAwait(false);
+            }
+            catch (System.OperationCanceledException) when (!token.IsCancellationRequested && !activeFileToken.IsCancellationRequested)
+            {
+                // The owner has switched the work off.
+                return TimeSpan.Zero;
+            }
         }
         finally { Interlocked.Decrement(ref _running[job - Imports]); }
     }
@@ -129,7 +153,7 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
             if (finished is { } id) _due[id] = now + (long)delay.TotalMilliseconds;
             foreach (var job in new[] { Imports, Collection, Lookup, Sound })
             {
-                var when = await queue.NextDueAsync(job).ConfigureAwait(false);
+                var when = IsOff(job) ? null : await queue.NextDueAsync(job).ConfigureAwait(false);
                 // Replacing an active JobScheduler job stops it. Let its current file finish.
                 if (Volatile.Read(ref _running[job - Imports]) != 0) continue;
                 using var pending = scheduler.GetPendingJob(job);

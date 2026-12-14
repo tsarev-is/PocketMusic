@@ -18,7 +18,13 @@ namespace PocketMusic.Core.Library.Health;
 /// <param name="Album">
 /// Whether a whole album was replaced («Альбом заменён»).
 /// </param>
-public sealed record CopyReplaced(long SwapId, bool Album);
+public sealed record CopyReplaced(long SwapId, bool Album)
+{
+    /// <summary>
+    /// How many tracks of the album got a new file: those the check was not sure of kept theirs.
+    /// </summary>
+    public int Tracks { get; init; }
+}
 
 /// <summary>
 /// What happens to a copy of «Найти копию лучше» after its download: the quality the source declared is confirmed on the downloaded file («Качество не
@@ -81,7 +87,7 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
             }
         });
         swaps.Keeping += RecordKept;
-        albums.Replaced += swap => Replaced?.Invoke(new CopyReplaced(swap, true));
+        albums.Replaced += (swap, count) => Replaced?.Invoke(new CopyReplaced(swap, true) { Tracks = count });
         // The albums of an earlier start go on: a track staged before the process ended, or an album decided in «Нужна проверка».
         _ = Task.Run(async () =>
         {
@@ -144,7 +150,7 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
             .ConfigureAwait(false);
         if (row.Album is { } refused)
         {
-            // The album is replaced whole or not at all.
+            // The other tracks of the album go on.
             await _albums.RefuseAsync(refused, job.Id, token).ConfigureAwait(false);
         }
 

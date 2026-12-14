@@ -1,3 +1,5 @@
+using PocketMusic.Core.Background;
+
 namespace PocketMusic.Core.Acquisition.WishlistRecheck;
 
 /// <summary>
@@ -17,10 +19,15 @@ public sealed class RecheckNight(TimeProvider time)
     private static readonly TimeSpan From = TimeSpan.FromHours(1);
     private static readonly TimeSpan To = TimeSpan.FromHours(6);
 
+    // A pass the owner has started by day: the system stops a job after about ten minutes.
+    private static readonly TimeSpan Asked = TimeSpan.FromMinutes(8);
+
+    private bool IsNight => time.GetLocalNow().TimeOfDay is var now && now >= From && now < To;
+
     /// <summary>
-    /// Whether it is night now.
+    /// Whether it is night now, or the owner has asked for a pass right away.
     /// </summary>
-    public bool IsOpen => time.GetLocalNow().TimeOfDay is var now && now >= From && now < To;
+    public bool IsOpen => IsNight || OwnerRun.IsAsked;
 
     /// <summary>
     /// The moment this night began; during the day, the last one.
@@ -42,7 +49,7 @@ public sealed class RecheckNight(TimeProvider time)
     /// <summary>
     /// What is left of this night.
     /// </summary>
-    public TimeSpan UntilEnd => IsOpen ? At(time.GetLocalNow().Date, To) - time.GetUtcNow() : TimeSpan.Zero;
+    public TimeSpan UntilEnd => IsNight ? At(time.GetLocalNow().Date, To) - time.GetUtcNow() : OwnerRun.IsAsked ? Asked : TimeSpan.Zero;
 
     /// <summary>
     /// The wait for the nearest night: none when it is night now.

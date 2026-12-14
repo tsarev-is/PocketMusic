@@ -198,9 +198,35 @@ public sealed class QualityAndOfficialityTests
     }
 
     [Test]
-    public void Opus132AgainstMp3320IsATie()
+    public void Opus132AgainstMp3320IsOfferedByHand()
     {
-        Assert.That(Replacement.Decide(Q("opus", 132), Q("mp3", 320)).Outcome, Is.EqualTo(ReplacementOutcome.Tie));
+        var decision = Replacement.Decide(Q("opus", 132), Q("mp3", 320));
+        Assert.Multiple(() =>
+        {
+            Assert.That(decision.Outcome, Is.EqualTo(ReplacementOutcome.ManualOnly));
+            Assert.That(decision.Automatic, Is.False, "a file that sounds well is not replaced by itself");
+            Assert.That(decision.Reason, Is.EqualTo("качество выше: MP3 320 вместо Opus 132"));
+        });
+    }
+
+    [TestCase("opus", 138, "aac", 256, ReplacementOutcome.ManualOnly)]
+    [TestCase("mp3", 256, "mp3", 320, ReplacementOutcome.ManualOnly)]
+    [TestCase("opus", 138, "mp3", 256, ReplacementOutcome.Tie)]
+    [TestCase("mp3", 320, "aac", 256, ReplacementOutcome.Tie)]
+    [TestCase("aac", 256, "mp3", 320, ReplacementOutcome.Tie)]
+    [TestCase("opus", 126, "opus", 160, ReplacementOutcome.Tie)]
+    public void OfTwoGoodCopiesOnlyAClearlyBetterOneIsOffered(string codec, double kbps, string other, double otherKbps, ReplacementOutcome outcome) =>
+        Assert.That(Replacement.Decide(Q(codec, kbps), Q(other, otherKbps)).Outcome, Is.EqualTo(outcome));
+
+    [Test]
+    public void TheNominalBitrateOfOpusPromisesNothing()
+    {
+        var nominal = Q("opus", 160) with { Evidence = QualityEvidence.Declared };
+        Assert.Multiple(() =>
+        {
+            Assert.That(Replacement.Decide(Q("opus", 123), nominal).Outcome, Is.EqualTo(ReplacementOutcome.NoGain), "the same stream again");
+            Assert.That(Replacement.Decide(Q("opus", 70), nominal).Outcome, Is.EqualTo(ReplacementOutcome.Gain));
+        });
     }
 
     [Test]
@@ -215,7 +241,8 @@ public sealed class QualityAndOfficialityTests
         var decision = Replacement.Decide(Q("aac", 128), Q("flac", null) with { SizeBytes = 34_000_000 });
 
         Assert.That(decision.Outcome, Is.EqualTo(ReplacementOutcome.ManualOnly));
-        Assert.That(decision.Reason, Is.EqualTo(Replacement.MoreSpace));
+        Assert.That(decision.Reason, Is.EqualTo("качество выше: FLAC вместо AAC 128, больше места"));
+        Assert.That(Replacement.Decide(Q("mp3", 320), Q("flac", null)).Reason, Is.EqualTo("больше места"));
         Assert.That(decision.Automatic, Is.False);
     }
 
@@ -230,7 +257,7 @@ public sealed class QualityAndOfficialityTests
         Assert.That(ranked[0].Candidate, Is.SameAs(mp3));
         Assert.That(ranked[0].Decision.Outcome, Is.EqualTo(ReplacementOutcome.Gain));
         Assert.That(ranked[1].Decision.Outcome, Is.EqualTo(ReplacementOutcome.ManualOnly));
-        Assert.That(ranked[1].Decision.Reason, Is.EqualTo("больше места"));
+        Assert.That(ranked[1].Decision.Reason, Does.EndWith("больше места"));
     }
 
     [Test]
@@ -282,7 +309,7 @@ public sealed class QualityAndOfficialityTests
         var decision = Replacement.Decide(Q("opus", 132), Q("flac", null) with { Evidence = QualityEvidence.Declared });
 
         Assert.That(decision.Outcome, Is.EqualTo(ReplacementOutcome.ManualOnly));
-        Assert.That(decision.Reason, Is.EqualTo(Replacement.MoreSpace));
+        Assert.That(decision.Reason, Does.EndWith(Replacement.MoreSpace));
         Assert.That(decision.Automatic, Is.False);
     }
 

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Analysis;
@@ -86,7 +87,7 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
             {
                 token.ThrowIfCancellationRequested();
                 if (device.Hot) return ThermalRetry;
-                if (!device.CanRead || (!priority && preferences.OnlyCharging && !device.Charging)) return TimeSpan.FromMinutes(1);
+                if (!device.CanRead || (!priority && preferences.OnlyCharging && !device.Charging && !OwnerRun.IsAsked)) return TimeSpan.FromMinutes(1);
                 if (WaitingForPause) break;
                 if (time.GetElapsedTime(start) >= TimeSpan.FromMinutes(4)) break;
 

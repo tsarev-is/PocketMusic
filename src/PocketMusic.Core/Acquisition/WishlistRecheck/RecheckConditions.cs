@@ -1,3 +1,4 @@
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Upgrades;
 
@@ -43,7 +44,7 @@ public sealed class RecheckConditions(IUpgradeConditions phone, RecheckNight nig
         {
             Look();
             lock (_gate)
-                return _sounded || _silentSince is { } since && time.GetUtcNow() - since < RecheckNight.Retry;
+                return _sounded || !OwnerRun.IsAsked && _silentSince is { } since && time.GetUtcNow() - since < RecheckNight.Retry;
         }
     }
 

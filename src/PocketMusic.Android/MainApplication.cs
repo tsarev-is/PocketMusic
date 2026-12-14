@@ -476,6 +476,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<NetworkTrackStore>();
         // What the editions and the radio will play is received ahead, only while the app is not on the screen and no music plays.
         services.AddSingleton<PocketMusic.Core.Platform.AppPresence>();
+        // «Фоновые процессы»: what the app does by itself, and what the owner starts by hand.
+        services.AddSingleton<PocketMusic.Core.Background.BackgroundSwitches>();
+        services.AddSingleton<PocketMusic.Core.Background.IBackgroundRunner, OwnerJobs>();
+        services.AddSingleton<PocketMusic.Core.Background.BackgroundProcesses>();
+        services.AddSingleton<PocketMusic.Settings.BackgroundSettingsViewModel>();
         services.AddSingleton<BackgroundCalm>();
         services.AddSingleton(sp => new NetworkStock(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<PocketMusic.Core.Recommendations.RecommendationService>(),
             sp.GetRequiredService<NetworkStreamResolver>(), sp.GetRequiredService<INetworkTrackCache>(), sp.GetRequiredService<INetworkStockFiller>(), sp.GetRequiredService<INetworkTrackAccess>(),
@@ -819,6 +824,13 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Library.Health.BetterCopySearch>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumReplacement>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumBetterCopy>();
+        // The monthly check of the downloaded albums: it only offers, the owner replaces.
+        services.AddSingleton<PocketMusic.Core.Library.Health.AlbumQualityOffers>();
+        services.AddSingleton(sp => new PocketMusic.Core.Library.Health.AlbumQualityCheck(sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumQualityOffers>(),
+            sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumBetterCopy>(), sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<BackgroundCalm>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<PocketMusic.Core.Library.Health.AlbumQualityCheck>>(),
+            sp.GetService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>(), () => sp.GetRequiredService<PocketMusic.Core.Acquisition.MaintenanceBatches>().IsTooWarm));
+        services.AddSingleton<PocketMusic.Upgrades.AlbumQualityViewModel>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumCompletion>();
         services.AddSingleton<PocketMusic.Core.Library.Health.ImportHold>();
         services.AddSingleton<PocketMusic.Core.Library.Import.IImportCandidates>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Health.ImportHold>());
@@ -1072,7 +1084,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             RecommendationScheduler.Start(services.GetRequiredService<Context>(), services);
             EditionScheduler.Start(services.GetRequiredService<Context>(), services);
             RecapScheduler.EnsureScheduled(services.GetRequiredService<Context>(), services);
-            NetworkStockScheduler.EnsureScheduled(services.GetRequiredService<Context>(), services);
+            NetworkStockScheduler.Start(services.GetRequiredService<Context>(), services);
             StartFollowChecks(services);
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.
@@ -1195,7 +1207,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         }
     }
 
-    // The daily check of new releases of the subscriptions runs while «Похожесть и новые релизы» is on.
+    // The daily job runs while «Похожесть и новые релизы» or «Искать альбомы в лучшем качестве» is on.
     private static void StartFollowChecks(IServiceProvider services)
     {
         var context = services.GetRequiredService<Context>();
@@ -1208,11 +1220,13 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                services.GetRequiredService<ILogger<MainApplication>>().LogWarning("The check of new releases could not be scheduled ({ErrorType}).",
+                services.GetRequiredService<ILogger<MainApplication>>().LogWarning("The daily checks could not be scheduled ({ErrorType}).",
                     exception.GetType().Name);
             }
         }
         external.OperationToggled += Sync;
+        external.AlbumQuality.Changed += Sync;
+        external.AlbumQuality.Ready.ContinueWith(_ => Sync(null, EventArgs.Empty), TaskScheduler.Default);
         Sync(null, EventArgs.Empty);
     }
 

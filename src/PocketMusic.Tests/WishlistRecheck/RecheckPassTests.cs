@@ -1,3 +1,4 @@
+using PocketMusic.Core.Background;
 using PocketMusic.Tests.Health;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Acquisition;
@@ -60,6 +61,26 @@ public sealed class RecheckPassTests
         Assert.That(await rig.RunAsync(), Is.EqualTo(TimeSpan.FromMinutes(17 * 60 + 50)));
 
         Assert.That(rig.Queries, Is.Empty);
+    }
+
+    [Test]
+    public async Task TheOwnerAsksByDayAndDoesNotWaitForTheTermOfAnItem()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        await rig.WishAsync("Song");
+        rig.Answers();
+        await rig.RunAsync();
+        var asked = rig.YouTube.Calls.Count;
+        Assert.That(asked, Is.Positive);
+        rig.Time.SetUtcNow(new DateTimeOffset(2026, 12, 10, 7, 10, 0, TimeSpan.Zero));
+
+        using (OwnerRun.Begin())
+        {
+            await rig.RunAsync();
+        }
+
+        Assert.That(rig.YouTube.Calls, Has.Count.EqualTo(2 * asked), "once more, and only once");
+        Assert.That((await rig.LastAsync()).Stop, Is.EqualTo(RecheckStop.Done));
     }
 
     [TestCase(UpgradeBlocker.Network)]

@@ -101,7 +101,7 @@ public sealed class DesignBehaviorTests
         var swipe = new HorizontalSwipeTracker();
         swipe.Start(0, 0, 100, new Edge()); swipe.Move(50, 0);
         Assert.That(swipe.Release(), Is.False);
-        swipe.Start(0, 0, 100); swipe.Move(15, 10); swipe.Move(50, 10);
+        swipe.Start(0, 0, 100); swipe.Move(10, 9); swipe.Move(50, 10);
         Assert.That(swipe.Release(), Is.False);
         swipe.Start(0, 0, 100); swipe.Move(-40, 0);
         Assert.That(swipe.Release(), Is.False);
@@ -130,6 +130,10 @@ public sealed class DesignBehaviorTests
         Assert.That(swipe.Release(), Is.True);
         swipe.Start(200, 0, 100, toLeft: true); swipe.Move(250, 0);
         Assert.That((swipe.Offset, swipe.Release()), Is.EqualTo((50, true)));
+        swipe.Start(200, 0, 100, toLeft: true); swipe.Move(180, 0);
+        Assert.That(swipe.Release(fling: true), Is.True, "a quick short swipe");
+        swipe.Start(200, 0, 100, toLeft: true); swipe.Move(190, 0);
+        Assert.That(swipe.Release(fling: true), Is.False, "a twitch");
         swipe.Start(0, 0, 100, new Edge(), toLeft: true); swipe.Move(-50, 0);
         Assert.That(swipe.Release(), Is.False);
     }

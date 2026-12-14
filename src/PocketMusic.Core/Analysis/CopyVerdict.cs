@@ -444,7 +444,7 @@ public static class CopyVerdict
         bool youtubeCounterpart = false) => Verdict(copies, current, candidate, youtubeCounterpart, CopyCalibration.Shipped);
 
     internal static CopyVerification Verdict(ComparedCopies copies, CopyIdentity current, CopyIdentity candidate,
-        bool youtubeCounterpart, CopyCalibration calibration)
+        bool youtubeCounterpart, CopyCalibration calibration, bool chosen = false)
     {
         var a = copies.Current;
         var b = copies.Candidate;
@@ -460,11 +460,13 @@ public static class CopyVerdict
         if (current.RecordingFactsConflict || candidate.RecordingFactsConflict || !youtubeCounterpart
             && current.ReliableRecordingId && candidate.ReliableRecordingId && Conflicts(current.RecordingId, candidate.RecordingId))
             return Review(CopyReason.RecordingConflict);
-        if (current.ContentRating == LyricsContentRating.Unknown || current.ContentRating != candidate.ContentRating)
+        // Of a copy the owner chose only a contradiction is asked about, not a fact nobody knows.
+        var unrated = current.ContentRating == LyricsContentRating.Unknown || candidate.ContentRating == LyricsContentRating.Unknown;
+        if (unrated ? !chosen : current.ContentRating != candidate.ContentRating)
             return Review(CopyReason.ContentRating);
         if (a.Channels is null || a.Channels is < 1 or > 2 || a.Channels != b.Channels)
             return Review(CopyReason.ChannelLayout);
-        if (Math.Min(a.DurationMs, b.DurationMs) < 60000) return Review(CopyReason.ShortTrack);
+        if (!chosen && Math.Min(a.DurationMs, b.DurationMs) < 60000) return Review(CopyReason.ShortTrack);
         if (!youtubeCounterpart && durationDelta > 2000) return Review(CopyReason.Duration);
         if (youtubeCounterpart && (!audio.WindowsAgree || audio.Coverage < 0.95
             || audio.LongestGapSeconds > 1 || audio.ExtraActiveSeconds > 60))
@@ -488,6 +490,7 @@ public static class CopyVerdict
         foreach (var proof in evidence)
             if (calibration.Passed && calibration.Accepts(proof))
                 return new(CopyDecision.SameVersion, CopyReason.None, proof);
+        if (chosen) return new(CopyDecision.SameVersion, CopyReason.None);
         return evidence.Count == 0 ? Review(CopyReason.EvidenceMissing)
             : new(CopyDecision.NeedsReview, CopyReason.Calibration, evidence[0]);
     }

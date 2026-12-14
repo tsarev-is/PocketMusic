@@ -201,6 +201,7 @@ public sealed partial class FileSwapService
             throw new ArgumentException("Invalid logical replacement request.", nameof(request));
 
         var candidates = new List<PreparedCandidate>();
+        var left = new List<FileSwapLeft>();
         var announce = _verifier is not null && request.Kind == FileSwapKind.Manual && HasAccess;
         if (announce && Interlocked.Increment(ref _comparing) == 1) Comparing?.Invoke(true);
         try
@@ -212,14 +213,19 @@ public sealed partial class FileSwapService
                 var stamp = _files.GetStamp(candidate.StagingPath);
                 var sniff = _tags.Sniff(candidate.StagingPath);
                 if (sniff.Status != SniffStatus.Supported)
-                    return new(0, "cancelled", PublishCodes.Unsupported, candidates.Count + 1);
+                {
+                    if (!request.LeavesOut) return new(0, "cancelled", PublishCodes.Unsupported, candidates.Count + 1);
+                    left.Add(new(candidate.TrackId, PublishCodes.Unsupported));
+                    continue;
+                }
                 var hash = _files.ComputeSha256(candidate.StagingPath);
                 var current = request.Kind != FileSwapKind.Repair && _verifier is not null && HasAccess
                     ? await _writer.Database.ReadAsync(c => Primary(c, candidate.TrackId), token).ConfigureAwait(false) : null;
                 var verification = request.Kind == FileSwapKind.Repair || _verifier is null ? null
-                    : await VerifyCandidateAsync(candidate, current, sniff, token).ConfigureAwait(false);
+                    : await VerifyCandidateAsync(candidate, current, sniff, request.Chosen, token).ConfigureAwait(false);
                 candidates.Add(new(candidate, hash, stamp, current, verification));
-                if (verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.ReviewsOtherRecording) break;
+                if (verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.ReviewsOtherRecording
+                    && !request.LeavesOut) break;
             }
         }
         finally
@@ -231,6 +237,11 @@ public sealed partial class FileSwapService
         {
             if (request.DownloadJobId is { } download && await FindRepairAsync(download, token).ConfigureAwait(false) is { } running)
                 return running;
+            if (request.LeavesOut)
+            {
+                await LeaveOutAsync(request, candidates, left, token).ConfigureAwait(false);
+                if (candidates.Count == 0) return new(0, "cancelled", left[0].Reason) { Left = left };
+            }
             for (int index = 0; index < candidates.Count; index++)
             {
                 var prepared = candidates[index];
@@ -316,8 +327,38 @@ public sealed partial class FileSwapService
         }, token).ConfigureAwait(false);
         if (request.DownloadJobId is not null && result is { Id: > 0, State: "pending", Reason: null })
             return await ResumeRepairAsync(result.Id, token).ConfigureAwait(false);
-        return result;
+        return left.Count == 0 ? result : result with { Left = left };
     }
+
+    // Takes out of the group what would stop it: the rest is replaced without them. Copies that need a look leave only when there are sure
+    // ones; a group of nothing but doubtful copies waits for the owner as it is.
+    private async Task LeaveOutAsync(FileSwapRequest request, List<PreparedCandidate> candidates, List<FileSwapLeft> left, CancellationToken token)
+    {
+        for (var index = candidates.Count - 1; index >= 0; index--)
+        {
+            var prepared = candidates[index];
+            string? reason = null;
+            if (prepared.StagingStamp is null || _files.GetStamp(prepared.Candidate.StagingPath) != prepared.StagingStamp
+                || !Valid(prepared.Candidate.StagingPath, prepared.Hash))
+                reason = PublishCodes.SourceChanged;
+            else if (!await _writer.Database.ReadAsync(c => ExpectedIsPrimary(c, prepared), token).ConfigureAwait(false))
+                reason = Changed;
+            else if (prepared.Verification?.Verification.Decision == CopyDecision.DifferentRecording)
+                reason = (await RecordRejectionAsync(request, prepared, index + 1, token).ConfigureAwait(false)).Reason;
+            if (reason is null) continue;
+            left.Insert(0, new(prepared.Candidate.TrackId, reason));
+            candidates.RemoveAt(index);
+        }
+
+        bool Doubtful(PreparedCandidate row) => row.Candidate.NeedsReview || row.Verification?.Verification.Decision == CopyDecision.NeedsReview;
+        if (candidates.All(Doubtful)) return;
+        left.AddRange(candidates.Where(Doubtful).Select(row => new FileSwapLeft(row.Candidate.TrackId, null)));
+        candidates.RemoveAll(Doubtful);
+    }
+
+    private bool ExpectedIsPrimary(SqliteConnection c, PreparedCandidate prepared) => prepared is { Verification: not null, Current: not null }
+        ? CurrentMatches(c, prepared)
+        : Primary(c, prepared.Candidate.TrackId) is { } file && file.Id == prepared.Candidate.Expected.FileId && file.Sha == prepared.Candidate.Expected.Sha256;
 
     /// <summary>
     /// Reads the decision of the copy check saved for a group or one of its members.
@@ -669,7 +710,7 @@ public sealed partial class FileSwapService
     }
 
     private async Task<CopyVerificationResult> VerifyCandidateAsync(FileSwapCandidate candidate, FileRow? current,
-        SniffResult sniff, CancellationToken token)
+        SniffResult sniff, bool chosen, CancellationToken token)
     {
         if (current is null || current.Id != candidate.Expected.FileId || current.Sha != candidate.Expected.Sha256
             || _files.GetStamp(current.Path) != current.Stamp || !Valid(current.Path, candidate.Expected.Sha256))
@@ -702,7 +743,7 @@ public sealed partial class FileSwapService
         };
         var second = WithTags(candidate.CandidateIdentity, candidateTags);
         var compared = await _verifier!.VerifyAsync(current.Path, candidate.StagingPath, first, second,
-            candidate.YouTubeCounterpart, token).ConfigureAwait(false);
+            candidate.YouTubeCounterpart, token, chosen).ConfigureAwait(false);
         return _files.GetStamp(current.Path) == current.Stamp ? compared
             : new(new(CopyDecision.NeedsReview, CopyReason.Unavailable), null);
     }

@@ -21,6 +21,8 @@ src/PocketMusic.Core/Diagnostics/DiagnosticPrivacy.cs	redaction markers of the d
 src/PocketMusic.Core/Platform/SecretStore.cs	redaction markers of the diagnostic log (logs are not translated)
 src/PocketMusic.Core/Playback/Journal/JournalDumpFormatter.cs	diagnostic dump of the playback journal (logs are not translated)
 src/PocketMusic.Android/Storage/DataSafetyDebug.cs	debug-only test data
+src/PocketMusic.Core/Recommendations/Ranking/TrackCandidate.cs	tokens in titles of intros, skits and instrumentals
+src/PocketMusic.Core/Library/Indexing/CreditText.cs	words that join names in artist credits
 src/PocketMusic.Core/Recommendations/Ranking/LanguageOf.cs	letters that tell languages apart
 src/PocketMusic/Library/AlphabetScrubber.cs	sample Cyrillic letter that sizes the scrubber (not shown as text)
 src/PocketMusic/DesignSystem/Gallery/DesignSystemGalleryView.cs	sample artist name in the debug design gallery (names are not translated)

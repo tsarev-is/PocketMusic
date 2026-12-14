@@ -233,6 +233,40 @@ public sealed class NetworkStreamResolver : IDisposable
         }
     }
 
+    /// <summary>
+    /// Finds the address of a track nobody waits for. The system gives an app in the background little of the processor, so the search may take long:
+    /// that says nothing about the source.
+    /// </summary>
+    /// <param name="id">
+    /// The track.
+    /// </param>
+    /// <param name="most">
+    /// How long the search may take.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// Whether there is an address, or <see langword="null"/> when the time was over first.
+    /// </returns>
+    internal async Task<bool?> FindAheadAsync(string id, TimeSpan most, CancellationToken token)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var found = Find(id, refused: null, interactive: false, most);
+            await using var ending = token.Register(() => Abandon(id)).ConfigureAwait(false);
+            await found.ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            var late = exception.InnerException is TimeoutException;
+            _logger.LogInformation("The stream of a track could not be found ahead ({ErrorType}).", late ? "too slow" : (exception.InnerException ?? exception).GetType().Name);
+            return late ? null : false;
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -306,7 +340,7 @@ public sealed class NetworkStreamResolver : IDisposable
     }
 
     // Everything that waits for a track waits for one request.
-    private Task<NetworkStream> Find(string id, string? refused, bool interactive = false)
+    private Task<NetworkStream> Find(string id, string? refused, bool interactive = false, TimeSpan? most = null)
     {
         lock (_lock)
         {
@@ -339,16 +373,16 @@ public sealed class NetworkStreamResolver : IDisposable
                 return Task.FromException<NetworkStream>(new NetworkStreamException("Streams are not allowed now."));
             }
 
-            return FollowAsync(Start(id, interactive));
+            return FollowAsync(Start(id, interactive, most));
         }
     }
 
     // Under the lock: one request for the address of a track.
-    private Ask Start(string id, bool interactive)
+    private Ask Start(string id, bool interactive, TimeSpan? most = null)
     {
         var allowed = _allowed.Token;
         var own = new CancellationTokenSource();
-        var task = Task.Run(() => AskAsync(id, allowed, own.Token, interactive));
+        var task = Task.Run(() => AskAsync(id, allowed, own.Token, interactive, most ?? Ahead));
         var ask = new Ask(task, interactive, own);
         _asking[id] = ask;
         _ = task.ContinueWith(_ =>
@@ -380,9 +414,9 @@ public sealed class NetworkStreamResolver : IDisposable
         }
     }
 
-    private async Task<NetworkStream> AskAsync(string id, CancellationToken allowed, CancellationToken replaced, bool interactive)
+    private async Task<NetworkStream> AskAsync(string id, CancellationToken allowed, CancellationToken replaced, bool interactive, TimeSpan most)
     {
-        using var late = new CancellationTokenSource(Ahead, _clock);
+        using var late = new CancellationTokenSource(most, _clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(late.Token, allowed, replaced);
         try
         {
@@ -434,6 +468,11 @@ public sealed class NetworkStreamResolver : IDisposable
         }
         catch (Exception exception) when (exception is not (OutOfMemoryException or NetworkStreamException))
         {
+            if (late.IsCancellationRequested && !allowed.IsCancellationRequested && !replaced.IsCancellationRequested)
+            {
+                throw new NetworkStreamException("The address was not found in time.", new TimeoutException(null, exception));
+            }
+
             throw new NetworkStreamException("The source gave no stream.", exception);
         }
     }

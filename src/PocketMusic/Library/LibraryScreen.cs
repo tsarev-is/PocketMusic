@@ -73,6 +73,7 @@ public sealed partial class LibraryScreen : Grid
     private AlphabetScrubber? scrubber;
     private bool firstImportLoad = true;
     private readonly PointerInteraction listInteraction;
+    private bool refreshOnRelease;
     private readonly RecentAlbumOrder recentOrder = new();
     private int Columns => AdaptiveGrid.Columns(Math.Max(320, Bounds.Width), GetValue(FontScaleProperty));
     internal LibraryScreenModel Model => model;
@@ -85,7 +86,7 @@ public sealed partial class LibraryScreen : Grid
     /// <summary>
     /// Whether no read of the catalogue runs, none is scheduled or waits for its timer, and no edit of a playlist is being written.
     /// </summary>
-    internal bool Quiet => Volatile.Read(ref scheduled) == 0 && !refreshTimer.IsEnabled && loadsRunning == 0 && metadataWrites == 0;
+    internal bool Quiet => Volatile.Read(ref scheduled) == 0 && !refreshTimer.IsEnabled && !refreshOnRelease && loadsRunning == 0 && metadataWrites == 0;
 
     /// <summary>
     /// Whether a read waits for the saved list state (sort, view) that is still being written.
@@ -115,6 +116,12 @@ public sealed partial class LibraryScreen : Grid
         RowDefinitions = new("Auto,*,Auto");
         list = new LibraryListBox(this) { Name = "LibraryList" };
         listInteraction = new(list);
+        listInteraction.Ended += () =>
+        {
+            if (!refreshOnRelease) return;
+            refreshOnRelease = false;
+            RefreshCatalogue();
+        };
         // Prepare one newly visible row at a time. A half-viewport buffer realizes rows in bursts.
         list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
         list.Background = Brushes.Transparent;
@@ -162,6 +169,8 @@ public sealed partial class LibraryScreen : Grid
             actions.Playlists.Changed += PlaylistChanged;
             actions.Favorites.Changed += OnFavorites;
             actions.Changed += Schedule;
+            albumOffers = model.Target is AlbumRef ? Ui.Service<Core.Library.Health.AlbumQualityOffers>() : null;
+            if (albumOffers != null) albumOffers.Changed += Schedule;
             model.ScrollRequested += ScrollToTop;
             if (actions.Shell is { } shell)
             {
@@ -183,10 +192,12 @@ public sealed partial class LibraryScreen : Grid
             attached = false;
             generation++;
             refreshTimer.Stop();
+            refreshOnRelease = false;
             actions.Changes.Changed -= OnLibrary;
             actions.Playlists.Changed -= PlaylistChanged;
             actions.Favorites.Changed -= OnFavorites;
             actions.Changed -= Schedule;
+            if (albumOffers != null) albumOffers.Changed -= Schedule;
             model.ScrollRequested -= ScrollToTop;
             if (actions.Shell is { } shell)
             {
@@ -209,6 +220,9 @@ public sealed partial class LibraryScreen : Grid
         base.OnPropertyChanged(change);
         if (change.Property == FontScaleProperty && attached) Schedule();
     }
+
+    // The better copies of albums, while the page of an album is in the tree.
+    private Core.Library.Health.AlbumQualityOffers? albumOffers;
 
     private void PlaylistChanged() { if (metadataWrites == 0) Schedule(); }
     private void OnLibrary(object? sender, LibraryChange e) { if (!model.Smart) Schedule(); }
@@ -233,6 +247,13 @@ public sealed partial class LibraryScreen : Grid
             RegisterMode();
     }
     private void ScrollToTop() => list.ScrollIntoView(0);
+    // What the finger holds is not changed under it. A touch that asked for the refresh itself gets it as soon as it ends.
+    private void RefreshLater()
+    {
+        if (listInteraction.IsActive) refreshOnRelease = true;
+        else Schedule();
+    }
+
     private void Schedule()
     {
         // Counted from the call (often on the writer's thread) until the timer runs, so that Quiet has no gap while the post is queued.
@@ -582,7 +603,7 @@ public sealed partial class LibraryScreen : Grid
         var initialOffset = listScroller?.Offset;
         if (preserve && (listInteraction.IsActive || (lastScroll != 0 && Stopwatch.GetElapsedTime(lastScroll).TotalMilliseconds < 150)))
         {
-            Schedule();
+            RefreshLater();
             return;
         }
         var anchorId = model.AnchorId;
@@ -709,12 +730,12 @@ public sealed partial class LibraryScreen : Grid
             var unchanged = preserve && list.ItemsSource is PagedItems before ? await UnchangedAsync(before, items) : [];
             if (generation != version) return;
             // Do not change the collection under a moving finger or interrupt an inertial scroll.
-            if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
+            if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { RefreshLater(); return; }
             var anchor = preserve ? Anchor() : null;
             if (anchor is { } at) anchorId = model.RowId(at.Row);
             var position = anchorId is long id ? await items.IndexOfRowAsync(anchor?.Spec ?? anchorSpec ?? spec, id, model.EditablePlaylist) : -1;
             if (generation != version) return;
-            if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { Schedule(); return; }
+            if (preserve && (listInteraction.IsActive || scrollRevision != initialRevision || initialOffset != listScroller?.Offset)) { RefreshLater(); return; }
             if (info != null) title.Text = info.Title;
             bool lettersChanged = !letters.SequenceEqual(buckets);
             var overviewMoved = model.Overview && firstRow != start;

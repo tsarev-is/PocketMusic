@@ -7,6 +7,12 @@ namespace PocketMusic.Core.Presentation;
 /// </summary>
 public sealed class HorizontalSwipeTracker
 {
+    // A list takes the finger for scrolling at the same distance, so the side is chosen no later than that.
+    private const double Distance = 8;
+    private const double AxisRatio = 1.2;
+    private const double Threshold = .3;
+    private const double FlingThreshold = .15;
+
     private enum Phase { Idle, Pending, Horizontal }
     private Phase phase;
     private double startX, startY, width;
@@ -25,7 +31,7 @@ public sealed class HorizontalSwipeTracker
     /// <summary>
     /// Indicates whether release at this point would run the action of that side.
     /// </summary>
-    public bool BeyondThreshold => Horizontal && Math.Abs(Offset) >= .35 * width;
+    public bool BeyondThreshold => Horizontal && Math.Abs(Offset) >= Threshold * width;
 
     /// <summary>
     /// Begins tracking unless the row is empty or the pointer is in an excluded area.
@@ -64,12 +70,12 @@ public sealed class HorizontalSwipeTracker
     public bool Move(double x, double y)
     {
         double dx = x - startX, dy = y - startY;
-        if (phase == Phase.Pending && dx * dx + dy * dy >= 256)
+        if (phase == Phase.Pending && Math.Max(Math.Abs(dx), Math.Abs(dy)) >= Distance)
         {
             // The side is locked with the direction: a finger that goes back only closes the hint.
             right &= dx > 0;
             left &= dx < 0;
-            phase = (right || left) && Math.Abs(dx) >= 2 * Math.Abs(dy) ? Phase.Horizontal : Phase.Idle;
+            phase = (right || left) && Math.Abs(dx) >= AxisRatio * Math.Abs(dy) ? Phase.Horizontal : Phase.Idle;
         }
 
         if (!Horizontal) return false;
@@ -82,9 +88,12 @@ public sealed class HorizontalSwipeTracker
     /// <summary>
     /// Ends tracking and reports whether the release commits the action.
     /// </summary>
-    public bool Release()
+    /// <param name="fling">
+    /// Whether the finger left the screen at speed away from where it came down: then a shorter way is enough.
+    /// </param>
+    public bool Release(bool fling = false)
     {
-        bool trigger = BeyondThreshold;
+        bool trigger = BeyondThreshold || (fling && Horizontal && Math.Abs(Offset) >= FlingThreshold * width);
         Cancel();
         return trigger;
     }

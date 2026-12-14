@@ -457,8 +457,14 @@ public sealed class SoulseekSession : IDisposable
         result is SoulseekLoginResult.Connected or SoulseekLoginResult.Created or SoulseekLoginResult.ConnectedWithoutListener;
 
     internal Task<T> SendAsync<T>(OutboundOperation operation, Func<Task<T>> send, Func<T, bool> success, CancellationToken token,
-        bool wifiOnly = false) => _boundary.SendAsync(new OutboundIntent(operation, wifiOnly), OutboundProvider.Soulseek, send,
+        bool wifiOnly = false) => _boundary.SendAsync(IntentOf(operation, wifiOnly), OutboundProvider.Soulseek, send,
             success, token, ownerCancellation: token);
+
+    // The sign-in and the searches of the check of the albums go out under its consent, and the journal names it.
+    private static OutboundIntent IntentOf(OutboundOperation operation, bool wifiOnly) =>
+        operation is OutboundOperation.SoulseekLogin or OutboundOperation.SoulseekSearch &&
+            OutboundIntent.CurrentAutomatic?.Intent is { Operation: OutboundOperation.AlbumQualityCheck } check
+            ? check : new OutboundIntent(operation, wifiOnly);
 
     /// <summary>
     /// The open connection, or <see langword="null"/>. It is only looked at: reading it neither connects nor puts off the close of an idle

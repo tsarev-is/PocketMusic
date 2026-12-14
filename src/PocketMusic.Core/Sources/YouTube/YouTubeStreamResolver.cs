@@ -41,6 +41,9 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
     /// </summary>
     internal static readonly TimeSpan FastPatience = TimeSpan.FromSeconds(3);
 
+    // Nobody waits, and yt-dlp costs the phone half a minute of its processor.
+    private static readonly TimeSpan QuietPatience = TimeSpan.FromSeconds(20);
+
     /// <summary>
     /// The selector of the format: Opus first, then AAC in M4A; E-AC-3 and other formats that Media3 may not decode are never taken.
     /// </summary>
@@ -141,8 +144,8 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
     /// <see langword="true"/> for the direct request.
     /// </returns>
     internal bool TakesFastPath(NormalizedCopy copy, OutboundIntent intent) =>
-        music is not null && intent.Interactive && OutboundIntent.CurrentAutomatic is null && copy.Raw.Source == "YouTubeMusic" &&
-        intent.Operation is OutboundOperation.NetworkTrackStream or OutboundOperation.Preview && YouTubeMusicStreamFast.IsVideoId(copy.Raw.Id);
+        music is not null && (intent.Operation == OutboundOperation.NetworkTrackStream || intent.Operation == OutboundOperation.Preview && intent.Interactive && OutboundIntent.CurrentAutomatic is null) &&
+        copy.Raw.Source == "YouTubeMusic" && YouTubeMusicStreamFast.IsVideoId(copy.Raw.Id);
 
     // One request of the client and the operation of the search: the direct address of the audio, checked the way an address of yt-dlp is.
     // Whatever fails leaves the address to yt-dlp within the patience of the player.
@@ -153,10 +156,10 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
         try
         {
             using var patience = CancellationTokenSource.CreateLinkedTokenSource(token);
-            patience.CancelAfter(FastPatience);
+            patience.CancelAfter(intent.Interactive ? FastPatience : QuietPatience);
             string? address;
             using (var answer = await music!.PostAsync("player", "videoId", copy.Raw.Id, intent, patience.Token, tentative: true).ConfigureAwait(false))
-                address = YouTubeMusicStreamFast.Address(answer.RootElement, known);
+                address = YouTubeMusicStreamFast.Address(answer.RootElement, known, ahead: !intent.Interactive);
             if (address is null || !PreviewStreamPolicy.IsAllowed(address))
                 return null;
             var item = new PreviewItem(copy.Ref, address, new Dictionary<string, string>(), copy.Title,

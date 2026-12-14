@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 
@@ -337,7 +338,7 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
             var checkStarted = _clock.GetUtcNow();
             // Periodic jobs may start at either edge of their flex window.
             if (automatic && (!status.AutomaticUpdates ||
-                status.LastCheck is { } last && checkStarted - (last.StartedAt ?? last.Time) < CheckInterval - CheckFlex))
+                !OwnerRun.IsAsked && status.LastCheck is { } last && checkStarted - (last.StartedAt ?? last.Time) < CheckInterval - CheckFlex))
             {
                 return null;
             }

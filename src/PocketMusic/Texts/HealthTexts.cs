@@ -61,7 +61,6 @@ public static class HealthTexts
     internal static string HiddenFromReport => Strings.Health_HiddenFromReport;
     internal static string MovedToTrash => Strings.Health_MovedToTrash;
     internal static string CheckQueued => Strings.Health_CheckQueued;
-    internal static string AlbumIncomplete => Strings.Health_AlbumIncomplete;
     internal static string NotDecodable => Strings.Health_NotDecodable;
     internal static string Rechecking => Strings.Health_Rechecking;
     internal static string Failed => Strings.Health_Failed;
@@ -117,6 +116,18 @@ public static class HealthTexts
     /// The hint of the summary of an import that found better copies.
     /// </summary>
     internal static string HeldHint => Strings.Health_HeldHint;
+
+    /// <summary>
+    /// «Заменено 33 трека»: the tracks of an album that got a better copy.
+    /// </summary>
+    /// <param name="count">
+    /// The tracks.
+    /// </param>
+    /// <returns>
+    /// The message.
+    /// </returns>
+    internal static string TracksReplaced(int count) =>
+        Loc.Format(Loc.Plural("Health.TracksReplaced").Form(count), TextFormat.Number(count));
 
     /// <summary>
     /// «Найдены копии лучше для 10 треков».

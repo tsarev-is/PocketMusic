@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations;
@@ -56,10 +57,17 @@ public sealed class NetworkStock
     /// </summary>
     public static readonly TimeSpan Rest = TimeSpan.FromHours(6);
 
-    internal const string RestKey = "network.stock_rest_until";
+    /// <summary>
+    /// How long to wait when the phone was too slow to find the addresses: the processor of an app in the background is hardly there.
+    /// </summary>
+    public static readonly TimeSpan Slow = TimeSpan.FromHours(1);
+
+    // Under the name before this one a slow phone was written down as a refusal of the source.
+    internal const string RestKey = "network.stock_rest";
 
     private const int RadioPerArtist = 2;
     private const int Refusals = 3;
+    private const int Delays = 2;
     private const long BytesPerSecond = 160_000 / 8;
 
     // A recording of an unknown length is taken for a song.
@@ -70,6 +78,7 @@ public sealed class NetworkStock
     private static readonly TimeSpan Portion = TimeSpan.FromMinutes(8);
     private static readonly TimeSpan PoolPortion = TimeSpan.FromMinutes(4);
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan Address = TimeSpan.FromMinutes(2);
 
     private readonly LibraryDbWriter _writer;
     private readonly RecommendationService _recommendations;
@@ -175,12 +184,14 @@ public sealed class NetworkStock
             await FindNewAsync(calm.Token).ConfigureAwait(false);
             var plan = await PlanAsync(calm.Token).ConfigureAwait(false);
             _cache.Keep(plan);
-            if (Resting() is { } rest)
+
+            // The owner who asks for new music now does not wait for the next try.
+            if (!OwnerRun.IsAsked && Resting() is { } rest)
             {
                 return new StockRun(rest, 0);
             }
 
-            var refused = 0;
+            var (refused, late) = (0, 0);
             foreach (var id in plan)
             {
                 calm.Token.ThrowIfCancellationRequested();
@@ -200,9 +211,25 @@ public sealed class NetworkStock
                     return new StockRun(GoOn, added);
                 }
 
+                if (received.Late)
+                {
+                    if (++late == Delays)
+                    {
+                        _logger.LogInformation("The addresses take too long to find: the stock goes on later.");
+                        return new StockRun(Slow, added);
+                    }
+
+                    continue;
+                }
+
+                late = 0;
                 if (received.Whole)
                 {
-                    added++;
+                    if (added++ == 0 && Resting() is not null)
+                    {
+                        // The owner has asked during the rest, and the source gives again.
+                        _state.Set(RestKey, string.Empty);
+                    }
                 }
 
                 // A connection that broke in the middle of a stream is no refusal either: what came stays for the next run.
@@ -307,7 +334,7 @@ public sealed class NetworkStock
 
     // Null when the time was over first. The source may give a stream hardly faster than it plays: that is no refusal, and the next run goes on from
     // where this one came to. A stream that gives nothing at all ends by its own patience.
-    private async Task<(bool Whole, bool Grew)?> ReceiveAsync(string id, TimeSpan most, CancellationToken token)
+    private async Task<(bool Whole, bool Grew, bool Late)?> ReceiveAsync(string id, TimeSpan most, CancellationToken token)
     {
         using var late = new CancellationTokenSource(most, _clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, late.Token);
@@ -315,7 +342,13 @@ public sealed class NetworkStock
         var before = _cache.CachedBytes(id);
         try
         {
-            received = await _streams.PrepareAsync(id, token: stop.Token).ConfigureAwait(false) && await _filler.FillAsync(id, stop.Token).ConfigureAwait(false);
+            if (await _streams.FindAheadAsync(id, Address, stop.Token).ConfigureAwait(false) is not { } found)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                return (false, false, true);
+            }
+
+            received = found && await _filler.FillAsync(id, stop.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -330,7 +363,7 @@ public sealed class NetworkStock
             await _tracks.FailedAsync(id).ConfigureAwait(false);
         }
 
-        return (received, grew);
+        return (received, grew, false);
     }
 
     private TimeSpan? Resting() => long.TryParse(_state.Get(RestKey), NumberStyles.None, CultureInfo.InvariantCulture, out var until) &&

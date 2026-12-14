@@ -28,6 +28,7 @@ public sealed class ExternalServices
         QualityUpgrades = new OperationGrant(OutboundOperation.QualityUpgrade, writer);
         SoulseekWishlist = new OperationGrant(OutboundOperation.SoulseekWishlist, writer);
         WishlistRecheck = new OperationGrant(OutboundOperation.WishlistRecheck, writer);
+        AlbumQuality = new OperationGrant(OutboundOperation.AlbumQualityCheck, writer);
         PodcastSearch = new OperationGrant(OutboundOperation.PodcastSearch, writer);
         PodcastNightRefresh = new OperationGrant(OutboundOperation.PodcastFeed, writer, nameof(PodcastNightRefresh));
         Podcasts = new OperationGrant(OutboundOperation.PodcastFeed, writer, nameof(Podcasts))
@@ -85,6 +86,11 @@ public sealed class ExternalServices
     public OperationGrant WishlistRecheck { get; }
 
     /// <summary>
+    /// The consent to «Искать альбомы в лучшем качестве» under «Проверка качества альбомов».
+    /// </summary>
+    public OperationGrant AlbumQuality { get; }
+
+    /// <summary>
     /// Tells whether an operation under a numbered consent still has the one its request was started with; any other operation has none.
     /// </summary>
     internal bool HasCurrentGrant(OutboundIntent intent) => intent.Operation switch
@@ -99,6 +105,7 @@ public sealed class ExternalServices
         OutboundOperation.QualityUpgrade => QualityUpgrades.IsCurrent(intent),
         OutboundOperation.SoulseekWishlist => SoulseekWishlist.IsCurrent(intent),
         OutboundOperation.WishlistRecheck => WishlistRecheck.IsCurrent(intent),
+        OutboundOperation.AlbumQualityCheck => AlbumQuality.IsCurrent(intent),
         OutboundOperation.RadioCatalog or OutboundOperation.RadioStream => InternetRadio.IsCurrent(intent),
         _ => true,
     };

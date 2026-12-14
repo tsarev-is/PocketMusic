@@ -284,11 +284,14 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// <param name="cancellationToken">
     /// Cancels while waiting for the writer.
     /// </param>
+    /// <param name="replace">
+    /// Whether the edition of this day gives way to the new one, unless that one is empty.
+    /// </param>
     /// <returns>
     /// <see langword="false"/> when the list already has an edition of this day or a later one, and it is no provisional one that still
     /// waits for its hour.
     /// </returns>
-    internal async Task<bool> PublishAsync(IReadOnlyList<EditionDraft> drafts, CancellationToken cancellationToken = default)
+    internal async Task<bool> PublishAsync(IReadOnlyList<EditionDraft> drafts, CancellationToken cancellationToken = default, bool replace = false)
     {
         if (drafts.Count == 0)
         {
@@ -299,7 +302,20 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var written = await writer.ExecuteAsync(c =>
         {
             var (list, at) = (drafts[0].List, drafts[0].At);
-            if (HasEdition(c, list, at))
+            if (replace)
+            {
+                // Nothing to show is no reason to take away what is there.
+                if (drafts.All(d => d.Rows.Count == 0) && HasEdition(c, list, at))
+                {
+                    return false;
+                }
+
+                var day = EditionSchedule.Key(list, at);
+                RemovePlaylists(c, c.Query("SELECT id, playlist_id FROM generated_issue WHERE generator = @list AND issue_date = @day AND playlist_id IS NOT NULL",
+                    r => (r.GetInt64(0), r.GetInt64(1)), ("@list", list.Generator), ("@day", day)));
+                c.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date = @day", ("@list", list.Generator), ("@day", day));
+            }
+            else if (HasEdition(c, list, at))
             {
                 if (drafts.Any(d => d.Provisional) || Waiting(c, list, at) is not { } waiting)
                 {
@@ -347,6 +363,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     internal bool HasEdition(SqliteConnection connection, EditionList list, DateTime at) => connection.Scalar<long>(
         $"SELECT EXISTS (SELECT 1 FROM generated_issue WHERE generator = @list AND (issue_date = @day OR issue_date > @day {(list.Every is null ? "" : "AND " + Visible)}))",
         ("@list", list.Generator), ("@day", EditionSchedule.Key(list, at)), Moment()) != 0;
+
+    /// <summary>
+    /// The editions of now, made or not.
+    /// </summary>
+    internal IReadOnlyList<(EditionList List, DateTime At)> Due()
+    {
+        var local = Local;
+        return [.. EditionCatalog.All.Select(list => (list, EditionSchedule.DueAt(list, local)))];
+    }
 
     /// <summary>
     /// The lists that have no edition of the moment they need now.

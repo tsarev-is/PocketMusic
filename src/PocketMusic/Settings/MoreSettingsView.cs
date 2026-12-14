@@ -19,7 +19,9 @@ internal sealed class MoreSettingsView : SettingsPageView
         var hidden = Link(Strings.SettingsHidden, new SettingsHiddenRef(), Icons.VisibilityOff);
         var about = Link(Strings.SettingsAbout, new SettingsAboutRef(), Icons.Info);
         about.Description = Strings.Settings_AboutHint;
-        var bottom = new SettingsCard(about);
+        var background = Link(BackgroundTexts.Title, new SettingsBackgroundRef(), Icons.Refresh);
+        background.Description = BackgroundTexts.Hint;
+        var bottom = new SettingsCard(background, about);
         if (model.CarMode is { } car)
         {
             var row = Link(CarModeTexts.Title, new SettingsCarRef(), Icons.DirectionsCar);

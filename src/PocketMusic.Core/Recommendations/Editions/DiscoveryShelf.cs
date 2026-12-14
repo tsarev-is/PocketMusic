@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
@@ -261,7 +262,7 @@ public sealed partial class DiscoveryShelf
 
     private long Now => _clock.GetUtcNow().ToUnixTimeMilliseconds();
 
-    private bool MayAsk(bool sound = false) => (sound ? _store.Local.Hour < SoundNightEnd : _store.Local.Hour is >= EditionSchedule.NightHour and < NightEnd) &&
+    private bool MayAsk(bool sound = false, bool asked = false) => (asked || OwnerRun.IsAsked || (sound ? _store.Local.Hour < SoundNightEnd : _store.Local.Hour is >= EditionSchedule.NightHour and < NightEnd)) &&
         _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
 
     private static (int Spent, bool Done) Search(SqliteConnection connection, DateOnly week) => Search(connection, EditionSchedule.Format(week));

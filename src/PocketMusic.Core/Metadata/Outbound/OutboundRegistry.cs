@@ -81,6 +81,18 @@ internal static class OutboundRegistry
                 (HttpProvider(OutboundOperation.Download, uri, method, redirect) is
                     (OutboundProvider.YouTubeMusic or OutboundProvider.SoundCloud or OutboundProvider.Bandcamp) and var provider ? provider : null);
 
+        // «Проверка качества альбомов»: the search of an album and the tracklists of what it found, and the edition of the album by its ID. No
+        // cover, no stream, no redirect.
+        if (operation == OutboundOperation.AlbumQualityCheck)
+            return redirect ? null : (uri.IdnHost, method.Method, uri.AbsolutePath) switch
+            {
+                ("music.youtube.com", "POST", "/youtubei/v1/search" or "/youtubei/v1/browse") when uri.Query.Length == 0 => OutboundProvider.YouTubeMusic,
+                ("bandcamp.com", "POST", BandcampAddresses.Search) when uri.Query.Length == 0 => OutboundProvider.Bandcamp,
+                ("bandcamp.com", "GET", BandcampAddresses.Release) => OutboundProvider.Bandcamp,
+                ("musicbrainz.org", "GET", "/ws/2/release") => OutboundProvider.MusicBrainz,
+                _ => null,
+            };
+
         if (operation == OutboundOperation.RestoredSearchArtwork)
             return method == HttpMethod.Get ? SearchArtworkProvider(uri, redirect) : null;
         if (operation == OutboundOperation.SourceSearch && method == HttpMethod.Get &&

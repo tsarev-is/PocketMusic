@@ -14,7 +14,9 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Health;
+using PocketMusic.Tests.Shell;
 using PocketMusic.Tests.Sources.Soulseek;
+using PocketMusic.Texts;
 using PocketMusic.Upgrades;
 
 namespace PocketMusic.Tests.Upgrades;
@@ -167,6 +169,46 @@ public sealed class UpgradeViewTests
         });
         page.ClickRow("SoulseekMarksRow");
         Assert.That(navigator.Opened, Is.EqualTo(new NavRef[] { new SoulseekMarksRef() }));
+    }
+
+    [AvaloniaTest]
+    public async Task TheSwitchIsInTheUpgrades_AndTurnsOnByTheSheetTheFirstTime()
+    {
+        await using var pilot = await UpgradeRig.CreateAsync();
+        using var marks = new MarksRig(await SoulseekFixture.CreateAsync());
+        await using var rig = await AlbumQualityRig.CreateAsync(on: false);
+        var quality = new AlbumQualityViewModel(rig.Services, rig.Offers, new MemorySettings(), NullLogger<AlbumQualityViewModel>.Instance);
+        var view = new UpgradesView(new UpgradesViewModel(pilot.Pilot, marks.Marks, new Navigation(), NullLogger<UpgradesViewModel>.Instance, quality));
+        var host = new SheetHost { Page = view };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            SettingsRow Row() => window.GetVisualDescendants().OfType<SettingsRow>().Single(row => row.Name == "AlbumQualitySwitch");
+            void Press(string name)
+            {
+                var button = name == "switch" ? (Button)Row().FocusTarget : window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ShellHarness.Wait(TimeSpan.FromMilliseconds(30));
+            }
+
+            Assert.That((Row().Label, Row().Description, Row().IsOn), Is.EqualTo((AlbumQualityTexts.Switch, AlbumQualityTexts.SwitchHint, false)));
+            Press("switch");
+            Assert.That(host.IsOpen, Is.True);
+            Press("AlbumQualityAccept");
+            ShellHarness.PumpUntil(() => Row().IsOn);
+            Assert.That(rig.Services.AlbumQuality.Enabled, Is.True);
+
+            Press("switch");
+            ShellHarness.PumpUntil(() => !Row().IsOn);
+            Assert.That(rig.Services.AlbumQuality.Enabled, Is.False);
+            Press("switch");
+            ShellHarness.PumpUntil(() => Row().IsOn);
+            Assert.That((rig.Services.AlbumQuality.Enabled, Row().IsOn), Is.EqualTo((true, true)), "the sheet comes once");
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaTest]

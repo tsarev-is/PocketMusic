@@ -13,6 +13,7 @@ using CommunityToolkit.Mvvm.Input;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Text;
 using PocketMusic.Settings;
 using PocketMusic.Core.Presentation;
@@ -42,6 +43,8 @@ public sealed class DownloadsView : Grid
     private readonly EmptyState _empty;
     private readonly EmptyState _wishlistEmpty;
     private readonly Control? _recheck;
+    private readonly Control? _qualityPrompt;
+    private readonly SharedCovers? _offerCovers;
     private readonly ItemsControl _wishlist;
     private readonly WrapPanel _wishlistActions;
     private readonly Button _findAll;
@@ -122,10 +125,12 @@ public sealed class DownloadsView : Grid
             {
                 DownloadSectionHeader header => SectionHeader(header),
                 DownloadRowModel row => new DownloadRowView(row),
-                DownloadsViewModel.ReviewHeading => ReviewHeader(),
+                DownloadsViewModel.ReviewHeading => Heading(FileSwapTexts.ReviewHeading),
+                DownloadsViewModel.OffersHeading => Heading(AlbumQualityTexts.Found),
                 DownloadsViewModel.ComparingCopy => new SettingsRow(FileSwapTexts.Comparing) { Margin = new Thickness(16, 0) },
                 FileSwapReview review => ReviewRow(review),
                 PocketMusic.Core.Upgrades.MarkFind find => FindRow(find),
+                AlbumQualityOffer offer => OfferRow(offer),
                 _ => new Control(),
             }, supportsRecycling: false),
         };
@@ -137,6 +142,10 @@ public sealed class DownloadsView : Grid
             model.ResumeUpdates();
         });
         var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
+        if (model.AlbumQuality is { } quality)
+            content.Children.Insert(0, _qualityPrompt = new Panel { Children = { Upgrades.AlbumQualityControls.Prompt(quality) } });
+        if (model.Covers is { } covers)
+            _offerCovers = new SharedCovers(_list, covers);
         if (model.Recheck is { } recheck)
             content.Children.Add(_recheck = WishlistRecheckControls.Header(recheck));
         _findAll = Ui.Button(Strings.Wishlist_FindAll, () => _ = model.FindAllWishlistAsync(), "secondary");
@@ -210,6 +219,8 @@ public sealed class DownloadsView : Grid
         AutomationProperties.SetName(_pauseAll, _model.PauseAllLabel);
         _wifiOnly.IsOn = _model.WifiOnly;
         _list.IsVisible = downloads;
+        if (_qualityPrompt is not null)
+            _qualityPrompt.IsVisible = downloads;
         _empty.IsVisible = downloads && _model.IsLoaded && _model.IsEmpty;
         UpdateWishlist(downloads);
     }
@@ -464,10 +475,38 @@ public sealed class DownloadsView : Grid
         return layout;
     }
 
-    private static Control ReviewHeader()
+    // A better copy of an album: «Заменить» opens the sheet that searches again and replaces only on a press.
+    private ItemRow OfferRow(AlbumQualityOffer offer)
     {
-        var title = Ui.Text(FileSwapTexts.ReviewHeading, "Title2", 2);
-        title.Margin = new Thickness(16, 0);
+        var art = new Artwork(48, 8) { Fallback = ArtworkPlaceholders.ForRelease(offer.ReleaseId), VerticalAlignment = VerticalAlignment.Center };
+        var detail = AlbumQualityTexts.Offer(offer);
+        var artist = Ui.Text(offer.Artist, "Subhead");
+        var quality = Ui.Text(detail, "Caption", 3);
+        foreach (var text in new[] { artist, quality })
+            text.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 8, 16, 0) };
+        face.Place(art, 0);
+        face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(offer.Title, "Body", 2), artist, quality } }, 1);
+
+        var replace = Ui.Button(FileSwapTexts.Replace, () => Ui.Service<IAlbumFileActions>()?.FindBetterCopy(offer.ReleaseId), "secondary");
+        replace.Name = "OfferReplace." + offer.ReleaseId;
+        AutomationProperties.SetName(replace, FileSwapTexts.Replace + ": " + offer.Title);
+        var refuse = Ui.Button(AlbumQualityTexts.Refuse, () => _ = _model.RefuseOfferAsync(offer));
+        refuse.Name = "OfferRefuse." + offer.ReleaseId;
+        AutomationProperties.SetName(refuse, AlbumQualityTexts.Refuse + ": " + offer.Title);
+        var actions = new WrapPanel { ItemSpacing = 8, Margin = new Thickness(76, 4, 16, 8), Children = { replace, refuse } };
+        var row = new ItemRow(string.Join(", ", offer.Title, offer.Artist, detail), () => _model.OpenAlbum(offer.ReleaseId), face, footer: actions)
+        {
+            Name = "AlbumOffer." + offer.ReleaseId,
+        };
+        _offerCovers?.Show(row, offer.Cover, image => art.Source = image);
+        return row;
+    }
+
+    private static Control Heading(string text)
+    {
+        var title = Ui.Text(text, "Title2", 2);
+        title.Margin = new Thickness(16, 8, 16, 0);
         AutomationProperties.SetHeadingLevel(title, 2);
         return title;
     }

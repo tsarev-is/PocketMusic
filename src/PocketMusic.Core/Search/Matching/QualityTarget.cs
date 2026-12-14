@@ -179,6 +179,49 @@ public static class QualityTarget
     }
 
     /// <summary>
+    /// The part of the declared bitrate an Opus file has at least: its bitrate follows the music.
+    /// </summary>
+    public const double NominalOpus = 0.6;
+
+    private const double ClearStep = 0.1;
+
+    /// <summary>
+    /// Whether a lossy copy is better than another by more than the ear forgives, for two copies that reach the target: MP3 320, MP3 V0 and
+    /// AAC 256 stand above Opus, whose files here have 125 to 160 kbps, and above MP3 256.
+    /// </summary>
+    /// <param name="current">
+    /// The file of the library.
+    /// </param>
+    /// <param name="candidate">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the copy is worth the download.
+    /// </returns>
+    public static bool IsClearlyBetter(QualityFacts current, QualityFacts candidate) => Level(candidate) - Level(current) >= ClearStep;
+
+    /// <summary>
+    /// Whether nothing lossy is clearly better than the file.
+    /// </summary>
+    /// <param name="facts">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for MP3 320, MP3 V0, AAC 256 and a lossless file.
+    /// </returns>
+    public static bool IsTop(QualityFacts facts) => facts.Lossless ? !facts.TranscodeConfirmed : Level(facts) > 1 - ClearStep;
+
+    // 1 is the best a lossy file gives.
+    private static double Level(QualityFacts facts) => facts.CanonicalCodec switch
+    {
+        "mp3" when facts.V0 => 1,
+        "mp3" => Math.Min(1, (facts.Kbps ?? 0) / 320),
+        "aac" => Math.Min(1, (facts.Kbps ?? 0) / 256),
+        "opus" => Math.Min(0.85, (facts.Kbps ?? 0) / 150),
+        _ => 0,
+    };
+
+    /// <summary>
     /// Gets the share of the target a lossy file has, to compare two files below it.
     /// </summary>
     /// <param name="facts">
@@ -311,7 +354,8 @@ public static class Replacement
         if (candidate.Lossless)
         {
             return offered == TargetState.Reached && !(current.Lossless && state == TargetState.Reached)
-                ? new(ReplacementOutcome.ManualOnly, current.FromClip && candidate.LinkedAlbumTrack ? AlbumInsteadOfClip + ", " + MoreSpace : MoreSpace, state)
+                ? new(ReplacementOutcome.ManualOnly, current.FromClip && candidate.LinkedAlbumTrack ? AlbumInsteadOfClip + ", " + MoreSpace
+                    : QualityTarget.IsTop(current) || current.Lossless ? MoreSpace : Better(current, candidate) + ", " + MoreSpace, state)
                 : new(ReplacementOutcome.NoGain, "", state);
         }
 
@@ -322,16 +366,25 @@ public static class Replacement
             return new(ReplacementOutcome.NoGain, "", state);
         if (state == TargetState.Reached)
         {
-            // A file that reaches the target is not replaced by another lossy one: two that reach it are a tie.
-            return new(!current.Lossless && offered == TargetState.Reached ? ReplacementOutcome.Tie : ReplacementOutcome.NoGain, "", state);
+            // Two files that reach the target are a tie, unless one is clearly better: MP3 320 next to Opus 130. It is offered by hand, a
+            // file that sounds well is never replaced by itself.
+            return offered != TargetState.Reached || current.Lossless ? new(ReplacementOutcome.NoGain, "", state)
+                : QualityTarget.IsClearlyBetter(current, candidate)
+                    ? new(ReplacementOutcome.ManualOnly, Better(current, candidate), state)
+                    : new(ReplacementOutcome.Tie, "", state);
         }
+
+        // What a source calls «Opus 160» is a file of 100 to 160 kbps: the name alone does not promise more than the file has.
+        if (current.CanonicalCodec == "opus" && candidate.CanonicalCodec == "opus" && candidate.Evidence == QualityEvidence.Declared
+            && current.Kbps >= candidate.Kbps * QualityTarget.NominalOpus)
+            return new(ReplacementOutcome.NoGain, "", state);
 
         if (offered == TargetState.Reached)
         {
             // A file without a target (Vorbis) is not known to be below it: a candidate that reaches the target is offered, not applied.
             return state == TargetState.NoTarget
                 ? new(ReplacementOutcome.ManualOnly, QualityHigher, state)
-                : new(ReplacementOutcome.Gain, CoreText.Format(CoreStrings.Replacement_Gain, QualityHigher, candidate.Caption, Bitrate(current, candidate)), state);
+                : new(ReplacementOutcome.Gain, Better(current, candidate), state);
         }
 
         return state == TargetState.Below && QualityTarget.Share(candidate) > QualityTarget.Share(current)
@@ -380,6 +433,10 @@ public static class Replacement
         var rejected = after.Outcome < before.Outcome;
         return new(after, rejected, rejected ? NotConfirmed : "");
     }
+
+    // «качество выше: MP3 320 вместо Opus 130».
+    private static string Better(QualityFacts current, QualityFacts candidate) =>
+        CoreText.Format(CoreStrings.Replacement_Gain, QualityHigher, candidate.Caption, Bitrate(current, candidate));
 
     // «MP3 320 вместо 128» within one codec; across codecs the current one is named: «Opus 160 вместо MP3 128», not «вместо 128».
     private static string Bitrate(QualityFacts facts, QualityFacts candidate) =>

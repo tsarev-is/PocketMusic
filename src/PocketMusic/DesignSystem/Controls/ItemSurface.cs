@@ -22,6 +22,12 @@ public class ItemSurface : Button
     /// Raised when a long press requests context actions for this item.
     /// </summary>
     public event Action? MenuRequested;
+
+    /// <summary>
+    /// How long the finger rests before <see cref="MenuRequested"/>, instead of the time of the system.
+    /// </summary>
+    internal TimeSpan? HoldAfter { get; set; }
+
     private DispatcherTimer? holdTimer;
     private LongPressTracker? hold;
     private IPointer? pointer;
@@ -80,7 +86,7 @@ public class ItemSurface : Button
 
         pointer = e.Pointer;
         pressedAt = Stopwatch.GetTimestamp();
-        var timeout = Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
+        var timeout = HoldAfter ?? Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
         var point = e.GetPosition(this);
         hold = new(timeout);
         hold.Start(point.X, point.Y, TimeSpan.Zero);

@@ -30,11 +30,6 @@ public sealed record BetterCopyView(string Title, BetterCopyChoices Choices, boo
     /// The line of the sources: which still answer and what each found.
     /// </summary>
     public IReadOnlyList<SourceState> Sources { get; init; } = [];
-
-    /// <summary>
-    /// What the sheet says instead of the candidates, when nothing was looked for («В библиотеке не все треки этого издания»).
-    /// </summary>
-    public string? Note { get; init; }
 }
 
 /// <summary>
@@ -140,15 +135,6 @@ internal sealed class BetterCopyBody : StackPanel
         _folded.Children.Clear();
         Footer.Children.Clear();
         Footer.IsVisible = false;
-        if (state.Note is { } note)
-        {
-            _offered.Children.Clear();
-            _rows.Clear();
-            _status.Children.Add(SettingsLayout.Text(note));
-            _searching.IsVisible = false;
-            return;
-        }
-
         if (state.Offline)
         {
             _offered.Children.Clear();
@@ -201,6 +187,11 @@ internal sealed class BetterCopyBody : StackPanel
                 _rows.Add(choice.Candidate.Ref.Key, row);
                 _offered.Children.Add(row);
             }
+        }
+
+        if (choices.State == BetterCopyState.Offered && !state.Searching)
+        {
+            Folded(HealthTexts.ShowOthers, choices.Others, null);
         }
 
         if (choices.Rejected.Count > 0)

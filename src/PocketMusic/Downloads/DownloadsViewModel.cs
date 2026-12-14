@@ -7,6 +7,7 @@ using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Acquisition.Follow;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.DataSafety.Publishing;
@@ -132,6 +133,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private IReadOnlyList<FileSwapReview> _reviews = [];
     private readonly PocketMusic.Core.Upgrades.SoulseekMarks? _marks;
     private IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> _finds = [];
+    private IReadOnlyList<AlbumQualityOffer> _offers = [];
     private readonly ITrackDetailsPresenter? _details;
     private readonly ITrackInfoSource? _covers;
     private readonly LibraryEvents? _libraryEvents;
@@ -207,9 +209,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null,
         ITrackDetailsPresenter? details = null, LibraryEvents? libraryEvents = null, FileSwapService? swaps = null,
         ArtistFollows? follows = null, PocketMusic.Core.Upgrades.SoulseekMarks? marks = null,
-        WishlistRecheckViewModel? recheck = null)
+        WishlistRecheckViewModel? recheck = null, Upgrades.AlbumQualityViewModel? albumQuality = null)
     {
         Recheck = recheck;
+        AlbumQuality = albumQuality;
+        if (albumQuality is not null)
+            albumQuality.Offers.Changed += OnStoreChanged;
         _marks = marks;
         if (marks is not null)
             marks.Changed += OnStoreChanged;
@@ -297,6 +302,16 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     public ICandidatePreview? Preview { get; }
 
     /// <summary>
+    /// The check of the quality of the downloaded albums, with the better copies it found.
+    /// </summary>
+    internal Upgrades.AlbumQualityViewModel? AlbumQuality { get; }
+
+    /// <summary>
+    /// The covers of the library.
+    /// </summary>
+    internal ITrackInfoSource? Covers => _covers;
+
+    /// <summary>
     /// Gets the coordinator.
     /// </summary>
     public DownloadCoordinator Coordinator => _coordinator;
@@ -365,7 +380,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(true);
         var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(true);
         var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(true);
-        ApplySnapshot(jobs, reviews, finds, version);
+        var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAsync().ConfigureAwait(true);
+        ApplySnapshot(jobs, reviews, finds, offers, version);
     }
 
     /// <summary>
@@ -393,6 +409,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         }
 
         await RefreshAsync().ConfigureAwait(true);
+        if (AlbumQuality is not null)
+            await AlbumQuality.RefreshAsync().ConfigureAwait(true);
     }
 
     public async Task PauseOrResumeAllAsync()
@@ -733,6 +751,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         _coordinator.Store.Changed -= OnStoreChanged;
         if (_marks is not null)
             _marks.Changed -= OnStoreChanged;
+        if (AlbumQuality is { Offers: { } offers })
+            offers.Changed -= OnStoreChanged;
         if (_libraryEvents is not null && _covers is not null)
             _libraryEvents.Changed -= OnLibraryChanged;
         if (_swaps is not null)
@@ -880,7 +900,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(false);
             var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(false);
             var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(false);
-            UiThread.Run(() => ApplySnapshot(jobs, reviews, finds, version));
+            var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAsync().ConfigureAwait(false);
+            UiThread.Run(() => ApplySnapshot(jobs, reviews, finds, offers, version));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -903,6 +924,29 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     internal sealed record ReviewHeading
     {
         internal static ReviewHeading Instance { get; } = new();
+    }
+
+    internal sealed record OffersHeading
+    {
+        internal static OffersHeading Instance { get; } = new();
+    }
+
+    internal void OpenAlbum(long releaseId) => _navigator.Open(new AlbumRef(releaseId));
+
+    /// <summary>
+    /// «Не предлагать» of a better copy of an album.
+    /// </summary>
+    internal async Task RefuseOfferAsync(AlbumQualityOffer offer)
+    {
+        try
+        {
+            await AlbumQuality!.Offers.RefuseAsync(offer.ReleaseId).ConfigureAwait(true);
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The better copy of an album could not be refused.");
+        }
     }
 
     internal Task<FileSwapResult> ApplySwapReviewAsync(FileSwapReview review, bool asNew) => RunSwapActionAsync(async () =>
@@ -1024,13 +1068,14 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     }
 
     private void ApplySnapshot(IReadOnlyList<DownloadJob> jobs, IReadOnlyList<FileSwapReview> reviews,
-        IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> finds, long version)
+        IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> finds, IReadOnlyList<AlbumQualityOffer> offers, long version)
     {
         if (version < _displayedVersion)
             return;
         _displayedVersion = version;
         _reviews = reviews;
         _finds = finds;
+        _offers = offers;
         Apply(jobs);
     }
 
@@ -1068,6 +1113,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             foreach (var job in mismatches)
                 AddRow(items, seen, job, children, 0);
         }
+
+        if (_offers.Count > 0)
+        {
+            items.Add(OffersHeading.Instance);
+            items.AddRange(_offers);
+        }
         var now = _time.GetUtcNow();
         foreach (var (section, sectionJobs) in DownloadActions.Group(jobs, now))
         {
@@ -1099,7 +1150,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
 
         KeyedRows.Apply(Items, items, item => item, Equals);
         // A copy whose time to decide is over only says so: there is nothing to check any more.
-        AttentionCount = DownloadAggregation.CountForOwner(jobs) + _reviews.Count(review => review.Status.State != "expired") + _finds.Count;
+        AttentionCount = DownloadAggregation.CountForOwner(jobs) + _reviews.Count(review => review.Status.State != "expired") + _finds.Count + _offers.Count;
         var tracks = jobs.Where(j => j.IsWorkItem).ToList();
         HasStopBanner = tracks.Any(j => j.State == DownloadState.Paused && j.StopKind == StopKind.UserStop);
         CanPauseAll = tracks.Any(j => DownloadStateMachine.Transitions.ContainsKey((j.State, DownloadTrigger.Pause)));

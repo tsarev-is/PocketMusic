@@ -133,6 +133,13 @@ public class MainActivity : AvaloniaMainActivity
         }
     }
 
+    /// <inheritdoc />
+    public override bool DispatchTouchEvent(global::Android.Views.MotionEvent? ev)
+    {
+        Shell.CancelledFingers.End(this, ev);
+        return base.DispatchTouchEvent(ev);
+    }
+
     public override void OnWindowFocusChanged(bool hasFocus)
     {
         base.OnWindowFocusChanged(hasFocus);

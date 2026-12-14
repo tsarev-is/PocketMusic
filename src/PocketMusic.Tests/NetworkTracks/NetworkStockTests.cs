@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
@@ -54,6 +55,33 @@ public sealed class NetworkStockTests
         Assert.That((rig.Source.Asked, rig.Cache.Filled, rig.Searches), Is.EqualTo((0, Array.Empty<string>(), 0)));
     }
 
+    [Test]
+    public async Task WhatTheOwnerStartsGoesOnWhileTheAppIsOnTheScreen()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Presence.IsVisible = true;
+        rig.Cache.Filling = (_, _) =>
+        {
+            // The owner leaves the app and comes back: no reason to stop, also not for the one who hears of it.
+            using (ExecutionContext.SuppressFlow())
+            {
+                Task.Run(() => rig.Presence.IsVisible = !rig.Presence.IsVisible).Wait();
+            }
+
+            return Task.FromResult(true);
+        };
+
+        using (OwnerRun.Begin())
+        {
+            var run = await rig.RunAsync();
+            Assert.That((run.Wait, run.Added), Is.EqualTo((NetworkStock.Full, rig.Cache.Filled.Count)));
+            Assert.That(run.Added, Is.GreaterThan(2));
+        }
+
+        rig.Presence.IsVisible = true;
+        Assert.That((await rig.RunAsync()).Wait, Is.EqualTo(NetworkStock.Busy), "the schedule still waits");
+    }
+
     [TestCase("screen")]
     [TestCase("music")]
     [TestCase("mobile")]
@@ -106,6 +134,37 @@ public sealed class NetworkStockTests
 
         rig.Editions.Taste.Library.Time.Advance(NetworkStock.Rest);
         Assert.That((await rig.RunAsync()).Added, Is.Positive);
+    }
+
+    [Test]
+    public async Task AddressesThatTakeTooLongAreNoRefusal()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Source.Answering = token => Task.Delay(Timeout.Infinite, token);
+
+        var run = await rig.RunAsync();
+        Assert.That((run.Wait, run.Added, rig.Source.Asked), Is.EqualTo((NetworkStock.Slow, 0, 2)));
+        Assert.That(rig.Editions.Taste.Library.Count("SELECT count(*) FROM network_track WHERE failures > 0"), Is.Zero, "the track is not to blame");
+
+        // Slow, but within its time.
+        rig.Source.Answering = token => Task.Delay(TimeSpan.FromSeconds(70), rig.Editions.Taste.Library.Time, token);
+        Assert.That((await rig.RunAsync()).Added, Is.Positive, "no rest for hours");
+    }
+
+    [Test]
+    public async Task TheOwnerDoesNotWaitForTheRestOfTheSource()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Filling = (_, _) => Task.FromResult(false);
+        Assert.That((await rig.RunAsync()).Wait, Is.EqualTo(NetworkStock.Rest));
+        rig.Cache.Filling = null;
+
+        using (OwnerRun.Begin())
+        {
+            Assert.That((await rig.RunAsync()).Added, Is.Positive);
+        }
+
+        Assert.That((await rig.RunAsync()).Wait, Is.EqualTo(NetworkStock.Full), "the source gives again: the schedule does not rest either");
     }
 
     [Test]
@@ -251,11 +310,18 @@ public sealed class NetworkStockTests
     {
         internal int Asked { get; private set; }
 
-        public Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token, string? known = null)
+        internal Func<CancellationToken, Task>? Answering { get; set; }
+
+        public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token, string? known = null)
         {
             Asked++;
             Assert.That(intent.Interactive, Is.False, "the owner's requests go first");
-            return Task.FromResult(new PreviewItem(copy.Ref, "https://r1.googlevideo.com/videoplayback?itag=251&id=" + copy.Raw.Id, new Dictionary<string, string>(), copy.Title, null, null));
+            if (Answering is not null)
+            {
+                await Answering(token);
+            }
+
+            return new PreviewItem(copy.Ref, "https://r1.googlevideo.com/videoplayback?itag=251&id=" + copy.Raw.Id, new Dictionary<string, string>(), copy.Title, null, null);
         }
     }
 }

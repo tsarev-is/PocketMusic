@@ -91,6 +91,22 @@ public sealed class EditionJobsTests
     }
 
     [Test]
+    public void WithoutTheMixesOnlyTheSearchesAreArmed()
+    {
+        var jobs = new EditionJobs(_table, AllIds, _clock);
+        jobs.Arm(network: true, shelf: true);
+        jobs.Arm(network: true, shelf: true, editions: false);
+        var searches = new[] { EditionJobKind.Network, EditionJobKind.ShelfCharging, EditionJobKind.ShelfIdle };
+        Assert.That(_table.Armed.Select(j => j.Kind), Is.EquivalentTo(searches));
+
+        jobs.Ended(_table.Jobs.First(j => j.Value.Kind == EditionJobKind.Network).Key, made: true, network: true, shelf: true, editions: false);
+        Assert.That(_table.Armed.Select(j => j.Kind).Distinct(), Is.EquivalentTo(searches), "a job that ends does not bring them back");
+
+        jobs.Arm(network: true, shelf: true);
+        Assert.That(_table.Armed.Select(j => j.Kind), Does.Contain(EditionJobKind.Charging).And.Contain(EditionJobKind.Idle).And.Contain(EditionJobKind.Slots));
+    }
+
+    [Test]
     public void TheShelfWithFragmentsWorksFromMidnightAndGoesOnTheSameNight()
     {
         var jobs = new EditionJobs(_table, AllIds, _clock);

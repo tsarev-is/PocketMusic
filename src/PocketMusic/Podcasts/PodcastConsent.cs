@@ -57,28 +57,37 @@ public sealed class PodcastConsent(ExternalServices services, ILogger<PodcastCon
     internal Control Section()
     {
         var section = new StackPanel();
-        void Add(OperationGrant grant, string label, string description, string name)
-        {
-            var row = new SettingsRow(label, Strings.SettingsSwitch, () =>
-            {
-                if (grant.Enabled || grant == Night)
-                    _ = SetAsync(grant, !grant.Enabled);
-                else
-                    Ask(section, grant);
-            }, Strings.SettingsOn, Strings.SettingsOff) { Name = name, Description = description };
-            void Sync()
-            {
-                row.IsOn = grant.Enabled;
-                row.IsEnabled = grant == Main || Main.Enabled;
-            }
-            void Changed(object? sender, EventArgs args) => Dispatcher.UIThread.Post(Sync);
-            row.AttachedToVisualTree += (_, _) => { grant.Changed += Changed; Main.Changed += Changed; Sync(); };
-            row.DetachedFromVisualTree += (_, _) => { grant.Changed -= Changed; Main.Changed -= Changed; };
-            section.Children.Add(row);
-        }
         Add(Main, Strings.Podcasts_Title, Strings.Podcasts_MainHint, "PodcastsSwitch");
         Add(Search, SearchName, Strings.Podcasts_SearchHint, "PodcastSearchSwitch");
-        Add(Night, Strings.Podcasts_Night, Strings.Podcasts_NightHint, "PodcastNightSwitch");
+        section.Children.Add(NightSwitch());
         return section;
+
+        void Add(OperationGrant grant, string label, string description, string name) =>
+            section.Children.Add(Switch(section, grant, label, description, name));
+    }
+
+    /// <summary>
+    /// The switch of the refresh at night, the same in «Внешние сервисы» and in «Фоновые процессы».
+    /// </summary>
+    internal SettingsRow NightSwitch() => Switch(null, Night, Strings.Podcasts_Night, Strings.Podcasts_NightHint, "PodcastNightSwitch");
+
+    private SettingsRow Switch(Control? section, OperationGrant grant, string label, string description, string name)
+    {
+        var row = new SettingsRow(label, Strings.SettingsSwitch, () =>
+        {
+            if (grant.Enabled || section is null)
+                _ = SetAsync(grant, !grant.Enabled);
+            else
+                Ask(section, grant);
+        }, Strings.SettingsOn, Strings.SettingsOff) { Name = name, Description = description };
+        void Sync()
+        {
+            row.IsOn = grant.Enabled;
+            row.IsEnabled = grant == Main || Main.Enabled;
+        }
+        void Changed(object? sender, EventArgs args) => Dispatcher.UIThread.Post(Sync);
+        row.AttachedToVisualTree += (_, _) => { grant.Changed += Changed; Main.Changed += Changed; Sync(); };
+        row.DetachedFromVisualTree += (_, _) => { grant.Changed -= Changed; Main.Changed -= Changed; };
+        return row;
     }
 }

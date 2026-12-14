@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Text;
@@ -46,6 +47,7 @@ public sealed class TrackRow : TemplatedControl
     private bool toLeft, brightAction;
     private readonly TranslateTransform translate = new();
     private readonly HorizontalSwipeTracker swipe = new();
+    private readonly DownwardFling fling = new();
     private LongPressTracker? hold;
     private long pressedAt;
     private TimeSpan Elapsed => Stopwatch.GetElapsedTime(pressedAt);
@@ -270,10 +272,11 @@ public sealed class TrackRow : TemplatedControl
         timing.RenderTransform = translate;
         time.Role(TextBlock.ForegroundProperty, albumMetadata is null ? "Text.Tertiary" : "Text.Secondary");
         subtitle.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        play.AddHandler(PointerPressedEvent, Press, RoutingStrategies.Tunnel);
-        play.AddHandler(PointerMovedEvent, Move, RoutingStrategies.Tunnel);
-        play.AddHandler(PointerReleasedEvent, Release, RoutingStrategies.Tunnel);
-        play.PointerCaptureLost += (_, _) => Cancel();
+        // The whole row is swiped, its buttons too: a finger that goes to the left usually comes down on «Ещё».
+        AddHandler(PointerPressedEvent, Press, RoutingStrategies.Tunnel);
+        AddHandler(PointerMovedEvent, Move, RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, Release, RoutingStrategies.Tunnel);
+        AddHandler(PointerCaptureLostEvent, (_, args) => LoseCapture(args), RoutingStrategies.Direct | RoutingStrategies.Bubble, true);
         ShowCue(left: false);
         RowActions.Attach(play, SwipeActions);
         AttachedToVisualTree += (_, _) =>
@@ -526,13 +529,14 @@ public sealed class TrackRow : TemplatedControl
     private void Press(object? sender, PointerPressedEventArgs args)
     {
         if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        Touched?.Invoke();
+        var onButton = args.Source is Visual source && source != play && !play.IsVisualAncestorOf(source);
+        if (!onButton) Touched?.Invoke();
         ResetPosition();
         origin = args.GetPosition(this);
         tracking = true; suppressClick = false;
         pressedAt = Stopwatch.GetTimestamp();
         lastX = origin.X; lastMove = TimeSpan.Zero; velocity = 0;
-        if (HoldRequested is not null || MenuRequested is not null)
+        if (!onButton && (HoldRequested is not null || MenuRequested is not null))
         {
             var holdTime = Ui.Service<HostAppearance>()?.LongPressTimeout() ?? TimeSpan.FromMilliseconds(400);
             hold = new(holdTime);
@@ -576,7 +580,22 @@ public sealed class TrackRow : TemplatedControl
             lastX = point.X;
         }
         hold?.Move(point.X, point.Y);
+        var engaged = swipe.Horizontal;
         if (swipe.Move(point.X, point.Y)) Haptics?.Perform(Haptic.Confirm);
+        if (swipe.Horizontal)
+        {
+            // From here the finger belongs to the row: it may go up or down as it likes, the list does not scroll and no button is pressed.
+            if (!engaged)
+            {
+                fling.Start(args.Timestamp, 0);
+                args.Pointer.Capture(this);
+            }
+
+            fling.Add(args.Timestamp, Math.Abs(swipe.Offset));
+            args.PreventGestureRecognition();
+            args.Handled = true;
+        }
+
         if (hold is { Pending: false } || swipe.Horizontal) { holdTimer?.Stop(); suppressClick = true; }
         if (swipe.Horizontal && !stripe.IsVisible) ShowCue(swipe.Offset < 0);
         SetOffset(swipe.Offset);
@@ -588,10 +607,21 @@ public sealed class TrackRow : TemplatedControl
         if (!tracking) return;
         Move(sender, args);
         var left = swipe.Offset < 0;
-        var done = swipe.Release();
+        var confirmed = swipe.BeyondThreshold;
+        var done = swipe.Release(fling.IsFling);
         Cancel();
+        if (args.Pointer.Captured == this) args.Pointer.Capture(null);
+        if (done && !confirmed) Haptics?.Perform(Haptic.Confirm);
         if (done && left) leftAction?.Run();
         else if (done && CanSwipeRight) QueueAtEndRequested?.Invoke();
+    }
+
+    private void LoseCapture(PointerCaptureLostEventArgs args)
+    {
+        if (args.Pointer.Captured == this) return;
+        Cancel();
+        // No click of this touch can follow any more.
+        suppressClick = false;
     }
 
     private void Cancel()

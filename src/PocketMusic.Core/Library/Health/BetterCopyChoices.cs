@@ -123,11 +123,13 @@ public sealed record BetterCopyChoices(BetterCopyState State, IReadOnlyList<Copy
         var weighed = same.Select(candidate => new CopyChoice(candidate, Replacement.Decide(current, candidate.Quality))).ToList();
         var refused = weighed.Where(choice => rejected.Contains(choice.Candidate.Ref.Key)).ToList();
         var open = weighed.Where(choice => !rejected.Contains(choice.Candidate.Ref.Key)).ToList();
+        // A song has dozens of equal copies in Soulseek: one of a source, quality and release is enough to choose from.
         var offered = open.Where(choice => choice.Decision.Outcome is ReplacementOutcome.Gain or ReplacementOutcome.SourceFix or ReplacementOutcome.ManualOnly)
-            .ToList();
+            .DistinctBy(choice => (choice.Candidate.Source, choice.Candidate.Quality.Caption, choice.Candidate.Coverage, choice.Candidate.SourceAlbum)).ToList();
         var others = open.Except(offered).ToList();
-        var reached = QualityTarget.Of(current) == TargetState.Reached;
-        if (reached && !offered.Any(choice => choice.Decision.Automatic))
+        // Next to a file nothing lossy is better than, a FLAC only takes more space: it is not offered, but stays at hand.
+        if (QualityTarget.Of(current) == TargetState.Reached && !offered.Any(choice => choice.Decision.Automatic)
+            && (offered.Count == 0 || QualityTarget.IsTop(current)))
         {
             return new BetterCopyChoices(BetterCopyState.AlreadyGood, [], [.. offered, .. others], refused);
         }

@@ -5,6 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-14
+
+### Added
+
+- «Дополнительно» has the page «Фоновые процессы»: one place to switch off what the app does by itself, from the mixes of the night and the search for new music to the new releases, the analysis of the collection and the updates. Without the mixes the last ones stay; without new music the mixes are made only of your own tracks. A switch that stands on another page too is the same switch.
+- Downloaded albums can be checked for a better copy about once a month. Turn it on in «Загрузки», «Улучшения» or «Фоновые процессы». What is found waits in «Загрузки» and on the page of the album; nothing is downloaded or replaced without you.
+- «Найти копию лучше» is in the menu of a track.
+
+### Changed
+
+- MP3 320, MP3 V0 and AAC 256 count as better than Opus: «Найти копию лучше» offers them, and a FLAC too when the file is not one of these. Before, it said that the copy already sounds good. Nothing is replaced without your press.
+- «Найти копию лучше» of an album works also when some of its tracks are missing or hidden. The copy says how many of your tracks it has, and only those it makes better are downloaded. A track that does not fit or does not download keeps its file, the rest of the album is replaced; before, one such track refused the whole album.
+- A copy you chose replaces the file as soon as it is compared and sounds the same, with «Отменить». Before, almost every copy waited in «Нужна проверка» without a word. Only a copy that something speaks against still waits there.
+
+### Fixed
+
+- New music for the mixes and the radio is received ahead again. The phone was too slow to find the addresses in the background, the app took that for a refusal and rested for six hours, so the storage stayed empty. The addresses now come from one short request in place of half a minute of full processor load per track.
+- A swipe over a track works on the phone also when the finger goes along an arc, moves quickly over a short way or starts on «Ещё». The list no longer takes the finger away while the row moves.
+- «Скрыто» on the page of an album opens and closes at once, and lists show what a touch has changed half a second sooner.
+- A row no longer stays grey, as if pressed, when the system takes away a gesture of two fingers.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added

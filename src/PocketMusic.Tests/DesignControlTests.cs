@@ -293,7 +293,7 @@ public sealed class DesignControlTests
                 window.MouseDown(new(50, 30), MouseButton.Left);
                 window.MouseMove(point); window.MouseUp(point, MouseButton.Left);
             }
-            Swipe(.4); Swipe(.2);
+            Swipe(.4); Swipe(.1);
             Assert.That((plays, menus, queued), Is.EqualTo((1, 1, 1)));
             Assert.That(feedback.Events, Is.EqualTo(new[] { Haptic.Confirm }));
             row.Model = track with { CanQueue = false };
@@ -357,6 +357,54 @@ public sealed class DesignControlTests
             Assert.That(queued, Is.Zero, "the edge belongs to the system");
             Swipe(60);
             Assert.That(queued, Is.EqualTo(1), "the area of the status bar is above the row, not in it");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void AFingerSwipesARowOfAListAlongAnArcAndFromItsButtons()
+    {
+        int hidden = 0, queued = 0, others = 0;
+        var rows = new StackPanel();
+        for (var i = 0; i < 40; i++)
+        {
+            var row = new TrackRow { Model = new("Трек", "Исполнитель", "Альбом", TimeSpan.FromMinutes(3)) };
+            row.QueueAtEndRequested += () => queued++;
+            row.PlayRequested += () => others++;
+            row.MenuRequested += () => others++;
+            row.SetLeftSwipe("Скрыть", Icons.VisibilityOff, () => hidden++);
+            rows.Children.Add(row);
+        }
+
+        var scroll = new ScrollViewer { Content = rows };
+        var window = DesignTestApp.Show(scroll);
+        try
+        {
+            var width = rows.Bounds.Width;
+            void Swipe(double from, double to, double drift)
+            {
+                var start = new Point(from, 230);
+                using var finger = window.TouchBegin(start);
+                for (var i = 1; i <= 40; i++)
+                {
+                    var way = i / 40d;
+                    window.TouchMove(finger, new(from + (to - from) * way, 230 + drift * way * way));
+                }
+
+                window.TouchEnd(finger, new(to, 230 + drift));
+            }
+
+            Swipe(width * .75, width * .25, 60);
+            Assert.That((hidden, queued), Is.EqualTo((1, 0)), "to the left");
+            Swipe(width * .25, width * .75, -60);
+            Assert.That((hidden, queued), Is.EqualTo((1, 1)), "to the right");
+            Swipe(width - 40, width * .4, 40);
+            Assert.That((hidden, queued, others), Is.EqualTo((2, 1, 0)), "from the button of the menu");
+            Assert.That(scroll.Offset.Y, Is.Zero, "the list stands while a row is swiped");
+
+            Swipe(width * .5, width * .45, -100);
+            Assert.That((hidden, queued, others), Is.EqualTo((2, 1, 0)), "a finger that goes up scrolls");
+            Assert.That(scroll.Offset.Y, Is.GreaterThan(50));
         }
         finally { window.Close(); }
     }

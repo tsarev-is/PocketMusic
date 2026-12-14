@@ -6,10 +6,10 @@ namespace PocketMusic.Core.Sources.Soulseek;
 
 internal static class SoulseekAlbums
 {
-    internal static AlbumCandidate? Match(DiscographyEdition edition, SoulseekPeer peer, IReadOnlyList<SoulseekFile> files)
+    internal static AlbumCandidate? Match(DiscographyEdition edition, SoulseekPeer peer, IReadOnlyList<SoulseekFile> files, bool owned = false)
     {
         var tracks = files.Where(file => SoulseekPaths.IsAudio(file.Path)).Select(file => (File: file, Parsed: SoulseekPaths.Parse(file))).ToList();
-        if (edition.Tracks.Count == 0 || tracks.Count == 0 || tracks.Count > edition.Tracks.Count ||
+        if (edition.Tracks.Count == 0 || tracks.Count == 0 || !owned && tracks.Count > edition.Tracks.Count ||
             tracks.Count == 1 && files.Any(file => file.Path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)))
             return null;
 
@@ -32,7 +32,12 @@ internal static class SoulseekAlbums
             target ??= options.Count == 1 ? options[0] : null;
             if (target is null || parsed.DurationMs is { } actual && target.DurationMs is { } expected &&
                 !DiscographyMatching.DurationMatches(actual, expected))
+            {
+                // The library may have the album without some of its tracks.
+                if (owned)
+                    continue;
                 return null;
+            }
 
             durationsMatched += parsed.DurationMs is null ? 0 : 1;
             var measured = SoulseekPaths.Parse(file, target.DurationMs);

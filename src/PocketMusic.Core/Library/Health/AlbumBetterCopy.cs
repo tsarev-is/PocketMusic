@@ -48,15 +48,7 @@ public sealed record AlbumCopyFacts(long ReleaseId, string Title, string Artist,
     public IReadOnlyList<(int Disc, int? Number)> Positions { get; init; } = [];
 
     /// <summary>
-    /// Whether the tracks of the library make an edition by themselves: every track numbered, each disc numbered from 1 without a gap
-    /// or a repeat. Only then the album is weighed without its verified edition.
-    /// </summary>
-    public bool NumberedWithoutGaps => Positions.Count == Tracks.Count && Tracks.Count > 0 && Positions.All(p => p.Number is > 0)
-        && Positions.GroupBy(p => p.Disc).All(disc => disc.Select(p => p.Number!.Value).Order().SequenceEqual(Enumerable.Range(1, disc.Count())))
-        && Positions.Select(p => p.Disc).Distinct().Order().SequenceEqual(Enumerable.Range(1, Positions.Select(p => p.Disc).Distinct().Count()));
-
-    /// <summary>
-    /// The quality of the album: that of its weakest track, which a copy of the whole album has to improve.
+    /// The quality of the album: that of its weakest track.
     /// </summary>
     public QualityFacts Quality => Tracks.Select(track => track.Quality)
         .OrderBy(quality => QualityTarget.Of(quality) == TargetState.Undetermined)
@@ -91,17 +83,11 @@ public sealed record AlbumCopyChoices(BetterCopyChoices Choices, PreparedAlbum? 
     /// The track of the library at each position of the edition, one to one.
     /// </summary>
     public IReadOnlyDictionary<int, long> Pairs { get; init; } = new Dictionary<int, long>();
-
-    /// <summary>
-    /// Whether the tracks of the library are not the whole edition (one is missing, or one is of another edition): nothing is offered,
-    /// the album is completed first.
-    /// </summary>
-    public bool Incomplete { get; init; }
 }
 
 /// <summary>
-/// «Найти копию лучше» of an album: a copy is offered only when it has every track of the album («12/12»), and «Скачать и заменить»
-/// queues the replacement of all of them, which <see cref="AlbumReplacement"/> applies whole or not at all.
+/// «Найти копию лучше» of an album, also of one the library has without some of its tracks: a copy names how many of them it has («33/34»),
+/// and «Скачать и заменить» queues those it makes better, which <see cref="AlbumReplacement"/> replaces together.
 /// </summary>
 public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads discography, ReplacementRejections rejections, AlbumReplacement albums,
     BetterCopySearch tracks, DownloadCoordinator downloads, ILogger<AlbumBetterCopy> logger, DiscographyCatalog? catalog = null)
@@ -137,7 +123,7 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         }
 
         var rows = c.Query(
-            "SELECT id, coalesce(disc_no, 1), track_no FROM track WHERE release_id = @r AND state = 'active' ORDER BY coalesce(disc_no, 1), coalesce(track_no, 1 << 20), id",
+            "SELECT id, coalesce(disc_no, 1), track_no FROM track WHERE release_id = @r AND state = 'active' AND hidden_at IS NULL ORDER BY coalesce(disc_no, 1), coalesce(track_no, 1 << 20), id",
             r => (Id: r.GetInt64(0), Disc: r.GetInt32(1), Number: r.GetInt32OrNull(2)), ("@r", releaseId));
         var read = rows.Select(row => (Facts: BetterCopySearch.ReadTrack(c, row.Id), row.Disc, row.Number)).Where(row => row.Facts is not null).ToList();
         return read.Count == 0 ? null : new AlbumCopyFacts(releaseId, head.Title, head.Artist, head.ArtistMbid, head.Mbid, read.Select(row => row.Facts!).ToList())
@@ -163,20 +149,20 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
     public async Task<AlbumCopyChoices> SearchAsync(AlbumCopyFacts album, CancellationToken token)
     {
         var (edition, pairs) = await EditionAsync(album, token).ConfigureAwait(false);
-        if (pairs is null)
-        {
-            logger.LogInformation("Album {Release}: its tracks are not the whole edition, no copy of the album is looked for.", album.ReleaseId);
-            return new AlbumCopyChoices(new BetterCopyChoices(BetterCopyState.NoneBetter, [], [], []), null) { Incomplete = true };
-        }
-
         var prepared = (await discography.PrepareBatchAsync(album.Artist, [(edition, album.Title)], token, owned: true).ConfigureAwait(false))[edition.Id];
         var candidates = Candidates(edition, prepared.Candidates);
-        var refused = new HashSet<string>(StringComparer.Ordinal);
+        var refusals = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var track in album.Tracks)
         {
-            refused.UnionWith(await rejections.RejectedAsync(track.TrackId, candidates.Select(candidate => candidate.Ref).ToList(),
-                BetterCopySearch.VerifierVersion).ConfigureAwait(false));
+            foreach (var key in await rejections.RejectedAsync(track.TrackId, candidates.Select(candidate => candidate.Ref).ToList(),
+                BetterCopySearch.VerifierVersion).ConfigureAwait(false))
+            {
+                refusals[key] = refusals.GetValueOrDefault(key) + 1;
+            }
         }
+
+        // One track that did not fit does not refuse the copy of the album.
+        var refused = refusals.Where(entry => entry.Value * 2 >= album.Tracks.Count).Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
 
         return new AlbumCopyChoices(BetterCopyChoices.Choose(album.Quality, null, candidates, refused), prepared) { Pairs = pairs };
     }
@@ -222,8 +208,8 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         return pairs;
     }
 
-    // The verified edition when MusicBrainz gives it; otherwise the tracks of the library, when their numbers have no gap.
-    private async Task<(DiscographyEdition Edition, IReadOnlyDictionary<int, long>? Pairs)> EditionAsync(AlbumCopyFacts album, CancellationToken token)
+    // The verified edition when MusicBrainz gives it and the library has all of it; otherwise the tracks the library has.
+    private async Task<(DiscographyEdition Edition, IReadOnlyDictionary<int, long> Pairs)> EditionAsync(AlbumCopyFacts album, CancellationToken token)
     {
         if (catalog is not null && album.Mbid is { } mbid && album.GroupMbid is { } group)
         {
@@ -231,9 +217,9 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
             {
                 var editions = await catalog.EditionsAsync(new DiscographyArtist(album.Artist, album.ArtistId), new CatalogRelease(group, album.Title, ReleaseTypes.Album),
                     album.ArtistMbid, true, token).ConfigureAwait(false);
-                if (editions.FirstOrDefault(edition => edition.Id == mbid) is { } verified)
+                if (editions.FirstOrDefault(edition => edition.Id == mbid) is { } verified && Pair(album, verified) is { } pairs)
                 {
-                    return (verified, Pair(album, verified));
+                    return (verified, pairs);
                 }
             }
             catch (Exception exception) when (DiscographyDownloads.IsSourceFailure(exception))
@@ -243,7 +229,7 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         }
 
         var local = album.Edition;
-        return (local, album.NumberedWithoutGaps ? local.Tracks.ToDictionary(track => track.Position, track => album.Tracks[track.Position - 1].TrackId) : null);
+        return (local, local.Tracks.ToDictionary(track => track.Position, track => album.Tracks[track.Position - 1].TrackId));
     }
 
     private static bool Same(string? a, string? b) => a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
@@ -279,9 +265,11 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
     /// </returns>
     public static IReadOnlyList<CopyCandidate> Candidates(DiscographyEdition edition, IReadOnlyList<AlbumCandidate> copies)
     {
-        var positions = edition.Tracks.Select(track => (long)track.Position).ToList();
         return copies
-            .Where(copy => OneToOne(edition, copy, positions))
+            .Where(OneToOne)
+            // An MP3 320 goes before a FLAC, which takes more space; of equal ones the copy with more tracks.
+            .OrderBy(copy => AlbumSourcePolicy.FormatOf(copy.Copy) is { } format && new QualityFacts(format.Codec, null).Lossless)
+            .ThenByDescending(copy => copy.Matches.Count)
             .Select(copy =>
             {
                 var format = AlbumSourcePolicy.FormatOf(copy.Copy);
@@ -294,11 +282,9 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
             .ToList();
     }
 
-    // Every track of the edition has its own track of the copy, and the copy has no other: a copy with more tracks is another edition.
-    private static bool OneToOne(DiscographyEdition edition, AlbumCandidate copy, IReadOnlyList<long> positions) =>
-        AlbumReplacement.IsComplete(positions, copy.Matches.Keys.Select(position => (long)position).ToList())
-        && copy.Matches.Values.Select(track => track.Index).Distinct().Count() == copy.Matches.Count
-        && (copy.Copy.Tracks.Count == 0 || copy.Copy.Tracks.Count == edition.Tracks.Count);
+    // Every track the copy has is one of its own.
+    private static bool OneToOne(AlbumCandidate copy) =>
+        copy.Matches.Count > 0 && copy.Matches.Values.Select(track => track.Index).Distinct().Count() == copy.Matches.Count;
 
     /// <summary>
     /// «Скачать и заменить» of an album: queues the copy of every track against the version of its file now.
@@ -330,19 +316,20 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
 
         var request = DiscographyDownloads.Request(prepared with { Selected = index }, wifiOnly: false);
         var copies = new List<AlbumTrackCopy>();
-        var children = request.Children ?? [];
+        var children = (request.Children ?? []).Where(child => child.Item is { SourceId: not null, Discography.Position: not null })
+            .ToDictionary(child => child.Item.Discography!.Position!.Value);
         var edition = prepared.Edition.Tracks;
-        if (children.Count != edition.Count || found.Pairs.Count != edition.Count)
-        {
-            return BetterCopyStart.Changed;
-        }
+        // A copy the owner took from «Показать другие» replaces every track it has.
+        var improves = choice.Decision.Outcome > ReplacementOutcome.Tie;
 
         for (var i = 0; i < edition.Count; i++)
         {
-            var child = children[i];
-            if (!found.Pairs.TryGetValue(edition[i].Position, out var trackId) || album.Tracks.FirstOrDefault(track => track.TrackId == trackId) is not { } track)
+            var position = edition[i].Position;
+            if (!prepared.Candidates[index].Matches.ContainsKey(position) || !children.TryGetValue(position, out var child)
+                || !found.Pairs.TryGetValue(position, out var trackId) || album.Tracks.FirstOrDefault(track => track.TrackId == trackId) is not { } track
+                || improves && Replacement.Decide(track.Quality, choice.Candidate.Quality).Outcome <= ReplacementOutcome.Tie)
             {
-                return BetterCopyStart.Changed;
+                continue;
             }
 
             // The track of a replacement is the album's own: no discography position, no «уже в коллекции».
@@ -350,6 +337,11 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
             // What the source shows for this track goes to the copy check of its file.
             copies.Add(new AlbumTrackCopy(track.TrackId, child with { Item = item },
                 choice.Candidate with { SourceTitle = child.Item.Title, SourceAlbum = child.Item.Album }));
+        }
+
+        if (copies.Count == 0)
+        {
+            return BetterCopyStart.Changed;
         }
 
         var now = tracks.Now;

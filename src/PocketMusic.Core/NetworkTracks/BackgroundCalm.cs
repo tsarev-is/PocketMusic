@@ -1,3 +1,4 @@
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Platform;
 
@@ -20,7 +21,10 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
     /// <summary>
     /// Whether it is such a moment.
     /// </summary>
-    public bool IsCalm => !presence.IsVisible && !playing.IsPlaying && network is { IsConnected: true, IsUnmetered: true };
+    public bool IsCalm => Is(OwnerRun.IsAsked);
+
+    // The owner who starts the work by hand looks at the app at that moment.
+    private bool Is(bool asked) => (asked || !presence.IsVisible) && !playing.IsPlaying && network is { IsConnected: true, IsUnmetered: true };
 
     /// <summary>
     /// Follows the calm for one piece of work.
@@ -40,6 +44,9 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
     {
         private readonly BackgroundCalm _calm;
         private readonly CancellationTokenSource _stop;
+
+        // The changes are told from other flows.
+        private readonly bool _asked = OwnerRun.IsAsked;
 
         internal Watch(BackgroundCalm calm, CancellationToken token)
         {
@@ -67,7 +74,7 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
 
         private void Look()
         {
-            if (_calm.IsCalm)
+            if (_calm.Is(_asked))
             {
                 return;
             }

@@ -58,9 +58,33 @@ public sealed class CopyVerifier(ICopyAudioAnalyzer analyzer, IAnalysisCondition
     /// <summary>
     /// Compares two files locally and evaluates their identity evidence.
     /// </summary>
+    /// <param name="currentPath">
+    /// The file of the library.
+    /// </param>
+    /// <param name="candidatePath">
+    /// The copy.
+    /// </param>
+    /// <param name="current">
+    /// What is known of the file.
+    /// </param>
+    /// <param name="candidate">
+    /// What is known of the copy.
+    /// </param>
+    /// <param name="youtubeCounterpart">
+    /// Whether YouTube links the two as a clip and its album track.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <param name="chosen">
+    /// Whether the owner chose this copy: the same sound is enough then, unless something speaks against it.
+    /// </param>
+    /// <returns>
+    /// The decision with the measurements.
+    /// </returns>
     public async Task<CopyVerificationResult> VerifyAsync(string currentPath, string candidatePath,
         CopyIdentity current, CopyIdentity candidate, bool youtubeCounterpart = false,
-        CancellationToken token = default)
+        CancellationToken token = default, bool chosen = false)
     {
         await _worker.WaitAsync(token).ConfigureAwait(false);
         try
@@ -74,7 +98,9 @@ public sealed class CopyVerifier(ICopyAudioAnalyzer analyzer, IAnalysisCondition
                         Checkpoint();
                         return analyzer.Compare(currentPath, candidatePath, Checkpoint, token);
                     }, token).ConfigureAwait(false);
-                    return new(Judge(pair, current, candidate, youtubeCounterpart), pair);
+                    var verdict = Judge(pair, current, candidate, youtubeCounterpart);
+                    return new(chosen && verdict.Decision == CopyDecision.NeedsReview
+                        ? CopyVerdict.Verdict(pair, current, candidate, youtubeCounterpart, CopyCalibration.Shipped, chosen) : verdict, pair);
                 }
                 catch (CoolingRequired)
                 {

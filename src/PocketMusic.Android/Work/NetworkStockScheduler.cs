@@ -2,6 +2,7 @@ using Android.App.Job;
 using Android.Content;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 
 namespace PocketMusic.Android.Work;
@@ -31,7 +32,7 @@ internal static class NetworkStockScheduler
     internal static bool IsJob(int jobId) => jobId is ChargingJobId or IdleJobId;
 
     /// <summary>
-    /// Arms the jobs that are missing.
+    /// Schedules the jobs, which exist only while the owner lets new music be looked for.
     /// </summary>
     /// <param name="context">
     /// The context.
@@ -39,7 +40,11 @@ internal static class NetworkStockScheduler
     /// <param name="services">
     /// The services.
     /// </param>
-    internal static void EnsureScheduled(Context context, IServiceProvider services) => Arm(context, services, null, First);
+    internal static void Start(Context context, IServiceProvider services)
+    {
+        services.GetRequiredService<ExternalServices>().OperationToggled += (_, _) => Arm(context, services, null, First);
+        Arm(context, services, null, First);
+    }
 
     /// <summary>
     /// Arms both jobs after one of them has ended.
@@ -70,14 +75,58 @@ internal static class NetworkStockScheduler
     /// <returns>
     /// How long to wait before the next run.
     /// </returns>
-    internal static async Task<TimeSpan> RunAsync(IServiceProvider services, CancellationToken token) =>
-        await EditionScheduler.IsReadyAsync(services, token).ConfigureAwait(false)
-            ? (await services.GetRequiredService<NetworkStock>().RunAsync(token).ConfigureAwait(false)).Wait : NetworkStock.Busy;
+    internal static async Task<TimeSpan> RunAsync(IServiceProvider services, CancellationToken token)
+    {
+        if (!await EditionScheduler.IsReadyAsync(services, token).ConfigureAwait(false))
+            return NetworkStock.Busy;
+
+        var external = services.GetRequiredService<ExternalServices>();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        external.OperationToggled += Look;
+        try
+        {
+            return IsAllowed(services) ? (await services.GetRequiredService<NetworkStock>().RunAsync(stop.Token).ConfigureAwait(false)).Wait : NetworkStock.Full;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return NetworkStock.Full;
+        }
+        finally
+        {
+            external.OperationToggled -= Look;
+        }
+
+        void Look(object? sender, EventArgs args)
+        {
+            if (IsAllowed(services))
+                return;
+            try
+            {
+                // Away from the caller: it is the thread of the screen.
+                _ = stop.CancelAsync();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The work has ended at the same moment.
+            }
+        }
+    }
+
+    // One choice for the search and for the receiving: «Кандидаты "Открытий"».
+    private static bool IsAllowed(IServiceProvider services) =>
+        services.GetRequiredService<ExternalServices>().IsOperationEnabled(OutboundOperation.DiscoveryCandidates);
 
     private static void Arm(Context context, IServiceProvider services, int? ended, TimeSpan wait)
     {
         if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler)
             return;
+
+        if (!IsAllowed(services))
+        {
+            scheduler.Cancel(ChargingJobId);
+            scheduler.Cancel(IdleJobId);
+            return;
+        }
 
         foreach (var id in new[] { ChargingJobId, IdleJobId })
         {

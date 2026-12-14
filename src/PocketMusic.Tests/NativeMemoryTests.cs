@@ -48,6 +48,7 @@ public sealed class NativeMemoryTests
         "PocketMusic.Core/Search/SearchSql.cs: SQLite function pm_norm in Register",
         "PocketMusic.Core/Search/SearchSql.cs: SQLite function pm_translit in Register",
         "PocketMusic.Core/Search/SearchSql.cs: SQLite function pm_typos in Register",
+        "PocketMusic/DesignSystem/AmbientColors.cs: pinned handle in CreatePicture",
         "PocketMusic/DesignSystem/Controls/BackgroundCache.cs: framebuffer over a pointer in BlurThumbnail",
         "PocketMusic/Search/SearchView.cs: framebuffer over a pointer in Average",
     ];

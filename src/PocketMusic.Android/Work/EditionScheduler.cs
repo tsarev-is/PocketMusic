@@ -4,6 +4,7 @@ using Android.Content;
 using Android.OS;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Outbound;
@@ -90,6 +91,7 @@ internal static class EditionScheduler
     internal static void Start(Context context, IServiceProvider services)
     {
         services.GetRequiredService<ExternalServices>().OperationToggled += (_, _) => EnsureScheduled(context, services);
+        services.GetRequiredService<BackgroundSwitches>().Changed += () => EnsureScheduled(context, services);
         EnsureScheduled(context, services);
 
         // A process that was killed in the middle of a search left its fragments in the cache.
@@ -105,7 +107,7 @@ internal static class EditionScheduler
     /// <param name="services">
     /// The services.
     /// </param>
-    internal static void EnsureScheduled(Context context, IServiceProvider services) => WithJobs(context, services, jobs => jobs.Arm(NetworkAllowed(services), ShelfAllowed(services)));
+    internal static void EnsureScheduled(Context context, IServiceProvider services) => WithJobs(context, services, jobs => jobs.Arm(NetworkAllowed(services), ShelfAllowed(services), EditionsAllowed(services)));
 
     /// <summary>
     /// Arms the next night after a job has ended.
@@ -123,7 +125,7 @@ internal static class EditionScheduler
     /// Whether it did its work.
     /// </param>
     internal static void Ended(Context context, IServiceProvider services, int jobId, bool made) =>
-        WithJobs(context, services, jobs => jobs.Ended(jobId, made, NetworkAllowed(services), ShelfAllowed(services)));
+        WithJobs(context, services, jobs => jobs.Ended(jobId, made, NetworkAllowed(services), ShelfAllowed(services), EditionsAllowed(services)));
 
     /// <summary>
     /// Runs a job.
@@ -245,6 +247,8 @@ internal static class EditionScheduler
             services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning(exception, "The generated lists could not follow the time zone.");
         }
     }
+
+    private static bool EditionsAllowed(IServiceProvider services) => services.GetRequiredService<BackgroundSwitches>().Editions;
 
     private static bool ShelfAllowed(IServiceProvider services) =>
         services.GetRequiredService<ExternalServices>().IsOperationEnabled(OutboundOperation.DiscoveryCandidates);

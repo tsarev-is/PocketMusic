@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Recommendations.Control;
@@ -36,7 +37,7 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// The log.
 /// </param>
 /// <param name="services">
-/// The switches of «Внешние сервисы»: whether the feed of new releases is waited for.
+/// The switches of «Внешние сервисы»: whether the feed of new releases is waited for, and whether music outside the collection is looked for at all.
 /// </param>
 /// <param name="sound">
 /// Tells whether a sound model is on the phone; without it «Открытия недели», «Настроение недели», «Сейчас подходит» and the order of the tracks do not follow the sound.
@@ -47,9 +48,12 @@ namespace PocketMusic.Core.Recommendations.Editions;
 /// <param name="streams">
 /// Whether «Новое из сети» lets the mixes take tracks from outside the collection; the network itself matters only when they play.
 /// </param>
+/// <param name="switches">
+/// Whether the owner wants the mixes to be made.
+/// </param>
 public sealed class EditionService(LibraryDbWriter writer, EditionStore store, AffinityStore affinities, ArtistGraphStore graph, ISettingsStore settings, TimeProvider clock,
     ILogger<EditionService> logger, ExternalServices? services = null, ICandidateSound? sound = null, Facets.FacetStore? facets = null,
-    NetworkTracks.INetworkTrackAccess? streams = null)
+    NetworkTracks.INetworkTrackAccess? streams = null, BackgroundSwitches? switches = null)
 {
     private readonly SemaphoreSlim _turn = new(1, 1);
 
@@ -66,6 +70,17 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
     /// How many lists got an edition.
     /// </returns>
     public Task<int> RunDueAsync(bool ahead, CancellationToken cancellationToken = default) => RunAsync(() => store.MissingAsync(ahead, cancellationToken), cancellationToken);
+
+    /// <summary>
+    /// Makes every edition of now again from what is known at this moment: the owner does not want to wait for the night.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Stops the work; an edition that is not made again stays.
+    /// </param>
+    /// <returns>
+    /// How many lists got an edition.
+    /// </returns>
+    public Task<int> RemakeAsync(CancellationToken cancellationToken = default) => RunAsync(() => Task.FromResult(store.Due()), cancellationToken, remake: true);
 
     /// <summary>
     /// Makes «Сейчас подходит» for the coming hours. The lists of the night are left to the charger and the rest of the phone.
@@ -92,8 +107,15 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
         await store.ProvisionalAsync(EditionCatalog.ReleaseRadar, cancellationToken).ConfigureAwait(false) is { } at &&
             await writer.Database.ReadAsync(c => HasFeed(c, DateOnly.FromDateTime(at)), cancellationToken).ConfigureAwait(false) ? [(EditionCatalog.ReleaseRadar, at)] : [], cancellationToken).ConfigureAwait(false) > 0;
 
-    private async Task<int> RunAsync(Func<Task<IReadOnlyList<(EditionList List, DateTime At)>>> choose, CancellationToken cancellationToken)
+    private bool IsOff => switches is { Editions: false };
+
+    private async Task<int> RunAsync(Func<Task<IReadOnlyList<(EditionList List, DateTime At)>>> choose, CancellationToken cancellationToken, bool remake = false)
     {
+        if (IsOff)
+        {
+            return 0;
+        }
+
         await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -129,19 +151,24 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
             var waitsForFeed = radar is { } friday && !await writer.Database.ReadAsync(c => HasFeed(c, friday), cancellationToken).ConfigureAwait(false);
             var data = await QuietlyAsync(() => writer.Database.Read(c =>
                 EditionData.Read(c, now.ToUnixTimeMilliseconds(), offset, profile, ArtistGraphStore.Load(c, network), preferences, hasModel,
-                    streams is not null && streams.Refusal != NetworkTracks.NetworkTrackRefusal.Off))).ConfigureAwait(false);
+                    services?.IsOperationEnabled(OutboundOperation.DiscoveryCandidates) != false && streams is not null && streams.Refusal != NetworkTracks.NetworkTrackRefusal.Off))).ConfigureAwait(false);
             var made = 0;
             foreach (var (list, at) in missing)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (IsOff)
+                {
+                    break;
+                }
+
                 try
                 {
                     var drafts = await QuietlyAsync(() => writer.Database.Read(c =>
                     {
                         var drafts = EditionGenerators.Make(c, data, list, at, cancellationToken);
-                        return list == EditionCatalog.ReleaseRadar && waitsForFeed ? drafts.Select(draft => draft with { Provisional = true }).ToArray() : drafts;
+                        return list == EditionCatalog.ReleaseRadar && waitsForFeed && !remake ? drafts.Select(draft => draft with { Provisional = true }).ToArray() : drafts;
                     })).ConfigureAwait(false);
-                    made += await store.PublishAsync(drafts, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+                    made += await store.PublishAsync(drafts, cancellationToken, remake).ConfigureAwait(false) ? 1 : 0;
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
                 {

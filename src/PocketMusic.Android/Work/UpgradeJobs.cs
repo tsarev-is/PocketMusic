@@ -4,6 +4,7 @@ using Android.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Analysis;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Reconciliation;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Upgrades;
@@ -40,7 +41,7 @@ internal sealed class AndroidUpgradeConditions(Context context, IAnalysisConditi
     {
         get
         {
-            if (!device.Charging)
+            if (!device.Charging && !OwnerRun.IsAsked)
                 return UpgradeBlocker.Charging;
             using var capabilities = Capabilities();
             if (capabilities?.HasCapability(NetCapability.Internet) != true || !capabilities.HasCapability(NetCapability.NotMetered))

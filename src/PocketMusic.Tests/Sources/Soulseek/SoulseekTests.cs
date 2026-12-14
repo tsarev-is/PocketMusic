@@ -306,6 +306,19 @@ public sealed class SoulseekTests
         Assert.That(SoulseekPaths.Parse(file with { Size = 6_000_000 }, 60_000).Suspicious, Is.False);
     }
 
+    [Test]
+    public void AFolderWithMoreTracksThanTheLibraryHasIsACopyOfItsAlbum()
+    {
+        var whole = Edition();
+        var library = whole with { Tracks = [.. whole.Tracks.Where(track => track.Position != 3)] };
+        var peer = SoulseekFixture.Hit().Peer;
+
+        var copy = SoulseekAlbums.Match(library, peer, Files(12), owned: true);
+
+        Assert.That(copy?.Matches.Keys.Order(), Is.EqualTo(library.Tracks.Select(track => track.Position)));
+        Assert.That(SoulseekAlbums.Match(library, peer, Files(12)), Is.Null, "a download of an edition takes only its own folder");
+    }
+
     [TestCase(12, 12)]
     [TestCase(11, 11)]
     [TestCase(10, 0)]
