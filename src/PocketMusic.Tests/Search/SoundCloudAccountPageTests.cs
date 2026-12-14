@@ -156,6 +156,47 @@ public sealed class SoundCloudAccountPageTests
         Find(track.Raw, SearchIntent.Track(track.Artists.FirstOrDefault() ?? account.Name, track.Title), 2);
     }
 
+    private sealed class AccountArtwork : IArtworkSource
+    {
+        internal Dictionary<string, CancellationToken> Tokens { get; } = [];
+
+        public Task<byte[]?> LoadAsync(OutboundIntent? intent, string url, int sizePx, CancellationToken token)
+        {
+            Tokens[url] = token;
+            return Task.FromResult<byte[]?>(FakeArtwork.Png);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AccountThumbnailsUseDisplayWidthAndReleaseCompletedRequestsBeforeDetach()
+    {
+        var model = Model();
+        var source = new AccountArtwork();
+        using var services = new ServiceCollection().AddSingleton<IArtworkSource>(source).BuildServiceProvider();
+        var view = new SoundCloudAccountView(model, services);
+        var window = new Window { Content = view, Height = 800, Width = 400 };
+        window.Show();
+        try
+        {
+            await Settle(model);
+            var photo = view.GetVisualDescendants().OfType<Artwork>().Single(a => a.Width == 120);
+            await Until(() => photo.Source is not null);
+            var width = ((Avalonia.Media.Imaging.Bitmap)photo.Source!).PixelSize.Width;
+            var completed = source.Tokens[model.Picture!];
+            window.Content = null;
+            Assert.Multiple(() =>
+            {
+                Assert.That(width, Is.EqualTo(Math.Ceiling(photo.Width * window.RenderScaling)));
+                Assert.That(photo.Source, Is.Null);
+                Assert.That(completed.IsCancellationRequested, Is.False, "a completed request is no longer linked to the page");
+            });
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaTest]
     public async Task TheViewOfAnAccount_ShowsItsAlbumsAndOnlyTheRowsOnTheScreen()
     {

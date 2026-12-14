@@ -5,7 +5,6 @@ using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
-using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
@@ -661,44 +660,6 @@ public sealed class SoundCloudAccountView : Grid
             NetworkTrackRow.Placeholder(copy.Raw)));
     }
 
-    // The picture of a realized row: read when the row is shown, released when the list lets the row go.
-    private void Load(Artwork target, string? url, double sizeDp)
-    {
-        if (url is null || _artwork is null)
-            return;
-        CancellationTokenSource? loading = null;
-        target.AttachedToVisualTree += async (_, _) =>
-        {
-            loading?.Cancel();
-            var current = loading = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
-            try
-            {
-                var scale = TopLevel.GetTopLevel(target)?.RenderScaling ?? 1;
-                if (await _artwork.LoadAsync(_model.Intent, url, (int)Math.Ceiling(sizeDp * scale), current.Token) is not { } bytes
-                    || current.IsCancellationRequested)
-                    return;
-                using var stream = new MemoryStream(bytes);
-                Release(target);
-                target.Source = new Bitmap(stream);
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or ArgumentException or InvalidOperationException or NotSupportedException or IOException)
-            {
-                // The placeholder stays.
-            }
-        };
-        target.DetachedFromVisualTree += (_, _) =>
-        {
-            loading?.Cancel();
-            Release(target);
-        };
-    }
-
-    private static void Release(Artwork target)
-    {
-        if (target.Source is Bitmap bitmap)
-        {
-            target.Source = null;
-            bitmap.Dispose();
-        }
-    }
+    private void Load(Artwork target, string? url, double sizeDp) =>
+        NetworkThumbnail.Bind(target, _artwork, _model.Intent, url, sizeDp, () => _life.Token);
 }

@@ -361,8 +361,8 @@ public sealed partial class SearchView
     private Control OnlineTrackRow(TrackCard card)
     {
         var row = new NetworkTrackRow(card, _model.Network, ShowTrackActions, OnDownloadButton);
-        LoadNetworkCover(row, 48, (size, cacheOnly, token) => LoadTrackCoverAsync(card, size, cacheOnly, token),
-            image => row.Cover.Source = image, cancelOutsideViewport: true);
+        NetworkThumbnail.Bind(row, 48, (size, cacheOnly, token) => LoadTrackCoverAsync(card, size, cacheOnly, token),
+            image => row.Cover.Source = image, _model, cancelOutsideViewport: true);
         return row;
     }
 
@@ -645,160 +645,13 @@ public sealed partial class SearchView
         }, token);
     }
 
-    private async Task<Bitmap?> ReadNetworkCoverAsync(string url, int size, bool cacheOnly, CancellationToken token, bool trimPadding = false)
-    {
-        if (await _model.LoadArtworkAsync(url, size, token, cacheOnly) is not { } bytes)
-            return null;
-        return await Task.Run(() => Decode(bytes, trimPadding), token);
-    }
+    private Task<Bitmap?> ReadNetworkCoverAsync(string url, int size, bool cacheOnly, CancellationToken token, bool trimPadding = false) =>
+        NetworkThumbnail.DecodeAsync(_model.LoadArtworkAsync(url, size, token, cacheOnly), size, token, trimPadding);
 
     private void LoadNetworkCover(Control visual, string? url, double sizeDp, Action<Bitmap?> set, bool trimPadding = false)
     {
         if (url is not null)
-            LoadNetworkCover(visual, sizeDp, (size, cacheOnly, token) => ReadNetworkCoverAsync(url, size, cacheOnly, token, trimPadding), set);
-    }
-
-    // Load artwork near the viewport and release the bitmap on detach.
-    private void LoadNetworkCover(Control visual, double sizeDp, Func<int, bool, CancellationToken, Task<Bitmap?>> read, Action<Bitmap?> set,
-        bool cancelOutsideViewport = false)
-    {
-        Bitmap? bitmap = null;
-        CancellationTokenSource? loading = null;
-        Rect? viewport = null;
-        var retryAfterLoad = false;
-        var builtForFilter = _model.Filter.Active;
-        var loadingCacheOnly = false;
-
-        async Task Load()
-        {
-            using var mine = new CancellationTokenSource();
-            loading = mine;
-            loadingCacheOnly = builtForFilter || _model.Filter.Active;
-            var scale = TopLevel.GetTopLevel(visual)?.RenderScaling ?? 1;
-            try
-            {
-                if (await read((int)Math.Ceiling(sizeDp * scale), loadingCacheOnly, mine.Token) is { } image)
-                {
-                    if (loading == mine && !mine.IsCancellationRequested)
-                    {
-                        bitmap = image;
-                        set(image);
-                    }
-                    else
-                    {
-                        image.Dispose();
-                    }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // The row left the screen or the search went away.
-            }
-            finally
-            {
-                if (loading == mine)
-                {
-                    loading = null;
-                    if (retryAfterLoad)
-                    {
-                        retryAfterLoad = false;
-                        TryLoad();
-                    }
-                }
-            }
-        }
-
-        void TryLoad(bool reconnected = false)
-        {
-            if (bitmap is not null || !visual.IsAttachedToVisualTree() || !visual.IsEffectivelyVisible ||
-                viewport is not { } current ||
-                !InArtworkViewport(current, visual.Bounds.Size, _model.HasRestoredResults))
-            {
-                return;
-            }
-
-            if (loading is null)
-            {
-                Run(Load);
-            }
-            else if (reconnected || loading.IsCancellationRequested)
-            {
-                // Retry a cancelled load after the row re-enters, or a cache-only load after reconnecting.
-                retryAfterLoad = true;
-            }
-        }
-
-        void OnNetworkRestored()
-        {
-            if (!builtForFilter && !_model.Filter.Active && _model.HasRestoredResults)
-            {
-                TryLoad(reconnected: true);
-            }
-        }
-
-        ViewLifetime.While(visual, () => _model.ArtworkNetworkRestored += OnNetworkRestored,
-            () => _model.ArtworkNetworkRestored -= OnNetworkRestored);
-        ViewLifetime.Observe(visual, _model, property =>
-        {
-            if (property == nameof(SearchViewModel.Filter) && _model.Filter.Active && !loadingCacheOnly && loading is { } active)
-            {
-                retryAfterLoad = true;
-                active.Cancel();
-            }
-        });
-        visual.EffectiveViewportChanged += (_, e) =>
-        {
-            viewport = e.EffectiveViewport;
-            if (cancelOutsideViewport && !InArtworkViewport(e.EffectiveViewport, visual.Bounds.Size, _model.HasRestoredResults))
-            {
-                retryAfterLoad = false;
-                loading?.Cancel();
-                return;
-            }
-            TryLoad();
-        };
-        visual.DetachedFromVisualTree += (_, _) =>
-        {
-            viewport = null;
-            retryAfterLoad = false;
-            var cancelled = loading;
-            loading = null;
-            cancelled?.Cancel();
-            set(null);
-            bitmap?.Dispose();
-            bitmap = null;
-        };
-    }
-
-    // Restored results load within the viewport. Fresh results prefetch one extra viewport around it.
-    private static bool InArtworkViewport(Rect viewport, Size size, bool visibleOnly)
-    {
-        if (visibleOnly)
-        {
-            return viewport.Width > 0 && viewport.Height > 0 && viewport.Intersects(new Rect(size));
-        }
-
-        if (viewport.Width <= 0 && viewport.Height <= 0)
-        {
-            return false;
-        }
-
-        var near = viewport.Inflate(new Thickness(viewport.Width, viewport.Height));
-        return near.Intersects(new Rect(new Point(0, 0), size)) || size == default && near.Contains(new Point(0, 0));
-    }
-
-    // The bytes come from a server: a picture that cannot be read leaves the placeholder.
-    private static Bitmap? Decode(byte[] bytes, bool trimPadding = false)
-    {
-        try
-        {
-            using var stream = new MemoryStream(trimPadding ? ArtistImagePadding.Trim(bytes) : bytes);
-            return new Bitmap(stream);
-        }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NotSupportedException or IOException)
-        {
-            return null;
-        }
+            NetworkThumbnail.Bind(visual, sizeDp, (size, cacheOnly, token) => ReadNetworkCoverAsync(url, size, cacheOnly, token, trimPadding), set, _model);
     }
 
     private static string TrackVersion(TrackCard card) =>
