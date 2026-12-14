@@ -36,9 +36,11 @@ public sealed class UpgradeViewTests
 
         // The list is chosen by the owner, with the traffic it may take; nothing is asked for.
         Assert.That(page.Find<TextBlock>("PilotChosen").Text, Does.StartWith("Выбрано: 2 трека · около "));
+        Assert.That(page.All<TrackRow>().Count(), Is.EqualTo(2));
         foreach (var check in page.All<CheckBox>())
             check.IsChecked = false;
         Assert.That((page.Find<TextBlock>("PilotChosen").Text, page.Find<Button>("PilotConfirm").IsEnabled), Is.EqualTo(("Ничего не выбрано", false)));
+        Assert.That(page.Find<Button>("PilotConfirm").IsEffectivelyVisible, Is.False);
         page.All<CheckBox>().First().IsChecked = true;
         page.Click("PilotConfirm");
         await page.WaitAsync("PilotAllow");

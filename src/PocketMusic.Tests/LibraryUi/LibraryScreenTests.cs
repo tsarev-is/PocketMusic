@@ -1033,12 +1033,26 @@ public sealed partial class LibraryScreenTests
         CheckBox Check(string label)
         {
             CheckBox? result = null;
-            ShellHarness.PumpUntil(() => (result = Find<CheckBox>(Screen(h), c => c.Content is string s && s.StartsWith(label))) != null);
+            ShellHarness.PumpUntil(() => (result = Find<CheckBox>(Screen(h), c => c.Tag is ListRow row && row.Title == label)) != null);
             return result!;
         }
         Assert.That(Check("Song 000001").IsEnabled, Is.False);
-        foreach (var n in new[] { 2, 3, 4 }) Check($"Song {n:D6}").IsChecked = true;
-        h.Click(Button(Screen(h), "Добавить (3)"));
+        var second = Check("Song 000002");
+        Assert.That(Find<TextBox>(Screen(h), t => t.PlaceholderText == "Поиск в списке")!.IsFocused, Is.True);
+        Assert.That(Find<Button>(Screen(h), b => Label(b) == "Добавить (0)"), Is.Null);
+        Assert.That(second.Classes, Does.Contain("row"));
+        var track = Find<DesignSystem.Controls.TrackRow>(second, _ => true)!;
+        Assert.That(track.ShowActions, Is.False);
+        Assert.That(track.Model.Artist, Is.Not.Empty);
+        Assert.That(track.ArtworkSlot.IsEffectivelyVisible, Is.True);
+        Assert.That(AutomationProperties.GetName(second), Does.Contain(track.Model.Artist));
+        h.Tap(second);
+        Assert.That(second.IsChecked, Is.True);
+        Check("Song 000003").IsChecked = true;
+        Check("Song 000004").IsChecked = true;
+        var add = Button(Screen(h), "Добавить (3)");
+        Assert.That(add.Bounds.Width, Is.EqualTo(Screen(h).Bounds.Width - 32).Within(1));
+        h.Click(add);
         ShellHarness.PumpUntil(() => Screen(h).Model.Target is PlaylistRef);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Добавлено 3 трека в „Вечер“"));
         var model = Screen(h).Model;
@@ -1489,7 +1503,7 @@ public sealed partial class LibraryScreenTests
         Point Check(int index)
         {
             CheckBox? box = null;
-            ShellHarness.PumpUntil(() => (box = Find<CheckBox>(Screen(h), b => Equals(b.Content, $"Song {index:D6}"))) != null);
+            ShellHarness.PumpUntil(() => (box = Find<CheckBox>(Screen(h), b => b.Tag is ListRow row && row.Title == $"Song {index:D6}")) != null);
             h.Pump();
             var bounds = h.BoundsInWindow(box!);
             return new(bounds.Left + 16, bounds.Center.Y);

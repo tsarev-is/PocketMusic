@@ -21,16 +21,26 @@ public sealed partial class LibraryScreen
         bool adding = model.Target is AddTracksRef;
         bool disabled = adding && existing.Contains(row.Id);
         var label = disabled ? string.Format(Strings.LibAlreadyMember, row.Title) : row.Title;
-        var check = new CheckBox
+        var selected = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(row.Id));
+        CheckBox check;
+        if (row.Kind is Section.Tracks or Section.History)
         {
-            Content = label,
-            IsChecked = disabled || (adding ? picked.Contains(row.Id) : model.Selection.Contains(row.Id)),
-            IsEnabled = !disabled,
-            MinHeight = 64,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Tag = row
-        };
-        AutomationProperties.SetName(check, label);
+            var track = new TrackRow
+            {
+                Model = new(row.Title, row.Subtitle, row.Album, TimeSpan.FromMilliseconds(row.Duration)),
+                ArtworkFallback = Fallback(row),
+            };
+            if (row.Cover is { } cover) LoadArt(track, cover, 160, image => track.ArtworkSource = image);
+            check = track.AsChoice(string.IsNullOrEmpty(row.Subtitle) ? label : label + ", " + row.Subtitle, selected);
+        }
+        else
+        {
+            check = Ui.CheckRow(label, selected);
+            AutomationProperties.SetName(check, label);
+        }
+        check.IsEnabled = !disabled;
+        if (disabled) check.Opacity = Ui.MutedOpacity;
+        check.MinHeight = 64;
         check.IsCheckedChanged += (_, _) =>
         {
             if (syncingChecks || disabled) return;
@@ -117,14 +127,29 @@ public sealed partial class LibraryScreen
     {
         if (model.Target is AddTracksRef add)
         {
-            var button = Ui.Button(string.Format(Strings.LibAddCount, TextFormat.Number(picked.Count)), () => actions.Run(async () =>
+            if (picked.Count == 0)
+            {
+                bottom.Content = null;
+                return;
+            }
+
+            var label = string.Format(Strings.LibAddCount, TextFormat.Number(picked.Count));
+            if (bottom.Content is Button current)
+            {
+                current.Content = label;
+                return;
+            }
+
+            var button = Ui.Button(label, () => actions.Run(async () =>
             {
                 var ids = (await actions.Catalogue.List(model.MakeSpec() with { Query = "" }).IdsAsync()).Where(picked.Contains).ToList();
                 var result = await actions.Playlists.AddAsync(add.PlaylistId, ids);
                 actions.Shell?.SelectedTab.Stack.Pop();
                 actions.PlaylistSheets.Added(add.PlaylistId, add.Name, result, true);
             }), "primary");
-            button.IsEnabled = picked.Count > 0;
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.Margin = new Thickness(16, 8);
+            bottom.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             bottom.Content = button;
         }
         else if (model.Selecting)
