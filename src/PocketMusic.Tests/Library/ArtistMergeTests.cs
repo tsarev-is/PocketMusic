@@ -137,7 +137,7 @@ public sealed class ArtistMergeTests
         Assert.That(await store.CollectionAsync("Splean"), Has.Count.EqualTo(2));
         Assert.That(await store.CollectionAsync("Other", additionalArtists: ["Splean"]), Has.Count.EqualTo(2));
         var credit = new MbRecordingCredit(CreditGroup.Performers, "performer", "Splean", null, []);
-        Assert.That(await metadata.Credits.FindArtistAsync(credit), Is.EqualTo(_lib.Count("SELECT id FROM artist")));
+        Assert.That((await metadata.Credits.FindArtistsAsync([credit]))[credit], Is.EqualTo(_lib.Count("SELECT id FROM artist")));
     }
 
     [Test]

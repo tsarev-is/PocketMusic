@@ -197,9 +197,16 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         public Dictionary<long, (string Path, long OffsetMs)> FileVersions { get; } = [];
 
         /// <summary>
+        /// Titles the test gives to tracks, instead of their numbers.
+        /// </summary>
+        public Dictionary<long, (string Title, string Artist)> Labels { get; } = [];
+
+        public PlaybackTrack Track(long id) => Labels.TryGetValue(id, out var label) ? Numbered(id) with { Title = label.Title, Artist = label.Artist } : Numbered(id);
+
+        /// <summary>
         /// A number below zero is a track outside the collection, as in the app.
         /// </summary>
-        public PlaybackTrack Track(long id) => Core.NetworkTracks.NetworkTrackIds.IsNetwork(id)
+        private PlaybackTrack Numbered(long id) => Core.NetworkTracks.NetworkTrackIds.IsNetwork(id)
             ? new(id, $"Трек сети {-id}", Core.NetworkTracks.NetworkTrackIds.UriOf(NetworkId(id)), Artist: "Чужой", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000, RecordingId: id) { NetworkId = NetworkId(id), IsRefused = Refused.Contains(id) } : new(id, $"Трек {id}", FileVersions.TryGetValue(id, out var file) ? file.Path : id.ToString(), ReleaseId: Releases.GetValueOrDefault(id, 7),
             Artist: "Исполнитель", Album: "Альбом", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000)
             { IsDownloadedWebm = DownloadedWebm.Contains(id), LyricsOffsetMs = file.OffsetMs };
@@ -350,8 +357,16 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 /// </summary>
 internal sealed class MemoryTrackInfo(CoordinatorPlayback.FakeCatalogue catalogue) : ITrackInfoSource
 {
-    public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds) =>
-        Task.FromResult(catalogue.GetTracks(trackIds));
+    /// <summary>
+    /// How many times facts were asked for.
+    /// </summary>
+    public int Reads { get; private set; }
+
+    public Task<IReadOnlyDictionary<long, PlaybackTrack>> GetTracksAsync(IReadOnlyList<long> trackIds)
+    {
+        Reads++;
+        return Task.FromResult(catalogue.GetTracks(trackIds));
+    }
 
     public List<Bitmap> Loaded { get; } = [];
 
@@ -607,8 +622,15 @@ internal sealed class FakeTrackCredits : PocketMusic.Core.Metadata.Credits.ITrac
         }
     }
 
-    public Task<long?> FindArtistAsync(PocketMusic.Core.Metadata.MusicBrainz.MbRecordingCredit credit, CancellationToken cancellationToken = default) =>
-        Task.FromResult(LibraryArtists.TryGetValue(credit.Name, out var id) ? id : (long?)null);
+    public int Lookups { get; private set; }
+
+    public Task<IReadOnlyDictionary<PocketMusic.Core.Metadata.MusicBrainz.MbRecordingCredit, long>> FindArtistsAsync(
+        IReadOnlyCollection<PocketMusic.Core.Metadata.MusicBrainz.MbRecordingCredit> credits, CancellationToken cancellationToken = default)
+    {
+        Lookups++;
+        return Task.FromResult<IReadOnlyDictionary<PocketMusic.Core.Metadata.MusicBrainz.MbRecordingCredit, long>>(
+            credits.Where(credit => LibraryArtists.ContainsKey(credit.Name)).ToDictionary(credit => credit, credit => LibraryArtists[credit.Name]));
+    }
 
     public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 }

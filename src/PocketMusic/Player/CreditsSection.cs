@@ -39,7 +39,6 @@ internal sealed class CreditsSection : StackPanel
 {
     private readonly CreditsSectionModel _model;
     private readonly DelayedLoading _loading;
-    private CreditsState _state;
     private bool _busy;
     private int _version;
 
@@ -52,7 +51,6 @@ internal sealed class CreditsSection : StackPanel
     public CreditsSection(CreditsSectionModel model)
     {
         _model = model;
-        _state = model.State;
         _loading = new DelayedLoading(model.Clock ?? TimeProvider.System);
         Name = "CreditsSection";
         Spacing = 4;
@@ -131,12 +129,12 @@ internal sealed class CreditsSection : StackPanel
 
     private void Render(CreditsState state)
     {
-        _state = state;
         _version++;
         Children.Clear();
         switch (state.Status)
         {
             case CreditsStatus.Loaded when state.Credits is { IsEmpty: false } credits:
+                var rows = new List<(MbRecordingCredit Credit, string Line, ContentControl Host)>();
                 foreach (var (group, title, people) in Groups(credits))
                 {
                     var caption = Ui.Text(title, "Subhead", 2);
@@ -148,8 +146,15 @@ internal sealed class CreditsSection : StackPanel
                     Children.Add(caption);
                     foreach (var (credit, line) in people)
                     {
-                        Children.Add(Person(credit, line));
+                        var host = Person(line);
+                        rows.Add((credit, line, host));
+                        Children.Add(host);
                     }
+                }
+
+                if (_model.OpenArtist is { } open)
+                {
+                    _ = LinkAsync(rows, open, _version);
                 }
 
                 break;
@@ -175,7 +180,7 @@ internal sealed class CreditsSection : StackPanel
     }
 
     /// <summary>
-    /// A credited person. The name of an artist of the library is a link to their page; it becomes one when the library answers.
+    /// Every person takes the height of a touch target, so a name that becomes a link does not open a gap around itself.
     /// </summary>
     private const double PersonHeight = 48;
 
@@ -184,31 +189,22 @@ internal sealed class CreditsSection : StackPanel
     /// </summary>
     private const double SkeletonVeil = .3;
 
-    private Control Person(MbRecordingCredit credit, string line)
+    private static ContentControl Person(string line)
     {
         var text = Ui.Text(line, "Body", 4);
         text.MaxLines = 0;
         text.TextTrimming = Avalonia.Media.TextTrimming.None;
-        // Every person takes the height of a touch target, so a name that becomes a link does not open a gap around itself.
-        var host = new ContentControl { Content = text, MinHeight = PersonHeight, VerticalContentAlignment = VerticalAlignment.Center };
+        var host = new ContentControl { Content = text, MinHeight = PersonHeight, VerticalContentAlignment = VerticalAlignment.Center, ClipToBounds = false };
         AutomationProperties.SetName(host, line);
-        if (_model.OpenArtist is { } open)
-        {
-            _ = LinkAsync(host, credit, line, open, _version);
-        }
-
         return host;
     }
 
-    private async Task LinkAsync(ContentControl host, MbRecordingCredit credit, string line, Action<long> open, int version)
+    // The name of an artist of the library is a link to their page; the names become links together, when the library answers.
+    private async Task LinkAsync(IReadOnlyList<(MbRecordingCredit Credit, string Line, ContentControl Host)> people, Action<long> open, int version)
     {
         try
         {
-            if (await _model.Credits.FindArtistAsync(credit) is not { } artist)
-            {
-                return;
-            }
-
+            var artists = await _model.Credits.FindArtistsAsync([.. people.Select(person => person.Credit)]);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (version != _version)
@@ -216,18 +212,24 @@ internal sealed class CreditsSection : StackPanel
                     return;
                 }
 
-                var link = Ui.Row(line, () => open(artist));
-                link.Name = "CreditArtist" + artist;
-                link.MinHeight = PersonHeight;
-                link.Padding = new Thickness(0);
-                link.Role(Button.ForegroundProperty, "Accent");
-                AutomationProperties.SetName(link, line);
-                host.Content = link;
+                foreach (var (credit, line, host) in people)
+                {
+                    if (!artists.TryGetValue(credit, out var artist))
+                    {
+                        continue;
+                    }
+
+                    var link = Ui.SheetRow(line, () => open(artist));
+                    link.Name = "CreditArtist" + artist;
+                    link.MinHeight = PersonHeight;
+                    link.Role(Button.ForegroundProperty, "Accent");
+                    host.Content = link;
+                }
             });
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Ui.Service<ILoggerFactory>()?.CreateLogger<CreditsSection>().LogWarning(exception, "A credited artist could not be looked up in the library.");
+            Ui.Service<ILoggerFactory>()?.CreateLogger<CreditsSection>().LogWarning(exception, "The credited artists could not be looked up in the library.");
         }
     }
 
@@ -247,6 +249,7 @@ internal sealed class CreditsSection : StackPanel
         button.Name = name;
         button.MinHeight = 48;
         button.HorizontalAlignment = HorizontalAlignment.Left;
+        button.Margin = PlayerSheets.LevelWithText;
         button.Role(Button.ForegroundProperty, "Accent");
         AutomationProperties.SetName(button, label);
         Children.Add(button);

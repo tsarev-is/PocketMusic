@@ -95,18 +95,18 @@ public interface ITrackCredits
     void EnableMusicBrainz();
 
     /// <summary>
-    /// Finds the artist of the library a credit names, so that a touch on the name opens their page.
+    /// Finds the artists of the library the credits name, so that a touch on a name opens their page.
     /// </summary>
-    /// <param name="credit">
-    /// The credit.
+    /// <param name="credits">
+    /// The credits.
     /// </param>
     /// <param name="cancellationToken">
     /// Gives up.
     /// </param>
     /// <returns>
-    /// The artist ID, or <see langword="null"/> when the library has no such artist.
+    /// The artist IDs; a credit whose artist the library does not have is left out.
     /// </returns>
-    Task<long?> FindArtistAsync(MbRecordingCredit credit, CancellationToken cancellationToken = default);
+    Task<IReadOnlyDictionary<MbRecordingCredit, long>> FindArtistsAsync(IReadOnlyCollection<MbRecordingCredit> credits, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -190,18 +190,35 @@ public sealed class TrackCredits : ITrackCredits
     public void EnableMusicBrainz() => _services.SetEnabled(OutboundProvider.MusicBrainz, true);
 
     /// <inheritdoc />
-    public async Task<long?> FindArtistAsync(MbRecordingCredit credit, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyDictionary<MbRecordingCredit, long>> FindArtistsAsync(IReadOnlyCollection<MbRecordingCredit> credits, CancellationToken cancellationToken = default)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var name = NameNormalizer.Normalize(credit.Name);
-        return await _writer.Database.ReadAsync(c => c.Scalar<long?>(
-            """
-            SELECT a.id FROM artist a
-            WHERE a.kind = 'normal' AND ((@mbid IS NOT NULL AND a.mbid = @mbid) OR a.id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@name))
-                AND EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible v ON v.recording_id = ra.recording_id WHERE ra.artist_id = a.id)
-            ORDER BY (a.mbid IS NOT NULL AND a.mbid = @mbid) DESC, a.id LIMIT 1
-            """,
-            ("@mbid", credit.ArtistMbid), ("@name", name)), cancellationToken).ConfigureAwait(false);
+
+        // One visit to the database for the whole sheet; a person with several roles is looked up once.
+        return await _writer.Database.ReadAsync(c =>
+        {
+            var found = new Dictionary<MbRecordingCredit, long>();
+            foreach (var person in credits.GroupBy(credit => (credit.ArtistMbid, Name: NameNormalizer.Normalize(credit.Name))))
+            {
+                var artist = c.Scalar<long?>(
+                    """
+                    SELECT a.id FROM artist a
+                    WHERE a.kind = 'normal' AND ((@mbid IS NOT NULL AND a.mbid = @mbid) OR a.id IN (SELECT artist_id FROM artist_spelling WHERE name_norm=@name))
+                        AND EXISTS (SELECT 1 FROM recording_artist ra JOIN v_track_visible v ON v.recording_id = ra.recording_id WHERE ra.artist_id = a.id)
+                    ORDER BY (a.mbid IS NOT NULL AND a.mbid = @mbid) DESC, a.id LIMIT 1
+                    """,
+                    ("@mbid", person.Key.ArtistMbid), ("@name", person.Key.Name));
+                if (artist is { } id)
+                {
+                    foreach (var credit in person)
+                    {
+                        found[credit] = id;
+                    }
+                }
+            }
+
+            return found;
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
