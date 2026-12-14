@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Presentation;
@@ -692,6 +693,8 @@ public sealed partial class SearchView
         if (!_onlineLists.TryGetValue(title, out var list))
         {
             list = _onlineLists[title] = CreateList("OnlineRows");
+            // Results read back before the page is on the screen wait for it.
+            list.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(RestoreOnlineAnchor, DispatcherPriority.Loaded);
         }
 
         list.SetRows(rows.ToList());
@@ -784,8 +787,11 @@ public sealed partial class SearchView
         }
     }
 
+    // Kept as a distance from the top of the list: what stands above the list has another height while the page is being built again.
     private ResultAnchor? ReadOnlineAnchor() =>
-        _onlineResultsShown && _scroll.Offset.Y >= 1 && OnlineAnchor() is { } anchor && KeyOfRow(anchor.Row) is { } key ? new(key, anchor.Top) : null;
+        _onlineResultsShown && _scroll.Offset.Y >= 1 && OnlineAnchor() is { } anchor && KeyOfRow(anchor.Row) is { } key ? new(key, anchor.Top - ListTop) : null;
+
+    private double ListTop => _scroll.TranslatePoint(default, this)?.Y ?? 0;
 
     private void RestoreOnlineAnchor()
     {
@@ -794,10 +800,11 @@ public sealed partial class SearchView
             return;
         }
 
-        _model.RestoredAnchor = null;
+        // A list that is not on the screen yet takes its place when it is.
         if (_onlineLists.Values.FirstOrDefault(list => list.IsAttachedToVisualTree() && list.TopOf(anchor.Key) is not null) is { } rows)
         {
-            KeepInPlace(rows, anchor.Key, anchor.Top);
+            _model.RestoredAnchor = null;
+            KeepInPlace(rows, anchor.Key, anchor.Top + ListTop);
         }
     }
 
