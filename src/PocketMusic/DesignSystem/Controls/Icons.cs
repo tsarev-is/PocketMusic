@@ -163,11 +163,6 @@ public static class Icons
     public const string Headphones = "\uf01f";
 
     /// <summary>
-    /// Material symbol high_quality (U+E024).
-    /// </summary>
-    public const string HighQuality = "\ue024";
-
-    /// <summary>
     /// Material symbol home (U+E9B2).
     /// </summary>
     public const string Home = "\ue9b2";

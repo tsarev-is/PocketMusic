@@ -2978,29 +2978,8 @@
   <data name="AlbumQuality.Switch" xml:space="preserve"><value>Find albums in better quality</value></data>
   <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Once a month for downloaded albums. You confirm each replacement</value></data>
   <data name="AlbumQuality.When" xml:space="preserve"><value>Each album about once a month, at most {0} a day: on unmetered Wi-Fi, while the app is not on the screen and no music is playing.</value></data>
-  <data name="Upgrades.Allow" xml:space="preserve"><value>Allow pilot</value></data>
-  <data name="Upgrades.AwaitsCheck" xml:space="preserve"><value>Not available yet</value></data>
-  <data name="Upgrades.AwaitsCheckText" xml:space="preserve"><value>Copy comparison is still being tuned. Until it can confirm the same version on its own, every copy would wait for your decision and the pilot would waste traffic. It will become available with an app update.</value></data>
-  <data name="Upgrades.ChangeList" xml:space="preserve"><value>Change list</value></data>
-  <data name="Upgrades.Chosen" xml:space="preserve"><value>Selected: {0} · about {1} of traffic</value></data>
-  <data name="Upgrades.CloseReport" xml:space="preserve"><value>Close results</value></data>
-  <data name="Upgrades.ConfirmList" xml:space="preserve"><value>Confirm list</value></data>
-  <data name="Upgrades.ConsentGood" xml:space="preserve"><value>Once a track already sounds good, Pocket Music stops looking for a copy.</value></data>
-  <data name="Upgrades.ConsentSends" xml:space="preserve"><value>YouTube Music receives the artist and title of the tracks on your list, then the ID of the chosen copy. Listening history is not sent.</value></data>
-  <data name="Upgrades.ConsentStop" xml:space="preserve"><value>You can stop the pilot at any time.</value></data>
-  <data name="Upgrades.ConsentSwap" xml:space="preserve"><value>A file is replaced automatically only if the check confirmed the same version. The old file stays in the trash for 30 days.</value></data>
-  <data name="Upgrades.ConsentTitle" xml:space="preserve"><value>Consent to the pilot</value></data>
-  <data name="Upgrades.Counts" xml:space="preserve"><value>Below target: {0} · copies found: {1} · same version: {2} · replaced: {3} · traffic {4} · requests for tracks on target: {5}</value></data>
-  <data name="Upgrades.Decision" xml:space="preserve"><value>Working without a tap</value></data>
-  <data name="Upgrades.Failed" xml:space="preserve"><value>Couldn't open upgrades</value></data>
-  <data name="Upgrades.FailedFalseReplacements" xml:space="preserve"><value>there were false replacements</value></data>
-  <data name="Upgrades.FailedOnTarget" xml:space="preserve"><value>there were requests for good tracks</value></data>
-  <data name="Upgrades.FailedShare" xml:space="preserve"><value>under 15% of tracks upgraded</value></data>
-  <data name="Upgrades.FailedSpeed" xml:space="preserve"><value>regular downloads got slower</value></data>
-  <data name="Upgrades.FailedTraffic" xml:space="preserve"><value>over 25 MB per upgrade</value></data>
   <data name="Upgrades.Find" xml:space="preserve"><value>Soulseek: {0} instead of {1} · {2}</value></data>
   <data name="Upgrades.FindChanged" xml:space="preserve"><value>The track file or the copy has changed. Check the list again</value></data>
-  <data name="Upgrades.FromClip" xml:space="preserve"><value>video audio</value></data>
   <data name="Upgrades.MarkAtTarget" xml:space="preserve"><value>Already sounds good</value></data>
   <data name="Upgrades.MarkFound" xml:space="preserve"><value>Better copy found</value></data>
   <data name="Upgrades.MarkNotMeasured" xml:space="preserve"><value>Quality not measured yet</value></data>
@@ -3022,44 +3001,10 @@
   <data name="Upgrades.MarksOff" xml:space="preserve"><value>Off</value></data>
   <data name="Upgrades.MarksOffLowYield" xml:space="preserve"><value>Off. {0}</value></data>
   <data name="Upgrades.MarksOn" xml:space="preserve"><value>On</value></data>
-  <data name="Upgrades.MissingFalseReplacements" xml:space="preserve"><value>false replacement check</value></data>
-  <data name="Upgrades.MissingOnTarget" xml:space="preserve"><value>requests for good tracks</value></data>
-  <data name="Upgrades.MissingShare" xml:space="preserve"><value>upgrade share</value></data>
-  <data name="Upgrades.MissingSpeed" xml:space="preserve"><value>regular download speed</value></data>
-  <data name="Upgrades.MissingTraffic" xml:space="preserve"><value>traffic per upgrade</value></data>
-  <data name="Upgrades.NoData" xml:space="preserve"><value>No data: {0}</value></data>
-  <data name="Upgrades.NotMeasured" xml:space="preserve"><value>not measured</value></data>
   <data name="Upgrades.NotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="Upgrades.NotSuitable" xml:space="preserve"><value>Not a fit</value></data>
-  <data name="Upgrades.NothingBelow" xml:space="preserve"><value>No suitable tracks</value></data>
-  <data name="Upgrades.NothingBelowText" xml:space="preserve"><value>The pilot needs tracks downloaded from YouTube Music below the quality target</value></data>
-  <data name="Upgrades.NothingChosen" xml:space="preserve"><value>Nothing selected</value></data>
   <data name="Upgrades.OpenMarks" xml:space="preserve"><value>Open</value></data>
-  <data name="Upgrades.Passes" xml:space="preserve"><value>Fit to work without a tap</value></data>
-  <data name="Upgrades.PerUpgrade" xml:space="preserve"><value>{0} per upgrade</value></data>
-  <data name="Upgrades.Pilot" xml:space="preserve"><value>Upgrade pilot</value></data>
-  <data name="Upgrades.PilotHint" xml:space="preserve"><value>The app will check on your list whether to look for better copies without a tap</value></data>
-  <data name="Upgrades.PilotIntro" xml:space="preserve"><value>Choose downloaded tracks below the quality target. The app will look for better copies on YouTube Music and count whether it helps. The pilot leaves tracks outside the list alone.</value></data>
-  <data name="Upgrades.PilotLimits" xml:space="preserve"><value>Only while charging on an unmetered network, at most 5 tracks and 50 MB a day.</value></data>
-  <data name="Upgrades.Report" xml:space="preserve"><value>Pilot results</value></data>
-  <data name="Upgrades.RouteAlbum" xml:space="preserve"><value>Album track instead of video audio</value></data>
-  <data name="Upgrades.RouteStream" xml:space="preserve"><value>Better stream of the same recording</value></data>
-  <data name="Upgrades.Seconds" xml:space="preserve"><value>{0} s</value></data>
-  <data name="Upgrades.Speed" xml:space="preserve"><value>before the pilot {0} · during the pilot {1}</value></data>
-  <data name="Upgrades.SpeedLabel" xml:space="preserve"><value>Time to the first playable copy</value></data>
-  <data name="Upgrades.StageFinished" xml:space="preserve"><value>Finished</value></data>
-  <data name="Upgrades.StageMeasuring" xml:space="preserve"><value>Measuring regular downloads first: {0} of {1}</value></data>
-  <data name="Upgrades.StageNeedsConsent" xml:space="preserve"><value>List ready: {0}. Your consent is needed</value></data>
-  <data name="Upgrades.StageNotStarted" xml:space="preserve"><value>Not started</value></data>
-  <data name="Upgrades.StageRunning" xml:space="preserve"><value>Checked {0} of {1}</value></data>
-  <data name="Upgrades.Stop" xml:space="preserve"><value>Stop pilot</value></data>
-  <data name="Upgrades.Title" xml:space="preserve"><value>Upgrades</value></data>
-  <data name="Upgrades.TodayLabel" xml:space="preserve"><value>Today</value></data>
-  <data name="Upgrades.TodayValue" xml:space="preserve"><value>{0} of {1} · {2} of {3}</value></data>
   <data name="Upgrades.Unmark" xml:space="preserve"><value>Remove mark</value></data>
-  <data name="Upgrades.WontTurnOn" xml:space="preserve"><value>Won't turn on: {0}</value></data>
-  <data name="Upgrades.WontTurnOnNoData" xml:space="preserve"><value>Won't turn on, no data: {0}</value></data>
-  <data name="Upgrades.Yield" xml:space="preserve"><value>{0}% of tracks upgraded</value></data>
   <data name="Downloads.Episode" xml:space="preserve"><value>Downloading episode “{0}”</value></data>
   <data name="Search.ShortPlaceholder" xml:space="preserve"><value>Artist, album, track…</value></data>
   <data name="Updates.Title" xml:space="preserve"><value>App update</value></data>

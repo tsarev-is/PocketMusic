@@ -15,7 +15,7 @@ namespace PocketMusic.Upgrades;
 internal static class AlbumQualityControls
 {
     /// <summary>
-    /// The switch in «Улучшения».
+    /// The switch in «Фоновые процессы».
     /// </summary>
     internal static SettingsRow Switch(AlbumQualityViewModel model)
     {

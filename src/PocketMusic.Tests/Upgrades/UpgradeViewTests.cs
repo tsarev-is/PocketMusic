@@ -5,15 +5,21 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.Core.Upgrades;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Background;
 using PocketMusic.Tests.Health;
+using PocketMusic.Tests.Metadata;
 using PocketMusic.Tests.Shell;
 using PocketMusic.Tests.Sources.Soulseek;
 using PocketMusic.Texts;
@@ -22,101 +28,10 @@ using PocketMusic.Upgrades;
 namespace PocketMusic.Tests.Upgrades;
 
 /// <summary>
-/// The screens of «Улучшения»: the list and the consent of the pilot, its report, the section without passed routes and the Soulseek marks.
+/// The search of better copies on its screens: the switch of the albums and the Soulseek marks.
 /// </summary>
 public sealed class UpgradeViewTests
 {
-    [AvaloniaTest]
-    public async Task ThePilotGoesFromTheListThroughTheConsentToTheReport()
-    {
-        await using var rig = await UpgradeRig.CreateAsync();
-        await rig.PublishAsync("Кукушка", "video000001");
-        await rig.PublishAsync("Звезда", "video000002");
-        await rig.MeasuredAsync();
-        using var page = Page.Show(new UpgradePilotView(new UpgradePilotViewModel(rig.Pilot, NullLogger<UpgradePilotViewModel>.Instance)));
-        await page.WaitAsync("PilotConfirm");
-
-        // The list is chosen by the owner, with the traffic it may take; nothing is asked for.
-        Assert.That(page.Find<TextBlock>("PilotChosen").Text, Does.StartWith("Выбрано: 2 трека · около "));
-        Assert.That(page.All<TrackRow>().Count(), Is.EqualTo(2));
-        foreach (var check in page.All<CheckBox>())
-            check.IsChecked = false;
-        Assert.That((page.Find<TextBlock>("PilotChosen").Text, page.Find<Button>("PilotConfirm").IsEnabled), Is.EqualTo(("Ничего не выбрано", false)));
-        Assert.That(page.Find<Button>("PilotConfirm").IsEffectivelyVisible, Is.False);
-        page.All<CheckBox>().First().IsChecked = true;
-        page.Click("PilotConfirm");
-        await page.WaitAsync("PilotAllow");
-        Assert.That(page.Text, Has.Some.Contains("Список готов: 1 трек. Нужно ваше согласие"));
-
-        // The consent tells what goes out; closing it gives nothing.
-        page.Click("PilotAllow");
-        var consent = string.Join(" ", page.TextOf(page.Find<Control>("PilotConsent")));
-        Assert.That(consent, Does.Contain("исполнитель и название").And.Contain("Когда трек уже звучит хорошо, Pocket Music больше не ищет копию")
-            .And.Contain("5 треков и 50 МБ в сутки"));
-        Assert.That((rig.Services.QualityUpgrades.Enabled, rig.Source.Requests), Is.EqualTo((false, 0)));
-        page.Click("PilotConsentAllow");
-        await page.WaitAsync("PilotStop");
-        Assert.That(rig.Services.QualityUpgrades.Enabled, Is.True);
-
-        rig.Source.Stream = _ => UpgradeRig.Opus();
-        rig.H.Engine.Scripts.Enqueue(rig.Download());
-        await Task.Run(() => rig.Work.RunAsync(CancellationToken.None));
-        await page.WaitAsync("PilotClose");
-        Assert.Multiple(() =>
-        {
-            Assert.That(page.Find<SettingsRow>("PilotRouteFormat").Description,
-                Is.EqualTo("Ниже цели: 1 · найдены копии: 1 · та же версия: 1 · заменены: 1 · трафик 3,1 МБ · запросы для треков на цели: 0"));
-            Assert.That(page.Find<SettingsRow>("PilotRouteFormat").Value, Does.StartWith("Улучшены 100 % треков"));
-            Assert.That(page.Find<SettingsRow>("PilotDecisionFormat").Value,
-                Is.EqualTo("Не включится, нет данных: проверка на ложные замены, скорость обычных загрузок"));
-            Assert.That(page.Find<SettingsRow>("PilotSpeed").Value, Is.EqualTo("до пробы 10 с · во время пробы не измерено"));
-        });
-
-        // The closed report is the end: no new list is offered.
-        page.Click("PilotClose");
-        await page.WaitAsync(() => page.All<Button>().All(b => b.Name != "PilotClose"), "the closed report");
-        Assert.That(page.All<Button>().Any(b => b.Name is "PilotConfirm" or "PilotAllow"), Is.False);
-        Assert.That((page.Text.Contains("Закончена"), rig.Services.QualityUpgrades.Enabled), Is.EqualTo((true, false)));
-    }
-
-    [AvaloniaTest]
-    public async Task StopIsOfferedWhileThePilotRuns_AndWithdrawsTheConsent()
-    {
-        await using var rig = await UpgradeRig.CreateAsync();
-        await rig.StartAsync(await rig.PublishAsync("Кукушка", "video000001"));
-        using var page = Page.Show(new UpgradePilotView(new UpgradePilotViewModel(rig.Pilot, NullLogger<UpgradePilotViewModel>.Instance)));
-        await page.WaitAsync("PilotStop");
-
-        page.Click("PilotStop");
-        await page.WaitAsync("PilotAllow");
-
-        Assert.That(rig.Services.QualityUpgrades.Enabled, Is.False);
-    }
-
-    [AvaloniaTest]
-    public async Task WithoutATrackBelowTheTargetThePilotSaysSo()
-    {
-        await using var rig = await UpgradeRig.CreateAsync();
-        using var page = Page.Show(new UpgradePilotView(new UpgradePilotViewModel(rig.Pilot, NullLogger<UpgradePilotViewModel>.Instance)));
-
-        await page.WaitAsync(() => page.Text.Contains("Подходящих треков нет"), "the empty state");
-
-        Assert.That(page.All<Button>().Any(b => b.Name == "PilotConfirm"), Is.False);
-    }
-
-    [AvaloniaTest]
-    public async Task UntilTheCopyCheckIsCalibratedThePilotExplainsItself()
-    {
-        await using var rig = await UpgradeRig.CreateAsync(calibration: Core.Analysis.CopyCalibration.FromRun(1, 1, 1, 1));
-        await rig.PublishAsync("Кукушка", "video000001");
-        using var page = Page.Show(new UpgradePilotView(new UpgradePilotViewModel(rig.Pilot, NullLogger<UpgradePilotViewModel>.Instance)));
-
-        await page.WaitAsync(() => page.Text.Contains("Пока недоступна"), "the stage");
-
-        Assert.That(page.Text, Has.Some.Contains("Сравнение копий ещё настраивается"));
-        Assert.That(page.All<Button>().Any(b => b.Name?.StartsWith("Pilot", StringComparison.Ordinal) == true), Is.False);
-    }
-
     [AvaloniaTest]
     public async Task ALongListOfMarksKeepsOnlyTheRowsInSight()
     {
@@ -143,43 +58,27 @@ public sealed class UpgradeViewTests
         await page.WaitAsync(() => page.All<SettingsRow>().Any(r => r.Name == "MarksEnabled" && r.IsEffectivelyVisible), "the switch again");
     }
 
-    // 6.3: no route passed, so there is no switch of the upgrades; the marks alone are left.
+    // «Отметки Soulseek» are a row of «Фоновые процессы»; the page behind it has the switch and the list.
     [AvaloniaTest]
-    public async Task AfterThePilotWithoutAPassedRouteOnlyTheSoulseekMarksAreLeft()
+    public async Task TheMarksAreOpenedFromTheBackgroundProcesses_WhichTellsWhetherTheyAreOn()
     {
-        await using var rig = await UpgradeRig.CreateAsync();
-        using var marks = new MarksRig(await SoulseekFixture.CreateAsync());
-        await rig.StartAsync(await rig.PublishAsync("Кукушка", "video000001"));
+        using var rig = new MarksRig(await SoulseekFixture.CreateAsync());
         var navigator = new Navigation();
-        using var page = Page.Show(new UpgradesView(new UpgradesViewModel(rig.Pilot, marks.Marks, navigator, NullLogger<UpgradesViewModel>.Instance)));
-        await page.WaitAsync(() => page.Rows.Contains("Проба улучшений"), "the pilot");
+        using var page = Page.Show(new BackgroundSettingsView(Background(marks: rig.Marks, navigator: navigator)));
+        await page.WaitAsync(() => page.Find<SettingsRow>("SoulseekMarksRow").Value == "Выключены", "the marks as they are");
 
-        Assert.That(page.All<SettingsCard>().Single().Children, Has.Count.EqualTo(2));
-
-        // The look finds nothing better: 0 % of the tracks.
-        await Task.Run(() => rig.Work.RunAsync(CancellationToken.None));
-        await page.WaitAsync(() => page.Find<SettingsRow>("UpgradePilotRow").Value == "Закончена", "the end of the pilot");
-        await Task.Run(() => rig.Pilot.CloseAsync());
-        await page.WaitAsync(() => !page.Rows.Contains("Проба улучшений"), "the closed report");
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(page.Rows, Is.EqualTo(new[] { "Отметки Soulseek" }));
-            Assert.That(page.Text, Has.None.Contains("Улучшать качество"));
-        });
+        await Task.Run(() => rig.Marks.SetEnabledAsync(true));
+        await page.WaitAsync(() => page.Find<SettingsRow>("SoulseekMarksRow").Value == "Включены", "the consent given on the other page");
         page.ClickRow("SoulseekMarksRow");
         Assert.That(navigator.Opened, Is.EqualTo(new NavRef[] { new SoulseekMarksRef() }));
     }
 
     [AvaloniaTest]
-    public async Task TheSwitchIsInTheUpgrades_AndTurnsOnByTheSheetTheFirstTime()
+    public async Task TheSwitchOfTheAlbumsIsInTheBackgroundProcesses_AndTurnsOnByTheSheetTheFirstTime()
     {
-        await using var pilot = await UpgradeRig.CreateAsync();
-        using var marks = new MarksRig(await SoulseekFixture.CreateAsync());
         await using var rig = await AlbumQualityRig.CreateAsync(on: false);
         var quality = new AlbumQualityViewModel(rig.Services, rig.Offers, new MemorySettings(), NullLogger<AlbumQualityViewModel>.Instance);
-        var view = new UpgradesView(new UpgradesViewModel(pilot.Pilot, marks.Marks, new Navigation(), NullLogger<UpgradesViewModel>.Instance, quality));
-        var host = new SheetHost { Page = view };
+        var host = new SheetHost { Page = new BackgroundSettingsView(Background(quality)) };
         var window = DesignTestApp.Show(host);
         try
         {
@@ -280,6 +179,11 @@ public sealed class UpgradeViewTests
         await page.WaitAsync(() => !page.Text.Contains("Soulseek: MP3 320 вместо MP3 128 · 8 МБ"), "the row of the mark is gone");
         Assert.That(await Task.Run(() => rig.Marks.IsMarkedAsync(refused)), Is.True, "the mark of a refused copy stays");
     }
+
+    private static BackgroundSettingsViewModel Background(AlbumQualityViewModel? albums = null, SoulseekMarks? marks = null, INavigator? navigator = null) =>
+        new(new BackgroundSwitches(new MemorySettings()), new BackgroundProcesses(new BackgroundProcessesTests.Runner(), new FakeNetwork(), new FakePlaying()),
+            new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout(60)), new ExternalServices(new MemorySettings()), albums, marks: marks,
+            navigator: navigator);
 
     private sealed class Navigation : INavigator
     {

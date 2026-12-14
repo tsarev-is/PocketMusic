@@ -57,7 +57,7 @@ public sealed class SettingsPagesTests
             (new SettingsBackupsRef(), typeof(BackupSettingsView),
                 [Strings.SettingsOpenBackup, Strings.SettingsPrivateStatus, Strings.SettingsRunBackup, Strings.SettingsBackupToggle, Strings.SettingsRestore, Strings.SettingsBackupFolder]),
             (new SettingsMoreRef(), typeof(MoreSettingsView),
-                [Strings.SettingsFindMusic, HistoryImportTexts.SettingsEntry, HealthTexts.Title, UpgradeTexts.Title,
+                [Strings.SettingsFindMusic, HistoryImportTexts.SettingsEntry, HealthTexts.Title,
                     Strings.SettingsHidden, CarModeTexts.Title, BackgroundTexts.Title, Strings.SettingsAbout]),
             (new SettingsCarRef(), typeof(CarSettingsView), [CarModeTexts.Automatic, CarModeTexts.Start]),
             (new SettingsAboutRef(), typeof(AboutSettingsView),

@@ -3010,29 +3010,8 @@
   <data name="AlbumQuality.Switch" xml:space="preserve"><value>Искать альбомы в лучшем качестве</value></data>
   <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Раз в месяц для скачанных альбомов. Замену подтверждаете вы</value></data>
   <data name="AlbumQuality.When" xml:space="preserve"><value>Каждый альбом примерно раз в месяц, не больше {0} в день: на Wi-Fi без тарификации, пока приложение не на экране и не играет музыка.</value></data>
-  <data name="Upgrades.Allow" xml:space="preserve"><value>Разрешить пробу</value></data>
-  <data name="Upgrades.AwaitsCheck" xml:space="preserve"><value>Пока недоступна</value></data>
-  <data name="Upgrades.AwaitsCheckText" xml:space="preserve"><value>Сравнение копий ещё настраивается. Пока оно не может само подтвердить ту же версию, каждая копия ждала бы вашего решения, и проба зря тратила бы трафик. Она станет доступна с обновлением приложения.</value></data>
-  <data name="Upgrades.ChangeList" xml:space="preserve"><value>Изменить список</value></data>
-  <data name="Upgrades.Chosen" xml:space="preserve"><value>Выбрано: {0} · около {1} трафика</value></data>
-  <data name="Upgrades.CloseReport" xml:space="preserve"><value>Закрыть итог</value></data>
-  <data name="Upgrades.ConfirmList" xml:space="preserve"><value>Подтвердить список</value></data>
-  <data name="Upgrades.ConsentGood" xml:space="preserve"><value>Когда трек уже звучит хорошо, Pocket Music больше не ищет копию.</value></data>
-  <data name="Upgrades.ConsentSends" xml:space="preserve"><value>В YouTube Music уходят исполнитель и название треков из вашего списка, затем ID выбранной копии. История прослушиваний не отправляется.</value></data>
-  <data name="Upgrades.ConsentStop" xml:space="preserve"><value>Остановить пробу можно в любой момент.</value></data>
-  <data name="Upgrades.ConsentSwap" xml:space="preserve"><value>Файл заменяется сам, только если проверка подтвердила ту же версию. Прежний файл 30 дней лежит в корзине.</value></data>
-  <data name="Upgrades.ConsentTitle" xml:space="preserve"><value>Согласие на пробу</value></data>
-  <data name="Upgrades.Counts" xml:space="preserve"><value>Ниже цели: {0} · найдены копии: {1} · та же версия: {2} · заменены: {3} · трафик {4} · запросы для треков на цели: {5}</value></data>
-  <data name="Upgrades.Decision" xml:space="preserve"><value>Работа без нажатия</value></data>
-  <data name="Upgrades.Failed" xml:space="preserve"><value>Не удалось открыть улучшения</value></data>
-  <data name="Upgrades.FailedFalseReplacements" xml:space="preserve"><value>были ложные замены</value></data>
-  <data name="Upgrades.FailedOnTarget" xml:space="preserve"><value>были запросы для хороших треков</value></data>
-  <data name="Upgrades.FailedShare" xml:space="preserve"><value>улучшено меньше 15 % треков</value></data>
-  <data name="Upgrades.FailedSpeed" xml:space="preserve"><value>обычные загрузки стали медленнее</value></data>
-  <data name="Upgrades.FailedTraffic" xml:space="preserve"><value>больше 25 МБ на одно улучшение</value></data>
   <data name="Upgrades.Find" xml:space="preserve"><value>Soulseek: {0} вместо {1} · {2}</value></data>
   <data name="Upgrades.FindChanged" xml:space="preserve"><value>Файл трека или копия уже другие. Посмотрите список снова</value></data>
-  <data name="Upgrades.FromClip" xml:space="preserve"><value>звук из клипа</value></data>
   <data name="Upgrades.MarkAtTarget" xml:space="preserve"><value>Уже звучит хорошо</value></data>
   <data name="Upgrades.MarkFound" xml:space="preserve"><value>Найдена копия лучше</value></data>
   <data name="Upgrades.MarkNotMeasured" xml:space="preserve"><value>Качество ещё не измерено</value></data>
@@ -3054,44 +3033,10 @@
   <data name="Upgrades.MarksOff" xml:space="preserve"><value>Выключены</value></data>
   <data name="Upgrades.MarksOffLowYield" xml:space="preserve"><value>Выключены. {0}</value></data>
   <data name="Upgrades.MarksOn" xml:space="preserve"><value>Включены</value></data>
-  <data name="Upgrades.MissingFalseReplacements" xml:space="preserve"><value>проверка на ложные замены</value></data>
-  <data name="Upgrades.MissingOnTarget" xml:space="preserve"><value>запросы для хороших треков</value></data>
-  <data name="Upgrades.MissingShare" xml:space="preserve"><value>доля улучшений</value></data>
-  <data name="Upgrades.MissingSpeed" xml:space="preserve"><value>скорость обычных загрузок</value></data>
-  <data name="Upgrades.MissingTraffic" xml:space="preserve"><value>трафик на одно улучшение</value></data>
-  <data name="Upgrades.NoData" xml:space="preserve"><value>Нет данных: {0}</value></data>
-  <data name="Upgrades.NotMeasured" xml:space="preserve"><value>не измерено</value></data>
   <data name="Upgrades.NotNow" xml:space="preserve"><value>Не сейчас</value></data>
   <data name="Upgrades.NotSuitable" xml:space="preserve"><value>Не подходит</value></data>
-  <data name="Upgrades.NothingBelow" xml:space="preserve"><value>Подходящих треков нет</value></data>
-  <data name="Upgrades.NothingBelowText" xml:space="preserve"><value>Пробе нужны скачанные из YouTube Music треки ниже цели качества</value></data>
-  <data name="Upgrades.NothingChosen" xml:space="preserve"><value>Ничего не выбрано</value></data>
   <data name="Upgrades.OpenMarks" xml:space="preserve"><value>Открыть</value></data>
-  <data name="Upgrades.Passes" xml:space="preserve"><value>Подходит для работы без нажатия</value></data>
-  <data name="Upgrades.PerUpgrade" xml:space="preserve"><value>{0} на одно улучшение</value></data>
-  <data name="Upgrades.Pilot" xml:space="preserve"><value>Проба улучшений</value></data>
-  <data name="Upgrades.PilotHint" xml:space="preserve"><value>Приложение проверит на вашем списке, стоит ли искать копии лучше без нажатия</value></data>
-  <data name="Upgrades.PilotIntro" xml:space="preserve"><value>Выберите скачанные треки ниже цели качества. Приложение поищет для них копии лучше в YouTube Music и посчитает, есть ли от этого польза. Треков не из списка проба не касается.</value></data>
-  <data name="Upgrades.PilotLimits" xml:space="preserve"><value>Только на зарядке и в сети без тарификации, не больше 5 треков и 50 МБ в сутки.</value></data>
-  <data name="Upgrades.Report" xml:space="preserve"><value>Итог пробы</value></data>
-  <data name="Upgrades.RouteAlbum" xml:space="preserve"><value>Альбомный трек вместо звука клипа</value></data>
-  <data name="Upgrades.RouteStream" xml:space="preserve"><value>Лучший поток той же записи</value></data>
-  <data name="Upgrades.Seconds" xml:space="preserve"><value>{0} с</value></data>
-  <data name="Upgrades.Speed" xml:space="preserve"><value>до пробы {0} · во время пробы {1}</value></data>
-  <data name="Upgrades.SpeedLabel" xml:space="preserve"><value>Время до первой играющей копии</value></data>
-  <data name="Upgrades.StageFinished" xml:space="preserve"><value>Закончена</value></data>
-  <data name="Upgrades.StageMeasuring" xml:space="preserve"><value>Сначала измеряем обычные загрузки: {0} из {1}</value></data>
-  <data name="Upgrades.StageNeedsConsent" xml:space="preserve"><value>Список готов: {0}. Нужно ваше согласие</value></data>
-  <data name="Upgrades.StageNotStarted" xml:space="preserve"><value>Не начата</value></data>
-  <data name="Upgrades.StageRunning" xml:space="preserve"><value>Проверено {0} из {1}</value></data>
-  <data name="Upgrades.Stop" xml:space="preserve"><value>Остановить пробу</value></data>
-  <data name="Upgrades.Title" xml:space="preserve"><value>Улучшения</value></data>
-  <data name="Upgrades.TodayLabel" xml:space="preserve"><value>Сегодня</value></data>
-  <data name="Upgrades.TodayValue" xml:space="preserve"><value>{0} из {1} · {2} из {3}</value></data>
   <data name="Upgrades.Unmark" xml:space="preserve"><value>Убрать отметку</value></data>
-  <data name="Upgrades.WontTurnOn" xml:space="preserve"><value>Не включится: {0}</value></data>
-  <data name="Upgrades.WontTurnOnNoData" xml:space="preserve"><value>Не включится, нет данных: {0}</value></data>
-  <data name="Upgrades.Yield" xml:space="preserve"><value>Улучшены {0} % треков</value></data>
   <data name="Downloads.Episode" xml:space="preserve"><value>Скачивается эпизод „{0}“</value></data>
   <data name="Search.ShortPlaceholder" xml:space="preserve"><value>Исполнитель, альбом, трек…</value></data>
   <data name="Updates.Title" xml:space="preserve"><value>Обновление приложения</value></data>

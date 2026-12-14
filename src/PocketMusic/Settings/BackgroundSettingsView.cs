@@ -22,6 +22,7 @@ internal sealed class BackgroundSettingsView : UserControl
 
     private readonly BackgroundSettingsViewModel _model;
     private readonly List<(SettingsRow Row, Func<bool> IsOn)> _rows = [];
+    private readonly SettingsRow? _marks;
 
     internal BackgroundSettingsView(BackgroundSettingsViewModel model)
     {
@@ -46,6 +47,11 @@ internal sealed class BackgroundSettingsView : UserControl
         if (model.Podcasts is { } podcasts)
             collection.Children.Add(Startable(BackgroundProcess.Podcasts, podcasts.NightSwitch()));
         collection.Children.Add(Toggle(BackgroundProcess.Analysis, BackgroundTexts.AnalysisHint, () => switches.Analysis, on => switches.Analysis = on));
+        if (model.Marks is not null)
+            collection.Children.Add(_marks = new SettingsRow(UpgradeTexts.Marks, Strings.SettingsOpen, model.OpenMarks)
+            {
+                Name = "SoulseekMarksRow", Description = UpgradeTexts.MarksHint, PlaceValueBelowLabel = true, OpensPage = true,
+            });
 
         var updates = new SettingsCard();
         if (model.Updates is { } app)
@@ -75,6 +81,8 @@ internal sealed class BackgroundSettingsView : UserControl
     {
         foreach (var (row, isOn) in _rows)
             row.IsOn = isOn();
+        if (_marks is not null && _model.Marks is { Ready.IsCompletedSuccessfully: true } marks)
+            _marks.Value = UpgradeTexts.MarksValue(marks.Enabled, marks.StoppedForYield);
     }
 
     private SettingsRow Toggle(BackgroundProcess process, string hint, Func<bool> isOn, Action<bool> set)

@@ -4,27 +4,17 @@ using PocketMusic.Shell;
 namespace PocketMusic.Upgrades;
 
 /// <summary>
-/// «Настройки», «Дополнительно», «Улучшения».
-/// </summary>
-public sealed record UpgradesRef : NavRef;
-
-/// <summary>
-/// «Проба улучшений».
-/// </summary>
-public sealed record UpgradePilotRef : NavRef;
-
-/// <summary>
 /// «Отметки Soulseek» with the list «Отмеченные для улучшения».
 /// </summary>
 public sealed record SoulseekMarksRef : NavRef;
 
 /// <summary>
-/// Registers the pages of the upgrades.
+/// Registers the page of the marks.
 /// </summary>
 public static class UpgradePages
 {
     /// <summary>
-    /// Adds the pages.
+    /// Adds the page.
     /// </summary>
     /// <param name="pages">
     /// The registry.
@@ -34,8 +24,6 @@ public static class UpgradePages
     /// </param>
     public static void Register(PageRegistry pages, IServiceProvider services)
     {
-        pages.Register<UpgradesRef>(_ => services.GetRequiredService<UpgradesViewModel>(), model => new UpgradesView((UpgradesViewModel)model));
-        pages.Register<UpgradePilotRef>(_ => services.GetRequiredService<UpgradePilotViewModel>(), model => new UpgradePilotView((UpgradePilotViewModel)model));
         pages.Register<SoulseekMarksRef>(_ => services.GetRequiredService<SoulseekMarksViewModel>(), model => new SoulseekMarksView((SoulseekMarksViewModel)model));
     }
 }

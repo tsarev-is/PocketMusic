@@ -883,8 +883,6 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.IRecheckScheduler>(sp => sp.GetRequiredService<WishlistRecheckJobs>());
         services.AddSingleton<PocketMusic.Core.Acquisition.WishlistRecheck.WishlistRecheckService>();
         services.AddSingleton<PocketMusic.Downloads.WishlistRecheckViewModel>();
-        services.AddTransient<PocketMusic.Upgrades.UpgradesViewModel>();
-        services.AddTransient<PocketMusic.Upgrades.UpgradePilotViewModel>();
         services.AddTransient<PocketMusic.Upgrades.SoulseekMarksViewModel>();
 
         // Lyrics and credits: LRCLIB through the outbound boundary, two requests per second at most; the
