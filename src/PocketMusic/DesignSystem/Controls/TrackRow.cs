@@ -159,6 +159,7 @@ public sealed class TrackRow : TemplatedControl
         };
         cue.Children.Add(cueIcon);
         cueLabel.Role(TextBlock.ForegroundProperty, "Accent.Label");
+        cueIcon.Role(TextBlock.ForegroundProperty, "Accent.Label");
         cue.Children.Add(cueLabel);
         stripe.Child = cue;
         stripe.Role(BackgroundProperty, "Accent");
@@ -278,8 +279,7 @@ public sealed class TrackRow : TemplatedControl
         toLeft = left;
         (cueLabel.Text, cueIcon.Text) = left && leftAction is { } action ? (action.Label, action.Glyph) : (Strings.QueueAtEnd, Icons.PlaylistAdd);
         stripe.HorizontalAlignment = stripe.Child!.HorizontalAlignment = left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        // The icon has an empty margin of its own, the word at the other side has not.
-        stripe.Child.Margin = left ? new Thickness(0, 0, 16, 0) : default;
+        stripe.Child.Margin = left ? new Thickness(0, 0, 16, 0) : new Thickness(12, 0, 0, 0);
     }
 
     internal void SetOwned(bool owned)

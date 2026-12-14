@@ -341,6 +341,7 @@ public sealed class ShellViewTests
         shell.View.Insets.Override(new Thickness(0, 52, 0, 24));
         shell.Pump();
 
+        var tops = new List<double>();
         foreach (var tab in new[] { "Home", "Search", "Library" })
         {
             shell.Click("TabButton." + tab);
@@ -355,7 +356,10 @@ public sealed class ShellViewTests
             Assert.That(lineTop - 52, Is.InRange(12, 20), tab + ": 16 dp under the status bar");
             var strip = shell.BoundsInWindow(shell.Get<Control>("StatusSlot"));
             Assert.That(strip.Top, Is.GreaterThanOrEqualTo(title.Bottom - .5), tab + ": the strip under the title");
+            tops.Add(title.Top);
         }
+
+        Assert.That(tops, Is.All.EqualTo(tops[0]).Within(.5), "the titles of the tabs stand on one line");
     }
 
     [AvaloniaTest]

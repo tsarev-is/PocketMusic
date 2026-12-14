@@ -60,6 +60,9 @@ public sealed class RootHeader : StackPanel
         }
 
         Children.Add(row);
+        // The row is taller than a title of one line: the strip of a root takes the empty space under it. A page with a way back has no
+        // strip and needs a gap of its own.
+        StatusSlot.Margin = back is null ? new Thickness(0, -7, 0, 0) : new Thickness(0, 0, 0, 8);
         Children.Add(StatusSlot);
     }
 

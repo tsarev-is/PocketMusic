@@ -813,7 +813,8 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             PocketMusic.Library.LibraryScreenModel { Target: null } => false,
             Health.HealthReportViewModel => _model.ScanStatus.IsVisible,
-            _ => true,
+            // Only the roots show a scan: on a page over them its line would be an empty stripe above the content.
+            _ => !_model.SelectedTab.Stack.CanPop,
         };
     }
 
