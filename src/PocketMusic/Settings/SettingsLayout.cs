@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
@@ -112,6 +114,37 @@ internal static class SettingsLayout
         ScrollIndicator.ShowWhileScrolling(scroller);
         return PageWithContent(title, scroller, statusAtBottom);
     }
+
+    /// <summary>
+    /// The scrolling list of a page: only the rows in sight exist, each is built once for its item.
+    /// </summary>
+    /// <param name="list">
+    /// The list with its items.
+    /// </param>
+    /// <param name="makeRow">
+    /// Builds the row of an item.
+    /// </param>
+    /// <returns>
+    /// The scroller for <see cref="PageWithList"/> or <see cref="PageWithContent"/>.
+    /// </returns>
+    internal static ScrollViewer VirtualRows(ItemsControl list, Func<object?, Control?> makeRow)
+    {
+        list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+        list.ItemTemplate = new FuncDataTemplate<object>((row, _) => makeRow(row), supportsRecycling: false);
+        return new ScrollViewer { Content = list, Margin = new Thickness(16, 8, 16, 0) };
+    }
+
+    /// <summary>
+    /// What a page shows when its first reading failed: there is nothing older to keep on the screen.
+    /// </summary>
+    /// <param name="retry">
+    /// Reads again.
+    /// </param>
+    /// <returns>
+    /// The state with «Повторить».
+    /// </returns>
+    internal static ErrorState ReadError(Func<Task> retry) =>
+        new(Strings.Stats_ReadFailed, Strings.Stats_TryAgain, "", new RelayCommand(() => _ = retry()));
 
     internal static Control PageWithContent(string title, Control content, bool statusAtBottom = false, TextBlock? subtitle = null)
     {

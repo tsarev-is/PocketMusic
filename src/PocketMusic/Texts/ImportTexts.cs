@@ -85,6 +85,16 @@ public static class ImportTexts
     public static string FoldersTitle => Strings.Import_FoldersTitle;
 
     /// <summary>
+    /// What the search does and what skipping it means.
+    /// </summary>
+    public static string SearchHint => Strings.Import_SearchHint;
+
+    /// <summary>
+    /// The search broke off.
+    /// </summary>
+    public static string SearchFailed => Strings.Import_SearchFailed;
+
+    /// <summary>
     /// The search is running.
     /// </summary>
     public static string Searching => Strings.Import_Searching;

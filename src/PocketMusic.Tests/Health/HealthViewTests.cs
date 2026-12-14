@@ -180,6 +180,31 @@ public sealed class HealthViewTests
     }
 
     [AvaloniaTest]
+    public async Task AListThatCannotBeReadAtFirst_OffersToTryAgain()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await library.TrackAsync("Song");
+        using var fixture = new Fixture(library);
+        var model = fixture.Category(HealthCategory.NoCover);
+        model.ReadOverride = () => Task.FromException<IReadOnlyList<HealthItem>>(new InvalidOperationException("closed"));
+        var view = new HealthCategoryView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Не удалось прочитать данные на телефоне."));
+            Assert.That(fixture.Messages.Current, Is.Null, "the page says it, not a message that goes away");
+
+            model.ReadOverride = null;
+            view.GetVisualDescendants().OfType<ErrorState>().Single().GetVisualDescendants().OfType<Button>().Single().Command!.Execute(null);
+            await fixture.SettleAsync();
+            Assert.That(view.GetVisualDescendants().OfType<ErrorState>(), Is.Empty);
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Album"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public async Task ASlowCountShowsSkeletonsOfTheSameRowsAndAFailureOffersRetry()
     {
         await using var library = await TempLibrary.CreateAsync();
@@ -674,6 +699,31 @@ public sealed class HealthViewTests
             });
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task FixTags_DeletesTheCopiesWhenUndoIsNoLongerOffered(bool dismissed)
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        AudioFiles.Copy("cp1251-id3v23.mp3", library.Lib("Кино", "Группа крови", "01.mp3"));
+        await library.ScanAsync();
+        using var fixture = new Fixture(library);
+        var files = new PocketMusic.Core.Platform.LocalFileSystem();
+        var fix = new LegacyTagsFix(library.Writer, files, library.Tags, new TagWriter(NullLogger<TagWriter>.Instance, files),
+            new PocketMusic.Core.Platform.AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "no-backup")), library.Storage,
+            new FakePlaying(), library.MediaIndex, library.Events, library.Time, NullLogger<LegacyTagsFix>.Instance, library.ScanGate);
+        var model = fixture.Category(HealthCategory.LegacyTags, legacyTags: fix);
+        await model.LoadAsync();
+        await model.FixTagsAsync();
+        var backups = Path.Combine(library.Root, "no-backup", "legacy-tags");
+        Assert.That(Directory.GetFiles(backups), Has.Length.EqualTo(1), "kept while «Отменить» is offered");
+
+        if (dismissed) fixture.Messages.Dismiss(fixture.Messages.Current!);
+        else fixture.Messages.Show(new("Later", new DesignBehaviorTests.UndoAction(() => { })));
+
+        Assert.That(() => Directory.GetFiles(backups), Is.Empty.After(5000, 20));
     }
 
     [AvaloniaTest]

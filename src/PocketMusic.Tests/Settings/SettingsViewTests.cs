@@ -21,6 +21,7 @@ using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Settings;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Extractor;
@@ -155,6 +156,34 @@ public sealed class SettingsViewTests
         shell.Click((Button)row.FocusTarget);
         ShellHarness.PumpUntil(() => !row.IsOn);
         Assert.That(h.Coordinator.SoundCloudEnabled, Is.False, "the tap turns it off, as the switch showed");
+    }
+
+    [AvaloniaTest]
+    [TestCase("YouTubeSource")]
+    [TestCase("SoundCloudSource")]
+    [TestCase("BandcampSource")]
+    [TestCase("SourcesWifiOnly")]
+    public async Task ASwitchWhoseWorkFailsSaysSoAndShowsWhatIsStored(string name)
+    {
+        await using var h = await Acquisition.DownloadHarness.CreateAsync();
+        using var settings = new SettingsViewFixture(downloads: h.Coordinator);
+        var view = new StackPanel { Children = { new SourcesSettingsView(settings.Model), new SettingsView(settings.Model) } };
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var row = view.GetVisualDescendants().OfType<SettingsRow>().Single(r => r.Name == name);
+            var before = row.IsOn;
+
+            // The preference is written first, the downloads follow: that part can fail with the disk or the database.
+            h.Coordinator.Sources.Toggled += (_, _) => throw new IOException("The jobs cannot be read.");
+            h.Coordinator.WifiOnlyChanged += () => throw new IOException("The jobs cannot be read.");
+            Click((Button)row.FocusTarget);
+            ShellHarness.PumpUntil(() => settings.Messages.Current is not null && row.IsOn != before);
+
+            Assert.That(settings.Messages.Current?.Text, Is.EqualTo(Strings.SettingsFailed));
+            Assert.That(row.IsOn, Is.Not.EqualTo(before), "the switch shows the stored preference");
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaTest]
@@ -407,7 +436,7 @@ public sealed class SettingsViewTests
             Assert.That(Visible<RadioButton>(shell.View.Sheets).Single(radio => radio.IsChecked == true)
                 .GetValue(AutomationProperties.NameProperty), Is.EqualTo("Тёмная"));
             var accent = Row(shell.View.Sheets, "Цвет из обложки");
-            Assert.That(AutomationProperties.GetName(accent.FocusTarget), Is.EqualTo("Цвет из обложки, переключатель, включён, Кнопки и переключатели в цвет обложки трека"));
+            Assert.That(AutomationProperties.GetName(accent.FocusTarget), Is.EqualTo("Цвет из обложки, переключатель, включён, Фон, кнопки и переключатели берут цвет из обложки трека"));
             shell.Click((Button)accent.FocusTarget);
             Assert.That(app.Theme.ArtworkEnabled, Is.False);
             Assert.That(shell.View.HandleBack(), Is.True);
@@ -482,6 +511,51 @@ public sealed class SettingsViewTests
             Assert.That(VisibleText(view).Select(text => text.Text), Does.Contain("Нет доступа к файлам"));
             Click(ButtonNamed(view, "Дать доступ"));
             Assert.That(fixture.Access.RequestCount, Is.EqualTo(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AQuickReadAfterASlowOneTakesThePlaceholdersAway(bool succeeds)
+    {
+        using var fixture = new SettingsViewFixture();
+        TaskCompletionSource<StorageUsage> slow = new();
+        TaskCompletionSource<long> slowCache = new();
+        fixture.Usage.Loading = slow;
+        fixture.Usage.CacheLoading = slowCache;
+        var view = new StorageSettingsView(fixture.Model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(150));
+            ShellHarness.PumpUntil(() => Visible<Skeleton>(view).Count() == 2);
+
+            // The second read ends before its own placeholder is due.
+            fixture.Usage.Loading = new();
+            fixture.Usage.CacheLoading = new();
+            var usage = fixture.Model.RefreshUsageAsync();
+            var cache = fixture.Model.RefreshCacheAsync();
+            if (succeeds)
+            {
+                fixture.Usage.Loading.SetResult(new(true, 42_100_000_000, 5120, 18_300_000_000, 0, 0, 0));
+                fixture.Usage.CacheLoading.SetResult(312_000_000);
+            }
+            else
+            {
+                fixture.Usage.Loading.SetException(new IOException());
+                fixture.Usage.CacheLoading.SetException(new IOException());
+            }
+            ShellHarness.PumpUntil(() => usage.IsCompleted && cache.IsCompleted);
+            slow.SetResult(new(true, 1, 1, 1, 0, 0, 0));
+            slowCache.SetResult(1);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.That(fixture.Model.IsUsageLoading, Is.False);
+            Assert.That(fixture.Model.IsCacheLoading, Is.False);
+            Assert.That(Visible<Skeleton>(view), Is.Empty);
+            Assert.That(fixture.Model.Usage?.TrackCount, Is.EqualTo(succeeds ? 5120 : null));
         }
         finally { window.Close(); }
     }
@@ -688,6 +762,36 @@ public sealed class SettingsViewTests
             { Tracks = [.. fixture.Usage.Items.Tracks, new StoredTrack(98, "New", "Artist", null)] };
             Click(ButtonNamed(sheets, "Удалить"));
             Assert.That(commands.Calls, Is.EqualTo(new[] { ("purge", 17L), ("purge", 42L), ("purge", 51L) }));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AListThatCannotBeReadAtFirstOffersToTryAgain_AndALaterFailureKeepsItsRows(bool trash)
+    {
+        using var fixture = new SettingsViewFixture();
+        fixture.Usage.Items = new([new StoredTrack(1, "Песня", "Группа", fixture.Clock.GetUtcNow())], []);
+        fixture.Usage.ItemsFailure = new IOException("busy");
+        var model = Stored(fixture, new RecordingLibraryCommands());
+        var view = new StoredItemsView(model, trash);
+        var window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            ShellHarness.PumpUntil(() => view.GetVisualDescendants().OfType<ErrorState>().Any());
+            Assert.That(fixture.Messages.Current, Is.Null, "the page says it, not a message that goes away");
+
+            fixture.Usage.ItemsFailure = null;
+            view.GetVisualDescendants().OfType<ErrorState>().Single().GetVisualDescendants().OfType<Button>().Single().Command!.Execute(null);
+            ShellHarness.PumpUntil(() => VisibleText(view).Any(text => text.Text == "Песня"));
+            Assert.That(view.GetVisualDescendants().OfType<ErrorState>(), Is.Empty);
+
+            fixture.Usage.ItemsFailure = new IOException("busy");
+            await model.LoadAsync(trash);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(VisibleText(view).Select(text => text.Text), Does.Contain("Песня"));
+            Assert.That(fixture.Messages.Current?.Text, Is.EqualTo(Strings.SettingsFailed));
         }
         finally { window.Close(); }
     }

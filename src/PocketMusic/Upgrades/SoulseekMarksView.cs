@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
@@ -43,6 +42,12 @@ public sealed partial class SoulseekMarksViewModel(SoulseekMarks marks, ILogger<
     [ObservableProperty]
     public partial bool Loaded { get; private set; }
 
+    /// <summary>
+    /// Whether the first reading failed: the page offers to read again.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool Failed { get; private set; }
+
     internal void StartObserving()
     {
         marks.Changed += OnChanged;
@@ -55,7 +60,12 @@ public sealed partial class SoulseekMarksViewModel(SoulseekMarks marks, ILogger<
 
     internal Task UnmarkAsync(long trackId) => RunAsync(() => marks.MarkAsync(trackId, false));
 
-    internal Task RefreshAsync() => RunAsync(async () =>
+    internal async Task RefreshAsync()
+    {
+        if (!await RunAsync(ReadAsync).ConfigureAwait(false)) UiThread.Run(() => Failed = !Loaded);
+    }
+
+    private async Task ReadAsync()
     {
         await marks.Ready.ConfigureAwait(false);
         var tracks = await marks.ListAsync().ConfigureAwait(false);
@@ -65,18 +75,21 @@ public sealed partial class SoulseekMarksViewModel(SoulseekMarks marks, ILogger<
             LowYield = marks.StoppedForYield;
             Tracks = tracks;
             Loaded = true;
+            Failed = false;
         });
-    });
+    }
 
-    private async Task RunAsync(Func<Task> action)
+    private async Task<bool> RunAsync(Func<Task> action)
     {
         try
         {
             await action().ConfigureAwait(false);
+            return true;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             logger.LogWarning(exception, "The Soulseek marks could not be read or changed.");
+            return false;
         }
     }
 
@@ -112,22 +125,18 @@ public sealed class SoulseekMarksView : UserControl
         enabled.Name = "MarksEnabled";
         var heading = SettingsLayout.Heading(UpgradeTexts.MarksList, "Title2", 2);
         var empty = new EmptyState(Icons.Search, UpgradeTexts.MarksEmpty, UpgradeTexts.MarksEmptyText);
-        var top = new StackPanel { Spacing = 16, Children = { enabled, heading, empty } };
-        // Only the rows in sight exist; the switch and the heading scroll with them as the first item.
-        var list = new ItemsControl
-        {
-            Name = "MarkedTracks",
-            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
-            ItemTemplate = new FuncDataTemplate<object>((item, _) => item switch
+        var error = SettingsLayout.ReadError(model.RefreshAsync);
+        var top = new StackPanel { Spacing = 16, Children = { enabled, heading, empty, error } };
+        _items.Add(new Header());
+
+        // The switch and the heading scroll with the rows as the first item.
+        Content = SettingsLayout.PageWithList(UpgradeTexts.Marks, SettingsLayout.VirtualRows(new ItemsControl { Name = "MarkedTracks", ItemsSource = _items },
+            item => item switch
             {
                 MarkedTrack track => TrackRow(track),
                 Header => Place(top),
                 _ => null,
-            }, supportsRecycling: false),
-            ItemsSource = _items,
-        };
-        _items.Add(new Header());
-        Content = SettingsLayout.PageWithList(UpgradeTexts.Marks, new ScrollViewer { Content = list, Margin = new Thickness(16, 8, 16, 0) });
+            }));
         ViewLifetime.Observe(this, model, _ =>
         {
             enabled.IsOn = model.Enabled;
@@ -135,6 +144,10 @@ public sealed class SoulseekMarksView : UserControl
             Show(model.Tracks);
             heading.IsVisible = model.Tracks.Count > 0;
             empty.IsVisible = model.Loaded && model.Tracks.Count == 0;
+            error.IsVisible = model.Failed;
+
+            // Its state is not known either.
+            enabled.IsVisible = !model.Failed;
         });
         ViewLifetime.While(this, model.StartObserving, model.StopObserving);
     }

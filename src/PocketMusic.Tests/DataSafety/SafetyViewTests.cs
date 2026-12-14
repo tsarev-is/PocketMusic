@@ -383,10 +383,7 @@ public sealed class RestoreViewTests
     [AvaloniaTest]
     public void RapidReselection_NeverLetsTheOwnerRestoreWithAPreviewOfAnotherSnapshot()
     {
-        // A second pair, so that there is something to switch to.
-        _oldPhone.Data.Library.Time.Advance(TimeSpan.FromDays(1));
-        Task.Run(() => _oldPhone.Service.RunNowAsync()).GetAwaiter().GetResult();
-        Copy(_oldPhone.BackupDirectory, _newPhone.BackupDirectory);
+        AddSecondSnapshot();
         Open();
         Assert.That(_viewModel.Snapshots, Has.Count.EqualTo(2));
         var first = _viewModel.Snapshots[0];
@@ -417,6 +414,131 @@ public sealed class RestoreViewTests
             Assert.That(_viewModel.Selected, Is.SameAs(second));
             Assert.That(_viewModel.Preview!.Snapshot.Id, Is.EqualTo(second.Entry.Id), "only the preview of the last choice is kept");
             Assert.That(_viewModel.CanRestore, Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    public void ALateFailureOfAnotherSnapshot_LeavesThePreviewOfTheChosenOne()
+    {
+        AddSecondSnapshot();
+        using var release = new ManualResetEventSlim();
+        Open();
+        var first = _viewModel.Snapshots[0];
+        var second = _viewModel.Snapshots[1];
+        WaitFor(() => _viewModel.Selected == first && _viewModel.Preview is not null);
+        var failed = false;
+        _newPhone.Data.Files.ReadFailure = path =>
+        {
+            if (path != second.Entry.Open!.Path) return null;
+            release.Wait(TimeSpan.FromSeconds(20));
+            failed = true;
+            return new IOException("The file went away.");
+        };
+
+        _viewModel.Selected = second;
+        _viewModel.Selected = first;
+        WaitFor(() => _viewModel.Preview is not null);
+        release.Set();
+        WaitFor(() => failed);
+        var until = DateTime.UtcNow.AddMilliseconds(500);
+        WaitFor(() => DateTime.UtcNow > until);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_viewModel.Preview?.Snapshot.Id, Is.EqualTo(first.Entry.Id));
+            Assert.That(_viewModel.Warnings, Does.Not.Contain("Копия повреждена"));
+            Assert.That(_viewModel.CanRestore, Is.True);
+        });
+    }
+
+    [AvaloniaTest]
+    public void ThePassword_BelongsToTheSnapshotThatAskedForIt()
+    {
+        AddSecondSnapshot(tracks: 1);
+        Open();
+        var newest = _viewModel.Snapshots[0];
+        var tracks = newest.Entry.Open!.Header!.Tracks;
+        Assert.That(tracks, Is.EqualTo(4));
+        var list = _view.FindControl<ItemsControl>("SnapshotList")!;
+        Assert.That(list.IsEffectivelyEnabled, Is.True);
+
+        _viewModel.RestoreCommand.Execute(null);
+        Assert.That(list.IsEffectivelyEnabled, Is.False, "no other choice while the restore runs");
+        WaitFor(() => _viewModel.IsPasswordSheetOpen);
+        Assert.That(list.IsEffectivelyEnabled, Is.False, "nor while its password is asked for");
+        _viewModel.Selected = _viewModel.Snapshots[1];
+        WaitFor(() => _viewModel.Preview is not null);
+        _viewModel.SubmitPasswordCommand.Execute("correct horse");
+        WaitFor(() => !_viewModel.IsOpen);
+
+        Assert.That(_newPhone.Data.TrackCount(), Is.EqualTo(tracks));
+    }
+
+    [AvaloniaTest]
+    public void ATouchBesideThePasswordSheet_CancelsTheQuestion_AndTheNextOneIsSeen()
+    {
+        Open();
+        _viewModel.RestoreCommand.Execute(null);
+        WaitFor(() => _viewModel.IsPasswordSheetOpen);
+        var box = Sheets().GetVisualDescendants().OfType<TextBox>().Single();
+        box.Text = "half a password";
+
+        // What a touch on the shade and a swipe down do.
+        Sheets().TryCloseTop();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_viewModel.IsPasswordSheetOpen, Is.False);
+            Assert.That(box.Text, Is.Empty, "the password is not kept");
+            Assert.That(_viewModel.CanRestore, Is.True);
+        });
+
+        _viewModel.RestoreCommand.Execute(null);
+        WaitFor(() => _viewModel.IsPasswordSheetOpen);
+        Assert.That(Sheets().IsOpen, Is.True, "the question is asked again");
+    }
+
+    [AvaloniaTest]
+    public void ARecreatedView_ShowsTheOpenQuestion_AndTheOldOneStopsListening()
+    {
+        Open();
+        _viewModel.RestoreCommand.Execute(null);
+        WaitFor(() => _viewModel.IsPasswordSheetOpen);
+        var old = Sheets();
+
+        _view = new RestoreView { DataContext = _viewModel };
+        _window.Content = _view;
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(Sheets().IsOpen, Is.True, "the new view shows the sheet that was open");
+
+        _viewModel.CancelPasswordCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(Sheets().IsOpen, Is.False);
+        Assert.That(old.IsOpen, Is.True, "the view of the activity that is gone hears nothing");
+    }
+
+    [AvaloniaTest]
+    public void TheCopies_AreChoicesLikeEverywhere_WithTheChosenOneMarked()
+    {
+        AddSecondSnapshot();
+        Open();
+        var options = _view.GetVisualDescendants().OfType<RadioButton>().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(options, Has.Count.EqualTo(2));
+            Assert.That(options.All(option => option.Classes.Contains("choice") && option.Bounds.Height >= 48), Is.True);
+            Assert.That(options.Select(option => option.IsChecked), Is.EqualTo(new bool?[] { true, false }));
+            Assert.That(options.Select(AutomationProperties.GetName), Is.EqualTo(_viewModel.Snapshots.Select(item => item.Label)));
+            Assert.That(_view.GetVisualDescendants().OfType<ListBox>(), Is.Empty);
+        });
+
+        options[1].IsChecked = true;
+        WaitFor(() => _viewModel.Preview is not null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_viewModel.Selected, Is.SameAs(_viewModel.Snapshots[1]));
+            Assert.That(options.Select(option => option.IsChecked), Is.EqualTo(new bool?[] { false, true }));
+            Assert.That(Text("DateText"), Is.EqualTo(DataSafetyTexts.Date(_viewModel.Snapshots[1].Entry.CreatedAt)));
         });
     }
 
@@ -586,6 +708,22 @@ public sealed class RestoreViewTests
         overlays.HandleBack();
         Dispatcher.UIThread.RunJobs();
         Assert.That(below.IsVisible, Is.True);
+    }
+
+    /// <summary>
+    /// A newer pair a day later, so that there is something to switch to.
+    /// </summary>
+    private void AddSecondSnapshot(int tracks = 0)
+    {
+        var data = _oldPhone.Data;
+        data.Library.Time.Advance(TimeSpan.FromDays(1));
+        Task.Run(async () =>
+        {
+            for (var i = 0; i < tracks; i++)
+                await data.Publisher.PublishAsync(data.Share(data.Stage("Новая " + i)));
+            await _oldPhone.Service.RunNowAsync();
+        }).GetAwaiter().GetResult();
+        Copy(_oldPhone.BackupDirectory, _newPhone.BackupDirectory);
     }
 
     private RestoreViewModel NewViewModel()

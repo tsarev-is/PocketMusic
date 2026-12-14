@@ -135,6 +135,43 @@ public sealed class ImportViewTests
     }
 
     [AvaloniaTest]
+    public void ARowIsReadOnce_AndStaysTheSameRowWhenItsFileIsDone()
+    {
+        var (_, model) = Strips();
+        var row = new ImportRowViewModel(new(1, "Трек.mp3", ImportItemState.Publishing, null, null, null), _ => Task.CompletedTask, _ => { });
+        model.Rows.Add(row);
+        var view = new ImportSheetView { DataContext = model };
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var line = view.GetVisualDescendants().OfType<ItemRow>().Single();
+            var text = line.GetVisualDescendants().OfType<Border>().Single(text => text.Name == "RowText");
+            Assert.That(line.Surface.IsVisible, Is.False);
+            Assert.That(text.Focusable, Is.True, "a line with nothing to do can still be read");
+            text.Focus();
+            Assert.That(text.IsFocused, Is.True);
+            AssertRead(row.AccessibleName);
+
+            row.Update(row.Row with { State = ImportItemState.Done, TrackId = 7 });
+            Pump();
+
+            Assert.That(view.GetVisualDescendants().OfType<ItemRow>().Single(), Is.SameAs(line));
+            Assert.That(line.Surface.IsVisible, Is.True);
+            Assert.That(line.Surface.IsFocused, Is.True, "the focus stays on the line");
+            Assert.That(AutomationProperties.GetAccessibilityView(text), Is.EqualTo(Avalonia.Automation.AccessibilityView.Raw));
+            AssertRead(row.AccessibleName, "Открыть");
+        }
+        finally { window.Close(); }
+
+        void AssertRead(params string[] names) => Assert.That(
+            Tree(Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(view.FindControl<ItemsControl>("RowList")!)).Where(peer => peer.IsContentElement())
+                .Select(peer => peer.GetName()).Where(name => name.Length > 0), Is.EqualTo(names));
+
+        static IEnumerable<Avalonia.Automation.Peers.AutomationPeer> Tree(Avalonia.Automation.Peers.AutomationPeer peer) =>
+            peer.GetChildren().SelectMany(child => Tree(child).Prepend(child));
+    }
+
+    [AvaloniaTest]
     public void Strip_ShowsTheCountWhileFilesAreOnTheirWay_AndHidesAtTheEnd()
     {
         var (strip, _) = Strips();
@@ -412,7 +449,7 @@ public sealed class ImportViewTests
         Pump();
         var sheet = window.GetVisualDescendants().OfType<ImportSheetView>().Single();
         var retry = sheet.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RetryButton" && b.IsEffectivelyVisible);
-        var rowText = sheet.GetVisualDescendants().OfType<StackPanel>().First(p => p.Name == "RowText");
+        var rowText = sheet.GetVisualDescendants().OfType<Border>().First(p => p.Name == "RowText");
         var rowSurface = sheet.GetVisualDescendants().OfType<ItemSurface>().First(b => b.IsEffectivelyVisible);
 
         Assert.Multiple(() =>
@@ -443,6 +480,28 @@ public sealed class ImportViewTests
             Assert.That(strip.IsEffectivelyVisible, Is.True);
             Assert.That(AutomationProperties.GetName(strip.FindControl<Button>("StripButton")!), Is.EqualTo("Импорт: 0 из 2"));
         });
+    }
+
+    [AvaloniaTest]
+    public void MainScreen_TheOpenSheetIsThereInTheShellOfARecreatedActivity()
+    {
+        var (model, _, window) = ShowMain();
+        Batch(1);
+        Run(_fx.Progress.RefreshAsync());
+        model.ImportStatus!.OpenCommand.Execute(null);
+        PumpUntil(() => model.ImportStatus.Sheet.IsOpen);
+
+        window.Content = null;
+        Pump();
+        Assert.That(model.ImportStatus.Sheet.IsOpen, Is.True, "the model of the sheet lives on");
+        var again = new ShellView { DataContext = model };
+        window.Content = again;
+        Pump();
+
+        Assert.That(again.GetVisualDescendants().OfType<ImportSheetView>().Any(sheet => sheet.IsEffectivelyVisible), Is.True);
+        Assert.That(again.HandleBack(), Is.True);
+        Pump();
+        Assert.That(model.ImportStatus.Sheet.IsOpen, Is.False);
     }
 
     [AvaloniaTest]

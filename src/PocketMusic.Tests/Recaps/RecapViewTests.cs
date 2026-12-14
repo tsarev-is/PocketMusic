@@ -469,7 +469,7 @@ public sealed class RecapViewTests
         }
 
         rig.Make(RecapKind.Month);
-        using var source = new LibraryHomeSource(new(library.Database), new NoContinue(), rig.Shell.Favorites, library.Events, library.Thumbnails, library.Writer, rig.Store);
+        using var source = new LibraryHomeSource(new(library.Database), new NoContinue(), rig.Shell.Favorites, new(library.Database), library.Events, library.Thumbnails, library.Writer, rig.Store);
         using var model = new HomeViewModel(source, rig.Shell.Navigator);
         var window = DesignTestApp.Show(new HomeView(model));
         try

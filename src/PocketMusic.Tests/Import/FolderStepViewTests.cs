@@ -7,6 +7,7 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Import;
@@ -59,6 +60,72 @@ public sealed class FolderStepViewTests
     }
 
     [AvaloniaTest]
+    public void FirstRun_TheQuestionSaysWhatTheSearchDoes_AndItsButtonsAreOneWidth()
+    {
+        var (step, view, _) = Show(new PhoneMusicStub { Granted = false });
+        PumpUntil(() => step.AwaitingSearch && step.IsVisible);
+        Pump();
+        var find = view.FindControl<Button>("FindMusicButton")!;
+        var skip = view.FindControl<Button>("SkipButton")!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(view.FindControl<TextBlock>("SearchHintText")!.IsEffectivelyVisible, Is.True);
+            Assert.That(Text(view, "SearchHintText"), Does.Contain("вне коллекции").And.Contain("если пропустить"));
+            Assert.That(find.Bounds.Width, Is.EqualTo(skip.Bounds.Width).And.GreaterThan(300));
+            Assert.That(Math.Abs(view.FindControl<StackPanel>("Step")!.Bounds.Center.Y - view.Bounds.Center.Y), Is.LessThan(2),
+                "in the middle, like the first step");
+        });
+
+        step.FindMusicCommand.Execute(null);
+        PumpUntil(() => step.ReadDenied);
+        Pump();
+        Assert.That(view.FindControl<TextBlock>("SearchHintText")!.IsEffectivelyVisible, Is.False);
+        Assert.That(view.FindControl<Button>("AddFilesButton")!.Bounds.Width, Is.EqualTo(skip.Bounds.Width));
+    }
+
+    [AvaloniaTest]
+    public void FirstRun_AFailedSearch_IsNotRememberedAndCanBeTriedAgain()
+    {
+        Put("Download/Music", 2);
+        var phone = new BrokenOncePhone(Directory.GetFiles(Path.Combine(_phone, "Download", "Music")));
+        var (step, view, _) = Show(phone);
+        PumpUntil(() => step.IsVisible);
+        step.FindMusicCommand.Execute(null);
+        PumpUntil(() => !step.IsSearching);
+        Pump();
+        var error = view.GetVisualDescendants().OfType<ErrorState>().Single();
+        var failed = (step.IsVisible, step.SearchFailed, error.IsEffectivelyVisible, step.ShowNothingFound, IsDone());
+
+        var retry = error.GetVisualDescendants().OfType<Button>().Single();
+        retry.Command!.Execute(null);
+        PumpUntil(() => step.AwaitingSearch || step.Folders.Count > 0);
+        step.FindMusicCommand.Execute(null);
+        PumpUntil(() => step.Folders.Count > 0 && !step.IsSearching);
+        Pump();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failed, Is.EqualTo((true, true, true, false, false)), "the step stays and the answer is not stored");
+            Assert.That(step.Folders, Has.Count.EqualTo(1));
+            Assert.That(error.IsEffectivelyVisible, Is.False);
+            Assert.That(IsDone(), Is.False);
+        });
+    }
+
+    private sealed class BrokenOncePhone(string[] files) : IPhoneMusic
+    {
+        private int _queries;
+
+        public Task<bool> RequestReadAsync() => Task.FromResult(true);
+
+        public IReadOnlyList<FoundFile> Query(CancellationToken token) =>
+            _queries++ == 0 ? throw new InvalidOperationException("The media index does not answer.") : [.. files.Select(path => new FoundFile(path, 10))];
+
+        public Task<IReadOnlySet<string>?> DeleteAsync(IReadOnlyList<string> paths) => Task.FromResult<IReadOnlySet<string>?>(null);
+    }
+
+    [AvaloniaTest]
     public void FirstRun_SearchesThenListsTheFoldersWithCountsAndChoices()
     {
         Put("Download/Music", 3);
@@ -73,8 +140,7 @@ public sealed class FolderStepViewTests
             Assert.That(step.Folders.Select(f => f.Folder.FileCount).Order().ToArray(), Is.EqualTo(new[] { 2, 3 }));
             Assert.That(step.Folders.Select(f => f.Line).Order(), Has.All.Contain("файл"));
             Assert.That(Text(view, "TitleText"), Is.EqualTo("Где музыка"));
-            Assert.That(view.FindControl<TextBlock>("SearchingText")!.Text, Is.EqualTo("Ищем музыку на телефоне…"));
-            Assert.That(view.FindControl<StackPanel>("SearchPanel")!.IsEffectivelyVisible, Is.False, "the search is over");
+            Assert.That(view.FindControl<ProgressIndicator>("SearchProgress")!.IsEffectivelyVisible, Is.False, "the search is over");
             Assert.That(Buttons(view, "MoveButton").Select(b => b.Content), Is.All.EqualTo("Перенести в коллекцию"));
             Assert.That(Buttons(view, "CopyButton").Select(b => b.Content), Is.All.EqualTo("Скопировать в коллекцию"));
             Assert.That(view.FindControl<Button>("SkipButton")!.Content, Is.EqualTo("Пропустить"));
@@ -352,7 +418,7 @@ public sealed class FolderStepViewTests
         Assert.Multiple(() =>
         {
             Assert.That(shown.Single(), Is.EqualTo((true, true)));
-            Assert.That(view.FindControl<TextBlock>("SearchingText")!.Text, Is.EqualTo("Ищем музыку на телефоне…"));
+            Assert.That(Avalonia.Automation.AutomationProperties.GetName(view.FindControl<ProgressIndicator>("SearchProgress")!), Is.EqualTo("Ищем музыку на телефоне…"));
         });
     }
 

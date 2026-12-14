@@ -2,6 +2,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Recaps;
 
@@ -118,6 +119,7 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     private readonly ShellQueries _queries;
     private readonly IContinueProvider _continue;
     private readonly IFavoritesService _favorites;
+    private readonly ILibraryListSource<ListRow> _favoriteTracks;
     private readonly LibraryEvents _events;
     private readonly IArtworkProvider _artwork;
     private readonly LibraryDbWriter? _writer;
@@ -136,6 +138,9 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     /// <param name="favorites">
     /// The favorites.
     /// </param>
+    /// <param name="catalogue">
+    /// The lists of the library, for the number of favorites.
+    /// </param>
     /// <param name="events">
     /// Library changes.
     /// </param>
@@ -148,12 +153,13 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
     /// <param name="recaps">
     /// The recaps of months and years.
     /// </param>
-    public LibraryHomeSource(ShellQueries queries, IContinueProvider continueProvider, IFavoritesService favorites, LibraryEvents events,
+    public LibraryHomeSource(ShellQueries queries, IContinueProvider continueProvider, IFavoritesService favorites, LibraryCatalogue catalogue, LibraryEvents events,
         IArtworkProvider artwork, LibraryDbWriter? writer = null, RecapStore? recaps = null)
     {
         _queries = queries;
         _continue = continueProvider;
         _favorites = favorites;
+        _favoriteTracks = catalogue.List(new(Section.Tracks, new(ListSort.Liked, true), Favorites: true));
         _events = events;
         _artwork = artwork;
         _writer = writer;
@@ -189,9 +195,9 @@ public sealed class LibraryHomeSource : IHomeSource, IDisposable
         if (sectionReady is not null)
             sectionReady(await SnapshotAsync().ConfigureAwait(false));
         await _favorites.EnsureLoadedAsync().ConfigureAwait(false);
-        var favorites = await _favorites.GetFavoriteTracksAsync().ConfigureAwait(false);
+        var favorites = await _favoriteTracks.CountAsync().ConfigureAwait(false);
         var recaps = _recaps is null ? [] : await _recaps.ShelfAsync().ConfigureAwait(false);
-        return new(await count.ConfigureAwait(false), await resume.ConfigureAwait(false), await recent.ConfigureAwait(false), favorites.Count)
+        return new(await count.ConfigureAwait(false), await resume.ConfigureAwait(false), await recent.ConfigureAwait(false), favorites)
         { HasPlayable = await playable.ConfigureAwait(false), Recaps = recaps };
 
         async Task<HomeSnapshot> SnapshotAsync() => new(

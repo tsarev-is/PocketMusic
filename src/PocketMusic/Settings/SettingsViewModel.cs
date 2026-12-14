@@ -92,7 +92,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// <returns>
     /// A task that completes when the waiting downloads follow.
     /// </returns>
-    public Task ToggleSoundCloudAsync() => downloads?.SetSoundCloudAsync(!SoundCloudEnabled) ?? Task.CompletedTask;
+    public Task ToggleSoundCloudAsync() => ToggleAsync(d => d.SetSoundCloudAsync(!SoundCloudEnabled));
 
     /// <summary>
     /// Whether the downloads of every source wait for Wi-Fi.
@@ -105,7 +105,11 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// <returns>
     /// A task that completes when the downloads follow.
     /// </returns>
-    public Task ToggleWifiOnlyAsync() => downloads?.SetWifiOnlyAsync(!WifiOnly) ?? Task.CompletedTask;
+    public Task ToggleWifiOnlyAsync() => ToggleAsync(d => d.SetWifiOnlyAsync(!WifiOnly));
+
+    // The preference is stored first and the downloads follow it: when that part fails the owner is told, and the switch shows what is stored.
+    private Task ToggleAsync(Func<Core.Acquisition.DownloadCoordinator, Task> change) =>
+        downloads is { } coordinator ? GuardAsync(() => change(coordinator)) : Task.CompletedTask;
 
     /// <summary>
     /// Reads the state of SoundCloud for its row.
@@ -133,7 +137,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// <summary>
     /// Changes the shared YouTube preference and updates waiting jobs.
     /// </summary>
-    public Task ToggleYouTubeAsync() => downloads?.SetYouTubeAsync(!YouTubeEnabled) ?? Task.CompletedTask;
+    public Task ToggleYouTubeAsync() => ToggleAsync(d => d.SetYouTubeAsync(!YouTubeEnabled));
     /// <summary>
     /// Reads the source outcomes for the settings row.
     /// </summary>
@@ -228,16 +232,14 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     }
 
     internal bool BandcampEnabled => downloads?.BandcampEnabled ?? true;
-    internal async Task ToggleBandcampAsync()
+    internal Task ToggleBandcampAsync() => ToggleAsync(async coordinator =>
     {
-        if (downloads is null)
-            return;
         var enabled = !BandcampEnabled;
-        await downloads.SetBandcampAsync(enabled).ConfigureAwait(true);
+        await coordinator.SetBandcampAsync(enabled).ConfigureAwait(true);
         if (!enabled && preview is { } activePreview && (activePreview.Playing?.Raw.Source == SourceIds.Bandcamp ||
             activePreview.PendingRef?.StartsWith(SourceIds.Bandcamp + ":", StringComparison.Ordinal) == true))
             await activePreview.CloseAsync().ConfigureAwait(true);
-    }
+    });
 
     internal string? BandcampStatus => !BandcampEnabled ? null : network?.IsConnected == false ? Strings.Settings_BandcampNoNetwork : bandcamp?.Failure switch
     {
@@ -500,12 +502,17 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         var request = ++_usageRequest;
         await GuardAsync(async () =>
         {
-            var result = await new DelayedLoading(clock).RunAsync(storage.ReadUsageAsync(), showing =>
+            void ShowLoading(bool showing)
             {
                 if (request != _usageRequest) return;
                 IsUsageLoading = showing && Usage is null;
                 OnPropertyChanged(nameof(IsUsageLoading));
-            });
+            }
+
+            StorageUsage result;
+            try { result = await new DelayedLoading(clock).RunAsync(storage.ReadUsageAsync(), ShowLoading); }
+            // A read that ended before its placeholder was due still takes away the one of the slower read it replaced.
+            finally { if (IsUsageLoading) ShowLoading(false); }
             if (request != _usageRequest) return;
             Usage = result;
             OnPropertyChanged(nameof(Usage));
@@ -520,12 +527,16 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         var request = ++_cacheRequest;
         await GuardAsync(async () =>
         {
-            var result = await new DelayedLoading(clock).RunAsync(storage.ReadCacheAsync(), showing =>
+            void ShowLoading(bool showing)
             {
                 if (request != _cacheRequest) return;
                 IsCacheLoading = showing && CacheBytes is null;
                 OnPropertyChanged(nameof(IsCacheLoading));
-            });
+            }
+
+            long result;
+            try { result = await new DelayedLoading(clock).RunAsync(storage.ReadCacheAsync(), ShowLoading); }
+            finally { if (IsCacheLoading) ShowLoading(false); }
             if (request != _cacheRequest) return;
             CacheBytes = result;
             OnPropertyChanged(nameof(CacheBytes));

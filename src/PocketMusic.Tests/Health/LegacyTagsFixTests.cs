@@ -207,6 +207,35 @@ public sealed class LegacyTagsFixTests
         Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original), "the copy before the write was kept through the restart");
     }
 
+    [Test]
+    public async Task UndoThatIsNoLongerOffered_DeletesTheCopies_ButNotOfAFileTheIndexHasNotCaughtUpWith()
+    {
+        var (settled, _) = await AddAsync("cp1251-id3v23.mp3");
+        var (open, _) = await AddAsync("cp1251-id3v1.mp3");
+        var result = await Fix().FixAsync([settled, open]);
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE legacy_tags_fix SET state = 'writing' WHERE file_id = @f", ("@f", open)));
+        var backups = Path.Combine(_library.Root, "no-backup", "legacy-tags");
+
+        result.Undo.Dispose();
+
+        Assert.That(() => _library.Count("SELECT count(*) FROM legacy_tags_fix"), Is.EqualTo(1).After(5000, 20));
+        Assert.That(() => Directory.GetFiles(backups).Select(Path.GetFileName), Is.EqualTo(new[] { open + ".mp3" }).After(5000, 20));
+    }
+
+    [Test]
+    public async Task CopiesOfAProcessThatEnded_AreDeletedAtAStart_WhenTheyAreOld()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        await Fix().FixAsync([fileId]);
+        await Fix().RecoverAsync();
+        Assert.That(_library.Count("SELECT count(*) FROM legacy_tags_fix"), Is.EqualTo(1), "a fresh copy stays");
+
+        _library.Time.Advance(TimeSpan.FromDays(2));
+        await Fix().RecoverAsync();
+
+        AssertNoCopies(path);
+    }
+
     private void AssertNoCopies(string path)
     {
         Assert.That(Directory.GetFiles(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }), "no hidden copy is left");

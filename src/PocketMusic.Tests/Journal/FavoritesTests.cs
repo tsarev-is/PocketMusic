@@ -273,10 +273,17 @@ public sealed class FavoritesTests
         var list = await _favorites.GetFavoriteTracksAsync();
         Assert.That(list.Select(r => r.Track.Id), Is.EqualTo(new[] { t3, t1 }));
 
+        // «Главная» counts the same tracks without reading them.
+        using var home = new PocketMusic.Home.LibraryHomeSource(new(_library.Database), new NoContinue(), new PocketMusic.Tests.Shell.MemoryFavorites(),
+            new(_library.Database), _library.Events, _library.Thumbnails);
+        async Task CountedAsync() => Assert.That((await home.LoadAsync()).FavoritesCount, Is.EqualTo((await _favorites.GetFavoriteTracksAsync()).Count));
+        await CountedAsync();
+
         // Mark t1's file missing -> Favorites falls back to t2 (the available edition of the same recording)!
         await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state = 'missing' WHERE path = @p", ("@p", p1)));
         var fallbackList = await _favorites.GetFavoriteTracksAsync();
         Assert.That(fallbackList.Select(r => r.Track.Id), Is.EqualTo(new[] { t3, t2 }));
+        await CountedAsync();
 
         // Restore t1's file -> context track t1 is chosen again.
         await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state = 'published' WHERE path = @p", ("@p", p1)));
@@ -284,6 +291,7 @@ public sealed class FavoritesTests
         // Trash t3 -> disappears from Favorites, ♥ stays; restore t3 -> returns to its original #1 spot!
         await _library.Commands.TrashTracksAsync([t3]);
         var whileTrashed = await _favorites.GetFavoriteTracksAsync();
+        await CountedAsync();
         Assert.Multiple(() =>
         {
             Assert.That(whileTrashed.Select(r => r.Track.Id), Is.EqualTo(new[] { t1 }));
@@ -297,6 +305,7 @@ public sealed class FavoritesTests
         // Hide t3 -> omitted from Favorites while hidden, ♥ preserved.
         await _library.Commands.HideTracksAsync([t3]);
         Assert.That((await _favorites.GetFavoriteTracksAsync()).Select(r => r.Track.Id), Is.EqualTo(new[] { t1 }));
+        await CountedAsync();
         Assert.That(_favorites.IsTrackFavorite(t3), Is.True);
     }
 
@@ -763,5 +772,16 @@ public sealed class FavoritesTests
         public List<string> Messages { get; } = [];
 
         public void Announce(string message) => Messages.Add(message);
+    }
+
+    private sealed class NoContinue : PocketMusic.Core.Playback.Journal.IContinueProvider
+    {
+        public IReadOnlyList<PocketMusic.Core.Playback.Journal.ContinueItem> Items => [];
+
+        public event EventHandler<IReadOnlyList<PocketMusic.Core.Playback.Journal.ContinueItem>>? Changed { add { } remove { } }
+
+        public Task<IReadOnlyList<PocketMusic.Core.Playback.Journal.ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default) => Task.FromResult(Items);
+
+        public Task<bool> ResumeAsync(PocketMusic.Core.Playback.Journal.ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 }

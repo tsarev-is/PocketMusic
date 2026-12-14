@@ -41,12 +41,13 @@ public sealed partial class HomeView : Grid
     private readonly PointerInteraction _recentInteraction;
     private readonly RecentAlbumOrder _recentOrder = new();
     private IReadOnlyList<RecentAlbum> _shownRecent = [];
-    private readonly Dictionary<(RecentAlbum Album, bool New, bool Large), AlbumCard> _recentCards = [];
+    private readonly Dictionary<(RecentAlbum Album, bool New, bool Large), Covered<AlbumCard>> _recentCards = [];
     private IReadOnlyList<ContinueItem> _shownContinue = [];
     private List<ResumeTile> _resumeTiles = [];
     private string? _favoritesText;
     private IReadOnlyList<RecapSummary> _shownRecaps = [];
     private bool? _recentPending, _continuePending;
+    private bool _recentFailed;
     private bool _refreshRecentAfterRelease;
     private double _lastOffset;
     private bool _refreshWhenVisible;
@@ -248,7 +249,7 @@ public sealed partial class HomeView : Grid
                 _shownContinue = snapshot.Continue;
                 if (snapshot.ContinuePending)
                 {
-                    _resumeTiles = [];
+                    UpdateContinue([]);
                     _continueTiles.Children.Clear();
                     for (int i = 0; i < _model.ContinueSkeletons; i++)
                         _continueTiles.Children.Add(new Skeleton { Height = 56, Margin = new Thickness(0, 0, 8, 8), IsHitTestVisible = false });
@@ -272,6 +273,7 @@ public sealed partial class HomeView : Grid
                 AutomationProperties.SetName(_favorites, text);
             }
         }
+        if (_recentFailed != (_model.Slot(HomeSection.Recent).State == SlotState.Error)) UpdateRecent(snapshot);
         if (!_recentInteraction.IsActive)
             _recent.IsVisible = ShowRecent();
         PrepareShelves();
@@ -289,11 +291,15 @@ public sealed partial class HomeView : Grid
             _refreshRecentAfterRelease = true;
             return;
         }
-        if (_recentPending != snapshot.RecentPending || !snapshot.Recent.SequenceEqual(_shownRecent))
+        var failed = _model.Slot(HomeSection.Recent).State == SlotState.Error;
+        if (_recentFailed != failed || _recentPending != snapshot.RecentPending || !snapshot.Recent.SequenceEqual(_shownRecent))
         {
+            _recentFailed = failed;
             _recentPending = snapshot.RecentPending;
             _shownRecent = snapshot.Recent;
-            if (snapshot.RecentPending)
+            if (failed)
+                _recent.SetItems([new ShelfHint(Strings.Stats_ReadFailed, Strings.Retry, () => _ = _model.RefreshAsync())]);
+            else if (snapshot.RecentPending)
                 _recent.SetItems(Enumerable.Range(0, _model.RecentSkeletons).Select(_ => new Skeleton
                 {
                     Width = _model.RecentSkeletons == 1 ? double.NaN : 144,
@@ -326,7 +332,7 @@ public sealed partial class HomeView : Grid
     private bool ShowRecent() => _model.Slot(HomeSection.Recent).State switch
     {
         SlotState.Loading => _model.RecentSkeletons > 0,
-        SlotState.Data => true,
+        SlotState.Data or SlotState.Error => true,
         _ => false,
     };
 
@@ -334,17 +340,24 @@ public sealed partial class HomeView : Grid
     private void UpdateRecentCards(IReadOnlyList<RecentAlbum> albums)
     {
         var now = (Ui.Service<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
-        var cards = _recentOrder.Arrange(albums, album => album.Id).Select(album =>
-        {
-            var key = (album with { AddedAt = 0 }, TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), now), _large);
-            return (Key: key, Card: _recentCards.Remove(key, out var card) ? card : RecentCard(album));
-        }).ToList();
-        _recentCards.Clear();
-        foreach (var (key, card) in cards) _recentCards[key] = card;
-        _recent.SetItems(cards.Select(card => card.Card));
+        SetCards(_recent, _recentCards, _recentOrder.Arrange(albums, album => album.Id), RecentCard,
+            album => (album with { AddedAt = 0 }, TrackBadges.IsNew(DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), now), _large));
     }
 
-    private AlbumCard RecentCard(RecentAlbum album)
+    /// <summary>
+    /// Shows cards with covers on a shelf: a card stays while its key is there, the cover of a card that left is released.
+    /// </summary>
+    private static void SetCards<TItem, TKey, TCard>(Shelf shelf, Dictionary<TKey, Covered<TCard>> shown, IEnumerable<TItem> items,
+        Func<TItem, Covered<TCard>> make, Func<TItem, TKey> keyOf) where TKey : notnull where TCard : Control
+    {
+        var next = items.Select(item => keyOf(item) is var key && shown.Remove(key, out var card) ? (Key: key, Card: card) : (Key: key, Card: make(item))).ToList();
+        shelf.SetItems(next.Select(item => item.Card.Card));
+        foreach (var left in shown.Values) left.Cover.Dispose();
+        shown.Clear();
+        foreach (var (key, card) in next) shown[key] = card;
+    }
+
+    private Covered<AlbumCard> RecentCard(RecentAlbum album)
     {
         var clock = Ui.Service<TimeProvider>() ?? TimeProvider.System;
         var card = new AlbumCard(album.Title, album.AlbumArtist, DateTimeOffset.FromUnixTimeMilliseconds(album.AddedAt), clock);
@@ -354,8 +367,14 @@ public sealed partial class HomeView : Grid
         card.Cover.Fallback = ArtworkPlaceholders.ForRelease(album.Id);
         card.Click += (_, _) => _model.OpenAlbum(album);
         if (_model.HasAlbumMenu) card.MenuRequested += () => _model.ShowAlbumMenu(album);
-        if (album.ArtworkId is { } artwork) _ = LoadAsync(card.Cover, artwork);
-        return card;
+        return Cover(card, card.Cover, album.ArtworkId);
+    }
+
+    private Covered<TCard> Cover<TCard>(TCard card, Artwork target, long? artwork) where TCard : Control
+    {
+        var cover = new OwnedCover(target, ReadCoverAsync);
+        cover.Show(artwork);
+        return new(card, cover);
     }
 
     // A tile stays while its object is on the shelf: a new one would show the placeholder until its cover is decoded again.
@@ -364,46 +383,32 @@ public sealed partial class HomeView : Grid
         var tiles = items.Select(item =>
         {
             var tile = _resumeTiles.Find(shown => shown.Target == item.Target && shown.Title == item.Title && shown.Large == _large)
-                ?? new ResumeTile(item.Target, item.Title, _large, Tile(item));
+                ?? NewTile(item);
             UpdateCover(tile, item);
             return tile;
         }).ToList();
+        var left = _resumeTiles.Except(tiles).ToList();
         _resumeTiles = tiles;
-        if (_continueTiles.Children.SequenceEqual(tiles.Select(tile => tile.View))) return;
-        _continueTiles.Children.Clear();
-        _continueTiles.Children.AddRange(tiles.Select(tile => tile.View));
+        _continueTiles.Children.Arrange(tiles.Select(tile => tile.View).ToList());
+        foreach (var tile in left) tile.Cover.Dispose();
     }
 
-    private void UpdateCover(ResumeTile tile, ContinueItem item)
+    private ResumeTile NewTile(ContinueItem item)
     {
-        var cover = tile.View.Cover;
-        cover.Fallback = item.ObjectType switch
+        var view = Tile(item);
+        return new(item.Target, item.Title, _large, view, new(view.Cover, ReadCoverAsync));
+    }
+
+    private static void UpdateCover(ResumeTile tile, ContinueItem item)
+    {
+        tile.View.Cover.Fallback = item.ObjectType switch
         {
             ResumeObjectType.Album => ArtworkPlaceholders.ForRelease(item.ObjectId),
             ResumeObjectType.Playlist => PlaceholderArt.Playlist,
             _ => ArtworkPlaceholders.ForTrack(item.TrackId, null),
         };
 
-        // A cover that could not be read is tried again.
-        if (tile.ArtworkId == item.ArtworkId && (cover.Source is not null || tile.Loading)) return;
-        tile.ArtworkId = item.ArtworkId;
-        if (item.ArtworkId is { } artwork) _ = LoadAsync(tile, artwork);
-        else cover.Source = null;
-    }
-
-    // The old cover stays until the new one is ready.
-    private async Task LoadAsync(ResumeTile tile, long artworkId)
-    {
-        tile.Loading = true;
-        var bitmap = await ReadCoverAsync(artworkId);
-        if (tile.ArtworkId != artworkId)
-        {
-            bitmap?.Dispose();
-            return;
-        }
-
-        tile.Loading = false;
-        tile.View.Cover.Source = bitmap;
+        tile.Cover.Show(item.ArtworkId);
     }
 
     private ContinueTile Tile(ContinueItem item)
@@ -428,11 +433,6 @@ public sealed partial class HomeView : Grid
         return tile;
     }
 
-    private async Task LoadAsync(Artwork target, long artworkId)
-    {
-        if (await ReadCoverAsync(artworkId) is { } bitmap) target.Source = bitmap;
-    }
-
     private async Task<Bitmap?> ReadCoverAsync(long artworkId)
     {
         try
@@ -450,15 +450,9 @@ public sealed partial class HomeView : Grid
         }
     }
 
-    private sealed class ResumeTile(ContinueObjectRef target, string title, bool large, ContinueTile view)
-    {
-        internal ContinueObjectRef Target { get; } = target;
-        internal string Title { get; } = title;
-        internal bool Large { get; } = large;
-        internal ContinueTile View { get; } = view;
-        internal long? ArtworkId { get; set; }
-        internal bool Loading { get; set; }
-    }
+    private sealed record Covered<TCard>(TCard Card, OwnedCover Cover);
+
+    private sealed record ResumeTile(ContinueObjectRef Target, string Title, bool Large, ContinueTile View, OwnedCover Cover);
 
     private sealed class ScaleObserver(HomeView view) : IObserver<object?>
     {

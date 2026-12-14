@@ -4,7 +4,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Shell;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 
@@ -17,6 +19,7 @@ public partial class RestoreView : UserControl
 {
     private readonly SheetHost _sheets = new();
     private RestoreViewModel? _viewModel;
+    private BottomSheet? _sheet;
     private TextBox? _password;
     private TextBlock? _passwordError;
     private TextBlock? _historyWarning;
@@ -36,6 +39,10 @@ public partial class RestoreView : UserControl
         Content = null;
         _sheets.Page = Page;
         Content = _sheets;
+        _sheets.Closed += SheetClosed;
+
+        // The view model outlives the view: a recreated activity shows the same state again, the view before it is let go.
+        ViewLifetime.While(this, Connect, Disconnect);
     }
 
     /// <summary>
@@ -52,15 +59,34 @@ public partial class RestoreView : UserControl
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
+        if (this.IsAttachedToVisualTree())
+        {
+            Disconnect();
+            Connect();
+        }
+    }
+
+    private void Connect()
+    {
+        _viewModel = DataContext as RestoreViewModel;
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        _viewModel.PropertyChanged += OnViewModelChanged;
+        ShowProgress();
+
+        // The sheet host under this view is in the tree only after it.
+        Dispatcher.UIThread.Post(SyncPasswordSheet);
+    }
+
+    private void Disconnect()
+    {
         if (_viewModel is not null)
         {
             _viewModel.PropertyChanged -= OnViewModelChanged;
-        }
-
-        _viewModel = DataContext as RestoreViewModel;
-        if (_viewModel is not null)
-        {
-            _viewModel.PropertyChanged += OnViewModelChanged;
+            _viewModel = null;
         }
     }
 
@@ -80,15 +106,10 @@ public partial class RestoreView : UserControl
         switch (e.PropertyName)
         {
             case nameof(RestoreViewModel.IsPasswordSheetOpen):
-                if (_viewModel!.IsPasswordSheetOpen)
-                {
-                    ShowPasswordSheet();
-                }
-                else
-                {
-                    _sheets.TryCloseTop();
-                }
-
+                SyncPasswordSheet();
+                break;
+            case nameof(RestoreViewModel.ProgressText):
+                ShowProgress();
                 break;
             case nameof(RestoreViewModel.PasswordError):
                 if (_passwordError is not null)
@@ -113,6 +134,46 @@ public partial class RestoreView : UserControl
         }
     }
 
+    private void ShowProgress()
+    {
+        if (_viewModel?.ProgressText is { } stage)
+        {
+            Progress.ReportFraction(stage, null);
+        }
+    }
+
+    private void SyncPasswordSheet()
+    {
+        if (_viewModel?.IsPasswordSheetOpen == true)
+        {
+            if (_sheet is null) ShowPasswordSheet();
+        }
+        else if (_sheet is not null)
+        {
+            _sheets.TryCloseTop();
+        }
+    }
+
+    // The sheet can also be closed by a touch beside it or a swipe: the view model has to know, or the next question stays unseen.
+    private void SheetClosed(BottomSheet closed)
+    {
+        if (closed != _sheet)
+        {
+            return;
+        }
+
+        _password!.Text = string.Empty;
+        _sheet = null;
+        _password = null;
+        _passwordError = null;
+        _historyWarning = null;
+        _withoutHistory = null;
+        if (_viewModel?.IsPasswordSheetOpen == true)
+        {
+            _viewModel.CancelPasswordCommand.Execute(null);
+        }
+    }
+
     private void ShowPasswordSheet()
     {
         var viewModel = _viewModel!;
@@ -133,7 +194,7 @@ public partial class RestoreView : UserControl
         var submit = new Button { Content = DataSafetyTexts.Restore, HorizontalAlignment = HorizontalAlignment.Stretch };
         submit.Classes.Add("primary");
         AutomationProperties.SetName(submit, DataSafetyTexts.Restore);
-        submit.Click += (_, _) => viewModel.SubmitPasswordCommand.Execute(_password.Text);
+        submit.Click += (_, _) => viewModel.SubmitPasswordCommand.Execute(_password?.Text);
         var withoutHistory = new Button { Content = DataSafetyTexts.RestoreWithoutHistory, HorizontalAlignment = HorizontalAlignment.Stretch };
         withoutHistory.Classes.Add("secondary");
         AutomationProperties.SetName(withoutHistory, DataSafetyTexts.RestoreWithoutHistory);
@@ -148,9 +209,8 @@ public partial class RestoreView : UserControl
         footer.Children.Add(withoutHistory);
         footer.Children.Add(cancel);
 
-        var sheet = new BottomSheet(header, body, footer);
-        sheet.DismissRequested += () => viewModel.CancelPasswordCommand.Execute(null);
-        _sheets.Show(sheet, RestoreButton);
+        _sheet = new BottomSheet(header, body, footer);
+        _sheets.Show(_sheet, RestoreButton);
         ApplyHistoryWarning();
     }
 

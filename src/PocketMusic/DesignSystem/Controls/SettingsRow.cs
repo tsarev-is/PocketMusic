@@ -427,17 +427,6 @@ public sealed class SettingsRow : Grid
             : [CreatePeerForElement(row._content), CreatePeerForElement(row._action)];
     }
 
-    private sealed class RowInfo : Border
-    {
-        protected override AutomationPeer OnCreateAutomationPeer() => new RowInfoPeer(this);
-    }
-
-    private sealed class RowInfoPeer(Control owner) : ControlAutomationPeer(owner)
-    {
-        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Text;
-        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => [];
-    }
-
     private sealed class SwitchMark : Border
     {
         private readonly Border _thumb = new() { Width = 18, Height = 18, CornerRadius = new(9) };

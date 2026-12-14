@@ -547,7 +547,9 @@ internal sealed class FakeHomeSource : IHomeSource
 
     public event EventHandler? Changed;
 
-    public Task<HomeSnapshot> LoadAsync() => Pending?.Task ?? Task.FromResult(Snapshot);
+    public Exception? Failure { get; set; }
+
+    public Task<HomeSnapshot> LoadAsync() => Failure is { } failure ? Task.FromException<HomeSnapshot>(failure) : Pending?.Task ?? Task.FromResult(Snapshot);
 
     public Task<HomeSnapshot> LoadAsync(Action<HomeSnapshot> sectionReady)
     {
