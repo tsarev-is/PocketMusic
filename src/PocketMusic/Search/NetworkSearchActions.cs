@@ -187,31 +187,6 @@ public sealed class NetworkSearchActions : IDisposable
             or SourceIds.Soulseek;
 
     /// <summary>
-    /// Downloads an album or a playlist of SoundCloud by its address, through the shared pipeline of links: the same choice of the stream,
-    /// the same check of the whole track and the same provenance as a track from the search.
-    /// </summary>
-    /// <param name="result">
-    /// The album or the playlist.
-    /// </param>
-    /// <returns>
-    /// A task that completes when the job is in the queue.
-    /// </returns>
-    public async Task DownloadCollectionAsync(Core.Sources.RawResult result)
-    {
-        if (!_downloads.SoundCloudEnabled)
-        {
-            _messages.Show(new SnackbarMessage(OnlineSearchTexts.SourceOff));
-            return;
-        }
-
-        if (DownloadLinks.Parse(NetworkDownloads.UrlOf(result)) is { } link)
-        {
-            await _downloads.ReceiveLinkAsync(link).ConfigureAwait(true);
-            _messages.Show(new SnackbarMessage(OnlineSearchTexts.DownloadStarted));
-        }
-    }
-
-    /// <summary>
     /// Opens the page of a copy on the site of its source in the browser.
     /// </summary>
     /// <param name="address">

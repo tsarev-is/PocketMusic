@@ -1254,7 +1254,6 @@
   <data name="Discography.ByName" xml:space="preserve"><value>By title</value></data>
   <data name="Discography.ByYear" xml:space="preserve"><value>By year</value></data>
   <data name="Discography.Cancel" xml:space="preserve"><value>Cancel</value></data>
-  <data name="Discography.CandidatesTitle" xml:space="preserve"><value>Album sources</value></data>
   <data name="Discography.CatalogOf" xml:space="preserve"><value>{0} catalog</value></data>
   <data name="Discography.CatalogYouTubeMusic" xml:space="preserve"><value>Catalog from YouTube Music, may be incomplete</value></data>
   <data name="Discography.CatalogsOf" xml:space="preserve"><value>{0} catalogs</value></data>
@@ -1812,9 +1811,6 @@
   <data name="Search.OnlineActions" xml:space="preserve"><value>Actions</value></data>
   <data name="Search.OnlineAddToWishlist" xml:space="preserve"><value>Add to Wishlist</value></data>
   <data name="Search.OnlineAddedToWishlist" xml:space="preserve"><value>Added to Wishlist</value></data>
-  <data name="Search.OnlineAlbumNothingFits" xml:space="preserve"><value>No suitable copies of the album tracks found</value></data>
-  <data name="Search.OnlineAlbumSourcesTitle" xml:space="preserve"><value>Album sources</value></data>
-  <data name="Search.OnlineAlbumStartedWithSkipped" xml:space="preserve"><value>Download started, tracks skipped: {0}</value></data>
   <data name="Search.OnlineAlbums" xml:space="preserve"><value>Albums</value></data>
   <data name="Search.OnlineAlreadyInWishlist" xml:space="preserve"><value>Already in Wishlist</value></data>
   <data name="Search.OnlineAlreadyOwned" xml:space="preserve"><value>This track is already in the collection</value></data>
@@ -1843,7 +1839,6 @@
   <data name="Search.OnlineDiscography" xml:space="preserve"><value>Discography</value></data>
   <data name="Search.OnlineDownload" xml:space="preserve"><value>Download</value></data>
   <data name="Search.OnlineDownloadAlbum" xml:space="preserve"><value>Download album</value></data>
-  <data name="Search.OnlineDownloadPlaylist" xml:space="preserve"><value>Download playlist</value></data>
   <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Added to downloads</value></data>
   <data name="Search.OnlineDurationDiffers" xml:space="preserve"><value>duration differs</value></data>
   <data name="Search.OnlineDurationUnchecked" xml:space="preserve"><value>duration not checked</value></data>

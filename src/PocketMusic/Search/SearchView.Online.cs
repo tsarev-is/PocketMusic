@@ -5,7 +5,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
-using CommunityToolkit.Mvvm.Input;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search;
@@ -103,14 +102,14 @@ public sealed partial class SearchView
         switch (_model.OnlineState)
         {
             case OnlineScreenState.Idle:
-                _content.Children.Add(Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint));
+                _content.Children.Add(NetworkPageParts.Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint));
                 break;
             case OnlineScreenState.Hint:
-                _content.Children.Add(Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint,
+                _content.Children.Add(NetworkPageParts.Notice("OnlineHint", Icons.Search, OnlineSearchTexts.ModeFindAndDownload, OnlineSearchTexts.Hint,
                     OnlineSearchTexts.Find, () => Run(_model.SubmitAsync)));
                 break;
             case OnlineScreenState.NoNetwork:
-                _content.Children.Add(Notice("OnlineNoNetwork", Icons.CloudOff, OnlineSearchTexts.NoNetworkTitle, OnlineSearchTexts.NoNetworkText,
+                _content.Children.Add(NetworkPageParts.Notice("OnlineNoNetwork", Icons.CloudOff, OnlineSearchTexts.NoNetworkTitle, OnlineSearchTexts.NoNetworkText,
                     OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 break;
             case OnlineScreenState.Searching:
@@ -131,27 +130,27 @@ public sealed partial class SearchView
                 break;
             case OnlineScreenState.NothingFound:
                 // Each source says what it found (none), and a source that failed says so.
-                _content.Children.Add(Notice("OnlineNothingFound", Icons.Search, OnlineSearchTexts.NothingFoundTitle, OnlineSearchTexts.NothingFoundText));
+                _content.Children.Add(NetworkPageParts.Notice("OnlineNothingFound", Icons.Search, OnlineSearchTexts.NothingFoundTitle, OnlineSearchTexts.NothingFoundText));
                 AddSourcesSummary();
                 break;
             case OnlineScreenState.Unreachable:
-                _content.Children.Add(Notice("OnlineUnreachable", Icons.CloudOff, FailureTitle(OnlineSearchTexts.Unreachable, OnlineSearchTexts.SourcesDidNotRespond), "",
+                _content.Children.Add(NetworkPageParts.Notice("OnlineUnreachable", Icons.CloudOff, FailureTitle(OnlineSearchTexts.Unreachable, OnlineSearchTexts.SourcesDidNotRespond), "",
                     OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 AddSourcesSummary();
                 break;
             case OnlineScreenState.Disabled:
-                _content.Children.Add(Notice("OnlineDisabled", Icons.Block, FailureTitle(), ""));
+                _content.Children.Add(NetworkPageParts.Notice("OnlineDisabled", Icons.Block, FailureTitle(), ""));
                 AddSourcesSummary();
                 break;
             case OnlineScreenState.Broken:
-                _content.Children.Add(Notice("OnlineBroken", Icons.Error, FailureTitle(OnlineSearchTexts.Broken, OnlineSearchTexts.SourcesFailed), "",
+                _content.Children.Add(NetworkPageParts.Notice("OnlineBroken", Icons.Error, FailureTitle(OnlineSearchTexts.Broken, OnlineSearchTexts.SourcesFailed), "",
                     OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 AddSourcesSummary();
                 break;
             case OnlineScreenState.FilteredOut:
                 // The filters hide every card that came: the chips stay, so the owner sees what is chosen, and «Сбросить» clears them.
                 _content.Children.Add(OnlineFilters(_model.Online!));
-                _content.Children.Add(Notice("OnlineFilteredOut", Icons.FilterList, OnlineSearchTexts.FilteredOut, OnlineSearchTexts.FilteredOutText,
+                _content.Children.Add(NetworkPageParts.Notice("OnlineFilteredOut", Icons.FilterList, OnlineSearchTexts.FilteredOut, OnlineSearchTexts.FilteredOutText,
                     OnlineSearchTexts.FilterReset, _model.ResetFilter));
                 break;
             default:
@@ -217,23 +216,6 @@ public sealed partial class SearchView
 
         lines.IsVisible = lines.Children.Count > 0;
         return lines;
-    }
-
-    private static Control Notice(string name, string glyph, string title, string text, string? action = null, Action? click = null)
-    {
-        var state = action is null || click is null
-            ? new EmptyState(glyph, title, text) { Name = name, Margin = new Thickness(24, 40) }
-            : new EmptyState(glyph, title, text, action, new RelayCommand(click)) { Name = name, Margin = new Thickness(24, 40) };
-        foreach (var button in state.Children.OfType<Button>())
-        {
-            button.HorizontalAlignment = HorizontalAlignment.Center;
-            if (button.Content is string label)
-            {
-                AutomationProperties.SetName(button, label);
-            }
-        }
-
-        return state;
     }
 
     // The cards of the results are kept between snapshots: a card that did not change stays the same control, so a press, the
