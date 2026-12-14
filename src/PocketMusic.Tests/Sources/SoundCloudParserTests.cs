@@ -252,4 +252,16 @@ public sealed class SoundCloudOfficialityTests
         Assert.That(SoundCloudOfficiality.Label(own.Officiality), Is.EqualTo("artist_account"));
         Assert.That(SoundCloudOfficiality.Label(reupload.Officiality), Is.EqualTo("reupload"));
     }
+
+    [Test]
+    public void AnAlbumWithoutAPictureOfItsOwnShowsThatOfItsFirstTrack()
+    {
+        static string? Picture(string own) => SoundCloudParser.Playlist(System.Text.Json.JsonDocument.Parse($$"""
+            {"kind":"playlist","id":1,"title":"Album","is_album":true,"artwork_url":{{own}},"tracks":[
+              {"kind":"track","id":2,"title":"One","artwork_url":null},
+              {"kind":"track","id":3,"title":"Two","artwork_url":"https://i1.sndcdn.com/two-large.jpg"}]}
+            """).RootElement)!.ArtworkUrl;
+        Assert.That(Picture("null"), Is.EqualTo("https://i1.sndcdn.com/two-large.jpg"));
+        Assert.That(Picture("\"https://i1.sndcdn.com/own-large.jpg\""), Is.EqualTo("https://i1.sndcdn.com/own-large.jpg"));
+    }
 }

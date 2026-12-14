@@ -818,6 +818,20 @@ public sealed class DesignControlTests
     }
 
     [AvaloniaTest]
+    public void ALineOfTheGridIsAsHighAsItsOwnTallestCard()
+    {
+        var grid = new AdaptiveGridPanel { RowSpacing = 16, Children = { new Border { Height = 80 }, new Border { MinHeight = 50 }, new Border { MinHeight = 40 }, new Border { MinHeight = 40 } } };
+        var window = DesignTestApp.Show(new Border { Width = 360, Child = grid }, width: 720);
+        try
+        {
+            Assert.That(grid.Columns, Is.EqualTo(2));
+            Assert.That(grid.Children[1].Bounds.Height, Is.EqualTo(80), "the cards of one line are equally high");
+            Assert.That(grid.Children[2].Bounds, Is.EqualTo(new Rect(0, 96, 180, 40)), "the next line has no empty room");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void AppRequiresTheHostServiceProvider()
     {
         var host = App.Services;
