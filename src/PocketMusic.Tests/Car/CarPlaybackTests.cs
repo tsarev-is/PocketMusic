@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using PocketMusic.Android.Playback;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Car;
 using PocketMusic.Core.Recommendations;
@@ -278,6 +280,43 @@ public sealed class CarPlaybackTests
         found.SetResult();
         Assert.That(await first, Is.False);
         Assert.That(rig.Queue.Entries.Select(e => e.TrackId), Is.EqualTo(tracks));
+    }
+
+    [Test]
+    public void AStationOrAnEpisodeOnThePhoneSupersedesAnOlderSearch()
+    {
+        using var requests = new CarRequests();
+        var search = requests.Begin();
+        PlaybackSessionCommand.StartRadio.BeginSelection(requests);
+        Assert.That(search.IsCurrent, Is.False);
+
+        search = requests.Begin();
+        var loading = PlaybackSessionCommand.StartEpisode.BeginSelection(requests);
+        Assert.That(search.IsCurrent, Is.False);
+        PlaybackSessionCommand.Restore.BeginSelection(requests);
+        Assert.That(loading.IsCancellationRequested, Is.False, "a controller connecting makes no selection");
+        PlaybackSessionCommand.PlayContext.BeginSelection(requests);
+        Assert.That(loading.IsCancellationRequested, Is.True, "a late episode cannot replace the album");
+    }
+
+    [Test]
+    public void TheServiceDoesNotKeepCancelledRequestsAlive()
+    {
+        using var requests = new CarRequests();
+        var handle = CancelRequest(requests);
+        GC.Collect();
+        Assert.That(handle.IsAlive, Is.False);
+        GC.KeepAlive(requests);
+
+        // The token source owns its wait handle. A registration on the service lifetime would keep both alive.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference CancelRequest(CarRequests requests)
+        {
+            var turn = requests.Begin();
+            var handle = new WeakReference(turn.Token.WaitHandle);
+            requests.Supersede();
+            return handle;
+        }
     }
 
     [Test]

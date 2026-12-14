@@ -567,16 +567,21 @@ public sealed class PlaybackService : PlaybackLibraryService
         base.OnDestroy();
     }
 
-    internal Task HandleCommandAsync(PlaybackSessionCommand command, Bundle args) =>
-        WithSnapshot(() =>
+    internal Task HandleCommandAsync(PlaybackSessionCommand command, Bundle args)
+    {
+        // A cold start can await several reads. Order choices by the press, before any of them can finish.
+        var selection = command.BeginSelection(_requests);
+        return WithSnapshot(() =>
         {
+            if (selection.IsCancellationRequested)
+                return Task.CompletedTask;
             // A skip, a seek or a pause still waiting for its soft fade belongs to the queue these commands replace.
-            if (command is PlaybackSessionCommand.PlayContext or PlaybackSessionCommand.ReplaceQueue or PlaybackSessionCommand.Reset
-                or PlaybackSessionCommand.JumpTo or PlaybackSessionCommand.StartPreview or PlaybackSessionCommand.EndPreview
-                or PlaybackSessionCommand.Undo)
+            if (selection.CanBeCanceled && command != PlaybackSessionCommand.StartEpisode ||
+                command is PlaybackSessionCommand.Reset or PlaybackSessionCommand.EndPreview or PlaybackSessionCommand.Undo)
                 _fader.Drop();
-            return HandleCommandCoreAsync(command, args);
+            return HandleCommandCoreAsync(command, args, selection);
         }).Unwrap();
+    }
 
     private static PreviewItem ReadPreview(Bundle args)
     {
@@ -620,7 +625,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         };
     }
 
-    private async Task HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args)
+    private async Task HandleCommandCoreAsync(PlaybackSessionCommand command, Bundle args, CancellationToken selection)
     {
         var entry = args.GetLong("entry");
         var tracks = args.GetLongArray("tracks") ?? [];
@@ -639,7 +644,6 @@ public sealed class PlaybackService : PlaybackLibraryService
                 break;
             case PlaybackSessionCommand.PlayContext:
             case PlaybackSessionCommand.ReplaceQueue:
-                _requests.Supersede();
                 var source = new QueueSource(args.GetString("sourceType") ?? "tracks", args.GetString("sourceId"), args.GetString("sourceTitle"));
                 _engine.PlayContext(
                     new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle"), args.GetLong("positionMs"), args.GetString("originSurface"), args.GetIntArray("sourceIndices"),
@@ -672,7 +676,6 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _engine.SetAutoplay(args.GetBoolean("enabled"));
                 break;
             case PlaybackSessionCommand.Reset:
-                _requests.Supersede();
                 _engine.Reset();
                 await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
                 await _journal.FlushAsync().ConfigureAwait(false);
@@ -683,11 +686,9 @@ public sealed class PlaybackService : PlaybackLibraryService
                 Fade(SoftFadeKind.Skip, engine => engine.SkipForReaction(entry));
                 break;
             case PlaybackSessionCommand.JumpTo:
-                _requests.Supersede();
                 _engine.JumpTo(entry);
                 break;
             case PlaybackSessionCommand.StartPreview:
-                _requests.Supersede();
                 _engine.StartPreview(ReadPreview(args));
                 break;
             case PlaybackSessionCommand.ReplacePreview:
@@ -699,10 +700,19 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.StartEpisode:
                 var episodeId = args.GetString("episode");
                 var segment = (PodcastSegment)args.GetInt("segment");
-                var episodes = await _podcasts.EpisodesAsync().ConfigureAwait(false);
+                List<Episode> episodes;
+                try
+                {
+                    episodes = await _podcasts.EpisodesAsync(selection).ConfigureAwait(false);
+                }
+                catch (System.OperationCanceledException) when (selection.IsCancellationRequested)
+                {
+                    break;
+                }
                 await OnMain(() =>
                 {
-                    if (episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected && (_consents.Podcasts.Enabled || selected.Downloaded))
+                    if (!selection.IsCancellationRequested && episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected &&
+                        (_consents.Podcasts.Enabled || selected.Downloaded))
                     {
                         _fader.Drop();
                         _engine.StartEpisode(selected, EpisodeQueue.For(episodes, segment, selected.PodcastId)
