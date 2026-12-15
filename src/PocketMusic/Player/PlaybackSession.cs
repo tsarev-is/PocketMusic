@@ -42,6 +42,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     private (string Ref, string? Path)? _shownPreviewCover;
     private (string Ref, string Path)? _previewCover;
     private readonly Core.Preview.PreviewController? _previews;
+    private readonly Core.Recommendations.Editions.EditionStore? _editions;
     private (string Title, string Artist)? _pending;
     private (long? TrackId, TrackState State) _playing;
 
@@ -87,8 +88,11 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// <param name="logger">
     /// Records failed reads of track facts and artwork.
     /// </param>
+    /// <param name="editions">
+    /// The generated lists: a mix that plays is called by the number its card has.
+    /// </param>
     public PlaybackSession(IPlaybackService playback, ITrackInfoSource tracks, TimeProvider clock, LibraryEvents? events = null,
-        Core.Preview.PreviewController? previews = null, ILogger<PlaybackSession>? logger = null)
+        Core.Preview.PreviewController? previews = null, ILogger<PlaybackSession>? logger = null, Core.Recommendations.Editions.EditionStore? editions = null)
     {
         _events = events;
         _logger = logger;
@@ -96,6 +100,12 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
         if (previews is not null)
         {
             previews.PendingChanged += OnPendingPreview;
+        }
+
+        _editions = editions;
+        if (editions is not null)
+        {
+            editions.NumbersChanged += OnMixNumbers;
         }
 
         Playback = playback;
@@ -206,6 +216,11 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// Gets the queue.
     /// </summary>
     public PlaybackQueue Queue => State.Queue;
+
+    /// <summary>
+    /// Gets the numbers the mixes are called by now, for the name of a mix the queue plays.
+    /// </summary>
+    public Core.Recommendations.Editions.MixNumbers Mixes => _editions?.Numbers ?? Core.Recommendations.Editions.MixNumbers.None;
 
     /// <summary>
     /// Gets the title of the current track.
@@ -350,8 +365,15 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             _events.Changed -= OnLibraryChanged;
         }
 
+        if (_editions is not null)
+        {
+            _editions.NumbersChanged -= OnMixNumbers;
+        }
+
         _poll?.Dispose();
     }
+
+    private void OnMixNumbers() => _ = OnUi(() => OnPropertyChanged(nameof(Mixes)));
 
     // A preview pressed and looking for its stream: the players show it, loading, from the press until it plays, is cancelled or fails.
     private void OnPendingPreview() => _ = OnUi(() =>

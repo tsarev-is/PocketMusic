@@ -146,7 +146,7 @@ public sealed class EditionViewModel : ObservableObject
 
     internal EditionList List { get; }
 
-    internal int Slot => _edition?.Slot ?? _target.Slot;
+    internal int Slot => _edition?.Slot ?? _slot ?? _target.Slot;
 
     internal TimeProvider Clock => _clock;
 
@@ -163,9 +163,9 @@ public sealed class EditionViewModel : ObservableObject
     internal NetworkTrackRefusal Refusal => Network?.Refusal ?? NetworkTrackRefusal.Off;
 
     /// <summary>
-    /// The name of the list.
+    /// The name of the list. A mix is called by the number its card has: of the edition read, else as the store last knew it.
     /// </summary>
-    public string Title => List.TitleOf(Slot);
+    public string Title => List.TitleOf(_edition?.Number ?? _state?.Number ?? _store.Numbers.Of(Slot));
 
     // The line under the title: the style and the artists of a mix, the name of «Настроение недели».
     private bool HasSubtitle => List == EditionCatalog.Mix || List == EditionCatalog.WeeklyMood;

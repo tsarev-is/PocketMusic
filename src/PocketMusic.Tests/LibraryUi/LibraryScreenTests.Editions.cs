@@ -78,7 +78,7 @@ public sealed partial class LibraryScreenTests
             var library = shell.Library;
             if (soundModelOffered is { } offered)
                 collection.AddSingleton(_ => new ModelServer(library).Installer(mayDownload: offered));
-            var store = new EditionStore(library.Writer, library.Time);
+            var store = shell.Editions;
             offers.Store = store;
             var services = new PocketMusic.Core.Metadata.Outbound.ExternalServices(new HookedSettings(), library.Writer);
             shelf = new DiscoveryShelf(library.Writer, store, new AffinityStore(library.Writer, library.Time, NullLogger<AffinityStore>.Instance),
@@ -160,9 +160,10 @@ public sealed partial class LibraryScreenTests
         await using var h = StartEditions();
         await PublishAsync(EditionCatalog.Mix, Day(1), 2, MixRows(), "Рок · Pearl Jam и Земфира");
 
+        // The only mix shown is the first one, whatever its slot.
         var page = Open(h, new EditionRef(EditionCatalog.Mix.Generator, 2));
 
-        Assert.That(Texts(page), Does.Contain("Микс 2").And.Contain("Рок · Pearl Jam и Земфира"));
+        Assert.That(Texts(page), Does.Contain("Микс 1").And.Contain("Рок · Pearl Jam и Земфира").And.Not.Contain("Микс 2"));
         Assert.That(Find<TextBlock>(page, t => t.Name == "EditionInfo")!.Text, Is.EqualTo("1 марта · Обновится завтра\n "));
         Assert.That(page.GetVisualDescendants().OfType<TrackRow>().Select(r => Find<Button>(r, b => b.Name == "TrackRowInlineAction")).OfType<Button>().Select(b => AutomationProperties.GetName(b)),
             Is.Not.Empty.And.All.StartsWith("Почему этот трек"));
@@ -175,12 +176,50 @@ public sealed partial class LibraryScreenTests
         Assert.That(h.Playback.LastContext.ListRows, Is.EqualTo(Enumerable.Range(0, 15)));
         Assert.That(h.Playback.LastContext.Source, Is.EqualTo(new QueueSource("mix", "issue:1", "slot:2")));
         ShellHarness.PumpUntil(() => h.NowPlaying.SourceTarget is not null);
-        Assert.That(h.NowPlaying.PlayingFrom, Is.EqualTo("Играет из подборки „Микс 2“"));
+        Assert.That(h.NowPlaying.PlayingFrom, Is.EqualTo("Играет из подборки „Микс 1“"));
         Assert.That(h.NowPlaying.SourceTarget, Is.InstanceOf<EditionRef>());
 
         h.Click(Button(page, "Перемешать"));
         ShellHarness.PumpUntil(() => h.Playback.LastContext!.Shuffle);
         Assert.That(h.Playback.LastContext.Shuffle, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task MixesAfterAGapAreNumberedWithoutOneOnHomeOnTheirPageInThePlayerAndInTheHistory()
+    {
+        await using var h = StartEditions(home: true);
+        h.Library.Time.Advance(TimeSpan.FromHours(20));
+
+        // The second mix gathered too few tracks: its slot stays free, and the mixes after it close the gap.
+        Assert.That(await offers.Store.PublishAsync([.. new[] { 1, 3, 4 }.Select(n => new EditionDraft(EditionCatalog.Mix, n, Day(2), MixRows(n)))]), Is.True);
+        ShowHome(h);
+        ShellHarness.PumpUntil(() => Cards(h).Length == 3);
+        h.Pump();
+        var cards = Cards(h);
+        Assert.That(cards.Select(c => (((EditionState)c.Tag!).Slot, ((EditionState)c.Tag!).Title)), Is.EqualTo(new[] { (1, "Микс 1"), (3, "Микс 2"), (4, "Микс 3") }));
+        Assert.That(Texts(cards[1]), Does.Contain("Микс 2"));
+
+        h.Click(cards[1]);
+        h.View.FinishTransitions();
+        ShellHarness.PumpUntil(() => Page(h) is { } opened && Find<TrackRow>(opened, _ => true) is not null);
+        var page = Page(h);
+        Assert.That(Texts(page), Does.Contain("Микс 2").And.Not.Contain("Микс 3"));
+        h.Click(Button(page, "Играть"));
+        ShellHarness.PumpUntil(() => h.Playback.State.Queue.Current is not null);
+        var issue = ((EditionState)cards[1].Tag!).IssueId;
+        Assert.That(h.Playback.LastContext!.Source, Is.EqualTo(new QueueSource("mix", $"issue:{issue}", "slot:3")), "the queue keeps the slot");
+        ShellHarness.PumpUntil(() => h.NowPlaying.SourceTarget is not null);
+        Assert.That(h.NowPlaying.PlayingFrom, Is.EqualTo("Играет из подборки „Микс 2“"));
+
+        // A listen of the mix stands in «Недавно слушали» under its playlist, which is called so as well.
+        var origin = h.Playback.State.Queue.Current!.EffectiveOrigin;
+        var journal = new PlayEventRepository(h.Library.Writer);
+        var listen = await journal.InsertOpenAsync(new(h.Playback.State.Queue.Current.TrackId, 0, origin.SurfaceType, 1000, 0, 200000, 0,
+            origin.SurfaceType, origin.SurfaceId, "user", EventRoute.Speaker, null, null, origin.ExposureId, ListId: origin.ListId, ListRow: origin.ListRow));
+        await journal.CloseAsync(listen, 201000, 200000, 200000, PlayEndReason.Completed);
+        var history = (await actions.Catalogue.List(new(Section.History, new(ListSort.LastPlayed, true))).GetPageAsync(0)).Single(r => r.Kind == Section.Playlists);
+        Assert.That(history.Title, Is.EqualTo("Микс 2"));
+        Assert.That((await actions.ObjectAsync(new PlaylistRef(history.Id)))!.Title, Is.EqualTo("Микс 2"));
     }
 
     [AvaloniaTest]

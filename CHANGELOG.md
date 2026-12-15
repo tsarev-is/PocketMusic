@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - «Загрузки» no longer jumps after «Продолжить» of a download. While it looks for a copy or waits at the peer it stays under «Ожидают», and its row keeps its height; only a download that receives its file moves to «Активные».
 - The mark of a missing album track and the cloud of a track from the network stand in the middle of a row of two lines, level with the time, not beside the title.
+### Fixed
+
+- The mixes on «Главная» are numbered without gaps: when a mix has no edition, the ones after it move up, «Микс 1», «Микс 2», «Микс 3» instead of «Микс 1», «Микс 3», «Микс 4». The page of a mix, «Продолжить», «Играет из», «Недавно слушали» and a saved playlist call it by the same number.
 
 ## [0.17.2] - 2026-12-15
 

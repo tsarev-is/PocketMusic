@@ -508,6 +508,11 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
             FocusAfterRemove();
             _ = LoadTracksAsync();
         }
+        else if (e.PropertyName == nameof(PlaybackSession.Mixes))
+        {
+            // The heading of a mix the queue plays takes the number its card has now.
+            Rebuild();
+        }
     }
 
     // New tags or a cover of a track: the row keeps what it shows until the new facts are read.
@@ -621,7 +626,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
             if (entry.Part == QueuePart.Source && !sourceShown)
             {
                 sourceShown = true;
-                rows.Add(Header(QueueRowKind.SourceHeader, ShellTexts.FromSource(queue.Source)));
+                rows.Add(Header(QueueRowKind.SourceHeader, ShellTexts.FromSource(queue.Source, _session.Mixes)));
             }
 
             rows.Add(Track(entry, entry.Part == QueuePart.Manual ? QueueRowKind.Manual : QueueRowKind.Source, i,

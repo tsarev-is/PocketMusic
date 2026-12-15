@@ -329,14 +329,17 @@ public static class EditionTexts
     /// <param name="source">
     /// The source.
     /// </param>
+    /// <param name="mixes">
+    /// The numbers the mixes are called by now.
+    /// </param>
     /// <returns>
     /// «Моё радио», «подборки "Микс 2"», or <see langword="null"/> for a source of the owner.
     /// </returns>
-    internal static string? Source(QueueSource? source) => source switch
+    internal static string? Source(QueueSource? source, MixNumbers? mixes = null) => source switch
     {
         { Type: RecommendationSurfaces.MyRadio } => ": " + (RadioSeed.Of(source)?.Mood is { } mood ? MoodRadio(mood) : MyRadio),
         { Type: RecommendationSurfaces.Radio, Title: { Length: > 0 } title } => ": " + RadioSeed.LocalRadioTitle(title),
-        { } edition when EditionCatalog.QueueTitle(edition) is { } title => " " + Loc.Format(Strings.Editions_SourceMix, title),
+        { } edition when EditionCatalog.QueueTitle(edition, mixes) is { } title => " " + Loc.Format(Strings.Editions_SourceMix, title),
         _ => null,
     };
 }

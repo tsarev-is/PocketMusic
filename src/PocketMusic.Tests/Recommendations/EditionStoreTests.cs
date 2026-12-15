@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
@@ -343,6 +344,46 @@ public sealed class EditionStoreTests
         {
             Assert.That((await ShownMixesAsync(rig, home)).Keys, Is.EqualTo(new[] { 1 }), home ? "home" : "the list");
         }
+    }
+
+    [Test]
+    public async Task TheMixesShownAreCalledOneTwoThreeWhateverTheirSlotsAndASlotThatIsNotShownKeepsItsNumber()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var publish = await MixesAsync(rig);
+        var changes = 0;
+        rig.Store.NumbersChanged += () => changes++;
+
+        // The second mix gathered too few tracks: its slot stays free, and the ones after it close the gap.
+        var first = await publish(1, [(1, 30), (3, 30), (4, 30)]);
+        foreach (var home in new[] { true, false })
+        {
+            var states = home ? await rig.Store.HomeAsync(EditionCatalog.Mix) : (await rig.Store.StatesAsync()).Where(s => s.List == EditionCatalog.Mix).ToArray();
+            Assert.That(states.Select(s => (s.Slot, s.Title)), Is.EqualTo(new[] { (1, "Микс 1"), (3, "Микс 2"), (4, "Микс 3") }), home ? "home" : "the list");
+        }
+
+        Assert.That((changes, rig.Store.Numbers.Shown), Is.EqualTo((1, new[] { 1, 3, 4 })), "the same numbers read again change nothing");
+        var third = (await rig.Store.OpenAsync(first[3]))!;
+        Assert.That((third.Slot, third.Title, (await rig.Store.StateAsync(EditionCatalog.Mix, 3)).Title), Is.EqualTo((3, "Микс 2", "Микс 2")));
+        Assert.That(EditionCatalog.Source(third).Title, Is.EqualTo("slot:3"), "the queue keeps the slot");
+        Assert.That(EditionCatalog.QueueTitle(EditionCatalog.Source(third), rig.Store.Numbers), Is.EqualTo("Микс 2"));
+        Assert.That((await rig.Store.StateAsync(EditionCatalog.Mix, 2)).Title, Is.EqualTo("Микс 2"), "a slot that is not shown keeps its number");
+        Assert.That(await PlaylistNameAsync(third.PlaylistId!.Value), Is.EqualTo("Микс 2"));
+        Assert.That(rig.Taste.Library.Read(c => c.Scalar<string>("SELECT name FROM playlist WHERE id = @id", ("@id", third.PlaylistId))), Is.EqualTo("Микс 3"),
+            "the playlist is stored by its slot");
+
+        // Two weeks later the first mix is gone: the third one is the first now, also its edition behind «Прошлый выпуск».
+        rig.At(3, 16, 12);
+        var later = await publish(16, [(3, 30), (4, 30)]);
+        Assert.That((await rig.Store.HomeAsync(EditionCatalog.Mix)).Select(s => (s.Slot, s.Title)), Is.EqualTo(new[] { (3, "Микс 1"), (4, "Микс 2") }));
+        Assert.That(changes, Is.EqualTo(2));
+        var current = (await rig.Store.OpenAsync(later[3]))!;
+        Assert.That(current.PreviousId, Is.EqualTo(first[3]));
+        Assert.That((await rig.Store.OpenAsync(current.PreviousId!.Value))!.Title, Is.EqualTo("Микс 1"));
+        Assert.That(await PlaylistNameAsync(third.PlaylistId.Value), Is.EqualTo("Микс 1"));
+
+        async Task<string> PlaylistNameAsync(long playlist) => (await new LibraryListSource(rig.Taste.Library.Database,
+            new ListSpec(Section.Playlists, new(ListSort.Name), Playlist: playlist), rig.Taste.Library.Time).GetPageAsync(0)).Single().Title;
     }
 
     [Test]

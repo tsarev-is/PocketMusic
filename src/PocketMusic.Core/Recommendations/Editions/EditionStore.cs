@@ -30,11 +30,22 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
 
     private readonly Lock _zoneLock = new();
     private (TimeZoneInfo Zone, Task Done)? _followed;
+    private MixNumbers _numbers = MixNumbers.None;
 
     /// <summary>
     /// Raised after an edition is published or first seen, or an offer changes.
     /// </summary>
     public event Action? Changed;
+
+    /// <summary>
+    /// Raised when a reading of the mixes finds them called by other numbers than before: a mix is gone or has come back.
+    /// </summary>
+    public event Action? NumbersChanged;
+
+    /// <summary>
+    /// The numbers the mixes are called by, as the last reading of the mixes found them; every mix is called by its slot before the first one.
+    /// </summary>
+    public MixNumbers Numbers => Volatile.Read(ref _numbers);
 
     /// <summary>
     /// The time by the clock of the phone.
@@ -70,7 +81,26 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     public async Task<IReadOnlyList<EditionState>> HomeAsync(EditionList list)
     {
         await ReadyAsync(default).ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c => States(c, list, home: true)).ConfigureAwait(false);
+        return Shown(await writer.Database.ReadAsync(c => States(c, list, home: true)).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Reads the numbers the mixes are called by now, by the rule that chooses the mixes shown.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The numbers, also kept as <see cref="Numbers"/>.
+    /// </returns>
+    public async Task<MixNumbers> NumbersAsync(CancellationToken cancellationToken = default)
+    {
+        // Only reads, like OpenAsync: the feeds that ask while holding their own locks never wait for a write.
+        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var local = Local;
+        var numbers = await writer.Database.ReadAsync(c => ReadNumbers(c, local), cancellationToken).ConfigureAwait(false);
+        Remember(numbers);
+        return numbers;
     }
 
     /// <summary>
@@ -105,7 +135,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     public async Task<IReadOnlyList<EditionState>> StatesAsync(CancellationToken cancellationToken = default)
     {
         await ReadyAsync(cancellationToken).ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c => EditionCatalog.All.SelectMany(list => States(c, list)).ToArray(), cancellationToken).ConfigureAwait(false);
+        return Shown(await writer.Database.ReadAsync(c => EditionCatalog.All.SelectMany(list => States(c, list)).ToArray(), cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -126,12 +156,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     public async Task<EditionState> StateAsync(EditionList list, int slot, CancellationToken cancellationToken = default)
     {
         await ReadyAsync(cancellationToken).ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c =>
+        var (state, states) = await writer.Database.ReadAsync(c =>
         {
             var states = States(c, list);
-            return states.FirstOrDefault(s => s.Slot == slot) ??
-                new EditionState(list, slot, null, states[0].Hint ?? EditionHint.SmallCollection) { Next = states[0].Next, NextHour = states[0].NextHour, LastIssueId = LastReady(c, list, slot) };
+            return (states.FirstOrDefault(s => s.Slot == slot) ??
+                new EditionState(list, slot, null, states[0].Hint ?? EditionHint.SmallCollection) { Next = states[0].Next, NextHour = states[0].NextHour, LastIssueId = LastReady(c, list, slot) },
+                states);
         }, cancellationToken).ConfigureAwait(false);
+        Shown(states);
+        return state;
     }
 
     /// <summary>
@@ -149,7 +182,25 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     public async Task<Edition?> OpenAsync(long issueId, CancellationToken cancellationToken = default)
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c => Open(c, issueId), cancellationToken).ConfigureAwait(false);
+        var local = Local;
+        var (edition, numbers) = await writer.Database.ReadAsync(c =>
+        {
+            // A mix is called by the number of its slot among the mixes shown now, also an edition of «Прошлый выпуск».
+            var edition = Open(c, issueId);
+            if (edition is not { Slot: > 0 } || edition.List != EditionCatalog.Mix)
+            {
+                return (edition, (MixNumbers?)null);
+            }
+
+            var numbers = ReadNumbers(c, local);
+            return (edition with { Number = numbers.Of(edition.Slot) }, numbers);
+        }, cancellationToken).ConfigureAwait(false);
+        if (numbers is not null)
+        {
+            Remember(numbers);
+        }
+
+        return edition;
     }
 
     /// <summary>
@@ -495,6 +546,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         long? playlist = null;
         if (draft.Rows.Any(r => r.Offer is null))
         {
+            // A mix is stored by its slot; MixPlaylistNames calls it by the number it has when it is shown.
             var name = new Edition(0, draft.List, draft.Slot, draft.Day, []) { Subtitle = draft.Subtitle }.Title;
             playlist = connection.Insert(
                 "INSERT INTO playlist (name, name_norm, kind, source, created_at, modified_at) VALUES (@name, @norm, 'generated', @source, @now, @now)",
@@ -590,36 +642,115 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         $"SELECT id FROM generated_issue i WHERE generator = @list AND slot = @slot AND state = 'ready' AND {Visible} AND {Counts("i")} ORDER BY issue_date DESC LIMIT 1",
         [("@list", list.Generator), ("@slot", slot), Moment()]);
 
+    // The visible editions of a list, each with its place among the editions of its slot.
+    private static string Ranked(string columns) =>
+        $"""
+        WITH issues AS (
+            SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound, artists_json, {Counts("i")} AS counts, max(issue_date) OVER () AS last_run
+            FROM generated_issue i WHERE generator = @list AND {Visible}
+        ),
+        visible_issues AS (
+            SELECT *, state = 'ready' AND counts OR hint IS '{nameof(EditionHint.NoSoundOfWeek)}' AS eligible,
+                max(issue_date) OVER (PARTITION BY slot) AS slot_run
+            FROM issues
+        ),
+        ranked_issues AS (
+            SELECT *, row_number() OVER (PARTITION BY slot ORDER BY eligible DESC, issue_date DESC) AS slot_rank FROM visible_issues
+        )
+        SELECT {columns} FROM ranked_issues
+        """;
+
+    // A mix is shown by its last edition of at least the shortest length, of the latest run or while it is kept: on Home, on the list page
+    // and in the numbers the mixes are called by alike.
+    private static string ShownMix(EditionList list, DateTime local) =>
+        $"slot > 0 AND slot_rank = 1 AND eligible AND state = 'ready' AND (issue_date = last_run OR issue_date >= '{EditionSchedule.Key(list, local.AddDays(-KeptSlotDays))}')";
+
+    /// <summary>
+    /// Reads the numbers the mixes are called by: the slots of the mixes shown at a moment, by the rule of <see cref="HomeAsync"/>.
+    /// </summary>
+    /// <param name="connection">
+    /// The library.
+    /// </param>
+    /// <param name="local">
+    /// The time by the clock of the phone.
+    /// </param>
+    /// <returns>
+    /// The numbers.
+    /// </returns>
+    internal static MixNumbers ReadNumbers(SqliteConnection connection, DateTime local) => new(connection.Query(
+        $"{Ranked("slot")} WHERE {ShownMix(EditionCatalog.Mix, local)} ORDER BY slot", r => r.GetInt32(0),
+        [("@list", EditionCatalog.Mix.Generator), ("@local", EditionSchedule.Format(local))]));
+
+    /// <summary>
+    /// The names of the playlists of mixes by the numbers the mixes are called by now: a playlist is stored with the number of its slot.
+    /// </summary>
+    /// <param name="connection">
+    /// The library.
+    /// </param>
+    /// <param name="playlists">
+    /// Playlists of any kind.
+    /// </param>
+    /// <param name="local">
+    /// The time by the clock of the phone.
+    /// </param>
+    /// <returns>
+    /// The name of each of them that belongs to an edition of a mix.
+    /// </returns>
+    internal static IReadOnlyDictionary<long, string> MixPlaylistNames(SqliteConnection connection, IReadOnlyList<long> playlists, DateTime local)
+    {
+        if (playlists.Count == 0)
+        {
+            return new Dictionary<long, string>();
+        }
+
+        var (ids, parameters) = Sql.InList(playlists);
+        var slots = connection.Query(
+            $"""
+            SELECT p.id, g.slot FROM generated_issue g JOIN playlist p ON p.id = g.playlist_id AND p.kind = 'generated' AND p.created_at = g.created_at
+            WHERE g.generator = '{RecommendationSurfaces.Mix}' AND g.slot > 0 AND p.id IN {ids}
+            """, r => (Id: r.GetInt64(0), Slot: r.GetInt32(1)), parameters);
+        if (slots.Count == 0)
+        {
+            return new Dictionary<long, string>();
+        }
+
+        var numbers = ReadNumbers(connection, local);
+        return slots.ToDictionary(s => s.Id, s => EditionCatalog.Mix.TitleOf(numbers.Of(s.Slot)));
+    }
+
+    // Keeps the numbers of a reading of the mixes; one that ends later with older numbers is put right by the next one.
+    private void Remember(MixNumbers numbers)
+    {
+        if (!Interlocked.Exchange(ref _numbers, numbers).Equals(numbers))
+        {
+            NumbersChanged?.Invoke();
+        }
+    }
+
+    // The mixes among the states are the ones shown now.
+    private IReadOnlyList<EditionState> Shown(IReadOnlyList<EditionState> states)
+    {
+        if (states.Any(s => s.List == EditionCatalog.Mix))
+        {
+            Remember(new MixNumbers(states.Where(s => s.List == EditionCatalog.Mix).Select(s => s.Slot)));
+        }
+
+        return states;
+    }
+
     private IReadOnlyList<EditionState> States(SqliteConnection connection, EditionList list, bool home = false)
     {
         var local = Local;
         // An empty run or a run with fewer mixes still arrived on time. Home keeps the last
         // playable card of each slot, while the list page shows the actual result of the latest run.
         // A week without an analyzed listen has no mood: the one of an earlier week is behind «Прошлый выпуск».
-        // A mix shows the same on both: its last edition of at least the shortest length, of the latest run or while it is kept.
-        var kept = EditionSchedule.Key(list, local.AddDays(-KeptSlotDays));
-        var latest = $"slot = 0 AND {(home ? "slot_rank = 1" : "issue_date = last_run")} OR slot > 0 AND slot_rank = 1 AND eligible AND state = 'ready' AND " +
-            $"(issue_date = last_run OR issue_date >= '{kept}')";
+        var latest = $"slot = 0 AND {(home ? "slot_rank = 1" : "issue_date = last_run")} OR {ShownMix(list, local)}";
         var rows = connection.Query(
-            $"""
-            WITH issues AS (
-                SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound, artists_json, {Counts("i")} AS counts, max(issue_date) OVER () AS last_run
-                FROM generated_issue i WHERE generator = @list AND {Visible}
-            ),
-            visible_issues AS (
-                SELECT *, state = 'ready' AND counts OR hint IS '{nameof(EditionHint.NoSoundOfWeek)}' AS eligible,
-                    max(issue_date) OVER (PARTITION BY slot) AS slot_run
-                FROM issues
-            ),
-            ranked_issues AS (
-                SELECT *, row_number() OVER (PARTITION BY slot ORDER BY eligible DESC, issue_date DESC) AS slot_rank FROM visible_issues
-            )
-            SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run, first_by_sound, artists_json
-            FROM ranked_issues WHERE {latest} ORDER BY slot
-            """,
+            $"{Ranked("id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, last_run, slot_run = last_run, first_by_sound, artists_json")} WHERE {latest} ORDER BY slot",
             r => (Id: r.GetInt64(0), Slot: r.GetInt32(1), At: EditionSchedule.ParseKey(list, r.GetString(2)), Ready: r.GetString(3) == "ready", Hint: r.GetStringOrNull(4),
                 Subtitle: r.GetStringOrNull(5), Cold: r.GetBoolean(6), Unseen: r.IsDBNull(7),
-                LastRun: EditionSchedule.ParseKey(list, r.GetString(8)), InLastRun: r.GetBoolean(9), First: r.GetBoolean(10), ArtistsJson: r.GetStringOrNull(11)), [("@list", list.Generator), Moment()]);
+                LastRun: EditionSchedule.ParseKey(list, r.GetString(8)), InLastRun: r.GetBoolean(9), First: r.GetBoolean(10), ArtistsJson: r.GetStringOrNull(11)),
+            [("@list", list.Generator), ("@local", EditionSchedule.Format(local))]);
 
         // The line of a run without mixes stands for the mixes only while none of them is shown.
         if (rows.Any(r => r.Slot > 0))
@@ -635,9 +766,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         }
 
         var due = EditionSchedule.DueAt(list, local);
+        var numbers = new MixNumbers(rows.Select(r => r.Slot));
         return rows.Select(row => new EditionState(list, row.Slot, row.Ready ? row.Id : null,
             row.Ready ? null : Enum.TryParse<EditionHint>(row.Hint, out var hint) ? hint : EditionHint.NotReady)
         {
+            Number = numbers.Of(row.Slot),
             Delayed = row.InLastRun && row.LastRun < due,
             IsNew = row.Ready && row.Unseen,
             Day = DateOnly.FromDateTime(row.At),

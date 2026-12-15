@@ -83,7 +83,7 @@ public sealed record ContinueItem(
             ResumeObjectType.TrackRadio or ResumeObjectType.ArtistRadio or ResumeObjectType.AlbumRadio or ResumeObjectType.PlaylistRadio
                 => RadioSeed.LocalRadioTitle(_title),
             ResumeObjectType.Edition when GeneratedList is { } list => list == EditionCatalog.WeeklyMood && GeneratedSubtitle is { } mood
-                ? WeekMood.Localize(mood) : list.TitleOf(GeneratedSlot),
+                ? WeekMood.Localize(mood) : list.TitleOf(GeneratedNumber ?? GeneratedSlot),
             ResumeObjectType.Queue => CoreStrings.Queue_Title,
             _ => _title,
         };
@@ -96,9 +96,14 @@ public sealed record ContinueItem(
     public EditionList? GeneratedList { get; init; }
 
     /// <summary>
-    /// The number of the issue's mix within <see cref="GeneratedList"/>.
+    /// The slot of the issue's mix within <see cref="GeneratedList"/>.
     /// </summary>
     public int GeneratedSlot { get; init; }
+
+    /// <summary>
+    /// The number the issue's mix is called by now (<see cref="MixNumbers"/>), when it was read; otherwise it is called by its slot.
+    /// </summary>
+    public int? GeneratedNumber { get; init; }
 
     internal string? GeneratedSubtitle { get; init; }
 }
@@ -201,6 +206,9 @@ public sealed class DatabaseContinuePlaylistSource : IContinuePlaylistSource
             {
                 return null;
             }
+
+            // The playlist of a mix is called by the number the mix has now.
+            name = EditionStore.MixPlaylistNames(connection, [playlistId], _clock.GetLocalNow().DateTime).GetValueOrDefault(playlistId, name);
 
             if (SmartRuleCompiler.Load(connection, playlistId, _clock) is { } smart)
                 return new ContinuePlaylistInfo(playlistId, name, smart.Tracks(connection));
@@ -330,6 +338,11 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         if (_storageAccess is not null)
         {
             _storageAccess.Changed += OnSourceChanged;
+        }
+
+        if (_editions is not null)
+        {
+            _editions.NumbersChanged += TriggerBackgroundRefresh;
         }
     }
 
@@ -549,6 +562,11 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         {
             _storageAccess.Changed -= OnSourceChanged;
         }
+
+        if (_editions is not null)
+        {
+            _editions.NumbersChanged -= TriggerBackgroundRefresh;
+        }
     }
 
     private static (int StartIndex, long StartPositionMs) SelectStartTarget(
@@ -632,9 +650,14 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                     """, r => (List: EditionCatalog.Find(r.GetString(0)), Slot: r.GetInt32(1),
                         Art: r.GetInt64OrNull(2), Path: r.GetString(3), Subtitle: r.GetStringOrNull(4)), ("@id", point.ObjectId)), cancellationToken).ConfigureAwait(false);
                 var row = head.FirstOrDefault(r => IsPlayable("visible", r.Path));
-                return row.List is null ? null : new(point.ObjectType, point.ObjectId, "", null,
-                    row.Art, point.TrackId, point.PositionMs, point.Finished, point.UpdatedAtUtc)
-                    { GeneratedList = row.List, GeneratedSlot = row.Slot, GeneratedSubtitle = row.Subtitle };
+                if (row.List is null)
+                    return null;
+
+                // The tile calls a mix by the number its card on Home has.
+                var number = row.List == EditionCatalog.Mix && row.Slot > 0 && _editions is not null
+                    ? (await _editions.NumbersAsync(cancellationToken).ConfigureAwait(false)).Of(row.Slot) : (int?)null;
+                return new(point.ObjectType, point.ObjectId, "", null, row.Art, point.TrackId, point.PositionMs, point.Finished, point.UpdatedAtUtc)
+                    { GeneratedList = row.List, GeneratedSlot = row.Slot, GeneratedNumber = number, GeneratedSubtitle = row.Subtitle };
             }
 
             case ResumeObjectType.Album:

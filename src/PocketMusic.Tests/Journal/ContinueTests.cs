@@ -674,6 +674,30 @@ public sealed class ContinueTests
         await rig.FlushAsync();
     }
 
+    [Test]
+    public async Task TheTileOfAMixCallsItByTheNumberItsCardHas()
+    {
+        using var rig = await CreateRigAsync();
+        var (_, tracks) = await CreateAlbumAsync("Рок", 18);
+        var store = new EditionStore(_library.Writer, _library.Time);
+        var day = DateOnly.FromDateTime(_library.Time.GetLocalNow().DateTime);
+        var rows = tracks.Take(EditionGenerators.MixMinimum).Select(id => new DraftRow(new ExposureEntry("library", 1, null, null, id), id)).ToArray();
+
+        // The second mix has no edition: the one of the fourth slot is the third card.
+        await store.PublishAsync([.. new[] { 1, 3, 4 }.Select(slot => new EditionDraft(EditionCatalog.Mix, slot, day, rows))]);
+        var card = (await store.HomeAsync(EditionCatalog.Mix)).Single(s => s.Slot == 4);
+        Assert.That(card.Title, Is.EqualTo("Микс 3"));
+        var mix = (await store.OpenAsync(card.IssueId!.Value))!;
+        await rig.Playback.PlayContext(new(EditionCatalog.Source(mix), tracks.Take(3).ToArray(), StartIndex: 1));
+        rig.AdvancePlaybackSeconds(35);
+        await rig.Playback.PlayContext(new(new(PlaybackSurfaces.Tracks), [tracks[5]]));
+        await rig.FlushAsync();
+
+        var item = (await rig.Continue.GetRecentAsync()).Single(i => i.ObjectType == ResumeObjectType.Edition);
+        Assert.That((item.Title, item.GeneratedSlot, item.ObjectId), Is.EqualTo(("Микс 3", 4, mix.Id)));
+        await rig.FlushAsync();
+    }
+
     private async Task<ContinueRig> CreateRigAsync()
     {
         var eventsRepo = new PlayEventRepository(_library.Writer);

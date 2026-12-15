@@ -316,7 +316,7 @@ public sealed record EditionRow(int Position, long? TrackId, ReleaseOffer? Offer
 /// The list.
 /// </param>
 /// <param name="Slot">
-/// The number of a mix, 0 for the others.
+/// The slot of a mix, which stays with it from edition to edition; 0 for the others.
 /// </param>
 /// <param name="Day">
 /// The day it came out.
@@ -327,9 +327,14 @@ public sealed record EditionRow(int Position, long? TrackId, ReleaseOffer? Offer
 public sealed record Edition(long Id, EditionList List, int Slot, DateOnly Day, IReadOnlyList<EditionRow> Rows)
 {
     /// <summary>
+    /// The number the mix is called by now (<see cref="MixNumbers"/>); its slot until the store tells it.
+    /// </summary>
+    public int Number { get; init; } = Slot;
+
+    /// <summary>
     /// «Микс 2»; an edition of «Настроение недели» has a name of its own, «Медленные вечера · пост-рок».
     /// </summary>
-    public string Title => List == EditionCatalog.WeeklyMood && !string.IsNullOrEmpty(Subtitle) ? WeekMood.Localize(Subtitle) : List.TitleOf(Slot);
+    public string Title => List == EditionCatalog.WeeklyMood && !string.IsNullOrEmpty(Subtitle) ? WeekMood.Localize(Subtitle) : List.TitleOf(Number);
 
     /// <summary>
     /// The hour of an edition of a list that comes out several times a day, <see langword="null"/> for the others.
@@ -373,7 +378,7 @@ public sealed record Edition(long Id, EditionList List, int Slot, DateOnly Day, 
 /// The list.
 /// </param>
 /// <param name="Slot">
-/// The number of a mix, 0 for the others.
+/// The slot of a mix, which stays with it from edition to edition; 0 for the others.
 /// </param>
 /// <param name="IssueId">
 /// The edition, or <see langword="null"/> when the hint stands in its place.
@@ -383,6 +388,11 @@ public sealed record Edition(long Id, EditionList List, int Slot, DateOnly Day, 
 /// </param>
 public sealed record EditionState(EditionList List, int Slot, long? IssueId, EditionHint? Hint)
 {
+    /// <summary>
+    /// The number the mix is called by now (<see cref="MixNumbers"/>); its slot until the store tells it.
+    /// </summary>
+    public int Number { get; init; } = Slot;
+
     /// <summary>
     /// The edition that should be out is not ready: «обновление задержалось».
     /// </summary>
@@ -440,5 +450,5 @@ public sealed record EditionState(EditionList List, int Slot, long? IssueId, Edi
     /// <summary>
     /// «Микс 2».
     /// </summary>
-    public string Title => List.TitleOf(Slot);
+    public string Title => List.TitleOf(Number);
 }

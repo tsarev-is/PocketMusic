@@ -64,6 +64,11 @@ internal sealed class ShellHarness : IAsyncDisposable
     public PlaybackSession Session { get; private set; } = null!;
 
     /// <summary>
+    /// The generated lists of the library: the session calls a mix that plays by their numbers.
+    /// </summary>
+    public PocketMusic.Core.Recommendations.Editions.EditionStore Editions { get; private set; } = null!;
+
+    /// <summary>
     /// Tracks and covers of the session.
     /// </summary>
     public MemoryTrackInfo TrackInfo { get; private set; } = null!;
@@ -498,7 +503,8 @@ internal sealed class ShellHarness : IAsyncDisposable
     {
         Playback = new CoordinatorPlayback(tracks);
         TrackInfo = new MemoryTrackInfo(Playback.Catalogue);
-        Session = new PlaybackSession(Playback, TrackInfo, Playback.Clock);
+        Editions = new(Library.Writer, Library.Time);
+        Session = new PlaybackSession(Playback, TrackInfo, Playback.Clock, editions: Editions);
         Snackbars = new SnackbarQueue(Playback.Clock, new DesignBehaviorTests.Timeout());
         Navigator = new ShellNavigator(ShellPages.All());
         Mini = new MiniPlayerViewModel(Session, Playback.Clock, Haptics, Menu);

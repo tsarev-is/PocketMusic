@@ -234,7 +234,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Gets «Играет из альбома "..."».
     /// </summary>
-    public string PlayingFrom => ShellTexts.PlayingFrom(Session.Queue.Source);
+    public string PlayingFrom => ShellTexts.PlayingFrom(Session.Queue.Source, Session.Mixes);
 
     /// <summary>
     /// Gets the screen of the source, if the app has one.
@@ -811,6 +811,9 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             case nameof(PlaybackSession.Current):
                 OnPropertyChanged(nameof(CanOpenAlbum));
                 OnPropertyChanged(nameof(AlbumColor));
+                break;
+            case nameof(PlaybackSession.Mixes):
+                OnPropertyChanged(nameof(PlayingFrom));
                 break;
         }
     }

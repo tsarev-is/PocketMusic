@@ -61,11 +61,15 @@ public sealed class EditionView : UserControl
         _covers = new(_list, actions.Artwork);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _error = new ErrorState(EditionTexts.Failed, Strings.Editions_ReadFailed, "", new RelayCommand(model.Refresh)) { Name = "EditionFailed", IsVisible = false };
-        Content = SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _list, _error } });
+        var page = (Panel)SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _list, _error } });
+        Content = page;
+        // A page opened before its edition is read may learn the number of its mix only then.
+        var title = page.Children.OfType<RootHeader>().Single().Title;
         _watcher = new RowWatcher(this, model, () => actions.Shell, model.Clock, OnScreen, Shown);
         _list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => _watcher.Watch());
         ViewLifetime.Observe(this, model, _ =>
         {
+            title.Text = model.Title;
             _error.IsVisible = model.Failed;
             _list.IsVisible = !model.Failed;
             _watcher.Watch();

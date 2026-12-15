@@ -38,13 +38,13 @@ public sealed record EditionList(string Generator, string TitleKey, DayOfWeek? D
     /// <summary>
     /// The name of one list of the generator.
     /// </summary>
-    /// <param name="slot">
-    /// The number of a mix, 0 for the other lists.
+    /// <param name="number">
+    /// The number a mix is called by (<see cref="MixNumbers"/>), 0 for the other lists.
     /// </param>
     /// <returns>
     /// «Микс 2», «Радар релизов».
     /// </returns>
-    public string TitleOf(int slot) => slot > 0 ? FormattableString.Invariant($"{Title} {slot}") : Title;
+    public string TitleOf(int number) => number > 0 ? FormattableString.Invariant($"{Title} {number}") : Title;
 }
 
 /// <summary>
@@ -80,16 +80,19 @@ public static class EditionCatalog
     /// <param name="source">
     /// The saved queue source, whose title may come from an earlier release.
     /// </param>
+    /// <param name="mixes">
+    /// The numbers the mixes are called by now; without them a mix is called by its slot.
+    /// </param>
     /// <returns>
     /// The display title, or <see langword="null"/> for a source outside the edition catalog.
     /// </returns>
-    public static string? QueueTitle(Playback.QueueSource source)
+    public static string? QueueTitle(Playback.QueueSource source, MixNumbers? mixes = null)
     {
         var list = Find(source.Type);
         if (list is null)
             return null;
         if (list == Mix && source.Title is { } mix)
-            return list.TitleOf(MixSlot(mix));
+            return list.TitleOf((mixes ?? MixNumbers.None).Of(MixSlot(mix)));
         if (list == WeeklyMood && source.Title is { Length: > 0 } mood && mood != list.TitleKey
             && !SavedTitles(list).Contains(mood, StringComparer.Ordinal))
             return WeekMood.Localize(mood);

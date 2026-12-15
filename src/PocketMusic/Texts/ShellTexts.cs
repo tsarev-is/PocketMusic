@@ -1,4 +1,5 @@
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Text;
 using PocketMusic.Resources;
 
@@ -487,12 +488,15 @@ public static class ShellTexts
     /// <param name="source">
     /// The source of the queue.
     /// </param>
+    /// <param name="mixes">
+    /// The numbers the mixes are called by now; without them a mix is called by its slot.
+    /// </param>
     /// <returns>
     /// «Играет из альбома "..."», «Играет из плейлиста "..."», «Играет из очереди».
     /// </returns>
-    public static string PlayingFrom(QueueSource? source)
+    public static string PlayingFrom(QueueSource? source, MixNumbers? mixes = null)
     {
-        if (EditionTexts.Source(source) is { } generated)
+        if (EditionTexts.Source(source, mixes) is { } generated)
             return Loc.Format(Strings.Shell_PlayingFromGenerated, generated);
         var title = string.IsNullOrWhiteSpace(source?.Title) ? null : source!.Title;
         return (source?.Type, title) switch
@@ -513,12 +517,15 @@ public static class ShellTexts
     /// <param name="source">
     /// The source of the queue.
     /// </param>
+    /// <param name="mixes">
+    /// The numbers the mixes are called by now; without them a mix is called by its slot.
+    /// </param>
     /// <returns>
     /// «Из альбома "..."», «Из плейлиста "..."».
     /// </returns>
-    public static string FromSource(QueueSource? source)
+    public static string FromSource(QueueSource? source, MixNumbers? mixes = null)
     {
-        if (EditionTexts.Source(source) is { } generated)
+        if (EditionTexts.Source(source, mixes) is { } generated)
             return Loc.Format(Strings.Shell_FromGenerated, generated);
         var title = string.IsNullOrWhiteSpace(source?.Title) ? null : source!.Title;
         return (source?.Type, title) switch

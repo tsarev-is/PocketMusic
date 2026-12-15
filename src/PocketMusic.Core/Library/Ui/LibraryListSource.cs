@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.SmartPlaylists;
+using PocketMusic.Core.Recommendations.Editions;
 
 namespace PocketMusic.Core.Library.Ui;
 
@@ -98,6 +99,17 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, T
                     {
                         if (rows[i] is { Kind: Section.Playlists, Status: "smart" } row)
                             rows[i] = row with { Tracks = SmartPlaylistService.Count(c, row.Id, clock ?? TimeProvider.System, smartLists) };
+                    }
+                    // A mix that was played, and its playlist, are called by the number the mix has now.
+                    if (spec.Section == Section.History || spec.Section == Section.Playlists && spec.Playlist != null)
+                    {
+                        var mixes = EditionStore.MixPlaylistNames(c, [.. rows.Where(r => r.Kind == Section.Playlists && r.Id > 0).Select(r => r.Id)],
+                            (clock ?? TimeProvider.System).GetLocalNow().DateTime);
+                        for (int i = 0; i < rows.Count && mixes.Count > 0; i++)
+                        {
+                            if (rows[i].Kind == Section.Playlists && mixes.TryGetValue(rows[i].Id, out var name))
+                                rows[i] = rows[i] with { Title = name };
+                        }
                     }
                     return rows;
                 }
