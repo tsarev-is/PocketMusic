@@ -165,35 +165,9 @@ public sealed class DiscographyPages(IServiceProvider services)
         return page;
     }
 
-    // «Не играть никогда» of the artist of the page: what the app finds by itself does not offer them any more. An excluded artist has «Вернуть».
-    private async Task ShowArtistMenuAsync(Control page, DiscographyViewModel model, Recommendations.RecommendationActions recommendations)
-    {
-        var name = model.NetworkPage?.Name ?? model.Artist.Name;
-        if (name.Length == 0 || page.FindAncestorOfType<SheetHost>() is not { } host)
-            return;
-
-        var mbid = model.Catalog?.ArtistMbid ?? model.Options.ArtistMbid;
-        var localId = model.Artist.LocalId;
-        var excluded = await recommendations.Reactions.ArtistNeverAsync(name, mbid, localId);
-        if (!page.IsAttachedToVisualTree())
-            return;
-
-        MenuAction action = excluded is { } never
-            ? new(RecommendationTexts.Return, Icons.Undo, () =>
-            {
-                recommendations.Run(() => recommendations.Reactions.AllowAsync(never));
-                return null;
-            })
-            : new(RecommendationTexts.NeverPlay, Icons.Block, () =>
-            {
-                recommendations.Run(() => recommendations.NeverArtistAsync(name, mbid, localId, ArtistPageSurface));
-                return null;
-            });
-        host.Show(ActionMenu.Create(name, excluded is null ? "" : RecommendationTexts.ArtistExcluded, null, [[action]], host, Messages, model.ArtistPlaceholder));
-    }
-
-    // The surface of the reactions given on the page of an artist.
-    private const string ArtistPageSurface = "artist_page";
+    private Task ShowArtistMenuAsync(Control page, DiscographyViewModel model, Recommendations.RecommendationActions recommendations) =>
+        Recommendations.ArtistNeverMenu.ShowAsync(page, model.NetworkPage?.Name ?? model.Artist.Name, model.Catalog?.ArtistMbid ?? model.Options.ArtistMbid,
+            model.Artist.LocalId, recommendations, Messages, model.ArtistPlaceholder);
 
     internal Control SelectionBar(Control anchor, DiscographyViewModel model)
     {

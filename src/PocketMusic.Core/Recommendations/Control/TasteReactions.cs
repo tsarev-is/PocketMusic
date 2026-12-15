@@ -392,8 +392,18 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
     public async Task<ReactionReceipt> NeverArtistAsync(string name, string? mbid, long? libraryId, string surface, CancellationToken cancellationToken = default)
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var id = libraryId ?? await writer.ExecuteAsync(c => ArtistNumber(c, NetworkTracks.NetworkTrackTable.ArtistNum(c, name, mbid)), cancellationToken)
-            .ConfigureAwait(false);
+        // An artist the collection has is excluded as that artist: the radio and the mixes know it by its number in the library.
+        var id = libraryId ?? await writer.ExecuteAsync(c =>
+        {
+            var num = NetworkTracks.NetworkTrackTable.ArtistNum(c, name, mbid);
+            if (LibraryArtist(c, name, mbid) is { } own)
+            {
+                NetworkTracks.NetworkTrackTable.LinkArtist(c, num, own);
+                return own;
+            }
+
+            return ArtistNumber(c, num);
+        }, cancellationToken).ConfigureAwait(false);
         return await NeverAsync(new NeverTarget(FeedbackTargetType.Artist, id, name), surface, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -420,7 +430,7 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await writer.Database.ReadAsync(c =>
         {
-            var id = libraryId ?? (KnownArtistNum(c, name, mbid) is { } num ? ArtistNumber(c, num) : null);
+            var id = libraryId ?? LibraryArtist(c, name, mbid) ?? (KnownArtistNum(c, name, mbid) is { } num ? ArtistNumber(c, num) : null);
             return id is { } artist && FeedbackRepository.FindCore(c, FeedbackTargetType.Artist, artist, FeedbackKind.Never) is not null
                 ? new NeverTarget(FeedbackTargetType.Artist, artist, name)
                 : null;
@@ -524,6 +534,24 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
     private static long ArtistNumber(SqliteConnection connection, long num) => connection.Scalar<long>(
         $"SELECT {NetworkTracks.NetworkTrackTable.ArtistNumber} FROM network_artist na LEFT JOIN artist la ON la.id = na.artist_id AND la.kind = 'normal' WHERE na.num = @num",
         ("@num", num));
+
+    // The one artist of the library a name of the network means, by the rule that links the artists of the network: the same identifier, or
+    // the same name when it chooses one artist and no other identifier speaks against it.
+    private static long? LibraryArtist(SqliteConnection connection, string name, string? mbid)
+    {
+        if (mbid is not null && connection.Scalar<long?>("SELECT id FROM artist WHERE mbid = @mbid AND kind = 'normal' ORDER BY id LIMIT 1", ("@mbid", mbid)) is { } known)
+        {
+            return known;
+        }
+
+        var key = PocketMusic.Core.Text.NameNormalizer.Normalize(name);
+        var artists = connection.Query(
+            """
+            SELECT a.id, a.mbid FROM artist a WHERE a.kind = 'normal' AND (a.name_norm = @key
+                OR a.id IN (SELECT artist_id FROM artist_name WHERE name_norm = @key))
+            """, r => (Id: r.GetInt64(0), Mbid: r.GetStringOrNull(1)), ("@key", key));
+        return NetworkTracks.NetworkTrackTable.Only(artists, mbid, null);
+    }
 
     // The row NetworkTrackTable.ArtistNum would give, without making one: by the identifier, then by the name of the same artist.
     private static long? KnownArtistNum(SqliteConnection connection, string name, string? mbid)

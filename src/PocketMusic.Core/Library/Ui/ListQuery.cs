@@ -21,7 +21,7 @@ internal sealed class ListQuery
     internal SmartSelection? DirectSelection { get; }
     internal string Order => " ORDER BY " + order;
 
-    internal ListQuery(ListSpec spec, SmartSelection? smart = null)
+    internal ListQuery(ListSpec spec, SmartSelection? smart = null, Recommendations.Editions.MixNumbers? mixes = null)
     {
         if (smart != null && spec.State.Sort == ListSort.Position && spec.State.Active.Count == 0 &&
             string.IsNullOrWhiteSpace(spec.Query) && spec.Limit == null && spec.Album == null && spec.Artist == null &&
@@ -34,7 +34,7 @@ internal sealed class ListQuery
             case Section.Artists: Artists(spec); break;
             case Section.Playlists: Playlists(spec); break;
             case Section.Folders: Folders(spec); break;
-            case Section.History: History(spec); break;
+            case Section.History: History(spec, mixes); break;
         }
         if (spec.Limit is int limit)
             body = "SELECT * FROM (" + body + ")" + Order + " LIMIT " + Param(limit);
@@ -309,11 +309,11 @@ internal sealed class ListQuery
         Sort(s);
     }
 
-    private void History(ListSpec spec)
+    private void History(ListSpec spec, Recommendations.Editions.MixNumbers? mixes)
     {
         // A track outside the collection that a radio played stands here under its artist, also after its download; one of a mix under the mix.
         conditions.Add("e.counted=1 AND coalesce(r.title,p.name,a.name,la.name,na.name) IS NOT NULL");
-        Search(spec, "coalesce(r.title_norm,p.name_norm,a.name_norm,la.name_norm,na.key)");
+        Search(spec, $"coalesce(r.title_norm,{MixName(mixes)},a.name_norm,la.name_norm,na.key)");
         body = $"""
             SELECT coalesce(r.id,p.id,a.id,la.id,-na.num) id,coalesce(r.title,p.name,a.name,la.name,na.name) title,
                 coalesce((SELECT name FROM artist WHERE id=r.album_artist_id),'') subtitle,
@@ -349,5 +349,18 @@ internal sealed class ListQuery
             """;
         // e.excluded is the one of the last listen: SQLite takes a bare column from the row of max().
         order = "stamp DESC,kind,id";
+    }
+
+    // A mix is stored with the number of its slot and shown by its place among the mixes of Home: the search looks for the name it is shown by.
+    private string MixName(Recommendations.Editions.MixNumbers? mixes)
+    {
+        var renamed = (mixes?.Shown ?? []).Where(slot => mixes!.Of(slot) != slot).ToList();
+        if (renamed.Count == 0) return "p.name_norm";
+        var list = Recommendations.Editions.EditionCatalog.Mix;
+        var cases = string.Join(" ", renamed.Select(slot => $"WHEN {slot} THEN {Param(Text.NameNormalizer.Normalize(list.TitleOf(mixes!.Of(slot))))}"));
+        return $"""
+            CASE WHEN p.kind='generated' THEN CASE (SELECT g2.slot FROM generated_issue g2 WHERE g2.playlist_id=p.id AND g2.created_at=p.created_at
+                AND g2.generator={Param(list.Generator)} AND g2.slot>0) {cases} ELSE p.name_norm END ELSE p.name_norm END
+            """;
     }
 }

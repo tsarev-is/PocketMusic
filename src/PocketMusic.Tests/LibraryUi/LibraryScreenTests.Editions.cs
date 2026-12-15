@@ -220,6 +220,13 @@ public sealed partial class LibraryScreenTests
         var history = (await actions.Catalogue.List(new(Section.History, new(ListSort.LastPlayed, true))).GetPageAsync(0)).Single(r => r.Kind == Section.Playlists);
         Assert.That(history.Title, Is.EqualTo("Микс 2"));
         Assert.That((await actions.ObjectAsync(new PlaylistRef(history.Id)))!.Title, Is.EqualTo("Микс 2"));
+
+        // The search of the history finds it by the number it is shown by, not by the one of its slot.
+        Assert.That((await Search("Микс 2")).Select(r => r.Id), Is.EqualTo(new[] { history.Id }));
+        Assert.That(await Search("Микс 3"), Is.Empty);
+
+        async Task<IReadOnlyList<ListRow>> Search(string query) =>
+            [.. (await actions.Catalogue.List(new(Section.History, new(ListSort.LastPlayed, true), Query: query)).GetPageAsync(0)).Where(r => r.Kind == Section.Playlists)];
     }
 
     [AvaloniaTest]

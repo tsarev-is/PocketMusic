@@ -55,6 +55,9 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, T
         if (spec.Section == Section.Tracks && spec.Playlist is long id &&
             SmartRuleCompiler.Load(c, id, clock ?? TimeProvider.System) is { } smart)
             return read(c, new ListQuery(spec, smart));
+        // The history finds a mix by the number its card has now.
+        if (spec.Section == Section.History && !string.IsNullOrWhiteSpace(spec.Query))
+            return read(c, new ListQuery(spec, mixes: EditionStore.ReadNumbers(c, (clock ?? TimeProvider.System).GetLocalNow().DateTime)));
         return read(c, query);
     });
     private readonly Dictionary<int, Task<IReadOnlyList<ListRow>>> pages = [];

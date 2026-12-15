@@ -407,7 +407,13 @@ public sealed class SoundCloudAccountView : Grid
         _shell = services.GetService<ShellViewModel>();
         Name = "SoundCloudAccount";
         RowDefinitions = new RowDefinitions("Auto,*");
-        this.Place(NetworkPageParts.Header(model.Name, _shell), 0);
+        // «Не играть никогда» of the artist, as on the page of an artist from YouTube Music.
+        var recommendations = services.GetService<Recommendations.RecommendationActions>();
+        var messages = services.GetService<SnackbarQueue>();
+        this.Place(NetworkPageParts.Header(model.Name, _shell, recommendations is null || messages is null ? null
+            : () => recommendations.Run(() => Recommendations.ArtistNeverMenu.ShowAsync(this, model.Name, null, null, recommendations, messages,
+                model.Target.ArtistPlaceholder
+                    ?? ArtworkPlaceholders.ForArtist(model.Target.Name, source: SoundCloudParser.SourceName, sourceId: model.Target.AccountId)))), 0);
         _list = new ItemsControl
         {
             Name = "SoundCloudTracks",

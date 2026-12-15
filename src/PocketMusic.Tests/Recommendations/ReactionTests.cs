@@ -238,6 +238,20 @@ public sealed class ReactionTests
     }
 
     [Test]
+    public async Task AnArtistOfThePageOfTheNetworkWhomTheLibraryHasIsExcludedAsTheArtistOfTheLibrary()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        await rig.TrackAsync("Песня", "Группа");
+        var artist = await rig.ArtistAsync("Группа");
+
+        // The page of the network does not know the artist of the library: the name finds it.
+        await rig.Reactions.NeverArtistAsync("Группа", null, null, "artist_page");
+
+        Assert.That((await rig.Reactions.ArtistNeverAsync("группа", null, null))?.Id, Is.EqualTo(artist));
+        Assert.That(await rig.RadioAsync(), Is.Empty);
+    }
+
+    [Test]
     public async Task AGoneTrackTakesNoReaction()
     {
         await using var rig = await TasteRig.CreateAsync();
