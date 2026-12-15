@@ -73,7 +73,7 @@ public sealed class NowPlayingView : Grid
     private readonly TextBlock _artistText = Ui.Text(string.Empty, "Body");
     private readonly TextBlock _sourceText = Ui.Text(string.Empty, "Subhead", 1);
     private readonly Button _source = new() { Name = "SourceButton" };
-    private readonly StackPanel _thumbs = new() { Name = "ReactionButtons", Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, IsVisible = false };
+    private readonly Grid _thumbs = new() { Name = "ReactionButtons", ColumnDefinitions = new("Auto,*,Auto"), IsVisible = false };
     private readonly Button _lessLike, _moreLike;
     private readonly Border _excluded = new() { Name = "SessionExcludedLabel", IsVisible = false, CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 2), Margin = new Thickness(24, 0, 24, 8) };
     private readonly Button _favorite = new() { Name = "FavoriteToggle" };
@@ -216,16 +216,18 @@ public sealed class NowPlayingView : Grid
         _lessLike.Name = "LessLikeButton";
         _moreLike = Ui.IconButton(Icons.ThumbUp, RecommendationTexts.MoreLike, () => model.React(TasteReaction.MoreLike));
         _moreLike.Name = "MoreLikeButton";
-        _thumbs.Children.AddRange([_lessLike, _moreLike]);
+        // «Меньше такого» at the left edge and «Больше такого» under the ♥ at the right one: side by side a thumb missed its neighbor
+        // and gave the opposite answer.
+        _thumbs.Place(_lessLike, 0);
+        _thumbs.Place(_moreLike, 2);
         var excluded = Ui.Text(RecommendationTexts.SessionExcluded, "Caption", 2);
         _excluded.Child = excluded;
         _excluded.HorizontalAlignment = HorizontalAlignment.Left;
         _excluded.Role(Border.BackgroundProperty, "Surface2");
-        // The thumbs end at the edge of the ♥ above them.
-        var artistRow = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(24, 0, 12, 0) };
-        artistRow.Place(_artist, 0);
-        artistRow.Place(_thumbs, 1);
-        _layout.Place(new StackPanel { Children = { artistRow, _excluded } }, 0, 3);
+        // The glyph of the left thumb stands under the first letter of the title, the right thumb under the ♥.
+        _artist.Margin = new Thickness(24, 0, 12, 0);
+        _thumbs.Margin = new Thickness(12, 0);
+        _layout.Place(new StackPanel { Children = { _artist, _thumbs, _excluded } }, 0, 3);
 
         _seek.Margin = new Thickness(24, 4);
         _seek.SeekRequested += seconds => model.SeekTo((long)Math.Round(seconds * 1000));

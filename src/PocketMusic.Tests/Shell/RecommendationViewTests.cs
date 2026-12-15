@@ -43,6 +43,24 @@ public sealed class RecommendationViewTests
     private static bool Filled(ShellHarness h, string button) => ((PmIcon)h.Get<Button>(button).Content!).IsFilled;
 
     [AvaloniaTest]
+    public async Task TheThumbsStandAtTheOppositeEdgesOfThePlayer()
+    {
+        await using var h = await RadioAsync();
+        var down = h.BoundsInWindow(h.Get<Button>("LessLikeButton"));
+        var up = h.BoundsInWindow(h.Get<Button>("MoreLikeButton"));
+        var heart = h.BoundsInWindow(h.Get<Button>("FavoriteToggle"));
+        var player = h.BoundsInWindow(h.Get<Control>("NowPlayingLayout"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(down.Center.X, Is.LessThan(player.Left + player.Width / 4), "«Меньше такого» at the left edge");
+            Assert.That(up.Center.X, Is.EqualTo(heart.Center.X).Within(1), "«Больше такого» under the ♥");
+            Assert.That(up.Left - down.Right, Is.GreaterThan(player.Width / 2), "far apart, not side by side");
+            Assert.That(new[] { down.Width, down.Height, up.Width, up.Height }, Is.All.GreaterThanOrEqualTo(48));
+        });
+    }
+
+    [AvaloniaTest]
     public async Task TheThumbUpStaysFilledAndTheSameTouchTakesItBack()
     {
         await using var h = await RadioAsync();

@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - Chips and quiet buttons have a thin outline, so their edge shows over a light backdrop too.
 - Closing the app from the recent apps stops the music. The queue stays for «Продолжить».
+- The thumbs of a track the app chose stand apart in the player: «Меньше такого» at the left edge, «Больше такого» under the ♥. Side by side, a touch meant for one often gave the other.
 
 ### Fixed
 
