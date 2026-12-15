@@ -233,6 +233,30 @@ public sealed class BackupSettingsViewTests
     }
 
     [AvaloniaTest]
+    public void TheAboutPageOpensTheSiteOfTheAppInTheBrowser()
+    {
+        using var fixture = new SettingsViewFixture();
+        var browser = new RecordingBrowser();
+        var page = new AboutSettingsView(fixture.Model, browser);
+        var window = DesignTestApp.Show(new SheetHost { Page = page });
+        try
+        {
+            var site = Row(page, "Сайт");
+            Assert.That(site.Value, Is.EqualTo("tsarev-is.github.io/PocketMusic"));
+            Click((Button)site.FocusTarget);
+            Assert.That(browser.Opened, Is.EqualTo(new[] { new Uri("https://tsarev-is.github.io/PocketMusic/") }));
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class RecordingBrowser : PocketMusic.Core.Platform.ISourceLinkLauncher
+    {
+        public List<Uri> Opened { get; } = [];
+
+        public void Open(Uri address) => Opened.Add(address);
+    }
+
+    [AvaloniaTest]
     public void ShareLabelTakesTheAccentLabelColorOnTheFilledButton()
     {
         using var fixture = new SettingsViewFixture();

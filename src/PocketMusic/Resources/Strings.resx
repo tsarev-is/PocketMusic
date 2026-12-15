@@ -464,6 +464,9 @@
   <data name="SettingsCoverAccent" xml:space="preserve">
     <value>Color from cover</value>
   </data>
+  <data name="SettingsSite" xml:space="preserve">
+    <value>Website</value>
+  </data>
   <data name="SettingsVersion" xml:space="preserve">
     <value>Version</value>
   </data>

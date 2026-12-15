@@ -30,6 +30,11 @@ public static partial class ShareLinks
     /// </summary>
     public const string PathPrefix = "/PocketMusic/t";
 
+    /// <summary>
+    /// The home page of the site of the app.
+    /// </summary>
+    public const string Site = "https://" + Host + "/PocketMusic/";
+
     private const string Start = "https://" + Host + PathPrefix + "/#";
     private const int MaxCode = 4_000;
     private const int MaxFields = 8_192;

@@ -464,6 +464,9 @@
   <data name="SettingsCoverAccent" xml:space="preserve">
     <value>Цвет из обложки</value>
   </data>
+  <data name="SettingsSite" xml:space="preserve">
+    <value>Сайт</value>
+  </data>
   <data name="SettingsVersion" xml:space="preserve">
     <value>Версия</value>
   </data>

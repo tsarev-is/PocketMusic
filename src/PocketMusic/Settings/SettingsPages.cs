@@ -131,7 +131,7 @@ public static class SettingsPages
         pages.Register<SettingsBackgroundRef>(_ => services.GetRequiredService<BackgroundSettingsViewModel>(),
             model => new BackgroundSettingsView((BackgroundSettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsAboutRef>(_ => services.GetRequiredService<SettingsViewModel>(),
-            model => new AboutSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+            model => new AboutSettingsView((SettingsViewModel)model, services.GetService<Core.Platform.ISourceLinkLauncher>()), availableWithoutCollection: true);
         pages.Register<SettingsTrashRef>(_ => services.GetRequiredService<StoredItemsViewModel>(),
             model => new StoredItemsView((StoredItemsViewModel)model, trash: true), availableWithoutCollection: true);
         pages.Register<SettingsHiddenRef>(_ => services.GetRequiredService<StoredItemsViewModel>(),

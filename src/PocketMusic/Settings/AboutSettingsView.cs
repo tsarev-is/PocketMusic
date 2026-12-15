@@ -1,7 +1,9 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using PocketMusic.Core.Platform;
 using PocketMusic.Core.Settings;
+using PocketMusic.Core.Sharing;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
@@ -10,15 +12,23 @@ using PocketMusic.Texts;
 namespace PocketMusic.Settings;
 
 /// <summary>
-/// Shows version, updates, privacy controls, licenses and diagnostics.
+/// Shows version, updates, the site, privacy controls, licenses and diagnostics.
 /// </summary>
 internal sealed class AboutSettingsView : SettingsPageView
 {
-    internal AboutSettingsView(SettingsViewModel model) : base(model, SettingsParts.None)
+    internal AboutSettingsView(SettingsViewModel model, ISourceLinkLauncher? browser = null) : base(model, SettingsParts.None)
     {
         var version = new SettingsCard(Row(Strings.SettingsVersion, Strings.SettingsInfo, value: model.Version));
         if (model.Updates is { } updates)
             version.Children.AddRange(UpdateRows(updates));
+        // The site of the app opens in the browser: what the app does, its download and the questions about it.
+        if (browser is not null)
+            version.Children.Add(new SettingsRow(Strings.SettingsSite, Strings.SettingsOpen, () => browser.Open(new Uri(ShareLinks.Site)))
+            {
+                Value = ShareLinks.Site["https://".Length..].TrimEnd('/'),
+                PlaceValueBelowLabel = true,
+                OpensPage = true,
+            });
         SettingsRow diagnostics = null!;
         diagnostics = new SettingsRow(DiagnosticsTexts.Title, Strings.SettingsAction, () => OpenExport(diagnostics))
             { OpensPage = true };
