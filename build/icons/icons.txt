@@ -29,7 +29,6 @@ folder e2c7
 forward_10 e056
 graphic_eq e1b8
 headphones f01f
-high_quality e024
 home e9b2
 info e88e
 keyboard_arrow_down e313
