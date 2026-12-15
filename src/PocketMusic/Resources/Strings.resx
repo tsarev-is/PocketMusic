@@ -2938,7 +2938,7 @@
   <data name="Share.SharingOff" xml:space="preserve"><value>Turn on “Share collection” in the Soulseek settings to share this track</value></data>
   <data name="Share.NotInCollection" xml:space="preserve"><value>This track isn't in the shared collection, it can't be sent</value></data>
   <data name="Share.Failed" xml:space="preserve"><value>Couldn't share the track. Try again</value></data>
-  <data name="Share.FileHint" xml:space="preserve"><value>To download the track, share this message to Pocket Music or paste it into its search. It works while Pocket Music is open on my phone and connected to Wi-Fi.</value></data>
+  <data name="Share.FileHint" xml:space="preserve"><value>The link opens in Pocket Music. The track can be downloaded while Pocket Music is open on my phone and connected to Wi-Fi.</value></data>
   <data name="Share.FileSent" xml:space="preserve"><value>The track can be downloaded while Pocket Music is open on this phone and connected to Wi-Fi</value></data>
   <data name="Downloads.SoulseekLinkWaits" xml:space="preserve"><value>The download starts when you turn on Soulseek and sign in</value></data>
   <data name="Shell.Share" xml:space="preserve"><value>Share</value></data>

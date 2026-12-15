@@ -149,7 +149,8 @@ public static partial class DownloadLinks
     /// </summary>
     public static IReadOnlyList<DownloadLink> Extract(string? text)
     {
-        text ??= "";
+        // A link of the site stands for the address it carries.
+        text = Sharing.ShareLinks.UnwrapAll(text ?? "");
         // The names inside a link of the app may look like addresses of sites: it is taken first, and the rest is read without it.
         var own = SoulseekLink.Addresses().Matches(text);
         var rest = own.Count == 0 ? text : SoulseekLink.Addresses().Replace(text, m => new string(' ', m.Length));

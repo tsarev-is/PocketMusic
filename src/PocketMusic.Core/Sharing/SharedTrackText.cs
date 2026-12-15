@@ -3,7 +3,7 @@ using PocketMusic.Core.Acquisition;
 namespace PocketMusic.Core.Sharing;
 
 /// <summary>
-/// The message about one track: its names, the address the app of the other person reads, and how to use an address no messenger opens.
+/// The message about one track: its names and a link of the site that carries the address the app of the other person reads.
 /// </summary>
 public static class SharedTrackText
 {
@@ -24,8 +24,9 @@ public static class SharedTrackText
         var names = Names(share.Artist, share.Title);
         return string.Join('\n', share switch
         {
-            { Page: { } page } => [names, page],
-            { File: { } file } => [names, fileHint, file.Address],
+            // The link of the site opens the app on a phone that has it; a messenger would not open the address itself.
+            { Page: { } page } => [names, ShareLinks.Wrap(page) ?? page],
+            { File: { } file } => [names, fileHint, ShareLinks.Wrap(file.Address) ?? file.Address],
             _ => Array.Empty<string>(),
         }) is { Length: > 0 } text ? text : null;
     }

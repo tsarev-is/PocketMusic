@@ -45,6 +45,10 @@ namespace PocketMusic.Android;
 [IntentFilter([global::Android.Content.Intent.ActionView],
     Categories = [global::Android.Content.Intent.CategoryDefault, global::Android.Content.Intent.CategoryBrowsable],
     DataScheme = PocketMusic.Core.Sources.Soulseek.SoulseekLink.Scheme, DataHost = "soulseek")]
+// A shared track: the site proves with its assetlinks.json that these links belong to the app, so they open here and not in the browser.
+[IntentFilter([global::Android.Content.Intent.ActionView],
+    Categories = [global::Android.Content.Intent.CategoryDefault, global::Android.Content.Intent.CategoryBrowsable],
+    DataScheme = "https", DataHost = PocketMusic.Core.Sharing.ShareLinks.Host, DataPathPrefix = PocketMusic.Core.Sharing.ShareLinks.PathPrefix, AutoVerify = true)]
 [IntentFilter(
     [global::Android.Content.Intent.ActionSend],
     Categories = [global::Android.Content.Intent.CategoryDefault],
@@ -289,6 +293,13 @@ public class MainActivity : AvaloniaMainActivity
             }
 
             intent.PutExtra(ReceivedExtra, true);
+            // A link of the site of the app carries a page or a file: a file is offered as a link of the app's own scheme is.
+            if (PocketMusic.Core.Sharing.ShareLinks.Unwrap(intent.DataString) is { } carried)
+            {
+                _ = ReceiveTextAsync(carried, offer: PocketMusic.Core.Sources.Soulseek.SoulseekLink.Parse(carried) is not null);
+                return;
+            }
+
             _ = ReceiveTextAsync(intent.DataString);
             return;
         }

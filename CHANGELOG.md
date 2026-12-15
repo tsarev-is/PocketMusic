@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Added
 
 - «Загрузки» has «Продолжить все» beside «Пауза всех» whenever something is paused, also while other downloads run. Before, it came only when nothing ran, and paused downloads had to be taken up one by one. The banner «Загрузки приостановлены» no longer has a button of its own.
+- «Поделиться» sends a short link of the site of the app. On a phone with Pocket Music it opens the track in the app; anywhere else a page tells where to listen to it and where to get the app. A file from Soulseek no longer has to be pasted into the search.
 - The page of an artist from YouTube Music or SoundCloud has «⋮» with «Не играть никогда»: the mixes, the radio and the discoveries no longer offer the artist, and «Вернуть» in the same menu takes it back.
 
 ### Changed

@@ -39,7 +39,8 @@ public sealed class SharedTrackTextTests
     public void TheReceiverFindsTheOneCopyOfThePage(string page, string source, string? id)
     {
         var text = SharedTrackText.Build(new("Scream & Shout www.upload-site.com/mp3", "will.i.am, Britney Spears", page, null, TrackShareBlock.None), Hint)!;
-        Assert.That(text, Is.EqualTo("will.i.am, Britney Spears - Scream & Shout\n" + page));
+        Assert.That(text, Is.EqualTo("will.i.am, Britney Spears - Scream & Shout\n" + ShareLinks.Wrap(page)));
+        Assert.That(text.Split('\n')[1], Does.Match("^https://tsarev-is\\.github\\.io/t/#[A-Za-z0-9_./-]{2,80}$"), "a short link a messenger opens whole");
 
         // The system search of web addresses takes the artist for a site: its answer is not used when the text has an address of its own.
         var shared = ShareIntake.LinkText(text, _ => ["https://will.i.am", page]);
@@ -84,7 +85,9 @@ public sealed class SharedTrackTextTests
         var text = SharedTrackText.Build(new("Закрой за мной дверь, я ухожу", "Кино", null, File, TrackShareBlock.None), Hint)!;
         var lines = text.Split('\n');
         Assert.That(lines[..2], Is.EqualTo(new[] { "Кино - Закрой за мной дверь, я ухожу", Hint }));
-        Assert.That(lines[2], Does.Match("^pocketmusic://soulseek\\?[A-Za-z0-9%&=.-]+$"), "no character a messenger breaks a link at or takes for markup");
+        Assert.That(lines[2], Does.Match("^https://tsarev-is\\.github\\.io/t/#f[A-Za-z0-9_-]+$"), "no character a messenger breaks a link at or takes for markup");
+        Assert.That(lines[2].Length, Is.LessThan(File.Address.Length / 2), "the fields are packed");
+        Assert.That(ShareLinks.Unwrap(lines[2]), Is.EqualTo(File.Address));
 
         var link = DownloadLinks.Extract($"[14.12, 10:05] Иван: {text.ReplaceLineEndings(" ")}. ").Single();
         Assert.That(link.Soulseek, Is.EqualTo(File));
@@ -98,6 +101,47 @@ public sealed class SharedTrackTextTests
             Assert.That(SoulseekReference.Read(request.Item.Url)!.Peer.Name, Is.EqualTo("owner"));
             Assert.That(request.Candidates, Has.Count.EqualTo(1));
             Assert.That(DownloadLinks.Parse(link.Url)!.Soulseek, Is.EqualTo(File), "the card gives its address back to the download");
+        });
+    }
+
+    [TestCase("https://tsarev-is.github.io/t/#ydQw4w9WgXc")]
+    [TestCase("https://tsarev-is.github.io/t/#ydQw4w9WgXcQ1")]
+    [TestCase("https://tsarev-is.github.io/t/#s12a")]
+    [TestCase("https://tsarev-is.github.io/t/#Sartist")]
+    [TestCase("https://tsarev-is.github.io/t/#Sa/b/c")]
+    [TestCase("https://tsarev-is.github.io/t/#bArtist/x")]
+    [TestCase("https://tsarev-is.github.io/t/#bartist/x.12")]
+    [TestCase("https://tsarev-is.github.io/t/#f")]
+    [TestCase("https://tsarev-is.github.io/t/#fAAAA")]
+    [TestCase("https://tsarev-is.github.io/t/#f%2F%2F")]
+    [TestCase("https://tsarev-is.github.io/t/#xdQw4w9WgXcQ")]
+    [TestCase("https://tsarev-is.github.io/x/#ydQw4w9WgXcQ")]
+    [TestCase("https://tsarev-is.github.io.evil.com/t/#ydQw4w9WgXcQ")]
+    [TestCase("http://tsarev-is.github.io/t/#ydQw4w9WgXcQ")]
+    public void ALinkOfTheSiteCarriesOnlyAPageOrAFileOfTheApp(string link)
+    {
+        Assert.That(ShareLinks.Unwrap(link), Is.Null);
+    }
+
+    [Test]
+    public void ALinkOfTheSiteInAMessageReadsAsTheAddressItCarries()
+    {
+        const string page = "https://artist.bandcamp.com/track/first-light#pocketmusic=12.101.103";
+        var link = ShareLinks.Wrap(page)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ShareLinks.Unwrap(link), Is.EqualTo(page));
+            Assert.That(ShareLinks.Unwrap(link.Replace("/t/#", "/t#", StringComparison.Ordinal)), Is.EqualTo(page), "without the slash");
+            Assert.That(DownloadLinks.Extract($"слушай ({link}).").Single().Url, Is.EqualTo(page));
+            Assert.That(link, Is.EqualTo("https://tsarev-is.github.io/t/#bartist/first-light.12.101.103"));
+            Assert.That(ShareLinks.UnwrapAll("a https://tsarev-is.github.io/t/#q b"), Is.EqualTo("a https://tsarev-is.github.io/t/#q b"), "nothing to carry");
+            Assert.That(ShareLinks.Unwrap(ShareLinks.Wrap("https://music.youtube.com/watch?v=dQw4w9WgXcQ")), Is.EqualTo("https://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+            Assert.That(ShareLinks.Wrap("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), Is.EqualTo("https://tsarev-is.github.io/t/#ydQw4w9WgXcQ"));
+            Assert.That(ShareLinks.Unwrap("https://tsarev-is.github.io/t/?c=ydQw4w9WgXcQ"), Is.EqualTo("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), "from the button of the site");
+            Assert.That(ShareLinks.Unwrap(ShareLinks.Wrap("https://soundcloud.com/artist/song")), Is.EqualTo("https://soundcloud.com/artist/song"));
+            Assert.That(ShareLinks.Unwrap(ShareLinks.Wrap("https://api.soundcloud.com/tracks/42")), Is.EqualTo("https://api.soundcloud.com/tracks/42"));
+            Assert.That(ShareLinks.Unwrap(ShareLinks.Wrap("https://artist.bandcamp.com/track/single")), Is.EqualTo("https://artist.bandcamp.com/track/single"));
         });
     }
 
