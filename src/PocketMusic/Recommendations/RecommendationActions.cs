@@ -136,6 +136,12 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         Say(RecommendationTexts.Excluded(target.Type), await reactions.NeverAsync(target, surface, trackId));
 
     /// <summary>
+    /// «Не играть никогда» of the artist of a page of the network, with «Отменить».
+    /// </summary>
+    internal async Task NeverArtistAsync(string name, string? mbid, long? libraryId, string surface) =>
+        Say(RecommendationTexts.ArtistExcluded, await reactions.NeverArtistAsync(name, mbid, libraryId, surface));
+
+    /// <summary>
     /// Opens «Меньше такого» of a track: the reaction itself and what can be excluded for good.
     /// </summary>
     internal async Task ShowLessLikeAsync(SheetHost host, long trackId, string surface)

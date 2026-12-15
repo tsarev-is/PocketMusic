@@ -200,6 +200,44 @@ public sealed class ReactionTests
     }
 
     [Test]
+    public async Task AnArtistOfAPageOfTheNetworkIsExcludedAndReturned()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        Assert.That(await rig.Reactions.ArtistNeverAsync("Kellerkommando", null, null), Is.Null);
+
+        var receipt = await rig.Reactions.NeverArtistAsync("Kellerkommando", null, null, "artist_page");
+
+        var never = await rig.Reactions.ArtistNeverAsync("kellerkommando", null, null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(never, Is.Not.Null);
+            Assert.That(never!.Id, Is.Negative, "an artist outside the collection");
+            Assert.That(rig.Library.Count("SELECT count(*) FROM network_artist WHERE never_at IS NOT NULL"), Is.EqualTo(1));
+        });
+        Assert.That((await rig.Reactions.NeverListAsync()).Select(t => t.Name), Is.EqualTo(new[] { "Kellerkommando" }));
+
+        await rig.Reactions.UndoAsync(receipt);
+        Assert.That(await rig.Reactions.ArtistNeverAsync("Kellerkommando", null, null), Is.Null);
+
+        await rig.Reactions.NeverArtistAsync("Kellerkommando", null, null, "artist_page");
+        await rig.Reactions.AllowAsync((await rig.Reactions.ArtistNeverAsync("Kellerkommando", null, null))!);
+        Assert.That(rig.Library.Count("SELECT count(*) FROM network_artist WHERE never_at IS NOT NULL"), Is.Zero);
+    }
+
+    [Test]
+    public async Task AnArtistOfAPageOfTheNetworkWhoIsInTheLibraryIsExcludedThere()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        await rig.TrackAsync("Песня", "Группа");
+        var artist = await rig.ArtistAsync("Группа");
+
+        await rig.Reactions.NeverArtistAsync("Группа", null, artist, "artist_page");
+
+        Assert.That((await rig.Reactions.ArtistNeverAsync("Группа", null, artist))?.Id, Is.EqualTo(artist));
+        Assert.That(await rig.RadioAsync(), Is.Empty);
+    }
+
+    [Test]
     public async Task AGoneTrackTakesNoReaction()
     {
         await using var rig = await TasteRig.CreateAsync();

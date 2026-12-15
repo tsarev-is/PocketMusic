@@ -163,6 +163,17 @@ public sealed class DiscoveryShelfTests
     }
 
     [Test]
+    public async Task AnArtistExcludedFromThePageOfTheNetworkIsNotAskedFor()
+    {
+        await using var rig = await ShelfRig.CreateAsync(neighbours: 3);
+        await rig.Taste.Taste.Reactions.NeverArtistAsync("Чужой 1", null, null, "artist_page");
+
+        Assert.That(await rig.Shelf.RunAsync(default), Is.EqualTo(GraphRefreshOutcome.Done));
+
+        Assert.That(rig.Asked.Distinct(), Is.EquivalentTo(new[] { "Чужой 2", "Чужой 3" }));
+    }
+
+    [Test]
     public async Task ARefusedCandidateNeverReturnsAndAnUnansweredOneRestsForFourWeeks()
     {
         await using var rig = await ShelfRig.CreateAsync(neighbours: 2);

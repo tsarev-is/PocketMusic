@@ -368,6 +368,66 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
     }
 
     /// <summary>
+    /// «Никогда» of an artist of a page of the network: the artist of the library when it is linked, otherwise an artist outside the
+    /// collection, who gets a row on the first exclusion.
+    /// </summary>
+    /// <param name="name">
+    /// The name on the page.
+    /// </param>
+    /// <param name="mbid">
+    /// The identifier of the artist, when the page knows it.
+    /// </param>
+    /// <param name="libraryId">
+    /// The artist of the library the page stands for, when it is known.
+    /// </param>
+    /// <param name="surface">
+    /// Where the owner did it.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels while waiting for the writer.
+    /// </param>
+    /// <returns>
+    /// What «Отменить» takes back.
+    /// </returns>
+    public async Task<ReactionReceipt> NeverArtistAsync(string name, string? mbid, long? libraryId, string surface, CancellationToken cancellationToken = default)
+    {
+        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var id = libraryId ?? await writer.ExecuteAsync(c => ArtistNumber(c, NetworkTracks.NetworkTrackTable.ArtistNum(c, name, mbid)), cancellationToken)
+            .ConfigureAwait(false);
+        return await NeverAsync(new NeverTarget(FeedbackTargetType.Artist, id, name), surface, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether an artist of a page of the network is excluded, see <see cref="NeverArtistAsync"/>.
+    /// </summary>
+    /// <param name="name">
+    /// The name on the page.
+    /// </param>
+    /// <param name="mbid">
+    /// The identifier of the artist, when the page knows it.
+    /// </param>
+    /// <param name="libraryId">
+    /// The artist of the library the page stands for, when it is known.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The exclusion, for «Вернуть»; <see langword="null"/> when the artist may be offered.
+    /// </returns>
+    public async Task<NeverTarget?> ArtistNeverAsync(string name, string? mbid, long? libraryId, CancellationToken cancellationToken = default)
+    {
+        await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c =>
+        {
+            var id = libraryId ?? (KnownArtistNum(c, name, mbid) is { } num ? ArtistNumber(c, num) : null);
+            return id is { } artist && FeedbackRepository.FindCore(c, FeedbackTargetType.Artist, artist, FeedbackKind.Never) is not null
+                ? new NeverTarget(FeedbackTargetType.Artist, artist, name)
+                : null;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Takes a reaction back: the affinities are as before it.
     /// </summary>
     /// <param name="receipt">
@@ -459,6 +519,25 @@ public sealed class TasteReactions(LibraryDbWriter writer, TimeProvider clock)
             [new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(2), r.GetString(1))],
             [.. NetworkTracks.NetworkTrackTable.ReadStyles(r.GetString(3)).Select(style => new NeverTarget(FeedbackTargetType.Style, 0, style))]),
         ("@id", trackId)).FirstOrDefault();
+
+    // The number of an artist outside the collection in the signals: the artist of the library once linked, as the rankings read it.
+    private static long ArtistNumber(SqliteConnection connection, long num) => connection.Scalar<long>(
+        $"SELECT {NetworkTracks.NetworkTrackTable.ArtistNumber} FROM network_artist na LEFT JOIN artist la ON la.id = na.artist_id AND la.kind = 'normal' WHERE na.num = @num",
+        ("@num", num));
+
+    // The row NetworkTrackTable.ArtistNum would give, without making one: by the identifier, then by the name of the same artist.
+    private static long? KnownArtistNum(SqliteConnection connection, string name, string? mbid)
+    {
+        if (mbid is not null && connection.Scalar<long?>("SELECT num FROM network_artist WHERE mbid = @mbid ORDER BY num LIMIT 1", ("@mbid", mbid)) is { } known)
+        {
+            return known;
+        }
+
+        var key = TextNormalizer.Normalize(name);
+        return connection.Scalar<long?>(
+            "SELECT num FROM network_artist WHERE key = @key AND (@mbid IS NULL OR mbid IS NULL OR mbid = @mbid) ORDER BY num LIMIT 1",
+            ("@key", key), ("@mbid", mbid));
+    }
 
     private static long StyleId(SqliteConnection connection, string name)
     {
