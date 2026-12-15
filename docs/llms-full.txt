@@ -591,7 +591,7 @@ Pocket Music plays MP3, AAC (M4A), FLAC, Opus and Vorbis. The format and bitrate
 
 - Smooth transitions and soft pause and seek take the edge off sudden cuts.
 
-- Volume levelling. In Auto mode an album in order is levelled as a whole and single tracks one by one, so quiet and loud recordings sound alike. The preamp goes from -6 to +6 dB.
+- Volume levelling. In Auto mode an album in order is levelled as a whole and single tracks one by one, so quiet and loud recordings sound alike and as loud as on streaming services (−14 LUFS). Tracks from the network are measured as soon as the app has the whole of one, and are turned down as loud recordings until then. The preamp goes from −6 to +6 dB.
 
 ### Equalizer
 

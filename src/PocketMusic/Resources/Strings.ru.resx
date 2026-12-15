@@ -50,6 +50,7 @@
     <data name="PlaybackLoudnessAlbum" xml:space="preserve"><value>По альбому</value></data>
     <data name="PlaybackLoudnessNoData" xml:space="preserve"><value>Нет данных, усиление не применяется</value></data>
     <data name="PlaybackLoudnessUnavailable" xml:space="preserve"><value>Выравнивание громкости недоступно</value></data>
+    <data name="PlaybackLoudnessEstimated" xml:space="preserve"><value>Оценка до замера</value></data>
     <data name="PlaybackGainApplied" xml:space="preserve"><value>применено {0:0.0} дБ</value></data>
     <data name="PlaybackFileMissing" xml:space="preserve"><value>Файл „{0}“ не найден</value></data>
     <data name="PlaybackDecodeFailed" xml:space="preserve"><value>Не удалось воспроизвести „{0}“</value></data>
@@ -2881,6 +2882,7 @@
   <data name="Shell.LoudnessOff" xml:space="preserve"><value>Выключено</value></data>
   <data name="Shell.LoudnessSection" xml:space="preserve"><value>Громкость</value></data>
   <data name="Shell.LoudnessTrack" xml:space="preserve"><value>По треку, {0}</value></data>
+  <data name="Shell.LoudnessEstimated" xml:space="preserve"><value>Оценка до замера, {0}</value></data>
   <data name="Shell.LoudnessUnavailable" xml:space="preserve"><value>Выравнивание громкости недоступно</value></data>
   <data name="Shell.Lyrics" xml:space="preserve"><value>Текст</value></data>
   <data name="Shell.LyricsDisabled" xml:space="preserve"><value>Поиск текстов выключен в настройках</value></data>

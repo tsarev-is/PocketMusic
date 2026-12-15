@@ -189,6 +189,7 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
     private readonly TimeProvider _clock;
     private readonly ILogger<NetworkPlayback> _logger;
     private readonly NetworkStartTimeline? _timeline;
+    private readonly NetworkLoudness? _loudness;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, DateTimeOffset> _broken = new(StringComparer.Ordinal);
     private (string? Current, string? Next)? _followed;
@@ -225,10 +226,14 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
     /// <param name="timeline">
     /// Measures the starts, or <see langword="null"/>.
     /// </param>
+    /// <param name="loudness">
+    /// Measures the loudness of the playing and the next track, or <see langword="null"/>.
+    /// </param>
     public NetworkPlayback(INetworkTrackAccess access, NetworkStreamResolver streams, INetworkTrackCache cache, INetworkPrefetcher prefetcher, NetworkTrackStore tracks, TimeProvider clock,
-        ILogger<NetworkPlayback> logger, NetworkStartTimeline? timeline = null)
+        ILogger<NetworkPlayback> logger, NetworkStartTimeline? timeline = null, NetworkLoudness? loudness = null)
     {
-        (_access, _streams, _cache, _prefetcher, _tracks, _clock, _logger, _timeline) = (access, streams, cache, prefetcher, tracks, clock, logger, timeline);
+        (_access, _streams, _cache, _prefetcher, _tracks, _clock, _logger, _timeline, _loudness) =
+            (access, streams, cache, prefetcher, tracks, clock, logger, timeline, loudness);
         access.Changed += OnAccess;
     }
 
@@ -297,6 +302,7 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
 
         _streams.Current = current;
         _cache.Hold(current, next);
+        _loudness?.Watch(current, next);
         if (next is not null && next != before && !_cache.IsWhole(next) && _access.Refusal == NetworkTrackRefusal.None)
         {
             Pending = PrepareAsync(next, turn);

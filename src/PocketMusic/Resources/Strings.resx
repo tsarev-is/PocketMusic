@@ -50,6 +50,7 @@
   <data name="PlaybackLoudnessAlbum" xml:space="preserve"><value>By album</value></data>
   <data name="PlaybackLoudnessNoData" xml:space="preserve"><value>No data, no gain applied</value></data>
   <data name="PlaybackLoudnessUnavailable" xml:space="preserve"><value>Volume leveling unavailable</value></data>
+  <data name="PlaybackLoudnessEstimated" xml:space="preserve"><value>Estimated until measured</value></data>
   <data name="PlaybackGainApplied" xml:space="preserve"><value>{0:0.0} dB applied</value></data>
   <data name="PlaybackFileMissing" xml:space="preserve"><value>File “{0}” not found</value></data>
   <data name="PlaybackDecodeFailed" xml:space="preserve"><value>Couldn't play “{0}”</value></data>
@@ -2849,6 +2850,7 @@
   <data name="Shell.LoudnessOff" xml:space="preserve"><value>Off</value></data>
   <data name="Shell.LoudnessSection" xml:space="preserve"><value>Loudness</value></data>
   <data name="Shell.LoudnessTrack" xml:space="preserve"><value>By track, {0}</value></data>
+  <data name="Shell.LoudnessEstimated" xml:space="preserve"><value>Estimated until measured, {0}</value></data>
   <data name="Shell.LoudnessUnavailable" xml:space="preserve"><value>Volume leveling unavailable</value></data>
   <data name="Shell.Lyrics" xml:space="preserve"><value>Lyrics</value></data>
   <data name="Shell.LyricsDisabled" xml:space="preserve"><value>Lyrics search is off in settings</value></data>

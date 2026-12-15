@@ -1,3 +1,4 @@
+using PocketMusic.Core.Analysis;
 using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Scanning;
@@ -97,7 +98,14 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
     // A network track that was downloaded meanwhile plays from its file, also under the number an old edit of the queue still holds.
     private Dictionary<long, PlaybackTrack> WithNetworkTracks(IReadOnlyList<long> trackIds)
     {
-        var network = Read(connection => MigrationRunner.GetVersion(connection) < 53 ? [] : NetworkTrackTable.Read(connection, trackIds));
+        var loudness = new Dictionary<long, (double Lufs, double? Peak)>();
+        var network = Read<IReadOnlyList<NetworkTrack>>(connection =>
+        {
+            var version = MigrationRunner.GetVersion(connection);
+            if (version < 53) return [];
+            if (version >= NetworkTrackTable.LoudnessVersion) loudness = NetworkTrackTable.ReadLoudness(connection, trackIds);
+            return NetworkTrackTable.Read(connection, trackIds);
+        });
         var result = new Dictionary<long, PlaybackTrack>(GetTracks([.. trackIds.Where(id => !NetworkTrackIds.IsNetwork(id))
             .Concat(network.Select(track => track.OwnedTrackId).OfType<long>()).Distinct()]));
         foreach (var track in network)
@@ -106,7 +114,10 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
                 result[track.TrackId] = own with { TrackId = track.TrackId };
             else if (track.OwnedTrackId is null)
                 result[track.TrackId] = new PlaybackTrack(track.TrackId, track.Title, NetworkTrackIds.UriOf(track.Id), null, track.Artist, track.Album, NetworkCovers.KeyOf(track),
-                    DurationMs: track.DurationMs > 0 ? track.DurationMs : null, RecordingId: track.TrackId) { NetworkId = track.Id, IsRefused = track.Refused };
+                    DurationMs: track.DurationMs > 0 ? track.DurationMs : null, RecordingId: track.TrackId,
+                    // The measured stream is leveled as a file: its gain is relative to the reference of ReplayGain, as the analysis gives it.
+                    Gain: loudness.TryGetValue(track.TrackId, out var measured) ? new(AnalysisTuning.TargetLufs - measured.Lufs, measured.Peak, null, null) : null)
+                    { NetworkId = track.Id, IsRefused = track.Refused };
         }
 
         return result;

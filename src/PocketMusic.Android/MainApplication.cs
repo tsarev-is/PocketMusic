@@ -506,6 +506,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<INetworkPlayback, NetworkPlayback>();
         services.AddSingleton<NetworkCacheLimit>();
         services.AddSingleton<NetworkTrackFiles>();
+        services.AddSingleton(sp => new NetworkLoudness(sp.GetRequiredService<NetworkTrackFiles>(), sp.GetRequiredService<PocketMusic.Core.Analysis.IAudioAnalyzer>(),
+            sp.GetRequiredService<LibraryDbWriter>(), Path.Combine(context.CacheDir!.AbsolutePath, "network-loudness"), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<NetworkLoudness>>(), sp.GetRequiredService<PocketMusic.Core.Analysis.IAnalysisConditions>()));
         services.AddSingleton(sp => new NetworkTrackKeeper(sp.GetRequiredService<NetworkTrackStore>(), sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>(),
             sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<ILogger<NetworkTrackKeeper>>(), sp.GetRequiredService<FavoritesService>(),
             sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>(), sp.GetRequiredService<PlayEventRepository>(), sp.GetRequiredService<ISettingsStore>(),

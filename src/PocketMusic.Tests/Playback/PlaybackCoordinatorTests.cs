@@ -11,6 +11,9 @@ namespace PocketMusic.Tests.Playback;
 [Category("Smoke")]
 public sealed class PlaybackCoordinatorTests
 {
+    // The planner adds it to every stored gain: they lead to -18 LUFS, the music is leveled to -14.
+    private const double Shift = LoudnessPlanner.TargetShiftDb;
+
     [Test]
     public void LongSourceUsesBoundedWindowAndTransitionKeepsBufferedItems()
     {
@@ -579,8 +582,8 @@ public sealed class PlaybackCoordinatorTests
         var setup = new Setup(4);
         setup.Start();
         var id = setup.Engine.State.Queue.Current!.EntryId;
-        Assert.That(setup.Engine.State.Loudness, Is.EqualTo(new LoudnessInfo(LoudnessBasis.Album, -7.2, .8)));
-        Assert.That(setup.Player.Gains[id].GainDb, Is.EqualTo(-7.2));
+        Assert.That(setup.Engine.State.Loudness, Is.EqualTo(new LoudnessInfo(LoudnessBasis.Album, -7.2 + Shift, .8)));
+        Assert.That(setup.Player.Gains[id].GainDb, Is.EqualTo(-7.2 + Shift));
         setup.Engine.SetLoudness(LoudnessMode.Off, 4);
         Assert.That(setup.Player.Gains[id].GainDb, Is.Zero);
         Assert.That(setup.Player.Resets, Is.EqualTo(1));
@@ -598,7 +601,7 @@ public sealed class PlaybackCoordinatorTests
         await setup.Engine.OnMeasurementsChangedAsync([1]);
         Assert.That(setup.Player.Gains[entry], Is.EqualTo(before));
         setup.Start();
-        Assert.That(setup.Engine.State.Loudness, Is.EqualTo(new LoudnessInfo(LoudnessBasis.Track, -10, .8)));
+        Assert.That(setup.Engine.State.Loudness, Is.EqualTo(new LoudnessInfo(LoudnessBasis.Track, -10 + Shift, .8)));
     }
 
     [AvaloniaTest]
@@ -620,7 +623,7 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Catalogue.FileReads, Is.EqualTo(probes));
         Assert.That(setup.Player.Items[1], Is.SameAs(upcoming));
         Assert.That(setup.Player.Gains[playing.Entry.EntryId], Is.EqualTo(oldGain));
-        Assert.That(setup.Player.Gains[upcoming.Entry.EntryId].GainDb, Is.EqualTo(-10));
+        Assert.That(setup.Player.Gains[upcoming.Entry.EntryId].GainDb, Is.EqualTo(-10 + Shift));
 
         setup.Start(2);
         setup.Catalogue.Gain = new(-6, .6, -8, .5);
@@ -639,9 +642,9 @@ public sealed class PlaybackCoordinatorTests
         setup.Engine.Insert([4], next: true);
 
         Assert.That(setup.Engine.State.Loudness.Basis, Is.EqualTo(LoudnessBasis.Album));
-        Assert.That(setup.Player.Gains[current].GainDb, Is.EqualTo(-7.2));
+        Assert.That(setup.Player.Gains[current].GainDb, Is.EqualTo(-7.2 + Shift));
         setup.Engine.SetLoudness(LoudnessMode.Auto, preampDb: 1);
-        Assert.That(setup.Player.Gains[current], Is.EqualTo(new LoudnessInfo(LoudnessBasis.Track, -2, .5)));
+        Assert.That(setup.Player.Gains[current], Is.EqualTo(new LoudnessInfo(LoudnessBasis.Track, -3 + Shift + 1, .5)));
         Assert.That(setup.Player.Resets, Is.EqualTo(1));
     }
 
@@ -659,7 +662,7 @@ public sealed class PlaybackCoordinatorTests
         Assert.That(setup.Player.Gains[buffered.Entry.EntryId].Basis, Is.EqualTo(LoudnessBasis.Album));
         setup.Player.MoveNative();
         setup.Engine.OnMediaTransition();
-        Assert.That(setup.Engine.State.Loudness.GainDb, Is.EqualTo(-7.2));
+        Assert.That(setup.Engine.State.Loudness.GainDb, Is.EqualTo(-7.2 + Shift));
     }
 
     [Test]

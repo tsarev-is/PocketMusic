@@ -207,11 +207,17 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         /// A number below zero is a track outside the collection, as in the app.
         /// </summary>
         private PlaybackTrack Numbered(long id) => Core.NetworkTracks.NetworkTrackIds.IsNetwork(id)
-            ? new(id, $"Трек сети {-id}", Core.NetworkTracks.NetworkTrackIds.UriOf(NetworkId(id)), Artist: "Чужой", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000, RecordingId: id) { NetworkId = NetworkId(id), IsRefused = Refused.Contains(id) } : new(id, $"Трек {id}", FileVersions.TryGetValue(id, out var file) ? file.Path : id.ToString(), ReleaseId: Releases.GetValueOrDefault(id, 7),
+            ? new(id, $"Трек сети {-id}", Core.NetworkTracks.NetworkTrackIds.UriOf(NetworkId(id)), Artist: "Чужой", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000, RecordingId: id,
+                Gain: Gains.GetValueOrDefault(id)) { NetworkId = NetworkId(id), IsRefused = Refused.Contains(id) } : new(id, $"Трек {id}", FileVersions.TryGetValue(id, out var file) ? file.Path : id.ToString(), ReleaseId: Releases.GetValueOrDefault(id, 7),
             Artist: "Исполнитель", Album: "Альбом", ArtworkHash: WithArtwork ? "art" + id : null, DurationMs: 240_000)
             { IsDownloadedWebm = DownloadedWebm.Contains(id), LyricsOffsetMs = file.OffsetMs };
 
         public HashSet<long> Refused { get; } = [];
+
+        /// <summary>
+        /// The measured loudness of tracks, as gains relative to the reference of ReplayGain.
+        /// </summary>
+        public Dictionary<long, ReplayGainTags> Gains { get; } = [];
 
         public static string NetworkId(long id) => "YouTubeMusic:" + -id;
 
@@ -327,7 +333,9 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         public void SetRepeatOne(bool enabled) { }
         public void SetPauseAtEnd(bool enabled) { }
         public void SetVolume(float volume) { }
-        public void SetGains(IReadOnlyDictionary<long, LoudnessInfo> gains) { }
+        public IReadOnlyDictionary<long, LoudnessInfo> Gains { get; private set; } = new Dictionary<long, LoudnessInfo>();
+
+        public void SetGains(IReadOnlyDictionary<long, LoudnessInfo> gains) => Gains = gains;
     }
 
     internal sealed class MemorySnapshots : IPlaybackSnapshotStore

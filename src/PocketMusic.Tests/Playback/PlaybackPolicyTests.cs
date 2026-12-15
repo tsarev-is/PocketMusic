@@ -85,7 +85,9 @@ public sealed class PlaybackPolicyTests
     {
         var result = LoudnessPlanner.Plan(mode, available, new(track, .5, album, .9), 1, 2, sameAlbum ? 1 : 3, preamp);
         Assert.That(result.Basis, Is.EqualTo(basis));
-        Assert.That(result.GainDb, Is.EqualTo(expectedDb).Within(.00001));
+        // The stored gains lead to -18 LUFS; the planner brings the music to -14.
+        var shift = basis is LoudnessBasis.Track or LoudnessBasis.Album ? LoudnessPlanner.TargetShiftDb : 0;
+        Assert.That(result.GainDb, Is.EqualTo(expectedDb + shift).Within(.00001));
     }
 
     [TestCase(6, .9, true)]
@@ -94,7 +96,7 @@ public sealed class PlaybackPolicyTests
     [TestCase(-3, .9, false)]
     public void PositiveGainUsesLimiterWhenHeadroomIsUnknownOrInsufficient(double gain, double? peak, bool limit)
     {
-        var result = LoudnessPlanner.Plan(LoudnessMode.Auto, true, new(gain, peak, null, null), null, null, null);
+        var result = LoudnessPlanner.Plan(LoudnessMode.Auto, true, new(gain - LoudnessPlanner.TargetShiftDb, peak, null, null), null, null, null);
         Assert.That(result.RequiresLimiter, Is.EqualTo(limit));
     }
 
@@ -105,6 +107,8 @@ public sealed class PlaybackPolicyTests
         Assert.That(PlaybackTexts.AppliedGain(new(LoudnessBasis.Album, -7.24)), Is.EqualTo("применено −7,2 дБ"));
         Assert.That(PlaybackTexts.Loudness(new(LoudnessBasis.NoData)), Is.EqualTo("Нет данных, усиление не применяется"));
         Assert.That(PlaybackTexts.Loudness(new(LoudnessBasis.Unavailable)), Is.EqualTo("Выравнивание громкости недоступно"));
+        Assert.That(PlaybackTexts.Loudness(new(LoudnessBasis.Estimated, -5)), Is.EqualTo("Оценка до замера"));
+        Assert.That(ShellTexts.Loudness(new(LoudnessBasis.Estimated, -5)), Is.EqualTo("Оценка до замера, применено −5,0 дБ"));
         Assert.That(PlaybackTexts.Timer(new(SleepChoice.Minutes30, TimeSpan.FromMinutes(29.5))), Is.EqualTo("30 мин"));
         Assert.That(PlaybackTexts.Timer(new(SleepChoice.EndOfTrack, null)), Is.EqualTo("Трек"));
     }

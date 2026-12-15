@@ -615,7 +615,8 @@ public static class ShellTexts
     /// What the player applies.
     /// </param>
     /// <returns>
-    /// «По альбому, применено -7,2 дБ», «Нет данных, усиление не применяется», «Выравнивание громкости недоступно».
+    /// «По альбому, применено -7,2 дБ», «Нет данных, усиление не применяется», «Выравнивание громкости недоступно»,
+    /// «Оценка до замера, применено -5,0 дБ».
     /// </returns>
     public static string Loudness(LoudnessInfo info) => info.Basis switch
     {
@@ -623,6 +624,7 @@ public static class ShellTexts
         LoudnessBasis.Unavailable => LoudnessUnavailable,
         LoudnessBasis.Off => Strings.Shell_LoudnessOff,
         LoudnessBasis.Album => Loc.Format(Strings.Shell_LoudnessAlbum, PlaybackTexts.AppliedGain(info)),
+        LoudnessBasis.Estimated => Loc.Format(Strings.Shell_LoudnessEstimated, PlaybackTexts.AppliedGain(info)),
         _ => Loc.Format(Strings.Shell_LoudnessTrack, PlaybackTexts.AppliedGain(info)),
     };
 

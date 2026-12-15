@@ -140,6 +140,73 @@ internal static class NetworkTrackTable
             """, Map, parameters);
     }
 
+    /// <summary>
+    /// The schema version that holds the loudness of network tracks.
+    /// </summary>
+    internal const int LoudnessVersion = 57;
+
+    /// <summary>
+    /// The measured loudness of network tracks that have sound.
+    /// </summary>
+    /// <param name="connection">
+    /// The library, at <see cref="LoudnessVersion"/> or later.
+    /// </param>
+    /// <param name="trackIds">
+    /// Track numbers; those that are not network tracks are left out.
+    /// </param>
+    /// <returns>
+    /// The integrated loudness (LUFS) and the true peak by the negative number.
+    /// </returns>
+    internal static Dictionary<long, (double Lufs, double? Peak)> ReadLoudness(SqliteConnection connection, IEnumerable<long> trackIds)
+    {
+        var (list, parameters) = Sql.InList(trackIds.Where(NetworkTrackIds.IsNetwork).Select(id => -id).Distinct().ToArray());
+        return connection.Query($"SELECT -num, loudness_lufs, loudness_peak FROM network_track WHERE num IN {list} AND loudness_lufs IS NOT NULL",
+                r => (Id: r.GetInt64(0), Lufs: r.GetDouble(1), Peak: r.GetDoubleOrNull(2)), parameters)
+            .ToDictionary(row => row.Id, row => (row.Lufs, row.Peak));
+    }
+
+    /// <summary>
+    /// Whether the loudness of a copy is still to be measured.
+    /// </summary>
+    /// <param name="connection">
+    /// The library, at <see cref="LoudnessVersion"/> or later.
+    /// </param>
+    /// <param name="id">
+    /// The copy, <c>Source:Id</c>.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> also when no network track has this copy.
+    /// </returns>
+    internal static bool NeedsLoudness(SqliteConnection connection, string id) =>
+        connection.Scalar<long>("SELECT EXISTS (SELECT 1 FROM network_track WHERE id = @id AND loudness_at IS NULL AND owned_track_id IS NULL)", ("@id", id)) != 0;
+
+    /// <summary>
+    /// Keeps the measured loudness of a copy; a copy is measured once.
+    /// </summary>
+    /// <param name="connection">
+    /// The library, at <see cref="LoudnessVersion"/> or later.
+    /// </param>
+    /// <param name="id">
+    /// The copy, <c>Source:Id</c>.
+    /// </param>
+    /// <param name="lufs">
+    /// The integrated loudness, <see langword="null"/> when the stream had no sound.
+    /// </param>
+    /// <param name="peak">
+    /// The true peak, linear.
+    /// </param>
+    /// <param name="now">
+    /// Unix milliseconds, UTC.
+    /// </param>
+    /// <returns>
+    /// The negative number of the track, or <see langword="null"/> when nothing was kept.
+    /// </returns>
+    internal static long? SaveLoudness(SqliteConnection connection, string id, double? lufs, double? peak, long now) =>
+        connection.Query("""
+            UPDATE network_track SET loudness_at = @now, loudness_lufs = @lufs, loudness_peak = @peak
+            WHERE id = @id AND loudness_at IS NULL RETURNING -num
+            """, r => (long?)r.GetInt64(0), ("@id", id), ("@now", now), ("@lufs", lufs), ("@peak", peak)).FirstOrDefault();
+
     internal static NetworkTrack? Find(SqliteConnection connection, string id) => connection.Query(
         $"""
         SELECT -n.num, n.id, n.artist, n.title, n.duration_ms, n.album, n.owned_track_id, la.id, na.mbid, n.copy_json, {Never}

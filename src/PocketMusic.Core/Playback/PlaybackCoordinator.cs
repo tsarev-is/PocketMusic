@@ -1743,7 +1743,7 @@ public sealed partial class PlaybackCoordinator
             var left = index > 0 ? window.Items[index - 1].Track.ReleaseId : null;
             var right = index + 1 < window.Items.Length ? window.Items[index + 1].Track.ReleaseId : null;
             gains.TryAdd(item.Entry.EntryId, LoudnessPlanner.Plan(_loudnessMode, _player.LoudnessAvailable,
-                item.Track.Gain, item.Track.ReleaseId, left, right, _preamp));
+                item.Track.Gain, item.Track.ReleaseId, left, right, _preamp, estimate: item.Track.NetworkId is not null));
         }
 
         _gains = gains;

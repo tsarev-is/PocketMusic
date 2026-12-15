@@ -307,6 +307,27 @@ public sealed class NetworkPlaybackTests
         Assert.That(rig.Network.Starts, Is.EqualTo(new[] { "press:" + Net(2), "sound:" + Net(2) }));
     }
 
+    [Test]
+    public async Task ANetworkTrackIsTakenAsALoudMasterUntilItIsMeasured()
+    {
+        var rig = new Rig();
+        rig.Start(1, -2, -3);
+        var second = rig.Playback.State.Queue.Entries.Single(entry => entry.TrackId == -2).EntryId;
+        var third = rig.Playback.State.Queue.Entries.Single(entry => entry.TrackId == -3).EntryId;
+
+        Assert.That(rig.Playback.Player.Gains[second],
+            Is.EqualTo(new LoudnessInfo(LoudnessBasis.Estimated, LoudnessPlanner.TargetLufs - LoudnessPlanner.UnmeasuredLufs)));
+        Assert.That(rig.Playback.Player.Gains[second].GainDb, Is.EqualTo(-5), "a master at -9 LUFS comes down to -14");
+
+        rig.Playback.Catalogue.Gains[-2] = new(-9.2, .9, null, null);
+        rig.Playback.Catalogue.Gains[-3] = new(-2, .9, null, null);
+        await rig.Playback.Engine.OnMeasurementsChangedAsync([-2, -3]);
+
+        Assert.That(rig.Playback.Player.Gains[second], Is.EqualTo(new LoudnessInfo(LoudnessBasis.Track, -9.2 + LoudnessPlanner.TargetShiftDb, .9)));
+        Assert.That(rig.Playback.Player.Gains[third].GainDb, Is.EqualTo(2).Within(1e-9), "a quiet master is raised to -14");
+        Assert.That(rig.Playback.Player.Gains[third].RequiresLimiter, Is.True);
+    }
+
     private static string Net(long number) => CoordinatorPlayback.FakeCatalogue.NetworkId(-number);
 
     private sealed class Rig

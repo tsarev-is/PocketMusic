@@ -13,6 +13,7 @@ public static class PlaybackTexts
         LoudnessBasis.Track => Strings.PlaybackLoudnessTrack,
         LoudnessBasis.Off => Strings.PlaybackLoudnessOff,
         LoudnessBasis.Unavailable => Strings.PlaybackLoudnessUnavailable,
+        LoudnessBasis.Estimated => Strings.PlaybackLoudnessEstimated,
         _ => Strings.PlaybackLoudnessNoData
     };
 

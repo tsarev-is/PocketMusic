@@ -80,6 +80,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     private StreamingConsents _consents = null!;
     private INetworkStatus _network = null!;
     private INetworkPlayback _networkTracks = null!;
+    private NetworkLoudness? _networkLoudness;
     private Core.Acquisition.DownloadJobStore _downloads = null!;
     private Task<(RadioStation? Station, IReadOnlyList<RadioStation> Favorites)>? _radioSession;
     private int _radioFavoritesTurn;
@@ -226,6 +227,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         };
         _networkTracks.Changed += OnNetworkTracks;
         _networkTracks.Unavailable += OnNetworkTrackUnavailable;
+        _networkLoudness = services.GetService<NetworkLoudness>();
+        if (_networkLoudness is not null) _networkLoudness.Measured += OnNetworkLoudness;
         _downloads = services.GetRequiredService<Core.Acquisition.DownloadJobStore>();
         _downloads.NetworkTrackAdopted += OnNetworkTrackAdopted;
         _engine.OnNetworkChanged(_network.IsConnected, _network.IsUnmetered);
@@ -545,6 +548,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _network.Changed -= OnNetworkChanged;
         _networkTracks.Changed -= OnNetworkTracks;
         _networkTracks.Unavailable -= OnNetworkTrackUnavailable;
+        if (_networkLoudness is not null) _networkLoudness.Measured -= OnNetworkLoudness;
         _downloads.NetworkTrackAdopted -= OnNetworkTrackAdopted;
         _episodeDownloads.Changed -= OnEpisodeDownloads;
         _consents.Podcasts.Changed -= OnPodcastConsent;
@@ -1146,6 +1150,9 @@ public sealed class PlaybackService : PlaybackLibraryService
 #endif
 
     private void OnSoundChanged(IReadOnlyList<long> tracks) => OnAnalysisChanged(tracks, true);
+
+    // A network track was measured: the entries after the playing one take its gain.
+    private void OnNetworkLoudness(IReadOnlyList<long> tracks) => OnAnalysisChanged(tracks, true);
 
     private void OnAnalysisChanged(IReadOnlyList<long> tracks, bool measurements)
     {
