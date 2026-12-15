@@ -411,16 +411,7 @@ public sealed class QueueSheetView : ItemsControl
 
             var artist = Ui.Text(row.Secondary ?? string.Empty, "Subhead");
             artist.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-            Control heading = title;
-            if (row.IsNetwork)
-            {
-                var marked = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
-                marked.Place(title, 0);
-                marked.Place(NetworkTrackButtons.Cloud(), 1);
-                heading = marked;
-            }
-
-            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading, artist } };
+            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, artist } };
             if (row.IsInserted)
             {
                 var mark = Ui.Badge(EditionTexts.Inserted);
@@ -445,11 +436,18 @@ public sealed class QueueSheetView : ItemsControl
             owner._covers.Show(cover, row.Cover, image => cover.Source = image);
             var face = new Grid
             {
-                ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12,
+                ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12,
                 Margin = new Thickness(BottomSheet.Inset, 4, actions is null ? BottomSheet.Inset : 0, 4),
             };
             face.Place(cover, 0);
             face.Place(labels, 1);
+            if (row.IsNetwork)
+            {
+                // The mark stands in the middle of the row, as the time of a track does, not beside the first of its lines.
+                var cloud = NetworkTrackButtons.Cloud();
+                cloud.VerticalAlignment = VerticalAlignment.Center;
+                face.Place(cloud, 2);
+            }
             var name = string.Join(", ", new[] { row.Text, row.Secondary, row.IsNetwork ? NetworkTrackTexts.FromNetwork : null,
                 row.IsInserted ? EditionTexts.Inserted : null }.Where(part => !string.IsNullOrEmpty(part)));
             if (row.Kind == QueueRowKind.Current)

@@ -1739,6 +1739,9 @@ public sealed class DiscographyViewTests
             Assert.That(bounds.Center.Y, Is.EqualTo(Duration(downloaded).Center.Y).Within(2));
             Assert.That(bounds.Right, Is.LessThanOrEqualTo(Duration(downloaded).Left));
             Assert.That(Duration(downloaded).Right, Is.EqualTo(Duration(missing).Right).Within(2));
+            // «нет» stands in the middle of the row, level with the time.
+            Assert.That(view.Shell.BoundsInWindow(missing.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "нет")).Center.Y,
+                Is.EqualTo(Duration(missing).Center.Y).Within(2));
         });
         view.Click("Скачать недостающие треки (3)");
         view.WaitFor(() => view.Sheet?.Name == "DiscographyConfirmation");

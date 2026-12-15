@@ -230,7 +230,9 @@ public sealed class TrackRow : TemplatedControl
             Grid.SetRowSpan(leading, 4);
         }
         layout.Place(title, 2, 1);
-        layout.Place(badges, 3, 1);
+        // The badges («missing», the cloud) stand in the middle of the row, as the time does, not beside the first line of a row of two.
+        layout.Place(badges, 3);
+        badges.VerticalAlignment = VerticalAlignment.Center;
         layout.Place(subtitle, 2, 2);
         Grid.SetColumnSpan(subtitle, 2);
         timing = time;
@@ -261,6 +263,7 @@ public sealed class TrackRow : TemplatedControl
         layout.Place(timing, showCollectionMark ? 5 : 4);
         layout.Place(more, 6);
         Grid.SetRowSpan(timing, layout.RowDefinitions.Count);
+        Grid.SetRowSpan(badges, layout.RowDefinitions.Count);
         Grid.SetRowSpan(more, layout.RowDefinitions.Count);
         foreach (var visual in new Control[] { title, subtitle, badges, time, number, sign, artwork })
         {
@@ -441,6 +444,9 @@ public sealed class TrackRow : TemplatedControl
         return base.MeasureOverride(availableSize);
     }
 
+    // The second line goes under the badges only while there are none.
+    private int SubtitleSpan => badges.Children.Count > 0 ? 1 : 2;
+
     private void UpdateAlbumSpans()
     {
         if (albumMetadata is null)
@@ -449,7 +455,7 @@ public sealed class TrackRow : TemplatedControl
         // The inline action owns column four even in the stacked layout.
         var span = inline is { IsVisible: true } ? 2 : 4;
         Grid.SetColumnSpan(title, metadataBelow ? span : 1);
-        Grid.SetColumnSpan(subtitle, metadataBelow ? span : 2);
+        Grid.SetColumnSpan(subtitle, metadataBelow ? span : SubtitleSpan);
         Grid.SetColumnSpan(albumMetadata, span);
     }
 
@@ -469,8 +475,12 @@ public sealed class TrackRow : TemplatedControl
 
         if (model.FromNetwork) badges.Children.Add(NetworkTracks.NetworkTrackButtons.Cloud());
 
-        // The badges stand apart from the title; with none, the title keeps the whole width.
+        // The badges stand apart from the title; with none, the title keeps the whole width. The second line stops before them.
         badges.Margin = badges.Children.Count > 0 ? new Thickness(8, 0, 0, 0) : default;
+        if (albumMetadata is null)
+            Grid.SetColumnSpan(subtitle, SubtitleSpan);
+        else
+            UpdateAlbumSpans();
         time.IsVisible = !model.FromNetwork && (model.UnavailableReason == null || model.Duration > TimeSpan.Zero);
         time.Text = time.IsVisible ? TextFormat.TrackTime(model.Duration) : "";
         number.Text = TextFormat.Number(model.Number);

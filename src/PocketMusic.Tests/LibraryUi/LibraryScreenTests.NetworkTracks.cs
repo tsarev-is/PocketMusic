@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
@@ -32,6 +33,11 @@ public sealed partial class LibraryScreenTests
         var mark = Find<PmIcon>(row, i => i.Name == "NetworkMark")!;
         Assert.That((mark.Text, AutomationProperties.GetName(mark)), Is.EqualTo((Icons.Cloud, "из сети")));
         Assert.That(Texts(row), Does.Contain("Чужой 1 · 3:45").And.None.Contains("—").And.None.Contains("→").And.None.Contains("✓"));
+        // The cloud stands in the middle of the row of two lines, not beside its title, and the second line stops before it.
+        var subtitle = Find<TextBlock>(row, t => t.Text == "Чужой 1 · 3:45")!;
+        var markBounds = new Rect(mark.TranslatePoint(default, row)!.Value, mark.Bounds.Size);
+        Assert.That(markBounds.Center.Y, Is.EqualTo(row.Bounds.Height / 2).Within(2));
+        Assert.That(subtitle.TranslatePoint(new Point(subtitle.Bounds.Width, 0), row)!.Value.X, Is.LessThanOrEqualTo(markBounds.Left));
         var heart = Find<Button>(row, b => b.Name == "NetworkFavorite")!;
         var download = Find<DownloadButton>(row, _ => true)!;
         Assert.That(AutomationProperties.GetName(heart), Is.EqualTo("Добавить в любимое: Из сети 1"));
