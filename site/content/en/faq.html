@@ -1,0 +1,54 @@
+<!--
+title: Pocket Music questions and answers
+nav: FAQ
+kind: faq
+description: Answers to common questions about Pocket Music: price, install, updates, music downloads, recommendations, privacy, backups and troubleshooting.
+lead: Short answers to what people ask most. Can't find yours? <a href="https://github.com/tsarev-is/PocketMusic/issues">Ask it on GitHub</a>.
+-->
+<div class="faq-group">
+<h2>General</h2>
+<details class="qa"><summary>What is Pocket Music?</summary><div class="answer"><p>A music player for Android that keeps your music on the phone, searches and downloads what is missing from YouTube Music, SoundCloud, Bandcamp and Soulseek, and builds mixes and radio to your taste by itself.</p></div></details>
+<details class="qa"><summary>How much does it cost?</summary><div class="answer"><p>Nothing. Pocket Music is free and open source under the MIT license. It has no ads, no subscription and no paid features.</p></div></details>
+<details class="qa"><summary>Do I need to sign up?</summary><div class="answer"><p>No. Pocket Music has no account and no server of its own. An account is needed only for Soulseek, and only if you want to use it.</p></div></details>
+<details class="qa"><summary>Which languages does it speak?</summary><div class="answer"><p>English and Russian. It follows the system language by default; change it in Settings, Appearance, Language.</p></div></details>
+<details class="qa"><summary>Is there a version for iPhone or a computer?</summary><div class="answer"><p>No, Android only. But the music is stored as ordinary files, so any player on a computer opens it, and the playlists sit next to it as M3U8 files.</p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Install and updates</h2>
+<details class="qa"><summary>Which phone do I need?</summary><div class="answer"><p>Android 14 or newer with a 64-bit ARM processor (arm64). That is nearly every phone from the last few years.</p></div></details>
+<details class="qa"><summary>Why is the app not on Google Play?</summary><div class="answer"><p>Google Play does not allow apps that download music from YouTube. Pocket Music is installed from an APK on the official GitHub releases page. <a href="@/guides/install">How to install</a></p></div></details>
+<details class="qa"><summary>Is it safe to install an APK?</summary><div class="answer"><p>Download the APK only from this site or the GitHub releases page. The code is open, and the app checks every update against its checksum before installing it.</p></div></details>
+<details class="qa"><summary>How do I update the app?</summary><div class="answer"><p>It updates itself: it checks GitHub for new versions on Wi-Fi, downloads them and offers to install. To check by hand, go to Settings, More, About, App update.</p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Music and downloads</h2>
+<details class="qa"><summary>Does Pocket Music work offline?</summary><div class="answer"><p>Yes. Your collection plays without the network. The internet is needed for search, downloads, new recommendations, radio and podcasts.</p></div></details>
+<details class="qa"><summary>Where does the app download music from?</summary><div class="answer"><p>From YouTube Music, SoundCloud and Soulseek. From Bandcamp you can download what you bought there. <a href="@/features/downloads">More about search and downloads</a></p></div></details>
+<details class="qa"><summary>What quality is the music downloaded in?</summary><div class="answer"><p>From YouTube Music and SoundCloud the app takes the best stream on offer, such as MP3 320, AAC 256 or Opus 160. On Soulseek you can pick a copy up to FLAC.</p></div></details>
+<details class="qa"><summary>Where are the downloaded files?</summary><div class="answer"><p>In <code>Music/PocketMusic/Library</code>, sorted by artist and album. They are ordinary files with tags and covers, so you can copy them anywhere.</p></div></details>
+<details class="qa"><summary>Can I add music I already have?</summary><div class="answer"><p>Yes. Put the files into <code>Music/PocketMusic/Library</code>, or run Find music on this phone in the settings: the app finds folders with music and offers to copy or move them.</p></div></details>
+<details class="qa"><summary>How do I save mobile data?</summary><div class="answer"><p>Turn on Wi-Fi only on the main settings page. New music for mixes is received ahead over Wi-Fi anyway, and New from the network can be limited to Wi-Fi.</p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Recommendations</h2>
+<details class="qa"><summary>Where do recommendations come from?</summary><div class="answer"><p>From your listening: the app counts plays, skips, hearts and reactions, and learns similar artists from the open databases ListenBrainz and MusicBrainz. It is all computed on the phone. <a href="@/features/recommendations">How it works</a></p></div></details>
+<details class="qa"><summary>Why are there no mixes on Home yet?</summary><div class="answer"><p>Mixes need some history and at least 30 tracks by similar artists. They are built at night while the phone charges. <a href="@/guides/spotify">Importing your Spotify history</a> or YouTube Music history helps most.</p></div></details>
+<details class="qa"><summary>How do I remove an artist from recommendations?</summary><div class="answer"><p>In the menu of a track or an artist choose Never play. You can bring it back from the Never list in the recommendation settings.</p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Privacy and data</h2>
+<details class="qa"><summary>What does the app send to the network?</summary><div class="answer"><p>Search queries to the sources you use, and questions about tracks to open databases such as MusicBrainz and LRCLIB. Listening history, hearts and search history are never sent anywhere. Every request shows up in the network journal. <a href="@/features/privacy">More</a></p></div></details>
+<details class="qa"><summary>Are there analytics or ads?</summary><div class="answer"><p>Neither.</p></div></details>
+<details class="qa"><summary>What happens to my music if I change phones?</summary><div class="answer"><p>Copy the whole <code>Music/PocketMusic</code> folder to the new phone and install the app: it finds the backup and restores your library, playlists and history. <a href="@/guides/backups">Step by step</a></p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>When something doesn't work</h2>
+<details class="qa"><summary>The app doesn't see my music</summary><div class="answer"><p>Pocket Music sees only the <code>Music/PocketMusic</code> folder. Move your files there or use Find music on this phone in the settings.</p></div></details>
+<details class="qa"><summary>Online search finds nothing</summary><div class="answer"><p>Check the connection and that the sources are on in Settings, Sources. In Collection mode search looks only through your files: switch to Find and download.</p></div></details>
+<details class="qa"><summary>The music plays on the wrong device</summary><div class="answer"><p>The Audio output button in the player shows where the sound goes right now: speaker, headphones or the car. If the problem stays, <a href="https://github.com/tsarev-is/PocketMusic/issues">describe it on GitHub</a>.</p></div></details>
+</div>

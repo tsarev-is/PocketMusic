@@ -142,7 +142,7 @@ The script builds a release, checks its signature and installs it. A build signe
 - `src/PocketMusic.Android`: the Android app
 - `src/PocketMusic.Tests`: the tests
 - `native/pmaudio`: the audio analysis library in Rust
-- `docs`: the [website](https://tsarev-is.github.io/PocketMusic/)
+- `site`: the sources of the [website](https://tsarev-is.github.io/PocketMusic/); `python3 site/build.py` builds it into `docs`
 
 ## License
 

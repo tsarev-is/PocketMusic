@@ -1,0 +1,53 @@
+<!--
+title: How to install Pocket Music from an APK and keep it updated
+nav: Install and update
+h1: Install and update
+kind: guide
+order: 1
+icon: download
+eyebrow: Guide
+blurb: Download the APK, allow the install, give the app a music folder and get new versions.
+description: Install Pocket Music on Android from an APK step by step: requirements, the install permission, the first start, the Music/PocketMusic folder and updates.
+lead: Pocket Music is installed from an APK file on GitHub. It takes a couple of minutes, and after that the app keeps itself up to date.
+related: guides/spotify, features/library
+-->
+<h2>What you need</h2>
+<ul>
+  <li>A phone with Android 14 or newer.</li>
+  <li>A 64-bit ARM processor (arm64). That is nearly every phone from the last few years.</li>
+  <li>About 70 MB for the app, plus room for your music.</li>
+</ul>
+<div class="note"><p>Pocket Music is not on Google Play: the store does not allow apps that download music from YouTube. Download the APK only from the <a href="https://github.com/tsarev-is/PocketMusic/releases">official releases page</a> or from this site.</p></div>
+
+<h2>Install</h2>
+<ol class="howto">
+  <li><strong>Download the APK.</strong> Open this site on your phone and press Download APK. You get a file like <code>PocketMusic-{{version}}.apk</code>.</li>
+  <li><strong>Open the file.</strong> Tap the download notification, or find the file in the Files app, in Downloads.</li>
+  <li><strong>Allow the install.</strong> Android asks whether your browser or Files may install apps. Tap Settings, turn the permission on and go back.</li>
+  <li><strong>Tap Install.</strong> If Play Protect offers to scan the app, you can agree: it takes a few seconds.</li>
+</ol>
+
+<h2>First start</h2>
+<ol class="howto">
+  <li><strong>Allow the folder.</strong> On the Your music screen, tap Allow folder and confirm the <code>Music/PocketMusic</code> folder. The app sees that folder only.</li>
+  <li><strong>Restore a backup, if there is one.</strong> If a backup is found in the folder, the app offers Restore?. That is how <a href="@/guides/backups">moving to a new phone</a> works.</li>
+  <li><strong>Find music on the phone.</strong> If your songs are in other folders already, on the Where the music is step choose Copy to collection, Move to collection or Leave as is for each folder. You can skip it and come back later in Settings, More, Find music on this phone.</li>
+</ol>
+<p>Then open the <span class="ui">Search</span> tab, switch to <span class="ui">Find and download</span> and find your first song. Coming from another service? <a href="@/guides/spotify">Bring your history from Spotify</a> or <a href="@/guides/youtube-music">YouTube Music</a> right away.</p>
+
+<h2>Updates</h2>
+<p>The app checks GitHub for new versions by itself when the phone is on unmetered Wi-Fi, and downloads them ahead. You only confirm the install in Android's dialog. Every file is checked against its SHA-256 checksum before it is installed.</p>
+<ol class="howto">
+  <li><strong>Open the update screen.</strong> Settings, More, About, App update.</li>
+  <li><strong>Tap Check.</strong> If there is a new version, Download and Install appear.</li>
+  <li><strong>Confirm the install.</strong> The new version goes over the old one; your collection, playlists and settings stay.</li>
+</ol>
+<p>You can turn automatic downloads off with <span class="ui">Download updates automatically</span>. A new version can also be installed by hand: download the APK from the site and open it, as on the first install.</p>
+
+<h2>If something goes wrong</h2>
+<ul>
+  <li><strong>"App not installed".</strong> Check the Android version (14 or newer) and that the file downloaded completely. If a build signed with another key is installed, remove it first.</li>
+  <li><strong>No Install button.</strong> Go back to the permission step: your browser or Files needs permission to install apps.</li>
+  <li><strong>The app doesn't see your music.</strong> Make sure the files are in <code>Music/PocketMusic/Library</code>, or run Find music on this phone.</li>
+</ul>
+<p>Still stuck? <a href="https://github.com/tsarev-is/PocketMusic/issues">Report the problem on GitHub</a>.</p>

@@ -1,0 +1,54 @@
+<!--
+title: Вопросы и ответы о Pocket Music
+nav: Вопросы
+kind: faq
+description: Ответы на частые вопросы о Pocket Music: цена, установка, обновления, загрузка музыки, рекомендации, приватность, резервные копии и проблемы.
+lead: Короткие ответы на то, что спрашивают чаще всего. Не нашли свой вопрос? <a href="https://github.com/tsarev-is/PocketMusic/issues">Задайте его на GitHub</a>.
+-->
+<div class="faq-group">
+<h2>Общее</h2>
+<details class="qa"><summary>Что такое Pocket Music?</summary><div class="answer"><p>Музыкальный плеер для Android, который хранит музыку на телефоне, умеет искать и скачивать недостающее из YouTube Music, SoundCloud, Bandcamp и Soulseek и сам собирает миксы и радио по вашему вкусу.</p></div></details>
+<details class="qa"><summary>Сколько это стоит?</summary><div class="answer"><p>Нисколько. Pocket Music бесплатный, с открытым кодом под лицензией MIT. В нём нет рекламы, подписок и платных функций.</p></div></details>
+<details class="qa"><summary>Нужна ли регистрация?</summary><div class="answer"><p>Нет. У Pocket Music нет своей учётной записи и своего сервера. Учётная запись нужна только для Soulseek, и то если вы хотите им пользоваться.</p></div></details>
+<details class="qa"><summary>На каких языках приложение?</summary><div class="answer"><p>На русском и английском. По умолчанию берётся язык системы, сменить его можно в Настройки, «Оформление», «Язык».</p></div></details>
+<details class="qa"><summary>Есть ли версия для iPhone или компьютера?</summary><div class="answer"><p>Нет, только Android. Но музыка хранится обычными файлами, так что её легко открыть на компьютере любым плеером, а плейлисты лежат рядом в формате M3U8.</p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Установка и обновления</h2>
+<details class="qa"><summary>Какой нужен телефон?</summary><div class="answer"><p>Android 14 или новее с 64-битным процессором ARM (arm64). Это почти все телефоны последних лет.</p></div></details>
+<details class="qa"><summary>Почему приложения нет в Google Play?</summary><div class="answer"><p>Правила Google Play не допускают приложения, которые скачивают музыку с YouTube. Pocket Music ставится из APK с официальной страницы выпусков на GitHub. <a href="@/guides/install">Как установить</a></p></div></details>
+<details class="qa"><summary>Безопасно ли ставить APK?</summary><div class="answer"><p>Скачивайте APK только с этого сайта или со страницы выпусков на GitHub. Код приложения открыт, а каждое обновление приложение проверяет по контрольной сумме перед установкой.</p></div></details>
+<details class="qa"><summary>Как обновлять приложение?</summary><div class="answer"><p>Оно обновляется само: проверяет новые версии на GitHub по Wi-Fi, скачивает их и предлагает установить. Проверить вручную можно в Настройки, Дополнительно, О приложении, «Обновление приложения».</p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Музыка и загрузки</h2>
+<details class="qa"><summary>Работает ли Pocket Music без интернета?</summary><div class="answer"><p>Да. Ваша коллекция играет без сети. Интернет нужен для поиска, загрузки, новых рекомендаций, радио и подкастов.</p></div></details>
+<details class="qa"><summary>Откуда приложение скачивает музыку?</summary><div class="answer"><p>Из YouTube Music, SoundCloud и Soulseek. С Bandcamp можно скачать то, что вы там купили. <a href="@/features/downloads">Подробнее о поиске и загрузке</a></p></div></details>
+<details class="qa"><summary>В каком качестве скачивается музыка?</summary><div class="answer"><p>С YouTube Music и SoundCloud берётся лучший доступный поток, например MP3 320, AAC 256 или Opus 160. В Soulseek можно выбрать копию вплоть до FLAC.</p></div></details>
+<details class="qa"><summary>Где лежат скачанные файлы?</summary><div class="answer"><p>В папке <code>Music/PocketMusic/Library</code>, по исполнителям и альбомам. Это обычные файлы с тегами и обложками, их можно скопировать куда угодно.</p></div></details>
+<details class="qa"><summary>Можно ли добавить музыку, которая у меня уже есть?</summary><div class="answer"><p>Да. Положите файлы в <code>Music/PocketMusic/Library</code> или запустите в настройках «Найти музыку на телефоне»: приложение найдёт папки с музыкой и предложит скопировать или перенести их.</p></div></details>
+<details class="qa"><summary>Как не тратить мобильный трафик?</summary><div class="answer"><p>Включите «Только по Wi-Fi» на главной странице настроек. Новая музыка для миксов и так скачивается заранее по Wi-Fi, а «Новое из сети» можно ограничить только Wi-Fi.</p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Рекомендации</h2>
+<details class="qa"><summary>Откуда берутся рекомендации?</summary><div class="answer"><p>Из вашего прослушивания: приложение учитывает прослушивания, пропуски, сердечки и реакции, а похожих исполнителей узнаёт из открытых баз ListenBrainz и MusicBrainz. Всё считается на телефоне. <a href="@/features/recommendations">Как это работает</a></p></div></details>
+<details class="qa"><summary>Почему на главной пока нет миксов?</summary><div class="answer"><p>Миксам нужна история и хотя бы 30 треков похожих исполнителей. Они собираются ночью, пока телефон заряжается. Быстрее всего помогает <a href="@/guides/spotify">импорт истории из Spotify</a> или YouTube Music.</p></div></details>
+<details class="qa"><summary>Как убрать исполнителя из рекомендаций?</summary><div class="answer"><p>В меню трека или исполнителя выберите «Не играть никогда». Вернуть его можно в настройках рекомендаций, в списке «Никогда».</p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Приватность и данные</h2>
+<details class="qa"><summary>Что приложение отправляет в сеть?</summary><div class="answer"><p>Поисковые запросы источникам, которыми вы пользуетесь, и вопросы о треках открытым базам вроде MusicBrainz и LRCLIB. История прослушиваний, сердечки и история поиска не отправляются никуда. Каждый запрос виден в журнале сети. <a href="@/features/privacy">Подробнее</a></p></div></details>
+<details class="qa"><summary>Есть ли аналитика или реклама?</summary><div class="answer"><p>Нет ни того, ни другого.</p></div></details>
+<details class="qa"><summary>Что будет с музыкой, если я сменю телефон?</summary><div class="answer"><p>Скопируйте папку <code>Music/PocketMusic</code> целиком на новый телефон и установите приложение: оно найдёт резервную копию и восстановит библиотеку, плейлисты и историю. <a href="@/guides/backups">Пошаговая инструкция</a></p></div></details>
+</div>
+
+<div class="faq-group">
+<h2>Если что-то не работает</h2>
+<details class="qa"><summary>Приложение не видит мою музыку</summary><div class="answer"><p>Pocket Music видит только папку <code>Music/PocketMusic</code>. Перенесите туда файлы или используйте «Найти музыку на телефоне» в настройках.</p></div></details>
+<details class="qa"><summary>Поиск в сети ничего не находит</summary><div class="answer"><p>Проверьте подключение и что нужные источники включены в Настройки, «Источники». В режиме «Коллекция» поиск ищет только среди ваших файлов: переключитесь на «Найти и скачать».</p></div></details>
+<details class="qa"><summary>Звук идёт не на то устройство</summary><div class="answer"><p>Кнопка «Вывод звука» в плеере показывает, куда сейчас идёт звук: динамик, наушники или машина. Если проблема остаётся, <a href="https://github.com/tsarev-is/PocketMusic/issues">опишите её на GitHub</a>.</p></div></details>
+</div>

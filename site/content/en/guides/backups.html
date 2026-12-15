@@ -1,0 +1,46 @@
+<!--
+title: Pocket Music backups and moving to a new phone
+nav: Backups and a new phone
+h1: Backups and a new phone
+kind: guide
+order: 4
+icon: backup
+eyebrow: Guide
+blurb: Daily backups with an encrypted private part. How to restore and move everything to a new phone.
+description: How Pocket Music backups work: what they keep, how to set a password, restore the library and move your collection and history to a new phone.
+lead: Every day Pocket Music saves a copy of your library next to your music by itself. With it, a phone reset or a new phone is no reason to worry.
+related: features/privacy, guides/install
+-->
+<h2>How backups work</h2>
+<p>A backup is made automatically once a day when the battery is not low, and it is kept in <code>Music/PocketMusic/.backup</code>. The last seven good backups are kept. To make one by hand, go to <span class="ui">Settings, Backups, Back up now</span>.</p>
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col">Part</th><th scope="col">What it holds</th><th scope="col">Protection</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Open</th><td>Library, playlists, hearts, the Never list, settings, lyrics</td><td>No password</td></tr>
+    <tr><th scope="row">Private</th><td>Listening and search history, playback positions, taste profile</td><td>Encrypted with your password</td></tr>
+  </tbody>
+</table>
+</div>
+<p>The music files are not in the backup: they already sit in <code>Music/PocketMusic/Library</code>. Passwords for sources such as Soulseek, the current queue and downloads, the network journal and caches are not included either.</p>
+
+<h2>Turn on the private backup</h2>
+<ol class="howto">
+  <li><strong>Open the backup settings.</strong> Settings, Backups.</li>
+  <li><strong>Turn on Private backup.</strong> Choose a password of at least 8 characters.</li>
+  <li><strong>Write the password down.</strong> It can't be recovered. Without it the library still comes back, but the history and taste profile do not.</li>
+</ol>
+
+<h2>Moving to a new phone</h2>
+<p>Everything Pocket Music needs lives in one folder. Move that folder as a whole.</p>
+<ol class="howto">
+  <li><strong>Make a fresh backup.</strong> On the old phone: Settings, Backups, Back up now.</li>
+  <li><strong>Copy the Music/PocketMusic folder.</strong> All of it, including the hidden <code>.backup</code> folder. A cable and a computer, a memory card or any way of moving files between phones will do.</li>
+  <li><strong>Install Pocket Music on the new phone.</strong> See the <a href="@/guides/install">install guide</a>.</li>
+  <li><strong>Allow the folder and accept the restore.</strong> On the first start the app finds the backup and asks Restore?. Enter the private backup password to bring your history back.</li>
+  <li><strong>Let it find the files.</strong> The app links the library to the music files on the new phone again.</li>
+</ol>
+
+<h2>Restoring on the same phone</h2>
+<p>In <span class="ui">Settings, Backups, Restore</span> pick a backup by date. The library on the phone is replaced by the backup, and the previous database is kept until the next backup, so a mistake can be undone. If the password is lost, choose <span class="ui">Restore without history</span>.</p>
+<div class="tip"><p>It is worth copying the <code>.backup</code> folder to a computer or a cloud drive now and then. The private part is encrypted, so it is safe to keep anywhere.</p></div>

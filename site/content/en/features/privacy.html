@@ -1,0 +1,51 @@
+<!--
+title: Pocket Music privacy: what the app sends to the network and what stays on the phone
+nav: Privacy
+h1: Privacy
+kind: feature
+order: 5
+icon: shield
+eyebrow: Features
+blurb: No analytics and no ads. A journal of every network request and a switch for every service.
+description: What Pocket Music sends to the network and what stays on the phone: external services, the network journal, encrypted backups. No analytics, ads or account.
+lead: Your taste, history and recommendations are computed and kept on the phone only. What goes out are questions about tracks to open databases and requests to the sources you use. All of it is in the journal.
+related: guides/backups, features/recommendations
+-->
+<h2>What never leaves the phone</h2>
+<ul>
+  <li>your listening and search history;</li>
+  <li>hearts, reactions and your taste profile;</li>
+  <li>sound analysis results: the analysis runs on the phone and the music is never sent anywhere.</li>
+</ul>
+<p>The app has no analytics, no ads and no Pocket Music account. The project has no server of its own: there is simply nowhere to send your data.</p>
+
+<h2>What goes to the network, and why</h2>
+<p>Each service can be switched off in <span class="ui">Settings, More, About, Privacy, External services</span>. Here is what each one receives:</p>
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col">Service</th><th scope="col">What it receives</th><th scope="col">What for</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">MusicBrainz</th><td>Tags of downloaded tracks, an artist name or ID</td><td>Accurate tags and discographies</td></tr>
+    <tr><th scope="row">Cover Art Archive</th><td>A release ID</td><td>Album covers</td></tr>
+    <tr><th scope="row">LRCLIB</th><td>Artist, title, album and duration</td><td>Synced lyrics</td></tr>
+    <tr><th scope="row">ListenBrainz and MusicBrainz</th><td>Artist IDs only, once a day on Wi-Fi</td><td>Similar artists and new releases</td></tr>
+    <tr><th scope="row">YouTube Music</th><td>Your search query or a track ID</td><td>Search, downloads and new music in mixes</td></tr>
+    <tr><th scope="row">SoundCloud, Bandcamp, Soulseek</th><td>Your search query</td><td>Search and downloads</td></tr>
+    <tr><th scope="row">AcoustID</th><td>The audio fingerprint of a file and its duration</td><td>Track recognition, only with your own key</td></tr>
+    <tr><th scope="row">Radio Browser, Apple Podcasts</th><td>A search query</td><td>Radio stations and podcasts</td></tr>
+    <tr><th scope="row">GitHub</th><td>A request for the latest version</td><td>App updates</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>The network journal</h2>
+<p><span class="ui">What the app sent</span> lists every attempt to reach the network: which service, what operation, whether it worked and when. Entries are kept for 30 days. If something looks unnecessary, switch that service off.</p>
+
+<h2>Encrypted backups</h2>
+<p>The daily backup has two parts. The open part keeps the library, playlists, hearts and settings. The private part keeps your listening and search history, playback positions and taste profile, and it is encrypted with your password. The password can't be recovered, so write it down. <a href="@/guides/backups">How backups work</a></p>
+
+<h2>File access</h2>
+<p>Pocket Music asks for access to the <code>Music/PocketMusic</code> folder only. The "Music and audio" permission is needed just once, to find music in other folders of the phone, and you can decline it.</p>
+
+<h2>Open source</h2>
+<p>All the code of the app is published on <a href="https://github.com/tsarev-is/PocketMusic">GitHub</a> under the MIT license. Anyone can check what the app really does.</p>

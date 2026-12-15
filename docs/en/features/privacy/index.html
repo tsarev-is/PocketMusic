@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket Music privacy: what the app sends to the network and what stays on the phone | Pocket Music</title>
+  <meta name="description" content="What Pocket Music sends to the network and what stays on the phone: external services, the network journal, encrypted backups. No analytics, ads or account.">
+  <link rel="canonical" href="https://tsarev-is.github.io/PocketMusic/en/features/privacy/">
+  <link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/features/privacy/">
+  <link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/privacy/">
+  <link rel="alternate" hreflang="x-default" href="https://tsarev-is.github.io/PocketMusic/en/features/privacy/">
+  <link rel="alternate" type="application/atom+xml" title="Pocket Music releases" href="https://tsarev-is.github.io/PocketMusic/en/changelog/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Pocket Music">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Pocket Music privacy: what the app sends to the network and what stays on the phone">
+  <meta property="og:description" content="What Pocket Music sends to the network and what stays on the phone: external services, the network journal, encrypted backups. No analytics, ads or account.">
+  <meta property="og:url" content="https://tsarev-is.github.io/PocketMusic/en/features/privacy/">
+  <meta property="og:image" content="https://tsarev-is.github.io/PocketMusic/assets/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0a0d10">
+  <link rel="icon" href="/PocketMusic/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/PocketMusic/assets/site.css?v=cf0cdf09">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://tsarev-is.github.io/PocketMusic/en/"}, {"@type": "ListItem", "position": 2, "name": "Features", "item": "https://tsarev-is.github.io/PocketMusic/en/features/"}, {"@type": "ListItem", "position": 3, "name": "Privacy", "item": "https://tsarev-is.github.io/PocketMusic/en/features/privacy/"}]}, {"@type": "WebPage", "headline": "Pocket Music privacy: what the app sends to the network and what stays on the phone", "description": "What Pocket Music sends to the network and what stays on the phone: external services, the network journal, encrypted backups. No analytics, ads or account.", "inLanguage": "en", "dateModified": "2026-12-16", "url": "https://tsarev-is.github.io/PocketMusic/en/features/privacy/", "about": {"@type": "SoftwareApplication", "name": "Pocket Music"}}]}</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="brand" href="/PocketMusic/en/"><img src="/PocketMusic/assets/icon.svg" width="34" height="34" alt="">Pocket Music</a>
+      <input type="checkbox" id="menu" class="menu-toggle" hidden>
+      <nav class="nav" aria-label="Menu"><details><summary aria-current="page">Features</summary><div class="menu"><a href="/PocketMusic/en/features/downloads/">Search and downloads<small>One search across YouTube Music, SoundCloud, Bandcamp and Soulseek. Tracks, albums and whole discographies.</small></a><a href="/PocketMusic/en/features/recommendations/">Recommendations and mixes<small>My Radio, mixes, New Releases and Weekly Discoveries. Made on the phone from your listening.</small></a><a href="/PocketMusic/en/features/player/">Player and sound<small>Gapless playback, crossfade, equalizer, lyrics, sleep timer, Android Auto, radio and podcasts.</small></a><a href="/PocketMusic/en/features/library/">Library<small>Artists, albums, folders, smart playlists, a search that forgives typos and a health check for your collection.</small></a><a href="/PocketMusic/en/features/privacy/">Privacy<small>No analytics and no ads. A journal of every network request and a switch for every service.</small></a><a href="/PocketMusic/en/features/"><b>All features</b></a></div></details><details><summary>Guides</summary><div class="menu"><a href="/PocketMusic/en/guides/install/">Install and update<small>Download the APK, allow the install, give the app a music folder and get new versions.</small></a><a href="/PocketMusic/en/guides/spotify/">Move from Spotify<small>Playlists, saved tracks and listening history from your Spotify data export.</small></a><a href="/PocketMusic/en/guides/youtube-music/">Move from YouTube Music<small>History, playlists, library and subscriptions from Google Takeout. Plus M3U, CSV and text files.</small></a><a href="/PocketMusic/en/guides/backups/">Backups and a new phone<small>Daily backups with an encrypted private part. How to restore and move everything to a new phone.</small></a><a href="/PocketMusic/en/guides/soulseek/">Soulseek<small>An account, sharing your collection, and finding FLAC and rare editions on the Soulseek network.</small></a><a href="/PocketMusic/en/guides/"><b>All guides</b></a></div></details><a href="/PocketMusic/en/faq/">FAQ</a><a href="/PocketMusic/en/changelog/">What's new</a></nav>
+      <div class="head-end">
+        <a class="lang" href="/PocketMusic/features/privacy/" hreflang="ru" lang="ru" title="Русский">RU</a>
+        <a class="button small" href="https://github.com/tsarev-is/PocketMusic/releases/latest" data-download>Download</a>
+        <label class="burger" for="menu" aria-label="Menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></label>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+<header class="page-head"><div class="wrap"><div><ol class="crumbs"><li><a href="/PocketMusic/en/">Home</a></li><li><a href="/PocketMusic/en/features/">Features</a></li><li aria-current="page">Privacy</li></ol><span class="eyebrow">Features</span><h1>Privacy</h1><p class="lead">Your taste, history and recommendations are computed and kept on the phone only. What goes out are questions about tracks to open databases and requests to the sources you use. All of it is in the journal.</p></div></div></header><div class="wrap article-wrap"><nav class="toc" aria-label="On this page"><b>On this page</b><ol><li><a href="#what-never-leaves-the-phone">What never leaves the phone</a></li><li><a href="#what-goes-to-the-network-and-why">What goes to the network, and why</a></li><li><a href="#the-network-journal">The network journal</a></li><li><a href="#encrypted-backups">Encrypted backups</a></li><li><a href="#file-access">File access</a></li><li><a href="#open-source">Open source</a></li></ol></nav><article class="prose"><h2 id="what-never-leaves-the-phone">What never leaves the phone</h2>
+<ul>
+  <li>your listening and search history;</li>
+  <li>hearts, reactions and your taste profile;</li>
+  <li>sound analysis results: the analysis runs on the phone and the music is never sent anywhere.</li>
+</ul>
+<p>The app has no analytics, no ads and no Pocket Music account. The project has no server of its own: there is simply nowhere to send your data.</p>
+
+<h2 id="what-goes-to-the-network-and-why">What goes to the network, and why</h2>
+<p>Each service can be switched off in <span class="ui">Settings, More, About, Privacy, External services</span>. Here is what each one receives:</p>
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col">Service</th><th scope="col">What it receives</th><th scope="col">What for</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">MusicBrainz</th><td>Tags of downloaded tracks, an artist name or ID</td><td>Accurate tags and discographies</td></tr>
+    <tr><th scope="row">Cover Art Archive</th><td>A release ID</td><td>Album covers</td></tr>
+    <tr><th scope="row">LRCLIB</th><td>Artist, title, album and duration</td><td>Synced lyrics</td></tr>
+    <tr><th scope="row">ListenBrainz and MusicBrainz</th><td>Artist IDs only, once a day on Wi-Fi</td><td>Similar artists and new releases</td></tr>
+    <tr><th scope="row">YouTube Music</th><td>Your search query or a track ID</td><td>Search, downloads and new music in mixes</td></tr>
+    <tr><th scope="row">SoundCloud, Bandcamp, Soulseek</th><td>Your search query</td><td>Search and downloads</td></tr>
+    <tr><th scope="row">AcoustID</th><td>The audio fingerprint of a file and its duration</td><td>Track recognition, only with your own key</td></tr>
+    <tr><th scope="row">Radio Browser, Apple Podcasts</th><td>A search query</td><td>Radio stations and podcasts</td></tr>
+    <tr><th scope="row">GitHub</th><td>A request for the latest version</td><td>App updates</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="the-network-journal">The network journal</h2>
+<p><span class="ui">What the app sent</span> lists every attempt to reach the network: which service, what operation, whether it worked and when. Entries are kept for 30 days. If something looks unnecessary, switch that service off.</p>
+
+<h2 id="encrypted-backups">Encrypted backups</h2>
+<p>The daily backup has two parts. The open part keeps the library, playlists, hearts and settings. The private part keeps your listening and search history, playback positions and taste profile, and it is encrypted with your password. The password can't be recovered, so write it down. <a href="/PocketMusic/en/guides/backups/">How backups work</a></p>
+
+<h2 id="file-access">File access</h2>
+<p>Pocket Music asks for access to the <code>Music/PocketMusic</code> folder only. The "Music and audio" permission is needed just once, to find music in other folders of the phone, and you can decline it.</p>
+
+<h2 id="open-source">Open source</h2>
+<p>All the code of the app is published on <a href="https://github.com/tsarev-is/PocketMusic">GitHub</a> under the MIT license. Anyone can check what the app really does.</p><aside class="related"><h2>Read next</h2><div class="cards two"><a class="card" href="/PocketMusic/en/guides/backups/"><h3>Backups and a new phone</h3><p>Daily backups with an encrypted private part. How to restore and move everything to a new phone.</p></a><a class="card" href="/PocketMusic/en/features/recommendations/"><h3>Recommendations and mixes</h3><p>My Radio, mixes, New Releases and Weekly Discoveries. Made on the phone from your listening.</p></a></div></aside></article></div>
+<section class="final"><div class="wrap"><h2>Try Pocket Music</h2><p>Free, with no ads and no cloud account. Installing takes a couple of minutes.</p><div class="cta"><a class="button" href="https://github.com/tsarev-is/PocketMusic/releases/latest" data-download><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download APK</a><a class="button quiet" href="/PocketMusic/en/guides/install/">How to install</a><span class="meta" data-download-meta>Version 0.19.0 · 16 December 2026 · Android 14 or newer, arm64</span></div></div></section>
+  </main>
+  <footer class="site-foot">
+    <div class="wrap">
+      <div class="cols">
+        <div><a class="brand" href="/PocketMusic/en/"><img src="/PocketMusic/assets/icon.svg" width="34" height="34" alt="">Pocket Music</a><p>A free, open source music player for Android. No ads, no subscription, no tracking.</p></div>
+        <div><h2>Features</h2><ul><li><a href="/PocketMusic/en/features/downloads/">Search and downloads</a></li><li><a href="/PocketMusic/en/features/recommendations/">Recommendations and mixes</a></li><li><a href="/PocketMusic/en/features/player/">Player and sound</a></li><li><a href="/PocketMusic/en/features/library/">Library</a></li><li><a href="/PocketMusic/en/features/privacy/">Privacy</a></li></ul></div>
+        <div><h2>Guides</h2><ul><li><a href="/PocketMusic/en/guides/install/">Install and update</a></li><li><a href="/PocketMusic/en/guides/spotify/">Move from Spotify</a></li><li><a href="/PocketMusic/en/guides/youtube-music/">Move from YouTube Music</a></li><li><a href="/PocketMusic/en/guides/backups/">Backups and a new phone</a></li><li><a href="/PocketMusic/en/guides/soulseek/">Soulseek</a></li><li><a href="/PocketMusic/en/faq/">FAQ</a></li></ul></div>
+        <div><h2>Project</h2><ul><li><a href="/PocketMusic/en/changelog/">What's new</a></li><li><a href="https://github.com/tsarev-is/PocketMusic/releases">All releases</a></li><li><a href="https://github.com/tsarev-is/PocketMusic">Source code</a></li><li><a href="https://github.com/tsarev-is/PocketMusic/issues">Report a problem</a></li><li><a href="https://github.com/tsarev-is/PocketMusic/blob/main/LICENSE">MIT license</a></li></ul></div>
+      </div>
+      <p class="fine">Pocket Music is not affiliated with YouTube, Spotify, SoundCloud, Bandcamp or Soulseek. Service names belong to their owners.</p>
+    </div>
+  </footer>
+  <script src="/PocketMusic/assets/site.js?v=b63de83b" defer></script>
+</body>
+</html>
