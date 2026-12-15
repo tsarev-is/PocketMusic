@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket Music: музыкальный плеер для Android</title>
+  <meta name="description" content="Pocket Music хранит вашу музыку на телефоне, находит и скачивает недостающее и собирает миксы и радио по вашему вкусу. Без подписок и облака.">
+  <meta property="og:title" content="Pocket Music">
+  <meta property="og:description" content="Музыкальный плеер для Android: ваша коллекция на телефоне, поиск и загрузка, миксы и радио по вашему вкусу.">
+  <meta property="og:image" content="https://tsarev-is.github.io/PocketMusic/assets/shots/player.webp">
+  <link rel="icon" href="/PocketMusic/assets/icon.svg" type="image/svg+xml">
+  <link rel="alternate" hreflang="en" href="https://tsarev-is.github.io/PocketMusic/en/">
+  <link rel="stylesheet" href="/PocketMusic/assets/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="/PocketMusic/"><img src="/PocketMusic/assets/icon.svg" alt="">Pocket Music</a>
+      <nav class="top-links">
+        <a class="hide-small" href="#features">Возможности</a>
+        <a class="hide-small" href="#install">Установка</a>
+        <a href="https://github.com/tsarev-is/PocketMusic">GitHub</a>
+        <a href="/PocketMusic/en/" lang="en">EN</a>
+      </nav>
+    </header>
+
+    <div class="hero">
+      <div>
+        <h1>Ваша музыка живёт <span>у вас в телефоне</span></h1>
+        <p class="lead">Pocket Music играет вашу коллекцию, находит и скачивает то, чего в ней не хватает, и сам собирает миксы и радио по вашему вкусу. Без подписок и без облака: история прослушиваний не покидает телефон.</p>
+        <div class="download" id="download">
+          <a class="button" data-download href="https://github.com/tsarev-is/PocketMusic/releases/latest">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+            Скачать APK
+          </a>
+          <span class="meta" data-download-meta>Android 14 и новее, arm64</span>
+        </div>
+      </div>
+      <div class="phone"><img src="/PocketMusic/assets/shots/player.webp" alt="Экран «Сейчас играет»"></div>
+    </div>
+
+    <section id="features">
+      <h2>Что умеет</h2>
+      <p class="section-lead">Плеер, магазин и радио в одном приложении. Всё считается на самом телефоне.</p>
+      <div class="grid">
+        <div class="card"><span class="glyph">🎧</span><h3>Своя коллекция</h3><p>MP3, AAC, FLAC, Opus и Vorbis из папки Music/PocketMusic. Без пауз между треками, кроссфейд, ReplayGain, десятиполосный эквалайзер и синхронные тексты.</p></div>
+        <div class="card"><span class="glyph">⬇️</span><h3>Поиск и загрузка</h3><p>YouTube Music, Bandcamp, SoundCloud и Soulseek в одном поиске. Дискография исполнителя целиком, ссылки из других сервисов, замена копий на лучшие.</p></div>
+        <div class="card"><span class="glyph">✨</span><h3>Миксы и радио</h3><p>«Моё радио», миксы, новинки и открытия недели по вашим прослушиваниям. Новое из сети подмешивается и заранее загружается по Wi-Fi.</p></div>
+        <div class="card"><span class="glyph">📚</span><h3>Библиотека</h3><p>Исполнители, альбомы, папки, обычные и умные плейлисты. Поиск прощает опечатки и неверную раскладку.</p></div>
+        <div class="card"><span class="glyph">📻</span><h3>Радио и подкасты</h3><p>Интернет-радиостанции и подкасты рядом с музыкой.</p></div>
+        <div class="card"><span class="glyph">🚗</span><h3>В машине и на экране</h3><p>Android Auto, виджет на главный экран и крупный режим для машины.</p></div>
+        <div class="card"><span class="glyph">🖼️</span><h3>Обложки и тексты</h3><p>Обложки, теги и тексты песен из открытых баз: MusicBrainz, Cover Art Archive и LRCLIB.</p></div>
+        <div class="card"><span class="glyph">🔗</span><h3>Делитесь треками</h3><p>Ссылка на трек открывает его в Pocket Music у друга одним нажатием. Трек с вашего телефона друг может скачать через Soulseek.</p></div>
+        <div class="card"><span class="glyph">🔒</span><h3>Приватность</h3><p>Резервные копии каждый день, личная часть шифруется паролем. Журнал показывает всё, что приложение отправило в сеть.</p></div>
+      </div>
+    </section>
+
+    <section id="screens">
+      <h2>Как выглядит</h2>
+      <div class="shots">
+        <figure><img src="/PocketMusic/assets/shots/home.webp" alt="Главная" loading="lazy"><figcaption>Главная</figcaption></figure>
+        <figure><img src="/PocketMusic/assets/shots/library.webp" alt="Библиотека" loading="lazy"><figcaption>Библиотека</figcaption></figure>
+        <figure><img src="/PocketMusic/assets/shots/artist.webp" alt="Страница исполнителя" loading="lazy"><figcaption>Исполнитель из сети</figcaption></figure>
+        <figure><img src="/PocketMusic/assets/shots/album.webp" alt="Альбом" loading="lazy"><figcaption>Альбом и загрузка</figcaption></figure>
+        <figure><img src="/PocketMusic/assets/shots/player.webp" alt="Сейчас играет" loading="lazy"><figcaption>Сейчас играет</figcaption></figure>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Установка</h2>
+      <p class="section-lead">Приложения нет в Google Play: оно ставится из файла APK.</p>
+      <ol class="steps">
+        <li><strong>Скачайте APK</strong><span>Кнопкой выше, с телефона на Android 14 или новее.</span></li>
+        <li><strong>Разрешите установку</strong><span>Android спросит, можно ли браузеру или «Файлам» ставить приложения: разрешите для этого раза.</span></li>
+        <li><strong>Откройте Pocket Music</strong><span>Разрешите доступ к папке Music/PocketMusic: там живёт коллекция, туда же сохраняются загрузки.</span></li>
+      </ol>
+      <p class="note">Новая версия ставится поверх старой так же: скачайте APK и откройте его. Коллекция, плейлисты и настройки сохраняются.</p>
+    </section>
+
+    <section id="privacy">
+      <h2>Что уходит в сеть</h2>
+      <p class="section-lead">Приложение не собирает данные и не показывает рекламу. Вкус, история и рекомендации считаются и хранятся только на телефоне. В сеть уходят запросы к открытым базам о ваших треках и к источникам музыки, которыми вы пользуетесь. Всё это видно в журнале сети внутри приложения.</p>
+    </section>
+  </div>
+
+  <footer>
+    <div class="wrap">
+      <span>Pocket Music · открытый код, лицензия MIT</span>
+      <a href="https://github.com/tsarev-is/PocketMusic">github.com/tsarev-is/PocketMusic</a>
+    </div>
+  </footer>
+  <script src="/PocketMusic/assets/site.js"></script>
+</body>
+</html>

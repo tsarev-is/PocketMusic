@@ -8,8 +8,9 @@ namespace PocketMusic.Core.Sharing;
 
 /// <summary>
 /// The link of a shared track on the site of the app. Messengers open only web addresses, so the track rides behind the «#» of a page of
-/// the site in a short code: the source and what finds the track in it. A phone with the app opens the link in the app, any other one
-/// shows where the track is and where to get the app. What stands behind the «#» never leaves the phone that opens the link.
+/// the site in a short code: the source and what finds the track in it. The page hands the link to the app with one press (or Android
+/// does it at once when the owner of the phone allowed the app the links of the site) and otherwise tells where the track is and where to
+/// get the app. What stands behind the «#» never leaves the phone that opens the link.
 /// </summary>
 /// <remarks>
 /// The first character of the code names the source: <c>y</c> a video of YouTube Music, <c>Y</c> of YouTube, <c>s</c> a track of SoundCloud by
@@ -18,21 +19,21 @@ namespace PocketMusic.Core.Sharing;
 public static partial class ShareLinks
 {
     /// <summary>
-    /// The site, which also tells Android that its links belong to the app.
+    /// The host of the site of the app (the pages of its repository).
     /// </summary>
     public const string Host = "tsarev-is.github.io";
 
     /// <summary>
     /// The page of a shared track on the site.
     /// </summary>
-    public const string PathPrefix = "/t";
+    public const string PathPrefix = "/PocketMusic/t";
 
     private const string Start = "https://" + Host + PathPrefix + "/#";
     private const int MaxCode = 4_000;
     private const int MaxFields = 8_192;
 
     // Only the characters of the codes follow the «#», so a messenger takes the whole link and nothing around it.
-    [GeneratedRegex("""(?<![\w./-])https://tsarev-is\.github\.io/t/?#[A-Za-z0-9_./-]+""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""(?<![\w./-])https://tsarev-is\.github\.io/PocketMusic/t/?#[A-Za-z0-9_./-]+""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Addresses();
 
     [GeneratedRegex("""^https://music\.youtube\.com/watch\?v=([A-Za-z0-9_-]{11})$""")]

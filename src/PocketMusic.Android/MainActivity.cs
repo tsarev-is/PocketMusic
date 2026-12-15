@@ -45,10 +45,11 @@ namespace PocketMusic.Android;
 [IntentFilter([global::Android.Content.Intent.ActionView],
     Categories = [global::Android.Content.Intent.CategoryDefault, global::Android.Content.Intent.CategoryBrowsable],
     DataScheme = PocketMusic.Core.Sources.Soulseek.SoulseekLink.Scheme, DataHost = "soulseek")]
-// A shared track: the site proves with its assetlinks.json that these links belong to the app, so they open here and not in the browser.
+// A shared track: «Открыть в Pocket Music» of the page of the site comes here, and so does every such link once the owner of the phone lets the
+// app open the links of the site (Settings → Apps → Pocket Music → Open by default).
 [IntentFilter([global::Android.Content.Intent.ActionView],
     Categories = [global::Android.Content.Intent.CategoryDefault, global::Android.Content.Intent.CategoryBrowsable],
-    DataScheme = "https", DataHost = PocketMusic.Core.Sharing.ShareLinks.Host, DataPathPrefix = PocketMusic.Core.Sharing.ShareLinks.PathPrefix, AutoVerify = true)]
+    DataScheme = "https", DataHost = PocketMusic.Core.Sharing.ShareLinks.Host, DataPathPrefix = PocketMusic.Core.Sharing.ShareLinks.PathPrefix)]
 [IntentFilter(
     [global::Android.Content.Intent.ActionSend],
     Categories = [global::Android.Content.Intent.CategoryDefault],

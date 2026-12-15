@@ -2,7 +2,7 @@
 
 A music player for Android that keeps your collection on the phone and finds what is missing in it. Built with [Avalonia](https://avaloniaui.net/) and .NET. The interface is in English and Russian.
 
-Requires Android 14 or newer (arm64).
+Requires Android 14 or newer (arm64). Site and download: https://tsarev-is.github.io/PocketMusic/
 
 ## Features
 

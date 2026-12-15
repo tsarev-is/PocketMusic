@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket Music: a music player for Android</title>
+  <meta name="description" content="Pocket Music keeps your music on the phone, finds and downloads what is missing and makes mixes and radio to your taste. No subscriptions, no cloud.">
+  <meta property="og:title" content="Pocket Music">
+  <meta property="og:description" content="A music player for Android: your collection on the phone, search and downloads, mixes and radio to your taste.">
+  <meta property="og:image" content="https://tsarev-is.github.io/PocketMusic/assets/shots/player.webp">
+  <link rel="icon" href="/PocketMusic/assets/icon.svg" type="image/svg+xml">
+  <link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/">
+  <link rel="stylesheet" href="/PocketMusic/assets/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="/PocketMusic/en/"><img src="/PocketMusic/assets/icon.svg" alt="">Pocket Music</a>
+      <nav class="top-links">
+        <a class="hide-small" href="#features">Features</a>
+        <a class="hide-small" href="#install">Install</a>
+        <a href="https://github.com/tsarev-is/PocketMusic">GitHub</a>
+        <a href="/PocketMusic/" lang="ru">RU</a>
+      </nav>
+    </header>
+
+    <div class="hero">
+      <div>
+        <h1>Your music lives <span>on your phone</span></h1>
+        <p class="lead">Pocket Music plays your collection, finds and downloads what is missing in it, and makes mixes and radio to your taste by itself. No subscriptions and no cloud: your listening history never leaves the phone.</p>
+        <div class="download" id="download">
+          <a class="button" data-download href="https://github.com/tsarev-is/PocketMusic/releases/latest">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+            Download APK
+          </a>
+          <span class="meta" data-download-meta>Android 14 or newer, arm64</span>
+        </div>
+      </div>
+      <div class="phone"><img src="/PocketMusic/assets/shots/player.webp" alt="The Now Playing screen"></div>
+    </div>
+
+    <section id="features">
+      <h2>What it does</h2>
+      <p class="section-lead">A player, a store and a radio in one app. Everything is computed on the phone itself.</p>
+      <div class="grid">
+        <div class="card"><span class="glyph">🎧</span><h3>Your collection</h3><p>MP3, AAC, FLAC, Opus and Vorbis from Music/PocketMusic. Gapless playback, crossfade, ReplayGain, a ten-band equalizer and synced lyrics.</p></div>
+        <div class="card"><span class="glyph">⬇️</span><h3>Search and downloads</h3><p>YouTube Music, Bandcamp, SoundCloud and Soulseek in one search. Whole discographies, links from other services, better copies in place of weak ones.</p></div>
+        <div class="card"><span class="glyph">✨</span><h3>Mixes and radio</h3><p>My Radio, mixes, new releases and weekly discoveries from your listening. New music from the network is mixed in and received ahead over Wi-Fi.</p></div>
+        <div class="card"><span class="glyph">📚</span><h3>Library</h3><p>Artists, albums, folders, ordinary and smart playlists. Search forgives typos and the wrong keyboard layout.</p></div>
+        <div class="card"><span class="glyph">📻</span><h3>Radio and podcasts</h3><p>Internet radio stations and podcasts next to your music.</p></div>
+        <div class="card"><span class="glyph">🚗</span><h3>In the car and on the screen</h3><p>Android Auto, a home screen widget and a large car mode.</p></div>
+        <div class="card"><span class="glyph">🖼️</span><h3>Covers and lyrics</h3><p>Covers, tags and lyrics from open databases: MusicBrainz, Cover Art Archive and LRCLIB.</p></div>
+        <div class="card"><span class="glyph">🔗</span><h3>Share tracks</h3><p>A link to a track opens it in a friend's Pocket Music with one press. A track from your phone can be downloaded by a friend over Soulseek.</p></div>
+        <div class="card"><span class="glyph">🔒</span><h3>Privacy</h3><p>Daily backups with a private part encrypted by your password. A journal shows everything the app sent to the network.</p></div>
+      </div>
+    </section>
+
+    <section id="screens">
+      <h2>How it looks</h2>
+      <div class="shots">
+        <figure><img src="/PocketMusic/assets/shots/home.webp" alt="Home" loading="lazy"><figcaption>Home</figcaption></figure>
+        <figure><img src="/PocketMusic/assets/shots/library.webp" alt="Library" loading="lazy"><figcaption>Library</figcaption></figure>
+        <figure><img src="/PocketMusic/assets/shots/artist.webp" alt="Artist page" loading="lazy"><figcaption>An artist from the network</figcaption></figure>
+        <figure><img src="/PocketMusic/assets/shots/album.webp" alt="Album" loading="lazy"><figcaption>An album and its download</figcaption></figure>
+        <figure><img src="/PocketMusic/assets/shots/player.webp" alt="Now Playing" loading="lazy"><figcaption>Now Playing</figcaption></figure>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Install</h2>
+      <p class="section-lead">The app is not on Google Play: it is installed from an APK file.</p>
+      <ol class="steps">
+        <li><strong>Download the APK</strong><span>With the button above, on a phone with Android 14 or newer.</span></li>
+        <li><strong>Allow the install</strong><span>Android asks whether your browser or Files may install apps: allow it this once.</span></li>
+        <li><strong>Open Pocket Music</strong><span>Give it the Music/PocketMusic folder: your collection lives there, and downloads go there too.</span></li>
+      </ol>
+      <p class="note">A new version installs over the old one the same way: download the APK and open it. Your collection, playlists and settings stay.</p>
+    </section>
+
+    <section id="privacy">
+      <h2>What goes to the network</h2>
+      <p class="section-lead">The app collects no data and shows no ads. Your taste, history and recommendations are computed and kept on the phone only. What goes out are questions about your tracks to open databases and requests to the music sources you use. All of it is listed in the network journal inside the app.</p>
+    </section>
+  </div>
+
+  <footer>
+    <div class="wrap">
+      <span>Pocket Music · open source, MIT license</span>
+      <a href="https://github.com/tsarev-is/PocketMusic">github.com/tsarev-is/PocketMusic</a>
+    </div>
+  </footer>
+  <script src="/PocketMusic/assets/site.js"></script>
+</body>
+</html>
