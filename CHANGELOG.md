@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-16
+
+### Changed
+
+- A link from «Поделиться» opens the card of the track in Pocket Music at once, with its title and artist, instead of a link in the search field; nothing plays or downloads until you choose. The page of the link names the track too. A link sent before keeps opening in the search.
+
+### Fixed
+
+- The page of an artist from SoundCloud has «⋮» with «Не играть никогда» and «Вернуть», as the one from YouTube Music.
+- «Не играть никогда» on the page of an artist from the network who is in the collection too excludes the artist there as well: the radio no longer plays the tracks of the collection.
+- The search of «Недавно слушали» finds a mix by the number its card has now.
+- A damaged link of the site of the app is never downloaded: the search says there is no link in it.
+
 ## [0.18.0] - 2026-12-15
 
 ### Added
