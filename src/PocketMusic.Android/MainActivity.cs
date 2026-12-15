@@ -294,10 +294,10 @@ public class MainActivity : AvaloniaMainActivity
             }
 
             intent.PutExtra(ReceivedExtra, true);
-            // A link of the site of the app carries a page or a file: a file is offered as a link of the app's own scheme is.
+            // A link of the site of the app is a track someone sent: its card opens in the search, and nothing is downloaded without a press.
             if (PocketMusic.Core.Sharing.ShareLinks.Unwrap(intent.DataString) is { } carried)
             {
-                _ = ReceiveTextAsync(carried, offer: PocketMusic.Core.Sources.Soulseek.SoulseekLink.Parse(carried) is not null);
+                _ = ReceiveTextAsync(carried, offer: true);
                 return;
             }
 
