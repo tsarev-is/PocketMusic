@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Приватность Pocket Music: что приложение отправляет в сеть и что хранит на телефоне | Pocket Music</title>
+  <title>Приватность Pocket Music: что приложение отправляет в сеть и что хранит на телефоне</title>
   <meta name="description" content="Что Pocket Music отправляет в сеть и что остаётся на телефоне: внешние сервисы, журнал запросов, зашифрованные копии. Без аналитики, рекламы и учётной записи.">
   <link rel="canonical" href="https://tsarev-is.github.io/PocketMusic/features/privacy/">
   <link rel="alternate" hreflang="ru" href="https://tsarev-is.github.io/PocketMusic/features/privacy/">
@@ -19,10 +19,11 @@
   <meta property="og:image" content="https://tsarev-is.github.io/PocketMusic/assets/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Pocket Music: главная, плеер и поиск на экранах телефонов">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0a0d10">
   <link rel="icon" href="/PocketMusic/assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/PocketMusic/assets/site.css?v=cf0cdf09">
+  <link rel="stylesheet" href="/PocketMusic/assets/site.css?v=3665def8">
   <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Главная", "item": "https://tsarev-is.github.io/PocketMusic/"}, {"@type": "ListItem", "position": 2, "name": "Возможности", "item": "https://tsarev-is.github.io/PocketMusic/features/"}, {"@type": "ListItem", "position": 3, "name": "Приватность", "item": "https://tsarev-is.github.io/PocketMusic/features/privacy/"}]}, {"@type": "WebPage", "headline": "Приватность Pocket Music: что приложение отправляет в сеть и что хранит на телефоне", "description": "Что Pocket Music отправляет в сеть и что остаётся на телефоне: внешние сервисы, журнал запросов, зашифрованные копии. Без аналитики, рекламы и учётной записи.", "inLanguage": "ru", "dateModified": "2026-12-16", "url": "https://tsarev-is.github.io/PocketMusic/features/privacy/", "about": {"@type": "SoftwareApplication", "name": "Pocket Music"}}]}</script>
 </head>
 <body>
@@ -30,17 +31,16 @@
   <header class="site-head">
     <div class="wrap">
       <a class="brand" href="/PocketMusic/"><img src="/PocketMusic/assets/icon.svg" width="34" height="34" alt="">Pocket Music</a>
-      <input type="checkbox" id="menu" class="menu-toggle" hidden>
-      <nav class="nav" aria-label="Меню"><details><summary aria-current="page">Возможности</summary><div class="menu"><a href="/PocketMusic/features/downloads/">Поиск и загрузка<small>Один поиск по YouTube Music, SoundCloud, Bandcamp и Soulseek. Треки, альбомы и целые дискографии.</small></a><a href="/PocketMusic/features/recommendations/">Рекомендации и миксы<small>Моё радио, миксы, радар релизов и открытия недели. Считаются на телефоне по вашей истории.</small></a><a href="/PocketMusic/features/player/">Плеер и звук<small>Без пауз между треками, кроссфейд, эквалайзер, тексты, таймер сна, Android Auto, радио и подкасты.</small></a><a href="/PocketMusic/features/library/">Библиотека<small>Исполнители, альбомы, папки, умные плейлисты, поиск с опечатками и проверка здоровья коллекции.</small></a><a href="/PocketMusic/features/privacy/">Приватность<small>Без аналитики и рекламы. Журнал каждого запроса в сеть и выключатель для каждого сервиса.</small></a><a href="/PocketMusic/features/"><b>Все возможности</b></a></div></details><details><summary>Руководства</summary><div class="menu"><a href="/PocketMusic/guides/install/">Установка и обновление<small>Скачать APK, разрешить установку, выдать папку для музыки и получать новые версии.</small></a><a href="/PocketMusic/guides/spotify/">Переезд из Spotify<small>Плейлисты, сохранённые треки и история прослушиваний из выгрузки данных Spotify.</small></a><a href="/PocketMusic/guides/youtube-music/">Переезд из YouTube Music<small>История, плейлисты, библиотека и подписки из Google Takeout. Плюс файлы M3U, CSV и текст.</small></a><a href="/PocketMusic/guides/backups/">Копии и новый телефон<small>Ежедневные копии с зашифрованной личной частью. Как восстановиться и перенести всё на новый телефон.</small></a><a href="/PocketMusic/guides/soulseek/">Soulseek<small>Учётная запись, раздача коллекции и поиск редких изданий и FLAC в сети Soulseek.</small></a><a href="/PocketMusic/guides/"><b>Все руководства</b></a></div></details><a href="/PocketMusic/faq/">Вопросы</a><a href="/PocketMusic/changelog/">Что нового</a></nav>
+      <nav class="nav" id="site-nav" aria-label="Меню"><details><summary aria-current="page">Возможности</summary><div class="menu"><a href="/PocketMusic/features/downloads/">Поиск и загрузка<small>Один поиск по YouTube Music, SoundCloud, Bandcamp и Soulseek. Треки, альбомы и целые дискографии.</small></a><a href="/PocketMusic/features/recommendations/">Рекомендации и миксы<small>Моё радио, миксы, радар релизов и открытия недели. Считаются на телефоне по вашей истории.</small></a><a href="/PocketMusic/features/player/">Плеер и звук<small>Без пауз между треками, кроссфейд, эквалайзер, тексты, таймер сна, Android Auto, радио и подкасты.</small></a><a href="/PocketMusic/features/library/">Библиотека<small>Исполнители, альбомы, папки, умные плейлисты, поиск с опечатками и проверка здоровья коллекции.</small></a><a href="/PocketMusic/features/privacy/" aria-current="page">Приватность<small>Без аналитики и рекламы. Журнал обращений к сервисам и выключатель для каждого из них.</small></a><a href="/PocketMusic/features/"><b>Все возможности</b></a></div></details><details><summary>Руководства</summary><div class="menu"><a href="/PocketMusic/guides/install/">Установка и обновление<small>Скачать APK, разрешить установку, выдать папку для музыки и получать новые версии.</small></a><a href="/PocketMusic/guides/spotify/">Переезд из Spotify<small>Плейлисты, сохранённые треки и история прослушиваний из выгрузки данных Spotify.</small></a><a href="/PocketMusic/guides/youtube-music/">Переезд из YouTube Music<small>История, плейлисты, библиотека и подписки из Google Takeout. Плюс файлы M3U, CSV и текст.</small></a><a href="/PocketMusic/guides/backups/">Копии и новый телефон<small>Ежедневные копии с зашифрованной личной частью. Как восстановиться и перенести всё на новый телефон.</small></a><a href="/PocketMusic/guides/soulseek/">Soulseek<small>Учётная запись, раздача коллекции и поиск редких изданий и FLAC в сети Soulseek.</small></a><a href="/PocketMusic/guides/"><b>Все руководства</b></a></div></details><a href="/PocketMusic/faq/">Вопросы</a><a href="/PocketMusic/changelog/">Что нового</a></nav>
       <div class="head-end">
         <a class="lang" href="/PocketMusic/en/features/privacy/" hreflang="en" lang="en" title="English">EN</a>
         <a class="button small" href="https://github.com/tsarev-is/PocketMusic/releases/latest" data-download>Скачать</a>
-        <label class="burger" for="menu" aria-label="Меню"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></label>
+        <button class="burger" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Меню"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       </div>
     </div>
   </header>
   <main id="main">
-<header class="page-head"><div class="wrap"><div><ol class="crumbs"><li><a href="/PocketMusic/">Главная</a></li><li><a href="/PocketMusic/features/">Возможности</a></li><li aria-current="page">Приватность</li></ol><span class="eyebrow">Возможности</span><h1>Приватность</h1><p class="lead">Ваш вкус, история и рекомендации считаются и хранятся только на телефоне. Наружу уходят лишь вопросы о треках к открытым базам и запросы к источникам, которыми вы пользуетесь. Всё это видно в журнале.</p></div></div></header><div class="wrap article-wrap"><nav class="toc" aria-label="На странице"><b>На странице</b><ol><li><a href="#что-никогда-не-покидает-телефон">Что никогда не покидает телефон</a></li><li><a href="#что-уходит-в-сеть-и-зачем">Что уходит в сеть и зачем</a></li><li><a href="#журнал-сети">Журнал сети</a></li><li><a href="#резервные-копии-с-шифрованием">Резервные копии с шифрованием</a></li><li><a href="#доступ-к-файлам">Доступ к файлам</a></li><li><a href="#открытый-код">Открытый код</a></li></ol></nav><article class="prose"><h2 id="что-никогда-не-покидает-телефон">Что никогда не покидает телефон</h2>
+<header class="page-head"><div class="wrap"><div><ol class="crumbs"><li><a href="/PocketMusic/">Главная</a></li><li><a href="/PocketMusic/features/">Возможности</a></li><li aria-current="page">Приватность</li></ol><span class="eyebrow">Возможности</span><h1>Приватность</h1><p class="lead">Ваш вкус, история и рекомендации считаются и хранятся только на телефоне. Наружу уходят вопросы о треках к открытым базам и запросы к источникам, которыми вы пользуетесь. Обращения к сервисам видны в журнале.</p></div></div></header><div class="wrap article-wrap"><nav class="toc" aria-label="На странице"><b>На странице</b><ol><li><a href="#что-никогда-не-покидает-телефон">Что никогда не покидает телефон</a></li><li><a href="#что-уходит-в-сеть-и-зачем">Что уходит в сеть и зачем</a></li><li><a href="#журнал-сети">Журнал сети</a></li><li><a href="#резервные-копии-с-шифрованием">Резервные копии с шифрованием</a></li><li><a href="#доступ-к-файлам">Доступ к файлам</a></li><li><a href="#открытый-код">Открытый код</a></li></ol></nav><article class="prose"><h2 id="что-никогда-не-покидает-телефон">Что никогда не покидает телефон</h2>
 <ul>
   <li>история прослушиваний и поиска;</li>
   <li>сердечки, реакции и профиль вкуса;</li>
@@ -49,8 +49,8 @@
 <p>В приложении нет аналитики, рекламы и учётной записи Pocket Music. У проекта нет своего сервера: ему просто некуда отправлять ваши данные.</p>
 
 <h2 id="что-уходит-в-сеть-и-зачем">Что уходит в сеть и зачем</h2>
-<p>Каждый сервис можно выключить в <span class="ui">Настройки, Дополнительно, О приложении, Приватность, «Внешние сервисы»</span>. Вот что получает каждый из них:</p>
-<div class="table-wrap">
+<p>Открытые базы и вспомогательные сервисы включаются и выключаются в <span class="ui">Настройки, Дополнительно, «О приложении»</span>, в разделе «Приватность», пункт «Внешние сервисы». Источники музыки включаются в <span class="ui">Настройки, «Источники»</span>. Вот что получает каждый сервис:</p>
+<div class="table-wrap" tabindex="0">
 <table class="compare">
   <thead><tr><th scope="col">Сервис</th><th scope="col">Что получает</th><th scope="col">Зачем</th></tr></thead>
   <tbody>
@@ -58,17 +58,19 @@
     <tr><th scope="row">Cover Art Archive</th><td>Идентификатор релиза</td><td>Обложки альбомов</td></tr>
     <tr><th scope="row">LRCLIB</th><td>Исполнитель, название, альбом и длительность</td><td>Синхронные тексты</td></tr>
     <tr><th scope="row">ListenBrainz и MusicBrainz</th><td>Только идентификаторы исполнителей, раз в день по Wi-Fi</td><td>Похожие исполнители и новые релизы</td></tr>
-    <tr><th scope="row">YouTube Music</th><td>Ваш поисковый запрос или идентификатор трека</td><td>Поиск, загрузка и новая музыка в миксах</td></tr>
-    <tr><th scope="row">SoundCloud, Bandcamp, Soulseek</th><td>Ваш поисковый запрос</td><td>Поиск и загрузка</td></tr>
+    <tr><th scope="row">YouTube Music</th><td>Ваш поисковый запрос, идентификатор трека, а для поиска новинок имена исполнителей</td><td>Поиск, загрузка, новая музыка в миксах, обложки для альбомов без обложки</td></tr>
+    <tr><th scope="row">SoundCloud, Bandcamp</th><td>Ваш поисковый запрос, а для поиска новинок имена исполнителей</td><td>Поиск и загрузка</td></tr>
+    <tr><th scope="row">Soulseek</th><td>Поисковые запросы; при включённой раздаче список файлов папки Library и сами файлы, которые у вас скачивают</td><td>Поиск, загрузка и раздача</td></tr>
     <tr><th scope="row">AcoustID</th><td>Звуковой отпечаток файла и длительность</td><td>Распознавание трека, только с вашим ключом</td></tr>
-    <tr><th scope="row">Radio Browser, Apple Podcasts</th><td>Поисковый запрос</td><td>Радиостанции и подкасты</td></tr>
+    <tr><th scope="row">Radio Browser, Apple Podcasts</th><td>Поисковый запрос</td><td>Каталог радиостанций и подкастов</td></tr>
+    <tr><th scope="row">Радиостанции и сайты подкастов</th><td>Обычный запрос потока или выпуска</td><td>Воспроизведение</td></tr>
     <tr><th scope="row">GitHub</th><td>Запрос последней версии</td><td>Обновление приложения</td></tr>
   </tbody>
 </table>
 </div>
 
 <h2 id="журнал-сети">Журнал сети</h2>
-<p>В разделе <span class="ui">«Что приложение отправляло»</span> видна каждая попытка выйти в сеть: какой сервис, что за операция, удалась ли она и когда. Записи хранятся 30 дней. Если что-то кажется лишним, выключите этот сервис.</p>
+<p>В разделе <span class="ui">«Что приложение отправляло»</span> видны обращения к сервисам, сгруппированные по запускам: какой сервис, что за операция, удалась ли она и когда. Записи хранятся 30 дней. Если что-то кажется лишним, выключите этот сервис.</p>
 
 <h2 id="резервные-копии-с-шифрованием">Резервные копии с шифрованием</h2>
 <p>Ежедневная копия делится на две части. Открытая хранит библиотеку, плейлисты, сердечки и настройки. Закрытая хранит историю прослушиваний и поиска, позиции воспроизведения и профиль вкуса, и она зашифрована вашим паролем. Пароль нельзя восстановить, поэтому запишите его. <a href="/PocketMusic/guides/backups/">Как работают копии</a></p>
@@ -91,6 +93,6 @@
       <p class="fine">Pocket Music не связан с YouTube, Spotify, SoundCloud, Bandcamp и Soulseek. Названия сервисов принадлежат их владельцам.</p>
     </div>
   </footer>
-  <script src="/PocketMusic/assets/site.js?v=b63de83b" defer></script>
+  <script src="/PocketMusic/assets/site.js?v=7bc39473" defer></script>
 </body>
 </html>

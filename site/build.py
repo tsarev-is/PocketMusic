@@ -115,7 +115,7 @@ def url(lang, slug):
 
 def inline_md(text):
     # A path through the menus is written with commas on the site, like the rest of its texts.
-    text = text.replace(" → ", ", ")
+    text = text.replace(" → ", ", ").replace("…", "...")
     text = html.escape(text, quote=False)
     text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
@@ -190,6 +190,7 @@ def expand(body, page, pages, changelog):
 
     body = re.sub(r"\{\{shot:([^}]+?)\}\}(?:\{\.([\w-]+)\})?", shot, body)
     body = re.sub(r"\{\{icon:(\w+)\}\}", lambda m: icon(m.group(1)), body)
+    body = body.replace('<div class="table-wrap">', '<div class="table-wrap" tabindex="0">')
     latest = changelog[0]
     body = body.replace("{{version}}", latest["version"])
     body = body.replace("{{version_date}}", human_date(latest["date"], lang))
@@ -199,7 +200,7 @@ def expand(body, page, pages, changelog):
         kids = sorted((p for (l, s), p in pages.items() if l == lang and s.startswith(page["slug"] + "/")), key=lambda p: int(p.get("order", 99)))
         go = "Читать" if lang == "ru" else "Read"
         cards = "".join(f'<a class="card" href="{url(lang, p["slug"])}"><span class="icon">{icon(p.get("icon", "spark"))}</span>'
-                        f'<h3>{html.escape(p["nav"])}</h3><p>{html.escape(p.get("blurb", p["description"]))}</p><span class="go">{go}</span></a>'
+                        f'<h2>{html.escape(p["nav"])}</h2><p>{html.escape(p.get("blurb", p["description"]))}</p><span class="go">{go}</span></a>'
                         for p in kids)
         body = body.replace("{{children}}", f'<div class="cards">{cards}</div>')
     def local(m):
@@ -249,7 +250,8 @@ def changelog_body(lang, changelog):
         for s in r["sections"]:
             label = t.get(s["kind"], s["kind"].title())
             secs += f'<h3 class="{s["kind"]}">{label}</h3><ul>' + "".join(f"<li>{inline_md(i)}</li>" for i in s["items"]) + "</ul>"
-        parts.append(f'<article class="release" id="v{r["version"]}"><h2>{t["version"]} {r["version"]} '
+        en = ' lang="en"' if lang != "en" else ""
+        parts.append(f'<article class="release" id="v{r["version"]}"{en}><h2>{t["version"]} {r["version"]} '
                      f'<time datetime="{r["date"]}">{human_date(r["date"], lang)}</time></h2>{secs}</article>')
     return "\n".join(parts)
 
@@ -263,7 +265,7 @@ def nav(lang, page, pages):
 
     def menu(label, items, hub):
         cur = ' aria-current="page"' if page["slug"].startswith(hub) else ""
-        links = "".join(f'<a href="{url(lang, p["slug"])}">{html.escape(p["nav"])}<small>{html.escape(p.get("blurb", ""))}</small></a>' for p in items)
+        links = "".join(f'<a href="{url(lang, p["slug"])}"{' aria-current="page"' if p["slug"] == page["slug"] else ""}>{html.escape(p["nav"])}<small>{html.escape(p.get("blurb", ""))}</small></a>' for p in items)
         links += f'<a href="{url(lang, hub)}"><b>{"Все" if lang == "ru" else "All"} {label.lower()}</b></a>'
         return f'<details><summary{cur}>{label}</summary><div class="menu">{links}</div></details>'
 
@@ -288,8 +290,10 @@ def json_ld(page, pages, changelog):
             "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
             "inLanguage": ["en", "ru"], "image": SITE + BASE + "assets/social-preview.png",
             "screenshot": [SITE + BASE + f"assets/shots/{n}.webp" for n in ("home", "player", "search", "artist")],
-            "codeRepository": REPO, "author": {"@type": "Person", "name": "Ivan Tsarev", "url": "https://github.com/tsarev-is"},
+            "author": {"@type": "Person", "name": "Ivan Tsarev", "url": "https://github.com/tsarev-is"},
         })
+        graph.append({"@type": "SoftwareSourceCode", "name": "Pocket Music", "codeRepository": REPO, "license": "https://opensource.org/licenses/MIT",
+                      "programmingLanguage": ["C#", "Rust"], "runtimePlatform": "Android"})
         graph.append({"@type": "WebSite", "name": "Pocket Music", "url": SITE + url(lang, ""), "inLanguage": lang})
     if slug:
         crumbs = [(T[lang]["home"], url(lang, ""))]
@@ -307,13 +311,6 @@ def json_ld(page, pages, changelog):
         if qas:
             graph.append({"@type": "FAQPage", "mainEntity": [
                 {"@type": "Question", "name": strip_tags(q), "acceptedAnswer": {"@type": "Answer", "text": strip_tags(a)}} for q, a in qas]})
-    if kind == "guide":
-        steps = re.findall(r'<ol class="howto">(.*?)</ol>', page["html"], re.S)
-        items = re.findall(r"<li[^>]*>\s*<strong>(.*?)</strong>(.*?)</li>", steps[0], re.S) if steps else []
-        if items:
-            graph.append({"@type": "HowTo", "name": page["title"], "description": page["description"], "inLanguage": lang,
-                          "step": [{"@type": "HowToStep", "position": i + 1, "name": strip_tags(n), "text": strip_tags(n + " " + b)}
-                                   for i, (n, b) in enumerate(items)]})
     if kind in ("guide", "feature"):
         graph.append({"@type": "TechArticle" if kind == "guide" else "WebPage", "headline": page["title"], "description": page["description"],
                       "inLanguage": lang, "dateModified": page["date"], "url": full,
@@ -333,7 +330,7 @@ def toc(body):
 
 
 def add_ids(body):
-    used = set()
+    used = set(re.findall(r'<h2[^>]*\sid="([^"]+)"', body))
 
     def one(m):
         if "id=" in m.group(1):
@@ -401,7 +398,7 @@ def render(page, pages, changelog):
     xdefault = SITE + url("en", slug) if alt_url or lang == "en" else full_url
     alternates += f'\n  <link rel="alternate" hreflang="x-default" href="{xdefault}">'
     lang_link = url(other, slug) if alt_url else url(other, "")
-    title = page["title"] if slug == "" else f'{page["title"]} | Pocket Music'
+    title = page["title"] if "Pocket Music" in page["title"] else f'{page["title"]} | Pocket Music'
     image = SITE + BASE + "assets/social-preview.png"
     feed = f'\n  <link rel="alternate" type="application/atom+xml" title="Pocket Music releases" href="{SITE}{BASE}en/changelog/feed.xml">'
     foot_feats = "".join(f'<li><a href="{url(lang, p["slug"])}">{html.escape(p["nav"])}</a></li>' for p in sorted(
@@ -426,6 +423,7 @@ def render(page, pages, changelog):
   <meta property="og:image" content="{image}">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="{"Pocket Music: главная, плеер и поиск на экранах телефонов" if lang == "ru" else "Pocket Music: Home, the player and search on phone screens"}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0a0d10">
   <link rel="icon" href="{BASE}assets/icon.svg" type="image/svg+xml">
@@ -437,12 +435,11 @@ def render(page, pages, changelog):
   <header class="site-head">
     <div class="wrap">
       <a class="brand" href="{url(lang, "")}"><img src="{BASE}assets/icon.svg" width="34" height="34" alt="">Pocket Music</a>
-      <input type="checkbox" id="menu" class="menu-toggle" hidden>
-      <nav class="nav" aria-label="{t["menu"]}">{nav(lang, page, pages)}</nav>
+      <nav class="nav" id="site-nav" aria-label="{t["menu"]}">{nav(lang, page, pages)}</nav>
       <div class="head-end">
         <a class="lang" href="{lang_link}" hreflang="{other}" lang="{other}" title="{t["other_name"]}">{t["other_lang"]}</a>
         <a class="button small" href="{RELEASES}" data-download>{t["download_short"]}</a>
-        <label class="burger" for="menu" aria-label="{t["menu"]}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></label>
+        <button class="burger" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="{t["menu"]}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       </div>
     </div>
   </header>
@@ -545,6 +542,7 @@ def llms_full(pages):
         text = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", p["html"], flags=re.S)
         text = re.sub(r"<h[23][^>]*>(.*?)</h[23]>", lambda m: "\n### " + strip_tags(m.group(1)) + "\n", text, flags=re.S)
         text = re.sub(r"<li[^>]*>", "\n- ", text)
+        text = re.sub(r"</t[hd]>\s*<t[hd][^>]*>", " | ", text)
         text = re.sub(r"<(p|div|section|details|summary|tr|figure)[^>]*>", "\n", text)
         text = re.sub(r"<img[^>]*>", "", text)
         text = html.unescape(re.sub(r"<[^>]+>", "", text))
@@ -628,9 +626,15 @@ def main():
     outputs["llms.txt"] = llms(pages, changelog)
     outputs["llms-full.txt"] = llms_full(pages)
     problems += check(outputs)
+    for rel, text in outputs.items():
+        visible = html.unescape(re.sub(r"<(script|style)[^>]*>.*?</\1>", "", text, flags=re.S))
+        if rel.endswith(".html") or rel.endswith(".txt"):
+            for ch, name in FORBIDDEN.items():
+                if ch in visible:
+                    problems.append(f"{rel}: {name} ({ch!r}) in the rendered page")
     for msg in problems:
         print("problem:", msg)
-    if only_check:
+    if only_check or problems:
         sys.exit(1 if problems else 0)
     for rel, text in outputs.items():
         path = os.path.join(DOCS, rel)

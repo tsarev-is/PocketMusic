@@ -17,3 +17,21 @@
     })
     .catch(function () { /* The link to the page of the latest release stays. */ });
 })();
+
+// The menu button of narrow screens opens the navigation and tells assistive technology whether it is open.
+(function () {
+  var button = document.querySelector(".burger");
+  var nav = document.getElementById("site-nav");
+  if (!button || !nav) return;
+  button.addEventListener("click", function () {
+    var open = nav.classList.toggle("open");
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && nav.classList.contains("open")) {
+      nav.classList.remove("open");
+      button.setAttribute("aria-expanded", "false");
+      button.focus();
+    }
+  });
+})();

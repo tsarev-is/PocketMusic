@@ -18,21 +18,21 @@ related: features/library, guides/soulseek
 <ul>
   <li><strong>YouTube Music</strong>: the largest catalogue, with official tracks marked.</li>
   <li><strong>SoundCloud</strong>: remixes, demos and independent artists.</li>
-  <li><strong>Bandcamp</strong>: shows up in search; you can download what you bought on Bandcamp.</li>
+  <li><strong>Bandcamp</strong>: the public stream of a release is downloaded as MP3 128. What is available only after a purchase opens on Bandcamp.</li>
   <li><strong>Soulseek</strong>: a file sharing network of music lovers, often with FLAC and rare editions. It needs a <a href="@/guides/soulseek">Soulseek account</a>.</li>
 </ul>
 <p>Results are grouped into artists, albums, tracks and lyrics. The <span class="ui">Source</span>, <span class="ui">Format</span> and <span class="ui">Full album only</span> filters help you pick the right copy fast. Whatever you already have carries a check mark.</p>
 <div class="tip"><p>Don't know the title? Switch to <span class="ui">Lyrics</span> and find the song by a line from it.</p></div>
 
 <h2>Quality and formats</h2>
-<p>From YouTube Music and SoundCloud the app takes the best audio stream on offer, such as MP3 320, AAC 256 or Opus 160. Versions with squashed dynamics, which YouTube labels as "stable volume", are never chosen. On Soulseek you can pick a copy in the format you want, up to FLAC.</p>
+<p>From each source the app takes the best audio stream on offer. From YouTube Music that is usually Opus up to 160 kbps, from SoundCloud AAC 160 or MP3 128, from Bandcamp MP3 128. Versions with squashed dynamics, which YouTube labels as "stable volume", are never chosen. On Soulseek you can pick a copy in the format you want, up to FLAC.</p>
 <p>The quality target of Pocket Music is Opus from 128 kbps, MP3 and AAC from 256 kbps, or a lossless file that is not a transcode in disguise. Anything below it is flagged in <span class="ui">Library health</span>.</p>
 <p>In the source settings you can choose what matters more for albums: <span class="ui">Official</span> releases or <span class="ui">Quality</span>.</p>
 
 <h2>Where the files go</h2>
 <p>Everything you download lands in <code>Music/PocketMusic/Library</code> in a clear order:</p>
 <p><code>Artist/Year - Album/01 - Title.flac</code></p>
-<p>Tracks without an album go to the artist's <code>Singles</code> folder. After a download the app checks the tags against MusicBrainz, adds a cover from Cover Art Archive and synced lyrics from LRCLIB. These are ordinary files: copy them to a computer or another player any time.</p>
+<p>Tracks without an album go to the artist's <code>Singles</code> folder. After a download the app checks the tags against MusicBrainz, adds a cover from Cover Art Archive and synced lyrics from LRCLIB, when those services are on and have the data. These are ordinary files: copy them to a computer or another player any time.</p>
 
 <h2>Albums and discographies</h2>
 <p>An artist page shows the whole discography: albums, EPs and singles. <span class="ui">Download all missing albums</span> queues everything you don't have. An incomplete album has <span class="ui">Download missing tracks</span>.</p>
@@ -40,11 +40,11 @@ related: features/library, guides/soulseek
 
 <h2>Downloads and Wishlist</h2>
 <p>The downloads button sits at the top of <span class="ui">Library</span>. It shows active downloads, the queue and errors, with <span class="ui">Pause all</span> and <span class="ui">Resume all</span>.</p>
-<p>If a track can't be found right now, add it to the <span class="ui">Wishlist</span>. From there you can find copies for every track at once, and a night check (from 01:00 to 06:00, on Wi-Fi and while charging) looks for them again by itself.</p>
+<p>If a track can't be found right now, add it to the <span class="ui">Wishlist</span>. From there you can find copies for every track at once. The background check <span class="ui">Look for the wishlist at night</span> searches again by itself from 01:00 to 06:00, while the phone charges on unmetered Wi-Fi and no music plays.</p>
 <div class="note"><p>The <span class="ui">Wi-Fi only</span> switch on the main settings page keeps downloads off mobile data. When it is on and there is no Wi-Fi, the app asks whether to download now or wait.</p></div>
 
 <h2>A better copy</h2>
-<p>If a song is a weak copy, open <span class="ui">Track info</span> and press <span class="ui">Find a better copy</span>. For whole albums there is the background check <span class="ui">Find albums in better quality</span>: once a month it looks for better editions, at most five albums a day. Nothing is downloaded or replaced until you confirm it.</p>
+<p>If a song is a weak copy, open <span class="ui">Track info</span> and press <span class="ui">Find a better copy</span>. For downloaded albums there is the background check <span class="ui">Find albums in better quality</span>: once a month it looks for better editions, at most five albums a day. Nothing is downloaded or replaced until you confirm it.</p>
 
 <h2>Links from other services</h2>
 <p>Share a link from Spotify, Apple Music, Deezer, Yandex Music or Shazam to Pocket Music, and it opens a search for the track, the album or the discography. YouTube, SoundCloud and Bandcamp links open the track itself for download. Playlists from other services can't be moved by link: use the <a href="@/guides/spotify">export import</a> for that.</p>

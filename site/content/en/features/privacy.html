@@ -6,9 +6,9 @@ kind: feature
 order: 5
 icon: shield
 eyebrow: Features
-blurb: No analytics and no ads. A journal of every network request and a switch for every service.
+blurb: No analytics and no ads. A journal of calls to services and a switch for each of them.
 description: What Pocket Music sends to the network and what stays on the phone: external services, the network journal, encrypted backups. No analytics, ads or account.
-lead: Your taste, history and recommendations are computed and kept on the phone only. What goes out are questions about tracks to open databases and requests to the sources you use. All of it is in the journal.
+lead: Your taste, history and recommendations are computed and kept on the phone only. What goes out are questions about tracks to open databases and requests to the sources you use. Calls to the services show up in the journal.
 related: guides/backups, features/recommendations
 -->
 <h2>What never leaves the phone</h2>
@@ -20,7 +20,7 @@ related: guides/backups, features/recommendations
 <p>The app has no analytics, no ads and no Pocket Music account. The project has no server of its own: there is simply nowhere to send your data.</p>
 
 <h2>What goes to the network, and why</h2>
-<p>Each service can be switched off in <span class="ui">Settings, More, About, Privacy, External services</span>. Here is what each one receives:</p>
+<p>Open databases and helper services are switched on and off in <span class="ui">Settings, More, About</span>, under Privacy, in External services. Music sources are switched in <span class="ui">Settings, Sources</span>. Here is what each service receives:</p>
 <div class="table-wrap">
 <table class="compare">
   <thead><tr><th scope="col">Service</th><th scope="col">What it receives</th><th scope="col">What for</th></tr></thead>
@@ -29,17 +29,19 @@ related: guides/backups, features/recommendations
     <tr><th scope="row">Cover Art Archive</th><td>A release ID</td><td>Album covers</td></tr>
     <tr><th scope="row">LRCLIB</th><td>Artist, title, album and duration</td><td>Synced lyrics</td></tr>
     <tr><th scope="row">ListenBrainz and MusicBrainz</th><td>Artist IDs only, once a day on Wi-Fi</td><td>Similar artists and new releases</td></tr>
-    <tr><th scope="row">YouTube Music</th><td>Your search query or a track ID</td><td>Search, downloads and new music in mixes</td></tr>
-    <tr><th scope="row">SoundCloud, Bandcamp, Soulseek</th><td>Your search query</td><td>Search and downloads</td></tr>
+    <tr><th scope="row">YouTube Music</th><td>Your search query, a track ID, and artist names when looking for new music</td><td>Search, downloads, new music in mixes, covers for albums without one</td></tr>
+    <tr><th scope="row">SoundCloud, Bandcamp</th><td>Your search query, and artist names when looking for new music</td><td>Search and downloads</td></tr>
+    <tr><th scope="row">Soulseek</th><td>Search queries; with sharing on, the file list of the Library folder and the files others download from you</td><td>Search, downloads and sharing</td></tr>
     <tr><th scope="row">AcoustID</th><td>The audio fingerprint of a file and its duration</td><td>Track recognition, only with your own key</td></tr>
-    <tr><th scope="row">Radio Browser, Apple Podcasts</th><td>A search query</td><td>Radio stations and podcasts</td></tr>
+    <tr><th scope="row">Radio Browser, Apple Podcasts</th><td>A search query</td><td>The radio and podcast catalogues</td></tr>
+    <tr><th scope="row">Radio stations and podcast hosts</th><td>An ordinary request for the stream or episode</td><td>Playback</td></tr>
     <tr><th scope="row">GitHub</th><td>A request for the latest version</td><td>App updates</td></tr>
   </tbody>
 </table>
 </div>
 
 <h2>The network journal</h2>
-<p><span class="ui">What the app sent</span> lists every attempt to reach the network: which service, what operation, whether it worked and when. Entries are kept for 30 days. If something looks unnecessary, switch that service off.</p>
+<p><span class="ui">What the app sent</span> lists calls to the services, grouped by run: which service, what operation, whether it worked and when. Entries are kept for 30 days. If something looks unnecessary, switch that service off.</p>
 
 <h2>Encrypted backups</h2>
 <p>The daily backup has two parts. The open part keeps the library, playlists, hearts and settings. The private part keeps your listening and search history, playback positions and taste profile, and it is encrypted with your password. The password can't be recovered, so write it down. <a href="@/guides/backups">How backups work</a></p>

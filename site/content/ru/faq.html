@@ -17,16 +17,16 @@ lead: Короткие ответы на то, что спрашивают ча�
 <div class="faq-group">
 <h2>Установка и обновления</h2>
 <details class="qa"><summary>Какой нужен телефон?</summary><div class="answer"><p>Android 14 или новее с 64-битным процессором ARM (arm64). Это почти все телефоны последних лет.</p></div></details>
-<details class="qa"><summary>Почему приложения нет в Google Play?</summary><div class="answer"><p>Правила Google Play не допускают приложения, которые скачивают музыку с YouTube. Pocket Music ставится из APK с официальной страницы выпусков на GitHub. <a href="@/guides/install">Как установить</a></p></div></details>
-<details class="qa"><summary>Безопасно ли ставить APK?</summary><div class="answer"><p>Скачивайте APK только с этого сайта или со страницы выпусков на GitHub. Код приложения открыт, а каждое обновление приложение проверяет по контрольной сумме перед установкой.</p></div></details>
+<details class="qa"><summary>Почему приложения нет в Google Play?</summary><div class="answer"><p>Google Play не принимает приложения, которые скачивают музыку из YouTube и похожих сервисов, поэтому Pocket Music распространяется через GitHub и ставится из APK. <a href="@/guides/install">Как установить</a></p></div></details>
+<details class="qa"><summary>Безопасно ли ставить APK?</summary><div class="answer"><p>Скачивайте APK только с этого сайта или со страницы выпусков на GitHub. Код приложения открыт, а обновления, которые оно скачивает само, проверяются по контрольной сумме перед установкой.</p></div></details>
 <details class="qa"><summary>Как обновлять приложение?</summary><div class="answer"><p>Оно обновляется само: проверяет новые версии на GitHub по Wi-Fi, скачивает их и предлагает установить. Проверить вручную можно в Настройки, Дополнительно, О приложении, «Обновление приложения».</p></div></details>
 </div>
 
 <div class="faq-group">
 <h2>Музыка и загрузки</h2>
 <details class="qa"><summary>Работает ли Pocket Music без интернета?</summary><div class="answer"><p>Да. Ваша коллекция играет без сети. Интернет нужен для поиска, загрузки, новых рекомендаций, радио и подкастов.</p></div></details>
-<details class="qa"><summary>Откуда приложение скачивает музыку?</summary><div class="answer"><p>Из YouTube Music, SoundCloud и Soulseek. С Bandcamp можно скачать то, что вы там купили. <a href="@/features/downloads">Подробнее о поиске и загрузке</a></p></div></details>
-<details class="qa"><summary>В каком качестве скачивается музыка?</summary><div class="answer"><p>С YouTube Music и SoundCloud берётся лучший доступный поток, например MP3 320, AAC 256 или Opus 160. В Soulseek можно выбрать копию вплоть до FLAC.</p></div></details>
+<details class="qa"><summary>Откуда приложение скачивает музыку?</summary><div class="answer"><p>Из YouTube Music, SoundCloud, Bandcamp и Soulseek. С Bandcamp скачивается открытый поток релиза, а то, что продаётся только после покупки, открывается на сайте Bandcamp. <a href="@/features/downloads">Подробнее о поиске и загрузке</a></p></div></details>
+<details class="qa"><summary>В каком качестве скачивается музыка?</summary><div class="answer"><p>Берётся лучший доступный поток: с YouTube Music обычно Opus до 160 кбит/с, с SoundCloud AAC 160 или MP3 128, с Bandcamp MP3 128. В Soulseek можно выбрать копию вплоть до FLAC.</p></div></details>
 <details class="qa"><summary>Где лежат скачанные файлы?</summary><div class="answer"><p>В папке <code>Music/PocketMusic/Library</code>, по исполнителям и альбомам. Это обычные файлы с тегами и обложками, их можно скопировать куда угодно.</p></div></details>
 <details class="qa"><summary>Можно ли добавить музыку, которая у меня уже есть?</summary><div class="answer"><p>Да. Положите файлы в <code>Music/PocketMusic/Library</code> или запустите в настройках «Найти музыку на телефоне»: приложение найдёт папки с музыкой и предложит скопировать или перенести их.</p></div></details>
 <details class="qa"><summary>Как не тратить мобильный трафик?</summary><div class="answer"><p>Включите «Только по Wi-Fi» на главной странице настроек. Новая музыка для миксов и так скачивается заранее по Wi-Fi, а «Новое из сети» можно ограничить только Wi-Fi.</p></div></details>
@@ -35,15 +35,15 @@ lead: Короткие ответы на то, что спрашивают ча�
 <div class="faq-group">
 <h2>Рекомендации</h2>
 <details class="qa"><summary>Откуда берутся рекомендации?</summary><div class="answer"><p>Из вашего прослушивания: приложение учитывает прослушивания, пропуски, сердечки и реакции, а похожих исполнителей узнаёт из открытых баз ListenBrainz и MusicBrainz. Всё считается на телефоне. <a href="@/features/recommendations">Как это работает</a></p></div></details>
-<details class="qa"><summary>Почему на главной пока нет миксов?</summary><div class="answer"><p>Миксам нужна история и хотя бы 30 треков похожих исполнителей. Они собираются ночью, пока телефон заряжается. Быстрее всего помогает <a href="@/guides/spotify">импорт истории из Spotify</a> или YouTube Music.</p></div></details>
+<details class="qa"><summary>Почему на главной пока нет миксов?</summary><div class="answer"><p>Миксам нужна история прослушиваний и несколько десятков треков похожих исполнителей. Они собираются ночью, пока телефон заряжается. Ускорить дело помогает <a href="@/guides/spotify">импорт истории из Spotify</a> или YouTube Music.</p></div></details>
 <details class="qa"><summary>Как убрать исполнителя из рекомендаций?</summary><div class="answer"><p>В меню трека или исполнителя выберите «Не играть никогда». Вернуть его можно в настройках рекомендаций, в списке «Никогда».</p></div></details>
 </div>
 
 <div class="faq-group">
 <h2>Приватность и данные</h2>
-<details class="qa"><summary>Что приложение отправляет в сеть?</summary><div class="answer"><p>Поисковые запросы источникам, которыми вы пользуетесь, и вопросы о треках открытым базам вроде MusicBrainz и LRCLIB. История прослушиваний, сердечки и история поиска не отправляются никуда. Каждый запрос виден в журнале сети. <a href="@/features/privacy">Подробнее</a></p></div></details>
+<details class="qa"><summary>Что приложение отправляет в сеть?</summary><div class="answer"><p>Поисковые запросы источникам, которыми вы пользуетесь, вопросы о треках открытым базам вроде MusicBrainz и LRCLIB, а при включённой раздаче Soulseek ещё и файлы, которые у вас скачивают. История прослушиваний, сердечки и история поиска не отправляются никуда. Обращения к сервисам видны в журнале сети. <a href="@/features/privacy">Подробнее</a></p></div></details>
 <details class="qa"><summary>Есть ли аналитика или реклама?</summary><div class="answer"><p>Нет ни того, ни другого.</p></div></details>
-<details class="qa"><summary>Что будет с музыкой, если я сменю телефон?</summary><div class="answer"><p>Скопируйте папку <code>Music/PocketMusic</code> целиком на новый телефон и установите приложение: оно найдёт резервную копию и восстановит библиотеку, плейлисты и историю. <a href="@/guides/backups">Пошаговая инструкция</a></p></div></details>
+<details class="qa"><summary>Что будет с музыкой, если я сменю телефон?</summary><div class="answer"><p>Скопируйте папку <code>Music/PocketMusic</code> целиком на новый телефон и установите приложение: оно найдёт резервную копию и восстановит библиотеку и плейлисты, а с паролем закрытой копии и историю. <a href="@/guides/backups">Пошаговая инструкция</a></p></div></details>
 </div>
 
 <div class="faq-group">

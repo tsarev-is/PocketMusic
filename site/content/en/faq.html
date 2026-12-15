@@ -17,16 +17,16 @@ lead: Short answers to what people ask most. Can't find yours? <a href="https://
 <div class="faq-group">
 <h2>Install and updates</h2>
 <details class="qa"><summary>Which phone do I need?</summary><div class="answer"><p>Android 14 or newer with a 64-bit ARM processor (arm64). That is nearly every phone from the last few years.</p></div></details>
-<details class="qa"><summary>Why is the app not on Google Play?</summary><div class="answer"><p>Google Play does not allow apps that download music from YouTube. Pocket Music is installed from an APK on the official GitHub releases page. <a href="@/guides/install">How to install</a></p></div></details>
-<details class="qa"><summary>Is it safe to install an APK?</summary><div class="answer"><p>Download the APK only from this site or the GitHub releases page. The code is open, and the app checks every update against its checksum before installing it.</p></div></details>
+<details class="qa"><summary>Why is the app not on Google Play?</summary><div class="answer"><p>Google Play does not accept apps that download music from YouTube and similar services, so Pocket Music is distributed through GitHub and installed from an APK. <a href="@/guides/install">How to install</a></p></div></details>
+<details class="qa"><summary>Is it safe to install an APK?</summary><div class="answer"><p>Download the APK only from this site or the GitHub releases page. The code is open, and updates the app downloads by itself are checked against their checksum before installing.</p></div></details>
 <details class="qa"><summary>How do I update the app?</summary><div class="answer"><p>It updates itself: it checks GitHub for new versions on Wi-Fi, downloads them and offers to install. To check by hand, go to Settings, More, About, App update.</p></div></details>
 </div>
 
 <div class="faq-group">
 <h2>Music and downloads</h2>
 <details class="qa"><summary>Does Pocket Music work offline?</summary><div class="answer"><p>Yes. Your collection plays without the network. The internet is needed for search, downloads, new recommendations, radio and podcasts.</p></div></details>
-<details class="qa"><summary>Where does the app download music from?</summary><div class="answer"><p>From YouTube Music, SoundCloud and Soulseek. From Bandcamp you can download what you bought there. <a href="@/features/downloads">More about search and downloads</a></p></div></details>
-<details class="qa"><summary>What quality is the music downloaded in?</summary><div class="answer"><p>From YouTube Music and SoundCloud the app takes the best stream on offer, such as MP3 320, AAC 256 or Opus 160. On Soulseek you can pick a copy up to FLAC.</p></div></details>
+<details class="qa"><summary>Where does the app download music from?</summary><div class="answer"><p>From YouTube Music, SoundCloud, Bandcamp and Soulseek. From Bandcamp the app takes the public stream of a release; what is sold only after a purchase opens on Bandcamp's site. <a href="@/features/downloads">More about search and downloads</a></p></div></details>
+<details class="qa"><summary>What quality is the music downloaded in?</summary><div class="answer"><p>The best stream on offer: from YouTube Music usually Opus up to 160 kbps, from SoundCloud AAC 160 or MP3 128, from Bandcamp MP3 128. On Soulseek you can pick a copy up to FLAC.</p></div></details>
 <details class="qa"><summary>Where are the downloaded files?</summary><div class="answer"><p>In <code>Music/PocketMusic/Library</code>, sorted by artist and album. They are ordinary files with tags and covers, so you can copy them anywhere.</p></div></details>
 <details class="qa"><summary>Can I add music I already have?</summary><div class="answer"><p>Yes. Put the files into <code>Music/PocketMusic/Library</code>, or run Find music on this phone in the settings: the app finds folders with music and offers to copy or move them.</p></div></details>
 <details class="qa"><summary>How do I save mobile data?</summary><div class="answer"><p>Turn on Wi-Fi only on the main settings page. New music for mixes is received ahead over Wi-Fi anyway, and New from the network can be limited to Wi-Fi.</p></div></details>
@@ -35,15 +35,15 @@ lead: Short answers to what people ask most. Can't find yours? <a href="https://
 <div class="faq-group">
 <h2>Recommendations</h2>
 <details class="qa"><summary>Where do recommendations come from?</summary><div class="answer"><p>From your listening: the app counts plays, skips, hearts and reactions, and learns similar artists from the open databases ListenBrainz and MusicBrainz. It is all computed on the phone. <a href="@/features/recommendations">How it works</a></p></div></details>
-<details class="qa"><summary>Why are there no mixes on Home yet?</summary><div class="answer"><p>Mixes need some history and at least 30 tracks by similar artists. They are built at night while the phone charges. <a href="@/guides/spotify">Importing your Spotify history</a> or YouTube Music history helps most.</p></div></details>
+<details class="qa"><summary>Why are there no mixes on Home yet?</summary><div class="answer"><p>Mixes need some listening history and a few dozen tracks by similar artists. They are built at night while the phone charges. <a href="@/guides/spotify">Importing your Spotify history</a> or YouTube Music history speeds things up.</p></div></details>
 <details class="qa"><summary>How do I remove an artist from recommendations?</summary><div class="answer"><p>In the menu of a track or an artist choose Never play. You can bring it back from the Never list in the recommendation settings.</p></div></details>
 </div>
 
 <div class="faq-group">
 <h2>Privacy and data</h2>
-<details class="qa"><summary>What does the app send to the network?</summary><div class="answer"><p>Search queries to the sources you use, and questions about tracks to open databases such as MusicBrainz and LRCLIB. Listening history, hearts and search history are never sent anywhere. Every request shows up in the network journal. <a href="@/features/privacy">More</a></p></div></details>
+<details class="qa"><summary>What does the app send to the network?</summary><div class="answer"><p>Search queries to the sources you use, questions about tracks to open databases such as MusicBrainz and LRCLIB, and, with Soulseek sharing on, the files others download from you. Listening history, hearts and search history are never sent anywhere. Calls to the services show up in the network journal. <a href="@/features/privacy">More</a></p></div></details>
 <details class="qa"><summary>Are there analytics or ads?</summary><div class="answer"><p>Neither.</p></div></details>
-<details class="qa"><summary>What happens to my music if I change phones?</summary><div class="answer"><p>Copy the whole <code>Music/PocketMusic</code> folder to the new phone and install the app: it finds the backup and restores your library, playlists and history. <a href="@/guides/backups">Step by step</a></p></div></details>
+<details class="qa"><summary>What happens to my music if I change phones?</summary><div class="answer"><p>Copy the whole <code>Music/PocketMusic</code> folder to the new phone and install the app: it finds the backup and restores your library and playlists, and your history too with the private backup password. <a href="@/guides/backups">Step by step</a></p></div></details>
 </div>
 
 <div class="faq-group">
