@@ -494,6 +494,22 @@ public sealed class PlaybackService : PlaybackLibraryService
         _ = _widget.Updates.RefreshAsync();
     }
 
+    /// <summary>
+    /// The app was swiped away from the recent apps: the music stops with it, as the owner closed the app, and the queue stays for «Продолжить».
+    /// Media3 itself would play on while something plays.
+    /// </summary>
+    /// <param name="rootIntent">
+    /// The intent of the task that was removed.
+    /// </param>
+    public override void OnTaskRemoved(Intent? rootIntent)
+    {
+        _log.LogInformation("The app was closed from the recent apps: the music stops.");
+        _fader.Drop();
+        if (_restored)
+            _engine.Pause();
+        PauseAllPlayersAndStopSelf();
+    }
+
     public override void OnDestroy()
     {
         _destroyed = true;
