@@ -2,6 +2,7 @@
 
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
+Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
@@ -9,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
-- «Настройки» → «О приложении» has «Сайт» with the address of the site of the app; a press opens it in the browser.
+- “Settings” → “About” has “Website” with the address of the site of the app; a press opens it in the browser.
 
 ### Changed
 
@@ -23,118 +24,118 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
-- A link from «Поделиться» opens the card of the track in Pocket Music at once, with its title and artist, instead of a link in the search field; nothing plays or downloads until you choose. The page of the link names the track too. A link sent before keeps opening in the search.
+- A link from “Share” opens the card of the track in Pocket Music at once, with its title and artist, instead of a link in the search field; nothing plays or downloads until you choose. The page of the link names the track too. A link sent before keeps opening in the search.
 
 ### Fixed
 
-- The page of an artist from SoundCloud has «⋮» with «Не играть никогда» and «Вернуть», as the one from YouTube Music.
-- «Не играть никогда» on the page of an artist from the network who is in the collection too excludes the artist there as well: the radio no longer plays the tracks of the collection.
-- The search of «Недавно слушали» finds a mix by the number its card has now.
+- The page of an artist from SoundCloud has “⋮” with “Never play” and “Restore”, as the one from YouTube Music.
+- “Never play” on the page of an artist from the network who is in the collection too excludes the artist there as well: the radio no longer plays the tracks of the collection.
+- The search of “Recently played” finds a mix by the number its card has now.
 - A damaged link of the site of the app is never downloaded: the search says there is no link in it.
 
 ## [0.18.0] - 2026-12-15
 
 ### Added
 
-- «Загрузки» has «Продолжить все» beside «Пауза всех» whenever something is paused, also while other downloads run. Before, it came only when nothing ran, and paused downloads had to be taken up one by one. The banner «Загрузки приостановлены» no longer has a button of its own.
-- «Поделиться» sends a short link of the site of the app. Its page opens the card of the track in Pocket Music with one press (nothing is downloaded until you choose), or tells where to listen to it and where to get the app. A file from Soulseek no longer has to be pasted into the search. The site with the download of the app is at https://tsarev-is.github.io/PocketMusic/.
-- The page of an artist from YouTube Music or SoundCloud has «⋮» with «Не играть никогда»: the mixes, the radio and the discoveries no longer offer the artist, and «Вернуть» in the same menu takes it back.
+- “Downloads” has “Resume all” beside “Pause all” whenever something is paused, also while other downloads run. Before, it came only when nothing ran, and paused downloads had to be taken up one by one. The banner “Downloads paused” no longer has a button of its own.
+- “Share” sends a short link of the site of the app. Its page opens the card of the track in Pocket Music with one press (nothing is downloaded until you choose), or tells where to listen to it and where to get the app. A file from Soulseek no longer has to be pasted into the search. The site with the download of the app is at https://tsarev-is.github.io/PocketMusic/.
+- The page of an artist from YouTube Music or SoundCloud has “⋮” with “Never play”: the mixes, the radio and the discoveries no longer offer the artist, and “Restore” in the same menu takes it back.
 
 ### Changed
 
 - Chips and quiet buttons have a thin outline, so their edge shows over a light backdrop too.
-- Closing the app from the recent apps stops the music. The queue stays for «Продолжить».
-- The thumbs of a track the app chose stand apart in the player: «Меньше такого» at the left edge, «Больше такого» under the ♥. Side by side, a touch meant for one often gave the other.
+- Closing the app from the recent apps stops the music. The queue stays for “Continue”.
+- The thumbs of a track the app chose stand apart in the player: “Less like this” at the left edge, “More like this” under the ♥. Side by side, a touch meant for one often gave the other.
 
 ### Fixed
 
-- «Загрузки» no longer jumps after «Продолжить» of a download. While it looks for a copy or waits at the peer it stays under «Ожидают», and its row keeps its height; only a download that receives its file moves to «Активные».
+- “Downloads” no longer jumps after “Resume” of a download. While it looks for a copy or waits at the peer it stays under “Waiting”, and its row keeps its height; only a download that receives its file moves to “Active”.
 - The mark of a missing album track and the cloud of a track from the network stand in the middle of a row of two lines, level with the time, not beside the title.
-- The mixes on «Главная» are numbered without gaps: when a mix has no edition, the ones after it move up, «Микс 1», «Микс 2», «Микс 3» instead of «Микс 1», «Микс 3», «Микс 4». The page of a mix, «Продолжить», «Играет из», «Недавно слушали» and a saved playlist call it by the same number.
+- The mixes on “Home” are numbered without gaps: when a mix has no edition, the ones after it move up, “Mix 1”, “Mix 2”, “Mix 3” instead of “Mix 1”, “Mix 3”, “Mix 4”. The page of a mix, “Continue”, “Playing from”, “Recently played” and a saved playlist call it by the same number.
 
 ## [0.17.2] - 2026-12-15
 
 ### Changed
 
-- «Дополнительно» no longer has the page «Улучшения». «Искать альбомы в лучшем качестве» was a switch of «Фоновые процессы» already, «Отметки Soulseek» moved there too, and the trial of the upgrades, which could not be started, is gone.
+- “More” no longer has the page “Upgrades”. “Find albums in better quality” was a switch of “Background processes” already, “Soulseek marks” moved there too, and the trial of the upgrades, which could not be started, is gone.
 
 ### Fixed
 
-- A track whose file was replaced while it played goes on with the old file to the end, but from the beginning again it plays the new one, also with «Предыдущий» and with the repeat of one track. These two played the old file over and over.
+- A track whose file was replaced while it played goes on with the old file to the end, but from the beginning again it plays the new one, also with “Previous” and with the repeat of one track. These two played the old file over and over.
 
 ## [0.17.1] - 2026-12-15
 
 ### Fixed
 
-- «Загрузки» and «Хочу скачать» scroll evenly. Each row was built anew when it came into sight and its cover was read again; now the rows that left show the next downloads.
-- «Главная» scrolls evenly: its cards are drawn once and then only moved.
-- A better copy that could not be downloaded no longer leaves «Загрузки» without a word, as if it had replaced the file. The row stays for a week and says «Не заменён: копия не скачалась».
+- “Downloads” and “Want to download” scroll evenly. Each row was built anew when it came into sight and its cover was read again; now the rows that left show the next downloads.
+- “Home” scrolls evenly: its cards are drawn once and then only moved.
+- A better copy that could not be downloaded no longer leaves “Downloads” without a word, as if it had replaced the file. The row stays for a week and says “Not replaced: the copy did not download”.
 
 ## [0.17.0] - 2026-12-14
 
 ### Added
 
-- «Найти копию лучше» of an album also offers copies from Soulseek that have only a part of it, from a quarter of the tracks, with their number: «MP3 320 · 19/34». The other tracks stay as they are. Each copy from Soulseek shows its size, the queue and the speed, whole copies stand first and, at the same quality, the faster one is above. A copy chosen while another one still waits takes its tracks over.
+- “Find a better copy” of an album also offers copies from Soulseek that have only a part of it, from a quarter of the tracks, with their number: “MP3 320 · 19/34”. The other tracks stay as they are. Each copy from Soulseek shows its size, the queue and the speed, whole copies stand first and, at the same quality, the faster one is above. A copy chosen while another one still waits takes its tracks over.
 
 ### Fixed
 
 - Lists scroll more evenly. A row that comes into sight takes the place of one that left instead of being built or styled anew: the library, the mixes, the queue and the search make up to twenty times less garbage on the way. Covers seen a moment ago are there at once, and while a list stands still the next rows of the mixes, the queue and the search are prepared.
 - What changes by itself no longer interrupts a fling. The progress of downloads was worked into the whole list several times a second on every page; it now waits until the list stands still, as do Home, the answers of the sources in the search and the strip of the scan.
 - Lists no longer jerk now and then while music plays or the library changes. The app cleared its memory in the middle of a scroll, and the screen stood still for up to a fifth of a second until Android had cleared its own; now this happens several times less often and without that wait.
-- The title of «Главная» stays in place when the finger trembles: it comes back after a clear movement, not at every point of it.
+- The title of “Home” stays in place when the finger trembles: it comes back after a clear movement, not at every point of it.
 - The app no longer closes when the system starts the same background work twice.
-- Soulseek is also asked for names as they are written, «Trümmerkönig» and not only «trummerkonig»: many answer to nothing else, so copies of anything with ü, é or ё in its name were missed. An MP3 320 folder whose owner does not tell the bitrate is recognised by the size of its files.
+- Soulseek is also asked for names as they are written, “Trümmerkönig” and not only “trummerkonig”: many answer to nothing else, so copies of anything with ü, é or ё in its name were missed. An MP3 320 folder whose owner does not tell the bitrate is recognised by the size of its files.
 - When the owner of an album copy leaves Soulseek, the app tries a few more times and goes on without the tracks it did not get; they keep their files. Before, the replacement stopped for good and asked to choose another version for every track.
 
 ## [0.16.0] - 2026-12-14
 
 ### Added
 
-- «Дополнительно» has the page «Фоновые процессы»: one place to switch off what the app does by itself, from the mixes of the night and the search for new music to the new releases, the analysis of the collection and the updates. Without the mixes the last ones stay; without new music the mixes are made only of your own tracks. A switch that stands on another page too is the same switch.
-- Downloaded albums can be checked for a better copy about once a month. Turn it on in «Загрузки», «Улучшения» or «Фоновые процессы». What is found waits in «Загрузки» and on the page of the album; nothing is downloaded or replaced without you.
-- «Найти копию лучше» is in the menu of a track.
+- “More” has the page “Background processes”: one place to switch off what the app does by itself, from the mixes of the night and the search for new music to the new releases, the analysis of the collection and the updates. Without the mixes the last ones stay; without new music the mixes are made only of your own tracks. A switch that stands on another page too is the same switch.
+- Downloaded albums can be checked for a better copy about once a month. Turn it on in “Downloads”, “Upgrades” or “Background processes”. What is found waits in “Downloads” and on the page of the album; nothing is downloaded or replaced without you.
+- “Find a better copy” is in the menu of a track.
 
 ### Changed
 
-- MP3 320, MP3 V0 and AAC 256 count as better than Opus: «Найти копию лучше» offers them, and a FLAC too when the file is not one of these. Before, it said that the copy already sounds good. Nothing is replaced without your press.
-- «Найти копию лучше» of an album works also when some of its tracks are missing or hidden. The copy says how many of your tracks it has, and only those it makes better are downloaded. A track that does not fit or does not download keeps its file, the rest of the album is replaced; before, one such track refused the whole album.
-- A copy you chose replaces the file as soon as it is compared and sounds the same, with «Отменить». Before, almost every copy waited in «Нужна проверка» without a word. Only a copy that something speaks against still waits there.
+- MP3 320, MP3 V0 and AAC 256 count as better than Opus: “Find a better copy” offers them, and a FLAC too when the file is not one of these. Before, it said that the copy already sounds good. Nothing is replaced without your press.
+- “Find a better copy” of an album works also when some of its tracks are missing or hidden. The copy says how many of your tracks it has, and only those it makes better are downloaded. A track that does not fit or does not download keeps its file, the rest of the album is replaced; before, one such track refused the whole album.
+- A copy you chose replaces the file as soon as it is compared and sounds the same, with “Undo”. Before, almost every copy waited in “Needs review” without a word. Only a copy that something speaks against still waits there.
 
 ### Fixed
 
 - New music for the mixes and the radio is received ahead again. The phone was too slow to find the addresses in the background, the app took that for a refusal and rested for six hours, so the storage stayed empty. The addresses now come from one short request in place of half a minute of full processor load per track.
-- A swipe over a track works on the phone also when the finger goes along an arc, moves quickly over a short way or starts on «Ещё». The list no longer takes the finger away while the row moves.
-- «Скрыто» on the page of an album opens and closes at once, and lists show what a touch has changed half a second sooner.
+- A swipe over a track works on the phone also when the finger goes along an arc, moves quickly over a short way or starts on “More”. The list no longer takes the finger away while the row moves.
+- “Hidden” on the page of an album opens and closes at once, and lists show what a touch has changed half a second sooner.
 - A row no longer stays grey, as if pressed, when the system takes away a gesture of two fingers.
 
 ## [0.15.0] - 2026-12-14
 
 ### Added
 
-- Single tracks of an album can be hidden: by a swipe to the left on the page of the album, or with «Скрыть» and «Скрыть остальные треки» in the menu of a track. The hidden ones wait under the tracks in «Скрыто» with «Вернуть»; they are not played, not counted and not downloaded again.
-- The track that plays now is marked in every list of tracks: its title takes the accent and small bars stand in place of the number or over the cover. The rows of «Очередь» show the covers.
+- Single tracks of an album can be hidden: by a swipe to the left on the page of the album, or with “Hide” and “Hide other tracks” in the menu of a track. The hidden ones wait under the tracks in “Hidden” with “Restore”; they are not played, not counted and not downloaded again.
+- The track that plays now is marked in every list of tracks: its title takes the accent and small bars stand in place of the number or over the cover. The rows of “Queue” show the covers.
 
 ### Changed
 
-- In «Библиотека», use the plus beside «Плейлисты» to create a playlist, a smart playlist or a folder.
+- In “Library”, use the plus beside “Playlists” to create a playlist, a smart playlist or a folder.
 - Text fields have rounded corners in both themes, and the playlist track picker now shows covers and artists.
-- A track by several artists («A feat. B», «A, B и C») now belongs to each of them: it and its album are on the page of every artist, and the list of artists has no separate row for such a credit. The track still shows the credit as it is written, and names like «Crosby, Stills & Nash» stay whole. A number that got before a name («6. A») is dropped when you have tracks by «A». The collection you have is sorted out once in the background; its files do not change.
+- A track by several artists (“A feat. B”, “A, B and C”) now belongs to each of them: it and its album are on the page of every artist, and the list of artists has no separate row for such a credit. The track still shows the credit as it is written, and names like “Crosby, Stills & Nash” stay whole. A number that got before a name (“6. A”) is dropped when you have tracks by “A”. The collection you have is sorted out once in the background; its files do not change.
 - Hiding the track that plays starts the next one at once, and the hidden track leaves the queue and its history.
 - Radio, autoplay, smart shuffle, mixes and discoveries spread out tracks by the same artist and skip intros, outros, skits, interludes and tracks under a minute unless you gave them a heart.
 - Empty sections on Home take one line when there is an action you can take and stay hidden otherwise.
-- «Загрузки» with «Желаемое» opens from a button at the top of «Библиотека» instead of a tab of its own. The number on the button counts only what waits for you: errors, choices, sign-ins and copies to check; a dot on «Библиотека» tells about it on the other tabs.
-- After «Скачать» the message has «Открыть», and a touch on the ring of a running download opens it in the list; «Назад» returns to the same results.
-- The page of an artist shows the albums of YouTube Music as cards at once while MusicBrainz is still asked, then completes them in place; the row of plain names above them is gone. The order and the filters take one line above the albums. New albums go first («Сначала старые» brings the former order back), and the cards look as everywhere else.
-- «Восстановление из копии» shows the backups as choices with the details of the chosen one on a card, and the first-run step «Где музыка» says what the search does and what skipping it means.
-- «Статистика» shows the covers of albums and tracks, the artist beside a track and the time heard in large figures. «Подборки» has a picture for every list, «Желаемое» for every wish.
-- Tracks from the network show their covers in «Сейчас играет», the queue, the mixes, the notification and the widget. The picture comes from the service the track plays from, under the same settings as its sound.
+- “Downloads” with “Wishlist” opens from a button at the top of “Library” instead of a tab of its own. The number on the button counts only what waits for you: errors, choices, sign-ins and copies to check; a dot on “Library” tells about it on the other tabs.
+- After “Download” the message has “Open”, and a touch on the ring of a running download opens it in the list; “Back” returns to the same results.
+- The page of an artist shows the albums of YouTube Music as cards at once while MusicBrainz is still asked, then completes them in place; the row of plain names above them is gone. The order and the filters take one line above the albums. New albums go first (“Oldest first” brings the former order back), and the cards look as everywhere else.
+- “Restore from backup” shows the backups as choices with the details of the chosen one on a card, and the first-run step “Where the music is” says what the search does and what skipping it means.
+- “Statistics” shows the covers of albums and tracks, the artist beside a track and the time heard in large figures. “Mixes” has a picture for every list, “Wishlist” for every wish.
+- Tracks from the network show their covers in “Now Playing”, the queue, the mixes, the notification and the widget. The picture comes from the service the track plays from, under the same settings as its sound.
 - Choosing several albums keeps their covers and artists in the list, and the bar with the actions stands apart from it.
-- Every list, page and sheet has the same thin scroll line, only while it moves; the queue no longer shows a wide scroll bar with arrows. The rows of sheets stand level with the heading, and «Таймер сна» and «Скорость» mark the value in use.
+- Every list, page and sheet has the same thin scroll line, only while it moves; the queue no longer shows a wide scroll bar with arrows. The rows of sheets stand level with the heading, and “Sleep timer” and “Speed” mark the value in use.
 
 ### Fixed
 
 - Editing a playlist clears the selection from a search and keeps the description even if you leave right away. The password sheet stays open while a backup is being restored.
-- Hearts, «Никогда» and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
+- Hearts, “Never” and the listening history stay with a track when its MusicBrainz identifier appears, and artists or songs of the same name are no longer taken for one another, also after you change an artist in the tags.
 - A swipe over a track works on the phone again: the areas of the system gestures were looked up inside the row instead of the window.
 - Saved search results show the tracks that were downloaded or removed since.
 - Tracks with no album or artist now show just the available details, without a stray dot.
@@ -144,38 +145,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Search clears old results as soon as you edit the query and stops offering to download tracks you just saved. Switching album editions now shows the cover and track list for the edition you chose.
 - Following an artist no longer opens a namesake's subscription, and album downloads skip live recordings and covers when you want the studio track.
 - Imported wishes keep the track length from the list, and you can download a podcast episode again if its file disappears.
-- The covers in «Библиотека», in the grids of albums, artists and playlists and in «Недавно добавленные» on Home no longer blink after every downloaded track: only what changed is built anew.
+- The covers in “Library”, in the grids of albums, artists and playlists and in “Recently added” on Home no longer blink after every downloaded track: only what changed is built anew.
 - The page of an artist of the collection no longer jumps under the finger and has no empty space above the picture.
-- «Почему этот трек» and the thumbs were missing while a mix or another list of the app played.
-- Settings, Home, the trash, the hidden items and the lists of «Здоровье библиотеки» say when they cannot read their data and offer to try again, instead of staying empty or closing the app; a search for music on the phone that failed is no longer remembered as one that found nothing.
+- “Why this track” and the thumbs were missing while a mix or another list of the app played.
+- Settings, Home, the trash, the hidden items and the lists of “Library health” say when they cannot read their data and offer to try again, instead of staying empty or closing the app; a search for music on the phone that failed is no longer remembered as one that found nothing.
 - Restoring a backup keeps to the chosen one while the password is asked for, and the password is asked again after a touch beside its sheet.
-- When MusicBrainz is overloaded, an open artist, album or «Кредиты» says so after about four seconds with «Повторить» instead of waiting for half a minute.
+- When MusicBrainz is overloaded, an open artist, album or “Credits” says so after about four seconds with “Retry” instead of waiting for half a minute.
 - Albums from SoundCloud have covers on the page of an artist, and an album you have is recognized there also when its title ends with the number of the label.
-- Another song put into a file of the collection no longer takes over the hearts, «Никогда» and the listens of the song that was there, and undoing an edit of tags keeps the identifiers of the artists.
+- Another song put into a file of the collection no longer takes over the hearts, “Never” and the listens of the song that was there, and undoing an edit of tags keeps the identifiers of the artists.
 - A track hidden while its album waits for Wi-Fi is not downloaded, and a live recording is no longer shown as one you have when only the studio version is in the collection.
 - A typing error in one word of a long name no longer hides the artist or the album in the search of the collection.
-- «Найти и скачать» offers «Найти „…“» for a text that is already typed. The menu sign of an album card is seen over a light cover, and the texts of empty screens stand in the middle.
+- “Find and download” offers “Find “…”” for a text that is already typed. The menu sign of an album card is seen over a light cover, and the texts of empty screens stand in the middle.
 - While a preview is being loaded, pause cancels it, and the buttons and swipes no longer switch the music that plays under it.
 - A track in the queue that has just been downloaded loses the mark and the buttons of a track from the network at once.
-- In the light theme the seek bar, ♥ and the other marks of «Сейчас играет» had a dark accent on its dark background. «О треке» names the user and the file of a track from Soulseek instead of a long code.
+- In the light theme the seek bar, ♥ and the other marks of “Now Playing” had a dark accent on its dark background. “Track info” names the user and the file of a track from Soulseek instead of a long code.
 
 ## [0.14.0] - 2026-12-14
 
 ### Added
 
 - New tracks for the mixes and the radio are downloaded ahead and start at once, also without a network. This happens over unmetered Wi-Fi, on the charger or while the phone is idle, only when the app is not on the screen and no music plays; opening the app stops it immediately.
-- A new track you have listened to twice is added to the collection without being downloaded again. «Добавлять в коллекцию, если переслушали» in «Рекомендации» turns this off.
-- «Запас новой музыки» (before «Кэш треков из сети») in «Музыка на телефоне» shows how many tracks are ready.
-- The page of an artist has «Ещё треки»: tracks the catalogs do not list, found on the channels the downloaded ones came from, on the artist's own channels and in YouTube Music, SoundCloud and Bandcamp. From a channel that uploads all kinds of music only the tracks credited to the artist are taken, and those of a possible namesake stand apart. The search starts by itself when little is known about the artist, otherwise with «Найти другие треки».
-- On a mobile network with «Только по Wi-Fi» on, a download asks at once: «Скачать сейчас», «Подождать Wi-Fi» or always over the mobile network. Before, it looked started and waited silently in «Загрузки». A touch on a waiting track asks again.
-- «Поделиться» in «Сейчас играет» and in the track menus sends a track to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through «Поделиться» or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
-- Thumbs up and down in «Сейчас играет» for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
+- A new track you have listened to twice is added to the collection without being downloaded again. “Add to the collection when played again” in “Recommendations” turns this off.
+- “New music storage” (before “Network track cache”) in “Music on this phone” shows how many tracks are ready.
+- The page of an artist has “More tracks”: tracks the catalogs do not list, found on the channels the downloaded ones came from, on the artist's own channels and in YouTube Music, SoundCloud and Bandcamp. From a channel that uploads all kinds of music only the tracks credited to the artist are taken, and those of a possible namesake stand apart. The search starts by itself when little is known about the artist, otherwise with “Find other tracks”.
+- On a mobile network with “Wi-Fi only” on, a download asks at once: “Download now”, “Wait for Wi-Fi” or always over the mobile network. Before, it looked started and waited silently in “Downloads”. A touch on a waiting track asks again.
+- “Share” in “Now Playing” and in the track menus sends a track to another person with this app. A track from YouTube, SoundCloud or Bandcamp goes as the page of the same copy. A file of your own goes as a Soulseek link while the collection is shared there; without it the button is pale and says what to turn on. The other phone takes the message through “Share” or pasted into the search and downloads that copy. A file can be downloaded while Pocket Music is open on your phone with Wi-Fi.
+- Thumbs up and down in “Now Playing” for a track the app chose. Thumb down also starts the next track; the same thumb again takes the answer back.
 
 ### Changed
 
-- «Почему?» in «Сейчас играет» gave way to the thumbs; «Почему этот трек» is in the menu.
+- “Why?” in “Now Playing” gave way to the thumbs; “Why this track” is in the menu.
 - The search shows the sources by their signs with the number of results; a magnifier marks a source that still searches, a crossed cloud one that did not answer. A touch on a sign tells its name and state.
-- A playlist or a mix among «Недавно игравшее» is a card of the same size as the albums.
+- A playlist or a mix among “Recently played” is a card of the same size as the albums.
 - The search for new artists no longer waits for the next night when the phone had no Wi-Fi between three and six: it also runs by day while the app is closed.
 - The radio takes tracks that are already on the phone first, when they fit the taste as well as the others.
 
@@ -183,26 +184,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - The app froze and was closed by the system when a search had found hundreds of copies and the list of tracks was open. Only the rows around the screen are built now, and the results are sorted and saved in the background.
 - The chosen preset and output of the equalizer can be read while the equalizer is off.
-- A touch on the artist, the title or the source in «Сейчас играет» and on the artist of an album is marked by a rectangle around the text instead of a large circle.
+- A touch on the artist, the title or the source in “Now Playing” and on the artist of an album is marked by a rectangle around the text instead of a large circle.
 - Every pause and every change of the network started a pass over the covers of the whole collection while the app was in use. It now waits until the app is off the screen, and begins anew at most every six hours.
-- A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and «Скачать» always takes the newest version.
+- A downloaded version that was not installed no longer gets in the way of a later one: it can be installed until the later one is downloaded, its notification opens the installation also while the app looks for updates, and “Download” always takes the newest version.
 
 ## [0.13.0] - 2026-12-13
 
 ### Changed
 
-- A tile of «Продолжить» opens its album, playlist, generated list or radio page instead of playing at once. «Продолжить» on the page resumes from where it stopped, now for a generated list too. The queue and the radio of a track have no page and still play.
+- A tile of “Continue” opens its album, playlist, generated list or radio page instead of playing at once. “Continue” on the page resumes from where it stopped, now for a generated list too. The queue and the radio of a track have no page and still play.
 
 ### Fixed
 
-- The covers in «Продолжить» no longer blink every few seconds of playback: Home keeps its tiles when only the saved position changes, or their order.
+- The covers in “Continue” no longer blink every few seconds of playback: Home keeps its tiles when only the saved position changes, or their order.
 - Scrolling Home while music plays no longer stutters every few seconds for the same reason.
 
 ## [0.12.0] - 2026-12-13
 
 ### Added
 
-- The screens stand on a soft gradient instead of plain white or black: two colors of the cover that plays, or of the album or artist on the screen, melt into the theme from the top. It stays in place while the content scrolls and keeps every text readable in both themes. Without a cover, or with «Цвет из обложки» off, it is a calm blue-violet.
+- The screens stand on a soft gradient instead of plain white or black: two colors of the cover that plays, or of the album or artist on the screen, melt into the theme from the top. It stays in place while the content scrolls and keeps every text readable in both themes. Without a cover, or with “Color from cover” off, it is a calm blue-violet.
 
 ### Changed
 
@@ -213,22 +214,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - The first scroll of Home after the start no longer stutters: the shelves below the screen are built beforehand, while nothing moves.
 - The clock and the icons of the status bar no longer stay dark on the dark theme after a slow first start.
-- An icon button that is off, such as «Следующий» at the end of a queue, pales without a grey plate behind it.
+- An icon button that is off, such as “Next” at the end of a queue, pales without a grey plate behind it.
 
 ## [0.11.1] - 2026-12-13
 
 ### Fixed
 
-- At the end of an album or a queue without autoplay or repeat «Следующий» is off in «Сейчас играет», the mini player, the car mode and the widget, and a swipe to the next track springs back; before, the button and the animation did nothing.
-- A cover swiped away in «Сейчас играет» comes back with the next track.
+- At the end of an album or a queue without autoplay or repeat “Next” is off in “Now Playing”, the mini player, the car mode and the widget, and a swipe to the next track springs back; before, the button and the animation did nothing.
+- A cover swiped away in “Now Playing” comes back with the next track.
 - Tracks without a number, such as a single upload saved from YouTube, are numbered from 1 on the album page instead of showing 0; in an album with numbers they follow the numbered tracks.
 
 ## [0.11.0] - 2026-12-13
 
 ### Changed
 
-- «О приложении» shows the commit the app was built from beside the version instead of the internal build number; the diagnostics export has both.
-- The settings look like the rest of the app: a short first screen of cards with the storage in use, «Только по Wi-Fi» and autoplay, and a page for each section. External services, the outbound journal and the licenses moved to «Дополнительно > О приложении».
+- “About” shows the commit the app was built from beside the version instead of the internal build number; the diagnostics export has both.
+- The settings look like the rest of the app: a short first screen of cards with the storage in use, “Wi-Fi only” and autoplay, and a page for each section. External services, the outbound journal and the licenses moved to “More > About”.
 - The crossfade is set with a slider, the theme, the cover color and the language are in one sheet.
 
 ## [0.10.1] - 2026-12-13
@@ -242,13 +243,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
-- One «Только по Wi-Fi» for the downloads of every source instead of separate switches for SoundCloud, Bandcamp and Soulseek. It is in «Настройки > Источники» and in «Загрузки». If any of the old switches was on, the common one is on after the update; Soulseek had its own on by default. A podcast episode that is being downloaded over mobile data now stops too when the switch is turned on.
+- One “Wi-Fi only” for the downloads of every source instead of separate switches for SoundCloud, Bandcamp and Soulseek. It is in “Settings > Sources” and in “Downloads”. If any of the old switches was on, the common one is on after the update; Soulseek had its own on by default. A podcast episode that is being downloaded over mobile data now stops too when the switch is turned on.
 
 ## [0.9.0] - 2026-12-13
 
 ### Added
 
-- Home offers a new version of the app in a card with «Скачать» or «Установить»; «Позже» hides it until the next version. The app also looks for a new version when it is opened over Wi-Fi, at most every six hours.
+- Home offers a new version of the app in a card with “Download” or “Install”; “Later” hides it until the next version. The app also looks for a new version when it is opened over Wi-Fi, at most every six hours.
 
 ## [0.8.1] - 2026-12-13
 
@@ -260,101 +261,101 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
-- The app updates itself from its releases on GitHub: «Обновление приложения» under «О приложении» checks, downloads and offers the installation. Once a day over Wi-Fi it does so by itself and shows a notification; the switch «Скачивать обновления автоматически» turns this off. You confirm every installation. The outbound journal lists each check.
+- The app updates itself from its releases on GitHub: “App update” under “About” checks, downloads and offers the installation. Once a day over Wi-Fi it does so by itself and shows a notification; the switch “Download updates automatically” turns this off. You confirm every installation. The outbound journal lists each check.
 
 ## [0.7.0] - 2026-12-13
 
 ### Added
 
-- English interface beside Russian, following the language chosen for the app or the system; «Язык» in «Оформление» opens the system choice.
-- Album and track menus can start a prefilled online search with «Найти в сети» or «Найти в других источниках».
+- English interface beside Russian, following the language chosen for the app or the system; “Language” in “Appearance” opens the system choice.
+- Album and track menus can start a prefilled online search with “Find online” or “Find in other sources”.
 
-- «Подкасты» in «Библиотека» with RSS and OPML subscriptions, optional iTunes search, streaming, resumable downloads and per-show playback speed. Night refresh has its own opt-in. Episode progress stays separate from music history and goes only into encrypted backups.
-- «Плавные переходы» in playback settings, off by default. The player can skip silence and choose the overlap from tempo and key. Ordered albums stay gapless. «О треке» shows the known tempo and key.
-- Internet radio in «Библиотека > Радио»: stations from Radio Browser, favourites, recent stations, adding by link, and «В желаемое» for the song on air.
-- «Анализ звучания» under «Рекомендации»: models downloaded by a press describe every recording on the phone with its tempo, mood, voice, styles and a vector for similar sound. «О треке» shows the result, and the tempo rules of smart playlists use it. The results stay on the phone and in the encrypted part of a backup. The download is switched off in this build until the licence of the models is confirmed.
-- Recommendations by the sound, for the tracks «Анализ звучания» has described; the others, and a phone without the models, go on by the earlier rules:
+- “Podcasts” in “Library” with RSS and OPML subscriptions, optional iTunes search, streaming, resumable downloads and per-show playback speed. Night refresh has its own opt-in. Episode progress stays separate from music history and goes only into encrypted backups.
+- “Smooth transitions” in playback settings, off by default. The player can skip silence and choose the overlap from tempo and key. Ordered albums stay gapless. “Track info” shows the known tempo and key.
+- Internet radio in “Library > Radio”: stations from Radio Browser, favourites, recent stations, adding by link, and “Add to Wishlist” for the song on air.
+- “Sound analysis” under “Recommendations”: models downloaded by a press describe every recording on the phone with its tempo, mood, voice, styles and a vector for similar sound. “Track info” shows the result, and the tempo rules of smart playlists use it. The results stay on the phone and in the encrypted part of a backup. The download is switched off in this build until the licence of the models is confirmed.
+- Recommendations by the sound, for the tracks “Sound analysis” has described; the others, and a phone without the models, go on by the earlier rules:
   - the taste is divided at night into 4 to 24 facets of liked tracks that sound alike, with one or two styles as a name and a weight for the time, the kind of day and the output;
-  - «Миксы» are made of the facets, one for each, and keep their numbers while a facet stays; the first ones say «Миксы теперь собираются по звучанию»;
-  - «Моё радио» keeps every facet near its share: one that weighs more than 5 % has a track among every 20;
+  - “Mixes” are made of the facets, one for each, and keep their numbers while a facet stays; the first ones say “Mixes are now built by sound”;
+  - “My Radio” keeps every facet near its share: one that weighs more than 5 % has a track among every 20;
   - the radio of a track, an album, a playlist or an artist finds tracks that sound like it, also of artists without a known connection, and moves to what was finished or got a ♥ in the session;
-  - tracks that sound like refused ones («Меньше такого», «Никогда», early skips of recommendations) sink, also of other artists;
-  - «Почему?» names the loved track the recommended one sounds like and opens it.
-- Chips «Спокойное», «Энергичное», «Грустное», «Танцевальное», «Для работы» and «Бег» on Home and in «Моё радио» start the radio with fitting tracks only; a second touch takes the mood off without stopping the music.
-- «Вокал» in the settings «Рекомендации»: any tracks, only with a voice or only instrumental.
-- «Открытия недели» by sound: with a sound model on the phone, tracks of the collection that sound like the last 28 days come first, also by artists without connections. «Можно скачать» compares up to 100 candidates by a fragment of up to 45 s of each, at night on Wi-Fi, at most 300 searches a week, under the same switch «Кандидаты "Открытий"». Fragments are never kept. Without a model both work as before.
-- «Настроение недели» on Mondays: 25 tracks of the mood that prevailed in the week, with a name such as «Медленные вечера · пост-рок».
-- «Сейчас подходит» every four hours: 30 tracks you usually listen to at this time of workdays or weekends.
+  - tracks that sound like refused ones (“Less like this”, “Never”, early skips of recommendations) sink, also of other artists;
+  - “Why?” names the loved track the recommended one sounds like and opens it.
+- Chips “Calm”, “Energetic”, “Sad”, “Dance”, “Focus” and “Running” on Home and in “My Radio” start the radio with fitting tracks only; a second touch takes the mood off without stopping the music.
+- “Vocals” in the settings “Recommendations”: any tracks, only with a voice or only instrumental.
+- “Weekly Discoveries” by sound: with a sound model on the phone, tracks of the collection that sound like the last 28 days come first, also by artists without connections. “Available to download” compares up to 100 candidates by a fragment of up to 45 s of each, at night on Wi-Fi, at most 300 searches a week, under the same switch ““Discoveries” candidates”. Fragments are never kept. Without a model both work as before.
+- “Mood of the week” on Mondays: 25 tracks of the mood that prevailed in the week, with a name such as “Slow evenings · post-rock”.
+- “Right now” every four hours: 30 tracks you usually listen to at this time of workdays or weekends.
 - Mixes and the other generated lists go from track to track with small changes of energy and tempo once the sound is analyzed.
-- «Кроссфейд» from 1 to 12 s in «Воспроизведение» (albums in order stay gapless) and «Мягкая пауза и перемотка».
+- “Crossfade” from 1 to 12 s in “Playback” (albums in order stay gapless) and “Soft pause and seek”.
 - A resizable home screen widget with playback controls, resume from the saved position and a ♥ button in the larger layout.
-- Smart playlists with live rule previews, daily random selections and «Сохранить копией». Playlist folders support playback, shuffle and undo after deletion. Backups keep the rules and folders. M3U8 skips smart playlists that use listening history.
-- «Режим машины» on the phone with large controls, «Продолжить», «Моё радио» and up to four Library pins. Optional Bluetooth recognition opens the controls for confirmed cars and gives them a separate equalizer profile.
-- Ten-band equalizer with presets and a setting of its own for each output, in «Воспроизведение» and in the menu of «Сейчас играет».
-- Swipe up from the mini player to open «Сейчас играет», with one cover moving between the mini player, the player and full-screen lyrics.
-- «VK · Архив данных» imports saved tracks and playlists offline from the official VK archive and can add missing tracks to «Желаемое».
-- «Итоги» on Home and in «Статистика»: on the first of a month the month before with minutes, top artists, albums and tracks, «Впервые услышал» and a playlist of 25 tracks, and from 1 December «Мой <год>» with ten cards and a playlist of 100 tracks, renewed every day until the new year. Everything is counted on the phone; recaps go only into the encrypted part of a backup.
-- «Поделиться картинкой» draws a card of «Итоги» as a picture and opens the system share sheet, only by a press.
-- Tracks from the network in «Моё радио», in the radios by a track, an artist, an album or a playlist, and in «Миксы». They play by a stream from YouTube Music:
-  - at least half of the new tracks by the slider «Знакомое и новое» come from outside the collection; at 0 % there are none. At night, on Wi-Fi, «Кандидаты "Открытий"» looks for them by the names of artists outside the collection, at most 100 searches a night. Starting a radio sends nothing;
-  - such a track has a cloud, ♥ and «Скачать» in mixes, in the queue and in «Сейчас играет». ♥ keeps it: a track played whole comes into the collection without another download, with its listens and reactions;
-  - without a network the music goes on with the collection, and the rows say «Нужна сеть»;
-  - «Новое из сети» in «Рекомендации» and «Внешние сервисы»: Wi-Fi and mobile, only Wi-Fi or off;
-  - «Кэш треков из сети» from 250 МБ to 2 ГБ, 500 МБ by default, counted in «Кэш» and cleared with it;
-  - Android Auto shows them as «Из сети», and «Что приложение отправляло» lists «Поток трека из сети», one record for each track.
-- Android Auto: «Главная» with «Продолжить», «Моё радио» and the generated lists, «Плейлисты» and «Библиотека», covers, «Играть» and «Перемешать» for a list, and ♥, shuffle and repeat beside the transport. Voice requests and search look only in the collection and send nothing. Other apps still control only the transport. The README tells how to switch on «Неизвестные источники».
+- Smart playlists with live rule previews, daily random selections and “Save as copy”. Playlist folders support playback, shuffle and undo after deletion. Backups keep the rules and folders. M3U8 skips smart playlists that use listening history.
+- “Car mode” on the phone with large controls, “Continue”, “My Radio” and up to four Library pins. Optional Bluetooth recognition opens the controls for confirmed cars and gives them a separate equalizer profile.
+- Ten-band equalizer with presets and a setting of its own for each output, in “Playback” and in the menu of “Now Playing”.
+- Swipe up from the mini player to open “Now Playing”, with one cover moving between the mini player, the player and full-screen lyrics.
+- “VK · Data archive” imports saved tracks and playlists offline from the official VK archive and can add missing tracks to “Wishlist”.
+- “Recaps” on Home and in “Statistics”: on the first of a month the month before with minutes, top artists, albums and tracks, “First heard” and a playlist of 25 tracks, and from 1 December “My <year>” with ten cards and a playlist of 100 tracks, renewed every day until the new year. Everything is counted on the phone; recaps go only into the encrypted part of a backup.
+- “Share image” draws a card of “Recaps” as a picture and opens the system share sheet, only by a press.
+- Tracks from the network in “My Radio”, in the radios by a track, an artist, an album or a playlist, and in “Mixes”. They play by a stream from YouTube Music:
+  - at least half of the new tracks by the slider “Familiar and new” come from outside the collection; at 0 % there are none. At night, on Wi-Fi, ““Discoveries” candidates” looks for them by the names of artists outside the collection, at most 100 searches a night. Starting a radio sends nothing;
+  - such a track has a cloud, ♥ and “Download” in mixes, in the queue and in “Now Playing”. ♥ keeps it: a track played whole comes into the collection without another download, with its listens and reactions;
+  - without a network the music goes on with the collection, and the rows say “Needs network”;
+  - “New from the network” in “Recommendations” and “External services”: Wi-Fi and mobile, only Wi-Fi or off;
+  - “Network track cache” from 250 MB to 2 GB, 500 MB by default, counted in “Cache” and cleared with it;
+  - Android Auto shows them as “Online”, and “What the app sent” lists “Network track stream”, one record for each track.
+- Android Auto: “Home” with “Continue”, “My Radio” and the generated lists, “Playlists” and “Library”, covers, “Play” and “Shuffle” for a list, and ♥, shuffle and repeat beside the transport. Voice requests and search look only in the collection and send nothing. Other apps still control only the transport. The README tells how to switch on “Unknown sources”.
 
 ### Changed
 
-- A track from the network starts sooner, and the player says «Загружается» until it sounds.
+- A track from the network starts sooner, and the player says “Loading” until it sounds.
 
 ### Fixed
 
-- «Другой источник» searches for the failed download and marks its copy «не скачалась» when it appears in the results.
+- “Other source” searches for the failed download and marks its copy “failed to download” when it appears in the results.
 - Online track rows mark collection copies with a circled check beside the duration. Owned albums in the discography show the same check and their format.
-- Smart playlist templates and «Добавить правило» stand out against the sheet in both themes.
-- «Режим машины» shows the current cover or an album placeholder below the tiles in portrait and beside them in landscape.
-- «Миксы» no longer come out with one or two tracks: a mix holds at least 15, and an artist without connections joins the nearest mix instead of getting one of its own.
+- Smart playlist templates and “Add rule” stand out against the sheet in both themes.
+- “Car mode” shows the current cover or an album placeholder below the tiles in portrait and beside them in landscape.
+- “Mixes” no longer come out with one or two tracks: a mix holds at least 15, and an artist without connections joins the nearest mix instead of getting one of its own.
 - Audio analysis of FLAC takes the sound the system has decoded already as it is, without sending every packet through a codec again.
-- «Анализ звучания» of a track that was measured before decodes only the parts the models hear, not the whole file.
+- “Sound analysis” of a track that was measured before decodes only the parts the models hear, not the whole file.
 - The app no longer quits when an online search runs during the first scan of the collection while music plays.
 - The widget buttons work again after the app was force-stopped and its process restarted.
 - A Shazam link opens the recording of its song ID, not another track.
 - An Apple Music album link and the album it opens no longer read artist catalogs.
 - Playlist `.m3u8` files keep tracks whose files are still being found after a restore.
 - Crossfade starts on time and lasts the chosen length.
-- «Режим машины» in settings shows the switch off with the hint after the nearby devices permission is revoked.
-- «Другой источник» of a track from a link searches under «Треки».
+- “Car mode” in settings shows the switch off with the hint after the nearby devices permission is revoked.
+- “Other source” of a track from a link searches under “Tracks”.
 - The first start no longer fails reading the search history before the database is ready.
 
 ## [0.5.0] - 2026-12-12
 
 ### Added
 
-- Home shows «Моё радио», fixed shelves for generated lists and radio by favorite artists.
-- Open «Из Spotify / YouTube Music» from «Исполнители» or the transfer result to browse transferred artists and channels offline. Follow individual artists in «Только в радаре» or remove entries and undo the removal with «Отменить».
+- Home shows “My Radio”, fixed shelves for generated lists and radio by favorite artists.
+- Open “From Spotify / YouTube Music” from “Artists” or the transfer result to browse transferred artists and channels offline. Follow individual artists in “New Releases only” or remove entries and undo the removal with “Undo”.
 - Recommendation core computed on the phone: the taste from finished tracks, skips, ♥, playlists and reactions with decay, a graph of artists, a repeatable ranking without popularity, filters, a 4-hour cooldown and simple variety.
-- Reactions «Меньше такого» and «Не играть никогда» (a track, an artist or a style) in the menus, and «Больше такого» and «Не сейчас» in «Почему этот трек»; every reaction has «Отменить».
-- «Почему?» in Now Playing and ⓘ in generated lists show the saved reason of a recommendation.
-- «Не учитывать эту сессию» on Home and in Now Playing: the listens do not change the taste until playback stops or 2 hours pass without music, and the history marks them «Не учитывалось».
-- «Не учитывать в рекомендациях» for a playlist.
-- Settings section «Рекомендации»: the slider between familiar and new (also in the Home menu), versions, languages (by the release in MusicBrainz, otherwise by the letters of the tags) and years to offer, the list «Не играть никогда» and «Сбросить профиль».
-- «Похожие исполнители» on the artist page with the reason for each.
-- Daily update of similar artists from ListenBrainz and MusicBrainz on unmetered Wi-Fi, by MusicBrainz ID only, with the switch «Похожесть и новые релизы» under external services and a record in the outbound journal.
+- Reactions “Less like this” and “Never play” (a track, an artist or a style) in the menus, and “More like this” and “Not now” in “Why this track”; every reaction has “Undo”.
+- “Why?” in Now Playing and ⓘ in generated lists show the saved reason of a recommendation.
+- “Don't count this session” on Home and in Now Playing: the listens do not change the taste until playback stops or 2 hours pass without music, and the history marks them “Not counted”.
+- “Don't count in recommendations” for a playlist.
+- Settings section “Recommendations”: the slider between familiar and new (also in the Home menu), versions, languages (by the release in MusicBrainz, otherwise by the letters of the tags) and years to offer, the list “Never play” and “Reset profile”.
+- “Similar artists” on the artist page with the reason for each.
+- Daily update of similar artists from ListenBrainz and MusicBrainz on unmetered Wi-Fi, by MusicBrainz ID only, with the switch “Similar artists and new releases” under external services and a record in the outbound journal.
 - Local journal of shown recommendations with weekly measures and a comparison with a simple baseline; it goes only into the encrypted part of a backup.
 - Shared and pasted music links from Spotify, Apple Music, Deezer, Yandex Music and Shazam open track search, an online album or an artist discography. The outbound journal lists each public lookup. YouTube Music artist links open the discography.
 - Recording matching recognizes more derivative versions, including tributes, demos and piano versions. Soulseek and music link queries omit edition suffixes.
-- «Статистика» on Home shows listening totals, top tens and recommendation metrics.
-- «Подборки» in the library: daily «Микс 1-6» and «На повторе», «Любимое, микс» on Wednesdays, «Радар релизов» on Fridays, «Забытое любимое» on Sundays and «Открытия недели» on Mondays, made on the phone at night by its own time zone. Each track has its reason; an edition does not change until the next one, can be saved as a playlist, and the previous one stays open to look at.
-- «Радар релизов» shows new releases of followed and loved artists and of those close to them, also before they are downloaded: «Скачать релиз» takes the original edition, «Послушать фрагмент» looks for a copy on the touch. The common feed of new releases of ListenBrainz is the same request for everybody and is filtered on the phone.
-- «Можно скачать» under «Открытия недели»: up to ten artists and releases outside the collection with a copy found at night on Wi-Fi in YouTube Music, Bandcamp or SoundCloud, at most 30 requests a week, under the new switch «Кандидаты "Открытий"».
-- «Моё радио», a radio of a track, an artist, an album or a playlist, and «Умное перемешивание», which puts fitting tracks of the collection between those of a list and marks them. They need no network.
-- «Автопродолжение» in the queue goes on with similar tracks after its end; «Выше» or a drag keeps one of them. Settings have a default for new queues, off at first.
-- «Проба улучшений» under «Хранилище и место > Улучшения»: after a separate consent the app looks for better copies of a confirmed list of downloaded tracks in YouTube Music, only while charging on an unmetered network, at most 5 tracks and 50 MB a day, gives way to the owner's downloads, and reports the gain, the traffic, the download speed and the decision about each route. It becomes available once the copy check is calibrated.
-- «Искать лучше в Soulseek» in «О треке» and «Отметки Soulseek»: marked tracks are searched while the Soulseek client is connected for another reason, found copies wait in «Нужна проверка» and are downloaded only by a press; the searches switch off when they find almost nothing.
-- The outbound journal names «Улучшение копий» and «Список желаний Soulseek», each with its own consent.
-- «Перепроверять ночью» in «Желаемое»: after a separate consent the app searches copies for the wishlist at night, only while charging on an unmetered network without music, within a daily limit (5 items and 50 MB, or 20 items and 250 MB). Sure copies are downloaded with the label «Перепроверка», the others wait for your choice.
-- Modes «Любая копия» and «Копия лучше» for a track in «Желаемое», and «Ни один не подходит» for the offered copies.
+- “Statistics” on Home shows listening totals, top tens and recommendation metrics.
+- “Mixes” in the library: daily “Mix 1-6” and “On Repeat”, “Liked mix” on Wednesdays, “New Releases” on Fridays, “Forgotten favorites” on Sundays and “Weekly Discoveries” on Mondays, made on the phone at night by its own time zone. Each track has its reason; an edition does not change until the next one, can be saved as a playlist, and the previous one stays open to look at.
+- “New Releases” shows new releases of followed and loved artists and of those close to them, also before they are downloaded: “Download release” takes the original edition, “Listen to a preview” looks for a copy on the touch. The common feed of new releases of ListenBrainz is the same request for everybody and is filtered on the phone.
+- “Available to download” under “Weekly Discoveries”: up to ten artists and releases outside the collection with a copy found at night on Wi-Fi in YouTube Music, Bandcamp or SoundCloud, at most 30 requests a week, under the new switch ““Discoveries” candidates”.
+- “My Radio”, a radio of a track, an artist, an album or a playlist, and “Smart shuffle”, which puts fitting tracks of the collection between those of a list and marks them. They need no network.
+- “Autoplay” in the queue goes on with similar tracks after its end; “Move up” or a drag keeps one of them. Settings have a default for new queues, off at first.
+- “Upgrade trial” under “Storage > Upgrades”: after a separate consent the app looks for better copies of a confirmed list of downloaded tracks in YouTube Music, only while charging on an unmetered network, at most 5 tracks and 50 MB a day, gives way to the owner's downloads, and reports the gain, the traffic, the download speed and the decision about each route. It becomes available once the copy check is calibrated.
+- “Find better on Soulseek” in “Track info” and “Soulseek marks”: marked tracks are searched while the Soulseek client is connected for another reason, found copies wait in “Needs review” and are downloaded only by a press; the searches switch off when they find almost nothing.
+- The outbound journal names “Upgrading copies” and “Soulseek wishlist”, each with its own consent.
+- “Recheck at night” in “Wishlist”: after a separate consent the app searches copies for the wishlist at night, only while charging on an unmetered network without music, within a daily limit (5 items and 50 MB, or 20 items and 250 MB). Sure copies are downloaded with the label “Recheck”, the others wait for your choice.
+- Modes “Any copy” and “Better copy” for a track in “Wishlist”, and “None of these fit” for the offered copies.
 
 ### Removed
 
@@ -363,11 +364,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 
 - Cyrillic and Latin credits for one artist share a library row. The library separates tentative matches when MusicBrainz identifies different artists.
-- «Коллекция» and «Найти и скачать» keep separate type filters.
+- “Collection” and “Find and download” keep separate type filters.
 - MP3 bitrate reflects the file average. The next scan corrects previously indexed MP3s without changing the files.
 - YouTube Music search and catalog failures appear in diagnostics with a repeat count and no search text or names.
 - YouTube Music discography cards use cached release thumbnails and align their titles with the full-width covers.
-- «Недавно игравшее» skips empty subtitles. «Здоровье библиотеки» no longer leaves a blank strip above the report.
+- “Recently played” skips empty subtitles. “Library health” no longer leaves a blank strip above the report.
 - Playback stays paused when browsing the library and opening an album.
 - Album pages stop redrawing after scrolling stops with playback paused.
 
@@ -375,41 +376,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
-- Telegram source under the owner's account: sign-in with the app's api_id and api_hash, code and two-step password; the session encrypted on the phone and left out of backups; «Мои каналы» with the feed of selected channels («есть», «новое», background refresh every 6 h), search in a channel and in «Найти и скачать» (global search behind its own switch, partial results marked), downloads in parts that resume, renew expired file references and import channel ZIPs as albums; careful mode with a rate limit and saved FLOOD_WAIT terms; Telegram operations in the outbound list and journal.
+- Telegram source under the owner's account: sign-in with the app's api_id and api_hash, code and two-step password; the session encrypted on the phone and left out of backups; “My channels” with the feed of selected channels (“owned”, “new”, background refresh every 6 h), search in a channel and in “Find and download” (global search behind its own switch, partial results marked), downloads in parts that resume, renew expired file references and import channel ZIPs as albums; careful mode with a rate limit and saved FLOOD_WAIT terms; Telegram operations in the outbound list and journal.
 - Soulseek account settings, peer-folder search and MusicBrainz album matching, resumable downloads with peer status, and optional Wi-Fi collection sharing.
 - Tracks of an online album can be played and downloaded one by one.
 - Bandcamp search, artist and label discographies, previews and MP3 128 downloads, with browser links for free archives.
 - Bandcamp archive provenance and a format hint for ZIPs containing only unsupported audio.
 - Import of Spotify, YouTube Music and plain track-list exports into playlists, hearts, listening history and the wishlist, without a network request.
-- SoundCloud source: search of tracks, albums, playlists and accounts in «Найти и скачать», account pages, previews of HLS streams, downloads of the best free stream (never the original or a Go+ snippet), its own reasons, provenance, and a switch with Wi-Fi only and state in «Источники».
+- SoundCloud source: search of tracks, albums, playlists and accounts in “Find and download”, account pages, previews of HLS streams, downloads of the best free stream (never the original or a Go+ snippet), its own reasons, provenance, and a switch with Wi-Fi only and state in “Sources”.
 - Album artwork refresh with larger Cover Art Archive images, a YouTube Music fallback, and provenance that protects covers supplied by the owner.
 - Album details show artwork from another edition and offer a larger matching cover when one is already available.
 - On-device loudness, true peak, Chromaprint and frequency-band analysis, calculated track and album ReplayGain, and optional AcoustID verification of downloads.
-- Lyrics from tags and LRCLIB with a full-screen lyrics view for any track, credits from MusicBrainz and the playlists of a track in «О треке», search by lyric lines («В текстах», chip «Тексты»), and an LRCLIB switch under external services.
-- Federated «Найти и скачать»: one card per recording across sources, a state for every source, other copies with their facts, filters, and the reason of «Есть копия лучше».
-- The outbound journal records artwork requests made for restored search results as «Изображения сохранённой выдачи».
-- Discography of artists without MusicBrainz from several catalogs, album candidates from every source, and «Приоритет источников для альбомов» in «Источники».
+- Lyrics from tags and LRCLIB with a full-screen lyrics view for any track, credits from MusicBrainz and the playlists of a track in “Track info”, search by lyric lines (“In lyrics”, chip “Lyrics”), and an LRCLIB switch under external services.
+- Federated “Find and download”: one card per recording across sources, a state for every source, other copies with their facts, filters, and the reason of “A better copy exists”.
+- The outbound journal records artwork requests made for restored search results as “Images of saved results”.
+- Discography of artists without MusicBrainz from several catalogs, album candidates from every source, and “Album source priority” in “Sources”.
 - Placeholder pictures for albums without a cover, artists without a picture and playlists without a cover, also in Now Playing and on the lock screen. Artists without a photo get one of six colors based on their identity.
-- Replacing a track's file with another copy keeps the track, its history and ♥; a whole album switches at once or not at all, copies waiting for a decision appear under «Нужна проверка», and the previous copy stays in the trash for 30 days with «Вернуть прежний».
-- A download can fetch a better copy for a track already in the library: the row reads «Копия лучше для: ...», the copy replaces the track's file through the replacement journal instead of adding a track, ends «Уже эта копия» when the bytes are the same, stops without contacting the source when the track's file changed or the track was removed, and continues after a restart from the checked file.
-- «Здоровье библиотеки» under storage settings: counts of tracks without tags, albums without covers, possible duplicates, broken files, suspected upscales, files below the quality target, unsupported formats and missing lyrics, with fixes, batch cover and lyrics searches, and «Отменить» for every destructive action.
-- «Найти копию лучше» for tracks and albums with its own sheet, checked replacement and reasons in «Нужна проверка» with «Послушать новую».
-- Shared files that improve tracks already in the library wait for «Заменить копиями лучше» or «Добавить как новые».
-- «Дополнить альбом» downloads the missing tracks of an album from its discography.
-- «Теги в старой кодировке» in «Здоровье библиотеки» with «Исправить теги» and «Отменить».
+- Replacing a track's file with another copy keeps the track, its history and ♥; a whole album switches at once or not at all, copies waiting for a decision appear under “Needs review”, and the previous copy stays in the trash for 30 days with “Restore previous”.
+- A download can fetch a better copy for a track already in the library: the row reads “Better copy for: ...”, the copy replaces the track's file through the replacement journal instead of adding a track, ends “Already this copy” when the bytes are the same, stops without contacting the source when the track's file changed or the track was removed, and continues after a restart from the checked file.
+- “Library health” under storage settings: counts of tracks without tags, albums without covers, possible duplicates, broken files, suspected upscales, files below the quality target, unsupported formats and missing lyrics, with fixes, batch cover and lyrics searches, and “Undo” for every destructive action.
+- “Find a better copy” for tracks and albums with its own sheet, checked replacement and reasons in “Needs review” with “Listen to the new one”.
+- Shared files that improve tracks already in the library wait for “Replace with better copies” or “Add as new”.
+- “Complete album” downloads the missing tracks of an album from its discography.
+- “Tags in a legacy encoding” in “Library health” with “Fix tags” and “Undo”.
 - Possible duplicates by fingerprint and duration, with a group sheet to keep one copy (playlists, plays and ♥ move to it) or mark the tracks as different.
-- «Изменить теги» for a track and an album, including an embedded cover; the file follows the folder template and «Отменить» restores the previous tags and place.
-- Track details show measured bitrate. Copy verification compares complete files on the phone and keeps replacement candidates in «Нужна проверка» pending calibration. A replacement recalculates loudness and keeps synced lyrics aligned to the playing file.
-- «Диагностика» in Settings lists the latest ends of the app (reason, code or signal, time) and shares the log archive with «Поделиться журналом». The log keeps unhandled .NET and Java exceptions with their full stack and thread, written before the process ends, and on every start the earlier exits Android recorded, with the native crash or ANR trace. The whole log stays within 4 MB and never leaves the phone by itself.
+- “Edit tags” for a track and an album, including an embedded cover; the file follows the folder template and “Undo” restores the previous tags and place.
+- Track details show measured bitrate. Copy verification compares complete files on the phone and keeps replacement candidates in “Needs review” pending calibration. A replacement recalculates loudness and keeps synced lyrics aligned to the playing file.
+- “Diagnostics” in Settings lists the latest ends of the app (reason, code or signal, time) and shares the log archive with “Share log”. The log keeps unhandled .NET and Java exceptions with their full stack and thread, written before the process ends, and on every start the earlier exits Android recorded, with the native crash or ANR trace. The whole log stays within 4 MB and never leaves the phone by itself.
 
 ### Fixed
 
 - Restored network search results load visible covers and artist photos from their saved addresses without repeating the search. Offline, uncached pictures show placeholders and load when the network returns.
 - An artist's discography shows the releases of YouTube Music when MusicBrainz is unavailable or does not know the artist, without repeating them as chips.
-- The app no longer closes seconds after start on MP3 files with a Xing/Info frame: the analysis read the codec input buffer after handing it to the codec. A file whose decode was running when the process died is no longer taken again by itself: it shows «Анализ прервался: приложение закрылось» and only «Проверить снова» retries it. A download or file replacement interrupted the same way ends «Проверка прервалась: приложение закрылось», keeps the downloaded file and checks it again only on «Повторить».
-- Never download YouTube «stable volume» (`-drc`) formats, also for downloads queued before the update and for repairs; a video with only such audio ends «Нет обычного аудиопотока».
+- The app no longer closes seconds after start on MP3 files with a Xing/Info frame: the analysis read the codec input buffer after handing it to the codec. A file whose decode was running when the process died is no longer taken again by itself: it shows “Analysis interrupted: the app closed” and only “Check again” retries it. A download or file replacement interrupted the same way ends “Check interrupted: the app closed”, keeps the downloaded file and checks it again only on “Retry”.
+- Never download YouTube “stable volume” (`-drc`) formats, also for downloads queued before the update and for repairs; a video with only such audio ends “No regular audio stream”.
 - Preserve seek indexes in downloaded WebM audio and repair older damaged copies from their recorded source while keeping the library track.
-- A downloaded better copy that the copy check sends to «Нужна проверка» no longer looks failed or stays «Заменяем файл»: the row reads «Ждёт проверки» with the reason and opens the review, a copy of another recording ends «Другая запись, замены нет» and leaves staging, and the owner's «Заменить» or «Оставить как есть» shows on the row as «Заменено» or «Оставлен прежний файл».
+- A downloaded better copy that the copy check sends to “Needs review” no longer looks failed or stays “Replacing the file”: the row reads “Awaiting review” with the reason and opens the review, a copy of another recording ends “Different recording, not replaced” and leaves staging, and the owner's “Replace” or “Keep as is” shows on the row as “Replaced” or “Kept the previous file”.
 - Keep the saved queue position when a damaged WebM cannot play, and retain source album years for new WebM downloads.
 - Swipe down to collapse Now Playing or dismiss a player sheet whose content is at the top.
 - Fixed a backward jump when scrolling through an artist's albums.
@@ -426,10 +427,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - Bundled yt-dlp runtime with signed updates, version retention, rollback and yt-dlp settings under Sources.
 - Outbound privacy controls, a 30-day journal of what the app sent, encrypted source credentials and diagnostic redaction.
-- «Загрузки» tab: downloads of tracks, albums and playlists in the background with pause, retry, Wi-Fi only and a notification.
+- “Downloads” tab: downloads of tracks, albums and playlists in the background with pause, retry, Wi-Fi only and a notification.
 - Downloads from shared or pasted links, ordered YouTube Music albums and playlists, original audio quality and source details, and a YouTube switch with daily source health.
 - MusicBrainz identification of imported tracks, covers from Cover Art Archive, and the enrichment state in track details.
-- «Найти и скачать» in search: YouTube Music results with downloads, a short preview of a track and the wishlist.
+- “Find and download” in search: YouTube Music results with downloads, a short preview of a track and the wishlist.
 - Artist discographies with MusicBrainz edition selection, collection marks, and confirmed batch downloads with a stored result.
 - Album and track wishes with on-demand copy searches, bulk downloads of confirmed matches and undo for removal.
 
@@ -437,7 +438,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - Pocket Music asks for its own folder only instead of all-files access.
 
-- Four tabs in the bottom bar: «Загрузки» follows «Библиотека».
+- Four tabs in the bottom bar: “Downloads” follows “Library”.
 
 ### Fixed
 

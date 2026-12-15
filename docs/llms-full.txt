@@ -145,17 +145,17 @@ The app is updated often and offers a new version by itself. See all changes
 ### Version 0.19.0
 
 16 December 2026
-- «Настройки», «О приложении» has «Сайт» with the address of the site of the app; a press opens it in the browser.
+- “Settings”, “About” has “Website” with the address of the site of the app; a press opens it in the browser.
 - The site and the README show the app with a real library: new screenshots, a banner, questions and answers, and a preview picture for links to the site.
 ### Version 0.18.1
 
 16 December 2026
-- A link from «Поделиться» opens the card of the track in Pocket Music at once, with its title and artist, instead of a link in the search field; nothing plays or downloads until you choose.
+- A link from “Share” opens the card of the track in Pocket Music at once, with its title and artist, instead of a link in the search field; nothing plays or downloads until you choose.
 ### Version 0.18.0
 
 15 December 2026
-- «Загрузки» has «Продолжить все» beside «Пауза всех» whenever something is paused, also while other downloads run.
-- «Поделиться» sends a short link of the site of the app.
+- “Downloads” has “Resume all” beside “Pause all” whenever something is paused, also while other downloads run.
+- “Share” sends a short link of the site of the app.
 
 ### Frequent questions
 
