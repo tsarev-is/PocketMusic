@@ -1120,7 +1120,7 @@ public sealed partial class DownloadsViewTests
         await s.RefreshAsync();
         Assert.That(s.Shell.Get<Control>("StopBanner").IsEffectivelyVisible, Is.True);
 
-        s.Shell.Click("StopBannerContinue");
+        s.Shell.Click("ResumeAllButton");
         ShellHarness.PumpUntil(() => !s.Shell.Get<Control>("StopBanner").IsEffectivelyVisible && s.Work.Scheduled.Count > 0);
 
         var continued = await s.Store.GetAsync(id);
@@ -1197,23 +1197,57 @@ public sealed partial class DownloadsViewTests
     }
 
     [AvaloniaTest]
-    public async Task PauseAll_TurnsIntoResumeAll()
+    public async Task PauseAllAndResumeAll_StandSideBySideWhileSomeRunAndOthersArePaused()
     {
         await using var s = Screen.Create();
-        await s.Store.EnqueueAsync(Track("v1", "Кукушка"));
+        var first = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
         await s.Store.EnqueueAsync(Track("v2", "Звезда"));
         s.Open();
         await s.RefreshAsync();
-        var button = s.Shell.Get<Button>("PauseAllButton");
-        Assert.That(button.Content, Is.EqualTo("Пауза всех"));
+        var pause = s.Shell.Get<Button>("PauseAllButton");
+        var resume = s.Shell.Get<Button>("ResumeAllButton");
+        Assert.Multiple(() =>
+        {
+            Assert.That((pause.Content, resume.Content), Is.EqualTo(("Пауза всех", "Продолжить все")));
+            Assert.That((pause.IsEffectivelyVisible, resume.IsEffectivelyVisible), Is.EqualTo((true, false)));
+        });
 
-        s.Shell.Click(button);
-        ShellHarness.PumpUntil(() => (string?)button.Content == "Продолжить все");
+        // One paused by hand while the other waits: both buttons, so the paused ones need not be resumed one by one.
+        s.Shell.Click("DownloadAction.Pause." + first);
+        ShellHarness.PumpUntil(() => resume.IsEffectivelyVisible);
+        Assert.That(pause.IsEffectivelyVisible, Is.True);
+
+        s.Shell.Click(pause);
+        ShellHarness.PumpUntil(() => !pause.IsEffectivelyVisible);
         Assert.That((await s.Store.GetAllAsync()).Select(j => j.State), Is.All.EqualTo(DownloadState.Paused));
 
-        s.Shell.Click(button);
-        ShellHarness.PumpUntil(() => (string?)button.Content == "Пауза всех");
+        s.Shell.Click(resume);
+        ShellHarness.PumpUntil(() => !resume.IsEffectivelyVisible && pause.IsEffectivelyVisible);
         Assert.That((await s.Store.GetAllAsync()).Select(j => j.State), Is.All.EqualTo(DownloadState.Queued));
+    }
+
+    [AvaloniaTest]
+    public async Task ResumingAStoppedDownload_KeepsTheHeightOfItsRow()
+    {
+        await using var s = Screen.Create();
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Кукушка"))).Id;
+        await s.Store.ApplyAsync(id, DownloadTrigger.UserStop);
+        s.Open();
+        await s.RefreshAsync();
+        var row = s.Shell.Get<Control>("DownloadRow." + id);
+        var stopped = row.Bounds.Height;
+
+        await s.Store.ApplyAsync(id, DownloadTrigger.Resume);
+        await s.RefreshAsync();
+        await s.Store.ApplyAsync(id, DownloadTrigger.Start);
+        await s.RefreshAsync();
+        s.Settle();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(s.Model.Items.OfType<DownloadSectionHeader>().Select(h => h.Section), Is.EqualTo(new[] { DownloadSection.Waiting }));
+            Assert.That(s.Shell.Get<Control>("DownloadRow." + id).Bounds.Height, Is.EqualTo(stopped).Within(0.5));
+        });
     }
 
     [AvaloniaTest]

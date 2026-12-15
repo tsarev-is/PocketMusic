@@ -401,6 +401,24 @@ public sealed class DownloadPlanningTests
     }
 
     [Test]
+    public void ADownloadThatSearchesOrWaitsAtThePeerStaysUnderWaiting()
+    {
+        // «Продолжить» passes through the search and the queue at the peer: the row stays where it was until a file comes.
+        DownloadJob Single(DownloadState state, DownloadReason reason = DownloadReason.None) => Album() with { Id = 7, Kind = DownloadKind.Track, State = state, Reason = reason };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(DownloadActions.SectionOf(Single(DownloadState.Paused)), Is.EqualTo(DownloadSection.Waiting));
+            Assert.That(DownloadActions.SectionOf(Single(DownloadState.Queued)), Is.EqualTo(DownloadSection.Waiting));
+            Assert.That(DownloadActions.SectionOf(Single(DownloadState.Resolving)), Is.EqualTo(DownloadSection.Waiting));
+            Assert.That(DownloadActions.SectionOf(Single(DownloadState.Downloading, DownloadReason.PeerQueued)), Is.EqualTo(DownloadSection.Waiting));
+            Assert.That(DownloadActions.SectionOf(Single(DownloadState.Downloading)), Is.EqualTo(DownloadSection.Active));
+            Assert.That(DownloadActions.SectionOf(Single(DownloadState.Verifying)), Is.EqualTo(DownloadSection.Active));
+            Assert.That(DownloadActions.SectionOf(Single(DownloadState.Publishing)), Is.EqualTo(DownloadSection.Active));
+        });
+    }
+
+    [Test]
     public void PublishingJob_OffersNothingAndOthersCanAlwaysBeStopped()
     {
         Assert.Multiple(() =>

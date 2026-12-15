@@ -379,8 +379,10 @@ public static class DownloadActions
             // Listed under «Нужна проверка», with the copies that wait for the owner there.
             DownloadState.WaitingForUser when job is { IsWorkItem: true, Reason: DownloadReason.RecheckMismatch } => null,
             DownloadState.WaitingForUser => DownloadSection.NeedsAction,
+            // «Активные» are the ones that receive or keep a file. A search for a copy and a queue at the peer only wait: a download that
+            // goes on passes through both, and a row that jumped into «Активные» and back moved the list under the finger.
             DownloadState.Downloading when job.Reason == DownloadReason.PeerQueued => DownloadSection.Waiting,
-            DownloadState.Resolving or DownloadState.Downloading or DownloadState.Verifying or DownloadState.Publishing => DownloadSection.Active,
+            DownloadState.Downloading or DownloadState.Verifying or DownloadState.Publishing => DownloadSection.Active,
             _ => DownloadSection.Waiting,
         };
     }

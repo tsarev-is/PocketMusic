@@ -151,7 +151,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private DownloadSegment _segment;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PauseAllLabel))]
     private bool _canResumeAll;
 
     [ObservableProperty]
@@ -325,11 +324,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     public bool IsDownloadsSegment => Segment == DownloadSegment.Downloads;
 
     /// <summary>
-    /// Gets the label of the header button: «Пауза всех» or «Продолжить все».
-    /// </summary>
-    public string PauseAllLabel => CanResumeAll ? DownloadTexts.ResumeAll : DownloadTexts.PauseAll;
-
-    /// <summary>
     /// Gets the rows by job ID.
     /// </summary>
     public IReadOnlyDictionary<long, DownloadRowModel> Rows => _rows;
@@ -416,17 +410,27 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             await AlbumQuality.RefreshAsync().ConfigureAwait(true);
     }
 
-    public async Task PauseOrResumeAllAsync()
+    /// <summary>
+    /// «Пауза всех»: every download that runs or waits stops.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are paused.
+    /// </returns>
+    public async Task PauseAllAsync()
     {
-        if (CanResumeAll)
-        {
-            await _coordinator.ResumeAllAsync().ConfigureAwait(true);
-        }
-        else
-        {
-            await _coordinator.PauseAllAsync().ConfigureAwait(true);
-        }
+        await _coordinator.PauseAllAsync().ConfigureAwait(true);
+        await RefreshAsync().ConfigureAwait(true);
+    }
 
+    /// <summary>
+    /// «Продолжить все»: every download the owner paused or stopped goes on, also while others still run.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the jobs are queued.
+    /// </returns>
+    public async Task ResumeAllAsync()
+    {
+        await _coordinator.ResumeAllAsync().ConfigureAwait(true);
         await RefreshAsync().ConfigureAwait(true);
     }
 
@@ -440,18 +444,6 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     {
         WifiOnly = !_coordinator.WifiOnly;
         await _coordinator.SetWifiOnlyAsync(WifiOnly).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
-    }
-
-    /// <summary>
-    /// «Продолжить» of the banner «Загрузки приостановлены».
-    /// </summary>
-    /// <returns>
-    /// A task that completes when the jobs are queued.
-    /// </returns>
-    public async Task ContinueAfterStopAsync()
-    {
-        await _coordinator.ContinueAfterStopAsync().ConfigureAwait(true);
         await RefreshAsync().ConfigureAwait(true);
     }
 
@@ -1173,7 +1165,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         var tracks = jobs.Where(j => j.IsWorkItem).ToList();
         HasStopBanner = tracks.Any(j => j.State == DownloadState.Paused && j.StopKind == StopKind.UserStop);
         CanPauseAll = tracks.Any(j => DownloadStateMachine.Transitions.ContainsKey((j.State, DownloadTrigger.Pause)));
-        CanResumeAll = !CanPauseAll && tracks.Any(j => j.State == DownloadState.Paused);
+        // The same pauses «Продолжить все» lifts: the waits for the network or the system end by themselves.
+        CanResumeAll = tracks.Any(j => j is { State: DownloadState.Paused, StopKind: StopKind.UserPause or StopKind.UserStop });
         IsEmpty = items.Count == 0;
         IsLoaded = true;
         ScheduleExpiry(jobs, now);
@@ -1372,6 +1365,13 @@ public sealed partial class DownloadRowModel : ObservableObject, IObservedRow
 
     [ObservableProperty]
     private DownloadJob _job = new();
+
+    /// <summary>
+    /// Gets whether the row keeps the place of the bar while it shows none: a download that waits, is paused or goes on has the
+    /// same height in each of these states.
+    /// </summary>
+    public bool KeepsProgressPlace => Job.State is DownloadState.Queued or DownloadState.Resolving or DownloadState.WaitingForNetwork
+        or DownloadState.Downloading or DownloadState.Paused or DownloadState.Verifying or DownloadState.Publishing;
 
     [ObservableProperty]
     private string _status = "";

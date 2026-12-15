@@ -2389,7 +2389,6 @@
   <data name="Downloads.ConflictRecording" xml:space="preserve"><value>источник называет другую запись</value></data>
   <data name="Downloads.ConflictUncertain" xml:space="preserve"><value>нет уверенности, что запись та же</value></data>
   <data name="Downloads.ConnectionLost" xml:space="preserve"><value>Соединение потеряно</value></data>
-  <data name="Downloads.Continue" xml:space="preserve"><value>Продолжить</value></data>
   <data name="Downloads.DeletedOrUnavailable" xml:space="preserve"><value>Удалено или недоступно</value></data>
   <data name="Downloads.DetailCode" xml:space="preserve"><value>Код: {0}</value></data>
   <data name="Downloads.DetailEngine" xml:space="preserve"><value>Версия yt-dlp: {0}</value></data>

@@ -119,7 +119,6 @@ public static class DownloadTexts
     /// The banner after «Стоп» in the task manager.
     /// </summary>
     public static string StoppedBanner => Strings.Downloads_StoppedBanner;
-    public static string Continue => Strings.Downloads_Continue;
 
     /// <summary>
     /// The empty state of «Загрузки».

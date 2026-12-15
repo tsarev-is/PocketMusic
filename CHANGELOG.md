@@ -5,6 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+
+- «Загрузки» has «Продолжить все» beside «Пауза всех» whenever something is paused, also while other downloads run. Before, it came only when nothing ran, and paused downloads had to be taken up one by one. The banner «Загрузки приостановлены» no longer has a button of its own.
+- The page of an artist from YouTube Music or SoundCloud has «⋮» with «Не играть никогда»: the mixes, the radio and the discoveries no longer offer the artist, and «Вернуть» in the same menu takes it back.
+
+### Changed
+
+- Chips and quiet buttons have a thin outline, so their edge shows over a light backdrop too.
+- Closing the app from the recent apps stops the music. The queue stays for «Продолжить».
+
+### Fixed
+
+- «Загрузки» no longer jumps after «Продолжить» of a download. While it looks for a copy or waits at the peer it stays under «Ожидают», and its row keeps its height; only a download that receives its file moves to «Активные».
+- The mark of a missing album track and the cloud of a track from the network stand in the middle of a row of two lines, level with the time, not beside the title.
+
 ## [0.17.2] - 2026-12-15
 
 ### Changed

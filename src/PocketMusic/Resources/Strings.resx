@@ -2363,7 +2363,6 @@
   <data name="Downloads.ConflictRecording" xml:space="preserve"><value>the source names another recording</value></data>
   <data name="Downloads.ConflictUncertain" xml:space="preserve"><value>not sure it's the same recording</value></data>
   <data name="Downloads.ConnectionLost" xml:space="preserve"><value>Connection lost</value></data>
-  <data name="Downloads.Continue" xml:space="preserve"><value>Continue</value></data>
   <data name="Downloads.DeletedOrUnavailable" xml:space="preserve"><value>Deleted or unavailable</value></data>
   <data name="Downloads.DetailCode" xml:space="preserve"><value>Code: {0}</value></data>
   <data name="Downloads.DetailEngine" xml:space="preserve"><value>yt-dlp version: {0}</value></data>

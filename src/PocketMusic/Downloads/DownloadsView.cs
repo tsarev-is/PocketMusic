@@ -39,6 +39,7 @@ public sealed class DownloadsView : Grid
     private readonly Border _banner;
     private readonly StackPanel _toolbar;
     private readonly Button _pauseAll;
+    private readonly Button _resumeAll;
     private readonly SettingsRow _wifiOnly;
     private readonly EmptyState _empty;
     private readonly EmptyState _wishlistEmpty;
@@ -72,25 +73,24 @@ public sealed class DownloadsView : Grid
         var segments = new UniformGrid { Columns = 2, Margin = new Thickness(16, 0), Children = { _downloadsSegment, _wishlistSegment } };
         header.Children.Add(segments);
 
-        var continueAfterStop = Ui.Button(DownloadTexts.Continue, () => _ = model.ContinueAfterStopAsync(), "secondary");
-        continueAfterStop.Name = "StopBannerContinue";
+        // «Продолжить все» under it takes the downloads up again: one button for that, not two.
         var bannerText = Ui.Text(DownloadTexts.StoppedBanner, "Body", 2);
-        var bannerLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        bannerLayout.Place(bannerText, 0);
-        bannerLayout.Place(continueAfterStop, 1);
-        _banner = new Border { Name = "StopBanner", Child = bannerLayout, Padding = new Thickness(16, 8), Margin = new Thickness(16, 0), CornerRadius = new CornerRadius(12) };
+        _banner = new Border { Name = "StopBanner", Child = bannerText, Padding = new Thickness(16, 12), Margin = new Thickness(16, 0), CornerRadius = new CornerRadius(12) };
         _banner.Role(Border.BackgroundProperty, "Surface2");
         AutomationProperties.SetLiveSetting(_banner, AutomationLiveSetting.Polite);
         header.Children.Add(_banner);
 
-        _pauseAll = Ui.Button(DownloadTexts.PauseAll, () => _ = model.PauseOrResumeAllAsync(), "secondary");
+        _pauseAll = Ui.Button(DownloadTexts.PauseAll, () => _ = model.PauseAllAsync(), "secondary");
         _pauseAll.Name = "PauseAllButton";
-        _pauseAll.HorizontalAlignment = HorizontalAlignment.Left;
+        _resumeAll = Ui.Button(DownloadTexts.ResumeAll, () => _ = model.ResumeAllAsync(), "secondary");
+        _resumeAll.Name = "ResumeAllButton";
+        // Both stand side by side while some downloads run and others are paused: no need to resume them one by one.
+        var allButtons = new WrapPanel { ItemSpacing = 8, Children = { _pauseAll, _resumeAll } };
         _wifiOnly = new SettingsRow(DownloadTexts.WifiOnly, Strings.SettingsSwitch, () => _ = model.ToggleWifiOnlyAsync(), Strings.SettingsOn, Strings.SettingsOff)
         {
             Name = "WifiOnlyRow",
         };
-        _toolbar = new StackPanel { Name = "DownloadsToolbar", Margin = new Thickness(16, 0), Children = { _pauseAll, _wifiOnly } };
+        _toolbar = new StackPanel { Name = "DownloadsToolbar", Margin = new Thickness(16, 0), Children = { allButtons, _wifiOnly } };
         header.Children.Add(_toolbar);
         this.Place(header, 0);
 
@@ -212,9 +212,8 @@ public sealed class DownloadsView : Grid
         Ui.SelectSegment(_wishlistSegment, !downloads);
         _banner.IsVisible = downloads && _model.HasStopBanner;
         _toolbar.IsVisible = downloads && !_model.IsEmpty;
-        _pauseAll.IsVisible = _model.CanPauseAll || _model.CanResumeAll;
-        _pauseAll.Content = _model.PauseAllLabel;
-        AutomationProperties.SetName(_pauseAll, _model.PauseAllLabel);
+        _pauseAll.IsVisible = _model.CanPauseAll;
+        _resumeAll.IsVisible = _model.CanResumeAll;
         _wifiOnly.IsOn = _model.WifiOnly;
         _list.IsVisible = downloads;
         if (_qualityPrompt is not null)

@@ -181,7 +181,9 @@ public sealed class DownloadRowView : Border, IRecycledRow
 
         _percent.Text = row.Percent;
         _percent.IsVisible = row.Percent.Length > 0;
-        _progress.IsVisible = row.ShowProgress;
+        // An unfinished download keeps the place of its bar: «Продолжить» or the start of the download does not make the row taller.
+        _progress.IsVisible = row.ShowProgress || row.KeepsProgressPlace;
+        _progress.Opacity = row.ShowProgress ? 1 : 0;
         _progress.IsIndeterminate = row.ShowProgress && row.IsIndeterminate;
         _progress.Value = row.Progress;
         _transfer.Text = row.Transfer;
