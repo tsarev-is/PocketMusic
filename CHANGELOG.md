@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-16
+
+### Added
+
+- «Настройки» → «О приложении» has «Сайт» with the address of the site of the app; a press opens it in the browser.
+
+### Changed
+
+- The site and the README show the app with a real library: new screenshots, a banner, questions and answers, and a preview picture for links to the site.
+
+### Fixed
+
+- The page of a shared link no longer says that the link is damaged in a browser that kept the page script from before 0.18.1.
+
 ## [0.18.1] - 2026-12-16
 
 ### Changed
