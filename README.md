@@ -1,21 +1,110 @@
-# Pocket Music
+# Pocket Music: free music player and downloader for Android
 
-A music player for Android that keeps your collection on the phone and finds what is missing in it. Built with [Avalonia](https://avaloniaui.net/) and .NET. The interface is in English and Russian.
+<p align="center">
+  <img src="docs/assets/banner.webp" alt="Pocket Music, a free music player for Android: Home with mixes, Now Playing and search">
+</p>
 
-Requires Android 14 or newer (arm64). Site and download: https://tsarev-is.github.io/PocketMusic/
+<p align="center">
+  <b>A free, open source music player for Android that keeps your music on your phone.</b><br>
+  It plays your collection, finds and downloads the songs you are missing,<br>
+  and makes mixes and radio to your taste right on the phone.
+</p>
+
+<p align="center">
+  <a href="https://github.com/tsarev-is/PocketMusic/releases/latest"><img src="https://img.shields.io/github/v/release/tsarev-is/PocketMusic?label=Download%20APK&style=for-the-badge&color=3D7BF7" alt="Download APK"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-14%2B-3DDC84?logo=android&logoColor=white" alt="Android 14 or newer">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="https://tsarev-is.github.io/PocketMusic/"><img src="https://img.shields.io/badge/site-tsarev--is.github.io-555" alt="Website"></a>
+</p>
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/assets/shots/home.webp" width="24%" alt="Home screen with My Radio, Continue and Mixes for you">
+  <img src="docs/assets/shots/player.webp" width="24%" alt="Now Playing screen with the album cover">
+  <img src="docs/assets/shots/search.webp" width="24%" alt="Search and download from YouTube Music, SoundCloud, Bandcamp and Soulseek">
+  <img src="docs/assets/shots/artist.webp" width="24%" alt="Artist page with the discography">
+</p>
+<p align="center">
+  <img src="docs/assets/shots/albums.webp" width="24%" alt="Library with album covers">
+  <img src="docs/assets/shots/mix.webp" width="24%" alt="A mix made from your listening">
+  <img src="docs/assets/shots/album.webp" width="24%" alt="Album page">
+  <img src="docs/assets/shots/home-light.webp" width="24%" alt="Home screen in the light theme">
+</p>
+
+## Why Pocket Music
+
+- **Your music stays yours.** Songs are ordinary files in `Music/PocketMusic`. They play offline, and nothing disappears when a license runs out.
+- **Get the songs you are missing.** One search covers YouTube Music, SoundCloud, Bandcamp and Soulseek. Download a track, an album or a whole discography.
+- **Music picked for you, without the cloud.** My Radio, mixes, new releases and weekly discoveries are made from your listening on the phone itself.
+- **No subscription, no ads, no tracking.** The app is free and open source. Your history and taste never leave the phone.
 
 ## Features
 
-- Plays MP3, AAC (M4A), FLAC, Opus and Vorbis from `Music/PocketMusic`: gapless playback, crossfade, ReplayGain, a ten-band equalizer and synced lyrics.
-- Library with artists, albums, folders, ordinary and smart playlists, and offline search that forgives typos and the wrong keyboard layout.
-- Search and downloads from YouTube Music, Bandcamp, SoundCloud and Soulseek, and by links from other services.
-- Recommendations, mixes and radio computed on the phone from your listening.
-- Internet radio and podcasts.
-- Android Auto, a home screen widget and a car mode.
-- Covers, tags and lyrics from MusicBrainz, Cover Art Archive and LRCLIB.
-- Daily backups with an encrypted private part, and a journal of everything the app sent to the network.
+**Player**
+- MP3, AAC (M4A), FLAC, Opus and Vorbis
+- Gapless playback, crossfade, ReplayGain and a ten-band equalizer
+- Synced lyrics, sleep timer, home screen widget, Android Auto and a large car mode
 
-## Build
+**Library**
+- Artists, albums, folders, playlists and smart playlists
+- Offline search that understands typos and the wrong keyboard layout
+- Covers, tags and lyrics from MusicBrainz, Cover Art Archive and LRCLIB
+- Import of your history and playlists from Spotify, YouTube Music, M3U and CSV
+
+**Discover and download**
+- Search and downloads from YouTube Music, SoundCloud, Bandcamp and Soulseek
+- Links from other music services open the right track
+- Follow artists to get their new releases
+- A better copy of a song can replace a weak one
+
+**Recommendations**
+- My Radio and mixes built from what you play, like and skip
+- New releases of your artists and weekly discoveries
+- Fresh tracks are received ahead over Wi-Fi, so they play without waiting
+
+**Also inside**
+- Internet radio and podcasts
+- Share a track with a short link that opens it in Pocket Music
+- Daily backups, with the private part encrypted by your password
+- A journal of everything the app sent to the network
+
+## Download and install
+
+Pocket Music is not on Google Play. It is installed from an APK file.
+
+1. On a phone with Android 14 or newer, download the APK from the [latest release](https://github.com/tsarev-is/PocketMusic/releases/latest).
+2. Open the file. If Android asks, allow your browser or Files app to install apps.
+3. Start Pocket Music and give it the `Music/PocketMusic` folder. Put your music into `Music/PocketMusic/Library`, or find new songs in the search.
+
+The app updates itself from the releases: Settings, More, About, App update. Your collection, playlists and settings stay.
+
+## Questions
+
+### Is Pocket Music free?
+
+Yes. It is free and open source under the MIT license, with no ads and no paid features.
+
+### Does it work offline?
+
+Yes. Your collection plays without the internet. The network is needed only to search, download and get new recommendations.
+
+### Where do the recommendations come from?
+
+From your own listening. Pocket Music counts plays, likes and skips on the phone and asks open music databases which artists are similar. It sends no listening history anywhere.
+
+### Which phones are supported?
+
+Android 14 or newer on a 64-bit ARM processor (arm64), which covers most phones from the last few years.
+
+### What languages does it speak?
+
+English and Russian.
+
+## Build from source
 
 You need:
 
@@ -38,26 +127,23 @@ Without Rust the solution still builds in Debug, but no APK is packaged.
 
 To recognise tracks with AcoustID, set the environment variable `AcoustIdClient` to your application key before building.
 
-## Install
+To install your own build over the installed app, keeping its data:
 
 ```bash
 scripts/install-phone.sh [-s <serial>] [--apk <path>]
 ```
 
-The script builds a release, checks its signature and installs it over the installed app; the data stays. A build signed with the debug key is refused: install it with `adb install`.
-
-On the first start, allow access to `Music/PocketMusic` and put your music into `Music/PocketMusic/Library`.
-
-The app then updates itself from the [releases](https://github.com/tsarev-is/PocketMusic/releases): Settings > More > About > App update.
+The script builds a release, checks its signature and installs it. A build signed with the debug key is refused: install it with `adb install`.
 
 ## Project layout
 
 - `src/PocketMusic.Core`: the logic, without Avalonia and Android
-- `src/PocketMusic`: the interface
+- `src/PocketMusic`: the interface, built with [Avalonia](https://avaloniaui.net/)
 - `src/PocketMusic.Android`: the Android app
 - `src/PocketMusic.Tests`: the tests
 - `native/pmaudio`: the audio analysis library in Rust
+- `docs`: the [website](https://tsarev-is.github.io/PocketMusic/)
 
 ## License
 
-[MIT](LICENSE). Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE)

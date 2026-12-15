@@ -1,0 +1,25 @@
+# Pocket Music
+
+> Pocket Music is a free, open source music player for Android 14 and newer (arm64). It plays the music files kept on the phone, searches and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes recommendations (My Radio, mixes, new releases, weekly discoveries) from the listening history on the phone itself. It has no ads, no subscription and no server of its own. The interface is in English and Russian. License: MIT.
+
+Pocket Music is installed from an APK file from GitHub releases; it is not on Google Play. After the first start the app asks for the folder Music/PocketMusic. Music files go into Music/PocketMusic/Library, and downloads land there too. The app updates itself from GitHub releases.
+
+Key facts:
+
+- Formats: MP3, AAC (M4A), FLAC, Opus, Vorbis.
+- Playback: gapless, crossfade, ReplayGain, ten-band equalizer, synced lyrics, sleep timer.
+- Library: artists, albums, folders, playlists, smart playlists, offline search tolerant of typos and the wrong keyboard layout.
+- Sources for search and downloads: YouTube Music, SoundCloud, Bandcamp, Soulseek, and links from other music services.
+- Metadata: MusicBrainz, Cover Art Archive, LRCLIB; optional AcoustID recognition.
+- Recommendations are computed on the phone from plays, likes and skips; similar artists come from ListenBrainz and MusicBrainz. Listening history is never uploaded.
+- Import of listening history and playlists from Spotify data exports, Google Takeout (YouTube Music), M3U, CSV and plain text.
+- Also: internet radio, podcasts, Android Auto, home screen widget, car mode, daily backups with an encrypted private part, a journal of every network request.
+- Built with .NET 10 and Avalonia; the audio analysis library is written in Rust.
+
+## Links
+
+- [Website](https://tsarev-is.github.io/PocketMusic/en/): what the app does and how to install it
+- [Download the latest APK](https://github.com/tsarev-is/PocketMusic/releases/latest)
+- [Source code and README](https://github.com/tsarev-is/PocketMusic)
+- [Changelog](https://github.com/tsarev-is/PocketMusic/blob/main/CHANGELOG.md)
+- [Website in Russian](https://tsarev-is.github.io/PocketMusic/)
