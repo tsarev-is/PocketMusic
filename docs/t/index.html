@@ -9,7 +9,7 @@
   <meta property="og:description" content="Откройте ссылку на телефоне с Pocket Music, чтобы послушать или скачать трек.">
   <meta property="og:image" content="https://tsarev-is.github.io/PocketMusic/assets/shots/player.webp">
   <link rel="icon" href="/PocketMusic/assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/PocketMusic/assets/style.css">
+  <link rel="stylesheet" href="/PocketMusic/assets/style.css?v=2">
 </head>
 <body>
   <div class="wrap">
@@ -28,6 +28,7 @@
     </div>
     <p class="note" data-note>Если Pocket Music уже стоит, нажмите «Открыть в Pocket Music».</p>
   </main>
-  <script src="/PocketMusic/assets/share.js"></script>
+  <!-- ?v= of the assets grows with each change of them: a browser that kept the old file takes the new one. -->
+  <script src="/PocketMusic/assets/share.js?v=2"></script>
 </body>
 </html>
