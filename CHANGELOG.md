@@ -6,6 +6,8 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-16
+
 ### Changed
 
 - “Volume leveling” brings the music to −14 LUFS, the level of the streaming services, instead of −18 LUFS: loud recordings are turned down by about 5 dB instead of 9, and Pocket Music plays as loud as other apps.

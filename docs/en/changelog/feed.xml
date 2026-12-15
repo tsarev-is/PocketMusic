@@ -8,6 +8,13 @@
   <updated>2026-12-16T00:00:00Z</updated>
   <author><name>Pocket Music</name></author>
   <entry>
+    <title>Pocket Music 0.19.1</title>
+    <id>https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.1</id>
+    <link href="https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.1"/>
+    <updated>2026-12-16T00:00:00Z</updated>
+    <content type="html">&lt;h3&gt;Changed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;“Volume leveling” brings the music to −14 LUFS, the level of the streaming services, instead of −18 LUFS: loud recordings are turned down by about 5 dB instead of 9, and Pocket Music plays as loud as other apps.&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Fixed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Tracks that mixes and the radio play from the network are leveled too. The app measures a track as soon as it has its whole stream, a track of the ready stock before it plays; until then it is turned down as a loud recording. Before, such a track played about 10 dB louder than a downloaded one next to it.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
     <title>Pocket Music 0.19.0</title>
     <id>https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.0</id>
     <link href="https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.0"/>
