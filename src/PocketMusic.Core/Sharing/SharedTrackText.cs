@@ -24,8 +24,8 @@ public static class SharedTrackText
         var names = Names(share.Artist, share.Title);
         return string.Join('\n', share switch
         {
-            // The link of the site opens the app on a phone that has it; a messenger would not open the address itself.
-            { Page: { } page } => [names, ShareLinks.Wrap(page) ?? page],
+            // The link of the site opens the card of the track in the app on a phone that has it; a messenger would not open the address itself.
+            { Page: { } page } => [names, ShareLinks.Wrap(page, Line(share.Title), Line(share.Artist)) ?? page],
             { File: { } file } => [names, fileHint, ShareLinks.Wrap(file.Address) ?? file.Address],
             _ => Array.Empty<string>(),
         }) is { Length: > 0 } text ? text : null;

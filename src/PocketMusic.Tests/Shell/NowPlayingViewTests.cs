@@ -1021,7 +1021,8 @@ public sealed class NowPlayingViewTests
         ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
         var lines = shell.Share.Shared.Single().Split('\n');
         Assert.That(lines[0], Is.EqualTo("Artist - First"));
-        Assert.That(lines[2], Does.StartWith("pocketmusic://soulseek?user=owner&path=Library%5CArtist%5Cfirst.mp3"));
+        Assert.That(lines[2], Does.StartWith("https://tsarev-is.github.io/PocketMusic/t/#f"), "the link of the site carries the file");
+        Assert.That(PocketMusic.Core.Sharing.ShareLinks.Unwrap(lines[2]), Does.StartWith("pocketmusic://soulseek?user=owner&path=Library%5CArtist%5Cfirst.mp3"));
         Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Трек можно скачать, пока на этом телефоне открыт Pocket Music и есть Wi-Fi"));
         await shell.Sharing!.Pending;
         Assert.That(shell.Soulseek.Preferences.OfferedUntil, Is.Not.Null);

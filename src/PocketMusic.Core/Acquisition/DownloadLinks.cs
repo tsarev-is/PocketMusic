@@ -187,6 +187,9 @@ public static partial class DownloadLinks
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")
             || uri.UserInfo.Length != 0 || uri.Host.Length == 0)
             return null;
+        // A link of the site of the app that could not be read is no page to download.
+        if (Sharing.ShareLinks.IsSiteLink(text))
+            return null;
 
         if (MusicLinks.Parse(text) is { } music)
             return new(music.Url, music.Service.ToString(), LinkType.MusicService, music.Id) { Music = music };

@@ -15,6 +15,8 @@ namespace PocketMusic.Core.Sharing;
 /// <remarks>
 /// The first character of the code names the source: <c>y</c> a video of YouTube Music, <c>Y</c> of YouTube, <c>s</c> a track of SoundCloud by
 /// its number, <c>S</c> by its page, <c>b</c> a track of Bandcamp, <c>f</c> a file of another phone in Soulseek (its fields, packed).
+/// A code of a page may end with <c>~</c> and the names of the track (the title and the artist, packed), so the app and the page of the
+/// site show the track without asking its source; the fields of a file already hold them.
 /// </remarks>
 public static partial class ShareLinks
 {
@@ -31,9 +33,11 @@ public static partial class ShareLinks
     private const string Start = "https://" + Host + PathPrefix + "/#";
     private const int MaxCode = 4_000;
     private const int MaxFields = 8_192;
+    private const int MaxName = 300;
+    private const int MaxNames = 2_048;
 
     // Only the characters of the codes follow the «#», so a messenger takes the whole link and nothing around it.
-    [GeneratedRegex("""(?<![\w./-])https://tsarev-is\.github\.io/PocketMusic/t/?#[A-Za-z0-9_./-]+""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""(?<![\w./-])https://tsarev-is\.github\.io/PocketMusic/t/?#[A-Za-z0-9_./~-]+""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Addresses();
 
     [GeneratedRegex("""^https://music\.youtube\.com/watch\?v=([A-Za-z0-9_-]{11})$""")]
@@ -64,7 +68,45 @@ public static partial class ShareLinks
     /// <returns>
     /// The link, or <see langword="null"/> for an address no code is made for.
     /// </returns>
-    public static string? Wrap(string address) => Code(address) is { } code ? Start + code : null;
+    public static string? Wrap(string address) => Wrap(address, null, null);
+
+    /// <summary>
+    /// The link of the site for a track, with its names for the card the other phone opens.
+    /// </summary>
+    /// <param name="address">
+    /// The page of the track (as <see cref="SharedPages"/> gives it) or the address of its file.
+    /// </param>
+    /// <param name="title">
+    /// The title; without it the link carries no names.
+    /// </param>
+    /// <param name="artist">
+    /// The artist, when it is known.
+    /// </param>
+    /// <returns>
+    /// The link, or <see langword="null"/> for an address no code is made for or whose link would be longer than the app reads.
+    /// </returns>
+    public static string? Wrap(string address, string? title, string? artist)
+    {
+        if (Code(address) is not { } code || Start.Length + code.Length > MaxCode)
+            return null;
+        // The fields of a file already name the track; names that make the link too long are left out.
+        if (code[0] == 'f' || Name(title) is not { Length: > 0 } name)
+            return Start + code;
+        var named = Start + code + "~" + Pack(name + "\n" + Name(artist));
+        return named.Length <= MaxCode ? named : Start + code;
+    }
+
+    /// <summary>
+    /// Whether an address belongs to the site of the app. Nothing of the site is downloaded, also when its link cannot be read.
+    /// </summary>
+    /// <param name="link">
+    /// Any address.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for an address of the host of the site.
+    /// </returns>
+    public static bool IsSiteLink(string? link) =>
+        Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && string.Equals(uri.Host, Host, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The address a link of the site carries.
@@ -75,7 +117,18 @@ public static partial class ShareLinks
     /// <returns>
     /// The page of the track or the address of a file of the app, or <see langword="null"/> for anything else.
     /// </returns>
-    public static string? Unwrap(string? link)
+    public static string? Unwrap(string? link) => Read(link)?.Address;
+
+    /// <summary>
+    /// The track a link of the site carries: its address and the names the link brings along.
+    /// </summary>
+    /// <param name="link">
+    /// Any address; a link comes from a message of someone else, so everything in it is checked.
+    /// </param>
+    /// <returns>
+    /// The track, or <see langword="null"/> for anything else. Names that cannot be read are left out, the address stays.
+    /// </returns>
+    public static SharedTrack? Read(string? link)
     {
         if (link is null || link.Length > MaxCode || !Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             !string.Equals(uri.Host, Host, StringComparison.OrdinalIgnoreCase) || uri.AbsolutePath.TrimEnd('/') != PathPrefix)
@@ -86,13 +139,18 @@ public static partial class ShareLinks
         // «Открыть в Pocket Music» of the page of the site hands the code over in «?c=»: an address the browser gives to the app keeps no «#».
         var code = uri.Fragment.Length > 1 ? uri.Fragment[1..]
             : uri.Query.TrimStart('?').Split('&').FirstOrDefault(part => part.StartsWith("c=", StringComparison.Ordinal))?[2..] ?? "";
-        if (code.Length < 2)
+        // A messenger may take the full stop after the link into it: no code ends with one.
+        code = code.TrimEnd('.');
+        var tilde = code.IndexOf('~', StringComparison.Ordinal);
+        var names = tilde < 0 ? null : code[(tilde + 1)..];
+        code = tilde < 0 ? code : code[..tilde];
+        if (code.Length < 2 || names is not null && code[0] == 'f')
         {
             return null;
         }
 
         var rest = code[1..];
-        return code[0] switch
+        var address = code[0] switch
         {
             'y' when YouTubeId(rest) => "https://music.youtube.com/watch?v=" + rest,
             'Y' when YouTubeId(rest) => "https://www.youtube.com/watch?v=" + rest,
@@ -103,6 +161,9 @@ public static partial class ShareLinks
             'f' => File(rest)?.Address,
             _ => null,
         };
+        if (address is null)
+            return null;
+        return names is not null && Names(names) is { } read ? new(address, read.Title, read.Artist) : new(address, null, null);
     }
 
     /// <summary>
@@ -140,23 +201,25 @@ public static partial class ShareLinks
     private static bool YouTubeId(string id) => id.Length == 11 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 
     // The fields of a file one per line (no field of a valid link has a line break), deflated: a path of Cyrillic names takes about a third.
-    private static string Pack(SoulseekLink file)
+    private static string Pack(SoulseekLink file) =>
+        Pack(string.Join('\n', file.User, file.Path, file.Size.ToString(CultureInfo.InvariantCulture), file.Title, file.Artist ?? "", file.Album ?? "",
+            file.DurationMs?.ToString(CultureInfo.InvariantCulture) ?? ""));
+
+    private static string Pack(string text)
     {
-        var fields = string.Join('\n', file.User, file.Path, file.Size.ToString(CultureInfo.InvariantCulture), file.Title, file.Artist ?? "", file.Album ?? "",
-            file.DurationMs?.ToString(CultureInfo.InvariantCulture) ?? "");
         using var packed = new MemoryStream();
         using (var deflate = new DeflateStream(packed, CompressionLevel.SmallestSize, leaveOpen: true))
         {
-            deflate.Write(Encoding.UTF8.GetBytes(fields));
+            deflate.Write(Encoding.UTF8.GetBytes(text));
         }
 
         return Convert.ToBase64String(packed.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    // Read back by the rules of SoulseekLink: what it would not write is no file.
-    private static SoulseekLink? File(string code)
+    // The text of a packed code, or null for anything that is not base64url of deflated UTF-8 within the limit.
+    private static string? Unpack(string code, int limit)
     {
-        if (code.Length == 0 || code.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
+        if (code.Length == 0 || code.Length > MaxCode || code.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
             return null;
 
         try
@@ -164,28 +227,57 @@ public static partial class ShareLinks
             var base64 = code.Replace('-', '+').Replace('_', '/');
             var bytes = Convert.FromBase64String(base64.PadRight(base64.Length + (4 - base64.Length % 4) % 4, '='));
             using var deflate = new DeflateStream(new MemoryStream(bytes), CompressionMode.Decompress);
-            var buffer = new byte[MaxFields + 1];
+            var buffer = new byte[limit + 1];
             var read = 0;
             while (read < buffer.Length && deflate.Read(buffer, read, buffer.Length - read) is > 0 and var count)
                 read += count;
-            if (read > MaxFields)
-                return null;
-
-            var fields = new UTF8Encoding(false, true).GetString(buffer, 0, read).Split('\n');
-            if (fields.Length != 7 || !long.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var size))
-                return null;
-
-            long? duration = fields[6].Length == 0 ? null
-                : long.TryParse(fields[6], NumberStyles.None, CultureInfo.InvariantCulture, out var ms) ? ms : -1;
-            if (duration < 0)
-                return null;
-
-            var file = new SoulseekLink(fields[0], fields[1], size, fields[3], fields[4].Length == 0 ? null : fields[4], fields[5].Length == 0 ? null : fields[5], duration);
-            return SoulseekLink.Parse(file.Address) == file ? file : null;
+            return read > limit ? null : new UTF8Encoding(false, true).GetString(buffer, 0, read);
         }
         catch (Exception exception) when (exception is FormatException or InvalidDataException or DecoderFallbackException or ArgumentException)
         {
             return null;
         }
+    }
+
+    // Read back by the rules of SoulseekLink: what it would not write is no file.
+    private static SoulseekLink? File(string code)
+    {
+        if (Unpack(code, MaxFields)?.Split('\n') is not { Length: 7 } fields ||
+            !long.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var size))
+            return null;
+
+        long? duration = fields[6].Length == 0 ? null
+            : long.TryParse(fields[6], NumberStyles.None, CultureInfo.InvariantCulture, out var ms) ? ms : -1;
+        if (duration < 0)
+            return null;
+
+        try
+        {
+            var file = new SoulseekLink(fields[0], fields[1], size, fields[3], fields[4].Length == 0 ? null : fields[4], fields[5].Length == 0 ? null : fields[5], duration);
+            return SoulseekLink.Parse(file.Address) == file ? file : null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    // A name for the link: one line of plain text, cut to the limit; the app writes nothing it would not read back.
+    private static string Name(string? name)
+    {
+        var spaced = new string((name ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+        var line = string.Join(' ', spaced.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (line.Length <= MaxName)
+            return line;
+        var cut = char.IsHighSurrogate(line[MaxName - 1]) ? MaxName - 1 : MaxName;
+        return line[..cut].TrimEnd();
+    }
+
+    // The title and the artist of a link; names someone else wrote by hand are read only when they are what the app writes.
+    private static (string Title, string? Artist)? Names(string code)
+    {
+        if (Unpack(code, MaxNames)?.Split('\n') is not [var title, var artist] || title.Length == 0 || Name(title) != title || Name(artist) != artist)
+            return null;
+        return (title, artist.Length == 0 ? null : artist);
     }
 }

@@ -1,4 +1,5 @@
 using Avalonia.Headless.NUnit;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Data;
@@ -226,6 +227,39 @@ public sealed class TrackSharingTests
         await intake.OfferAsync("pocketmusic://soulseek?user=x");
         ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
         Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("В тексте нет ссылки"));
+    }
+
+    [AvaloniaTest]
+    public async Task ASharedLinkOpensTheCardOfItsTrackOverTheScreen()
+    {
+        await using var downloads = await DownloadHarness.CreateAsync();
+        var rig = SearchRig.Start(golden: false);
+        await using var shell = rig.Harness;
+        shell.Shell.SelectTab(TabId.Home);
+        var sheets = new SheetPresenter();
+        sheets.Attach(shell.View.Sheets);
+        using var services = new ServiceCollection().AddSingleton(shell.Shell).AddSingleton(sheets).BuildServiceProvider();
+        var intake = new LinkIntake(downloads.Coordinator, shell.Snackbars, services);
+        const string page = "https://music.youtube.com/watch?v=dQw4w9WgXcQ";
+
+        await intake.OpenSharedTrackAsync(ShareLinks.Read(ShareLinks.Wrap(page, "Закрой за мной дверь, я ухожу", "Кино"))!);
+        ShellHarness.PumpUntil(() => shell.View.Sheets.Current is not null);
+        var texts = shell.View.Sheets.Current!.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().Select(t => t.Text ?? "").ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(texts, Does.Contain("Закрой за мной дверь, я ухожу"));
+            Assert.That(texts.Any(text => text.Contains("Кино", StringComparison.Ordinal)), Is.True, string.Join(" | ", texts));
+            Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home), "the card opens over the screen that is shown");
+            Assert.That(rig.Model.Query, Is.Empty);
+        });
+        Assert.That(await downloads.Store.GetAllAsync(), Is.Empty, "nothing is downloaded without a press");
+        shell.View.Sheets.TryCloseTop();
+        ShellHarness.PumpUntil(() => shell.View.Sheets.Current is null);
+
+        // A link sent before the names rode along waits in the search, as before.
+        await intake.OpenSharedTrackAsync(ShareLinks.Read(ShareLinks.Wrap(page))!);
+        ShellHarness.PumpUntil(() => shell.Find<Avalonia.Controls.Button>("DownloadLink") is not null);
+        Assert.That((shell.Shell.SelectedTab.Id, rig.Model.Query, shell.View.Sheets.Current), Is.EqualTo((TabId.Search, page, (DesignSystem.Controls.BottomSheet?)null)));
     }
 
     [AvaloniaTest]

@@ -68,9 +68,15 @@ public sealed partial class ImportIntentFilterTests
     [Test]
     public void LinksOfTheAppAreTakenByTheirOwnSchemeOnly()
     {
-        var own = Filters().Single(f => f.Contains("DataScheme =", StringComparison.Ordinal));
-        Assert.That(own, Does.Contain("ActionView").And.Contain("SoulseekLink.Scheme").And.Contain("DataHost = \"soulseek\""));
+        var own = Filters().Single(f => f.Contains("DataScheme = PocketMusic.Core.Sources.Soulseek.SoulseekLink.Scheme", StringComparison.Ordinal));
+        Assert.That(own, Does.Contain("ActionView").And.Contain("CategoryBrowsable").And.Contain("DataHost = \"soulseek\""));
+        // The page of a shared track on the site hands its link over; the app does not claim the links of the site without the owner.
+        var site = Filters().Single(f => f.Contains("ShareLinks.Host", StringComparison.Ordinal));
+        Assert.That(site, Does.Contain("ActionView").And.Contain("CategoryBrowsable").And.Contain("DataScheme = \"https\"")
+            .And.Contain("DataPathPrefix = PocketMusic.Core.Sharing.ShareLinks.PathPrefix").And.Not.Contain("AutoVerify"));
+        Assert.That((PocketMusic.Core.Sharing.ShareLinks.Host, PocketMusic.Core.Sharing.ShareLinks.PathPrefix), Is.EqualTo(("tsarev-is.github.io", "/PocketMusic/t")));
         Assert.That(_source, Does.Contain("offer: true"), "an opened link shows its card and downloads nothing by itself");
+        Assert.That(_source, Does.Contain("ShareLinks.IsSiteLink(intent.DataString)"), "no address of the site goes to the downloads, even a damaged one");
     }
 
     [Test]

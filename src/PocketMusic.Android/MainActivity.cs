@@ -294,10 +294,11 @@ public class MainActivity : AvaloniaMainActivity
             }
 
             intent.PutExtra(ReceivedExtra, true);
-            // A link of the site of the app is a track someone sent: its card opens in the search, and nothing is downloaded without a press.
-            if (PocketMusic.Core.Sharing.ShareLinks.Unwrap(intent.DataString) is { } carried)
+            // A link of the site of the app is a track someone sent: its card opens, and nothing plays or downloads without a press. A link
+            // of the site that cannot be read is no download either: the search says there is no link in it.
+            if (PocketMusic.Core.Sharing.ShareLinks.IsSiteLink(intent.DataString))
             {
-                _ = ReceiveTextAsync(carried, offer: true);
+                _ = PocketMusic.Core.Sharing.ShareLinks.Read(intent.DataString) is { } carried ? OpenSharedTrackAsync(carried) : ReceiveTextAsync(null, offer: true);
                 return;
             }
 
@@ -416,6 +417,18 @@ public class MainActivity : AvaloniaMainActivity
             if (matcher.Start() > 0 && text[matcher.Start() - 1] is '@' or '/') continue;
             if (matcher.Group() is not { Length: > 0 } address) continue;
             yield return address.Contains("://", StringComparison.Ordinal) ? address : "https://" + address;
+        }
+    }
+
+    private static async Task OpenSharedTrackAsync(PocketMusic.Core.Sharing.SharedTrack track)
+    {
+        try
+        {
+            await MainApplication.Services.GetRequiredService<PocketMusic.Downloads.ILinkIntake>().OpenSharedTrackAsync(track);
+        }
+        catch (Exception exception)
+        {
+            MainApplication.Services.GetRequiredService<ILogger<MainActivity>>().LogError(exception, "Opening the shared track failed.");
         }
     }
 

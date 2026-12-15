@@ -56,7 +56,8 @@ internal static class NetworkTrackMenu
         Action<Artwork, NormalizedCopy>? loadCover = null, Action<SheetHost, NormalizedCopy, List<MenuAction>>? addActions = null,
         string? accountName = null)
     {
-        if (anchor.FindAncestorOfType<SheetHost>() is not { } host)
+        // The card of a shared link opens on the sheets of the shell themselves.
+        if (anchor.FindAncestorOfType<SheetHost>(includeSelf: true) is not { } host)
             return;
         ShowCopy(card.Primary);
 

@@ -191,7 +191,9 @@ public sealed partial class LibraryScreenTests
         h.Pump();
         h.Click(row);
         ShellHarness.PumpUntil(() => h.Share.Shared.Count == 1);
-        Assert.That(h.Share.Shared.Single(), Does.EndWith("\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        var link = h.Share.Shared.Single().Split('\n')[^1];
+        Assert.That(link, Does.StartWith("https://tsarev-is.github.io/PocketMusic/t/#YdQw4w9WgXcQ~"), "the link of the site with the names of the track");
+        Assert.That(PocketMusic.Core.Sharing.ShareLinks.Unwrap(link), Is.EqualTo("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
     }
 
     [AvaloniaTest]

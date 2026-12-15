@@ -285,6 +285,22 @@ public sealed class SoundCloudClientTests
     }
 
     [Test]
+    public async Task ACopyKnownOnlyByItsPage_IsResolvedByThePage()
+    {
+        _rig.Answer("/resolve", "track-downloadable.json");
+        _rig.Web.Route(u => u.Host == SoundCloudClient.ApiHost && u.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal), _ =>
+            FakeWeb.JsonAnswer("{\"url\":\"https://playback.media-streaming.soundcloud.cloud/x/playlist.m3u8\"}"));
+        _rig.Web.Route(u => u.Host == "playback.media-streaming.soundcloud.cloud", _ => new HttpResponseMessage(HttpStatusCode.PartialContent));
+        var card = Core.Sharing.ShareLinks.Read(Core.Sharing.ShareLinks.Wrap("https://soundcloud.com/burial-uk-1/archangel", "Archangel", "Burial"))!.Card()!;
+
+        var item = await new SoundCloudStreamResolver(_rig.Client, _rig.Services).ResolveAsync(card.Primary, CancellationToken.None);
+
+        Assert.That(item.StreamUrl, Does.StartWith("https://playback.media-streaming.soundcloud.cloud/x/"));
+        Assert.That(_rig.Web.Requests.Single(r => r.Uri.AbsolutePath == "/resolve").Uri.Query,
+            Does.Contain(Uri.EscapeDataString("https://soundcloud.com/burial-uk-1/archangel")), "the card of a shared link knows the page, not the number");
+    }
+
+    [Test]
     public async Task AnAddressThatIsRefusedTwice_FailsThePreview()
     {
         _rig.Answer("/tracks/161335611", "track-downloadable.json");

@@ -312,7 +312,8 @@ internal static class OutboundRegistry
                     parts is ["", "playlists", var release] && IsNumber(release) ||
                     parts is ["", "tracks"] && uri.Query.Contains("ids=", StringComparison.Ordinal) ||
                     parts is ["", "search", "users" or "tracks"],
-                OutboundOperation.Preview => IsPreviewPath(parts),
+                // The card of a shared link knows only the page of the track: the preview the owner chose asks SoundCloud for that page.
+                OutboundOperation.Preview => IsPreviewPath(parts) || parts is ["", "resolve"] && uri.Query.Contains("url=", StringComparison.Ordinal),
                 // A download the owner chose: the track (by its ID or by its shared address), the tracks of a shared set, and the stream
                 // of the track; never its original (tracks/{id}/download) and never a preview.
                 OutboundOperation.Download => parts is ["", "tracks", var item] && IsNumber(item) ||

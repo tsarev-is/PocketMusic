@@ -87,7 +87,13 @@ public sealed class SoundCloudStreamResolver(SoundCloudClient client, ExternalSe
     private async Task<(string Address, SoundCloudTranscoding Stream)> ResolveOnceAsync(NormalizedCopy copy, OutboundIntent intent, DateTimeOffset deadline,
         CancellationToken token)
     {
-        var track = SoundCloudParser.Track(await client.GetAsync("tracks/" + Uri.EscapeDataString(copy.Raw.Id), intent, deadline, token).ConfigureAwait(false));
+        // A card of a shared link knows only the page of the track: SoundCloud is asked for the page.
+        var byPage = copy.Raw.PageUrl is not null && !copy.Raw.Id.All(char.IsAsciiDigit);
+        var json = await client.GetAsync(byPage ? "resolve?url=" + Uri.EscapeDataString(copy.Raw.PageUrl!) : "tracks/" + Uri.EscapeDataString(copy.Raw.Id),
+            intent, deadline, token).ConfigureAwait(false);
+        if (byPage && SoundCloudParser.KindOf(json) != "track")
+            throw new SoundCloudException(SoundCloudError.NotFound, "not_track");
+        var track = SoundCloudParser.Track(json);
         if (track.Restriction != SourceRestriction.None || track.BestStream is not { } stream)
             throw new SoundCloudException(SoundCloudError.NotFound, "restricted");
         var address = await client.StreamAsync(track, stream, intent, deadline, token).ConfigureAwait(false);

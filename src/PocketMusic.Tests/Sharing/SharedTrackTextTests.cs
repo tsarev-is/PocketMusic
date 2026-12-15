@@ -1,4 +1,7 @@
+using System.IO.Compression;
+using System.Text;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sharing;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.Imports;
@@ -39,8 +42,9 @@ public sealed class SharedTrackTextTests
     public void TheReceiverFindsTheOneCopyOfThePage(string page, string source, string? id)
     {
         var text = SharedTrackText.Build(new("Scream & Shout www.upload-site.com/mp3", "will.i.am, Britney Spears", page, null, TrackShareBlock.None), Hint)!;
-        Assert.That(text, Is.EqualTo("will.i.am, Britney Spears - Scream & Shout\n" + ShareLinks.Wrap(page)));
-        Assert.That(text.Split('\n')[1], Does.Match("^https://tsarev-is\\.github\\.io/PocketMusic/t/#[A-Za-z0-9_./-]{2,80}$"), "a short link a messenger opens whole");
+        Assert.That(text, Is.EqualTo("will.i.am, Britney Spears - Scream & Shout\n" + ShareLinks.Wrap(page, "Scream & Shout", "will.i.am, Britney Spears")));
+        Assert.That(text.Split('\n')[1], Does.Match("^https://tsarev-is\\.github\\.io/PocketMusic/t/#[A-Za-z0-9_./-]{2,80}~[A-Za-z0-9_-]{8,80}$"), "a short link a messenger opens whole");
+        Assert.That(ShareLinks.Read(text.Split('\n')[1]), Is.EqualTo(new SharedTrack(page, "Scream & Shout", "will.i.am, Britney Spears")), "the names leave the address out");
 
         // The system search of web addresses takes the artist for a site: its answer is not used when the text has an address of its own.
         var shared = ShareIntake.LinkText(text, _ => ["https://will.i.am", page]);
@@ -144,6 +148,155 @@ public sealed class SharedTrackTextTests
             Assert.That(ShareLinks.Unwrap(ShareLinks.Wrap("https://api.soundcloud.com/tracks/42")), Is.EqualTo("https://api.soundcloud.com/tracks/42"));
             Assert.That(ShareLinks.Unwrap(ShareLinks.Wrap("https://artist.bandcamp.com/track/single")), Is.EqualTo("https://artist.bandcamp.com/track/single"));
         });
+    }
+
+    [TestCase("https://music.youtube.com/watch?v=dQw4w9WgXcQ", "Закрой за мной дверь, я ухожу", "Кино")]
+    [TestCase("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Song", null)]
+    [TestCase("https://soundcloud.com/artist/song", "Rock & Roll ~ Live", "AC/DC")]
+    [TestCase("https://api.soundcloud.com/tracks/42", "Ёлка", "")]
+    [TestCase("https://artist.bandcamp.com/track/first-light#pocketmusic=12.101.103", "First Light", "Artist & Friends")]
+    public void TheNamesOfATrackRideWithItsLink(string page, string title, string? artist)
+    {
+        var link = ShareLinks.Wrap(page, title, artist)!;
+        var shared = new SharedTrack(page, title, string.IsNullOrEmpty(artist) ? null : artist);
+        Assert.Multiple(() =>
+        {
+            Assert.That(link, Does.Match("^https://tsarev-is\\.github\\.io/PocketMusic/t/#[A-Za-z0-9_./-]+~[A-Za-z0-9_-]+$"));
+            Assert.That(ShareLinks.Read(link), Is.EqualTo(shared));
+            Assert.That(ShareLinks.Unwrap(link), Is.EqualTo(page));
+            Assert.That(ShareLinks.Read(link.Replace("/t/#", "/t/?c=", StringComparison.Ordinal)), Is.EqualTo(shared), "from the button of the site");
+            Assert.That(DownloadLinks.Extract($"Кино - {title} {link}.").Single().Url, Is.EqualTo(page), "the full stop and the names are no part of the address");
+            Assert.That(ShareLinks.UnwrapAll($"слушай ({link})."), Is.EqualTo($"слушай ({page})."));
+        });
+    }
+
+    [Test]
+    public void ALinkWithoutNamesOrWithOddOnesStillCarriesItsTrack()
+    {
+        const string page = "https://music.youtube.com/watch?v=dQw4w9WgXcQ";
+        var link = ShareLinks.Wrap(page)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(link, Is.EqualTo("https://tsarev-is.github.io/PocketMusic/t/#ydQw4w9WgXcQ"), "the links sent before keep their form");
+            Assert.That(ShareLinks.Read(link), Is.EqualTo(new SharedTrack(page, null, null)));
+            Assert.That(ShareLinks.Wrap(page, " ", "Artist"), Is.EqualTo(link), "no title, no names");
+            Assert.That(ShareLinks.Read(ShareLinks.Wrap(page, "a\nb\u0001c", "x\u2028y")), Is.EqualTo(new SharedTrack(page, "a b c", "x y")), "one line each");
+            Assert.That(ShareLinks.Read(ShareLinks.Wrap(page, new string('a', 400) + "🎵", null))!.Title, Is.EqualTo(new string('a', 300)));
+            Assert.That(ShareLinks.Wrap(File.Address, "Other", "Names"), Does.Not.Contain("~"), "the fields of a file name the track");
+        });
+    }
+
+    [TestCase("")]
+    [TestCase("%41AAA")]
+    [TestCase("AAAA")]
+    [TestCase("~")]
+    public void NamesThatCannotBeReadAreLeftOut(string names)
+    {
+        Assert.That(ShareLinks.Read("https://tsarev-is.github.io/PocketMusic/t/#ydQw4w9WgXcQ~" + names),
+            Is.EqualTo(new SharedTrack("https://music.youtube.com/watch?v=dQw4w9WgXcQ", null, null)));
+    }
+
+    [TestCase("a\nb\nc")]
+    [TestCase("\nArtist")]
+    [TestCase("Title")]
+    [TestCase(" Title\nArtist")]
+    [TestCase("Ti\u0001tle\nArtist")]
+    [TestCase("Title\nArt\rist")]
+    public void NamesTheAppWouldNotWriteAreLeftOut(string names)
+    {
+        Assert.That(ShareLinks.Read("https://tsarev-is.github.io/PocketMusic/t/#ydQw4w9WgXcQ~" + Packed(names))!.Title, Is.Null);
+        Assert.That(ShareLinks.Read("https://tsarev-is.github.io/PocketMusic/t/#ydQw4w9WgXcQ~" + Packed("Title\nArtist"))!.Title, Is.EqualTo("Title"));
+    }
+
+    [Test]
+    public void LongNamesAndNamesOfAFileAreRefused()
+    {
+        var huge = Packed(new string('a', 100_000) + "\nArtist");
+        Assert.That(huge.Length, Is.LessThan(4_000), "deflate packs it small");
+        Assert.That(ShareLinks.Read("https://tsarev-is.github.io/PocketMusic/t/#ydQw4w9WgXcQ~" + huge)!.Title, Is.Null, "inflated only up to the limit");
+        Assert.That(ShareLinks.Read("https://tsarev-is.github.io/PocketMusic/t/#ydQw4w9WgXcQ~" + Packed(new string('a', 301) + "\n"))!.Title, Is.Null);
+        var file = ShareLinks.Wrap(File.Address)!;
+        Assert.That(ShareLinks.Read(file + "~" + Packed("Title\nArtist")), Is.Null, "the app never writes names after a file");
+        Assert.That(ShareLinks.Read("https://tsarev-is.github.io/PocketMusic/t/#~" + Packed("Title\nArtist")), Is.Null);
+        Assert.That(ShareLinks.Read("https://tsarev-is.github.io/PocketMusic/t/#xdQw4w9WgXcQ~" + Packed("Title\nArtist")), Is.Null);
+    }
+
+    [Test]
+    public void TheCardOfALinkIsTheCopyItNames()
+    {
+        TrackCard Card(string page) => ShareLinks.Read(ShareLinks.Wrap(page, "First Light", "Artist"))!.Card()!;
+
+        var music = Card("https://music.youtube.com/watch?v=dQw4w9WgXcQ");
+        var video = Card("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        var number = Card("https://api.soundcloud.com/tracks/42");
+        var soundCloud = Card("https://soundcloud.com/artist/first-light");
+        var bandcamp = Card("https://artist.bandcamp.com/track/first-light#pocketmusic=12.101.103");
+        Assert.Multiple(() =>
+        {
+            Assert.That((music.Primary.Title, music.Primary.Artists.Single(), music.Owned), Is.EqualTo(("First Light", "Artist", OwnedMark.None)));
+            Assert.That((music.Primary.Ref, music.Primary.Raw.ThumbnailUrl), Is.EqualTo(("YouTubeMusic:dQw4w9WgXcQ", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg")));
+            Assert.That(NetworkDownloads.Track(music.Primary).Item.Url, Is.EqualTo("https://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+            Assert.That((video.Primary.Ref, NetworkDownloads.Track(video.Primary).Item.Url), Is.EqualTo(("YouTubeMusic:dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")));
+            Assert.That((number.Primary.Ref, NetworkDownloads.Track(number.Primary).Item.Url), Is.EqualTo(("SoundCloud:42", "https://api.soundcloud.com/tracks/42")));
+            Assert.That((soundCloud.Primary.Raw.PageUrl, NetworkDownloads.Track(soundCloud.Primary).Item.Url),
+                Is.EqualTo(("https://soundcloud.com/artist/first-light", "https://soundcloud.com/artist/first-light")));
+            var request = NetworkDownloads.Track(bandcamp.Primary).Item;
+            Assert.That((bandcamp.Primary.Ref, request.Url, request.Link!.BandId, request.Link.ReleaseId),
+                Is.EqualTo(("Bandcamp:101", "https://artist.bandcamp.com/track/first-light", "12", "103")));
+            Assert.That(new[] { music, video, number, soundCloud, bandcamp }.All(card => PocketMusic.Search.NetworkSearchActions.CanDownload(card.Primary)), Is.True);
+
+            Assert.That(new SharedTrack("https://artist.bandcamp.com/track/first-light", "First Light", null).Card(), Is.Null, "without the IDs Bandcamp gives no download");
+            Assert.That(new SharedTrack("https://music.youtube.com/watch?v=dQw4w9WgXcQ", null, null).Card(), Is.Null, "a link without names");
+            Assert.That(new SharedTrack(File.Address, File.Title, File.Artist).Card(), Is.Null, "a file of another phone");
+            Assert.That(ShareLinks.Read(ShareLinks.Wrap("https://music.youtube.com/watch?v=dQw4w9WgXcQ", "Song (Official Video)", null))!.Card()!.Primary.Title,
+                Is.EqualTo(ResultNormalizer.Normalize(new(RawKind.Track, "YouTubeMusic", "x", "Song (Official Video)", [], null, null, 0.2)).Title),
+                "the title is cleaned as in the search");
+        });
+    }
+
+    [Test]
+    public void AnAddressOfTheSiteIsNeverADownload()
+    {
+        var link = ShareLinks.Wrap("https://music.youtube.com/watch?v=dQw4w9WgXcQ", "Song", "Artist")!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(ShareLinks.Read(link + "."), Is.EqualTo(ShareLinks.Read(link)), "the full stop a messenger took into the link");
+            Assert.That(ShareLinks.Unwrap(ShareLinks.Wrap(File.Address) + "."), Is.EqualTo(File.Address));
+            Assert.That(ShareLinks.IsSiteLink(link), Is.True);
+            Assert.That(ShareLinks.IsSiteLink("http://TSAREV-IS.github.io/PocketMusic/t/#xbad"), Is.True);
+            Assert.That(ShareLinks.IsSiteLink("https://tsarev-is.github.io.evil.com/PocketMusic/t/#ydQw4w9WgXcQ"), Is.False);
+            Assert.That(ShareLinks.IsSiteLink("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), Is.False);
+            Assert.That(DownloadLinks.Extract("https://tsarev-is.github.io/PocketMusic/t/#xbad and tsarev-is.github.io/PocketMusic/"), Is.Empty,
+                "a damaged link of the site is no page to download");
+            Assert.That(DownloadLinks.Extract("слушай " + link + "!").Single().Url, Is.EqualTo("https://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+        });
+    }
+
+    [Test]
+    public void TheLongestFileStillMakesALinkTheAppReads()
+    {
+        // Two bytes of UTF-8 for every character, picked at random: what deflate packs worst within the limits of a link of a file.
+        var random = new Random(7);
+        string Text(int length) => new(Enumerable.Range(0, length).Select(_ => (char)random.Next(0x400, 0x800)).ToArray());
+        SoulseekLink? file = null;
+        for (var length = 1_400; file is null && length > 0; length -= 50)
+        {
+            var candidate = new SoulseekLink(Text(100), @"Library\" + Text(length) + ".mp3", 4_000_000_000, Text(300), Text(300), Text(300), 86_399_999);
+            file = SoulseekLink.Parse(candidate.Address) == candidate ? candidate : null;
+        }
+
+        Assert.That(file, Is.Not.Null);
+        var link = ShareLinks.Wrap(file!.Address, "Title", "Artist");
+        Assert.That(link is null || link.Length <= 4_000 && ShareLinks.Unwrap(link) == file.Address, Is.True, "a link is either readable or not written");
+        Assert.That(SharedTrackText.Build(new(file.Title, file.Artist, null, file, TrackShareBlock.None), Hint), Does.EndWith(link ?? file.Address));
+    }
+
+    private static string Packed(string text)
+    {
+        using var packed = new MemoryStream();
+        using (var deflate = new DeflateStream(packed, CompressionLevel.SmallestSize, leaveOpen: true))
+            deflate.Write(Encoding.UTF8.GetBytes(text));
+        return Convert.ToBase64String(packed.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
     [Test]

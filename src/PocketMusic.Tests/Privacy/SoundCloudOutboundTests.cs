@@ -27,6 +27,7 @@ public sealed class SoundCloudOutboundTests
     [TestCase(OutboundOperation.Preview, "https://api-v2.soundcloud.com/media/soundcloud:tracks:161335611/823dd562-0fc0-4dad-a9d5-d856c1810218/stream/hls?track_authorization=x")]
     [TestCase(OutboundOperation.Preview, "https://playback.media-streaming.soundcloud.cloud/x/aac_160k/y/playlist.m3u8?expires=1")]
     [TestCase(OutboundOperation.Preview, "https://cf-hls-media.sndcdn.com/playlist/x.128.mp3/playlist.m3u8")]
+    [TestCase(OutboundOperation.Preview, "https://api-v2.soundcloud.com/resolve?url=https%3A%2F%2Fsoundcloud.com%2Fartist%2Fsong")]
     public void AllowedOperation(OutboundOperation operation, string url)
     {
         Assert.That(OutboundRegistry.HttpProvider(operation, new Uri(url), HttpMethod.Get, redirect: false), Is.EqualTo(OutboundProvider.SoundCloud));
