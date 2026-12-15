@@ -128,6 +128,11 @@
     <Style Selector="Button.chip:not(.selected):not(.primary)">
         <Setter Property="Background" Value="{DynamicResource ChipBackground}" />
     </Style>
+    <!-- A thin outline keeps the edge of a chip or a quiet button over any backdrop, a light cover color included. -->
+    <Style Selector="Button.chip:not(.selected):not(.primary), Button.secondary:not(.primary):not(.selected)">
+        <Setter Property="BorderBrush" Value="{DynamicResource Control.Outline}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
     <!-- On a sheet the outline tells the control from the surface, and the fill stays quiet. -->
     <Style Selector="c|BottomSheet Button.chip:not(.selected):not(.primary), c|BottomSheet Button.secondary:not(.primary):not(.selected)">
         <Setter Property="BorderBrush" Value="{DynamicResource Surface.OnSheet.Border}" />

@@ -7,6 +7,8 @@
     <SolidColorBrush x:Key="Surface.OnSheet" Color="#2B303B" />
     <SolidColorBrush x:Key="Surface.OnSheet.Pressed" Color="#3A404D" />
     <SolidColorBrush x:Key="Surface.OnSheet.Border" Color="#686F7C" />
+    <!-- The edge of a chip or a quiet button on a page: seen over any backdrop, but no frame. -->
+    <SolidColorBrush x:Key="Control.Outline" Color="#2EFFFFFF" />
     <StaticResource x:Key="ChipBackground" ResourceKey="Surface2" />
     <StaticResource x:Key="SecondaryButtonBackground" ResourceKey="Surface2" />
     <SolidColorBrush x:Key="Surface3" Color="#262A33" />
