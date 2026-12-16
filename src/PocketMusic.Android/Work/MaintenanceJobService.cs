@@ -144,7 +144,7 @@ public class MaintenanceJobService : JobService
             }
             else if (EditionScheduler.IsJob(parameters.JobId))
             {
-                editionsMade = await EditionScheduler.RunAsync(parameters.JobId, services, cancellation.Token).ConfigureAwait(false);
+                editionsMade = await EditionScheduler.RunAsync(parameters.JobId, this, services, cancellation.Token).ConfigureAwait(false);
             }
             else if (parameters.JobId == RecapScheduler.JobId)
             {

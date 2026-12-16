@@ -338,11 +338,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// <param name="replace">
     /// Whether the edition of this day gives way to the new one, unless that one is empty.
     /// </param>
+    /// <param name="published">
+    /// Gets the numbers of the editions written, or <see langword="null"/>.
+    /// </param>
     /// <returns>
     /// <see langword="false"/> when the list already has an edition of this day or a later one, and it is no provisional one that still
     /// waits for its hour.
     /// </returns>
-    internal async Task<bool> PublishAsync(IReadOnlyList<EditionDraft> drafts, CancellationToken cancellationToken = default, bool replace = false)
+    internal async Task<bool> PublishAsync(IReadOnlyList<EditionDraft> drafts, CancellationToken cancellationToken = default, bool replace = false,
+        ICollection<long>? published = null)
     {
         if (drafts.Count == 0)
         {
@@ -350,8 +354,10 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         }
 
         await ReadyAsync(cancellationToken).ConfigureAwait(false);
+        var issues = new List<long>();
         var written = await writer.ExecuteAsync(c =>
         {
+            issues.Clear();
             var (list, at) = (drafts[0].List, drafts[0].At);
             if (replace)
             {
@@ -380,7 +386,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
             foreach (var draft in drafts)
             {
-                Write(c, draft, now);
+                issues.Add(Write(c, draft, now));
             }
 
             if (drafts.Any(d => d.Facet is not null && d.Rows.Count > 0))
@@ -393,6 +399,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         }, cancellationToken).ConfigureAwait(false);
         if (written)
         {
+            foreach (var issue in issues)
+            {
+                published?.Add(issue);
+            }
+
             Changed?.Invoke();
         }
 
@@ -540,7 +551,8 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         }
     }
 
-    private void Write(SqliteConnection connection, EditionDraft draft, long now)
+    // The number of the edition.
+    private long Write(SqliteConnection connection, EditionDraft draft, long now)
     {
         var visible = draft.At;
         long? playlist = null;
@@ -595,6 +607,8 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
                     ("@playlist", playlist), ("@pos", i), ("@track", row.Entry.TrackId), ("@now", now), ("@reason", row.Entry.Reason?.ToJson()), ("@score", row.Entry.ScoreJson()));
             }
         }
+
+        return issue;
     }
 
     // Older editions stay as their tracks and reasons: they feed the rule of four weeks and «Прошлый выпуск».

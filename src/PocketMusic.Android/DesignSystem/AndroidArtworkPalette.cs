@@ -59,7 +59,7 @@ internal sealed class AndroidArtworkPalette(ILogger<AndroidArtworkPalette> logge
 
         // The colours are read once and let go at once: wrappers left to the collector make the next collection of the .NET heap wait for
         // a collection of the Java heap, at the start of every track.
-        var colours = palette!.Swatches;
+        var colours = palette!.Swatches ?? [];
         Palette.Swatch?[] named = [palette.VibrantSwatch, palette.MutedSwatch, palette.DominantSwatch];
         Palette.Swatch[] all = [.. colours];
         try

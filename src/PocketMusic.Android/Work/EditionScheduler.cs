@@ -17,10 +17,11 @@ namespace PocketMusic.Android.Work;
 
 /// <summary>
 /// The night jobs of the generated lists in <see cref="MaintenanceJobService"/>. The editions are made on the charger or while the phone is
-/// idle, whichever comes first after three in the morning: two jobs with one condition each, and the one that runs takes the other away. The
-/// feed of new releases and, without a sound model, the shelf «Можно скачать» have a job of their own on an unmetered network. With a model the
-/// shelf works from midnight on in two jobs of its own, on the charger or while the phone is idle. «Сейчас подходит» has a job before each of its
-/// hours. Each job runs once and is armed again under its second number (<see cref="EditionJobs"/>).
+/// idle, whichever comes first after three in the morning: two jobs with one condition each, and the one that runs takes the other away. When it
+/// has made new editions, the same run receives their tracks from the network into the stock. The feed of new releases and, without a sound
+/// model, the shelf «Можно скачать» have a job of their own on an unmetered network. With a model the shelf works from midnight on in two jobs
+/// of its own, on the charger or while the phone is idle. «Сейчас подходит» has a job before each of its hours. Each job runs once and is armed
+/// again under its second number (<see cref="EditionJobs"/>).
 /// </summary>
 internal static class EditionScheduler
 {
@@ -133,6 +134,9 @@ internal static class EditionScheduler
     /// <param name="jobId">
     /// The job.
     /// </param>
+    /// <param name="context">
+    /// The job service.
+    /// </param>
     /// <param name="services">
     /// The services.
     /// </param>
@@ -142,8 +146,10 @@ internal static class EditionScheduler
     /// <returns>
     /// Whether the work of the night is done; the jobs are armed again by the caller.
     /// </returns>
-    internal static async Task<bool> RunAsync(int jobId, IServiceProvider services, CancellationToken token)
+    internal static async Task<bool> RunAsync(int jobId, Context context, IServiceProvider services, CancellationToken token)
     {
+        var clock = services.GetRequiredService<TimeProvider>();
+        var started = clock.GetTimestamp();
         if (!await IsReadyAsync(services, token).ConfigureAwait(false))
             return false;
 
@@ -171,7 +177,9 @@ internal static class EditionScheduler
         {
             // This job runs every night, whatever the owner allows: the pool gets old also when nothing fills it.
             await services.GetRequiredService<NetworkPoolJob>().ExpireAsync(token).ConfigureAwait(false);
-            await editions.RunDueAsync(ahead: true, token).ConfigureAwait(false);
+            var published = new List<long>();
+            if (await editions.RunDueAsync(ahead: true, published, token).ConfigureAwait(false) > 0 && published.Count > 0)
+                await FollowWithStockAsync(jobId, context, services, started, published, token).ConfigureAwait(false);
             return true;
         }
 
@@ -185,6 +193,21 @@ internal static class EditionScheduler
         if (shelf == GraphRefreshOutcome.Deferred)
             services.GetRequiredService<ILogger<MaintenanceJobService>>().LogInformation("The search for candidates goes on the next night.");
         return shelf != GraphRefreshOutcome.Deferred && await PoolAsync(services, token).ConfigureAwait(false);
+    }
+
+    // The new mixes are worth little in the morning when their tracks from the network still have to be found: the stock receives them now,
+    // while the phone may still be on the charger and awake. The editions are made whatever becomes of that.
+    private static async Task FollowWithStockAsync(int jobId, Context context, IServiceProvider services, long started, IReadOnlyCollection<long> published,
+        CancellationToken token)
+    {
+        try
+        {
+            await NetworkStockScheduler.FollowEditionsAsync(context, services, jobId, started, published, token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && !token.IsCancellationRequested)
+        {
+            services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning("The tracks of the new editions were not received ({ErrorType}).", exception.GetType().Name);
+        }
     }
 
     // The tracks outside the collection for the radio and the mixes. What does not fit into this night goes on the next one.

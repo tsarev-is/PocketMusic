@@ -183,6 +183,36 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task AStreamRequestHearsThatTheExtractorHasItOnlyWhenItsProcessStarts()
+    {
+        var launch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.BeforeLaunch = () => launch.Task;
+        var launched = 0;
+        var intent = OutboundIntent.NetworkTrack("YouTubeMusic:x", wifiOnly: false, Guid.NewGuid(), launched: () => Interlocked.Increment(ref launched));
+        var runtime = CreateRuntime();
+
+        var run = Task.Run(async () =>
+        {
+            await foreach (var _ in runtime.RunAsync(intent, OutboundProvider.YouTubeMusic, ["--simulate"], _root, BundledId)) { }
+        });
+        await Task.Delay(100);
+        Assert.That(launched, Is.Zero, "a request that waits has done nothing yet");
+
+        launch.SetResult();
+        await run;
+        Assert.That(launched, Is.EqualTo(1));
+
+        // A process that does not start has done nothing either.
+        _host.BeforeLaunch = null;
+        _host.Failure = "cannot-spawn";
+        Assert.That(async () =>
+        {
+            await foreach (var _ in runtime.RunAsync(intent, OutboundProvider.YouTubeMusic, ["--simulate"], _root, BundledId)) { }
+        }, Throws.Exception);
+        Assert.That(launched, Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task AnInteractiveExtractionTakesTheNextTurnWhileBackgroundOnesWaitAndNoneIsLost()
     {
         // The night fills the pool: one extraction runs, the next ones wait for their pace.
@@ -1302,7 +1332,7 @@ public sealed class ExtractorRuntimeTests
 
         public async Task<int> RunAsync(string directory, bool compiled, IReadOnlyList<string> args, string stagingDir,
             Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-            Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false)
+            Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null)
         {
             Resident.Add(resident);
             if (BeforeLaunch is not null)
@@ -1314,6 +1344,7 @@ public sealed class ExtractorRuntimeTests
             if (Failure == "cannot-spawn")
                 throw new IOException("Python could not start.");
 
+            started?.Invoke();
             if (RunHook is not null)
                 await RunHook(run, cancellationToken);
 

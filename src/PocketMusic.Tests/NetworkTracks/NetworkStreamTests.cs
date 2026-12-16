@@ -98,10 +98,10 @@ public sealed class NetworkStreamTests
     }
 
     [Test]
-    public async Task APressOnATrackAskedForInTheBackgroundAsksAgainAsTheOwner()
+    public async Task APressOnATrackTheStockAsksForAsksAgainAsTheOwner()
     {
         _source.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _playback.Follow(null, First);
+        var ahead = _streams.FindAheadAsync(First, TimeSpan.FromMinutes(2), CancellationToken.None);
         for (var i = 0; i < 200 && _source.Asked.Count == 0; i++)
             await Task.Delay(5);
 
@@ -110,9 +110,118 @@ public sealed class NetworkStreamTests
         Assert.That(_source.Stopped.Task.Wait(1000), Is.True, "the background request gave way");
         _source.Gate.SetResult();
         var stream = await pressed;
-        await _playback.Pending;
+        Assert.That(await ahead, Is.True, "the stock gets the address of the press");
         Assert.That(_source.Interactive, Is.EqualTo(new[] { false, true }), "the press does not wait behind the background request");
         Assert.That(stream.Url, Does.Contain("n=2"));
+    }
+
+    [Test]
+    public async Task APressOnTheNextTrackGoesOnWithTheRequestForItsAddressInsteadOfBeginningAnew()
+    {
+        _source.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _playback.Follow(null, First);
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(30));
+
+        var pressed = _streams.GetAsync(First);
+        // Past the time of the request of the player: it has the time of a request of the owner from the press on.
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(20));
+        _source.Gate.SetResult();
+        var stream = await pressed;
+        await _playback.Pending;
+
+        Assert.That(_source.Stopped.Task.IsCompleted, Is.False, "what yt-dlp has done is not thrown away");
+        Assert.That((_source.Asked.Count, _source.Interactive), Is.EqualTo((1, new[] { false })));
+        Assert.That(stream.Url, Does.Contain("n=1"));
+    }
+
+    [TestCase("probe")]
+    [TestCase("queue")]
+    public async Task APressOnTheNextTrackThatTheExtractorHasNotTakenYetAsksAgainAsTheOwner(string where)
+    {
+        // The direct request hangs, or the request waits for the extractor.
+        if (where == "probe")
+            _source.Probe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        else
+            _source.Queue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _playback.Follow(null, First);
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+
+        var pressed = _streams.GetAsync(First);
+
+        Assert.That(_source.Stopped.Task.Wait(1000), Is.True, "the request gave way");
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(2).After(2000, 10));
+        // The direct request of the owner gives up after three seconds, and yt-dlp finds the address.
+        if (where == "probe")
+            _rig.Library.Time.Advance(YouTubeStreamResolver.FastPatience);
+        var stream = await pressed.WaitAsync(TimeSpan.FromSeconds(5));
+        await _playback.Pending;
+
+        Assert.That(_source.Interactive, Is.EqualTo(new[] { false, true }));
+        Assert.That(stream.Url, Does.Contain("n=2"));
+    }
+
+    [Test]
+    public async Task APressLongAfterAMenuAskedForTheAddressHasTheWholeTimeOfThePlayer()
+    {
+        _source.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _playback.Intend(First);
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(35));
+
+        var pressed = _streams.GetAsync(First);
+        // Past the forty seconds of the request of the menu, within the thirty of the player.
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(25));
+        await Task.Delay(50);
+        Assert.That(pressed.IsCompleted, Is.False, "the request goes on");
+        _source.Gate.SetResult();
+        var stream = await pressed;
+
+        Assert.That((_source.Asked.Count, _source.Stopped.Task.IsCompleted), Is.EqualTo((1, false)));
+        Assert.That(stream.Url, Does.Contain("n=1"));
+    }
+
+    [Test]
+    public async Task TheStockStopsWaitingAtItsEndAndLeavesTheRequestOfThePlayerAlone()
+    {
+        _source.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pressed = _streams.GetAsync(First);
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+        using var end = new CancellationTokenSource();
+
+        var stock = _streams.FindAheadAsync(First, TimeSpan.FromMinutes(2), end.Token);
+        await end.CancelAsync();
+
+        Assert.That(async () => await stock.WaitAsync(TimeSpan.FromSeconds(1)), Throws.InstanceOf<OperationCanceledException>(), "at once");
+        await Task.Delay(50);
+        Assert.That(_source.Stopped.Task.IsCompleted, Is.False, "the player's request goes on");
+        _source.Gate.SetResult();
+        Assert.That((await pressed).Url, Does.Contain("n=1"));
+
+        // A request the stock began itself ends with it.
+        _source.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var again = new CancellationTokenSource();
+        var own = _streams.FindAheadAsync(Second, TimeSpan.FromMinutes(2), again.Token);
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(2).After(2000, 10));
+        await again.CancelAsync();
+        Assert.That(async () => await own.WaitAsync(TimeSpan.FromSeconds(1)), Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(_source.Stopped.Task.Wait(1000), Is.True);
+    }
+
+    [Test]
+    public async Task AnAddressOfTheNextTrackThatOnlyTakesTooLongLeavesItInTheQueue()
+    {
+        _source.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lost = new List<string>();
+        _playback.Unavailable += lost.Add;
+        _playback.Follow(null, First);
+        Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+
+        _rig.Library.Time.Advance(NetworkStreamResolver.Ahead + TimeSpan.FromMilliseconds(1));
+        await _playback.Pending;
+
+        Assert.That(_source.Stopped.Task.IsCompleted, Is.True, "the request ended");
+        Assert.That((lost.Count, _playback.CanPlay(First)), Is.EqualTo((0, true)), "the player asks again in its turn");
     }
 
     [Test]
@@ -183,13 +292,17 @@ public sealed class NetworkStreamTests
     }
 
     [Test]
-    public async Task TwoThatWaitForATrackAskOnceAndNoOneWaitsLongerThanTenSeconds()
+    public async Task TwoThatWaitForATrackAskOnceAndNoOneWaitsLongerThanThirtySeconds()
     {
         _source.Gate = new TaskCompletionSource();
         var (one, two) = (_streams.GetAsync(First), _streams.GetAsync(First));
         await Task.Delay(50);
 
-        _rig.Library.Time.Advance(NetworkStreamResolver.Patience + TimeSpan.FromMilliseconds(1));
+        // yt-dlp takes ten to twenty seconds on a phone for an address.
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(20));
+        await Task.Delay(50);
+        Assert.That((one.IsCompleted, two.IsCompleted), Is.EqualTo((false, false)));
+        _rig.Library.Time.Advance(NetworkStreamResolver.FirstPatience - TimeSpan.FromSeconds(20) + TimeSpan.FromMilliseconds(1));
 
         Assert.That(async () => await one, Throws.TypeOf<NetworkStreamException>());
         Assert.That(async () => await two, Throws.TypeOf<NetworkStreamException>());
@@ -206,9 +319,8 @@ public sealed class NetworkStreamTests
         _playback.Unavailable += lost.Add;
         _playback.Follow(null, First);
         Assert.That(() => _source.Asked.Count, Is.EqualTo(1).After(2000, 10));
+        // The request of the next track becomes the owner's one.
         var waiting = _streams.GetAsync(First);
-        // The request of the player takes the place of the one in the background.
-        Assert.That(() => _source.Asked.Count, Is.EqualTo(2).After(2000, 10));
 
         _rig.Network.Set(refusal);
 
@@ -261,18 +373,25 @@ public sealed class NetworkStreamTests
     }
 
     [Test]
-    public void ASilentStreamHasTenSecondsForEverythingAndOneOtherAddress()
+    public void ASilentStreamHasThirtySecondsBeforeItsFirstBytesAndTenAfterThemForEverythingAndOneOtherAddress()
     {
         var time = _rig.Library.Time;
         var stall = new NetworkStreamStall(time);
-        Assert.That(stall.Stalled(), Is.EqualTo(TimeSpan.FromSeconds(10)));
-        time.Advance(TimeSpan.FromSeconds(8));
+        Assert.That(stall.Stalled(), Is.EqualTo(TimeSpan.FromSeconds(30)), "its first address may have to be found");
+        time.Advance(TimeSpan.FromSeconds(28));
         Assert.That((stall.Stalled(), stall.Renew(), stall.Renew()), Is.EqualTo((TimeSpan.FromSeconds(2), true, false)), "a second request has what the first one left");
         time.Advance(TimeSpan.FromSeconds(2));
         Assert.That(stall.Stalled(), Is.EqualTo(TimeSpan.Zero));
 
         stall.GoesOn();
-        Assert.That((stall.Stalled(TimeSpan.FromSeconds(5)), stall.Renew()), Is.EqualTo((TimeSpan.FromSeconds(5), true)), "a read that hung for five seconds counts with them");
+        Assert.That((stall.Stalled(TimeSpan.FromSeconds(5)), stall.Renew()), Is.EqualTo((TimeSpan.FromSeconds(5), true)), "once bytes came: ten seconds, and a read that hung for five counts with them");
+        time.Advance(TimeSpan.FromSeconds(5));
+        Assert.That(stall.Stalled(), Is.EqualTo(TimeSpan.Zero));
+
+        // A beginning that sounds from the cache, then a part that is not here: the stream has begun.
+        var cached = new NetworkStreamStall(time);
+        cached.Began();
+        Assert.That((cached.Stalled(), cached.Renew(), cached.Renew()), Is.EqualTo((TimeSpan.FromSeconds(10), true, false)), "its address was not asked for yet: once");
     }
 
     [Test]
@@ -432,6 +551,16 @@ public sealed class NetworkStreamTests
 
         internal TaskCompletionSource? Gate { get; set; }
 
+        /// <summary>
+        /// The direct request before yt-dlp: it ends by its own time when nothing completes it.
+        /// </summary>
+        internal TaskCompletionSource? Probe { get; set; }
+
+        /// <summary>
+        /// The turn of the extractor a request without a press waits for.
+        /// </summary>
+        internal TaskCompletionSource? Queue { get; set; }
+
         internal bool Fails { get; set; }
 
         internal string Format { get; set; } = "251";
@@ -447,12 +576,41 @@ public sealed class NetworkStreamTests
 
         public async Task<PreviewItem> ResolveAsync(NormalizedCopy copy, OutboundIntent intent, string selector, CancellationToken token, string? known = null)
         {
+            if (Probe is null && Queue is null)
+            {
+                intent.Launched?.Invoke();
+            }
+
             Asked.Add(copy.Ref);
             Selectors.Add(selector);
             Interactive.Add(intent.Interactive);
+            // Kept for the whole test: an ending that runs on before this callback would take it away with the registration.
+            token.Register(() => Stopped.TrySetResult());
+            if (Probe is { } probe)
+            {
+                // The direct request has a few seconds when the owner waits, and long without a press.
+                try
+                {
+                    await probe.Task.WaitAsync(intent.Interactive ? YouTubeStreamResolver.FastPatience : TimeSpan.FromSeconds(20), rig.Library.Time, token);
+                }
+                catch (TimeoutException)
+                {
+                }
+            }
+
+            // A request without a press waits for the extractor behind those of the owner.
+            if (Queue is { } queue && !intent.Interactive)
+            {
+                await queue.Task.WaitAsync(token);
+            }
+
+            if (Probe is not null || Queue is not null)
+            {
+                intent.Launched?.Invoke();
+            }
+
             if (Gate is { } gate)
             {
-                await using var stopped = token.Register(() => Stopped.TrySetResult());
                 await gate.Task.WaitAsync(Deaf ? CancellationToken.None : token);
             }
 

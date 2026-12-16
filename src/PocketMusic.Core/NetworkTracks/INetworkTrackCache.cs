@@ -138,7 +138,10 @@ public interface INetworkStockFiller
     /// The stable ID.
     /// </param>
     /// <param name="token">
-    /// Ends the receiving at once; what came stays.
+    /// Ends the receiving at once, also a search for the address and a request under way; what came stays.
+    /// </param>
+    /// <param name="holds">
+    /// Whether the conditions of the work hold now: asked again before the address is asked for and before every request leaves.
     /// </param>
     /// <returns>
     /// Whether the whole stream is here now.
@@ -146,5 +149,5 @@ public interface INetworkStockFiller
     /// <exception cref="OperationCanceledException">
     /// The receiving was ended.
     /// </exception>
-    Task<bool> FillAsync(string id, CancellationToken token);
+    Task<bool> FillAsync(string id, CancellationToken token, Func<bool> holds);
 }

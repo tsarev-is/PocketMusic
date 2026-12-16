@@ -92,6 +92,12 @@ public sealed class OutboundIntent
     internal Action<NetworkTracks.NetworkStartStage>? Timeline { get; init; }
 
     /// <summary>
+    /// Hears that the extractor has the request: its process has started, or the resident one has taken the command. A request that waits
+    /// before it has done nothing worth keeping.
+    /// </summary>
+    internal Action? Launched { get; init; }
+
+    /// <summary>
     /// The turn of a request or a process that leaves now: one taken ahead, or the next one of the source. An interactive request takes it at
     /// once; a background one waits for the pace of its work and then for the interactive requests of its source.
     /// </summary>
@@ -360,10 +366,11 @@ public sealed class OutboundIntent
     // «Поток трека из сети»: one intent for a track, so that finding its address, checking it, its stream and a second address are one line of the
     // journal; the line keeps the ID of the track and nothing else.
     // A request the player waits for goes first in the queue of the source; the stages of a start are heard by its measurement.
-    internal static OutboundIntent NetworkTrack(string id, bool wifiOnly, Guid run, bool interactive = false, Action<NetworkTracks.NetworkStartStage>? timeline = null) =>
+    internal static OutboundIntent NetworkTrack(string id, bool wifiOnly, Guid run, bool interactive = false, Action<NetworkTracks.NetworkStartStage>? timeline = null,
+        Action? launched = null) =>
         new(OutboundOperation.NetworkTrackStream, wifiOnly)
         {
-            Subject = id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..], RunId = run, Interactive = interactive, Timeline = timeline,
+            Subject = id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..], RunId = run, Interactive = interactive, Timeline = timeline, Launched = launched,
         };
 
     /// <summary>

@@ -14,9 +14,8 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
 {
     internal const string Folder = "network-tracks";
 
-    private static readonly TimeSpan CancelAgain = TimeSpan.FromMilliseconds(200);
-
     private readonly Lazy<NetworkSources> _sources;
+    private readonly Func<NetworkTrackStreams> _streams;
     private readonly NetworkCachePolicy _policy;
     private readonly ILogger<NetworkTrackCache> _logger;
 
@@ -38,9 +37,10 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
     /// <param name="streams">
     /// Finds the addresses; it asks this cache, so it is made later.
     /// </param>
-    public NetworkTrackCache(Context context, ISettingsStore settings, TimeProvider clock, ILogger<NetworkTrackCache> logger, Func<NetworkSources.IStreams> streams)
+    public NetworkTrackCache(Context context, ISettingsStore settings, TimeProvider clock, ILogger<NetworkTrackCache> logger, Func<NetworkTrackStreams> streams)
     {
         _logger = logger;
+        _streams = streams;
         _policy = new NetworkCachePolicy(settings.Get(NetworkTrackSettings.CacheLimit) * 1024L * 1024, clock);
         _sources = new(() => new NetworkSources(context, Path.Combine(context.CacheDir!.AbsolutePath, Folder), this, streams()));
     }
@@ -109,10 +109,16 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
     public void Keep(IReadOnlyCollection<string> ids) => _policy.Keep(ids);
 
     /// <inheritdoc />
-    public async Task<bool> FillAsync(string id, CancellationToken token)
+    public async Task<bool> FillAsync(string id, CancellationToken token, Func<bool> holds)
     {
         token.ThrowIfCancellationRequested();
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The stream asks for its address and sends its requests by the end and the conditions of the stock; the player's streams stay as they are.
+        var own = _streams().ForStock(token, holds);
+
+        // Ends this receiving and nothing else: the player may receive the same track before or after it.
+        var fill = new NetworkSources.Receiving();
 
         // A thread of its own: the system gives a background thread a small part of the processor, and a thread of the pool would keep the priority.
         var thread = new Thread(() =>
@@ -120,7 +126,7 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
             try
             {
                 global::Android.OS.Process.SetThreadPriority(global::Android.OS.ThreadPriority.Background);
-                Sources.Stock(id);
+                Sources.Stock(id, own, fill);
             }
             catch (Java.Lang.Throwable exception)
             {
@@ -135,19 +141,9 @@ internal sealed class NetworkTrackCache : Java.Lang.Object, NetworkSources.IRoom
         }) { IsBackground = true, Name = "NetworkStock" };
         thread.Start();
 
-        // Not on the thread that ends the work, which may be that of the screen. The receiving may be about to begin: it is told until it ends.
-        await using var ending = token.Register(() => _ = Task.Run(async () =>
-        {
-            while (!done.Task.IsCompleted)
-            {
-                Try(sources =>
-                {
-                    sources.Cancel(id);
-                    return 0L;
-                }, 0);
-                await Task.Delay(CancelAgain).ConfigureAwait(false);
-            }
-        })).ConfigureAwait(false);
+        // Not on the thread that ends the work, which may be that of the screen: closing a connection may not run there. An end that comes before
+        // the receiving begins stays with it.
+        await using var ending = token.Register(() => _ = Task.Run(fill.Cancel)).ConfigureAwait(false);
         await done.Task.ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return IsWhole(id);
@@ -275,13 +271,60 @@ internal sealed class NetworkTrackStreams(NetworkStreamResolver resolver, Networ
         var patience = TimeSpan.FromMilliseconds(Math.Max(1, patienceMs));
         try
         {
-            var stream = (refused is null ? resolver.GetAsync(id!, patience) : resolver.RenewAsync(id!, refused, patience)).GetAwaiter().GetResult();
-            return [stream.Url, .. stream.Headers.SelectMany(header => new[] { header.Key, header.Value })];
+            return Lines((refused is null ? resolver.GetAsync(id!, patience) : resolver.RenewAsync(id!, refused, patience)).GetAwaiter().GetResult());
         }
         catch (NetworkStreamException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The streams of one track the stock receives: the end and the conditions of the stock decide before its address is asked for and before
+    /// every request leaves, and its end reaches the search for the address. The player's streams stay as they are.
+    /// </summary>
+    /// <param name="token">
+    /// Ends the receiving.
+    /// </param>
+    /// <param name="holds">
+    /// Whether the conditions of the stock hold now.
+    /// </param>
+    /// <returns>
+    /// The streams of the one track.
+    /// </returns>
+    internal NetworkSources.IStreams ForStock(CancellationToken token, Func<bool> holds) => new Stock(this, token, holds);
+
+    private static string[] Lines(NetworkStream stream) => [stream.Url, .. stream.Headers.SelectMany(header => new[] { header.Key, header.Value })];
+
+    // The stock waits on its own and ends only a request it began; it is not the player, so its search goes behind the owner's ones.
+    private string[]? FindAhead(string id, string? refused, long patienceMs, CancellationToken token)
+    {
+        try
+        {
+            return Lines(resolver.AheadAsync(id, refused, TimeSpan.FromMilliseconds(Math.Max(1, patienceMs)), token).GetAwaiter().GetResult());
+        }
+        catch (Exception exception) when (exception is NetworkStreamException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private sealed class Stock(NetworkTrackStreams streams, CancellationToken token, Func<bool> holds) : Java.Lang.Object, NetworkSources.IStreams
+    {
+        public bool Allows(string? url, bool redirect) => May && streams.Allows(url, redirect);
+
+        public bool Allowed() => May && streams.Allowed();
+
+        public IStreamStall Stall() => streams.Stall();
+
+        // The start of a track the owner waits for is measured by the player's streams alone.
+        public void Received(string? id)
+        {
+        }
+
+        public string[]? Find(string? id, string? refused, long patienceMs) => May ? streams.FindAhead(id!, refused, patienceMs, token) : null;
+
+        private bool May => !token.IsCancellationRequested && holds();
     }
 
     private sealed class Patience(NetworkStreamStall stall) : Java.Lang.Object, IStreamStall
@@ -291,5 +334,7 @@ internal sealed class NetworkTrackStreams(NetworkStreamResolver resolver, Networ
         public bool Renew() => stall.Renew();
 
         public void GoesOn() => stall.GoesOn();
+
+        public void Began() => stall.Began();
     }
 }

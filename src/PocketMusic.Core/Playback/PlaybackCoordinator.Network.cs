@@ -248,7 +248,8 @@ public sealed partial class PlaybackCoordinator
     }
 
     // The whole patience with a silent stream: an address, the requests and the attempts together. The sources give up by themselves within the
-    // same time; this is what the owner hears. A focus lost for a moment is no silence of the stream.
+    // same time; this is what the owner hears. A stream that has not sounded yet may still wait for its first address, which takes longer. A
+    // focus lost for a moment is no silence of the stream.
     private bool PassOverSilentStream()
     {
         if (!IsQueueActive || _player.IsPlaying || !_player.WantsPlayback || _transientFocusLoss ||
@@ -264,7 +265,8 @@ public sealed partial class PlaybackCoordinator
             return false;
         }
 
-        if (_clock.GetElapsedTime(silent.Since) < NetworkStreamResolver.Patience)
+        var sounded = _sounded == current.Entry.EntryId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (_clock.GetElapsedTime(silent.Since) < (sounded ? NetworkStreamResolver.Patience : NetworkStreamResolver.FirstPatience))
             return false;
         _silent = null;
         OnPlayerError(PlaybackIssue.NetworkUnavailable, current.Entry.EntryId, true);

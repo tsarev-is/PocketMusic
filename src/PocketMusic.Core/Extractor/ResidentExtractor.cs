@@ -146,12 +146,15 @@ internal sealed class ResidentExtractor : IDisposable
     /// <param name="checkBeforeStart">
     /// Runs right before the command is sent; throws to keep it back.
     /// </param>
+    /// <param name="started">
+    /// Hears that the process has taken the command.
+    /// </param>
     /// <returns>
     /// The exit code, or <see langword="null"/> when the extractor cannot take the command (it is busy, it could not start, or it ended
     /// before it said anything): the caller then starts a process of its own.
     /// </returns>
     public async Task<int?> TryRunAsync(string versionDirectory, IReadOnlyList<string> args, string stagingDir, Action<ExtractorLine> onLine,
-        CancellationToken token, Action? checkBeforeStart = null)
+        CancellationToken token, Action? checkBeforeStart = null, Action? started = null)
     {
         token.ThrowIfCancellationRequested();
         Command command;
@@ -188,6 +191,7 @@ internal sealed class ResidentExtractor : IDisposable
                 return null;
             }
 
+            started?.Invoke();
             await using var cancel = token.Register(() => Cancel(command));
             return await command.Done.Task.ConfigureAwait(false);
         }

@@ -9,7 +9,8 @@ namespace PocketMusic.Android.Work;
 
 /// <summary>
 /// The jobs that receive new tracks ahead (<see cref="NetworkStock"/>) in <see cref="MaintenanceJobService"/>: one on the charger and one while the
-/// phone is idle, both on an unmetered network. Whichever runs arms both again, as soon as its work says.
+/// phone is idle, both on an unmetered network. Whichever runs arms both again, as soon as its work says. The night job that makes new
+/// editions receives their tracks itself and arms both too (<see cref="FollowEditionsAsync"/>).
 /// </summary>
 internal static class NetworkStockScheduler
 {
@@ -80,12 +81,82 @@ internal static class NetworkStockScheduler
         if (!await EditionScheduler.IsReadyAsync(services, token).ConfigureAwait(false))
             return NetworkStock.Busy;
 
+        return await WatchedAsync(services, (stock, stop) => stock.RunAsync(stop), token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Receives the tracks of the editions a night job has just made, in the same run of that job, so that the mixes of the morning do not
+    /// wait for the next run of the stock. Whatever becomes of this run, both jobs are armed to go on soon.
+    /// </summary>
+    /// <param name="context">
+    /// The job service.
+    /// </param>
+    /// <param name="services">
+    /// The services.
+    /// </param>
+    /// <param name="jobId">
+    /// The job of the editions.
+    /// </param>
+    /// <param name="started">
+    /// When the job began, by the clock of the services.
+    /// </param>
+    /// <param name="published">
+    /// The numbers of the editions the job has written: their tracks are received first.
+    /// </param>
+    /// <param name="token">
+    /// Stops the run.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the tracks are here or the run has ended earlier.
+    /// </returns>
+    internal static async Task FollowEditionsAsync(Context context, IServiceProvider services, int jobId, long started, IReadOnlyCollection<long> published,
+        CancellationToken token)
+    {
+        if (!IsAllowed(services))
+            return;
+
+        // The system may stop the job at any moment (the charger is taken away): the stock jobs do not wait for the time their last run named.
+        Arm(context, services, jobId, NetworkStock.Busy);
+        var clock = services.GetRequiredService<TimeProvider>();
+        var left = NetworkStock.Portion - clock.GetElapsedTime(started);
+        if (left <= TimeSpan.Zero)
+        {
+            Arm(context, services, jobId, TimeSpan.Zero);
+            return;
+        }
+
+        IDisposable turn;
+        using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            // One automatic load of the network at a time, as for the jobs of the stock; not for longer than the job may run.
+            waiting.CancelAfter(left);
+            try
+            {
+                turn = await services.GetRequiredService<PocketMusic.Core.Platform.BackgroundNetwork>().EnterAsync(waiting.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                Arm(context, services, jobId, TimeSpan.Zero);
+                return;
+            }
+        }
+
+        using (turn)
+        {
+            var wait = await WatchedAsync(services, (stock, stop) => stock.RunForEditionsAsync(published, clock.GetElapsedTime(started), stop), token).ConfigureAwait(false);
+            Arm(context, services, jobId, wait);
+        }
+    }
+
+    // A run of the stock that ends as soon as the owner switches the search off.
+    private static async Task<TimeSpan> WatchedAsync(IServiceProvider services, Func<NetworkStock, CancellationToken, Task<StockRun>> run, CancellationToken token)
+    {
         var external = services.GetRequiredService<ExternalServices>();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         external.OperationToggled += Look;
         try
         {
-            return IsAllowed(services) ? (await services.GetRequiredService<NetworkStock>().RunAsync(stop.Token).ConfigureAwait(false)).Wait : NetworkStock.Full;
+            return IsAllowed(services) ? (await run(services.GetRequiredService<NetworkStock>(), stop.Token).ConfigureAwait(false)).Wait : NetworkStock.Full;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {

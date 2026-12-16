@@ -31,7 +31,9 @@ final class GuardedHttpDataSource extends BaseDataSource {
     private final StreamStall stall;
     private DataSpec dataSpec;
     private HttpURLConnection connection;
-    private volatile HttpURLConnection opening;
+    private final Object connecting = new Object();
+    private HttpURLConnection opening;
+    private boolean cancelled;
     private InputStream stream;
     private Uri uri;
     private long bytesToRead;
@@ -42,7 +44,7 @@ final class GuardedHttpDataSource extends BaseDataSource {
         this(policy, headers, false, null);
     }
 
-    // A network track: the requests share the ten seconds of its stream.
+    // A network track: the requests share the patience of its stream.
     GuardedHttpDataSource(StreamPolicy policy, Map<String, String> headers, StreamStall stall) {
         this(policy, headers, false, stall);
     }
@@ -94,11 +96,25 @@ final class GuardedHttpDataSource extends BaseDataSource {
         return (int) Math.min(TIMEOUT_MS, left);
     }
 
-    /** Ends a request or a blocked read from another thread. */
+    /** Ends a request or a blocked read from another thread, and every request it would open later. */
     void cancel() {
-        HttpURLConnection running = opening;
+        HttpURLConnection running;
+        synchronized (connecting) {
+            cancelled = true;
+            running = opening;
+        }
         if (running != null) {
             running.disconnect();
+        }
+    }
+
+    // A connection is known to cancel() before it connects; one opened after the end does not connect.
+    private void register(HttpURLConnection current) throws IOException {
+        synchronized (connecting) {
+            if (cancelled) {
+                throw new IOException("The request was ended.");
+            }
+            opening = current;
         }
     }
 
@@ -126,7 +142,7 @@ final class GuardedHttpDataSource extends BaseDataSource {
             }
             try {
                 current = (HttpURLConnection) url.openConnection();
-                opening = current;
+                register(current);
                 current.setInstanceFollowRedirects(false);
                 int timeout = timeout();
                 current.setConnectTimeout(timeout);
@@ -246,7 +262,9 @@ final class GuardedHttpDataSource extends BaseDataSource {
     }
 
     private void closeConnection() {
-        opening = null;
+        synchronized (connecting) {
+            opening = null;
+        }
         if (stream != null) {
             try {
                 stream.close();

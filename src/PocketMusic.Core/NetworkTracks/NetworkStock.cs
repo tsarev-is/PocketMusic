@@ -74,8 +74,14 @@ public sealed class NetworkStock
     private const long UnknownMs = 4 * 60_000;
     private const long LongestMs = 15 * 60_000;
 
-    // The system stops a job after about ten minutes.
-    private static readonly TimeSpan Portion = TimeSpan.FromMinutes(8);
+    /// <summary>
+    /// How long one run may take: the system stops a job after about ten minutes.
+    /// </summary>
+    internal static readonly TimeSpan Portion = TimeSpan.FromMinutes(8);
+
+    // Less is not worth beginning: one address may take half a minute on a phone in the background, and then the stream comes.
+    private static readonly TimeSpan LeastPortion = TimeSpan.FromMinutes(1);
+
     private static readonly TimeSpan PoolPortion = TimeSpan.FromMinutes(4);
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan Address = TimeSpan.FromMinutes(2);
@@ -162,9 +168,35 @@ public sealed class NetworkStock
     /// <returns>
     /// When to go on.
     /// </returns>
-    public async Task<StockRun> RunAsync(CancellationToken cancellationToken)
+    public Task<StockRun> RunAsync(CancellationToken cancellationToken) => RunAsync(Portion, null, cancellationToken);
+
+    /// <summary>
+    /// Receives the tracks outside the collection of the editions that a night job has just made, in the run of that job: the mixes of the
+    /// morning are ready before the stock jobs come again. Their tracks come first, before the room of the stock and the time of the job are
+    /// shared out; the search for new candidates, older editions and the radio are left to the stock jobs. The job has no condition on the
+    /// network, so the run asks for what the system keeps for the stock jobs: a Wi-Fi without a tariff, when it begins and all the while.
+    /// </summary>
+    /// <param name="issues">
+    /// The numbers of the editions the job has written.
+    /// </param>
+    /// <param name="spent">
+    /// How much of its time the job has used already.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops the run; what was received stays.
+    /// </param>
+    /// <returns>
+    /// When the stock goes on: <see cref="GoOn"/> once the tracks of the new editions are here or the time is over, <see cref="TimeSpan.Zero"/>
+    /// when the job has no time left for them.
+    /// </returns>
+    public Task<StockRun> RunForEditionsAsync(IReadOnlyCollection<long> issues, TimeSpan spent, CancellationToken cancellationToken) =>
+        Portion - spent is var portion && portion >= LeastPortion ? RunAsync(portion, issues, cancellationToken) : Task.FromResult(new StockRun(TimeSpan.Zero, 0));
+
+    // issues: the run after new editions, which receives only theirs.
+    private async Task<StockRun> RunAsync(TimeSpan portion, IReadOnlyCollection<long>? issues, CancellationToken cancellationToken)
     {
-        if (!_calm.IsCalm || _isWarm?.Invoke() == true)
+        var tariffFree = issues is not null;
+        if (!(tariffFree ? _calm.IsTariffFreeCalm : _calm.IsCalm) || _isWarm?.Invoke() == true)
         {
             return new StockRun(Busy, 0);
         }
@@ -174,16 +206,39 @@ public sealed class NetworkStock
             return new StockRun(Full, 0);
         }
 
-        await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var added = 0;
-        using var calm = _calm.Begin(cancellationToken);
+        // The time of the run covers everything in it, the waits and the pauses too: the system stops the job after it.
+        var started = _clock.GetTimestamp();
+        using var deadline = new CancellationTokenSource(portion, _clock);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            var started = _clock.GetTimestamp();
+            await _turn.WaitAsync(budget.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new StockRun(GoOn, 0);
+        }
+
+        var added = 0;
+        using var calm = _calm.Begin(budget.Token, tariffFree);
+        try
+        {
             await _writer.Ready.WaitAsync(calm.Token).ConfigureAwait(false);
-            await FindNewAsync(calm.Token).ConfigureAwait(false);
-            var plan = await PlanAsync(calm.Token).ConfigureAwait(false);
+            if (issues is null)
+            {
+                await FindNewAsync(calm.Token).ConfigureAwait(false);
+            }
+
+            var first = issues is not null ? await NewEditionsAsync(issues, calm.Token).ConfigureAwait(false) : [];
+            var plan = await PlanAsync(calm.Token, first).ConfigureAwait(false);
+
+            // The whole stock is kept also when only the new editions are received now.
             _cache.Keep(plan);
+            if (issues is not null)
+            {
+                var ofNew = first.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+                plan = [.. plan.Where(ofNew.Contains)];
+            }
 
             // The owner who asks for new music now does not wait for the next try.
             if (!OwnerRun.IsAsked && Resting() is { } rest)
@@ -205,8 +260,8 @@ public sealed class NetworkStock
                     return new StockRun(Busy, added);
                 }
 
-                var left = Portion - _clock.GetElapsedTime(started);
-                if (left <= TimeSpan.Zero || await ReceiveAsync(id, left, calm.Token).ConfigureAwait(false) is not { } received)
+                var left = portion - _clock.GetElapsedTime(started);
+                if (left <= TimeSpan.Zero || await ReceiveAsync(id, left, calm).ConfigureAwait(false) is not { } received)
                 {
                     return new StockRun(GoOn, added);
                 }
@@ -247,14 +302,20 @@ public sealed class NetworkStock
                 await Task.Delay(Pause, _clock, calm.Token).ConfigureAwait(false);
             }
 
+            // The rest of the stock goes on in a run of its own.
+            if (issues is not null)
+            {
+                return new StockRun(GoOn, added);
+            }
+
             // A replayed track that was not here whole is now.
             await _keeper.KeepReplayedAsync(calm.Token).ConfigureAwait(false);
             return new StockRun(Full, added);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            // The app came to the screen, music began or the network changed.
-            return new StockRun(Busy, added);
+            // The time is over; or the app came to the screen, music began or the network changed.
+            return new StockRun(deadline.IsCancellationRequested ? GoOn : Busy, added);
         }
         finally
         {
@@ -266,7 +327,16 @@ public sealed class NetworkStock
     /// <summary>
     /// The tracks that should be ready, the most needed first, as many as the stock has room for.
     /// </summary>
-    internal async Task<IReadOnlyList<string>> PlanAsync(CancellationToken token)
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <param name="first">
+    /// The tracks that come before all others, with their lengths.
+    /// </param>
+    /// <returns>
+    /// The stable IDs, in their order.
+    /// </returns>
+    internal async Task<IReadOnlyList<string>> PlanAsync(CancellationToken token, IReadOnlyList<(string Id, long DurationMs)>? first = null)
     {
         var now = _clock.GetLocalNow();
         var day = NetworkTrackStore.Day(now);
@@ -279,7 +349,7 @@ public sealed class NetworkStock
         var radio = await _recommendations.NetworkFavoritesAsync(RadioTracks, RadioPerArtist, token).ConfigureAwait(false);
         var room = (long)(_settings.Get(NetworkTrackSettings.CacheLimit) * 1024L * 1024 * Share);
         var plan = new List<string>();
-        foreach (var (id, duration) in wanted.Concat(radio.Select(t => (t.NetworkId!, t.DurationMs))).DistinctBy(t => t.Item1))
+        foreach (var (id, duration) in (first ?? []).Concat(wanted).Concat(radio.Select(t => (t.NetworkId!, t.DurationMs))).DistinctBy(t => t.Item1))
         {
             if (duration > LongestMs)
             {
@@ -296,6 +366,19 @@ public sealed class NetworkStock
         }
 
         return plan;
+    }
+
+    // The tracks of some editions, row by row: the first tracks of all lists before the second ones.
+    private async Task<IReadOnlyList<(string Id, long DurationMs)>> NewEditionsAsync(IReadOnlyCollection<long> issues, CancellationToken token)
+    {
+        var day = NetworkTrackStore.Day(_clock.GetLocalNow());
+        var numbers = "[" + string.Join(',', issues.Select(issue => issue.ToString(CultureInfo.InvariantCulture))) + "]";
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"""
+            SELECT n.id, n.duration_ms FROM generated_issue g JOIN generated_issue_item i ON i.issue_id = g.id JOIN network_track n ON n.id = i.network_track_id {NetworkTrackTable.ArtistJoin}
+            WHERE g.id IN (SELECT value FROM json_each(@issues)) AND {Available}
+            GROUP BY n.id ORDER BY min(i.pos), n.num
+            """, r => (r.GetString(0), r.GetInt64(1)), ("@issues", numbers), ("@day", day)), token).ConfigureAwait(false);
     }
 
     // The last edition of every list that is out and all that are not yet, row by row: the first tracks of all lists before the second ones.
@@ -334,8 +417,9 @@ public sealed class NetworkStock
 
     // Null when the time was over first. The source may give a stream hardly faster than it plays: that is no refusal, and the next run goes on from
     // where this one came to. A stream that gives nothing at all ends by its own patience.
-    private async Task<(bool Whole, bool Grew, bool Late)?> ReceiveAsync(string id, TimeSpan most, CancellationToken token)
+    private async Task<(bool Whole, bool Grew, bool Late)?> ReceiveAsync(string id, TimeSpan most, BackgroundCalm.Watch calm)
     {
+        var token = calm.Token;
         using var late = new CancellationTokenSource(most, _clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, late.Token);
         bool received;
@@ -348,18 +432,29 @@ public sealed class NetworkStock
                 return (false, false, true);
             }
 
-            received = found && await _filler.FillAsync(id, stop.Token).ConfigureAwait(false);
+            received = found && await _filler.FillAsync(id, stop.Token, () => calm.Holds).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
             return null;
         }
 
-        // What fails while the calm ends says nothing about the track.
+        // What fails while the calm ends or when the time is over says nothing about the track.
         token.ThrowIfCancellationRequested();
         var grew = _cache.CachedBytes(id) > before;
         if (!received && !grew)
         {
+            if (late.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            // The network may have changed before the calm heard of it.
+            if (!calm.Holds)
+            {
+                throw new OperationCanceledException(token);
+            }
+
             await _tracks.FailedAsync(id).ConfigureAwait(false);
         }
 

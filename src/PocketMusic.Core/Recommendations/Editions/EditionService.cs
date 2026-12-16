@@ -69,7 +69,25 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
     /// <returns>
     /// How many lists got an edition.
     /// </returns>
-    public Task<int> RunDueAsync(bool ahead, CancellationToken cancellationToken = default) => RunAsync(() => store.MissingAsync(ahead, cancellationToken), cancellationToken);
+    public Task<int> RunDueAsync(bool ahead, CancellationToken cancellationToken = default) => RunDueAsync(ahead, null, cancellationToken);
+
+    /// <summary>
+    /// Makes every edition that is missing by the schedule and tells which ones this run has written.
+    /// </summary>
+    /// <param name="ahead">
+    /// Whether to make the editions of the coming morning too.
+    /// </param>
+    /// <param name="published">
+    /// Gets the numbers of the editions this run has written, or <see langword="null"/>.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops the work; the editions written so far stay, the one in progress leaves nothing.
+    /// </param>
+    /// <returns>
+    /// How many lists got an edition.
+    /// </returns>
+    public Task<int> RunDueAsync(bool ahead, ICollection<long>? published, CancellationToken cancellationToken = default) =>
+        RunAsync(() => store.MissingAsync(ahead, cancellationToken), cancellationToken, published: published);
 
     /// <summary>
     /// Makes every edition of now again from what is known at this moment: the owner does not want to wait for the night.
@@ -109,7 +127,8 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
 
     private bool IsOff => switches is { Editions: false };
 
-    private async Task<int> RunAsync(Func<Task<IReadOnlyList<(EditionList List, DateTime At)>>> choose, CancellationToken cancellationToken, bool remake = false)
+    private async Task<int> RunAsync(Func<Task<IReadOnlyList<(EditionList List, DateTime At)>>> choose, CancellationToken cancellationToken, bool remake = false,
+        ICollection<long>? published = null)
     {
         if (IsOff)
         {
@@ -168,7 +187,7 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
                         var drafts = EditionGenerators.Make(c, data, list, at, cancellationToken);
                         return list == EditionCatalog.ReleaseRadar && waitsForFeed && !remake ? drafts.Select(draft => draft with { Provisional = true }).ToArray() : drafts;
                     })).ConfigureAwait(false);
-                    made += await store.PublishAsync(drafts, cancellationToken, remake).ConfigureAwait(false) ? 1 : 0;
+                    made += await store.PublishAsync(drafts, cancellationToken, remake, published).ConfigureAwait(false) ? 1 : 0;
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
                 {

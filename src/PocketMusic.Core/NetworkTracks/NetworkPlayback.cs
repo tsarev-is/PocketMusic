@@ -396,7 +396,8 @@ public sealed class NetworkPlayback : INetworkPlayback, IDisposable
 
     private async Task PrepareAsync(string id, int turn)
     {
-        if (await _streams.PrepareAsync(id).ConfigureAwait(false))
+        // An address that only took too long says nothing about the track: it is asked for again in its turn, with the patience of the player.
+        if (await _streams.PrepareAsync(id).ConfigureAwait(false) is not false)
         {
             return;
         }

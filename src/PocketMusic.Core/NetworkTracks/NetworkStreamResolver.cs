@@ -65,12 +65,20 @@ public sealed class NetworkStreamException(string message, Exception? inner = nu
 public sealed class NetworkStreamResolver : IDisposable
 {
     /// <summary>
-    /// How long the player waits for an address it needs at once.
+    /// How long the player waits for a stream that has stopped after its bytes came: another address, the requests and the pauses together.
     /// </summary>
     public static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    // While another track plays there is time.
-    private static readonly TimeSpan Ahead = TimeSpan.FromSeconds(40);
+    /// <summary>
+    /// How long the player waits for the first bytes of a track: its address may have to be found first, and yt-dlp takes ten to twenty
+    /// seconds on a phone for it.
+    /// </summary>
+    public static readonly TimeSpan FirstPatience = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long one request for an address may take: while another track plays there is time, and the player waits less.
+    /// </summary>
+    internal static readonly TimeSpan Ahead = TimeSpan.FromSeconds(40);
 
     // An address that ends in the middle of a track is of no use.
     private static readonly TimeSpan Margin = TimeSpan.FromMinutes(5);
@@ -154,12 +162,14 @@ public sealed class NetworkStreamResolver : IDisposable
 
     /// <summary>
     /// Gets an address that answers, the known one or a new one. The player waits for it: a new request goes first in the queue of the source.
+    /// The player has its whole patience whatever request it joins: one under way does not end before it, and one that has ended by its own
+    /// time is asked again within what is left.
     /// </summary>
     /// <param name="id">
     /// The stable ID.
     /// </param>
     /// <param name="patience">
-    /// How long the player can still wait; ten seconds when it has just begun to.
+    /// How long the player can still wait; <see cref="FirstPatience"/> when it has just begun to.
     /// </param>
     /// <param name="token">
     /// Gives up waiting.
@@ -173,7 +183,7 @@ public sealed class NetworkStreamResolver : IDisposable
     public Task<NetworkStream> GetAsync(string id, TimeSpan? patience = null, CancellationToken token = default)
     {
         _timeline?.Mark(id, NetworkStartStage.Ask);
-        return WaitAsync(Find(id, refused: null, interactive: true), patience, token);
+        return WaitAsync(id, refused: null, patience, token);
     }
 
     /// <summary>
@@ -197,12 +207,12 @@ public sealed class NetworkStreamResolver : IDisposable
     public Task<NetworkStream> RenewAsync(string id, string refused, TimeSpan? patience = null, CancellationToken token = default)
     {
         _timeline?.Mark(id, NetworkStartStage.Ask);
-        return WaitAsync(Find(id, refused, interactive: true), patience, token);
+        return WaitAsync(id, refused, patience, token);
     }
 
     /// <summary>
     /// Finds the address of the next track while the one before it plays, or of a track the owner is about to play (they opened its menu or
-    /// touched its row).
+    /// touched its row). A request of the owner for the next track goes on with this one once yt-dlp works on it, instead of beginning anew.
     /// </summary>
     /// <param name="id">
     /// The stable ID.
@@ -214,22 +224,31 @@ public sealed class NetworkStreamResolver : IDisposable
     /// Ends the request itself when the owner does not wait for it: the extractor may not work on while the app is on the screen.
     /// </param>
     /// <returns>
-    /// Whether the address is here.
+    /// Whether the address is here, or <see langword="null"/> when the search only took too long: that says nothing about the track.
     /// </returns>
-    public async Task<bool> PrepareAsync(string id, bool interactive = false, CancellationToken token = default)
+    public async Task<bool?> PrepareAsync(string id, bool interactive = false, CancellationToken token = default)
     {
         try
         {
             token.ThrowIfCancellationRequested();
-            var found = Find(id, refused: null, interactive);
-            await using var ending = token.Register(() => Abandon(id)).ConfigureAwait(false);
-            await found.ConfigureAwait(false);
+            var found = Find(id, refused: null, out var own, interactive);
+            try
+            {
+                await found.WaitAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                Abandon(id, own);
+                throw;
+            }
+
             return true;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogInformation("The stream of the next track could not be prepared ({ErrorType}).", (exception.InnerException ?? exception).GetType().Name);
-            return false;
+            var late = exception.InnerException is TimeoutException;
+            _logger.LogInformation("The stream of the next track could not be prepared ({ErrorType}).", late ? "too slow" : (exception.InnerException ?? exception).GetType().Name);
+            return late ? null : false;
         }
     }
 
@@ -253,17 +272,57 @@ public sealed class NetworkStreamResolver : IDisposable
     {
         try
         {
-            token.ThrowIfCancellationRequested();
-            var found = Find(id, refused: null, interactive: false, most);
-            await using var ending = token.Register(() => Abandon(id)).ConfigureAwait(false);
-            await found.ConfigureAwait(false);
+            await AheadAsync(id, refused: null, most, token).ConfigureAwait(false);
             return true;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            // A search the caller has ended says nothing about the track.
+            token.ThrowIfCancellationRequested();
             var late = exception.InnerException is TimeoutException;
             _logger.LogInformation("The stream of a track could not be found ahead ({ErrorType}).", late ? "too slow" : (exception.InnerException ?? exception).GetType().Name);
             return late ? null : false;
+        }
+    }
+
+    /// <summary>
+    /// Gets the address of a track for work nobody waits for, the stock: its request goes behind those of the owner. The work waits on its own:
+    /// it stops waiting when it ends or its time is over, and it ends only a request it began itself, never one the player waits for.
+    /// </summary>
+    /// <param name="id">
+    /// The track.
+    /// </param>
+    /// <param name="refused">
+    /// The address the source refused, or <see langword="null"/>.
+    /// </param>
+    /// <param name="most">
+    /// How long the request and the wait may take.
+    /// </param>
+    /// <param name="token">
+    /// Ends the wait, and the request when the work began it.
+    /// </param>
+    /// <returns>
+    /// The stream.
+    /// </returns>
+    /// <exception cref="NetworkStreamException">
+    /// The source gave no stream, or not in time (the inner exception is a <see cref="TimeoutException"/>).
+    /// </exception>
+    internal async Task<NetworkStream> AheadAsync(string id, string? refused, TimeSpan most, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var found = Find(id, refused, out var own, interactive: false, most, background: true);
+        try
+        {
+            return await found.WaitAsync(most, _clock, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            Abandon(id, own);
+            throw;
+        }
+        catch (TimeoutException exception)
+        {
+            throw new NetworkStreamException("The address was not found in time.", exception);
         }
     }
 
@@ -275,12 +334,17 @@ public sealed class NetworkStreamResolver : IDisposable
         _allowed.Cancel();
     }
 
-    private void Abandon(string id)
+    // Ends a request that the work which gives up began itself, unless the owner has taken it over since.
+    private void Abandon(string id, Ask? own)
     {
-        Ask? running;
+        if (own is null)
+        {
+            return;
+        }
+
         lock (_lock)
         {
-            if (!_asking.TryGetValue(id, out running) || running.Interactive)
+            if (_asking.GetValueOrDefault(id) != own || own.Interactive)
             {
                 return;
             }
@@ -293,7 +357,7 @@ public sealed class NetworkStreamResolver : IDisposable
         {
             try
             {
-                running.Stop.Cancel();
+                own.Stop.Cancel();
             }
             catch (ObjectDisposedException)
             {
@@ -339,22 +403,46 @@ public sealed class NetworkStreamResolver : IDisposable
         }
     }
 
-    // Everything that waits for a track waits for one request.
-    private Task<NetworkStream> Find(string id, string? refused, bool interactive = false, TimeSpan? most = null)
+    // Everything that waits for a track waits for one request. player: the player waits, with a time of its own.
+    private Task<NetworkStream> Find(string id, string? refused, bool interactive = false, TimeSpan? most = null, bool background = false, bool player = false) =>
+        Find(id, refused, out _, interactive, most, background, player);
+
+    // started: the request this call began, or null when it joined one or the address is known.
+    private Task<NetworkStream> Find(string id, string? refused, out Ask? started, bool interactive = false, TimeSpan? most = null, bool background = false,
+        bool player = false)
     {
+        started = null;
         lock (_lock)
         {
-            if (_asking.TryGetValue(id, out var running))
+            // A request that has ended by its own time is of no use to the player: it gets one of its own.
+            if (_asking.TryGetValue(id, out var running) && !(player && running.Late.IsCancellationRequested))
             {
-                // The owner presses a track whose address is asked for in the background: that request waits behind the owner's ones and
-                // keeps to yt-dlp, so it gives way to a request of the owner.
                 if (!interactive || running.Interactive)
                 {
+                    // A request of the owner may have begun long before the player asks (a menu was opened): it does not end before the
+                    // player gives up.
+                    if (player)
+                    {
+                        running.Late.CancelAfter(Ahead);
+                    }
+
                     return FollowAsync(running);
                 }
 
+                // The owner presses the next track while yt-dlp works on its address: the request goes on as the owner's one, with the time of
+                // one, and what it has done is not done again. yt-dlp may be halfway through the challenge of the source by now.
+                if (!running.Background && running.Extracting && !running.Late.IsCancellationRequested)
+                {
+                    running.Interactive = true;
+                    running.Late.CancelAfter(Ahead);
+                    return FollowAsync(running);
+                }
+
+                // A request of the next track that yt-dlp has not taken yet (it is at the direct request, which may take long without a press,
+                // or it waits for the extractor) and a request of the stock, which waits behind the owner's ones and for the pace of its work:
+                // they give way to a request of the owner, whose direct request has a few seconds.
                 _asking.Remove(id);
-                var replacement = Start(id, interactive);
+                var replacement = started = Start(id, interactive);
                 running.Replacement = replacement;
                 running.Stop.Cancel();
                 return FollowAsync(replacement);
@@ -373,19 +461,18 @@ public sealed class NetworkStreamResolver : IDisposable
                 return Task.FromException<NetworkStream>(new NetworkStreamException("Streams are not allowed now."));
             }
 
-            return FollowAsync(Start(id, interactive, most));
+            return FollowAsync(started = Start(id, interactive, most, background));
         }
     }
 
     // Under the lock: one request for the address of a track.
-    private Ask Start(string id, bool interactive, TimeSpan? most = null)
+    private Ask Start(string id, bool interactive, TimeSpan? most = null, bool background = false)
     {
         var allowed = _allowed.Token;
-        var own = new CancellationTokenSource();
-        var task = Task.Run(() => AskAsync(id, allowed, own.Token, interactive, most ?? Ahead));
-        var ask = new Ask(task, interactive, own);
+        var ask = new Ask(interactive, background, new CancellationTokenSource(most ?? Ahead, _clock));
+        ask.Task = Task.Run(() => AskAsync(id, allowed, ask, interactive));
         _asking[id] = ask;
-        _ = task.ContinueWith(_ =>
+        _ = ask.Task.ContinueWith(_ =>
         {
             lock (_lock)
             {
@@ -396,7 +483,9 @@ public sealed class NetworkStreamResolver : IDisposable
                 }
             }
 
-            own.Dispose();
+            // Out of the list first: an owner who takes the request over changes its time under the lock.
+            ask.Stop.Dispose();
+            ask.Late.Dispose();
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         return ask;
     }
@@ -414,10 +503,11 @@ public sealed class NetworkStreamResolver : IDisposable
         }
     }
 
-    private async Task<NetworkStream> AskAsync(string id, CancellationToken allowed, CancellationToken replaced, bool interactive, TimeSpan most)
+    // The intent keeps the way the request began: one taken over by the owner stays a request without a press in the journal and in the queue
+    // of the source.
+    private async Task<NetworkStream> AskAsync(string id, CancellationToken allowed, Ask ask, bool interactive)
     {
-        using var late = new CancellationTokenSource(most, _clock);
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(late.Token, allowed, replaced);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ask.Late.Token, allowed, ask.Stop.Token);
         try
         {
             if (await _tracks.FindAsync(id, stop.Token).ConfigureAwait(false) is not var (track, known))
@@ -427,7 +517,7 @@ public sealed class NetworkStreamResolver : IDisposable
 
             var received = _cache.CachedBytes(id) > 0;
             var selector = known is not null && received ? known + "/" + AudioProfile.Selector : AudioProfile.Selector;
-            var item = await _source.ResolveAsync(NetworkTrackTable.CopyOf(track), Intent(id, interactive), selector, stop.Token, received ? known : null)
+            var item = await _source.ResolveAsync(NetworkTrackTable.CopyOf(track), Intent(id, interactive, ask), selector, stop.Token, received ? known : null)
                 .WaitAsync(stop.Token).ConfigureAwait(false);
             var format = Query(item.StreamUrl, "itag");
             if (received && format != known)
@@ -468,7 +558,7 @@ public sealed class NetworkStreamResolver : IDisposable
         }
         catch (Exception exception) when (exception is not (OutOfMemoryException or NetworkStreamException))
         {
-            if (late.IsCancellationRequested && !allowed.IsCancellationRequested && !replaced.IsCancellationRequested)
+            if (ask.Late.IsCancellationRequested && !allowed.IsCancellationRequested && !ask.Stop.IsCancellationRequested)
             {
                 throw new NetworkStreamException("The address was not found in time.", new TimeoutException(null, exception));
             }
@@ -477,19 +567,31 @@ public sealed class NetworkStreamResolver : IDisposable
         }
     }
 
-    private async Task<NetworkStream> WaitAsync(Task<NetworkStream> found, TimeSpan? patience, CancellationToken token)
+    // The player waits with a time of its own. A request it joined that ended by its own time (it may have ended the moment the player came)
+    // is asked again, once, within what is left.
+    private async Task<NetworkStream> WaitAsync(string id, string? refused, TimeSpan? patience, CancellationToken token)
     {
-        try
+        var whole = patience ?? FirstPatience;
+        var since = _clock.GetTimestamp();
+        for (var again = true; ; again = false)
         {
-            return await found.WaitAsync(patience ?? Patience, _clock, token).ConfigureAwait(false);
-        }
-        catch (TimeoutException exception)
-        {
-            throw new NetworkStreamException("The source did not answer in time.", exception);
+            try
+            {
+                var left = whole - _clock.GetElapsedTime(since);
+                return await Find(id, refused, interactive: true, player: true).WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, _clock, token).ConfigureAwait(false);
+            }
+            catch (TimeoutException exception)
+            {
+                throw new NetworkStreamException("The source did not answer in time.", exception);
+            }
+            catch (NetworkStreamException exception) when (again && exception.InnerException is TimeoutException && _clock.GetElapsedTime(since) < whole)
+            {
+                _logger.LogInformation("The request the player joined ended by its own time: the address is asked for again.");
+            }
         }
     }
 
-    private OutboundIntent Intent(string id, bool interactive)
+    private OutboundIntent Intent(string id, bool interactive, Ask ask)
     {
         var now = _clock.GetUtcNow();
         lock (_lock)
@@ -504,18 +606,36 @@ public sealed class NetworkStreamResolver : IDisposable
                 _runs[id] = run = (Guid.NewGuid(), now);
             }
 
-            return OutboundIntent.NetworkTrack(id, _wifiOnly(), run.Id, interactive, _timeline is { } timeline ? stage => timeline.Mark(id, stage) : null);
+            return OutboundIntent.NetworkTrack(id, _wifiOnly(), run.Id, interactive, _timeline is { } timeline ? stage => timeline.Mark(id, stage) : null,
+                () => ask.Extracting = true);
         }
     }
 
-    // One request for the address of a track, and whether the owner waits for it.
-    private sealed class Ask(Task<NetworkStream> task, bool interactive, CancellationTokenSource stop)
+    // One request for the address of a track, and whether the owner waits for it. What changes is changed under the lock of the resolver.
+    private sealed class Ask(bool interactive, bool background, CancellationTokenSource late)
     {
-        internal Task<NetworkStream> Task { get; } = task;
+        private bool _extracting;
 
-        internal bool Interactive { get; } = interactive;
+        internal Task<NetworkStream> Task { get; set; } = null!;
 
-        internal CancellationTokenSource Stop { get; } = stop;
+        // The owner waits for it: it began so, or the owner took it over.
+        internal bool Interactive { get; set; } = interactive;
+
+        // A request of the stock: it gives way to a request of the owner instead of being taken over.
+        internal bool Background { get; } = background;
+
+        // Ends the request: it gave way to the owner or nobody waits for it.
+        internal CancellationTokenSource Stop { get; } = new();
+
+        // Ends the request when it took too long.
+        internal CancellationTokenSource Late { get; } = late;
+
+        // The extractor has it (its process started or the resident one took the command): what it has done is worth keeping.
+        internal bool Extracting
+        {
+            get => Volatile.Read(ref _extracting);
+            set => Volatile.Write(ref _extracting, value);
+        }
 
         // The request of the owner this one gave way to.
         internal Ask? Replacement { get; set; }

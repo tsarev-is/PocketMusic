@@ -21,10 +21,17 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
     /// <summary>
     /// Whether it is such a moment.
     /// </summary>
-    public bool IsCalm => Is(OwnerRun.IsAsked);
+    public bool IsCalm => Is(OwnerRun.IsAsked, tariffFree: false);
+
+    /// <summary>
+    /// Whether it is such a moment on a Wi-Fi without a tariff: the condition the system keeps for a job that asks for an unmetered network,
+    /// for work that runs in a job without that condition.
+    /// </summary>
+    public bool IsTariffFreeCalm => Is(OwnerRun.IsAsked, tariffFree: true);
 
     // The owner who starts the work by hand looks at the app at that moment.
-    private bool Is(bool asked) => (asked || !presence.IsVisible) && !playing.IsPlaying && network is { IsConnected: true, IsUnmetered: true };
+    private bool Is(bool asked, bool tariffFree) => (asked || !presence.IsVisible) && !playing.IsPlaying && network is { IsConnected: true, IsUnmetered: true } &&
+        (!tariffFree || network.IsTariffFree);
 
     /// <summary>
     /// Follows the calm for one piece of work.
@@ -32,10 +39,13 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
     /// <param name="token">
     /// Ends the work for another reason.
     /// </param>
+    /// <param name="tariffFree">
+    /// Whether the calm also needs a Wi-Fi without a tariff (<see cref="IsTariffFreeCalm"/>).
+    /// </param>
     /// <returns>
     /// The watch; its token is cancelled as soon as the calm ends, and stays cancelled when it comes back.
     /// </returns>
-    public Watch Begin(CancellationToken token) => new(this, token);
+    public Watch Begin(CancellationToken token, bool tariffFree = false) => new(this, token, tariffFree);
 
     /// <summary>
     /// The calm of one piece of work.
@@ -47,10 +57,12 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
 
         // The changes are told from other flows.
         private readonly bool _asked = OwnerRun.IsAsked;
+        private readonly bool _tariffFree;
 
-        internal Watch(BackgroundCalm calm, CancellationToken token)
+        internal Watch(BackgroundCalm calm, CancellationToken token, bool tariffFree)
         {
             _calm = calm;
+            _tariffFree = tariffFree;
             _stop = CancellationTokenSource.CreateLinkedTokenSource(token);
             calm.Subscribe(Look, OnEvent);
 
@@ -63,6 +75,11 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
         /// </summary>
         public CancellationToken Token => _stop.Token;
 
+        /// <summary>
+        /// Whether the calm holds at this moment, asked of the network itself: a change may not have been told yet. Any thread may ask.
+        /// </summary>
+        public bool Holds => !_stop.IsCancellationRequested && _calm.Is(_asked, _tariffFree);
+
         /// <inheritdoc />
         public void Dispose()
         {
@@ -74,7 +91,7 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
 
         private void Look()
         {
-            if (_calm.Is(_asked))
+            if (_calm.Is(_asked, _tariffFree))
             {
                 return;
             }

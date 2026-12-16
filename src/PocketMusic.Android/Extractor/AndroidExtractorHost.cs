@@ -87,16 +87,16 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
 
     public async Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args, string stagingDir,
         Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false)
+        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null)
     {
-        if (resident && compiled && await RunResidentAsync(versionDirectory, args, stagingDir, onLine, cancellationToken, checkBeforeStart)
+        if (resident && compiled && await RunResidentAsync(versionDirectory, args, stagingDir, onLine, cancellationToken, checkBeforeStart, started)
                 .ConfigureAwait(false) is { } exit)
         {
             return exit;
         }
 
         var command = ExtractorCommand.Create(_native, _prefix, _home, stagingDir, versionDirectory, compiled, args);
-        return await RunProcessAsync(command, stagingDir, onLine, cancellationToken, checkBeforeStart, stopMode).ConfigureAwait(false);
+        return await RunProcessAsync(command, stagingDir, onLine, cancellationToken, checkBeforeStart, stopMode, started).ConfigureAwait(false);
     }
 
     public async Task WarmAsync(string versionDirectory, CancellationToken cancellationToken)
@@ -121,13 +121,13 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
 
     // The resident process uses the prefix like a process of its own while it runs a command; null leaves the command to one.
     private async Task<int?> RunResidentAsync(string versionDirectory, IReadOnlyList<string> args, string stagingDir,
-        Action<ExtractorLine> onLine, CancellationToken cancellationToken, Action? checkBeforeStart)
+        Action<ExtractorLine> onLine, CancellationToken cancellationToken, Action? checkBeforeStart, Action? started)
     {
         await PreparePrefixAsync(forProcess: true, cancellationToken).ConfigureAwait(false);
         var failed = false;
         try
         {
-            var exit = await Task.Run(() => _resident.TryRunAsync(versionDirectory, args, stagingDir, onLine, cancellationToken, checkBeforeStart),
+            var exit = await Task.Run(() => _resident.TryRunAsync(versionDirectory, args, stagingDir, onLine, cancellationToken, checkBeforeStart, started),
                 cancellationToken).ConfigureAwait(false);
             failed = exit is not (null or 0);
             return exit;
@@ -204,13 +204,13 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
     }
 
     private async Task<int> RunProcessAsync(ExtractorCommand command, string staging, Action<ExtractorLine> onLine,
-        CancellationToken cancellationToken, Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful)
+        CancellationToken cancellationToken, Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, Action? started = null)
     {
         await PreparePrefixAsync(forProcess: true, cancellationToken).ConfigureAwait(false);
         var failed = false;
         try
         {
-            var exitCode = await RunChildAsync(command, staging, onLine, cancellationToken, checkBeforeStart, stopMode).ConfigureAwait(false);
+            var exitCode = await RunChildAsync(command, staging, onLine, cancellationToken, checkBeforeStart, stopMode, started).ConfigureAwait(false);
             failed = exitCode != 0;
             return exitCode;
         }
@@ -292,7 +292,7 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
     }
 
     private async Task<int> RunChildAsync(ExtractorCommand command, string staging, Action<ExtractorLine> onLine,
-        CancellationToken cancellationToken, Action? checkBeforeStart, ExtractorStopMode stopMode)
+        CancellationToken cancellationToken, Action? checkBeforeStart, ExtractorStopMode stopMode, Action? started)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(staging);
@@ -309,6 +309,7 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
         checkBeforeStart?.Invoke();
         cancellationToken.ThrowIfCancellationRequested();
         using var process = builder.Start() ?? throw new IOException("Could not start Python.");
+        started?.Invoke();
         var pid = ReadPid(process);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = stop.Token;

@@ -128,6 +128,11 @@ internal sealed class FakeStreamCache : INetworkTrackCache, INetworkPrefetcher, 
 {
     internal Dictionary<string, (byte[] Bytes, long Length)> Tracks { get; } = [];
 
+    /// <summary>
+    /// Whole streams of the size the test names, without their bytes in memory.
+    /// </summary>
+    internal Dictionary<string, long> Sizes { get; } = [];
+
     private string? _current;
 
     internal IReadOnlyCollection<string> Held { get; private set; } = [];
@@ -145,11 +150,11 @@ internal sealed class FakeStreamCache : INetworkTrackCache, INetworkPrefetcher, 
 
     internal long Limit { get; private set; }
 
-    public long CachedBytes(string id) => Tracks.TryGetValue(id, out var track) ? track.Bytes.Length : 0;
+    public long CachedBytes(string id) => Sizes.TryGetValue(id, out var size) ? size : Tracks.TryGetValue(id, out var track) ? track.Bytes.Length : 0;
 
-    public long? Length(string id) => Tracks.TryGetValue(id, out var track) ? track.Length : null;
+    public long? Length(string id) => Sizes.TryGetValue(id, out var size) ? size : Tracks.TryGetValue(id, out var track) ? track.Length : null;
 
-    public long? Missing(string id) => Tracks.TryGetValue(id, out var track) ? track.Length - track.Bytes.Length : null;
+    public long? Missing(string id) => Sizes.ContainsKey(id) ? 0 : Tracks.TryGetValue(id, out var track) ? track.Length - track.Bytes.Length : null;
 
     public bool IsWhole(string id) => Missing(id) == 0;
 
@@ -188,8 +193,14 @@ internal sealed class FakeStreamCache : INetworkTrackCache, INetworkPrefetcher, 
     /// </summary>
     internal Func<string, CancellationToken, Task<bool>>? Filling { get; set; }
 
-    public async Task<bool> FillAsync(string id, CancellationToken token)
+    /// <summary>
+    /// The conditions of the work that receives now, as the requests ask them.
+    /// </summary>
+    internal Func<bool>? Holds { get; private set; }
+
+    public async Task<bool> FillAsync(string id, CancellationToken token, Func<bool> holds)
     {
+        Holds = holds;
         Filled.Add(id);
         if (Filling is { } filling && !await filling(id, token))
         {

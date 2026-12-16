@@ -68,7 +68,7 @@ public final class NetworkSources {
     private final SimpleCache cache;
     private final Streams streams;
     private final Object transfers = new Object();
-    private final Map<String, CacheWriter> fills = new HashMap<>();
+    private final Map<String, Receiving> fills = new HashMap<>();
     private final Set<String> discarded = new HashSet<>();
     private final Set<Upstream> open = new HashSet<>();
 
@@ -106,10 +106,11 @@ public final class NetworkSources {
     public void remove(String id) {
         synchronized (transfers) {
             // What is being received would be written after the removal: it goes when the writing has ended.
-            CacheWriter fill = fills.get(id);
+            Receiving fill = fills.get(id);
             if (fill != null) {
+                // Any thread may remove: closing a connection may not run on the main one.
                 discarded.add(id);
-                fill.cancel();
+                fill.stopWriting();
             }
         }
         cache.removeResource(id);
@@ -117,12 +118,14 @@ public final class NetworkSources {
 
     /** Ends everything that is being received: streams are not allowed any more. The player goes on with what it has. */
     public void stop() {
+        List<Receiving> filling;
         List<Upstream> running;
         synchronized (transfers) {
-            for (CacheWriter fill : fills.values()) {
-                fill.cancel();
-            }
+            filling = new ArrayList<>(fills.values());
             running = new ArrayList<>(open);
+        }
+        for (Receiving fill : filling) {
+            fill.cancel();
         }
         for (Upstream upstream : running) {
             upstream.cancel();
@@ -149,25 +152,48 @@ public final class NetworkSources {
 
     /** Receives what is missing of the first bytes of a stream; waits until it is done. */
     public void fill(String id, long bytes) throws IOException {
-        StreamStall stall = streams.stall();
-        CacheDataSource source = new CacheDataSource.Factory().setCache(cache).setCacheKeyFactory(NetworkSources::key).setUpstreamDataSourceFactory(() -> upstream(stall))
-                .createDataSourceForDownloading();
-        CacheWriter writer = new CacheWriter(source, new DataSpec(uri(id), 0, bytes), null, null);
+        Receiving fill = new Receiving();
+        Receiving before;
         synchronized (transfers) {
-            CacheWriter before = fills.put(id, writer);
-            if (before != null) {
-                before.cancel();
-            }
+            before = fills.put(id, fill);
         }
+        if (before != null) {
+            before.cancel();
+        }
+        receive(id, bytes, streams, fill, false);
+    }
+
+    /**
+     * Receives a whole stream before anybody plays it; waits until it is done or {@code fill} is ended. Leaves a stream alone that is being
+     * received for the player. {@code own} decides for this stream alone: the stock asks for its address and sends every request only while
+     * its own conditions hold and it has not ended. Ending {@code fill} ends this receiving and nothing else, also a search for its address, a
+     * request under way and a wait for a part of the cache another reader holds. It is called on a thread of its own.
+     */
+    public void stock(String id, Streams own, Receiving fill) throws IOException {
+        synchronized (transfers) {
+            if (fills.containsKey(id)) {
+                return;
+            }
+            fills.put(id, fill);
+        }
+        receive(id, C.LENGTH_UNSET, own, fill, true);
+    }
+
+    // by: whoever decides for this stream, the player's streams or those of the stock. interruptible: the thread is the stock's own one.
+    private void receive(String id, long bytes, Streams by, Receiving fill, boolean interruptible) throws IOException {
         try {
+            StreamStall stall = by.stall();
+            CacheDataSource source = new CacheDataSource.Factory().setCache(cache).setCacheKeyFactory(NetworkSources::key)
+                    .setUpstreamDataSourceFactory(() -> fill.add(new Upstream(stall, by))).createDataSourceForDownloading();
+            fill.writer(new CacheWriter(source, new DataSpec(uri(id), 0, bytes), null, null));
             // Streams may have been forbidden before the writer stood in the list; a later change finds it there.
-            if (streams.allowed()) {
-                writer.cache();
+            if (by.allowed()) {
+                fill.cache(interruptible);
             }
         } finally {
             boolean discard = false;
             synchronized (transfers) {
-                if (fills.get(id) == writer) {
+                if (fills.get(id) == fill) {
                     fills.remove(id);
                     discard = discarded.remove(id);
                 }
@@ -178,40 +204,18 @@ public final class NetworkSources {
         }
     }
 
-    /**
-     * Receives a whole stream before anybody plays it; waits until it is done or {@link #cancel} ends it. Leaves a stream alone that is being
-     * received for the player.
-     */
-    public void stock(String id) throws IOException {
-        synchronized (transfers) {
-            if (fills.containsKey(id)) {
-                return;
-            }
-        }
-        fill(id, C.LENGTH_UNSET);
-    }
-
-    /** Ends what is being received of one track; what came stays. */
-    public void cancel(String id) {
-        synchronized (transfers) {
-            CacheWriter fill = fills.get(id);
-            if (fill != null) {
-                fill.cancel();
-            }
-        }
-    }
-
     /** The source of a network track for the player: through the cache, with a patience of its own. */
     MediaSource source(MediaItem item) {
         // Two players may want the same track during a crossfade: the one that finds a part locked reads past the cache instead of waiting.
         StreamStall stall = streams.stall();
-        DataSource.Factory cached = new CacheDataSource.Factory().setCache(cache).setCacheKeyFactory(NetworkSources::key).setUpstreamDataSourceFactory(() -> upstream(stall))
+        CacheDataSource.Factory cached = new CacheDataSource.Factory().setCache(cache).setCacheKeyFactory(NetworkSources::key).setUpstreamDataSourceFactory(() -> upstream(stall))
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        return new ProgressiveMediaSource.Factory(cached).setLoadErrorHandlingPolicy(new NetworkTrackErrorPolicy(stall)).createMediaSource(item);
+        return new ProgressiveMediaSource.Factory(() -> new Begun(cached.createDataSource(), stall)).setLoadErrorHandlingPolicy(new NetworkTrackErrorPolicy(stall))
+                .createMediaSource(item);
     }
 
     private DataSource upstream(StreamStall stall) {
-        return new Upstream(stall);
+        return new Upstream(stall, streams);
     }
 
     static boolean isNetworkTrack(@Nullable Uri uri) {
@@ -237,14 +241,17 @@ public final class NetworkSources {
      */
     private final class Upstream implements DataSource {
         private final StreamStall stall;
+        private final Streams streams;
         private final List<TransferListener> listeners = new ArrayList<>(1);
         private Uri uri;
         private volatile GuardedHttpDataSource source;
         private volatile boolean cancelled;
+        private volatile boolean ended;
         private boolean silent;
 
-        Upstream(StreamStall stall) {
+        Upstream(StreamStall stall, Streams streams) {
             this.stall = stall;
+            this.streams = streams;
         }
 
         void cancel() {
@@ -255,6 +262,12 @@ public final class NetworkSources {
             }
         }
 
+        // The receiving it belongs to has ended: it opens nothing any more.
+        void end() {
+            ended = true;
+            cancel();
+        }
+
         @Override
         public long open(DataSpec spec) throws IOException {
             uri = spec.uri;
@@ -263,6 +276,9 @@ public final class NetworkSources {
             cancelled = false;
             synchronized (transfers) {
                 open.add(this);
+            }
+            if (ended) {
+                throw new IOException("The receiving has ended.");
             }
             String[] found = find(spec, null);
             try {
@@ -280,6 +296,9 @@ public final class NetworkSources {
 
         private String[] find(DataSpec spec, String refused) throws IOException {
             String[] found = streams.find(id(spec.uri), refused, stall.stalled(0));
+            if (ended) {
+                throw new IOException("The receiving has ended.");
+            }
             if (found == null || found.length == 0) {
                 if (!streams.allowed()) {
                     // The network may come back within the patience.
@@ -297,6 +316,10 @@ public final class NetworkSources {
             }
             GuardedHttpDataSource opened = new GuardedHttpDataSource(streams, headers, stall);
             source = opened;
+            // An end that came before the request stood here did not reach it.
+            if (ended) {
+                throw new IOException("The receiving has ended.");
+            }
             for (TransferListener listener : listeners) {
                 opened.addTransferListener(listener);
             }
@@ -353,6 +376,145 @@ public final class NetworkSources {
                 source = null;
             }
             uri = null;
+        }
+    }
+
+    /**
+     * Tells the patience of a stream that its bytes have begun to come, also from the cache: a stream that has sounded and stops waits as one
+     * that has begun, whether its first bytes were here or came from the network. The measured start hears only the network ({@link Upstream}).
+     */
+    private static final class Begun implements DataSource {
+        private final DataSource source;
+        private final StreamStall stall;
+        private boolean silent;
+
+        Begun(DataSource source, StreamStall stall) {
+            this.source = source;
+            this.stall = stall;
+        }
+
+        @Override
+        public void addTransferListener(TransferListener listener) {
+            source.addTransferListener(listener);
+        }
+
+        @Override
+        public long open(DataSpec spec) throws IOException {
+            silent = true;
+            return source.open(spec);
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int read = source.read(buffer, offset, length);
+            if (silent && read > 0) {
+                silent = false;
+                stall.began();
+            }
+            return read;
+        }
+
+        @Nullable
+        @Override
+        public Uri getUri() {
+            return source.getUri();
+        }
+
+        @Override
+        public Map<String, List<String>> getResponseHeaders() {
+            return source.getResponseHeaders();
+        }
+
+        @Override
+        public void close() throws IOException {
+            source.close();
+        }
+    }
+
+    /**
+     * What is being received of one track into the cache: its writer, the requests it has opened and, for the stock, the thread that waits for
+     * it. Ending it ends them all and nothing else; a request opened after the end is ended at once.
+     */
+    public static final class Receiving {
+        private final List<Upstream> upstreams = new ArrayList<>(1);
+        private CacheWriter writer;
+        private Thread waiting;
+        private boolean ended;
+        private boolean unwritten;
+
+        public Receiving() {
+        }
+
+        /** Ends the receiving, also a search for the address, a request under way and a wait for a part of the cache; what came stays. */
+        public void cancel() {
+            CacheWriter running;
+            List<Upstream> opened;
+            synchronized (this) {
+                ended = true;
+                running = writer;
+                opened = new ArrayList<>(upstreams);
+                // A part of the cache another reader holds is waited for without an end of its own.
+                if (waiting != null) {
+                    waiting.interrupt();
+                }
+            }
+            if (running != null) {
+                running.cancel();
+            }
+            for (Upstream upstream : opened) {
+                upstream.end();
+            }
+        }
+
+        synchronized void writer(CacheWriter writer) {
+            this.writer = writer;
+            if (ended || unwritten) {
+                writer.cancel();
+            }
+        }
+
+        void cache(boolean interruptible) throws IOException {
+            CacheWriter running;
+            synchronized (this) {
+                if (ended || unwritten) {
+                    return;
+                }
+                running = writer;
+                if (interruptible) {
+                    waiting = Thread.currentThread();
+                }
+            }
+            try {
+                running.cache();
+            } finally {
+                if (interruptible) {
+                    synchronized (this) {
+                        waiting = null;
+                    }
+                    // An end that came while it waited leaves nothing behind on the thread.
+                    Thread.interrupted();
+                }
+            }
+        }
+
+        synchronized DataSource add(Upstream upstream) {
+            if (ended) {
+                upstream.end();
+            } else {
+                upstreams.add(upstream);
+            }
+            return upstream;
+        }
+
+        void stopWriting() {
+            CacheWriter running;
+            synchronized (this) {
+                unwritten = true;
+                running = writer;
+            }
+            if (running != null) {
+                running.cancel();
+            }
         }
     }
 

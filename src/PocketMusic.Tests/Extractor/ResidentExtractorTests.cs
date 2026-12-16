@@ -52,6 +52,20 @@ public sealed class ResidentExtractorTests
     }
 
     [Test]
+    public async Task TheCommandIsHeardAsTakenOnlyOnceItWasSent()
+    {
+        var sent = new List<(string Stage, int Commands)>();
+        Hold = true;
+
+        var running = _resident.TryRunAsync(Version, ["x"], Staging("one"), _ => { }, CancellationToken.None,
+            checkBeforeStart: () => sent.Add(("check", _processes.Single().Commands.Count)), started: () => sent.Add(("started", _processes.Single().Commands.Count)));
+        Assert.That(sent, Is.EqualTo(new[] { ("check", 0), ("started", 1) }));
+
+        _processes.Single().Answer(0);
+        Assert.That(await running, Is.EqualTo(0));
+    }
+
+    [Test]
     public async Task AWarmedProcessTakesTheFirstCommand()
     {
         _resident.Warm(Version);

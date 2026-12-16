@@ -140,6 +140,25 @@ public sealed class NetworkPlaybackTests
     }
 
     [Test]
+    public void APressedTrackWaitsThirtySecondsForItsFirstSound()
+    {
+        var rig = new Rig();
+        rig.Playback.Player.SoundsLater = true;
+        rig.Start(-2, 1);
+        rig.Playback.Engine.Tick();
+
+        // Its address may have to be found first: yt-dlp takes ten to twenty seconds on a phone.
+        rig.Playback.Clock.Advance(TimeSpan.FromSeconds(29));
+        rig.Playback.Engine.Tick();
+        Assert.That((rig.Current, rig.Playback.State.IsLoading), Is.EqualTo((-2L, true)), "it shows that it loads all the while");
+
+        rig.Playback.Clock.Advance(TimeSpan.FromSeconds(1));
+        rig.Playback.Engine.Tick();
+        Assert.That(rig.Current, Is.EqualTo(1));
+        Assert.That(rig.Network.Broken, Is.EqualTo(new[] { Net(2) }));
+    }
+
+    [Test]
     public void ARefusedTrackIsPassedOverInTheQueueAndComesBackWithTheUndo()
     {
         var rig = new Rig();

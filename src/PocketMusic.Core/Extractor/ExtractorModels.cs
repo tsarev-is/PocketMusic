@@ -79,12 +79,15 @@ internal interface IExtractorHost
     /// <param name="resident">
     /// Whether the owner waits for the run: it may go to the resident extractor, whose Python has imported yt-dlp already.
     /// </param>
+    /// <param name="started">
+    /// Hears that yt-dlp has the run: its process has started, or the resident extractor has taken the command.
+    /// </param>
     /// <returns>
     /// The exit code.
     /// </returns>
     Task<int> RunAsync(string versionDirectory, bool compiled, IReadOnlyList<string> args,
         string stagingDir, Action<ExtractorLine> onLine, CancellationToken cancellationToken,
-        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false);
+        Action? checkBeforeStart = null, ExtractorStopMode stopMode = ExtractorStopMode.Graceful, bool resident = false, Action? started = null);
 
     /// <summary>
     /// Starts the resident extractor of a version ahead, when the platform has one.

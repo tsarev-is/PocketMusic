@@ -7,8 +7,9 @@ import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 
 /**
- * A broken stream of a network track has ten seconds to go on, counted from the moment nothing came and not from the failure of a request;
- * then the player gives up and the queue plays the next track. A track whose address the source does not give is given up at once.
+ * A broken stream of a network track has the patience of its {@link StreamStall} to go on (thirty seconds before its first bytes, ten after),
+ * counted from the moment nothing came and not from the failure of a request; then the player gives up and the queue plays the next track. A
+ * track whose address the source does not give is given up at once.
  */
 final class NetworkTrackErrorPolicy extends DefaultLoadErrorHandlingPolicy {
     private static final long RETRY_MS = 500;
