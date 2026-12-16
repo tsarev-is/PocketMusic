@@ -29,6 +29,7 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
     private readonly string _home;
     private readonly PythonPrefixInstaller _installer;
     private readonly ResidentExtractor _resident;
+    private readonly SandboxScriptEngine _scripts;
     private readonly string _residentStaging;
     private readonly SemaphoreSlim _prefixGate = new(1, 1);
     private TaskCompletionSource? _prefixIdle;
@@ -51,8 +52,11 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
         _installer = new PythonPrefixInstaller(new PrefixFiles(python), python, ApkKey,
             () => File.OpenRead(Path.Combine(_native, "libpython.zip.so")));
         _residentStaging = Path.Combine(context.CacheDir!.AbsolutePath, "extractor-resident");
+        // The JavaScript challenges of YouTube go to V8 in the sandbox of the WebView; QuickJS stays for a device without it.
+        _scripts = new SandboxScriptEngine((timeout, token) => WebViewScriptSandbox.ConnectAsync(context, timeout, token), TimeProvider.System,
+            logger, () => WebViewScriptSandbox.IsClosing);
         _resident = new ResidentExtractor(version => ExtractorCommand.Server(_native, _prefix, _home, _residentStaging, version), Launch,
-            TimeProvider.System, logger);
+            TimeProvider.System, logger, _scripts);
     }
 
     public string ApkKey { get; }
@@ -111,11 +115,16 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public void Unload() => _resident.Unload();
+    public void Unload()
+    {
+        _resident.Unload();
+        _scripts.Unload();
+    }
 
     public void Dispose()
     {
         _resident.Dispose();
+        _scripts.Dispose();
         _prefixGate.Dispose();
     }
 
@@ -166,7 +175,7 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
             throw new IOException("The resident extractor could not start.", exception);
         }
 
-        var resident = new ResidentProcess(process, ReadPid(process));
+        var resident = ResidentProcess(process, ReadPid(process));
         _ = Task.Run(async () =>
         {
             try
@@ -183,7 +192,8 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
             {
                 resident.Kill();
                 await Task.Run(() => process.WaitFor()).ConfigureAwait(false);
-                process.Dispose();
+                // A write that is under way still uses the handle: it is let go after that write.
+                resident.Release(process.Dispose);
                 onExit();
             }
         });
@@ -411,45 +421,25 @@ internal sealed class AndroidExtractorHost : IExtractorHost, IDisposable
         return length;
     }
 
-    private sealed class ResidentProcess(Java.Lang.Process process, int pid) : IResidentProcess
+    // The standard input of the resident Python and the end of its process group, which includes QuickJS. Ending it does not wait for a
+    // write that blocks on a full pipe.
+    private static ResidentInput ResidentProcess(Java.Lang.Process process, int pid) => new(bytes =>
     {
-        private readonly Lock _lock = new();
-        private bool _killed;
-
-        public void Send(string line)
+        try
         {
-            lock (_lock)
-            {
-                if (_killed)
-                    throw new IOException("The resident extractor has ended.");
-                try
-                {
-                    var bytes = System.Text.Encoding.UTF8.GetBytes(line + "\n");
-                    var input = process.OutputStream!;
-                    input.Write(bytes, 0, bytes.Length);
-                    input.Flush();
-                }
-                catch (Java.IO.IOException exception)
-                {
-                    throw new IOException("The resident extractor did not take a command.", exception);
-                }
-            }
+            var input = process.OutputStream!;
+            input.Write(bytes, 0, bytes.Length);
+            input.Flush();
         }
-
-        public void Kill()
+        catch (Java.IO.IOException exception)
         {
-            lock (_lock)
-            {
-                if (_killed)
-                    return;
-                _killed = true;
-            }
-
-            // The group includes QuickJS.
-            if (!SignalGroup(pid, 9) && process.IsAlive)
-                process.DestroyForcibly();
+            throw new IOException("The resident extractor did not take a line.", exception);
         }
-    }
+    }, () =>
+    {
+        if (!SignalGroup(pid, 9) && process.IsAlive)
+            process.DestroyForcibly();
+    });
 
     private sealed class PrefixFiles(string root) : IPythonPrefixFiles
     {

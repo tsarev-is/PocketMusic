@@ -81,6 +81,14 @@ Release APKs build for arm64-v8a by default. Debug and explicit single-RID Relea
 [yt-dlp signing key](https://github.com/yt-dlp/yt-dlp/blob/master/public.key) pinned to fingerprint
 `AC0CBBE6848D6A873464AF4E57CF65933B5A7581`.
 
+## JavaScript engine of the WebView
+
+[AndroidX JavaScriptEngine 1.1.1](https://developer.android.com/jetpack/androidx/releases/javascriptengine#1.1.1) (Apache-2.0) lets the app
+run the JavaScript challenges of YouTube in the sandbox of the system WebView. [The build](build/javascriptengine.targets) downloads the
+[AAR from Google's Maven repository](https://dl.google.com/android/maven2/androidx/javascriptengine/javascriptengine/1.1.1/javascriptengine-1.1.1.aar)
+and checks its SHA-256 `cd941752c295975f1d405e07b3ca935d4c3b1b7e63c8f1cea1e64375facf31a9`. Its dependencies (AndroidX Annotation,
+Concurrent Futures and Core, Guava, JSpecify) are packages the app ships already.
+
 ## Audio analyzer
 
 The native analyzer uses [ebur128 0.1.11](https://crates.io/crates/ebur128/0.1.11) (MIT),

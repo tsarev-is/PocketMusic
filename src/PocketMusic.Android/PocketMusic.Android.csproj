@@ -113,10 +113,12 @@
     <ItemGroup>
         <AndroidJavaSource Include="Playback/Java/*.java" Bind="true" />
         <AndroidJavaSource Include="Playback/Java/Diagnostics/*.java" Bind="true" Condition="'$(Configuration)' == 'Debug'" />
+        <AndroidJavaSource Include="Extractor/Java/*.java" Bind="true" />
         <TransformFile Include="Playback/Java/Metadata.xml" />
     </ItemGroup>
 
     <Import Project="..\..\build\extractor.targets" />
+    <Import Project="..\..\build\javascriptengine.targets" />
     <Import Project="..\..\build\pmaudio.targets" />
     <Import Project="..\..\build\onnxruntime.targets" />
 

@@ -142,6 +142,31 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
         }
     }
 
+    /// <summary>
+    /// Makes the line of a run a failure after its tentative attempts brought nothing usable and no other way is left: a later success of
+    /// another attempt of the line does not hide it.
+    /// </summary>
+    /// <param name="intent">
+    /// The operation of the run.
+    /// </param>
+    /// <param name="provider">
+    /// The provider of the line.
+    /// </param>
+    /// <returns>
+    /// The update of the journal.
+    /// </returns>
+    internal async Task FailAsync(OutboundIntent intent, OutboundProvider provider)
+    {
+        try
+        {
+            await journal.FailAsync(intent, provider).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning("Could not update the outbound journal result ({ErrorType}).", exception.GetType().Name);
+        }
+    }
+
     internal Task RecordOfflineUpdateAsync(OutboundIntent update, CancellationToken token) =>
         journal.BeginAsync(update, OutboundProvider.GitHub, false, token);
 }

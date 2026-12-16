@@ -35,6 +35,20 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
     internal Task ConfirmAsync(OutboundIntent intent, OutboundProvider provider) => boundary.ConfirmAsync(intent, provider);
 
     /// <summary>
+    /// Makes the line of a run a failure after its tentative requests brought nothing usable and no other way is left.
+    /// </summary>
+    /// <param name="intent">
+    /// The operation of the run.
+    /// </param>
+    /// <param name="provider">
+    /// The provider of the line.
+    /// </param>
+    /// <returns>
+    /// The update of the journal.
+    /// </returns>
+    internal Task FailAsync(OutboundIntent intent, OutboundProvider provider) => boundary.FailAsync(intent, provider);
+
+    /// <summary>
     /// Required request option identifying the action that authorized the request.
     /// </summary>
     public static readonly HttpRequestOptionsKey<OutboundIntent> Operation = new("PocketMusic.OutboundOperation");

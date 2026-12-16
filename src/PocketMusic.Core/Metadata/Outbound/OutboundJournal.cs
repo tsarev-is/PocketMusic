@@ -125,6 +125,11 @@ public sealed class OutboundJournal(LibraryDbWriter writer, TimeProvider clock)
         UPDATE outbound_log SET ok=(unsuccessful=0 AND blocked=0 AND cancelled=0) WHERE run_id=@run AND provider=@provider
         """, ("@run", intent.RunId), ("@provider", ProviderName(intent, provider))));
 
+    // Tentative attempts that brought nothing usable: the line fails as an essential attempt that failed would make it.
+    internal Task FailAsync(OutboundIntent intent, OutboundProvider provider) => writer.ExecuteAsync(c => c.Execute("""
+        UPDATE outbound_log SET ok=0, unsuccessful=unsuccessful+1 WHERE run_id=@run AND provider=@provider
+        """, ("@run", intent.RunId), ("@provider", ProviderName(intent, provider))));
+
     internal Task CancelAsync(string id) => writer.ExecuteAsync(c => c.Execute("""
         UPDATE outbound_log SET unsuccessful=unsuccessful-1, cancelled=cancelled+1, ok=0 WHERE id=@id
         """, ("@id", id)));

@@ -510,6 +510,12 @@
     "resource": "Licenses/Astring.txt"
   },
   {
+    "name": "AndroidX JavaScriptEngine",
+    "version": "1.1.1",
+    "spdx": "Apache-2.0",
+    "resource": "Licenses/Apache-2.0.txt"
+  },
+  {
     "name": "Soulseek",
     "version": "10.0.2",
     "spdx": "GPL-3.0-only + Additional Terms",

@@ -45,7 +45,8 @@ internal delegate IResidentProcess ResidentLauncher(ExtractorCommand command, Ac
 /// The resident extractor: a Python that has imported yt-dlp once runs the extractions the owner waits for, one after another, instead of a
 /// process per extraction. It is started ahead while the app is on the screen and there is a network, and it ends after
 /// <see cref="Idle"/> without a command or when the system is short of memory. A cancelled command ends its process, and a new one is started
-/// for the next command. The arguments, the output and the checks of the requests are those of a process of its own.
+/// for the next command. The arguments, the output and the checks of the requests are those of a process of its own. With a script engine,
+/// the extractor solves the JavaScript challenges of YouTube in it instead of in QuickJS.
 /// </summary>
 internal sealed class ResidentExtractor : IDisposable
 {
@@ -57,6 +58,7 @@ internal sealed class ResidentExtractor : IDisposable
     private readonly Func<string, ExtractorCommand> _command;
     private readonly ResidentLauncher _launch;
     private readonly ILogger _logger;
+    private readonly IScriptEngine? _scripts;
     private readonly Lock _lock = new();
     private readonly ITimer _idle;
     private Process? _process;
@@ -79,9 +81,13 @@ internal sealed class ResidentExtractor : IDisposable
     /// <param name="logger">
     /// The log.
     /// </param>
-    public ResidentExtractor(Func<string, ExtractorCommand> command, ResidentLauncher launch, TimeProvider clock, ILogger logger)
+    /// <param name="scripts">
+    /// Solves the JavaScript challenges of YouTube, or <see langword="null"/> to leave them to QuickJS.
+    /// </param>
+    public ResidentExtractor(Func<string, ExtractorCommand> command, ResidentLauncher launch, TimeProvider clock, ILogger logger,
+        IScriptEngine? scripts = null)
     {
-        (_command, _launch, _logger) = (command, launch, logger);
+        (_command, _launch, _logger, _scripts) = (command, launch, logger, scripts);
         _idle = clock.CreateTimer(_ => OnIdle(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
@@ -157,6 +163,7 @@ internal sealed class ResidentExtractor : IDisposable
         CancellationToken token, Action? checkBeforeStart = null, Action? started = null)
     {
         token.ThrowIfCancellationRequested();
+        var solving = ChallengeSolving.Current;
         Command command;
         lock (_lock)
         {
@@ -167,7 +174,7 @@ internal sealed class ResidentExtractor : IDisposable
             if (_process is null && !TryStart(versionDirectory))
                 return null;
             _idle.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            command = _busy = new Command(_process!, onLine);
+            command = _busy = new Command(_process!, onLine) { Solving = solving };
         }
 
         try
@@ -177,9 +184,9 @@ internal sealed class ResidentExtractor : IDisposable
             Directory.CreateDirectory(stagingDir);
             try
             {
-                command.Process.Handle.Send(Request(args, stagingDir));
+                command.Process.Handle.Send(Request(args, stagingDir, _scripts?.IsAvailable == true && solving?.WithoutV8 != true, solving?.WithoutV8 == true));
             }
-            catch (IOException exception)
+            catch (Exception exception) when (exception is IOException or ObjectDisposedException)
             {
                 _logger.LogInformation("The resident extractor did not take a command ({ErrorType}).", exception.GetType().Name);
                 lock (_lock)
@@ -201,6 +208,8 @@ internal sealed class ResidentExtractor : IDisposable
         }
         finally
         {
+            // A program of the command that still runs in the script engine is given up with it.
+            command.Abort.Cancel();
             lock (_lock)
             {
                 if (_busy == command)
@@ -248,8 +257,9 @@ internal sealed class ResidentExtractor : IDisposable
         _idle.Dispose();
     }
 
-    // The JSON of one command, written without reflection.
-    internal static string Request(IReadOnlyList<string> args, string stagingDir)
+    // The JSON of one command, written without reflection. «scripts» tells the server that the host solves the JavaScript challenges;
+    // «afresh» that what yt-dlp worked out for them and kept in its cache led to a refused address, so it is dropped before the command.
+    internal static string Request(IReadOnlyList<string> args, string stagingDir, bool scripts = false, bool afresh = false)
     {
         using var buffer = new MemoryStream();
         using (var json = new Utf8JsonWriter(buffer))
@@ -261,6 +271,10 @@ internal sealed class ResidentExtractor : IDisposable
             json.WriteEndArray();
             json.WriteString("cwd", stagingDir);
             json.WriteString("tmp", stagingDir);
+            if (scripts)
+                json.WriteBoolean("scripts", true);
+            if (afresh)
+                json.WriteBoolean("afresh", true);
             json.WriteEndObject();
         }
 
@@ -330,6 +344,9 @@ internal sealed class ResidentExtractor : IDisposable
             if (_process == command.Process)
                 Stop();
         }
+
+        // Outside the lock: ending the program of a challenge reaches the sandbox of the script engine.
+        command.Abort.Cancel();
     }
 
     private void OnLine(Process process, string line)
@@ -347,6 +364,13 @@ internal sealed class ResidentExtractor : IDisposable
         {
             switch (line[0])
             {
+                case 'J':
+                    // yt-dlp waits for the answer before it says anything else.
+                    _ = Task.Run(() => SolveAsync(command, line));
+                    break;
+                case 'S':
+                    LogSolved(command, line);
+                    break;
                 case 'O':
                     command.Said = true;
                     command.OnLine(new ExtractorLine(ExtractorStream.Stdout, line[2..]));
@@ -389,11 +413,126 @@ internal sealed class ResidentExtractor : IDisposable
 
         if (command is null)
             return;
-        // Nothing was said yet: the extraction can run in a process of its own without repeating a line.
+        Ended(command);
+    }
+
+    // The process of the command is gone. Nothing was said yet: the extraction can run in a process of its own without repeating a line.
+    private static void Ended(Command command)
+    {
+        command.Abort.Cancel();
         if (command.Said)
             command.Done.TrySetException(new IOException("The resident extractor ended during an extraction."));
         else
             command.Done.TrySetResult(null);
+    }
+
+    // «J<tab>program»: yt-dlp asks the host to run the program of a JavaScript challenge and waits for one line on its standard input,
+    // {"output": "…"} with what the program printed, or {"error": "…"} to solve the challenge with QuickJS.
+    private async Task SolveAsync(Command command, string line)
+    {
+        string answer;
+        try
+        {
+            if (_scripts is not { } scripts)
+                throw new InvalidOperationException("The host has no script engine.");
+            string program;
+            using (var json = JsonDocument.Parse(line.AsMemory(2)))
+                program = json.RootElement.GetString() ?? throw new JsonException("The program is not a string.");
+            answer = Answer("output", await scripts.RunAsync(program, command.Abort.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (command.Abort.IsCancellationRequested)
+        {
+            // The command has ended, and its process with it.
+            return;
+        }
+        catch (Exception exception)
+        {
+            answer = Answer("error", exception.GetType().Name);
+        }
+
+        lock (_lock)
+        {
+            if (_busy != command)
+                return;
+        }
+
+        try
+        {
+            command.Process.Handle.Send(answer);
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            // yt-dlp waits for the answer: a process that does not take it is ended, and the command ends with it at once.
+            _logger.LogInformation("The resident extractor did not take the answer of a JS challenge ({ErrorType}).", exception.GetType().Name);
+            lock (_lock)
+            {
+                if (_process == command.Process)
+                    Stop();
+            }
+
+            Ended(command);
+        }
+    }
+
+    internal static string Answer(string name, string value)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartObject();
+            json.WriteString(name, value);
+            json.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    // «S<tab>engine<tab>milliseconds<tab>ok|partial|rejected|failed»: one batch of challenges, the time its runtime took, and whether yt-dlp
+    // took every result, some of them or none. A result of V8 that yt-dlp rejected is a failure of the script engine. One it took is a success
+    // once the address that came of it answered, when a resolution waits for the extraction, and at once otherwise.
+    private void LogSolved(Command command, string line)
+    {
+        var parts = line.Split('\t');
+        if (parts.Length != 4 || !long.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var ms))
+            return;
+        var v8 = parts[1] == "V8" ? _scripts : null;
+        switch (parts[3])
+        {
+            case "ok":
+                _logger.LogInformation("JS challenges solved by {Engine} in {Ms} ms", parts[1], ms);
+                if (v8 is null)
+                    break;
+                if (command.Solving is { } solving)
+                    solving.TookFromV8(v8.Accept, v8.Reject);
+                else
+                    v8.Accept();
+                break;
+            case "partial":
+                _logger.LogInformation("JS challenges partly solved by {Engine} in {Ms} ms: yt-dlp rejected the rest", parts[1], ms);
+                // yt-dlp built the address with the results it took: the resolution still learns that V8 had a part in it.
+                if (v8 is not null)
+                {
+                    v8.Reject();
+                    command.Solving?.MissedByV8(took: true);
+                }
+
+                break;
+            case "rejected":
+                _logger.LogInformation("JS challenges failed in {Engine} after {Ms} ms: yt-dlp rejected the result", parts[1], ms);
+                if (v8 is not null)
+                {
+                    v8.Reject();
+                    command.Solving?.MissedByV8(took: false);
+                }
+
+                break;
+            default:
+                // The engine has counted its own failure.
+                _logger.LogInformation("JS challenges failed in {Engine} after {Ms} ms", parts[1], ms);
+                if (v8 is not null)
+                    command.Solving?.MissedByV8(took: false);
+                break;
+        }
     }
 
     private sealed class Process(string version)
@@ -412,6 +551,12 @@ internal sealed class ResidentExtractor : IDisposable
         public Action<ExtractorLine> OnLine { get; } = onLine;
 
         public TaskCompletionSource<int?> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Ends what the command left running in the script engine.
+        public CancellationTokenSource Abort { get; } = new();
+
+        // How the resolution that runs the command wants its challenges solved, and hears that V8 solved them.
+        public ChallengeSolving? Solving { get; init; }
 
         public bool Said { get => Volatile.Read(ref _said); set => Volatile.Write(ref _said, value); }
 

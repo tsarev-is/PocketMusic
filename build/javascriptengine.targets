@@ -1,0 +1,30 @@
+<!--
+  AndroidX JavaScriptEngine: runs the JS challenges of yt-dlp in V8 isolates of the system WebView instead of QuickJS.
+
+  There is no .NET binding of the library on NuGet. The build downloads the pinned AAR from Google's Maven repository into obj/, checks its
+  SHA-256 every build and packages it unbound: only the small Java class in Extractor/Java is bound. The library needs AndroidX Annotation,
+  Concurrent Futures, Core, Guava and JSpecify; the app has all of them already, in newer versions, through Media3 and the AndroidX packages.
+-->
+<Project>
+    <PropertyGroup>
+        <JavaScriptEngineVersion>1.1.1</JavaScriptEngineVersion>
+        <JavaScriptEngineUrl>https://dl.google.com/android/maven2/androidx/javascriptengine/javascriptengine/$(JavaScriptEngineVersion)/javascriptengine-$(JavaScriptEngineVersion).aar</JavaScriptEngineUrl>
+        <JavaScriptEngineSha256>cd941752c295975f1d405e07b3ca935d4c3b1b7e63c8f1cea1e64375facf31a9</JavaScriptEngineSha256>
+        <JavaScriptEngineAar>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)javascriptengine/javascriptengine-$(JavaScriptEngineVersion).aar</JavaScriptEngineAar>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <AndroidLibrary Include="$(JavaScriptEngineAar)" Bind="false" />
+    </ItemGroup>
+
+    <!-- Before the Android steps that read the library items: they run ahead of BeforeBuild, the Java binding among them. -->
+    <Target Name="JavaScriptEngineFetch" BeforeTargets="AndroidPrepareForBuild">
+        <DownloadFile SourceUrl="$(JavaScriptEngineUrl)" DestinationFolder="$([System.IO.Path]::GetDirectoryName('$(JavaScriptEngineAar)'))"
+                      DestinationFileName="javascriptengine-$(JavaScriptEngineVersion).aar" Condition="!Exists('$(JavaScriptEngineAar)')" Retries="2" />
+        <GetFileHash Files="$(JavaScriptEngineAar)" Algorithm="SHA256" HashEncoding="hex">
+            <Output TaskParameter="Hash" PropertyName="_JavaScriptEngineActual" />
+        </GetFileHash>
+        <Error Condition="'$(_JavaScriptEngineActual.ToLowerInvariant())' != '$(JavaScriptEngineSha256)'" Code="PMX020"
+               Text="SHA-256 of $(JavaScriptEngineAar) is $(_JavaScriptEngineActual.ToLowerInvariant()), build/javascriptengine.targets pins $(JavaScriptEngineSha256). Delete the file to download it again, or fix the pin." />
+    </Target>
+</Project>

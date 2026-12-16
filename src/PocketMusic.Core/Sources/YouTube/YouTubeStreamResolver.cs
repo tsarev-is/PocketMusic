@@ -1,4 +1,7 @@
+using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
@@ -32,10 +35,51 @@ namespace PocketMusic.Core.Sources.YouTube;
 /// <param name="timeline">
 /// Measures the start of a preview, or <see langword="null"/>.
 /// </param>
+/// <param name="clock">
+/// Measures the waits for a fresh address; the system clock when <see langword="null"/>.
+/// </param>
+/// <param name="logger">
+/// The log, or <see langword="null"/>.
+/// </param>
 public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirectories directories, OutboundHttpClientFactory http,
-    Func<HttpMessageHandler, HttpMessageHandler>? decorate = null, YouTubeMusicClient? music = null, NetworkTracks.NetworkStartTimeline? timeline = null)
+    Func<HttpMessageHandler, HttpMessageHandler>? decorate = null, YouTubeMusicClient? music = null, NetworkTracks.NetworkStartTimeline? timeline = null,
+    TimeProvider? clock = null, ILogger<YouTubeStreamResolver>? logger = null)
     : IPreviewStreamResolver, NetworkTracks.INetworkStreamSource
 {
+    /// <summary>
+    /// How long a fresh address of yt-dlp may be refused before it counts as refused, at the least. YouTube refuses an address of its TV
+    /// client for a few seconds after it gave it out; QuickJS took longer than that to solve its challenges, V8 does not.
+    /// </summary>
+    internal static readonly TimeSpan FreshRefusal = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long past the moment its format becomes available (<c>available_at</c> of yt-dlp: the end of the advertisement the player would
+    /// show first) a fresh address may still be refused. YouTube answers an address before that moment as a rule.
+    /// </summary>
+    internal static readonly TimeSpan AvailabilityGrace = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The longest the check of a fresh address waits for its format to become available, the grace included.
+    /// </summary>
+    internal static readonly TimeSpan LongestAvailability = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long the check of a refused fresh address waits before it asks again.
+    /// </summary>
+    internal static readonly TimeSpan RefusalStep = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The least time a check of a refused address is given; when less is left of the wait, the refusal counts.
+    /// </summary>
+    internal static readonly TimeSpan ShortestCheck = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How long one check of an address may take.
+    /// </summary>
+    internal static readonly TimeSpan CheckPatience = TimeSpan.FromSeconds(15);
+
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     /// <summary>
     /// How long the direct request may take before yt-dlp is asked instead.
     /// </summary>
@@ -61,7 +105,7 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
     public static IReadOnlyList<string> Arguments(string url) => Arguments(url, FormatSelector);
 
     private static IReadOnlyList<string> Arguments(string url, string selector) =>
-        ["--no-playlist", "--no-warnings", "-f", selector, "--print", "%(.{webpage_url,url,http_headers})j", "--", url];
+        ["--no-playlist", "--no-warnings", "-f", selector, "--print", "%(.{webpage_url,url,http_headers,available_at})j", "--", url];
 
     /// <summary>
     /// Reads the line that yt-dlp printed.
@@ -95,6 +139,23 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
     }
 
     /// <summary>
+    /// Reads from the line that yt-dlp printed the moment its format becomes available: the end of the advertisement the player would show
+    /// first. Until about then YouTube may refuse the address.
+    /// </summary>
+    /// <param name="json">
+    /// The JSON with the address.
+    /// </param>
+    /// <returns>
+    /// The moment; <see langword="null"/> when the line does not tell.
+    /// </returns>
+    internal static DateTimeOffset? AvailableAt(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("available_at", out var at) && at.ValueKind == JsonValueKind.Number && at.TryGetDouble(out var seconds)
+            && seconds is > 0 and < 1e11 ? DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)) : null;
+    }
+
+    /// <summary>
     /// The smallest whole size of the audio behind a direct address: less is not a track.
     /// </summary>
     internal const long MinimumAudioBytes = 32 * 1024;
@@ -118,16 +179,123 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
             return fast;
         }
 
+        // The extractions below learn how to solve their JavaScript challenges here, and tell whether V8 solved them.
+        var solving = new ChallengeSolving();
+        ChallengeSolving.Current = solving;
+        var checks = new Checks();
+        try
+        {
+            try
+            {
+                var item = await ExtractAsync(copy, intent, provider, selector, checks, token).ConfigureAwait(false);
+                solving.AcceptV8();
+                return item;
+            }
+            catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Forbidden && checks.GaveUp && solving.SolvedByV8
+                && !token.IsCancellationRequested)
+            {
+                // A wrong answer of V8 must not make a track unplayable: QuickJS solves the challenges of one more extraction, without what
+                // yt-dlp kept of the answers of V8 in its cache, and V8 is charged.
+                logger?.LogInformation("The address from an extraction V8 solved stayed refused; QuickJS solves the next one.");
+                solving.RejectV8();
+                ChallengeSolving.Current = new ChallengeSolving { WithoutV8 = true };
+                checks.GaveUp = false;
+                return await ExtractAsync(copy, intent, provider, selector, checks, token, afresh: true).ConfigureAwait(false);
+            }
+        }
+        catch (Exception) when (checks.GaveUp && !token.IsCancellationRequested)
+        {
+            // Every check of the address was tentative: the line of the media servers fails once the resolution gives the address up.
+            await http.FailAsync(intent, MediaServers).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    // The media servers of YouTube answer on the line of YouTube Music (OutboundRegistry).
+    private const OutboundProvider MediaServers = OutboundProvider.YouTubeMusic;
+
+    private async Task<PreviewItem> ExtractAsync(NormalizedCopy copy, OutboundIntent intent, OutboundProvider provider, string selector, Checks checks,
+        CancellationToken token, bool afresh = false)
+    {
         var staging = Path.Combine(directories.StagingDirectory, "preview");
         Directory.CreateDirectory(staging);
-        await foreach (var line in runtime.RunAsync(intent, provider, Arguments(NetworkDownloads.UrlOf(copy.Raw), selector), staging,
-            runtime.ActiveVersion.Id, token).ConfigureAwait(false))
+        // Afresh, the extraction keeps away from the cache of yt-dlp, so that no answer of V8 kept there is used.
+        IReadOnlyList<string> args = afresh ? ["--no-cache-dir", .. Arguments(NetworkDownloads.UrlOf(copy.Raw), selector)]
+            : Arguments(NetworkDownloads.UrlOf(copy.Raw), selector);
+        await foreach (var line in runtime.RunAsync(intent, provider, args, staging, runtime.ActiveVersion.Id, token).ConfigureAwait(false))
         {
             if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith('{') && Parse(line.Text, copy) is { } item)
-                return await VerifyAsync(item with { Origin = "yt-dlp" }, intent, token).ConfigureAwait(false);
+                return await VerifyFreshAsync(item with { Origin = "yt-dlp" }, AvailableAt(line.Text), intent, checks, token).ConfigureAwait(false);
         }
 
         throw new InvalidOperationException("yt-dlp printed no stream address.");
+    }
+
+    // An address yt-dlp has just given out may be refused for a moment: up to when its format becomes available, and for a few seconds at
+    // the least. It is asked again until then, on a clock that counts the checks too, each given no more than the time left.
+    private async Task<PreviewItem> VerifyFreshAsync(PreviewItem item, DateTimeOffset? availableAt, OutboundIntent intent, Checks checks,
+        CancellationToken token)
+    {
+        var started = _clock.GetTimestamp();
+        var wait = FreshRefusal;
+        if (availableAt is { } available)
+            wait = Max(wait, Min(available - _clock.GetUtcNow() + AvailabilityGrace, LongestAvailability));
+        HttpRequestException? refusal = null;
+        try
+        {
+            while (true)
+            {
+                var patience = CheckPatience;
+                if (refusal is not null)
+                {
+                    var left = wait - _clock.GetElapsedTime(started);
+                    if (left < ShortestCheck)
+                        ExceptionDispatchInfo.Throw(refusal);
+                    patience = Min(patience, left);
+                }
+
+                try
+                {
+                    var verified = await VerifyAsync(item, intent, patience, token).ConfigureAwait(false);
+                    if (refusal is not null)
+                    {
+                        logger?.LogInformation("A fresh address of yt-dlp answered after {Seconds:0.#} s of refusals.",
+                            _clock.GetElapsedTime(started).TotalSeconds);
+                    }
+
+                    await http.ConfirmAsync(intent, MediaServers).ConfigureAwait(false);
+                    return verified;
+                }
+                catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    refusal = exception;
+                }
+                catch (OperationCanceledException) when (refusal is not null && !token.IsCancellationRequested)
+                {
+                    // The wait ran out while the address was asked again: the refusal stands.
+                }
+
+                token.ThrowIfCancellationRequested();
+                if (wait - _clock.GetElapsedTime(started) < RefusalStep + ShortestCheck)
+                    ExceptionDispatchInfo.Throw(refusal);
+                await Task.Delay(RefusalStep, _clock, token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            checks.GaveUp = true;
+            throw;
+        }
+    }
+
+    private static TimeSpan Min(TimeSpan one, TimeSpan other) => one < other ? one : other;
+
+    private static TimeSpan Max(TimeSpan one, TimeSpan other) => one > other ? one : other;
+
+    // Whether the checks of an address gave it up; they are tentative, so the resolution tells the journal.
+    private sealed class Checks
+    {
+        public bool GaveUp { get; set; }
     }
 
     /// <summary>
@@ -164,7 +332,7 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
                 return null;
             var item = new PreviewItem(copy.Ref, address, new Dictionary<string, string>(), copy.Title,
                 copy.Artists.Count > 0 ? string.Join(", ", copy.Artists) : null, copy.Raw.DurationMs) { Origin = YouTubeMusicStreamFast.Origin };
-            return await VerifyAsync(item, intent, patience.Token, tentative: true).ConfigureAwait(false);
+            return await VerifyAsync(item, intent, CheckPatience, patience.Token, audio: true).ConfigureAwait(false);
         }
         catch (Exception exception) when (!token.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException or JsonException
             or InvalidOperationException or SourceRateLimitException)
@@ -174,16 +342,16 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
     }
 
     // The player opens the address itself, so the address is first fetched (one byte) through the outbound boundary: the registry
-    // allows the media servers only, follows a redirect only inside them, and the player then gets the address that answered.
-    private async Task<PreviewItem> VerifyAsync(PreviewItem item, OutboundIntent intent, CancellationToken token, bool tentative = false)
+    // allows the media servers only, follows a redirect only inside them, and the player then gets the address that answered. The check is
+    // tentative: its caller confirms the line of the journal once the address proved usable.
+    private async Task<PreviewItem> VerifyAsync(PreviewItem item, OutboundIntent intent, TimeSpan patience, CancellationToken token, bool audio = false)
     {
         using var client = decorate is null ? http.CreateClient() : http.CreateClient(decorate);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(patience, _clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         using var request = new HttpRequestMessage(HttpMethod.Get, item.StreamUrl);
         request.Options.Set(OutboundHttpClientFactory.Operation, intent);
-        if (tentative)
-            request.Options.Set(OutboundHttpClientFactory.Tentative, true);
+        request.Options.Set(OutboundHttpClientFactory.Tentative, true);
         foreach (var header in item.Headers)
         {
             if (header.Key is not ("Host" or "Range" or "Cookie" or "Authorization"))
@@ -191,12 +359,12 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
         }
 
         request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var final = response.RequestMessage?.RequestUri?.AbsoluteUri ?? item.StreamUrl;
         if (!PreviewStreamPolicy.IsAllowed(final))
             throw new InvalidOperationException("The stream moved outside the media servers.");
-        if (tentative && !IsAudio(response))
+        if (audio && !IsAudio(response))
             throw new InvalidOperationException("The direct address answered without audio.");
         return item with { StreamUrl = final };
     }
