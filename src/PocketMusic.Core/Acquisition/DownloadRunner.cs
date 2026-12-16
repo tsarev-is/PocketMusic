@@ -1676,6 +1676,20 @@ public sealed partial class DownloadRunner
             await _store.CancelReplacementAsync(id, DownloadReason.TargetRevoked, check: false).ConfigureAwait(false);
             DeleteQuietly(folder);
         }
+        else if (repair.ErrorCode == FileSwapService.Deferred)
+        {
+            // A copy of «Заменять автоматически» is taken only by the work that downloaded it, which stopped (or this is not it): the copy stays
+            // staged. One the journal holds waits there, publishing; any other goes back to the queue of the work with its file.
+            if (!await replacement.HasLiveJournalAsync(id).ConfigureAwait(false))
+                await _store.ApplyAsync(id, DownloadTrigger.Recover).ConfigureAwait(false);
+            _logger.LogInformation("Replacement candidate {Job} waits for the next run of its work.", id);
+        }
+        else if (repair.ErrorCode == FileSwapService.PreviousFull)
+        {
+            // The previous copies cannot take the file: nothing is replaced, and the offer stays for the owner.
+            await _store.CancelReplacementAsync(id, DownloadReason.TargetRevoked, check: false).ConfigureAwait(false);
+            DeleteQuietly(folder);
+        }
         else if (repair.ErrorCode is PublishCodes.IoError && _replacement is not null
             && await _replacement.HasLiveJournalAsync(id).ConfigureAwait(false))
         {

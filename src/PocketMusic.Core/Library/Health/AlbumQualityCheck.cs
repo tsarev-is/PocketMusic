@@ -3,6 +3,7 @@ using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources.Soulseek;
 
 namespace PocketMusic.Core.Library.Health;
@@ -30,9 +31,9 @@ public enum AlbumQualityOutcome
 }
 
 /// <summary>
-/// «Искать альбомы в лучшем качестве»: looks for a better copy of each downloaded album about once a month, a few albums a day, and keeps
-/// what it finds as an offer. It downloads and replaces nothing. An album whose copy cannot be improved costs no request, and a search the
-/// sources did not answer is no check.
+/// «Искать альбомы в лучшем качестве»: looks for a better copy of each album of the library (downloaded, imported or found in a folder) and of
+/// each single track about once a month, a few of each a day, and keeps what it finds as an offer with the copy itself. It downloads and
+/// replaces nothing. What reaches «Достаточное качество» costs no request, and a search the sources did not answer is no check.
 /// </summary>
 /// <param name="offers">
 /// The offers and the times of the checks.
@@ -83,8 +84,8 @@ public sealed class AlbumQualityCheck(AlbumQualityOffers offers, AlbumBetterCopy
     // An album that is not whole costs at most one request to MusicBrainz and is not counted as asked: a run looks at so many in all.
     private const int Looks = 20;
 
-    // The best copy that may be offered for a lossy album. What it would not improve is not searched.
-    private static readonly CopyCandidate Best = new(new CandidateRef("best"), "", new QualityFacts("mp3", 320) { Evidence = QualityEvidence.Declared });
+    // The single tracks read at once to put aside those that need no request.
+    private const int Batch = 200;
 
     private readonly SemaphoreSlim _turn = new(1, 1);
 
@@ -92,6 +93,14 @@ public sealed class AlbumQualityCheck(AlbumQualityOffers offers, AlbumBetterCopy
     /// The search of the copies of an album (tests answer for the sources).
     /// </summary>
     internal Func<AlbumCopyFacts, CancellationToken, Task<AlbumCopyChoices>> Search { get; init; } = albums.SearchAsync;
+
+    /// <summary>
+    /// The search of the copies of a single track, the last answer of the sources (tests answer for them).
+    /// </summary>
+    internal Func<TrackCopyFacts, CancellationToken, Task<BetterCopySnapshot>>? TrackSearch { get; init; }
+
+    private Task<BetterCopySnapshot> SearchTrack(TrackCopyFacts track, CancellationToken token) =>
+        TrackSearch is { } search ? search(track, token) : SearchTrackOnce(track, token);
 
     private OperationGrant Grant => services.AlbumQuality;
 
@@ -138,80 +147,189 @@ public sealed class AlbumQualityCheck(AlbumQualityOffers offers, AlbumBetterCopy
 
     private async Task<AlbumQualityOutcome> WorkAsync(OutboundIntent intent, CancellationToken token)
     {
-        var limited = false;
+        var run = new Run(intent, time.GetTimestamp(), albums.Goal);
         intent.MayDispatch = () => calm.IsCalm;
-        intent.MayAsk = _ => !limited;
-        intent.Limited = (_, _) => limited = true;
-        var started = time.GetTimestamp();
+        intent.MayAsk = _ => !run.Limited;
+        intent.Limited = (_, _) => run.Limited = true;
         var now = time.GetUtcNow();
-        // A run the owner has started does not count what the day has asked already.
+        // A run the owner has started does not count what the day has asked already. Albums and single tracks have a day each.
         var asked = OwnerRun.IsAsked ? 0 : await offers.AskedSinceAsync(now - Day, token).ConfigureAwait(false);
-        var looks = 0;
-        foreach (var due in await offers.DueAsync(now - Term, token).ConfigureAwait(false))
+        if (await AlbumsAsync(run, asked, now, token).ConfigureAwait(false) is { } ended)
+            return ended;
+        asked = OwnerRun.IsAsked ? 0 : await offers.TracksAskedSinceAsync(now - Day, token).ConfigureAwait(false);
+        return await TracksAsync(run, asked, now, token).ConfigureAwait(false) ?? AlbumQualityOutcome.Done;
+    }
+
+    // The albums of the day; null when the day of the albums is over and the single tracks may go on.
+    private async Task<AlbumQualityOutcome?> AlbumsAsync(Run run, long asked, DateTimeOffset now, CancellationToken token)
+    {
+        var goal = run.Goal;
+        foreach (var due in await offers.DueAsync(now - Term, goal, token).ConfigureAwait(false))
         {
             token.ThrowIfCancellationRequested();
-            // Until the files are measured nothing is weighed: the album waits for its turn.
+            // Until the files are measured nothing is weighed: the album waits for its turn, also while the container of a file tells a bitrate
+            // the analysis has not measured yet, or could not measure. An album whose every track reaches «Достаточное качество» costs no request.
             if (await albums.ReadAlbumAsync(due.ReleaseId, token).ConfigureAwait(false) is not { } album
-                || QualityTarget.Of(album.Quality) == TargetState.Undetermined)
+                || album.Tracks.Any(track => track.Unmeasured) || QualityTarget.Of(album.QualityFor(goal), goal) == TargetState.Undetermined)
                 continue;
-            if (Better(album, [Best]) is null)
+            if (!CanSoundBetter(album, goal))
             {
-                await offers.SaveAsync(due, asked: false, album.Quality, null).ConfigureAwait(false);
+                await offers.SaveAsync(due, asked: false, album.QualityFor(goal), null, goal).ConfigureAwait(false);
                 continue;
             }
 
-            if (asked >= PerDay || looks >= Looks)
-                return AlbumQualityOutcome.Done;
-            if (isWarm?.Invoke() == true || time.GetElapsedTime(started) > Portion)
-                return AlbumQualityOutcome.Deferred;
-            if (looks++ > 0)
-                await Task.Delay(Pause, time, token).ConfigureAwait(false);
-            var found = await SearchAsync(album, intent, token).ConfigureAwait(false);
+            if (asked >= PerDay || run.Looks >= Looks)
+                return null;
+            if (await StepAsync(run, token).ConfigureAwait(false) is { } stop)
+                return stop;
+            var found = await SearchAsync(() => Search(album, token), run.Intent, album.ReleaseId, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (!calm.IsCalm)
                 return AlbumQualityOutcome.Deferred;
-            if (limited || found is null || found.Prepared is { SearchFailed: true } && found.Choices.Offered.Count == 0)
+            asked++;
+            if (run.Limited || found is null || found.Prepared is { SearchFailed: true } && found.Choices.Offered.Count == 0)
             {
-                asked++;
                 await offers.SaveFailureAsync(due.ReleaseId).ConfigureAwait(false);
-                if (limited)
-                {
-                    logger.LogInformation("A source limits the requests: the check of the albums goes on another day.");
-                    return AlbumQualityOutcome.Done;
-                }
-
+                if (run.Limited)
+                    return Limited();
                 continue;
             }
 
-            asked++;
-            var better = Pick(found.Choices, due.Refused);
+            var better = found.Choices.Best(due.Refused, goal)?.Candidate;
             logger.LogInformation("Album {Release} was checked for a better copy: {Found}.", due.ReleaseId, better?.Quality.Caption ?? "none");
-            await offers.SaveAsync(due, asked: true, album.Quality, better).ConfigureAwait(false);
+            await offers.SaveAsync(due, asked: true, album.QualityFor(goal), better, goal, better is null ? null : AlbumBetterCopy.Keep(found, better))
+                .ConfigureAwait(false);
         }
 
+        return null;
+    }
+
+    // The single tracks: a track without an album, or the only track of its album. Those that reach the goal are put aside in portions, with no
+    // request.
+    private async Task<AlbumQualityOutcome?> TracksAsync(Run run, long asked, DateTimeOffset now, CancellationToken token)
+    {
+        var goal = run.Goal;
+        foreach (var batch in (await offers.DueTracksAsync(now - Term, goal, token).ConfigureAwait(false)).Chunk(Batch))
+        {
+            token.ThrowIfCancellationRequested();
+            var facts = await albums.Tracks.ReadTracksAsync(batch.Select(due => due.TrackId).ToList(), token).ConfigureAwait(false);
+            // A track not measured waits for its turn, also while its container tells a bitrate the analysis has not measured, or could not
+            // measure; one whose file changed meanwhile is due again with its new file.
+            var weighed = batch.Select(due => (Due: due, Track: facts.GetValueOrDefault(due.TrackId)))
+                .Where(x => x.Track is { Unmeasured: false } track && track.FileId == x.Due.FileId
+                    && QualityTarget.Of(track.Quality, goal) != TargetState.Undetermined)
+                .ToList();
+            await offers.SaveSkippedAsync([.. weighed.Where(x => !CanSoundBetter(x.Track!.Quality, goal)).Select(x => x.Due)], goal).ConfigureAwait(false);
+            foreach (var (due, track) in weighed.Where(x => CanSoundBetter(x.Track!.Quality, goal)))
+            {
+                if (asked >= PerDay || run.Looks >= Looks)
+                    return AlbumQualityOutcome.Done;
+                if (await StepAsync(run, token).ConfigureAwait(false) is { } stop)
+                    return stop;
+                var found = await SearchAsync(() => SearchTrack(track!, token), run.Intent, track!.TrackId, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (!calm.IsCalm)
+                    return AlbumQualityOutcome.Deferred;
+                asked++;
+                if (run.Limited || found is null || found.Offline || !found.Sources.Any(source => source.Status == SourceStatus.Done))
+                {
+                    await offers.SaveTrackFailureAsync(due.TrackId).ConfigureAwait(false);
+                    if (run.Limited)
+                        return Limited();
+                    continue;
+                }
+
+                var better = found.Choices.Best(due.Refused, goal)?.Candidate;
+                logger.LogInformation("Track {Track} was checked for a better copy: {Found}.", due.TrackId, better?.Quality.Caption ?? "none");
+                var copy = better is not null && found.Copies.TryGetValue(better.Ref.Key, out var kept) ? new StoredTrackCopy(kept.Raw, better.Source) : null;
+                await offers.SaveTrackAsync(due, asked: true, track.Quality, better, goal, copy).ConfigureAwait(false);
+            }
+        }
+
+        return null;
+    }
+
+    // Before each request: the heat and the time of the run, and a pause between two of them.
+    private async Task<AlbumQualityOutcome?> StepAsync(Run run, CancellationToken token)
+    {
+        if (isWarm?.Invoke() == true || time.GetElapsedTime(run.Started) > Portion)
+            return AlbumQualityOutcome.Deferred;
+        if (run.Looks++ > 0)
+            await Task.Delay(Pause, time, token).ConfigureAwait(false);
+        return null;
+    }
+
+    private AlbumQualityOutcome Limited()
+    {
+        logger.LogInformation("A source limits the requests: the check of the albums goes on another day.");
         return AlbumQualityOutcome.Done;
     }
 
     // Every request of the search goes out under the consent, also those the search makes for a press of the owner.
-    private async Task<AlbumCopyChoices?> SearchAsync(AlbumCopyFacts album, OutboundIntent intent, CancellationToken token)
+    private async Task<T?> SearchAsync<T>(Func<Task<T>> search, OutboundIntent intent, long id, CancellationToken token) where T : class
     {
         using var scope = OutboundIntent.BeginAutomatic(new AutomaticWork(() => Grant.Enabled, () => calm.IsCalm) { Intent = intent });
         try
         {
-            return await Search(album, token).ConfigureAwait(false);
+            return await search().ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException && !token.IsCancellationRequested)
         {
-            logger.LogInformation("The copies of album {Release} could not be searched ({ErrorType}).", album.ReleaseId, exception.GetType().Name);
+            logger.LogInformation("The copies of {Id} could not be searched ({ErrorType}).", id, exception.GetType().Name);
             return null;
         }
     }
 
-    private static CopyCandidate? Better(AlbumCopyFacts album, IReadOnlyList<CopyCandidate> candidates) =>
-        Pick(BetterCopyChoices.Choose(album.Quality, null, candidates, new HashSet<string>()), null);
+    // The search of a single track: the sheet «Найти копию лучше» of a track, until the sources answered.
+    private async Task<BetterCopySnapshot> SearchTrackOnce(TrackCopyFacts track, CancellationToken token)
+    {
+        BetterCopySnapshot? last = null;
+        await foreach (var snapshot in albums.Tracks.SearchAsync(track, token).ConfigureAwait(false))
+            last = snapshot;
+        return last ?? throw new InvalidOperationException("The search gave no answer.");
+    }
 
-    // The best row of the sheet that has the whole album; after «Не предлагать» only one that improves on the refused quality.
-    private static CopyCandidate? Pick(BetterCopyChoices choices, QualityFacts? refused) => choices.State != BetterCopyState.Offered ? null
-        : choices.Offered.Where(choice => !choice.Candidate.IsPartial && (refused is null || Replacement.Decide(refused, choice.Candidate.Quality).Outcome > ReplacementOutcome.Tie))
-            .OrderByDescending(choice => choice.Decision.Outcome).FirstOrDefault()?.Candidate;
+    // What one run shares between the albums and the tracks.
+    private sealed class Run(OutboundIntent intent, long started, QualityGoal goal)
+    {
+        public OutboundIntent Intent { get; } = intent;
+
+        public long Started { get; } = started;
+
+        public QualityGoal Goal { get; } = goal;
+
+        public int Looks { get; set; }
+
+        public bool Limited { get; set; }
+    }
+
+    /// <summary>
+    /// Whether a better copy can be worth a request: the file is below «Достаточное качество», its codec has no target, or it is the sound of a
+    /// clip.
+    /// </summary>
+    /// <param name="quality">
+    /// The quality of the album or the track.
+    /// </param>
+    /// <param name="goal">
+    /// The goal of the owner.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> for a file that reaches the goal or is not measured yet.
+    /// </returns>
+    internal static bool CanSoundBetter(QualityFacts quality, QualityGoal goal) =>
+        QualityTarget.Of(quality, goal) is TargetState.Below or TargetState.NoTarget || quality.FromClip && QualityTarget.Of(quality, goal) == TargetState.Reached;
+
+    /// <summary>
+    /// Whether an album could sound better under a goal: one of its tracks could, whatever the others are.
+    /// </summary>
+    /// <param name="album">
+    /// The album.
+    /// </param>
+    /// <param name="goal">
+    /// The goal of the owner.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when a track is below the goal.
+    /// </returns>
+    internal static bool CanSoundBetter(AlbumCopyFacts album, QualityGoal goal) => album.Tracks.Any(track => CanSoundBetter(track.Quality, goal));
 }

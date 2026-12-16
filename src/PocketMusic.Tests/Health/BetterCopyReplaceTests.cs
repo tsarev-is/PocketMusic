@@ -738,6 +738,199 @@ public sealed class BetterCopyReplaceTests
         });
     }
 
+    [Test]
+    public async Task AnAutomaticCopyOfTheSameSoundIsNotChosen_ItWaitsForTheOwnerWithoutASureAnswer()
+    {
+        await using var rig = await Rig.CreateAsync(verify: true);
+        var track = await rig.PublishAsync("Кукушка");
+        var version = await rig.VersionAsync(track);
+        var told = 0;
+        rig.Outcomes.Replaced += _ => told++;
+
+        var job = await rig.DownloadAutomaticallyAsync(track, version, Opus80, (_, _) => null);
+
+        await Assert.MultipleAsync(async () =>
+        {
+            Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId), "the calibration of the check gives no sure answer yet, and nobody chose");
+            Assert.That(await rig.Swaps.GetReviewsAsync(), Has.Count.EqualTo(1), "the copy waits in «Нужна проверка»");
+            Assert.That((await rig.H.JobAsync(job)).Reason, Is.EqualTo(DownloadReason.AwaitingReview));
+            Assert.That(told, Is.Zero, "no snackbar");
+        });
+    }
+
+    [Test]
+    public async Task AnAutomaticCopyIsTakenOnlyInsideItsWork_OutsideItWaitsStaged_AndAFullStoreEndsIt()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var track = await rig.PublishAsync("Кукушка");
+        var version = await rig.VersionAsync(track);
+
+        // The check of the work says the previous copies are full: the copy ends quietly, staging and all, and nothing is replaced.
+        var held = new List<IReadOnlyList<long>>();
+        var full = await rig.DownloadAutomaticallyAsync(track, version, Opus80, (_, tracks) =>
+        {
+            held.Add(tracks);
+            return FileSwapService.PreviousFull;
+        });
+        var ended = await rig.H.JobAsync(full);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId));
+            Assert.That((ended.State, ended.Reason), Is.EqualTo((DownloadState.Cancelled, DownloadReason.TargetRevoked)), "not a failed download");
+            Assert.That(ended.StagedFile, Is.Null);
+            Assert.That(held, Is.EqualTo(new[] { new[] { track } }), "asked with the track whose file would be retired");
+        });
+
+        // Outside the work nothing lets the journal take the file: the copy waits staged for the next run, it does not fail.
+        var outside = await rig.DownloadAutomaticallyAsync(track, version, Opus80, guard: null);
+        var waiting = await rig.H.JobAsync(outside);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId));
+            Assert.That((waiting.State, waiting.IsFinished), Is.EqualTo((DownloadState.Queued, false)));
+            Assert.That(waiting.StagedFile is { } staged && File.Exists(staged), Is.True, "the copy stays");
+            Assert.That(rig.H.Library.Count("SELECT count(*) FROM file_swap"), Is.Zero, "nothing is recorded");
+        });
+
+        // The next run of the work takes the very copy, without a new download.
+        await rig.ResumeAutomaticallyAsync(outside, (_, _) => null);
+        Assert.Multiple(async () =>
+        {
+            Assert.That(rig.PrimaryFile(track), Is.Not.EqualTo(version.FileId));
+            Assert.That((await rig.H.JobAsync(outside)).State, Is.EqualTo(DownloadState.Imported));
+            Assert.That(rig.H.Engine.Units, Has.Count.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task AnAutomaticCopyTheWorkLeftAtItsSwitchWaits_NoReplayOfTheJournalTakesTheFile()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var track = await rig.PublishAsync("Кукушка");
+        var version = await rig.VersionAsync(track);
+
+        // The work stopped at the very transaction that would take the file: its copy is installed and recorded, and waits.
+        var asked = 0;
+        var job = await rig.DownloadAutomaticallyAsync(track, version, Opus80, (_, _) => ++asked < 3 ? null : FileSwapService.Deferred);
+        var swap = rig.H.Library.Read(c => c.Scalar<long>("SELECT id FROM file_swap WHERE download_job_id = @j", ("@j", job)));
+        Assert.Multiple(async () =>
+        {
+            Assert.That(asked, Is.EqualTo(3), "the record, the start and the switch each ask the work");
+            Assert.That((await rig.Swaps.GetStatusAsync(swap))!.State, Is.EqualTo("pending"));
+            Assert.That((await rig.H.JobAsync(job)).State, Is.EqualTo(DownloadState.Publishing), "the journal holds the copy");
+            Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId));
+        });
+
+        // A start of the app, or a file the player let go, replays the journal: the copy still waits for its work.
+        await rig.Swaps.ReconcileAsync();
+        await rig.Swaps.ResumeRepairAsync(swap, CancellationToken.None);
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await rig.Swaps.GetStatusAsync(swap))!.State, Is.EqualTo("pending"));
+            Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId));
+        });
+
+        // The next run of the work takes it.
+        await rig.ResumeAutomaticallyAsync(job, (_, _) => null);
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await rig.Swaps.GetStatusAsync(swap))!.Switched, Is.True);
+            Assert.That(rig.PrimaryFile(track), Is.Not.EqualTo(version.FileId));
+            Assert.That((await rig.H.JobAsync(job)).State, Is.EqualTo(DownloadState.Imported));
+        });
+    }
+
+    [Test]
+    public async Task AWithdrawnConsentCancelsAnAutomaticCopyThatWaitsForItsSwitch()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var track = await rig.PublishAsync("Кукушка");
+        var version = await rig.VersionAsync(track);
+        var asked = 0;
+        var job = await rig.DownloadAutomaticallyAsync(track, version, Opus80, (_, _) => ++asked < 3 ? null : FileSwapService.Deferred);
+        var swap = rig.H.Library.Read(c => c.Scalar<long>("SELECT id FROM file_swap WHERE download_job_id = @j", ("@j", job)));
+        var target = rig.H.Library.Read(c => c.Scalar<string>("SELECT target_path FROM file_swap WHERE id = @s", ("@s", swap)));
+
+        // «Предлагать».
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE operation_grant SET enabled = 0 WHERE operation = 'QualityReplacement'"));
+        Assert.That(await rig.Swaps.WithdrawRevokedAsync(FileSwapService.UnattendedOperation), Is.EqualTo(1));
+
+        Assert.Multiple(async () =>
+        {
+            var status = (await rig.Swaps.GetStatusAsync(swap))!;
+            Assert.That((status.State, status.Reason), Is.EqualTo(("cancelled", FileSwapService.Revoked)));
+            Assert.That(File.Exists(target), Is.False, "the installed copy goes");
+            Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId));
+        });
+    }
+
+    [Test]
+    public async Task AnAutomaticAlbumTheOwnerApprovedIsTheOwners_OfferDoesNotTakeItBackWhileItsSwitchWaits()
+    {
+        var crash = new FailingAt("file-swap-reserved");
+        await using var rig = await Rig.CreateAsync(verify: true, CopyVerificationStorageTests.Decoder.Doubtful(), crash: crash);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var versions = new List<FileSwapVersion>();
+        foreach (var track in tracks)
+            versions.Add(await rig.VersionAsync(track));
+        var album = await rig.DownloadAutomaticAlbumAsync(tracks);
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State == AlbumReplacementState.Waiting,
+            "the album waits in «Нужна проверка»");
+        var staging = Path.Combine(rig.H.Safety.Directories.StagingDirectory, "better-copy", "album-" + album);
+
+        // The owner replaces it there, and the switch waits: the folder of the collection had no space at that moment.
+        crash.Failing = true;
+        var review = (await rig.Swaps.GetReviewsAsync()).Single();
+        Assert.That((await rig.Swaps.ApproveReviewAsync(review.Id)).State, Is.EqualTo("pending"));
+
+        // «Предлагать».
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE operation_grant SET enabled = 0 WHERE operation = 'QualityReplacement'"));
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await rig.Swaps.WithdrawRevokedAsync(FileSwapService.UnattendedOperation), Is.Zero);
+            Assert.That(await rig.Albums.WithdrawRevokedAsync(), Is.Zero, "the album is the owner's now");
+            Assert.That(Directory.Exists(staging), Is.True, "its copies stay");
+            Assert.That(rig.H.Library.Read(c => c.Scalar<long?>("SELECT grant_epoch FROM album_replacement WHERE id = @a", ("@a", album))), Is.Null,
+                "the takeover is recorded with the approval");
+        });
+
+        // The next replay of the journal finishes the switch.
+        crash.Failing = false;
+        await rig.Swaps.ReconcileAsync();
+        Assert.That(tracks.Select(rig.PrimaryFile).Zip(versions).All(pair => pair.First != pair.Second.FileId), Is.True, "every track is replaced");
+    }
+
+    // Fails the step of the protocol as a full folder of the collection would, while it is told to.
+    private sealed class FailingAt(string step) : ICrashPoint
+    {
+        public bool Failing { get; set; }
+
+        public void Reach(string reached)
+        {
+            if (Failing && reached == step)
+                throw new IOException("no space at " + step);
+        }
+    }
+
+    [Test]
+    public async Task TheNameOfV0ASourceGaveCountsOnlyForACopyTheOwnerChose()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var named = new List<bool>();
+        rig.Outcomes.Measuring = (_, namedV0) =>
+        {
+            named.Add(namedV0);
+            return new QualityFacts("opus", 160) { Evidence = QualityEvidence.Measured };
+        };
+        var v0 = new QualityFacts("mp3", null) { Evidence = QualityEvidence.Declared, V0 = true };
+        var first = await rig.PublishAsync("Кукушка");
+        await rig.DownloadAsync(first, await rig.VersionAsync(first), v0);
+        var second = await rig.PublishAsync("Звезда");
+        await rig.DownloadAutomaticallyAsync(second, await rig.VersionAsync(second), v0, (_, _) => null);
+
+        Assert.That(named, Is.EqualTo(new[] { true, false }), "an automatic copy is V0 only by the header of its encoder");
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private int _published;
@@ -813,6 +1006,75 @@ public sealed class BetterCopyReplaceTests
             return id;
         }
 
+        /// <summary>
+        /// Downloads a copy of «Заменять автоматически» through the steps every download takes, in the background, with the check its work
+        /// gives the journal; without a check it runs outside the work.
+        /// </summary>
+        public async Task<long> DownloadAutomaticallyAsync(long track, FileSwapVersion version, QualityFacts declared,
+            Func<Microsoft.Data.Sqlite.SqliteConnection, IReadOnlyList<long>, string?>? guard)
+        {
+            var epoch = await GrantAsync();
+            H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+            var candidate = Candidate(declared);
+            var id = (await H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, Request(),
+                created: (c, job) => BetterCopySearch.Remember(c, job, track, candidate, null, 0), automatic: epoch))!.Value;
+            var transfer = new UpgradeTransfer(new Core.Metadata.Outbound.OutboundIntent(Core.Metadata.Outbound.OutboundOperation.QualityReplacement),
+                new FreeStep());
+            using (guard is null ? null : QualityReplacements.Commit(guard))
+                await H.Runner.RunRecheckAsync(id, transfer, CancellationToken.None);
+            return id;
+        }
+
+        // The consent of «Заменять автоматически»: its number.
+        private async Task<long> GrantAsync()
+        {
+            await H.Library.Writer.ExecuteAsync(c => c.Execute("""
+                INSERT INTO operation_grant (operation, grant_epoch, enabled) VALUES ('QualityReplacement', 1, 1)
+                ON CONFLICT (operation) DO UPDATE SET enabled = 1
+                """));
+            return H.Library.Read(c => c.Scalar<long>("SELECT grant_epoch FROM operation_grant WHERE operation = 'QualityReplacement'"));
+        }
+
+        /// <summary>
+        /// Downloads the copy of an album as «Заменять автоматически» does, each track in its work, and puts it in place of the files there.
+        /// </summary>
+        public async Task<long> DownloadAutomaticAlbumAsync(IReadOnlyList<long> tracks)
+        {
+            var epoch = await GrantAsync();
+            var release = H.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", tracks[0])));
+            var copies = tracks.Select(track => new AlbumTrackCopy(track, Request(), Candidate(Opus80))).ToList();
+            var album = (await Albums.StartAsync(release, "soulseek:peer:album", copies,
+                (track, version, request, created, guard) => H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, request,
+                    created: created, automatic: epoch, guard: guard),
+                (c, job, copy, albumId) => BetterCopySearch.Remember(c, job, copy.TrackId, copy.Candidate, albumId, 0),
+                automatic: new AutomaticStart(epoch)))!.Value;
+            var transfer = new UpgradeTransfer(new Core.Metadata.Outbound.OutboundIntent(Core.Metadata.Outbound.OutboundOperation.QualityReplacement),
+                new FreeStep());
+            using (QualityReplacements.Commit((_, _) => null))
+            {
+                foreach (var job in await AlbumJobsAsync(album))
+                {
+                    H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+                    await H.Runner.RunRecheckAsync(job.Id, transfer, CancellationToken.None);
+                }
+
+                await Albums.SubmitAsync(album, QualityReplacements.CommitGuard, CancellationToken.None);
+            }
+
+            return album;
+        }
+
+        /// <summary>
+        /// Runs a copy of «Заменять автоматически» again in its work, as its next run does.
+        /// </summary>
+        public async Task ResumeAutomaticallyAsync(long id, Func<Microsoft.Data.Sqlite.SqliteConnection, IReadOnlyList<long>, string?> guard)
+        {
+            var transfer = new UpgradeTransfer(new Core.Metadata.Outbound.OutboundIntent(Core.Metadata.Outbound.OutboundOperation.QualityReplacement),
+                new FreeStep());
+            using (QualityReplacements.Commit(guard))
+                await H.Runner.RunRecheckAsync(id, transfer, CancellationToken.None);
+        }
+
         public async Task<long> StartAlbumAsync(IReadOnlyList<long> tracks, Func<int, Task>? afterQueued = null) =>
             (await TryStartAlbumAsync(tracks, afterQueued))!.Value;
 
@@ -822,9 +1084,9 @@ public sealed class BetterCopyReplaceTests
             var copies = tracks.Select(track => new AlbumTrackCopy(track, Request(), Candidate(Opus80))).ToList();
             var queued = 0;
             return await Albums.StartAsync(release, "soulseek:peer:album", copies,
-                async (track, version, request, created) =>
+                async (track, version, request, created, guard) =>
                 {
-                    var job = await H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, request, created: created);
+                    var job = await H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, request, created: created, guard: guard);
                     if (afterQueued is not null)
                         await afterQueued(queued++);
                     return job;

@@ -27,7 +27,8 @@ public class MaintenanceJobService : JobService
     public override bool OnStartJob(JobParameters? parameters)
     {
         if (parameters is null || (parameters.JobId is not (BackupScheduler.BackupJobId or ExtractorUpdateScheduler.JobId or AppUpdateScheduler.JobId
-                or PodcastJobs.JobId or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId)
+                or PodcastJobs.JobId or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId
+                or QualityReplacementJobs.JobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
             && !AnalysisJobs.IsJob(parameters.JobId) && !NetworkStockScheduler.IsJob(parameters.JobId) && !OwnerJobs.IsJob(parameters.JobId)))
             return false;
@@ -100,11 +101,11 @@ public class MaintenanceJobService : JobService
         IDisposable? turn = null;
         try
         {
-            // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades and the recheck
-            // of the wishlist take the turn for each of their steps, the batches and the AcoustID lookups for their own requests; the backup,
+            // One automatic load of the network at a time: the traffic of an upgrade is counted for the whole app. The upgrades, the recheck
+            // of the wishlist and the automatic replacement take the turn for each of their steps, the batches and the AcoustID lookups for their own requests; the backup,
             // the decoding, the taste of the recommendations, the generated lists and the recaps need none.
             if (parameters.JobId is not (UpgradeJobs.JobId or WishlistRecheckJobs.JobId or BackupScheduler.BackupJobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId
-                    or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId)
+                    or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId or QualityReplacementJobs.JobId)
                 && !AnalysisJobs.IsJob(parameters.JobId)
                 && !OwnerJobs.IsJob(parameters.JobId)
                 && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
@@ -155,6 +156,11 @@ public class MaintenanceJobService : JobService
             else if (parameters.JobId == FollowCheckScheduler.JobId)
             {
                 reschedule = await FollowCheckScheduler.RunAsync(this, services, cancellation.Token).ConfigureAwait(false);
+            }
+            else if (parameters.JobId == QualityReplacementJobs.JobId)
+            {
+                // The replacement takes the turn of the network for each of its steps, as the upgrades do.
+                reschedule = await QualityReplacementJobs.RunAsync(services, cancellation.Token).ConfigureAwait(false);
             }
             else if (parameters.JobId == ExtractorUpdateScheduler.JobId)
             {

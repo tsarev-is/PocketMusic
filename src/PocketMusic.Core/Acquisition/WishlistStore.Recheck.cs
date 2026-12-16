@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Upgrades;
 
 namespace PocketMusic.Core.Acquisition;
@@ -218,7 +219,7 @@ public sealed partial class WishlistStore
     /// <summary>
     /// What the collection has of a track: its file, the quality and whether other work holds it.
     /// </summary>
-    internal Task<UpgradeTrack?> TrackAsync(long track) => writer.Database.ReadAsync(c => UpgradeTrack.Read(c, track));
+    internal Task<UpgradeTrack?> TrackAsync(long track, QualityGoal goal = QualityGoal.Standard) => writer.Database.ReadAsync(c => UpgradeTrack.Read(c, track, goal));
 
     /// <summary>
     /// Tells whether the upgrades or the marks for Soulseek already look for a better copy of a track.

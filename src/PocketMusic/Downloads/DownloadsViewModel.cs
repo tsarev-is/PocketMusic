@@ -136,7 +136,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private IReadOnlyList<FileSwapReview> _reviews = [];
     private readonly PocketMusic.Core.Upgrades.SoulseekMarks? _marks;
     private IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> _finds = [];
-    private IReadOnlyList<AlbumQualityOffer> _offers = [];
+    private IReadOnlyList<QualityOffer> _offers = [];
+    private IReadOnlyList<AutoReplaced> _replaced = [];
     private readonly ITrackDetailsPresenter? _details;
     private readonly ITrackInfoSource? _covers;
     private readonly LibraryEvents? _libraryEvents;
@@ -217,6 +218,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         AlbumQuality = albumQuality;
         if (albumQuality is not null)
             albumQuality.Offers.Changed += OnStoreChanged;
+        if (albumQuality?.Replacements is { } replacements)
+            replacements.Changed += OnStoreChanged;
         _marks = marks;
         if (marks is not null)
             marks.Changed += OnStoreChanged;
@@ -377,8 +380,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(true);
         var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(true);
         var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(true);
-        var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAsync().ConfigureAwait(true);
-        ApplySnapshot(jobs, reviews, finds, offers, version);
+        var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAllAsync().ConfigureAwait(true);
+        var replaced = AlbumQuality?.Replacements is { } replacements ? await replacements.ListAsync().ConfigureAwait(true) : [];
+        ApplySnapshot(jobs, reviews, finds, offers, replaced, version);
     }
 
     /// <summary>
@@ -897,8 +901,9 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(false);
             var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(false);
             var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(false);
-            var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAsync().ConfigureAwait(false);
-            UiThread.Run(() => ApplySnapshot(jobs, reviews, finds, offers, version));
+            var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAllAsync().ConfigureAwait(false);
+            var replaced = AlbumQuality?.Replacements is { } replacements ? await replacements.ListAsync().ConfigureAwait(false) : [];
+            UiThread.Run(() => ApplySnapshot(jobs, reviews, finds, offers, replaced, version));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -928,21 +933,125 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         internal static OffersHeading Instance { get; } = new();
     }
 
-    internal void OpenAlbum(long releaseId) => _navigator.Open(new AlbumRef(releaseId));
+    internal sealed record ReplacedHeading
+    {
+        internal static ReplacedHeading Instance { get; } = new();
+    }
 
     /// <summary>
-    /// «Не предлагать» of a better copy of an album.
+    /// «Вернуть прежнюю» of an automatic replacement: the previous files come back, and the copy is not offered again.
     /// </summary>
-    internal async Task RefuseOfferAsync(AlbumQualityOffer offer)
+    /// <param name="replaced">
+    /// The replacement.
+    /// </param>
+    /// <returns>
+    /// What the journal answered.
+    /// </returns>
+    internal async Task<FileSwapResult> RestoreReplacedAsync(AutoReplaced replaced)
     {
         try
         {
-            await AlbumQuality!.Offers.RefuseAsync(offer.ReleaseId).ConfigureAwait(true);
+            var result = await AlbumQuality!.Replacements!.RestoreAsync(replaced).ConfigureAwait(true);
+            await RefreshAsync().ConfigureAwait(true);
+            return result;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "An automatic replacement could not be undone.");
+            return new(replaced.SwapId, "unavailable");
+        }
+    }
+
+    internal void OpenAlbum(long releaseId) => _navigator.Open(new AlbumRef(releaseId));
+
+    /// <summary>
+    /// A press on an automatic replacement: the page of its album, or the details of a single track.
+    /// </summary>
+    internal void OpenReplaced(AutoReplaced replaced)
+    {
+        if (replaced.ReleaseId is { } release)
+            OpenAlbum(release);
+        else if (replaced.TrackId is { } track)
+            _details?.Show(track);
+    }
+
+    /// <summary>
+    /// A press on an offer: the page of its album, or the details of a track without one.
+    /// </summary>
+    internal void OpenOffer(QualityOffer offer)
+    {
+        switch (offer)
+        {
+            case AlbumQualityOffer album:
+                OpenAlbum(album.ReleaseId);
+                break;
+            case TrackQualityOffer { ReleaseId: { } release }:
+                OpenAlbum(release);
+                break;
+            case TrackQualityOffer track:
+                _details?.Show(track.TrackId);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// «Не предлагать» of a better copy of an album or a track.
+    /// </summary>
+    internal async Task RefuseOfferAsync(QualityOffer offer)
+    {
+        try
+        {
+            await AlbumQuality!.Offers.RefuseAsync(offer).ConfigureAwait(true);
             await RefreshAsync().ConfigureAwait(true);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogWarning(exception, "The better copy of an album could not be refused.");
+            _logger.LogWarning(exception, "A better copy could not be refused.");
+        }
+    }
+
+    /// <summary>
+    /// «Заменить» of an offer: the copy it keeps is downloaded; without one, or when Soulseek cannot give it, the sheet searches again.
+    /// </summary>
+    /// <param name="offer">
+    /// The offer.
+    /// </param>
+    /// <returns>
+    /// What happened, or <see langword="null"/> when the sheet was opened instead.
+    /// </returns>
+    internal async Task<BetterCopyStart?> ReplaceOfferAsync(QualityOffer offer)
+    {
+        BetterCopyStart? start;
+        try
+        {
+            start = AlbumQuality is null ? null : await AlbumQuality.ReplaceAsync(offer).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The copy of an offer could not be queued.");
+            return BetterCopyStart.Changed;
+        }
+
+        if (start is null)
+            SearchOfferAgain(offer);
+        else
+            await RefreshAsync().ConfigureAwait(true);
+        return start;
+    }
+
+    /// <summary>
+    /// «Найти заново»: the sheet «Найти копию лучше» of the album or the track searches the sources again.
+    /// </summary>
+    internal void SearchOfferAgain(QualityOffer offer)
+    {
+        switch (offer)
+        {
+            case AlbumQualityOffer album:
+                Ui.Service<IAlbumFileActions>()?.FindBetterCopy(album.ReleaseId);
+                break;
+            case TrackQualityOffer track:
+                Ui.Service<ITrackFileActions>()?.FindBetterCopy(track.TrackId);
+                break;
         }
     }
 
@@ -1065,7 +1174,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     }
 
     private void ApplySnapshot(IReadOnlyList<DownloadJob> jobs, IReadOnlyList<FileSwapReview> reviews,
-        IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> finds, IReadOnlyList<AlbumQualityOffer> offers, long version)
+        IReadOnlyList<PocketMusic.Core.Upgrades.MarkFind> finds, IReadOnlyList<QualityOffer> offers, IReadOnlyList<AutoReplaced> replaced, long version)
     {
         if (version < _displayedVersion)
             return;
@@ -1073,6 +1182,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         _reviews = reviews;
         _finds = finds;
         _offers = offers;
+        _replaced = replaced;
         Apply(jobs);
     }
 
@@ -1131,6 +1241,13 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         {
             items.Add(OffersHeading.Instance);
             items.AddRange(_offers);
+        }
+
+        // What «Заменять автоматически» replaced waits for nobody: it is told here, with «Вернуть прежнюю», and not counted on the button.
+        if (_replaced.Count > 0)
+        {
+            items.Add(ReplacedHeading.Instance);
+            items.AddRange(_replaced);
         }
         var now = _time.GetUtcNow();
         foreach (var (section, sectionJobs) in DownloadActions.Group(jobs, now))

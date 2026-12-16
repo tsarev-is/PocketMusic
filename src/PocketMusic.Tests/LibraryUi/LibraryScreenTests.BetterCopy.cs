@@ -39,12 +39,15 @@ public sealed partial class LibraryScreenTests
             Button? Better() => Find<Button>(Screen(h), b => b.Name == "AlbumBetterCopy");
             Assert.That(Better(), Is.Null);
 
+            // The offer holds while the album is below «Достаточное качество».
             await h.Library.Writer.ExecuteAsync(c => c.Execute("""
                 INSERT INTO provenance (file_id, source, fetched_at)
-                SELECT tf.file_id, 'download', 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE t.release_id = 1 AND tf.is_primary = 1
+                SELECT tf.file_id, 'download', 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE t.release_id = 1 AND tf.is_primary = 1;
+                UPDATE file SET codec = 'opus', bitrate = 110
+                WHERE id IN (SELECT tf.file_id FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE t.release_id = 1);
                 """));
-            var due = (await offers.DueAsync(h.Library.Time.GetUtcNow(), default)).Single(album => album.ReleaseId == 1);
-            await offers.SaveAsync(due, asked: true, new QualityFacts("opus", 138), new CopyCandidate(new CandidateRef("Soulseek:x"), "Soulseek", new QualityFacts("mp3", 320)));
+            var due = (await offers.DueAsync(h.Library.Time.GetUtcNow(), QualityGoal.Standard, default)).Single(album => album.ReleaseId == 1);
+            await offers.SaveAsync(due, asked: true, new QualityFacts("opus", 110), new CopyCandidate(new CandidateRef("Soulseek:x"), "Soulseek", new QualityFacts("mp3", 320)));
             Settled(h, () => Better() is not null, "the button of the better copy");
             var button = Better()!;
             var bounds = h.BoundsInWindow(button);

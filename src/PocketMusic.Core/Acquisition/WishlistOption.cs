@@ -82,7 +82,11 @@ public sealed record WishlistOption(string Source, string SourceId, DownloadCand
     /// The quality a source declares for a copy.
     /// </summary>
     internal static QualityFacts? QualityOf(RawResult raw) => (raw.Format ?? (raw.Soulseek is null ? null : BetterCopySearch.FormatOf(raw))) is { } format
-        ? new QualityFacts(format.Codec, format.BitrateKbps) { Evidence = QualityEvidence.Declared, Officiality = raw.Officiality } : null;
+        ? new QualityFacts(format.Codec, format.BitrateKbps)
+        {
+            Evidence = QualityEvidence.Declared, Officiality = raw.Officiality,
+            V0 = format.Codec == "mp3" && QualityTarget.NamesV0(raw.Soulseek?.Hit.File.Path, raw.Title),
+        } : null;
 }
 
 /// <summary>

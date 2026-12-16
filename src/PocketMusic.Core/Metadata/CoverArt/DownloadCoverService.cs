@@ -44,7 +44,8 @@ public sealed partial class DownloadCoverService(CoverArtClient images, YouTubeA
         {
             var key = (mbid, artwork?.ReleaseKey, artwork?.AlbumUrl);
             var known = key != (null, null, null);
-            var archiveRequest = archiveIntent ?? (intent.Operation is OutboundOperation.CoverFromSources or OutboundOperation.WishlistRecheck ? null : intent);
+            var archiveRequest = archiveIntent ?? (intent.Operation is OutboundOperation.CoverFromSources or OutboundOperation.WishlistRecheck
+                or OutboundOperation.QualityReplacement ? null : intent);
             var release = known && intent.Operation == OutboundOperation.Download
                 ? await _downloads.GetValue(intent, _ => new()).GetOrAdd(key,
                     _ => new(() => FindReleaseAsync(artwork, mbid, single, intent, token, pinned, edition, verifyAlbum, attempt, archiveRequest))).Value.ConfigureAwait(false)

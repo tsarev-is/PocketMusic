@@ -221,11 +221,13 @@ public sealed class QualityAndOfficialityTests
     [Test]
     public void TheNominalBitrateOfOpusPromisesNothing()
     {
-        var nominal = Q("opus", 160) with { Evidence = QualityEvidence.Declared };
+        var nominal = Q("opus", 160) with { Evidence = QualityEvidence.Declared, Nominal = true };
         Assert.Multiple(() =>
         {
             Assert.That(Replacement.Decide(Q("opus", 123), nominal).Outcome, Is.EqualTo(ReplacementOutcome.NoGain), "the same stream again");
             Assert.That(Replacement.Decide(Q("opus", 70), nominal).Outcome, Is.EqualTo(ReplacementOutcome.Gain));
+            Assert.That(Replacement.Decide(Q("opus", 70), nominal with { Nominal = false }).Outcome, Is.EqualTo(ReplacementOutcome.Gain),
+                "a bitrate the source tells of the copy");
         });
     }
 

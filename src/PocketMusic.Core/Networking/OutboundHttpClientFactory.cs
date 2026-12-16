@@ -176,7 +176,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
                         else
                             redirected.Headers.UserAgent.ParseAdd("PocketMusic/1");
                         if (provider == OutboundProvider.Bandcamp && intent.Operation is OutboundOperation.Download or OutboundOperation.Preview
-                            or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates ||
+                            or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates or OutboundOperation.QualityReplacement ||
                             intent.Operation is OutboundOperation.SoundModelDownload or OutboundOperation.PodcastEpisode)
                         {
                             redirected.Headers.Range = request.Headers.Range;

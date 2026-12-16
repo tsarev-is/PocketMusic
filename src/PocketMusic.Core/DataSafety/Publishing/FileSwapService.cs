@@ -45,6 +45,63 @@ public sealed partial class FileSwapService
     /// </summary>
     public const string Removed = "previous_removed";
     internal const string Revoked = "grant_revoked";
+
+    /// <summary>
+    /// Work without a press may not take the files now: the phone, the network or the owner stopped it. Its copies wait for its next run.
+    /// </summary>
+    internal const string Deferred = "deferred";
+
+    /// <summary>
+    /// The previous copies cannot take the files the replacement would retire.
+    /// </summary>
+    internal const string PreviousFull = "previous_full";
+
+    /// <summary>
+    /// The operation of the replacements nobody pressed for («Заменять автоматически»): their files are taken only in the work that downloaded
+    /// them (<see cref="Attend"/>), never by a replay of the journal.
+    /// </summary>
+    internal const string UnattendedOperation = nameof(Metadata.Outbound.OutboundOperation.QualityReplacement);
+
+    private static readonly AsyncLocal<Func<SqliteConnection, IReadOnlyList<long>, string?>?> s_attended = new();
+
+    /// <summary>
+    /// The check of the work that may take the files of a replacement nobody pressed for, while it runs in this flow; <see langword="null"/>
+    /// anywhere else, where such files wait.
+    /// </summary>
+    internal static Func<SqliteConnection, IReadOnlyList<long>, string?>? AttendedGuard => s_attended.Value;
+
+    /// <summary>
+    /// Lets the current flow take the files of replacements nobody pressed for under a check, until the scope is disposed. A task the flow
+    /// started that outlives the scope is refused (<see cref="Deferred"/>).
+    /// </summary>
+    /// <param name="guard">
+    /// The check: the tracks whose files would go to the previous copies, and why they stay, or <see langword="null"/> when they may go.
+    /// </param>
+    /// <returns>
+    /// The scope.
+    /// </returns>
+    internal static IDisposable Attend(Func<SqliteConnection, IReadOnlyList<long>, string?> guard)
+    {
+        var scope = new AttendScope(s_attended.Value);
+        s_attended.Value = (c, tracks) => scope.Closed ? Deferred : guard(c, tracks);
+        return scope;
+    }
+
+    private sealed class AttendScope(Func<SqliteConnection, IReadOnlyList<long>, string?>? previous) : IDisposable
+    {
+        public bool Closed { get; private set; }
+
+        public void Dispose()
+        {
+            Closed = true;
+            s_attended.Value = previous;
+        }
+    }
+
+    private static readonly Func<SqliteConnection, IReadOnlyList<long>, string?> Refuse = (_, _) => Deferred;
+
+    private static bool Unattended(string? operation) => operation == UnattendedOperation;
+
     internal const string JobCancelled = "download_cancelled";
     internal const string Access = "file_access_required";
 
@@ -200,6 +257,8 @@ public sealed partial class FileSwapService
             || request.Kind == FileSwapKind.Upgrade && request.Operation is null)
             throw new ArgumentException("Invalid logical replacement request.", nameof(request));
 
+        // A replacement nobody pressed for is recorded only in the work that downloaded it, while its conditions and limits hold.
+        var guard = Unattended(request.Operation) ? AttendedGuard ?? Refuse : null;
         var candidates = new List<PreparedCandidate>();
         var left = new List<FileSwapLeft>();
         var announce = _verifier is not null && request.Kind == FileSwapKind.Manual && HasAccess;
@@ -264,11 +323,17 @@ public sealed partial class FileSwapService
             var reason = candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.IsrcConflict) ? IsrcConflict
                 : candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.RecordingConflict) ? RecordingConflict : null;
             _crash.Reach("file-swap-recording");
+            string? held = null;
             var recorded = await _writer.ExecuteAsync<(long Id, Dictionary<long, StagedMeasurements> Measured)?>(c =>
             {
                 // A download candidate is taken only while its job is still alive: a cancellation or a withdrawal committed
                 // after the publisher read the job wins here, in the same writer as the job's own transaction.
                 if (!JobAlive(c, request)) return null;
+                if (guard?.Invoke(c, [.. candidates.Select(row => row.Candidate.TrackId)]) is { } refusal)
+                {
+                    held = refusal;
+                    return null;
+                }
                 var kind = request.Kind.ToString().ToLowerInvariant();
                 var created = Now();
                 long? parent = candidates.Count == 1 ? null : Insert(c, null, null, null, kind, state, created,
@@ -320,7 +385,7 @@ public sealed partial class FileSwapService
                 if (state == "review") SetGroup(c, parent ?? first, state, reason);
                 return (parent ?? first, measured);
             }, token).ConfigureAwait(false);
-            if (recorded is not { } entry) return new(0, "cancelled", JobCancelled);
+            if (recorded is not { } entry) return new(0, "cancelled", held ?? JobCancelled);
             _crash.Reach("file-swap-recorded");
             if (state == "review") ReviewsChanged?.Invoke();
             return await ContinueAsync(entry.Id, token, entry.Measured).ConfigureAwait(false);
@@ -500,6 +565,17 @@ public sealed partial class FileSwapService
                             ("@file", version.FileId), ("@sha", version.Sha256), ("@id", member.Id));
                     }
                 }
+                // The owner's press takes over a replacement nobody pressed for: it goes on as one the owner started, also after a restart, and
+                // the album it belongs to with it, so that «Предлагать» no longer takes it back.
+                if (Unattended(root.Operation))
+                {
+                    c.Execute("UPDATE file_swap SET operation=NULL,grant_epoch=NULL WHERE id=@id OR parent_id=@id", ("@id", id));
+                    c.Execute("""
+                        UPDATE album_replacement SET grant_epoch=NULL WHERE grant_epoch IS NOT NULL AND (swap_id=@id OR id IN (
+                            SELECT b.album_id FROM better_copy_job b JOIN file_swap s ON s.staging_path=b.staged_path
+                            WHERE (s.id=@id OR s.parent_id=@id) AND b.album_id IS NOT NULL))
+                        """, ("@id", id));
+                }
                 SetGroup(c, id, "pending");
             }, token).ConfigureAwait(false);
             ReviewsChanged?.Invoke();
@@ -616,8 +692,37 @@ public sealed partial class FileSwapService
     internal async Task<FileSwapResult> ResumeRepairAsync(long id, CancellationToken token)
     {
         await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
-        var measured = await MeasureStagedAsync(id, includeReview: false, token).ConfigureAwait(false);
+        // A replacement nobody pressed for, outside the work that downloaded it, is only held or withdrawn: its copies are not decoded for a
+        // switch that waits.
+        var held = AttendedGuard is null && await _writer.Database.ReadAsync(c => Unattended(Root(c, id).Operation), token).ConfigureAwait(false);
+        var measured = held ? new Dictionary<long, StagedMeasurements>() : await MeasureStagedAsync(id, includeReview: false, token).ConfigureAwait(false);
         return await RunAsync(() => ContinueAsync(id, token, measured), token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Withdraws the replacements of an operation whose permission is no longer the stored one and that have not taken the files yet: those in
+    /// «Нужна проверка» and those waiting for their switch are cancelled, and their staged copies go; the files stay.
+    /// </summary>
+    /// <param name="operation">
+    /// The operation.
+    /// </param>
+    /// <param name="token">
+    /// Stops the wait for the journal.
+    /// </param>
+    /// <returns>
+    /// How many groups were looked at.
+    /// </returns>
+    internal async Task<int> WithdrawRevokedAsync(string operation, CancellationToken token = default)
+    {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        var groups = await _writer.Database.ReadAsync(c => c.Query("""
+            SELECT id FROM file_swap s WHERE parent_id IS NULL AND operation=@op AND state IN ('review','pending') AND NOT EXISTS (
+                SELECT 1 FROM operation_grant g WHERE g.operation=s.operation AND g.grant_epoch=s.grant_epoch AND g.enabled=1)
+            ORDER BY id
+            """, r => r.GetInt64(0), ("@op", operation)), token).ConfigureAwait(false);
+        foreach (var id in groups)
+            await ResumeRepairAsync(id, token).ConfigureAwait(false);
+        return groups.Count;
     }
 
     private async Task<IReadOnlyDictionary<long, StagedMeasurements>> MeasureStagedAsync(long id, bool includeReview,

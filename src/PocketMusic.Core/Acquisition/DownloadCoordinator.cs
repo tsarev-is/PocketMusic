@@ -274,19 +274,44 @@ public sealed class DownloadCoordinator
     /// <param name="created">
     /// Runs in the transaction that creates the job (not for a job found unfinished), before the job can run.
     /// </param>
+    /// <param name="automatic">
+    /// The number of the permission of «Заменять автоматически» for a copy nobody pressed for; it must be the stored one.
+    /// </param>
+    /// <param name="guard">
+    /// What the decision still needs, asked in the transaction that would create the job: nothing is queued when it fails.
+    /// </param>
     /// <returns>
-    /// The job, or <see langword="null"/> when the track or its primary file changed since the decision: nothing is downloaded.
+    /// The job, or <see langword="null"/> when the track or its primary file changed since the decision, or the guard failed: nothing is
+    /// downloaded.
     /// </returns>
     public async Task<long?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind, DownloadRequest request,
-        CancellationToken token = default, Action<Microsoft.Data.Sqlite.SqliteConnection, long>? created = null)
+        CancellationToken token = default, Action<Microsoft.Data.Sqlite.SqliteConnection, long>? created = null, long? automatic = null,
+        Func<Microsoft.Data.Sqlite.SqliteConnection, bool>? guard = null)
     {
         // The copy the owner chose comes first: an upgrade of the same track that is still on its way stops.
         await WithdrawAsync(await _store.UpgradesToWithdrawAsync(trackId).ConfigureAwait(false)).ConfigureAwait(false);
-        var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, await WithPreferencesAsync(request).ConfigureAwait(false), created, token).ConfigureAwait(false);
-        if (queued is { Created: true })
+        // A copy of «Заменять автоматически» carries its permission and waits for the background work, which runs it.
+        var mark = automatic is null ? created : (c, job) =>
+        {
+            DownloadJobStore.MarkAutoReplace(c, job);
+            created?.Invoke(c, job);
+        };
+        var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, await WithPreferencesAsync(request).ConfigureAwait(false), mark, token,
+            automatic, DownloadJobStore.AutoReplaceOperation, guard).ConfigureAwait(false);
+        if (queued is { Created: true } && automatic is null)
             await ScheduleAsync().ConfigureAwait(false);
         return queued?.Id;
     }
+
+    /// <summary>
+    /// Stops every copy of the automatic replacement whose permission is withdrawn: its process ends and its staged bytes go, the files of the
+    /// album or the track stay.
+    /// </summary>
+    /// <returns>
+    /// How many stopped.
+    /// </returns>
+    internal async Task<int> WithdrawAutoReplacementsAsync() =>
+        await WithdrawAsync(await _store.AutoReplacementsToWithdrawAsync().ConfigureAwait(false)).ConfigureAwait(false);
 
     /// <summary>
     /// Withdraws the unfinished replacement candidates of a track («Замена отозвана»). A candidate the journal already holds is
@@ -424,12 +449,13 @@ public sealed class DownloadCoordinator
             await _store.UpdateAsync(job.Id, j => j with { WifiOnly = WifiOnly }, notify: false).ConfigureAwait(false);
     }
 
-    internal async Task<int> WithdrawAsync(IReadOnlyList<long> ids)
+    // Stops replacement candidates; the reason they end with is «Замена отозвана» unless the caller names why (its source was switched off).
+    internal async Task<int> WithdrawAsync(IReadOnlyList<long> ids, DownloadReason reason = DownloadReason.TargetRevoked)
     {
         var cancelled = new List<DownloadJob>();
         foreach (var id in ids)
         {
-            if (await _store.CancelReplacementAsync(id, DownloadReason.TargetRevoked, check: false).ConfigureAwait(false) is { } job)
+            if (await _store.CancelReplacementAsync(id, reason, check: false).ConfigureAwait(false) is { } job)
                 cancelled.Add(job);
         }
         await _runner.ReleaseAsync(cancelled.Select(j => j.Id).ToList()).ConfigureAwait(false);

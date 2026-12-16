@@ -366,7 +366,7 @@ public sealed class RecheckPass
         }
 
         private async Task<UpgradeTrack?> ReplaceableAsync(long owned) =>
-            await _wishlist.TrackAsync(owned).ConfigureAwait(false) is { State: UpgradeTrackState.Below, Held: false, Facts.Sha256: not null } track
+            await _wishlist.TrackAsync(owned, pass._search.Goal).ConfigureAwait(false) is { State: UpgradeTrackState.Below, Held: false, Facts.Sha256: not null } track
                 && !await _wishlist.IsUpgradedElsewhereAsync(owned).ConfigureAwait(false) ? track : null;
 
         private async Task ReplaceAsync(WishlistItem item, WishlistOption found, CancellationToken token)

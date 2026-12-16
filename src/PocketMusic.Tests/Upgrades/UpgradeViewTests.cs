@@ -10,6 +10,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem;
@@ -103,6 +104,98 @@ public sealed class UpgradeViewTests
             Press("switch");
             ShellHarness.PumpUntil(() => Row().IsOn);
             Assert.That((rig.Services.AlbumQuality.Enabled, Row().IsOn), Is.EqualTo((true, true)), "the sheet comes once");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task UnderTheSwitchTheOwnerChoosesTheGoodEnoughQuality()
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync();
+        var quality = new AlbumQualityViewModel(rig.Services, rig.Offers, new MemorySettings(), NullLogger<AlbumQualityViewModel>.Instance, quality: rig.Quality);
+        var host = new SheetHost { Page = new BackgroundSettingsView(Background(quality)) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            SettingsRow Row(string name) => window.GetVisualDescendants().OfType<SettingsRow>().Single(row => row.Name == name);
+            void Choose(string label)
+            {
+                window.GetVisualDescendants().OfType<RadioButton>().Single(option => Avalonia.Automation.AutomationProperties.GetName(option) == label)
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ShellHarness.Wait(TimeSpan.FromMilliseconds(30));
+            }
+
+            var rows = window.GetVisualDescendants().OfType<SettingsRow>().Select(row => row.Name).ToList();
+            Assert.That(rows.IndexOf("QualityGoalRow") - rows.IndexOf("AlbumQualitySwitch"), Is.EqualTo(1), "next to the switch");
+            Assert.That((Row("QualityGoalRow").Label, Row("QualityGoalRow").Value, Row("QualityGoalRow").Description),
+                Is.EqualTo(("Достаточное качество", "Обычное", AlbumQualityTexts.GoalHint)));
+
+            Row("QualityGoalRow").FocusTarget.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ShellHarness.PumpUntil(() => host.IsOpen);
+            Assert.That(window.GetVisualDescendants().OfType<RadioButton>().Select(Avalonia.Automation.AutomationProperties.GetName), Is.EqualTo(new[]
+            {
+                "Обычное: Opus 128, MP3 и AAC 256", "MP3 320: также MP3 V0, AAC 256 и Opus 160", "Без потерь: только FLAC и другие форматы без потерь",
+            }));
+            Choose("MP3 320: также MP3 V0, AAC 256 и Opus 160");
+            ShellHarness.PumpUntil(() => Row("QualityGoalRow").Value == "MP3 320");
+            Assert.That((rig.Quality.Goal, host.IsOpen), Is.EqualTo((QualityGoal.High, false)));
+
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ReplaceAutomaticallyIsChosenAfterItsSheet_OnlyWhileTheCheckIsOn()
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync(on: false);
+        var quality = new AlbumQualityViewModel(rig.Services, rig.Offers, new MemorySettings(), NullLogger<AlbumQualityViewModel>.Instance, quality: rig.Quality);
+        var host = new SheetHost { Page = new BackgroundSettingsView(Background(quality)) };
+        var window = DesignTestApp.Show(host);
+        try
+        {
+            SettingsRow Row(string name) => window.GetVisualDescendants().OfType<SettingsRow>().Single(row => row.Name == name);
+            void Press(Control control)
+            {
+                control.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                ShellHarness.Wait(TimeSpan.FromMilliseconds(30));
+            }
+
+            // A sheet closed before may still be leaving: it takes no press any more.
+            void Choose(string label) => Press(window.GetVisualDescendants().OfType<RadioButton>()
+                .Single(option => Avalonia.Automation.AutomationProperties.GetName(option) == label && option.IsEffectivelyEnabled));
+
+            var rows = window.GetVisualDescendants().OfType<SettingsRow>().Select(row => row.Name).ToList();
+            Assert.That(rows.IndexOf("QualityWhenFoundRow") - rows.IndexOf("QualityGoalRow"), Is.EqualTo(1), "under «Достаточное качество»");
+            Assert.That((Row("QualityWhenFoundRow").Label, Row("QualityWhenFoundRow").Value, Row("QualityWhenFoundRow").IsEnabled),
+                Is.EqualTo(("Когда найдена копия лучше", "Предлагать", false)), "not without the check");
+
+            await rig.Services.AlbumQuality.SetAsync(true);
+            ShellHarness.PumpUntil(() => Row("QualityWhenFoundRow").IsEnabled);
+            Press(Row("QualityWhenFoundRow").FocusTarget);
+            ShellHarness.PumpUntil(() => host.IsOpen);
+            Choose("Заменять автоматически");
+            ShellHarness.PumpUntil(() => window.GetVisualDescendants().OfType<Control>().Any(control => control.Name == "QualityReplaceSheet"));
+            var sheet = window.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "QualityReplaceSheet")
+                .GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text ?? "").ToList();
+            Assert.That(sheet, Does.Contain(AlbumQualityTexts.ReplaceDownloads).And.Contain(AlbumQualityTexts.ReplaceKept)
+                .And.Contain("Только на Wi-Fi без тарификации, пока телефон заряжается и им не пользуются, не больше 20 треков и 250 МБ в день."));
+            Assert.That(rig.Services.QualityReplacement.Enabled, Is.False, "nothing before the answer");
+
+            Press(window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "QualityReplaceAccept" && button.IsEffectivelyEnabled));
+            ShellHarness.PumpUntil(() => Row("QualityWhenFoundRow").Value == "Заменять автоматически");
+            Assert.That(rig.Services.QualityReplacement.Enabled, Is.True);
+
+            Press(Row("QualityWhenFoundRow").FocusTarget);
+            ShellHarness.PumpUntil(() => host.IsOpen);
+            Choose("Предлагать");
+            ShellHarness.PumpUntil(() => Row("QualityWhenFoundRow").Value == "Предлагать");
+            Assert.That((rig.Services.QualityReplacement.Enabled, host.IsOpen), Is.EqualTo((false, false)), "«Предлагать» asks nothing");
         }
         finally
         {

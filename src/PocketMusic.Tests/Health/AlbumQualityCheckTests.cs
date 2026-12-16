@@ -51,7 +51,7 @@ public sealed class AlbumQualityCheckTests
     }
 
     [Test]
-    public async Task OnlyDownloadedVisibleAlbumsThatCanSoundBetterAreAskedAbout()
+    public async Task OnlyVisibleAlbumsThatCanSoundBetterAreAskedAbout_DownloadedOrNot()
     {
         await using var rig = await AlbumQualityRig.CreateAsync();
         await rig.AlbumAsync("Скачан");
@@ -68,7 +68,7 @@ public sealed class AlbumQualityCheckTests
 
         await rig.RunAsync();
 
-        Assert.That(rig.Asked, Is.EqualTo(new[] { "Скачан" }));
+        Assert.That(rig.Asked, Is.EqualTo(new[] { "Скачан", "Перенесён" }));
     }
 
     [Test]
@@ -298,7 +298,7 @@ public sealed class AlbumQualityCheckTests
             Assert.That(queries, Is.EqualTo(new[] { "Кино Группа крови" }));
             Assert.That(entries.Select(e => (e.Operation, e.Provider, e.Blocked)), Is.EqualTo(new (OutboundOperation?, OutboundProvider?, bool)[]
                 { (OutboundOperation.AlbumQualityCheck, OutboundProvider.YouTubeMusic, false) }));
-            Assert.That(log.Rows[1].Text, Is.EqualTo("Проверка качества альбомов"));
+            Assert.That(log.Rows[1].Text, Is.EqualTo("Проверка качества альбомов и треков"));
         });
     }
 

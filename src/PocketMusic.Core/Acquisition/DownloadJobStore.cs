@@ -36,7 +36,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 WHERE tf.track_id=download_job.track_id AND tf.is_primary=1)
         END
         """;
-    private const string TargetColumns = ", CASE WHEN target_kind='replacement' THEN target_track_id END, expected_file_id, expected_sha256, swap_kind, grant_epoch, origin";
+    private const string TargetColumns = ", CASE WHEN target_kind='replacement' THEN target_track_id END, expected_file_id, expected_sha256, swap_kind, grant_epoch, origin, auto_replace";
     private const string Columns = BaseColumns + ", discography_json, artwork_json, " + CoverMissingColumn + RepairCodecColumn + TargetColumns;
 
     private readonly Library.Ui.PlaylistService? _playlists;
@@ -1151,6 +1151,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 : null,
             GrantEpoch = r.GetInt64OrNull(48),
             FromRecheck = r.GetStringOrNull(49) == RecheckOrigin,
+            AutoReplace = r.GetBoolean(50),
         };
     }
 

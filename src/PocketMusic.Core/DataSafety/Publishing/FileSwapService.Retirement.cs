@@ -50,6 +50,21 @@ public sealed partial class FileSwapService
         return await ContinueAsync(inverse.Id, token).ConfigureAwait(false);
     }, token);
 
+    /// <summary>
+    /// Whether «Отменить» can still bring back every file of a group, as far as the journal knows without reading the files: no previous copy is
+    /// gone, and no track has another file since. Without the collection folder this is not known, and the group counts as restorable.
+    /// </summary>
+    /// <param name="c">
+    /// The connection.
+    /// </param>
+    /// <param name="id">
+    /// The group.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> once a file of the group cannot come back.
+    /// </returns>
+    internal bool Restorable(SqliteConnection c, long id) => CheckUndo(c, id, inspectFiles: false) is not { State: "unavailable", Reason: Removed or Changed };
+
     private FileSwapResult CheckUndo(SqliteConnection c, long id, bool inspectFiles)
     {
         var original = Read(c, "id=@id", ("@id", id)).SingleOrDefault();

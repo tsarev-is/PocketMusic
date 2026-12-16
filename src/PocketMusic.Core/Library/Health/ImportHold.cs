@@ -39,7 +39,7 @@ public sealed record ImportChoiceResult(int Replaced, int Added, int Failed)
 /// replaced whole. Without a choice the journal adds the files as new tracks after 30 days.
 /// </summary>
 public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, TagReader tags, IPublishFileSystem files, IAppDirectories directories,
-    TimeProvider time, ILogger<ImportHold> logger, ReplacementRejections rejections) : IImportCandidates
+    TimeProvider time, ILogger<ImportHold> logger, ReplacementRejections rejections, QualitySettings? quality = null) : IImportCandidates
 {
     /// <inheritdoc />
     public async Task<bool> HoldAsync(ImportItem item, CancellationToken token)
@@ -337,7 +337,8 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
             return null;
         }
 
-        return Improves(track.Quality, offered with { LinkedAlbumTrack = !string.IsNullOrWhiteSpace(read.Album) }) && track.Sha256 is { } current
+        return Improves(track.Quality, offered with { LinkedAlbumTrack = !string.IsNullOrWhiteSpace(read.Album) }, quality?.Goal ?? QualityGoal.Standard)
+            && track.Sha256 is { } current
             ? new Target(track.TrackId, track.FileId, current)
             : null;
     }
@@ -351,11 +352,14 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
     /// <param name="offered">
     /// The quality of the sent file, measured.
     /// </param>
+    /// <param name="goal">
+    /// «Достаточное качество» of the owner.
+    /// </param>
     /// <returns>
     /// <see langword="true"/> when the file waits for the owner instead of being published.
     /// </returns>
-    internal static bool Improves(QualityFacts current, QualityFacts offered) =>
-        Replacement.Decide(current, offered).Outcome is ReplacementOutcome.Gain or ReplacementOutcome.SourceFix;
+    internal static bool Improves(QualityFacts current, QualityFacts offered, QualityGoal goal = QualityGoal.Standard) =>
+        Replacement.Decide(current, offered, goal).Outcome is ReplacementOutcome.Gain or ReplacementOutcome.SourceFix;
 
     // The tracks of the library the tags name: the recording ID, the ISRC, or the title with an artist and the duration.
     private static IReadOnlyList<TrackCopyFacts> Candidates(SqliteConnection c, TagSnapshot read)

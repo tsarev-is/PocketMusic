@@ -123,27 +123,52 @@ public sealed record BetterCopyChoices(BetterCopyState State, IReadOnlyList<Copy
     /// The version of the recording of the track («original», «live»...), or <see langword="null"/> when unknown.
     /// </param>
     /// <param name="candidates">
-    /// The candidates in the order the sources answered; that order is kept among equal outcomes, so that a late answer never moves
-    /// the visible rows.
+    /// The candidates in the order the sources answered; that order is kept among the rows that do not reach the goal, so that a late
+    /// answer moves no such row. The rows that reach it come first, the smallest first, as the check in the background chooses.
     /// </param>
     /// <param name="rejected">
     /// The keys of the refused candidates (<see cref="ReplacementRejections.RejectedAsync"/>).
     /// </param>
+    /// <param name="goal">
+    /// «Достаточное качество» of the owner.
+    /// </param>
+    /// <param name="durationMs">
+    /// The length of the track or the album, which turns a bitrate into bytes next to a copy whose size is known.
+    /// </param>
     /// <returns>
     /// The rows.
     /// </returns>
-    public static BetterCopyChoices Choose(QualityFacts current, string? currentVersion, IEnumerable<CopyCandidate> candidates, IReadOnlySet<string> rejected)
+    public static BetterCopyChoices Choose(QualityFacts current, string? currentVersion, IEnumerable<CopyCandidate> candidates, IReadOnlySet<string> rejected,
+        QualityGoal goal = QualityGoal.Standard, long? durationMs = null)
     {
         var same = candidates.Where(candidate => SameVersion(currentVersion, candidate.Version)).ToList();
-        var weighed = same.Select(candidate => new CopyChoice(candidate, Replacement.Decide(current, candidate.Quality))).ToList();
+        var weighed = same.Select(candidate => new CopyChoice(candidate, Replacement.Decide(current, candidate.Quality, goal))).ToList();
         var refused = weighed.Where(choice => rejected.Contains(choice.Candidate.Ref.Key)).ToList();
         var open = weighed.Where(choice => !rejected.Contains(choice.Candidate.Ref.Key)).ToList();
-        // A song has dozens of equal copies in Soulseek: one of a source, quality and release is enough to choose from.
+        // A song has dozens of equal copies in Soulseek: one of a source, quality and release is enough to choose from, the smallest of them. The
+        // row stays where the first of them came.
         var offered = open.Where(choice => choice.Decision.Outcome is ReplacementOutcome.Gain or ReplacementOutcome.SourceFix or ReplacementOutcome.ManualOnly)
-            .DistinctBy(choice => (choice.Candidate.Source, choice.Candidate.Quality.Caption, choice.Candidate.Coverage, choice.Candidate.SourceAlbum)).ToList();
+            .GroupBy(choice => (choice.Candidate.Source, choice.Candidate.Quality.Caption, choice.Candidate.Coverage, choice.Candidate.SourceAlbum))
+            .Select(equal => equal.MinBy(choice => Bytes(choice.Candidate, durationMs))!).ToList();
+        // A lossless copy takes several times the space: it is offered only while no lossy copy that has as many of the tracks reaches the goal.
+        if (goal != QualityGoal.Lossless)
+        {
+            var lossy = offered.Where(choice => !choice.Candidate.Quality.Lossless && ReachesGoal(choice.Candidate, goal)).ToList();
+            offered = offered.Where(choice => !choice.Candidate.Quality.Lossless
+                || !lossy.Any(other => !other.Candidate.IsPartial || choice.Candidate.IsPartial)).ToList();
+        }
+
         var others = open.Except(offered).ToList();
+        // Of the copies that reach the goal (or fix the source) a whole one, then the smallest comes first; the order of the others stays.
+        offered = [.. offered.Select((choice, index) => (Choice: choice, Index: index))
+            .OrderByDescending(row => Preferred(row.Choice, goal))
+            .ThenBy(row => Preferred(row.Choice, goal) && row.Choice.Candidate.IsPartial)
+            .ThenBy(row => Preferred(row.Choice, goal) ? (int)row.Choice.Decision.Outcome * -1 : 0)
+            .ThenBy(row => Preferred(row.Choice, goal) ? Bytes(row.Choice.Candidate, durationMs) : 0)
+            .ThenBy(row => row.Index)
+            .Select(row => row.Choice)];
         // Next to a file nothing lossy is better than, a FLAC only takes more space: it is not offered, but stays at hand.
-        if (QualityTarget.Of(current) == TargetState.Reached && !offered.Any(choice => choice.Decision.Automatic)
+        if (QualityTarget.Of(current, goal) == TargetState.Reached && !offered.Any(choice => choice.Decision.Automatic)
             && (offered.Count == 0 || QualityTarget.IsTop(current)))
         {
             return new BetterCopyChoices(BetterCopyState.AlreadyGood, [], [.. offered, .. others], refused);
@@ -151,8 +176,62 @@ public sealed record BetterCopyChoices(BetterCopyState State, IReadOnlyList<Copy
 
         return offered.Count == 0
             ? new BetterCopyChoices(BetterCopyState.NoneBetter, [], others, refused)
-            : new BetterCopyChoices(BetterCopyState.Offered, offered, others, refused);
+            : new BetterCopyChoices(BetterCopyState.Offered, offered, others, refused) { DurationMs = durationMs };
     }
+
+    /// <summary>
+    /// The length the rows were weighed for, when known.
+    /// </summary>
+    internal long? DurationMs { get; init; }
+
+    /// <summary>
+    /// The copy the check in the background keeps of the offered ones: whole, better than what the owner refused, one that reaches the goal
+    /// before one that does not, and of those the smallest (an MP3 320 before a FLAC).
+    /// </summary>
+    /// <param name="refused">
+    /// The quality the owner answered with «Не предлагать», or <see langword="null"/>.
+    /// </param>
+    /// <param name="goal">
+    /// «Достаточное качество» of the owner.
+    /// </param>
+    /// <returns>
+    /// The row, or <see langword="null"/> when no copy is worth an offer.
+    /// </returns>
+    public CopyChoice? Best(QualityFacts? refused, QualityGoal goal) => State != BetterCopyState.Offered ? null
+        : Offered.Where(choice => !choice.Candidate.IsPartial
+                && (refused is null || Replacement.Decide(refused, choice.Candidate.Quality, goal).Outcome > ReplacementOutcome.Tie))
+            .OrderByDescending(choice => Preferred(choice, goal))
+            .ThenByDescending(choice => choice.Decision.Outcome)
+            .ThenBy(choice => Bytes(choice.Candidate, DurationMs))
+            .FirstOrDefault();
+
+    private static bool ReachesGoal(CopyCandidate candidate, QualityGoal goal) => QualityTarget.Of(candidate.Quality, goal) == TargetState.Reached;
+
+    private static bool Preferred(CopyChoice choice, QualityGoal goal) =>
+        ReachesGoal(choice.Candidate, goal) || choice.Decision.Outcome == ReplacementOutcome.SourceFix;
+
+    // The length assumed when nothing tells it: only copies of one recording are compared, so it changes no order among estimates.
+    private const long AssumedMs = 240_000;
+
+    /// <summary>
+    /// What a copy takes: the bytes its source tells, or else its bitrate over the length; a lossless copy without a size takes the most.
+    /// </summary>
+    /// <param name="candidate">
+    /// The copy.
+    /// </param>
+    /// <param name="durationMs">
+    /// The length of the track or the album, when known.
+    /// </param>
+    /// <returns>
+    /// The bytes, known or estimated.
+    /// </returns>
+    internal static double Bytes(CopyCandidate candidate, long? durationMs) => candidate.SizeBytes ?? candidate.Quality.SizeBytes ?? candidate.Quality switch
+    {
+        { Lossless: true } => double.MaxValue,
+        { V0: true } => 245.0 * (durationMs ?? AssumedMs) / 8,
+        { Kbps: { } kbps } => kbps * (durationMs ?? AssumedMs) / 8,
+        _ => double.MaxValue / 2,
+    };
 
     /// <summary>
     /// Whether a candidate can be the recording of the track: a live, a remix or another version of the song never is.

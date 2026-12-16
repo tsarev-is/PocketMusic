@@ -3004,17 +3004,38 @@
   <data name="Shell.VerificationLabel" xml:space="preserve"><value>Проверка</value></data>
   <data name="AlbumQuality.AlbumButton" xml:space="preserve"><value>Есть копия лучше: {0}</value></data>
   <data name="AlbumQuality.Found" xml:space="preserve"><value>Есть копии лучше</value></data>
+  <data name="AlbumQuality.Goal" xml:space="preserve"><value>Достаточное качество</value></data>
+  <data name="AlbumQuality.GoalHigh" xml:space="preserve"><value>MP3 320</value></data>
+  <data name="AlbumQuality.GoalHighChoice" xml:space="preserve"><value>MP3 320: также MP3 V0, AAC 256 и Opus 160</value></data>
+  <data name="AlbumQuality.GoalHint" xml:space="preserve"><value>Музыка, которая его достигает, больше не проверяется; из подходящих копий выбирается самая компактная</value></data>
+  <data name="AlbumQuality.GoalLossless" xml:space="preserve"><value>Без потерь</value></data>
+  <data name="AlbumQuality.GoalLosslessChoice" xml:space="preserve"><value>Без потерь: только FLAC и другие форматы без потерь</value></data>
+  <data name="AlbumQuality.GoalStandard" xml:space="preserve"><value>Обычное</value></data>
+  <data name="AlbumQuality.GoalStandardChoice" xml:space="preserve"><value>Обычное: Opus 128, MP3 и AAC 256</value></data>
   <data name="AlbumQuality.Never" xml:space="preserve"><value>Прослушивания, отметки ♥ и история поиска не отправляются никогда.</value></data>
   <data name="AlbumQuality.Offer" xml:space="preserve"><value>{0} · {1} вместо {2}</value></data>
-  <data name="AlbumQuality.Operation" xml:space="preserve"><value>Проверка качества альбомов</value></data>
+  <data name="AlbumQuality.Operation" xml:space="preserve"><value>Проверка качества альбомов и треков</value></data>
   <data name="AlbumQuality.Prompt" xml:space="preserve"><value>Примерно раз в месяц искать копии лучше и предлагать замену</value></data>
   <data name="AlbumQuality.Refuse" xml:space="preserve"><value>Не предлагать</value></data>
-  <data name="AlbumQuality.Result" xml:space="preserve"><value>Само ничего не скачивается и не заменяется. Найденное ждёт вашего решения в «Загрузках».</value></data>
-  <data name="AlbumQuality.Sends" xml:space="preserve"><value>Исполнитель и название скачанных альбомов, которые могут звучать лучше. В MusicBrainz уходит только ID альбома, чтобы узнать его список треков.</value></data>
+  <data name="AlbumQuality.ReplaceDownloads" xml:space="preserve"><value>Когда проверка находит копию, которая точно та же музыка в лучшем качестве, Pocket Music сам скачивает её из этого источника. Файлы заменяются, только если сравнение звука подтвердит копию; иначе она ждёт вас в «Нужна проверка». Альбом заменяется целиком или не заменяется совсем.</value></data>
+  <data name="AlbumQuality.ReplaceKept" xml:space="preserve"><value>Прежние файлы хранятся 30 дней: «Вернуть прежнюю» в «Загрузках» возвращает их. Копия, которая не скачалась, остаётся предложением.</value></data>
+  <data name="AlbumQuality.ReplaceTitle" xml:space="preserve"><value>Заменять автоматически?</value></data>
+  <data name="AlbumQuality.ReplaceWhen" xml:space="preserve"><value>Только на Wi-Fi без тарификации, пока телефон заряжается и им не пользуются, не больше {0} треков и {1} в день.</value></data>
+  <data name="AlbumQuality.Replaced" xml:space="preserve"><value>Заменено автоматически</value></data>
+  <data name="AlbumQuality.ReplacementOperation" xml:space="preserve"><value>Автоматическая замена копий</value></data>
+  <data name="AlbumQuality.Restore" xml:space="preserve"><value>Вернуть прежнюю</value></data>
+  <data name="AlbumQuality.Result" xml:space="preserve"><value>Сама проверка ничего не скачивает. Найденное ждёт вашего решения в «Загрузках», если не выбрано «Заменять автоматически».</value></data>
+  <data name="AlbumQuality.SearchAgain" xml:space="preserve"><value>Найти заново</value></data>
+  <data name="AlbumQuality.Sends" xml:space="preserve"><value>Исполнитель и название альбомов и треков, которые могут звучать лучше. В MusicBrainz уходит только ID альбома, чтобы узнать его список треков.</value></data>
   <data name="AlbumQuality.ServiceConnects" xml:space="preserve"><value>используется, приложение само подключается к нему на время поиска</value></data>
-  <data name="AlbumQuality.Switch" xml:space="preserve"><value>Искать альбомы в лучшем качестве</value></data>
-  <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Раз в месяц для скачанных альбомов. Замену подтверждаете вы</value></data>
-  <data name="AlbumQuality.When" xml:space="preserve"><value>Каждый альбом примерно раз в месяц, не больше {0} в день: на Wi-Fi без тарификации, пока приложение не на экране и не играет музыка.</value></data>
+  <data name="AlbumQuality.Switch" xml:space="preserve"><value>Искать музыку в лучшем качестве</value></data>
+  <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Раз в месяц для альбомов и треков ниже выбранного качества</value></data>
+  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>Эта копия сейчас недоступна: её владелец не в сети или больше ею не делится. Попробуйте позже.</value></data>
+  <data name="AlbumQuality.When" xml:space="preserve"><value>Каждый альбом и трек примерно раз в месяц, не больше {0} альбомов и {0} треков в день: на Wi-Fi без тарификации, пока приложение не на экране и не играет музыка.</value></data>
+  <data name="AlbumQuality.WhenFound" xml:space="preserve"><value>Когда найдена копия лучше</value></data>
+  <data name="AlbumQuality.WhenFoundHint" xml:space="preserve"><value>Предложения ждут в «Загрузках»; надёжная копия может и сама заменить файлы</value></data>
+  <data name="AlbumQuality.WhenFoundOffer" xml:space="preserve"><value>Предлагать</value></data>
+  <data name="AlbumQuality.WhenFoundReplace" xml:space="preserve"><value>Заменять автоматически</value></data>
   <data name="Upgrades.Find" xml:space="preserve"><value>Soulseek: {0} вместо {1} · {2}</value></data>
   <data name="Upgrades.FindChanged" xml:space="preserve"><value>Файл трека или копия уже другие. Посмотрите список снова</value></data>
   <data name="Upgrades.MarkAtTarget" xml:space="preserve"><value>Уже звучит хорошо</value></data>

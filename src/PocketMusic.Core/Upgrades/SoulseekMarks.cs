@@ -274,7 +274,7 @@ public sealed class SoulseekMarks : IDisposable
             return known.Where(row => tracks.ContainsKey(row.Id)).Select(row =>
             {
                 var track = tracks[row.Id];
-                return new MarkedTrack(row.Id, track.Title, string.Join(", ", track.Artists), UpgradeTrack.StateOf(track.Quality) switch
+                return new MarkedTrack(row.Id, track.Title, string.Join(", ", track.Artists), UpgradeTrack.StateOf(track.Quality, Goal) switch
                 {
                     _ when row.Found => MarkState.Found,
                     UpgradeTrackState.Reached => MarkState.AtTarget,
@@ -305,7 +305,7 @@ public sealed class SoulseekMarks : IDisposable
             return hits.Where(row => tracks.ContainsKey(row.Id)).Select(row =>
             {
                 var track = tracks[row.Id];
-                var candidate = Weigh(track, row.Hit).Choice.Candidate;
+                var candidate = Weigh(track, row.Hit, Goal).Choice.Candidate;
                 return new MarkFind(row.Id, track.Title, string.Join(", ", track.Artists), candidate.Quality.Caption, track.Quality.Caption,
                     row.Hit.File.Size, track.FileId, candidate.Ref.Key);
             }).ToList();
@@ -323,16 +323,17 @@ public sealed class SoulseekMarks : IDisposable
     /// </returns>
     public async Task<BetterCopyStart> ReplaceAsync(MarkFind find)
     {
-        if (await _writer.Database.ReadAsync(c => ReadShown(c, find)).ConfigureAwait(false) is not { } shown)
+        var goal = Goal;
+        if (await _writer.Database.ReadAsync(c => ReadShown(c, find, goal)).ConfigureAwait(false) is not { } shown)
             return BetterCopyStart.Changed;
-        var (copy, choice) = Weigh(shown.Track, shown.Hit);
+        var (copy, choice) = Weigh(shown.Track, shown.Hit, goal);
         // The journal switches the file only while it is the one read here.
         var start = await _copies.ReplaceAsync(shown.Track, choice, copy).ConfigureAwait(false);
         if (start != BetterCopyStart.NoAccess)
         {
             await _writer.ExecuteAsync(c =>
             {
-                if (ReadShown(c, find) is not null)
+                if (ReadShown(c, find, goal) is not null)
                     c.Execute("DELETE FROM upgrade_mark_find WHERE track_id = @t", ("@t", find.TrackId));
             }).ConfigureAwait(false);
             Notify();
@@ -352,11 +353,12 @@ public sealed class SoulseekMarks : IDisposable
     /// </returns>
     public async Task<bool> RejectAsync(MarkFind find)
     {
+        var goal = Goal;
         var refused = await _writer.ExecuteAsync(c =>
         {
-            if (ReadShown(c, find) is not { } shown)
+            if (ReadShown(c, find, goal) is not { } shown)
                 return false;
-            _rejections.Record(c, Weigh(shown.Track, shown.Hit).Choice.Candidate.Ref, find.TrackId, new(shown.Track.FileId, shown.Track.Sha256 ?? ""),
+            _rejections.Record(c, Weigh(shown.Track, shown.Hit, goal).Choice.Candidate.Ref, find.TrackId, new(shown.Track.FileId, shown.Track.Sha256 ?? ""),
                 RejectionReason.Owner);
             c.Execute("DELETE FROM upgrade_mark_find WHERE track_id = @t", ("@t", find.TrackId));
             return true;
@@ -386,6 +388,9 @@ public sealed class SoulseekMarks : IDisposable
 
     private long Now => _time.GetUtcNow().ToUnixTimeMilliseconds();
 
+    // «Достаточное качество» of the owner.
+    private QualityGoal Goal => QualitySettings.GoalOf(_settings);
+
     private static bool IsMarked(SqliteConnection c, long trackId, long? file = null) =>
         c.Scalar<long>($"SELECT count(*) FROM {CurrentMarks} WHERE m.track_id = @t AND (@f IS NULL OR m.expected_file_id = @f)",
             ("@t", trackId), ("@f", file)) != 0;
@@ -393,20 +398,20 @@ public sealed class SoulseekMarks : IDisposable
     private static SoulseekHit Parse(string json) => JsonSerializer.Deserialize(json, SoulseekJson.Default.SoulseekHit)!;
 
     // The track and the copy the owner saw, or nothing when either is another one by now.
-    private static (TrackCopyFacts Track, SoulseekHit Hit)? ReadShown(SqliteConnection c, MarkFind find)
+    private static (TrackCopyFacts Track, SoulseekHit Hit)? ReadShown(SqliteConnection c, MarkFind find, QualityGoal goal)
     {
         if (!IsMarked(c, find.TrackId, find.FileId) || BetterCopySearch.ReadTrack(c, find.TrackId) is not { } track || track.FileId != find.FileId
             || c.Scalar<string?>("SELECT hit_json FROM upgrade_mark_find WHERE track_id = @t", ("@t", find.TrackId)) is not { } json)
             return null;
         var hit = Parse(json);
-        return Weigh(track, hit).Choice.Candidate.Ref.Key == find.Copy ? (track, hit) : null;
+        return Weigh(track, hit, goal).Choice.Candidate.Ref.Key == find.Copy ? (track, hit) : null;
     }
 
-    private static (NormalizedCopy Copy, CopyChoice Choice) Weigh(TrackCopyFacts track, SoulseekHit hit)
+    private static (NormalizedCopy Copy, CopyChoice Choice) Weigh(TrackCopyFacts track, SoulseekHit hit, QualityGoal goal)
     {
         var copy = ResultNormalizer.Normalize(SoulseekSearch.ToRaw(hit, phrasesReceived: true));
         var candidate = BetterCopySearch.Candidate(copy, track, Sources.SourceIds.Soulseek);
-        return (copy, new CopyChoice(candidate, Replacement.Decide(track.Quality, candidate.Quality)));
+        return (copy, new CopyChoice(candidate, Replacement.Decide(track.Quality, candidate.Quality, goal)));
     }
 
     private void OnSessionChanged(object? sender, EventArgs e) => Pump();
@@ -507,7 +512,7 @@ public sealed class SoulseekMarks : IDisposable
                 ORDER BY coalesce(s.searched_at, 0), m.created_at, m.track_id
                 """, r => (r.GetInt64(0), r.GetInt32(1))))
             {
-                if (UpgradeTrack.Read(c, id) is not { State: UpgradeTrackState.Below, Held: false } track)
+                if (UpgradeTrack.Read(c, id, Goal) is not { State: UpgradeTrackState.Below, Held: false } track)
                     continue;
                 var query = new SoulseekQuery(track.Facts.Artists.Count > 0 ? track.Facts.Artists[0] : null, track.Facts.Title);
                 // A name in Cyrillic or with marks over its letters has more than one spelling: the searches of the track take turns. A phrase the server excludes is never sent.
@@ -590,7 +595,7 @@ public sealed class SoulseekMarks : IDisposable
         var matches = query.Steps().First().Matches;
         var weighed = SoulseekReference.Order(hits.Where(hit => SoulseekPaths.IsAudio(hit.File.Path) && hit.File.Size > 0
                 && matches(SoulseekPaths.Parse(hit.File), hit.File)))
-            .Select(hit => (Hit: hit, Weighed: Weigh(track, hit)))
+            .Select(hit => (Hit: hit, Weighed: Weigh(track, hit, Goal)))
             .Where(x => BetterCopySearch.Matches(track, x.Weighed.Copy)
                 && BetterCopyChoices.SameVersion(track.Version, x.Weighed.Choice.Candidate.Version)
                 && x.Weighed.Choice.Decision.Outcome is ReplacementOutcome.Gain or ReplacementOutcome.ManualOnly)

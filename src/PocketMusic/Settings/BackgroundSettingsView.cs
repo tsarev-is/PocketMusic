@@ -36,7 +36,11 @@ internal sealed class BackgroundSettingsView : UserControl
 
         var collection = new SettingsCard();
         if (model.Albums is { } albums)
+        {
             collection.Children.Add(Startable(BackgroundProcess.AlbumQuality, AlbumQualityControls.Switch(albums)));
+            collection.Children.Add(AlbumQualityControls.Goal(albums));
+            collection.Children.Add(AlbumQualityControls.WhenFound(albums));
+        }
         if (model.Wishlist is { } wishlist)
         {
             var row = WishlistRecheckControls.Switch(wishlist, BackgroundTexts.Wishlist, "BackgroundWishlist");

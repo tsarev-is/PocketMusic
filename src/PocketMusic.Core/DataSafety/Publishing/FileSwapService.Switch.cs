@@ -15,14 +15,25 @@ public sealed partial class FileSwapService
     private async Task<FileSwapResult> ContinueAsync(long id, CancellationToken token,
         IReadOnlyDictionary<long, StagedMeasurements>? stagedMeasurements = null)
     {
+        // Read in this flow, before any transaction: the writer may run them on another thread.
+        var attended = AttendedGuard;
         var root = await _writer.Database.ReadAsync(c => Root(c, id), token).ConfigureAwait(false);
         if (!HasAccess) return Result(root) with { Reason = Access };
+        // A replacement nobody pressed for switches only in the work that downloaded it, under its check; anywhere else it waits as it is.
+        var guard = Unattended(root.Operation) ? attended ?? Refuse : null;
         try
         {
             if (root.State == "review")
                 await ProcessReviewAsync(root, token).ConfigureAwait(false);
             if (root.State == "pending")
             {
+                if (guard is not null)
+                {
+                    var held = await _writer.ExecuteAsync(c => Hold(c, Root(c, id), guard), token).ConfigureAwait(false);
+                    if (held == Deferred) return Result(root) with { Reason = Deferred };
+                    if (held is not null) return await FinishPendingAsync(root, token).ConfigureAwait(false);
+                }
+
                 var problem = await _writer.ExecuteAsync(c => Prepare(c, Root(c, id)), token).ConfigureAwait(false);
                 if (problem is not null)
                 {
@@ -62,10 +73,12 @@ public sealed partial class FileSwapService
                 // The bytes are hashed and the tags read before the transaction; inside it only their stamps are compared.
                 var inspected = await InspectAsync(id, token).ConfigureAwait(false);
                 // Once all final paths exist, the only commit point is one writer transaction for the entire group.
-                var switched = await _scan.RunAsync(() => _writer.ExecuteAsync(c => Switch(c, Root(c, id), inspected, measured, token)), token)
+                var switched = await _scan.RunAsync(() => _writer.ExecuteAsync(c => Switch(c, Root(c, id), inspected, measured, guard, token)), token)
                     .ConfigureAwait(false);
                 _crash.Reach(switched ? "file-swap-switched" : "file-swap-cancelled");
-                return await FinishPendingAsync(root, token).ConfigureAwait(false);
+                var finished = await FinishPendingAsync(root, token).ConfigureAwait(false);
+                // The check stopped the switch at its very moment: the copies wait in place for the next run of the work.
+                return guard is not null && finished.State == "pending" ? finished with { Reason = Deferred } : finished;
             }
 
             return await FinishPendingAsync(root, token).ConfigureAwait(false);
@@ -223,7 +236,7 @@ public sealed partial class FileSwapService
     }
 
     private bool Switch(SqliteConnection c, Swap root, IReadOnlyDictionary<long, Inspection> inspected,
-        IReadOnlyDictionary<long, StagedMeasurements> measured, CancellationToken token)
+        IReadOnlyDictionary<long, StagedMeasurements> measured, Func<SqliteConnection, IReadOnlyList<long>, string?>? guard, CancellationToken token)
     {
         EnsureAccess();
         // A cancellation committed since the copies were installed (the download was cancelled) wins over the switch.
@@ -235,6 +248,10 @@ public sealed partial class FileSwapService
             Cancel(c, root, failure);
             return false;
         }
+
+        // The work without a press is asked in the very transaction that takes the files: it may have stopped since the copies were installed.
+        if (guard is not null && Hold(c, root, guard) is not null)
+            return false;
 
         foreach (var member in members)
         {
@@ -351,6 +368,22 @@ public sealed partial class FileSwapService
                 return new(root.Id, "cancelled", Changed, row.Position);
         }
         return null;
+    }
+
+    // What the check of the work says of a pending replacement nobody pressed for: null when it may switch now, Deferred when it waits as it is,
+    // or the reason it was cancelled (its permission is gone, or the previous copies cannot take the files).
+    private string? Hold(SqliteConnection c, Swap root, Func<SqliteConnection, IReadOnlyList<long>, string?> guard)
+    {
+        if (root.State != "pending") return null;
+        if (!HasGrant(c, root))
+        {
+            Cancel(c, root, new(root.Id, "cancelled", Revoked));
+            return Revoked;
+        }
+        var refusal = guard(c, [.. Members(c, root).Select(row => row.TrackId!.Value)]);
+        if (refusal is null or Deferred) return refusal;
+        Cancel(c, root, new(root.Id, "cancelled", refusal));
+        return refusal;
     }
 
     private static bool HasGrant(SqliteConnection c, Swap root) => root.Operation is null ||

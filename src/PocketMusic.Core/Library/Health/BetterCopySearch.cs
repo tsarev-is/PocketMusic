@@ -59,6 +59,12 @@ public sealed record TrackCopyFacts(long TrackId, string Title, IReadOnlyList<st
     /// The query of the sources: «Artist Title».
     /// </summary>
     public string Query => (Artists.Count > 0 ? Artists[0] + " " : "") + Title;
+
+    /// <summary>
+    /// Whether the analysis has not measured the file: it is still to come, or it could not read the file. What the container says of the
+    /// bitrate is no measure, and the check of the quality does not weigh the track by it.
+    /// </summary>
+    public bool Unmeasured { get; init; }
 }
 
 /// <summary>
@@ -108,6 +114,16 @@ public enum BetterCopyStart
     /// There is no access to the collection folder: the version of the file cannot be read.
     /// </summary>
     NoAccess,
+
+    /// <summary>
+    /// The copy an offer keeps cannot be fetched now: its peer is offline or no longer shares it. The offer stays.
+    /// </summary>
+    Unavailable,
+
+    /// <summary>
+    /// The phone is offline: the copy an offer keeps cannot be looked at.
+    /// </summary>
+    NoNetwork,
 }
 
 /// <summary>
@@ -116,8 +132,13 @@ public enum BetterCopyStart
 /// staging and goes through the copy check.
 /// </summary>
 public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search, ReplacementRejections rejections, FileSwapService swaps,
-    DownloadCoordinator downloads, TimeProvider time, ILogger<BetterCopySearch> logger)
+    DownloadCoordinator downloads, TimeProvider time, ILogger<BetterCopySearch> logger, QualitySettings? quality = null)
 {
+    /// <summary>
+    /// «Достаточное качество» of the owner, which every weighing of a copy follows.
+    /// </summary>
+    internal QualityGoal Goal => quality?.Goal ?? QualityGoal.Standard;
+
     /// <summary>
     /// The version of the check that refused candidates are compared with.
     /// </summary>
@@ -175,7 +196,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
                 EXISTS (SELECT 1 FROM clip_counterpart k WHERE k.file_id = f.id AND k.file_sha256 = f.sha256),
                 f.bitrate, f.id, f.sha256, f.size,
                 EXISTS (SELECT 1 FROM provenance p WHERE p.file_id = f.id AND p.source = 'download'
-                    AND p.officiality IN ('video', 'official_channel')), t.id
+                    AND p.officiality IN ('video', 'official_channel')), t.id, a.state IS NOT 'done'
             FROM track t JOIN recording rec ON rec.id = t.recording_id
             JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
             LEFT JOIN file_analysis a ON a.file_id = f.id
@@ -195,7 +216,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
                 };
                 var id = r.GetInt64(16);
                 return new TrackCopyFacts(id, r.GetString(0), artists[id].ToList(), r.GetStringOrNull(1), r.GetInt64OrNull(2), r.GetInt64OrNull(3),
-                    r.GetStringOrNull(4), quality, r.GetInt64(12), r.GetStringOrNull(13), r.GetBoolean(15));
+                    r.GetStringOrNull(4), quality, r.GetInt64(12), r.GetStringOrNull(13), r.GetBoolean(15)) { Unmeasured = r.GetBoolean(17) };
             }, parameters);
     }
 
@@ -254,7 +275,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
                 track = track with { Quality = track.Quality with { FromClip = true } };
             }
 
-            var choices = BetterCopyChoices.Choose(track.Quality, track.Version, candidates, refused);
+            var choices = BetterCopyChoices.Choose(track.Quality, track.Version, candidates, refused, Goal, track.DurationMs);
             yield return new BetterCopySnapshot(choices, results.Searching, false, results.Sources)
             {
                 Copies = order.ToDictionary(key => key, key => copies[key].Copy, StringComparer.Ordinal),
@@ -277,10 +298,21 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
     /// <param name="token">
     /// Gives up.
     /// </param>
+    /// <param name="automatic">
+    /// «Заменять автоматически» for a copy nobody pressed for, or <see langword="null"/>.
+    /// </param>
+    /// <param name="holds">
+    /// What the copy was chosen for still holds (an offer as it was shown), asked in the transaction that would queue it, or
+    /// <see langword="null"/>.
+    /// </param>
+    /// <param name="started">
+    /// Runs in the transaction that creates the download, with its ID, or <see langword="null"/>.
+    /// </param>
     /// <returns>
     /// What happened.
     /// </returns>
-    public async Task<BetterCopyStart> ReplaceAsync(TrackCopyFacts track, CopyChoice choice, NormalizedCopy copy, CancellationToken token = default)
+    public async Task<BetterCopyStart> ReplaceAsync(TrackCopyFacts track, CopyChoice choice, NormalizedCopy copy, CancellationToken token = default,
+        AutomaticStart? automatic = null, Func<SqliteConnection, bool>? holds = null, Action<SqliteConnection, long>? started = null)
     {
         var version = await swaps.GetVersionAsync(track.TrackId, token).ConfigureAwait(false);
         if (version is null)
@@ -301,8 +333,10 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
         var job = await downloads.EnqueueReplacementAsync(track.TrackId, version, FileSwapKind.Manual, request, token, (c, job) =>
         {
             Remember(c, job, track.TrackId, choice.Candidate, null, now);
+            started?.Invoke(c, job);
+            automatic?.Job?.Invoke(c, job);
             created = true;
-        }).ConfigureAwait(false);
+        }, automatic?.Grant, holds).ConfigureAwait(false);
         if (job is not { } id)
         {
             return BetterCopyStart.Changed;
@@ -316,6 +350,77 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
         logger.LogInformation("Better copy {Candidate} of track {Track} is queued as job {Job}.", choice.Candidate.Ref.Key, track.TrackId, id);
         return BetterCopyStart.Queued;
     }
+
+    /// <summary>
+    /// «Заменить» of an offer of a track: queues the copy it keeps, as «Скачать и заменить» of the sheet would, without a new search.
+    /// </summary>
+    /// <param name="track">
+    /// The track as it is now.
+    /// </param>
+    /// <param name="stored">
+    /// The copy the offer keeps.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <param name="automatic">
+    /// «Заменять автоматически» for a copy nobody pressed for, or <see langword="null"/>.
+    /// </param>
+    /// <param name="offer">
+    /// The offer as it was shown: the copy is queued only while it holds (<see cref="AlbumQualityOffers.Holds"/>), and its download is tied
+    /// to it. <see langword="null"/> for none.
+    /// </param>
+    /// <returns>
+    /// What happened.
+    /// </returns>
+    public Task<BetterCopyStart> ReplaceStoredAsync(TrackCopyFacts track, StoredTrackCopy stored, CancellationToken token = default,
+        AutomaticStart? automatic = null, TrackQualityOffer? offer = null)
+    {
+        var copy = ResultNormalizer.Normalize(stored.Raw);
+        var candidate = Candidate(copy, track, stored.Source);
+        return ReplaceAsync(track, new CopyChoice(candidate, Replacement.Decide(track.Quality, candidate.Quality, Goal)), copy, token, automatic,
+            offer is null ? null : c => AlbumQualityOffers.Holds(c, offer), offer is null ? null : (c, job) => AlbumQualityOffers.Tie(c, offer, job));
+    }
+
+    /// <summary>
+    /// The copy an offer of a track keeps, as the replacement would weigh it.
+    /// </summary>
+    /// <param name="track">
+    /// The track as it is now.
+    /// </param>
+    /// <param name="stored">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// The candidate with what the source shows of it.
+    /// </returns>
+    internal (CopyCandidate Candidate, NormalizedCopy Copy) StoredCandidate(TrackCopyFacts track, StoredTrackCopy stored)
+    {
+        var copy = ResultNormalizer.Normalize(stored.Raw);
+        return (Candidate(copy, track, stored.Source), copy);
+    }
+
+    /// <summary>
+    /// Reads several tracks.
+    /// </summary>
+    /// <param name="ids">
+    /// The tracks.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The tracks with a published file, by their ID.
+    /// </returns>
+    internal Task<IReadOnlyDictionary<long, TrackCopyFacts>> ReadTracksAsync(IReadOnlyCollection<long> ids, CancellationToken token = default) =>
+        ids.Count == 0 ? Task.FromResult<IReadOnlyDictionary<long, TrackCopyFacts>>(new Dictionary<long, TrackCopyFacts>())
+            : writer.Database.ReadAsync<IReadOnlyDictionary<long, TrackCopyFacts>>(c => ReadTracks(c,
+                string.Join(",", ids.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)))).ToDictionary(track => track.TrackId), token);
+
+    /// <summary>
+    /// Whether the phone is online.
+    /// </summary>
+    internal bool HasNetwork => search.HasNetwork;
 
     /// <summary>
     /// The current time, Unix milliseconds.
@@ -373,11 +478,12 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
     internal static void Remember(SqliteConnection c, long job, long trackId, CopyCandidate candidate, long? albumId, long now) => c.Execute(
         """
         INSERT OR REPLACE INTO better_copy_job (job_id, track_id, candidate_key, source_size, source_format, codec, kbps, linked_album,
-            album_id, recording_mbid, source_title, source_album, created_at)
-        VALUES (@job, @track, @key, @size, @format, @codec, @kbps, @linked, @album, @mbid, @title, @source_album, @now)
+            album_id, recording_mbid, source_title, source_album, created_at, v0, nominal)
+        VALUES (@job, @track, @key, @size, @format, @codec, @kbps, @linked, @album, @mbid, @title, @source_album, @now, @v0, @nominal)
         """,
         ("@job", job), ("@track", trackId), ("@key", candidate.Ref.Key), ("@size", candidate.Ref.Size), ("@format", candidate.Ref.Format),
         ("@codec", candidate.Quality.Codec), ("@kbps", candidate.Quality.Kbps), ("@linked", candidate.Quality.LinkedAlbumTrack ? 1 : 0),
+        ("@v0", candidate.Quality.V0), ("@nominal", candidate.Quality.Nominal),
         ("@album", albumId), ("@mbid", candidate.RecordingMbid), ("@title", candidate.SourceTitle), ("@source_album", candidate.SourceAlbum),
         ("@now", now));
 
@@ -480,6 +586,9 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
         var quality = new QualityFacts(format?.Codec ?? "", format?.BitrateKbps)
         {
             Evidence = QualityEvidence.Declared,
+            // YouTube Music tells no format: «Opus 160» is its rule, not a fact of the copy.
+            Nominal = raw is { Format: null, Soulseek: null },
+            V0 = format?.Codec == "mp3" && QualityTarget.NamesV0(raw.Soulseek?.Hit.File.Path, raw.Title),
             Officiality = raw.Officiality,
             SizeBytes = raw.Soulseek?.Hit.File.Size,
             // The album track of YouTube Music is the fix of the sound of a clip.

@@ -17,7 +17,7 @@ public sealed partial class DownloadJobStore
     internal const string RecheckOrigin = "recheck";
 
     // The finds of the nightly recheck are on the screen «Загрузки», but only the pass runs them until the owner takes them over.
-    private const string NotAtNight = "NOT (origin IS 'recheck' AND grant_epoch IS NOT NULL)";
+    private const string NotAtNight = "NOT ((origin IS 'recheck' OR auto_replace = 1) AND grant_epoch IS NOT NULL)";
 
     private const string OpenRecheck = "origin='recheck' AND grant_epoch IS NOT NULL AND superseded=0 AND state NOT IN ('imported','failed','cancelled')";
 

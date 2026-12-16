@@ -110,15 +110,18 @@ public sealed record UpgradeTrack(TrackCopyFacts Facts, UpgradeTrackState State,
     /// <param name="trackId">
     /// The track.
     /// </param>
+    /// <param name="goal">
+    /// «Достаточное качество» of the owner; the pilot keeps the target it was calibrated with.
+    /// </param>
     /// <returns>
     /// The track, or <see langword="null"/> when it is gone.
     /// </returns>
-    internal static UpgradeTrack? Read(SqliteConnection c, long trackId)
+    internal static UpgradeTrack? Read(SqliteConnection c, long trackId, QualityGoal goal = QualityGoal.Standard)
     {
         if (BetterCopySearch.ReadTrack(c, trackId) is not { } facts)
             return null;
 
-        var state = StateOf(facts.Quality);
+        var state = StateOf(facts.Quality, goal);
         var origin = c.Query(
             "SELECT source_id FROM provenance WHERE file_id = @f AND source = 'download' ORDER BY fetched_at DESC, id DESC LIMIT 1",
             r => (Found: true, Id: r.GetStringOrNull(0)), ("@f", facts.FileId)).SingleOrDefault();
@@ -135,9 +138,9 @@ public sealed record UpgradeTrack(TrackCopyFacts Facts, UpgradeTrackState State,
         return new UpgradeTrack(facts, state, video, origin.Found, held);
     }
 
-    internal static UpgradeTrackState StateOf(QualityFacts quality) =>
+    internal static UpgradeTrackState StateOf(QualityFacts quality, QualityGoal goal = QualityGoal.Standard) =>
         // Only a measured file is weighed: the bitrate a container declares is not evidence.
-        (quality.Evidence == QualityEvidence.Measured ? QualityTarget.Of(quality) : TargetState.Undetermined) switch
+        (quality.Evidence == QualityEvidence.Measured ? QualityTarget.Of(quality, goal) : TargetState.Undetermined) switch
         {
             TargetState.Undetermined => UpgradeTrackState.Undetermined,
             _ when quality.FromClip => UpgradeTrackState.Below,

@@ -125,10 +125,12 @@ public sealed class DownloadsView : Grid
                 DownloadSectionHeader header => SectionHeader(header),
                 DownloadsViewModel.ReviewHeading => Heading(FileSwapTexts.ReviewHeading),
                 DownloadsViewModel.OffersHeading => Heading(AlbumQualityTexts.Found),
+                DownloadsViewModel.ReplacedHeading => Heading(AlbumQualityTexts.Replaced),
                 DownloadsViewModel.ComparingCopy => new SettingsRow(FileSwapTexts.Comparing) { Margin = new Thickness(16, 0) },
                 FileSwapReview review => ReviewRow(review),
                 PocketMusic.Core.Upgrades.MarkFind find => FindRow(find),
-                AlbumQualityOffer offer => OfferRow(offer),
+                QualityOffer offer => OfferRow(offer),
+                AutoReplaced replaced => ReplacedRow(replaced),
                 _ => new Control(),
             }, supportsRecycling: false),
         };
@@ -435,32 +437,135 @@ public sealed class DownloadsView : Grid
         return layout;
     }
 
-    // A better copy of an album: «Заменить» opens the sheet that searches again and replaces only on a press.
-    private ItemRow OfferRow(AlbumQualityOffer offer)
+    // A better copy of an album or a track: «Заменить» downloads the copy the check found, and an offer without one opens the sheet that searches
+    // again. A copy whose peer was offline says so, with «Найти заново».
+    private ItemRow OfferRow(QualityOffer offer)
     {
-        var art = new Artwork(48, 8) { Fallback = ArtworkPlaceholders.ForRelease(offer.ReleaseId), VerticalAlignment = VerticalAlignment.Center };
+        // The names of the album offers are as before; a track carries its kind.
+        var (id, rowName, placeholder) = offer switch
+        {
+            AlbumQualityOffer album => (album.ReleaseId.ToString(System.Globalization.CultureInfo.InvariantCulture), "AlbumOffer.",
+                ArtworkPlaceholders.ForRelease(album.ReleaseId)),
+            TrackQualityOffer track => ("Track" + track.TrackId.ToString(System.Globalization.CultureInfo.InvariantCulture), "TrackOffer.",
+                ArtworkPlaceholders.ForTrack(track.TrackId, track.ReleaseId)),
+            _ => ("", "Offer.", ArtworkPlaceholders.ForRelease(0)),
+        };
+        var art = new Artwork(48, 8) { Fallback = placeholder, VerticalAlignment = VerticalAlignment.Center };
         var detail = AlbumQualityTexts.Offer(offer);
         var artist = Ui.Text(offer.Artist, "Subhead");
         var quality = Ui.Text(detail, "Caption", 3);
-        foreach (var text in new[] { artist, quality })
+        var lines = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(offer.Title, "Body", 2), artist, quality } };
+        if (offer.Unavailable)
+        {
+            var unavailable = Ui.Text(AlbumQualityTexts.Unavailable, "Caption", 4);
+            unavailable.Name = "OfferUnavailable." + id;
+            lines.Children.Add(unavailable);
+        }
+
+        foreach (var text in lines.Children.OfType<TextBlock>().Skip(1))
             text.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 8, 16, 0) };
         face.Place(art, 0);
-        face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(offer.Title, "Body", 2), artist, quality } }, 1);
+        face.Place(lines, 1);
 
-        var replace = Ui.Button(FileSwapTexts.Replace, () => Ui.Service<IAlbumFileActions>()?.FindBetterCopy(offer.ReleaseId), "secondary");
-        replace.Name = "OfferReplace." + offer.ReleaseId;
+        Button? replace = null;
+        replace = Ui.Button(FileSwapTexts.Replace, () => _ = ReplaceOfferAsync(offer, replace!), "secondary");
+        replace.Name = "OfferReplace." + id;
         AutomationProperties.SetName(replace, FileSwapTexts.Replace + ": " + offer.Title);
         var refuse = Ui.Button(AlbumQualityTexts.Refuse, () => _ = _model.RefuseOfferAsync(offer));
-        refuse.Name = "OfferRefuse." + offer.ReleaseId;
+        refuse.Name = "OfferRefuse." + id;
         AutomationProperties.SetName(refuse, AlbumQualityTexts.Refuse + ": " + offer.Title);
-        var actions = new WrapPanel { ItemSpacing = 8, Margin = new Thickness(76, 4, 16, 8), Children = { replace, refuse } };
-        var row = new ItemRow(string.Join(", ", offer.Title, offer.Artist, detail), () => _model.OpenAlbum(offer.ReleaseId), face, footer: actions)
+        var actions = new WrapPanel { ItemSpacing = 8, Margin = new Thickness(76, 4, 16, 8), Children = { replace } };
+        if (offer.Unavailable)
         {
-            Name = "AlbumOffer." + offer.ReleaseId,
+            var again = Ui.Button(AlbumQualityTexts.SearchAgain, () => _model.SearchOfferAgain(offer));
+            again.Name = "OfferSearchAgain." + id;
+            AutomationProperties.SetName(again, AlbumQualityTexts.SearchAgain + ": " + offer.Title);
+            actions.Children.Add(again);
+        }
+
+        actions.Children.Add(refuse);
+        var spoken = offer.Unavailable ? string.Join(", ", offer.Title, offer.Artist, detail, AlbumQualityTexts.Unavailable)
+            : string.Join(", ", offer.Title, offer.Artist, detail);
+        var row = new ItemRow(spoken, () => _model.OpenOffer(offer), face, footer: actions)
+        {
+            Name = rowName + (offer is TrackQualityOffer single ? single.TrackId.ToString(System.Globalization.CultureInfo.InvariantCulture) : id),
         };
         _offerCovers?.Show(row, offer.Cover, image => art.Source = image);
         return row;
+    }
+
+    // While the copy is looked at and queued the button waits; what came of it is told in a snackbar.
+    private async Task ReplaceOfferAsync(QualityOffer offer, Button button)
+    {
+        button.IsEnabled = false;
+        try
+        {
+            var start = await _model.ReplaceOfferAsync(offer);
+            if (start is not { } started)
+                return;
+            var messages = Ui.Service<SnackbarQueue>();
+            messages?.Show(started switch
+            {
+                BetterCopyStart.Queued => new(HealthTexts.ReplaceQueued),
+                BetterCopyStart.AlreadyQueued => new(HealthTexts.ReplaceAlreadyQueued),
+                BetterCopyStart.NoAccess => new(HealthTexts.ReplaceNoAccess),
+                BetterCopyStart.Unavailable => new(AlbumQualityTexts.Unavailable, ActionLabel: AlbumQualityTexts.SearchAgain,
+                    Action: () => _model.SearchOfferAgain(offer)),
+                BetterCopyStart.NoNetwork => new(HealthTexts.NoNetwork),
+                _ => new(HealthTexts.ReplaceChanged),
+            });
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
+    }
+
+    // An album or a track «Заменять автоматически» replaced: what came instead of what, and «Вернуть прежнюю».
+    private ItemRow ReplacedRow(AutoReplaced replaced)
+    {
+        var id = replaced.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var placeholder = replaced.ReleaseId is { } release ? ArtworkPlaceholders.ForRelease(release) : ArtworkPlaceholders.ForTrack(replaced.TrackId ?? 0, null);
+        var art = new Artwork(48, 8) { Fallback = placeholder, VerticalAlignment = VerticalAlignment.Center };
+        var detail = AlbumQualityTexts.Replacement(replaced);
+        var lines = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { Ui.Text(replaced.Title, "Body", 2), Ui.Text(replaced.Artist, "Subhead"), Ui.Text(detail, "Caption", 3) },
+        };
+        foreach (var text in lines.Children.OfType<TextBlock>().Skip(1))
+            text.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        var face = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(16, 8, 16, 0) };
+        face.Place(art, 0);
+        face.Place(lines, 1);
+
+        Button? restore = null;
+        restore = Ui.Button(AlbumQualityTexts.Restore, () => _ = RestoreAsync(replaced, restore!), "secondary");
+        restore.Name = "ReplacedRestore." + id;
+        AutomationProperties.SetName(restore, AlbumQualityTexts.Restore + ": " + replaced.Title);
+        var actions = new WrapPanel { ItemSpacing = 8, Margin = new Thickness(76, 4, 16, 8), Children = { restore } };
+        var row = new ItemRow(string.Join(", ", replaced.Title, replaced.Artist, detail), () => _model.OpenReplaced(replaced), face, footer: actions)
+        {
+            Name = "AutoReplaced." + id,
+        };
+        _offerCovers?.Show(row, replaced.Cover, image => art.Source = image);
+        return row;
+    }
+
+    // While the files come back the button waits; what came of it is told in a snackbar.
+    private async Task RestoreAsync(AutoReplaced replaced, Button button)
+    {
+        button.IsEnabled = false;
+        try
+        {
+            var result = await _model.RestoreReplacedAsync(replaced);
+            Ui.Service<SnackbarQueue>()?.Show(new(result.Switched ? Strings.SettingsRestored : FileSwapTexts.UndoUnavailable(result)));
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
     }
 
     private static Control Heading(string text)

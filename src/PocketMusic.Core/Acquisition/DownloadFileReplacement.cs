@@ -372,12 +372,17 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
         }
 
         var upgrade = replacement.SwapKind == FileSwapKind.Upgrade;
-        var request = new FileSwapRequest(replacement.SwapKind, [candidate], upgrade ? DownloadJobStore.UpgradeOperation : null,
-            upgrade ? job.GrantEpoch ?? -1 : null)
+        // A copy of «Заменять автоматически» replaces the file only while its permission is the stored one, as an upgrade does, and only in the
+        // work that downloaded it, while its conditions and limits hold (the journal asks the check of the work).
+        var automatic = job is { AutoReplace: true, GrantEpoch: not null };
+        var request = new FileSwapRequest(replacement.SwapKind, [candidate],
+            upgrade ? DownloadJobStore.UpgradeOperation : automatic ? DownloadJobStore.AutoReplaceOperation : null,
+            upgrade || automatic ? job.GrantEpoch ?? -1 : null)
         {
             DownloadJobId = job.Id,
             ReviewsOtherRecording = job.FromRecheck,
-            Chosen = replacement.SwapKind == FileSwapKind.Manual && !job.FromRecheck,
+            // Nobody chose a copy of the recheck or of «Заменять автоматически»: only a sure answer of the copy check replaces the file.
+            Chosen = replacement.SwapKind == FileSwapKind.Manual && !job.FromRecheck && !job.AutoReplace,
         };
         return await ResultAsync(await swaps.ReplaceAsync(request, token).ConfigureAwait(false), replacement.TrackId, token)
             .ConfigureAwait(false);

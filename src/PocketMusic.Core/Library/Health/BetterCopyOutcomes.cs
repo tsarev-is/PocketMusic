@@ -40,6 +40,7 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     private readonly AlbumReplacement _albums;
     private readonly ILogger<BetterCopyOutcomes> _logger;
     private readonly IAudioAnalyzer? _audio;
+    private readonly QualitySettings? _quality;
 
     /// <summary>
     /// Creates the outcomes and follows the journal.
@@ -65,10 +66,14 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     /// <param name="audio">
     /// The decoder that measures the effective bitrate of a downloaded copy.
     /// </param>
+    /// <param name="quality">
+    /// «Достаточное качество», which the measured copy is weighed by.
+    /// </param>
     public BetterCopyOutcomes(LibraryDbWriter writer, FileSwapService swaps, ReplacementRejections rejections, TagReader tags,
-        AlbumReplacement albums, ILogger<BetterCopyOutcomes> logger, IAudioAnalyzer? audio = null)
+        AlbumReplacement albums, ILogger<BetterCopyOutcomes> logger, IAudioAnalyzer? audio = null, QualitySettings? quality = null)
     {
         _audio = audio;
+        _quality = quality;
         _writer = writer;
         _swaps = swaps;
         _rejections = rejections;
@@ -114,6 +119,11 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     /// </summary>
     public event Action? AlbumLost;
 
+    /// <summary>
+    /// Measures a downloaded copy instead of <see cref="Measure"/>, with whether the name of V0 its source gave counts (tests answer for it).
+    /// </summary>
+    internal Func<string, bool, QualityFacts?>? Measuring { get; set; }
+
     /// <inheritdoc />
     public async Task<CandidateGate> BeforeSwapAsync(DownloadJob job, string staged, CancellationToken token)
     {
@@ -134,7 +144,9 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
         QualityFacts? measured;
         try
         {
-            measured = Measure(staged, token);
+            // Nobody chose a copy of «Заменять автоматически»: only the header of its encoder tells V0, not what its source called it.
+            var namedV0 = row.Declared.V0 && !job.AutoReplace;
+            measured = Measuring is { } measuring ? measuring(staged, namedV0) : Measure(staged, token, namedV0);
         }
         catch (InvalidDataException exception) when (DecodeInterruptedException.Is(exception))
         {
@@ -143,7 +155,7 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
             return CandidateGate.Interrupted;
         }
 
-        if (measured is not null && !Replacement.Confirm(current.Quality, row.Declared, measured).Rejected)
+        if (measured is not null && !Replacement.Confirm(current.Quality, row.Declared, measured, _quality?.Goal ?? QualityGoal.Standard).Rejected)
         {
             return row.Album is { } album
                 ? await _albums.HoldAsync(album, job, staged, token).ConfigureAwait(false) ? CandidateGate.Held : CandidateGate.Go
@@ -187,10 +199,13 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     /// <param name="token">
     /// Gives up.
     /// </param>
+    /// <param name="namedV0">
+    /// Whether the source named the copy V0.
+    /// </param>
     /// <returns>
     /// The quality, or <see langword="null"/> when it cannot be measured.
     /// </returns>
-    internal QualityFacts? Measure(string path, CancellationToken token = default)
+    internal QualityFacts? Measure(string path, CancellationToken token = default, bool namedV0 = false)
     {
         try
         {
@@ -202,8 +217,12 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
 
             if (_audio is not null)
             {
-                return _audio.Analyze(path, token).Profile?.EffectiveBitrateKbps is { } effective
-                    ? new QualityFacts(sniff.Codec, effective) { Evidence = QualityEvidence.Measured }
+                // The header of the encoder tells V0; a variable MP3 its source named V0 is one too, as the analysis of the library takes it.
+                return _audio.Analyze(path, token).Profile is { EffectiveBitrateKbps: { } effective } profile
+                    ? new QualityFacts(sniff.Codec, effective)
+                    {
+                        Evidence = QualityEvidence.Measured, V0 = profile.Nominal.WithSourceV0(namedV0).Mode == Analysis.AudioBitrateMode.LameV0,
+                    }
                     : null;
             }
 
@@ -229,13 +248,14 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
 
         var swap = await _writer.Database.ReadAsync(c => c.Query(
             """
-            SELECT id, state, kind FROM file_swap
+            SELECT id, state, kind, (SELECT auto_replace FROM download_job WHERE id = @job) FROM file_swap
             WHERE download_job_id = @job AND parent_id IS NULL ORDER BY id DESC LIMIT 1
             """,
-            r => (Id: r.GetInt64(0), State: r.GetString(1), Kind: r.GetString(2)),
+            r => (Id: r.GetInt64(0), State: r.GetString(1), Kind: r.GetString(2), Automatic: r.GetInt64OrNull(3) == 1),
             ("@job", job)).FirstOrDefault()).ConfigureAwait(false);
-        // An upgrade without a press is shown in the report of the upgrades, not told in a snackbar.
-        if (swap.Kind != "upgrade" && swap.State is "switched" or "retired" or "done")
+        // An upgrade without a press is shown in the report of the upgrades, and an automatic replacement in «Заменено автоматически», not told
+        // in a snackbar.
+        if (swap.Kind != "upgrade" && !swap.Automatic && swap.State is "switched" or "retired" or "done")
         {
             // A copy the owner replaced in «Нужна проверка» was told there.
             var checks = await _swaps.GetDecisionsAsync(swap.Id).ConfigureAwait(false);
@@ -268,9 +288,12 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     private Task<Row?> ReadAsync(long job, CancellationToken token) => _writer.Database.ReadAsync(c => Read(c, job), token);
 
     private static Row? Read(SqliteConnection c, long job) => c.Query(
-        "SELECT track_id, candidate_key, source_size, source_format, codec, kbps, linked_album, album_id FROM better_copy_job WHERE job_id = @j",
+        "SELECT track_id, candidate_key, source_size, source_format, codec, kbps, linked_album, album_id, v0, nominal FROM better_copy_job WHERE job_id = @j",
         r => new Row(r.GetInt64(0), new CandidateRef(r.GetString(1), r.GetInt64OrNull(2), r.GetStringOrNull(3)),
-            new QualityFacts(r.GetString(4), r.GetDoubleOrNull(5)) { Evidence = QualityEvidence.Declared, LinkedAlbumTrack = r.GetBoolean(6) },
+            new QualityFacts(r.GetString(4), r.GetDoubleOrNull(5))
+            {
+                Evidence = QualityEvidence.Declared, LinkedAlbumTrack = r.GetBoolean(6), V0 = r.GetBoolean(8), Nominal = r.GetBoolean(9),
+            },
             r.GetInt64OrNull(7)),
         ("@j", job)).FirstOrDefault();
 

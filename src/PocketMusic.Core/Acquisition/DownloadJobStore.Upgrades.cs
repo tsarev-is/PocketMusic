@@ -10,9 +10,9 @@ public sealed partial class DownloadJobStore
     /// </summary>
     internal const string UpgradeOperation = nameof(OutboundOperation.QualityUpgrade);
 
-    // The upgrades share the table and the steps of the downloads, but not the queue: every list of jobs the queue, its notification and the
-    // screen «Загрузки» read leaves them out.
-    private const string NotUpgrade = "swap_kind IS NOT 'upgrade'";
+    // The upgrades and the copies of the automatic replacement share the table and the steps of the downloads, but not the queue: every list
+    // of jobs the queue, its notification and the screen «Загрузки» read leaves them out.
+    private const string NotUpgrade = "swap_kind IS NOT 'upgrade' AND auto_replace = 0";
 
     /// <summary>
     /// The upgrades that have not ended, oldest first.

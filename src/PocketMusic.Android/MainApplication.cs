@@ -824,15 +824,26 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Library.Health.HealthDismissals>();
         services.AddSingleton<PocketMusic.Core.Library.Health.DuplicateMerger>();
         services.AddSingleton<PocketMusic.Core.Library.Health.ReplacementRejections>();
+        // «Достаточное качество»: every weighing of a copy reads it.
+        services.AddSingleton<PocketMusic.Core.Search.Matching.QualitySettings>();
         services.AddSingleton<PocketMusic.Core.Library.Health.BetterCopySearch>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumReplacement>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumBetterCopy>();
-        // The monthly check of the downloaded albums: it only offers, the owner replaces.
+        // The monthly check of the albums and the single tracks: it offers the copy it found, kept with the offer.
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumQualityOffers>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.OfferReplacement>();
         services.AddSingleton(sp => new PocketMusic.Core.Library.Health.AlbumQualityCheck(sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumQualityOffers>(),
             sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumBetterCopy>(), sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<BackgroundCalm>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<PocketMusic.Core.Library.Health.AlbumQualityCheck>>(),
             sp.GetService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>(), () => sp.GetRequiredService<PocketMusic.Core.Acquisition.MaintenanceBatches>().IsTooWarm));
+        // «Заменять автоматически»: the sure copies of the offers, downloaded by a job of their own.
+        services.AddSingleton(sp => new PocketMusic.Core.Library.Health.QualityReplacements(sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumQualityOffers>(),
+            sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumBetterCopy>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.OfferReplacement>(),
+            sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<BackgroundCalm>(), sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>(),
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>(), sp.GetRequiredService<PocketMusic.Core.DataSafety.Publishing.FileSwapService>(),
+            sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Library.Health.QualityReplacements>>(), sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadRunner>(),
+            sp.GetRequiredService<PocketMusic.Core.Upgrades.IUpgradeConditions>(), sp.GetRequiredService<ITrafficMeter>(), sp.GetRequiredService<BackgroundNetwork>()));
         services.AddSingleton<PocketMusic.Upgrades.AlbumQualityViewModel>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumCompletion>();
         services.AddSingleton<PocketMusic.Core.Library.Health.ImportHold>();
@@ -1229,6 +1240,22 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         external.AlbumQuality.Changed += Sync;
         external.AlbumQuality.Ready.ContinueWith(_ => Sync(null, EventArgs.Empty), TaskScheduler.Default);
         Sync(null, EventArgs.Empty);
+
+        void SyncReplacement(object? sender, EventArgs args)
+        {
+            try
+            {
+                QualityReplacementJobs.Sync(context, external);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                services.GetRequiredService<ILogger<MainApplication>>().LogWarning("The automatic replacement could not be scheduled ({ErrorType}).",
+                    exception.GetType().Name);
+            }
+        }
+        external.QualityReplacement.Changed += SyncReplacement;
+        external.QualityReplacement.Ready.ContinueWith(_ => SyncReplacement(null, EventArgs.Empty), TaskScheduler.Default);
+        SyncReplacement(null, EventArgs.Empty);
     }
 
     private static void ScheduleExtractorUpdates(Context context, IServiceProvider services)

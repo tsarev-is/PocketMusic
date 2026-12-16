@@ -40,6 +40,26 @@ public sealed partial class FileSwapService
         """;
 
     /// <summary>
+    /// What the previous copies hold and are about to take: the retired copies, and the files of replacements that switched (or wait for their
+    /// switch) and are not retired yet.
+    /// </summary>
+    /// <param name="c">
+    /// The connection.
+    /// </param>
+    /// <param name="except">
+    /// The tracks whose files the caller counts itself: a waiting replacement of theirs is not counted twice.
+    /// </param>
+    /// <returns>
+    /// The bytes.
+    /// </returns>
+    internal static long PreviousBytes(SqliteConnection c, IReadOnlyCollection<long> except) => c.Scalar<long>(TrashBytes) + c.Scalar<long>("""
+        SELECT coalesce(sum(f.size),0) FROM file f WHERE f.id IN (
+            SELECT s.expected_file_id FROM file_swap s JOIN file x ON x.id=s.expected_file_id
+            WHERE s.track_id IS NOT NULL AND s.undo_of IS NULL AND s.previous_removed=0 AND s.discard_previous=0 AND x.path IS NOT s.trash_path
+                AND (s.state='switched' OR s.state='pending' AND s.track_id NOT IN (SELECT value FROM json_each(@except))))
+        """, ("@except", "[" + string.Join(',', except.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]"));
+
+    /// <summary>
     /// Measures the retired copies that count against the space reserved for quality upgrades.
     /// </summary>
     public async Task<long> GetUpgradeTrashBytesAsync(CancellationToken token = default)

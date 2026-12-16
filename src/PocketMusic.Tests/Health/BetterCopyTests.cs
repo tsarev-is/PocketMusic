@@ -26,6 +26,35 @@ public sealed class BetterCopyTests
             version);
 
     [Test]
+    public void TheSheetAndTheCheckPreferTheSmallestCopyThatReachesTheGoal_KnownBytesFirst()
+    {
+        var mp3 = Candidate("Soulseek", "a", "mp3", 320) with { SizeBytes = 5_000_000 };
+        var opus = Candidate("YouTube Music", "b", "opus", 160);
+        var choices = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), "original", [opus, mp3], None, QualityGoal.Standard, 300_000);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(choices.Offered.Select(c => c.Candidate.Source), Is.EqualTo(new[] { "Soulseek", "YouTube Music" }),
+                "5 MB the peer tells before the 6 MB an Opus 160 of five minutes takes");
+            Assert.That(choices.Best(null, QualityGoal.Standard)?.Candidate.Source, Is.EqualTo("Soulseek"), "the check in the background takes the same");
+        });
+    }
+
+    [Test]
+    public void OfEqualCopiesTheSmallestStays_WhereverItCame()
+    {
+        var large = Candidate("Soulseek", "large", "mp3", 320) with { SizeBytes = 12_000_000 };
+        var small = Candidate("Soulseek", "small", "mp3", 320) with { SizeBytes = 9_000_000 };
+        var choices = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), "original", [large, small], None, QualityGoal.Standard, 300_000);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { small.Ref.Key }), "one row of the source and the quality");
+            Assert.That(choices.Best(null, QualityGoal.Standard)?.Candidate.SizeBytes, Is.EqualTo(9_000_000));
+        });
+    }
+
+    [Test]
     public void BetterCopiesAreOfferedWithTheirReason()
     {
         var choices = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), "original",
@@ -36,9 +65,9 @@ public sealed class BetterCopyTests
             Assert.That(choices.State, Is.EqualTo(BetterCopyState.Offered));
             Assert.That(choices.Offered.Select(c => (c.Candidate.Source, c.Decision.Outcome)), Is.EqualTo(new[]
             {
-                ("Soulseek", ReplacementOutcome.Gain), ("YouTube Music", ReplacementOutcome.Gain),
-            }), "in the order the sources answered");
-            Assert.That(choices.Offered[0].Decision.Reason, Is.EqualTo("качество выше: MP3 320 вместо 128"));
+                ("YouTube Music", ReplacementOutcome.Gain), ("Soulseek", ReplacementOutcome.Gain),
+            }), "of the copies that reach the goal the smallest first");
+            Assert.That(choices.Offered[1].Decision.Reason, Is.EqualTo("качество выше: MP3 320 вместо 128"));
         });
     }
 
@@ -57,16 +86,19 @@ public sealed class BetterCopyTests
     }
 
     [Test]
-    public void NextToOpusAnMp3320AndAFlacAreOffered_EqualCopiesOnce()
+    public void NextToOpusAnMp3320IsOffered_AFlacOnlyWithoutIt_EqualCopiesOnce()
     {
         var choices = BetterCopyChoices.Choose(new QualityFacts("opus", 132), null, [Candidate("Soulseek", "a", "mp3", 320),
             Candidate("Soulseek", "b", "mp3", 320), Candidate("Soulseek", "c", "flac", 900), Candidate("YouTube Music", "d", "opus", 160)], None);
+        var flac = BetterCopyChoices.Choose(new QualityFacts("opus", 132), null, [Candidate("Soulseek", "c", "flac", 900),
+            Candidate("YouTube Music", "d", "opus", 160)], None);
 
         Assert.Multiple(() =>
         {
             Assert.That(choices.State, Is.EqualTo(BetterCopyState.Offered));
-            Assert.That(choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:a", "Soulseek:c" }));
-            Assert.That(choices.Others.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:b", "YouTube Music:d" }));
+            Assert.That(choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:a" }));
+            Assert.That(choices.Others.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:b", "Soulseek:c", "YouTube Music:d" }));
+            Assert.That(flac.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:c" }), "no lossy copy reaches the goal");
         });
     }
 

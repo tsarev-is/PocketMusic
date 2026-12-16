@@ -846,10 +846,16 @@ public sealed record DownloadJob
     public bool FromRecheck { get; init; }
 
     /// <summary>
-    /// Whether only the nightly pass runs the job, under the consent it was queued with: the queue of the owner's downloads leaves it alone
-    /// until the owner takes it over with a press («Продолжить сейчас», «Повторить»).
+    /// Whether the job downloads a copy that «Заменять автоматически» chose: like an upgrade, it has no row on the screen «Загрузки».
     /// </summary>
-    public bool RunsAtNight => FromRecheck && GrantEpoch is not null;
+    public bool AutoReplace { get; init; }
+
+    /// <summary>
+    /// Whether only a pass of work without a press runs the job, under the consent it was queued with: the queue of the owner's downloads leaves
+    /// it alone until the owner takes it over with a press («Продолжить сейчас», «Повторить»). The finds of the nightly recheck and the copies
+    /// of the automatic replacement are such jobs.
+    /// </summary>
+    public bool RunsAtNight => (FromRecheck || AutoReplace) && GrantEpoch is not null;
 
     /// <summary>
     /// Gets the chosen copy.

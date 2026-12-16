@@ -53,12 +53,14 @@ public sealed partial class DownloadJobStore
         var target = new DownloadReplacement(trackId, expected, kind);
         var result = await _writer.ExecuteAsync<(long Id, bool Created)?>(c =>
         {
+            // What the decision needs is asked first, so that the caller learns of its failure whatever else fails here: an album queued for
+            // an offer stops whole when a file of it changed, not only the track whose file did.
+            if (guard?.Invoke(c) == false) return null;
             // An unhashed primary file cannot confirm the version: the caller reads it again (FileSwapService.GetVersionAsync).
             if (TargetState(c, target) != ReplacementTargetState.Current) return null;
             if (grant is not null && c.Scalar<long>(
                 "SELECT count(*) FROM operation_grant WHERE operation=@op AND enabled=1 AND grant_epoch=@epoch",
                 ("@op", operation), ("@epoch", grant)) == 0) return null;
-            if (guard?.Invoke(c) == false) return null;
             // One candidate at a time per track and version (file ID and bytes): a repeated request finds the unfinished job.
             // A candidate that waits for review in «Нужна проверка» is unfinished for this purpose too. An upgrade still on its way
             // never stands in for the copy the owner chose: the coordinator withdraws it.

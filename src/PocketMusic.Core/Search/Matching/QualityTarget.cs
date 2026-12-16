@@ -21,9 +21,15 @@ public sealed record QualityFacts(string Codec, double? Kbps)
     public QualityEvidence Evidence { get; init; } = QualityEvidence.Measured;
 
     /// <summary>
-    /// Whether the file is MP3 V0 with the header of the encoder.
+    /// Whether the file is MP3 V0 with the header of the encoder, or a copy its source names V0.
     /// </summary>
     public bool V0 { get; init; }
+
+    /// <summary>
+    /// Whether the declared bitrate is only what the source gives as a rule (YouTube Music names no format: «Opus 160»), not a fact of this
+    /// copy as the files of a peer or the probe of a stream tell it.
+    /// </summary>
+    public bool Nominal { get; init; }
 
     /// <summary>
     /// Whether the analysis confirmed that a lossless file was made from a lossy one.
@@ -125,9 +131,10 @@ public enum QualityEvidence
 }
 
 /// <summary>
-/// The one definition of the target of quality (design-study s05, 10.12.2026): Opus from 128, MP3 and AAC from 256 kbit/s, MP3 V0,
-/// FLAC and other lossless without a confirmed transcode. A value from 98 % of the threshold counts as reached. The report, the manual
-/// replacement and the upgrades refer to this table.
+/// The one definition of the target of quality (design-study s05, 10.12.2026), by the goal the owner chose («Достаточное качество»):
+/// «Обычное» is Opus from 128, MP3 and AAC from 256 kbit/s, MP3 V0, FLAC and other lossless without a confirmed transcode; «MP3 320» is
+/// MP3 320 or V0, AAC 256, Opus 160 and lossless; «Без потерь» is lossless only. A value from 98 % of the threshold counts as reached. The
+/// report, the manual replacement, the check in the background and the upgrades refer to this table.
 /// </summary>
 public static class QualityTarget
 {
@@ -142,14 +149,28 @@ public static class QualityTarget
     /// <param name="codec">
     /// The canonical codec.
     /// </param>
+    /// <param name="goal">
+    /// The goal the owner chose.
+    /// </param>
     /// <returns>
-    /// The bitrate in kbit/s, or <see langword="null"/> when the codec has no target.
+    /// The bitrate in kbit/s, or <see langword="null"/> when the codec has no target. With «Без потерь» no lossy bitrate reaches the goal:
+    /// the thresholds of «MP3 320» only measure how far a lossy file is from it.
     /// </returns>
-    public static double? Threshold(string codec) => codec switch
+    public static double? Threshold(string codec, QualityGoal goal = QualityGoal.Standard) => goal switch
     {
-        "opus" => 128,
-        "mp3" or "aac" => 256,
-        _ => null,
+        QualityGoal.Standard => codec switch
+        {
+            "opus" => 128,
+            "mp3" or "aac" => 256,
+            _ => null,
+        },
+        _ => codec switch
+        {
+            "opus" => 160,
+            "mp3" => 320,
+            "aac" => 256,
+            _ => null,
+        },
     };
 
     /// <summary>
@@ -158,10 +179,13 @@ public static class QualityTarget
     /// <param name="facts">
     /// The quality of the file.
     /// </param>
+    /// <param name="goal">
+    /// The goal the owner chose.
+    /// </param>
     /// <returns>
     /// The state.
     /// </returns>
-    public static TargetState Of(QualityFacts facts)
+    public static TargetState Of(QualityFacts facts, QualityGoal goal = QualityGoal.Standard)
     {
         // Until the analysis ran nothing is known, not even of a FLAC or of a V0.
         if (facts.Evidence == QualityEvidence.NotAnalyzed)
@@ -169,14 +193,31 @@ public static class QualityTarget
         if (facts.Lossless)
             return facts.TranscodeConfirmed ? TargetState.Below : TargetState.Reached;
         var codec = facts.CanonicalCodec;
-        if (codec == "mp3" && facts.V0)
-            return TargetState.Reached;
-        if (Threshold(codec) is not { } threshold)
+        if (Threshold(codec, goal) is not { } threshold)
             return TargetState.NoTarget;
+        if (codec == "mp3" && facts.V0)
+            return goal == QualityGoal.Lossless ? TargetState.Below : TargetState.Reached;
         if (facts.Kbps is not { } kbps)
             return TargetState.Undetermined;
+        // What a source calls «Opus 160» by rule is a file of 100 to 160 kbps: by that name alone it is not known to reach 160. The bitrate a
+        // peer or the probe of a stream tells is a fact of the copy.
+        if (goal == QualityGoal.Lossless || goal == QualityGoal.High && codec == "opus" && facts is { Evidence: QualityEvidence.Declared, Nominal: true })
+            return TargetState.Below;
         return kbps >= threshold * Tolerance ? TargetState.Reached : TargetState.Below;
     }
+
+    /// <summary>
+    /// Whether a source names an MP3 copy V0 in its folder or file name («[V0]», «MP3 V0»), as a peer often does.
+    /// </summary>
+    /// <param name="names">
+    /// The names the source shows: the folder, the file, the title.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when one of them names V0.
+    /// </returns>
+    public static bool NamesV0(params string?[] names) =>
+        names.Any(name => name is not null && System.Text.RegularExpressions.Regex.IsMatch(name, @"(?<![A-Za-z0-9])V0(?![A-Za-z0-9])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
 
     /// <summary>
     /// The part of the declared bitrate an Opus file has at least: its bitrate follows the music.
@@ -211,9 +252,19 @@ public static class QualityTarget
     /// </returns>
     public static bool IsTop(QualityFacts facts) => facts.Lossless ? !facts.TranscodeConfirmed : Level(facts) > 1 - ClearStep;
 
-    // 1 is the best a lossy file gives.
-    private static double Level(QualityFacts facts) => facts.CanonicalCodec switch
+    /// <summary>
+    /// How good a file sounds whatever the goal: 1 is the best a lossy file gives, a lossless file without a confirmed transcode stands
+    /// above it, and an unknown bitrate is 0.
+    /// </summary>
+    /// <param name="facts">
+    /// The quality.
+    /// </param>
+    /// <returns>
+    /// The level.
+    /// </returns>
+    public static double Level(QualityFacts facts) => facts.CanonicalCodec switch
     {
+        "lossless" => facts.TranscodeConfirmed ? 0 : 2,
         "mp3" when facts.V0 => 1,
         "mp3" => Math.Min(1, (facts.Kbps ?? 0) / 320),
         "aac" => Math.Min(1, (facts.Kbps ?? 0) / 256),
@@ -227,11 +278,14 @@ public static class QualityTarget
     /// <param name="facts">
     /// The quality.
     /// </param>
+    /// <param name="goal">
+    /// The goal the owner chose.
+    /// </param>
     /// <returns>
     /// The bitrate divided by the threshold of its codec; 0 when it is not known.
     /// </returns>
-    public static double Share(QualityFacts facts) =>
-        Threshold(facts.CanonicalCodec) is { } threshold && facts.Kbps is { } kbps ? kbps / threshold : 0;
+    public static double Share(QualityFacts facts, QualityGoal goal = QualityGoal.Standard) =>
+        Threshold(facts.CanonicalCodec, goal) is { } threshold && facts.Kbps is { } kbps ? kbps / threshold : 0;
 }
 
 /// <summary>
@@ -340,23 +394,27 @@ public static class Replacement
     /// <param name="candidate">
     /// The quality of the candidate: declared by the source, or measured after the download.
     /// </param>
+    /// <param name="goal">
+    /// The goal the owner chose («Достаточное качество»).
+    /// </param>
     /// <returns>
     /// The decision.
     /// </returns>
-    public static ReplacementDecision Decide(QualityFacts current, QualityFacts candidate)
+    public static ReplacementDecision Decide(QualityFacts current, QualityFacts candidate, QualityGoal goal = QualityGoal.Standard)
     {
-        var state = QualityTarget.Of(current);
+        var state = QualityTarget.Of(current, goal);
         // Before the analysis of the current file nothing is weighed and nothing is asked: not even the album track of a clip.
         if (state is TargetState.Undetermined)
             return new(ReplacementOutcome.NoGain, "", state);
-        var offered = QualityTarget.Of(candidate);
-        // A FLAC is never applied by itself: it takes more space, so it is offered by hand, whatever the current file and its source.
+        var offered = QualityTarget.Of(candidate, goal);
+        // A FLAC takes more space: it is offered by hand, whatever the current file and its source, unless the owner wants lossless files.
         if (candidate.Lossless)
         {
-            return offered == TargetState.Reached && !(current.Lossless && state == TargetState.Reached)
-                ? new(ReplacementOutcome.ManualOnly, current.FromClip && candidate.LinkedAlbumTrack ? AlbumInsteadOfClip + ", " + MoreSpace
-                    : QualityTarget.IsTop(current) || current.Lossless ? MoreSpace : Better(current, candidate) + ", " + MoreSpace, state)
-                : new(ReplacementOutcome.NoGain, "", state);
+            if (offered != TargetState.Reached || current.Lossless && state == TargetState.Reached)
+                return new(ReplacementOutcome.NoGain, "", state);
+            var reason = current.FromClip && candidate.LinkedAlbumTrack ? AlbumInsteadOfClip + ", " + MoreSpace
+                : QualityTarget.IsTop(current) || current.Lossless ? MoreSpace : Better(current, candidate) + ", " + MoreSpace;
+            return new(goal == QualityGoal.Lossless && state == TargetState.Below ? ReplacementOutcome.Gain : ReplacementOutcome.ManualOnly, reason, state);
         }
 
         // The sound of a clip gives way to the linked album track at any bitrate.
@@ -374,8 +432,9 @@ public static class Replacement
                     : new(ReplacementOutcome.Tie, "", state);
         }
 
-        // What a source calls «Opus 160» is a file of 100 to 160 kbps: the name alone does not promise more than the file has.
-        if (current.CanonicalCodec == "opus" && candidate.CanonicalCodec == "opus" && candidate.Evidence == QualityEvidence.Declared
+        // What a source calls «Opus 160» by its rule alone is a file of 100 to 160 kbps: the name does not promise more than the file has. A
+        // bitrate the source tells of this very copy is weighed as it is.
+        if (current.CanonicalCodec == "opus" && candidate.CanonicalCodec == "opus" && candidate is { Evidence: QualityEvidence.Declared, Nominal: true }
             && current.Kbps >= candidate.Kbps * QualityTarget.NominalOpus)
             return new(ReplacementOutcome.NoGain, "", state);
 
@@ -387,7 +446,7 @@ public static class Replacement
                 : new(ReplacementOutcome.Gain, Better(current, candidate), state);
         }
 
-        return state == TargetState.Below && QualityTarget.Share(candidate) > QualityTarget.Share(current)
+        return state == TargetState.Below && QualityTarget.Share(candidate, goal) > QualityTarget.Share(current, goal)
             ? new(ReplacementOutcome.ManualOnly, BelowTarget, state)
             : new(ReplacementOutcome.NoGain, "", state);
     }
@@ -401,11 +460,15 @@ public static class Replacement
     /// <param name="candidates">
     /// The candidates.
     /// </param>
+    /// <param name="goal">
+    /// The goal the owner chose.
+    /// </param>
     /// <returns>
     /// The candidates with their decisions, the best first.
     /// </returns>
-    public static IReadOnlyList<(QualityFacts Candidate, ReplacementDecision Decision)> Rank(QualityFacts current, IEnumerable<QualityFacts> candidates) =>
-        candidates.Select(c => (Candidate: c, Decision: Decide(current, c)))
+    public static IReadOnlyList<(QualityFacts Candidate, ReplacementDecision Decision)> Rank(QualityFacts current, IEnumerable<QualityFacts> candidates,
+        QualityGoal goal = QualityGoal.Standard) =>
+        candidates.Select(c => (Candidate: c, Decision: Decide(current, c, goal)))
             .OrderByDescending(x => x.Decision.Outcome)
             .ThenByDescending(x => x.Candidate.Officiality)
             .ToList();
@@ -423,13 +486,16 @@ public static class Replacement
     /// <param name="measured">
     /// The quality the analysis measured in the downloaded file.
     /// </param>
+    /// <param name="goal">
+    /// The goal the owner chose.
+    /// </param>
     /// <returns>
     /// The verdict.
     /// </returns>
-    public static ReplacementCheck Confirm(QualityFacts current, QualityFacts declared, QualityFacts measured)
+    public static ReplacementCheck Confirm(QualityFacts current, QualityFacts declared, QualityFacts measured, QualityGoal goal = QualityGoal.Standard)
     {
-        var before = Decide(current, declared);
-        var after = Decide(current, measured with { LinkedAlbumTrack = declared.LinkedAlbumTrack, Officiality = declared.Officiality });
+        var before = Decide(current, declared, goal);
+        var after = Decide(current, measured with { LinkedAlbumTrack = declared.LinkedAlbumTrack, Officiality = declared.Officiality }, goal);
         var rejected = after.Outcome < before.Outcome;
         return new(after, rejected, rejected ? NotConfirmed : "");
     }

@@ -48,12 +48,34 @@ public sealed record AlbumCopyFacts(long ReleaseId, string Title, string Artist,
     public IReadOnlyList<(int Disc, int? Number)> Positions { get; init; } = [];
 
     /// <summary>
-    /// The quality of the album: that of its weakest track.
+    /// The quality of the album: that of its weakest measured track, whatever the goal.
     /// </summary>
     public QualityFacts Quality => Tracks.Select(track => track.Quality)
         .OrderBy(quality => QualityTarget.Of(quality) == TargetState.Undetermined)
-        .ThenBy(QualityTarget.Share)
+        .ThenBy(QualityTarget.Level)
         .FirstOrDefault() ?? new QualityFacts("", null);
+
+    /// <summary>
+    /// The quality the album is weighed by under a goal: of its measured tracks, the one furthest below the goal; while none is below, the
+    /// weakest. An Opus 130 next to an AAC 230 is weighed by the AAC under «Обычное».
+    /// </summary>
+    /// <param name="goal">
+    /// «Достаточное качество».
+    /// </param>
+    /// <returns>
+    /// The quality.
+    /// </returns>
+    public QualityFacts QualityFor(QualityGoal goal) => Tracks.Select(track => track.Quality)
+        .OrderBy(quality => QualityTarget.Of(quality, goal) == TargetState.Undetermined)
+        .ThenBy(quality => AlbumQualityCheck.CanSoundBetter(quality, goal) ? 0 : 1)
+        .ThenBy(quality => QualityTarget.Share(quality, goal))
+        .ThenBy(QualityTarget.Level)
+        .FirstOrDefault() ?? new QualityFacts("", null);
+
+    /// <summary>
+    /// The length of the album, when every track tells it.
+    /// </summary>
+    internal long? DurationMs => Tracks.All(track => track.DurationMs is not null) ? Tracks.Sum(track => track.DurationMs!.Value) : null;
 
     /// <summary>
     /// The tracklist of the album as an edition, whose copies the album sources look for: the discs and the numbers of the files, when
@@ -92,6 +114,21 @@ public sealed record AlbumCopyChoices(BetterCopyChoices Choices, PreparedAlbum? 
 public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads discography, ReplacementRejections rejections, AlbumReplacement albums,
     BetterCopySearch tracks, DownloadCoordinator downloads, ILogger<AlbumBetterCopy> logger, DiscographyCatalog? catalog = null)
 {
+    /// <summary>
+    /// «Достаточное качество» of the owner.
+    /// </summary>
+    internal QualityGoal Goal => tracks.Goal;
+
+    /// <summary>
+    /// The search of the copies of a track, for the single tracks of the check.
+    /// </summary>
+    internal BetterCopySearch Tracks => tracks;
+
+    /// <summary>
+    /// The replacement of whole albums the copies go through.
+    /// </summary>
+    internal AlbumReplacement WholeAlbums => albums;
+
     /// <summary>
     /// Reads the album.
     /// </summary>
@@ -164,7 +201,10 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         // One track that did not fit does not refuse the copy of the album.
         var refused = refusals.Where(entry => entry.Value * 2 >= album.Tracks.Count).Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
 
-        return new AlbumCopyChoices(BetterCopyChoices.Choose(album.Quality, null, Shown(candidates, refused), refused), prepared) { Pairs = pairs };
+        return new AlbumCopyChoices(BetterCopyChoices.Choose(album.QualityFor(Goal), null, Shown(candidates, refused), refused, Goal, album.DurationMs), prepared)
+        {
+            Pairs = pairs,
+        };
     }
 
     /// <summary>
@@ -276,8 +316,14 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
             .Select(copy =>
             {
                 var format = AlbumSourcePolicy.FormatOf(copy.Copy);
-                return new CopyCandidate(KeyOf(copy.Copy), SourceName(copy.Copy.Source),
-                    new QualityFacts(format?.Codec ?? "", format?.BitrateKbps) { Evidence = QualityEvidence.Declared, Officiality = copy.Copy.Officiality })
+                var quality = new QualityFacts(format?.Codec ?? "", format?.BitrateKbps)
+                {
+                    Evidence = QualityEvidence.Declared, Officiality = copy.Copy.Officiality,
+                    // Without a format of its own or of its files the copy has the rule of its source.
+                    Nominal = copy.Copy.Format is null && AlbumFormats.Uniform(copy.Copy) is null,
+                    V0 = format?.Codec == "mp3" && NamesV0(copy),
+                };
+                return new CopyCandidate(KeyOf(copy.Copy), SourceName(copy.Copy.Source), quality)
                 {
                     Coverage = $"{copy.Matches.Count}/{edition.Tracks.Count}",
                     IsPartial = IsPartial(copy),
@@ -289,6 +335,13 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
     }
 
     private static bool IsPartial(AlbumCandidate copy) => copy.Matches.Count * 10 < copy.Total * 9;
+
+    // A copy its source calls V0. Of a peer of Soulseek the folder says so, or the path of every one of its files: their references are encoded,
+    // so the paths are read out of them. Another source names the copy itself.
+    private static bool NamesV0(AlbumCandidate copy) => copy.Copy.Source == Sources.SourceIds.Soulseek
+        ? QualityTarget.NamesV0(Sources.Soulseek.SoulseekReference.ReadId(copy.Copy.Id)?.Path)
+            || copy.Matches.Count > 0 && copy.Matches.Values.All(track => QualityTarget.NamesV0(Sources.Soulseek.SoulseekReference.Read(track.Url)?.File.Path))
+        : QualityTarget.NamesV0(copy.Copy.Id, copy.Copy.Title);
 
     /// <summary>
     /// The copies worth showing: of those with a part of the album only the fullest of each quality, and none where a whole one sounds the same.
@@ -316,10 +369,21 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
     /// <param name="choice">
     /// The row.
     /// </param>
+    /// <param name="automatic">
+    /// «Заменять автоматически» for a copy nobody pressed for, or <see langword="null"/>: then every track of the album is replaced or none.
+    /// </param>
+    /// <param name="files">
+    /// The primary file of each track the copy was weighed against, or <see langword="null"/> for the files of <paramref name="album"/>.
+    /// </param>
+    /// <param name="holds">
+    /// What the copy was chosen for still holds (an offer as it was shown), asked in the transactions that record the album and queue its
+    /// tracks, or <see langword="null"/>.
+    /// </param>
     /// <returns>
     /// What happened.
     /// </returns>
-    public async Task<BetterCopyStart> ReplaceAsync(AlbumCopyFacts album, AlbumCopyChoices found, CopyChoice choice)
+    public async Task<BetterCopyStart> ReplaceAsync(AlbumCopyFacts album, AlbumCopyChoices found, CopyChoice choice, AutomaticStart? automatic = null,
+        IReadOnlyDictionary<long, long>? files = null, Func<SqliteConnection, bool>? holds = null)
     {
         if (found.Prepared is not { } prepared)
         {
@@ -345,30 +409,42 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
             var position = edition[i].Position;
             if (!prepared.Candidates[index].Matches.ContainsKey(position) || !children.TryGetValue(position, out var child)
                 || !found.Pairs.TryGetValue(position, out var trackId) || album.Tracks.FirstOrDefault(track => track.TrackId == trackId) is not { } track
-                || improves && Replacement.Decide(track.Quality, choice.Candidate.Quality).Outcome <= ReplacementOutcome.Tie)
+                || improves && Replacement.Decide(track.Quality, choice.Candidate.Quality, Goal).Outcome <= ReplacementOutcome.Tie)
             {
                 continue;
             }
 
             // The track of a replacement is the album's own: no discography position, no «уже в коллекции».
             var item = child.Item with { Discography = null, InitialReason = DownloadReason.None, ExistingTrackId = null };
-            // What the source shows for this track goes to the copy check of its file.
+            // What the source shows for this track goes to the copy check of its file, against the file it was weighed for.
             copies.Add(new AlbumTrackCopy(track.TrackId, child with { Item = item },
-                choice.Candidate with { SourceTitle = child.Item.Title, SourceAlbum = child.Item.Album }));
+                choice.Candidate with { SourceTitle = child.Item.Title, SourceAlbum = child.Item.Album })
+            {
+                FileId = files?.GetValueOrDefault(track.TrackId) ?? track.FileId,
+            });
         }
 
-        if (copies.Count == 0)
+        // An automatic replacement takes the whole album: a track the copy lacks or does not improve leaves the album an offer.
+        if (copies.Count == 0 || automatic is not null && copies.Count != album.Tracks.Count)
         {
             return BetterCopyStart.Changed;
         }
 
-        // The owner chose this copy over the one still waiting for its peer.
-        await downloads.WithdrawAsync(await albums.OvertakenAsync(album.ReleaseId, choice.Candidate.Ref.Key,
-            copies.Select(copy => copy.TrackId).ToHashSet()).ConfigureAwait(false)).ConfigureAwait(false);
+        // The owner chose this copy over the one still waiting for its peer; an automatic replacement never takes the place of another one.
+        if (automatic is null)
+            await downloads.WithdrawAsync(await albums.OvertakenAsync(album.ReleaseId, choice.Candidate.Ref.Key,
+                copies.Select(copy => copy.TrackId).ToHashSet()).ConfigureAwait(false)).ConfigureAwait(false);
+        else if (await albums.IsOnItsWayAsync(album.ReleaseId).ConfigureAwait(false))
+            return BetterCopyStart.AlreadyQueued;
         var now = tracks.Now;
         var id = await albums.StartAsync(album.ReleaseId, choice.Candidate.Ref.Key, copies,
-            (track, version, request, created) => downloads.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, request, created: created),
-            (c, job, copy, albumId) => BetterCopySearch.Remember(c, job, copy.TrackId, copy.Candidate, albumId, now)).ConfigureAwait(false);
+            (track, version, request, created, guard) => downloads.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, request, created: created,
+                automatic: automatic?.Grant, guard: guard),
+            (c, job, copy, albumId) =>
+            {
+                BetterCopySearch.Remember(c, job, copy.TrackId, copy.Candidate, albumId, now);
+                automatic?.Job?.Invoke(c, job);
+            }, automatic: automatic, holds: holds).ConfigureAwait(false);
         logger.LogInformation("Album {Release}: replacement by {Candidate} {Started}.", album.ReleaseId, choice.Candidate.Ref.Key,
             id is null ? "not started" : "started");
         if (id is not null)
@@ -377,6 +453,55 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         }
 
         return await albums.IsOnItsWayAsync(album.ReleaseId).ConfigureAwait(false) ? BetterCopyStart.AlreadyQueued : BetterCopyStart.Changed;
+    }
+
+    /// <summary>
+    /// The copy of a row as an offer keeps it.
+    /// </summary>
+    /// <param name="found">
+    /// What the search found.
+    /// </param>
+    /// <param name="chosen">
+    /// The row.
+    /// </param>
+    /// <returns>
+    /// The copy with its tracklist and the tracks of the library, or <see langword="null"/> when the search kept no copy for the row.
+    /// </returns>
+    internal static StoredAlbumCopy? Keep(AlbumCopyChoices found, CopyCandidate chosen) =>
+        found.Prepared is { } prepared && found.Pairs.Count > 0
+            && prepared.Candidates.FirstOrDefault(copy => KeyOf(copy.Copy).Key == chosen.Ref.Key) is { } kept
+            ? new StoredAlbumCopy(prepared.Edition, kept, found.Pairs) : null;
+
+    /// <summary>
+    /// «Заменить» of an offer: queues the copy it keeps, as «Скачать и заменить» of the sheet would, without a new search.
+    /// </summary>
+    /// <param name="album">
+    /// The album as it is now.
+    /// </param>
+    /// <param name="stored">
+    /// The copy the offer keeps.
+    /// </param>
+    /// <param name="automatic">
+    /// «Заменять автоматически» for a copy nobody pressed for, or <see langword="null"/>.
+    /// </param>
+    /// <param name="files">
+    /// The primary file of each track the offer was made for, or <see langword="null"/> for the files of <paramref name="album"/>.
+    /// </param>
+    /// <param name="holds">
+    /// Whether the offer is still the one that was shown (<see cref="AlbumQualityOffers.Holds"/>), asked in the transactions that queue it.
+    /// </param>
+    /// <returns>
+    /// What happened.
+    /// </returns>
+    public Task<BetterCopyStart> ReplaceStoredAsync(AlbumCopyFacts album, StoredAlbumCopy stored, AutomaticStart? automatic = null,
+        IReadOnlyDictionary<long, long>? files = null, Func<SqliteConnection, bool>? holds = null)
+    {
+        if (Candidates(stored.Edition, [stored.Candidate]).FirstOrDefault() is not { } candidate)
+            return Task.FromResult(BetterCopyStart.Changed);
+        var choice = new CopyChoice(candidate, Replacement.Decide(album.QualityFor(Goal), candidate.Quality, Goal));
+        var prepared = new PreparedAlbum(stored.Edition, new EditionPresence(new Dictionary<int, OwnedTrack>(), stored.Edition.Tracks.Count), [stored.Candidate]);
+        var found = new AlbumCopyChoices(new BetterCopyChoices(BetterCopyState.Offered, [choice], [], []), prepared) { Pairs = stored.Pairs };
+        return ReplaceAsync(album, found, choice, automatic, files, holds);
     }
 
     private static CandidateRef KeyOf(AlbumCopy copy) => CandidateRef.FromSource(copy.Source, copy.Id, null,

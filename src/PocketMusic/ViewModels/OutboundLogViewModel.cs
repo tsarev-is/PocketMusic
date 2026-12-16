@@ -93,6 +93,7 @@ public sealed partial class OutboundLogViewModel(OutboundJournal journal, TimePr
             OutboundOperation.QualityUpgrade => Strings.Outbound_QualityUpgrade,
             OutboundOperation.WishlistRecheck => Texts.RecheckTexts.Operation,
             OutboundOperation.AlbumQualityCheck => Texts.AlbumQualityTexts.Operation,
+            OutboundOperation.QualityReplacement => Texts.AlbumQualityTexts.ReplacementOperation,
             OutboundOperation.AcoustIdLookup => Strings.PrivacyAcoustIdLookup,
             OutboundOperation.MusicLinkResolve => Strings.Outbound_MusicLinkResolve,
             OutboundOperation.SourceSearch => Strings.PrivacySourceSearch,

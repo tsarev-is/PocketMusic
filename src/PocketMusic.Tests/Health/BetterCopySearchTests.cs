@@ -45,8 +45,8 @@ public sealed class BetterCopySearchTests
             Assert.That(last.Searching, Is.False);
             Assert.That(last.Copies.Keys, Is.EqualTo(new[] { "YouTubeMusic:a", "YouTubeMusic:d", "YouTubeMusic:e" }),
                 "another title or another duration is another recording");
-            Assert.That(last.Choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "YouTubeMusic:a", "YouTubeMusic:d" }),
-                "a live version is not offered for the original");
+            Assert.That(last.Choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "YouTubeMusic:d", "YouTubeMusic:a" }),
+                "a live version is not offered for the original; of the copies that reach the goal the smaller first");
             Assert.That(last.Choices.Offered[0].Decision.Outcome, Is.EqualTo(ReplacementOutcome.Gain));
         });
     }

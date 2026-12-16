@@ -209,10 +209,15 @@ public static class TableClasses
         ["wishlist_recheck_budget"] = TableClass.Excluded,
         ["wishlist_recheck_run"] = TableClass.Excluded,
 
-        // The better copies of albums and what the owner answered go with the library; without the offers a checked album would lose its own for
-        // a month. An album whose files are others on the restored phone is checked again.
+        // The better copies of albums and single tracks and what the owner answered go with the library; without the offers a checked album
+        // would lose its own for a month. An album or a track whose files are others on the restored phone is checked again.
         ["album_quality_check"] = TableClass.Open,
         ["album_quality_offer"] = TableClass.Open,
+        ["track_quality_check"] = TableClass.Open,
+        ["track_quality_offer"] = TableClass.Open,
+        // The automatic replacements and their day belong to this phone, as the journal of the replaced files and the previous copies do.
+        ["quality_replacement"] = TableClass.Excluded,
+        ["quality_replacement_budget"] = TableClass.Excluded,
 
         // A digest of the listening history, as private as the history itself.
         ["recap"] = TableClass.Private,
@@ -259,6 +264,8 @@ public static class TableClasses
         new("replacement_rejection", "track_id IN (SELECT id FROM track)"),
         new("upgrade_state", "track_id IN (SELECT id FROM track)"),
         new("upgrade_mark", "track_id IN (SELECT id FROM track)"),
+        new("track_quality_check", "track_id IN (SELECT id FROM track)"),
+        new("track_quality_offer", "track_id IN (SELECT id FROM track)"),
         new("playlist", "kind <> 'generated'"),
         new("playlist_item", "playlist_id IN (SELECT id FROM playlist)"),
         new("feedback", "kind IN ('like', 'never') AND target_id >= 0"),

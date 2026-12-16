@@ -386,10 +386,11 @@ public sealed class OutboundIntent
         CurrentAutomatic?.Intent ?? new(OutboundOperation.Preview) { Interactive = true, Timeline = timeline };
 
     /// <summary>
-    /// Whether the current flow may connect to Soulseek by itself: a press of the owner may, and so may the check of the albums, whose consent
-    /// says it. The other automatic work only uses a connection that is already open.
+    /// Whether the current flow may connect to Soulseek by itself: a press of the owner may, and so may the check of the albums and the
+    /// automatic replacement of its finds, whose consents say it. The other automatic work only uses a connection that is already open.
     /// </summary>
-    internal static bool MayConnectSoulseek => CurrentAutomatic?.Intent is null or { Operation: OutboundOperation.AlbumQualityCheck };
+    internal static bool MayConnectSoulseek => CurrentAutomatic?.Intent is null
+        or { Operation: OutboundOperation.AlbumQualityCheck or OutboundOperation.QualityReplacement };
 
     /// <summary>
     /// The automatic work the current flow runs for, or <see langword="null"/> for the work of the owner.

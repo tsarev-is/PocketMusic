@@ -38,6 +38,27 @@ public sealed class AlbumCopyTests
         Positions = tracks.Select(t => (t.Disc, t.Number)).ToList(),
     };
 
+    [TestCase(@"Music\Кино - Группа крови [V0]", @"Music\Кино - Группа крови [V0]", true, TestName = "ACopyWhosePeerFolderNamesV0IsV0")]
+    [TestCase(@"Music\Кино - Группа крови", @"Music\Кино - Группа крови\V0", true, TestName = "ACopyWhoseEveryFileNamesV0IsV0")]
+    [TestCase(@"Music\Кино - Группа крови", @"Music\Кино - Группа крови", false, TestName = "ACopyWhoseOnlyOneFileNamesV0IsNoV0")]
+    public void AnAlbumCopyIsV0ByThePathsItsPeerShares_NotByTheirEncodedReferences(string folder, string files, bool v0)
+    {
+        var album = Album(3);
+        var peer = new Core.Sources.Soulseek.SoulseekPeer("peer", true, 0, 100_000);
+        // The second file names V0 in every case: in the last one only it does.
+        var tracks = Enumerable.Range(1, 3).Select(i =>
+        {
+            var hit = new Core.Sources.Soulseek.SoulseekHit(peer, new($@"{(i == 2 ? folder + @"\V0" : files)}\0{i} Трек {i}.mp3", 5_000_000));
+            return new AlbumCopyTrack(i, Core.Sources.Soulseek.SoulseekReference.Id(hit), "Трек " + i, 200_000, hit.File.Size,
+                Core.Sources.Soulseek.SoulseekReference.Address(hit));
+        }).ToList();
+        var id = Core.Sources.Soulseek.SoulseekReference.Id(new(peer, new(folder, 0)));
+        var copy = new AlbumCandidate(new AlbumCopy(id, "Группа крови", "Кино", tracks, 1, new AudioFormat("mp3", null), SourceIds.Soulseek),
+            tracks.ToDictionary(track => track.Index), 3);
+
+        Assert.That(AlbumBetterCopy.Candidates(album.Edition, [copy]).Single().Quality.V0, Is.EqualTo(v0));
+    }
+
     [Test]
     public void ACopyTellsHowManyTracksOfTheAlbumItHas()
     {
@@ -54,7 +75,9 @@ public sealed class AlbumCopyTests
         Assert.Multiple(() =>
         {
             Assert.That(candidates.Select(c => c.Coverage), Is.EqualTo(new[] { "12/12", "12/12", "11/12", "12/12" }));
-            Assert.That(choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:full", "Soulseek:part", "Soulseek:lossless" }), "equal copies once, the one that takes more space last");
+            Assert.That(choices.Offered.Select(c => c.Candidate.Ref.Key), Is.EqualTo(new[] { "Soulseek:full", "Soulseek:part" }),
+                "equal copies once; a lossless one only while no whole lossy copy reaches the goal");
+            Assert.That(choices.Others.Select(c => c.Candidate.Ref.Key), Does.Contain("Soulseek:lossless"));
             Assert.That(choices.Offered[0].Decision.Outcome, Is.EqualTo(ReplacementOutcome.Gain));
             Assert.That($"{candidates[0].Source} · {candidates[0].Quality.Caption} · {candidates[0].Coverage}", Is.EqualTo("Soulseek · MP3 320 · 12/12"));
         });

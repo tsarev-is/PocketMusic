@@ -2972,17 +2972,38 @@
   <data name="Shell.VerificationLabel" xml:space="preserve"><value>Check</value></data>
   <data name="AlbumQuality.AlbumButton" xml:space="preserve"><value>Better copy available: {0}</value></data>
   <data name="AlbumQuality.Found" xml:space="preserve"><value>Better copies found</value></data>
+  <data name="AlbumQuality.Goal" xml:space="preserve"><value>Good enough quality</value></data>
+  <data name="AlbumQuality.GoalHigh" xml:space="preserve"><value>MP3 320</value></data>
+  <data name="AlbumQuality.GoalHighChoice" xml:space="preserve"><value>MP3 320: also MP3 V0, AAC 256 and Opus 160</value></data>
+  <data name="AlbumQuality.GoalHint" xml:space="preserve"><value>Music that reaches it is not checked again; of the copies that reach it, the smallest is chosen</value></data>
+  <data name="AlbumQuality.GoalLossless" xml:space="preserve"><value>Lossless</value></data>
+  <data name="AlbumQuality.GoalLosslessChoice" xml:space="preserve"><value>Lossless: FLAC and other lossless only</value></data>
+  <data name="AlbumQuality.GoalStandard" xml:space="preserve"><value>Standard</value></data>
+  <data name="AlbumQuality.GoalStandardChoice" xml:space="preserve"><value>Standard: Opus 128, MP3 and AAC 256</value></data>
   <data name="AlbumQuality.Never" xml:space="preserve"><value>Plays, ♥ marks and search history are never sent.</value></data>
   <data name="AlbumQuality.Offer" xml:space="preserve"><value>{0} · {1} instead of {2}</value></data>
-  <data name="AlbumQuality.Operation" xml:space="preserve"><value>Album quality check</value></data>
+  <data name="AlbumQuality.Operation" xml:space="preserve"><value>Album and track quality check</value></data>
   <data name="AlbumQuality.Prompt" xml:space="preserve"><value>Look for better copies about once a month and offer a replacement</value></data>
   <data name="AlbumQuality.Refuse" xml:space="preserve"><value>Don't offer</value></data>
-  <data name="AlbumQuality.Result" xml:space="preserve"><value>Nothing downloads or gets replaced on its own. What is found waits for your decision in “Downloads”.</value></data>
-  <data name="AlbumQuality.Sends" xml:space="preserve"><value>The artist and title of downloaded albums that could sound better. MusicBrainz gets only the ID of the album, to learn its track list.</value></data>
+  <data name="AlbumQuality.ReplaceDownloads" xml:space="preserve"><value>When the check finds a copy that is surely the same music in better quality, Pocket Music downloads it from that source by itself. It replaces the files only when the comparison of the sound confirms the copy; otherwise the copy waits for you in “Needs review”. An album is replaced whole or not at all.</value></data>
+  <data name="AlbumQuality.ReplaceKept" xml:space="preserve"><value>The previous files are kept for 30 days: “Restore previous” in “Downloads” brings them back. A copy that does not download stays an offer.</value></data>
+  <data name="AlbumQuality.ReplaceTitle" xml:space="preserve"><value>Replace automatically?</value></data>
+  <data name="AlbumQuality.ReplaceWhen" xml:space="preserve"><value>Only on unmetered Wi-Fi while the phone is charging and not in use, at most {0} tracks and {1} a day.</value></data>
+  <data name="AlbumQuality.Replaced" xml:space="preserve"><value>Replaced automatically</value></data>
+  <data name="AlbumQuality.ReplacementOperation" xml:space="preserve"><value>Automatic replacement of copies</value></data>
+  <data name="AlbumQuality.Restore" xml:space="preserve"><value>Restore previous</value></data>
+  <data name="AlbumQuality.Result" xml:space="preserve"><value>The check downloads nothing. What it finds waits for your decision in “Downloads”, unless you choose “Replace automatically”.</value></data>
+  <data name="AlbumQuality.SearchAgain" xml:space="preserve"><value>Search again</value></data>
+  <data name="AlbumQuality.Sends" xml:space="preserve"><value>The artist and title of albums and tracks that could sound better. MusicBrainz gets only the ID of an album, to learn its track list.</value></data>
   <data name="AlbumQuality.ServiceConnects" xml:space="preserve"><value>used, the app connects to it by itself for the search</value></data>
-  <data name="AlbumQuality.Switch" xml:space="preserve"><value>Find albums in better quality</value></data>
-  <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Once a month for downloaded albums. You confirm each replacement</value></data>
-  <data name="AlbumQuality.When" xml:space="preserve"><value>Each album about once a month, at most {0} a day: on unmetered Wi-Fi, while the app is not on the screen and no music is playing.</value></data>
+  <data name="AlbumQuality.Switch" xml:space="preserve"><value>Find music in better quality</value></data>
+  <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Once a month for albums and tracks below the chosen quality</value></data>
+  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>This copy is not available now: its owner is offline or no longer shares it. Try later.</value></data>
+  <data name="AlbumQuality.When" xml:space="preserve"><value>Each album and track about once a month, at most {0} albums and {0} tracks a day: on unmetered Wi-Fi, while the app is not on the screen and no music is playing.</value></data>
+  <data name="AlbumQuality.WhenFound" xml:space="preserve"><value>When a better copy is found</value></data>
+  <data name="AlbumQuality.WhenFoundHint" xml:space="preserve"><value>Offers wait in “Downloads”; a sure copy can also replace the files by itself</value></data>
+  <data name="AlbumQuality.WhenFoundOffer" xml:space="preserve"><value>Offer</value></data>
+  <data name="AlbumQuality.WhenFoundReplace" xml:space="preserve"><value>Replace automatically</value></data>
   <data name="Upgrades.Find" xml:space="preserve"><value>Soulseek: {0} instead of {1} · {2}</value></data>
   <data name="Upgrades.FindChanged" xml:space="preserve"><value>The track file or the copy has changed. Check the list again</value></data>
   <data name="Upgrades.MarkAtTarget" xml:space="preserve"><value>Already sounds good</value></data>

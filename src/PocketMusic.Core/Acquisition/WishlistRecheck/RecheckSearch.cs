@@ -40,6 +40,11 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
     private const RecordingVersion Derived = RecordingVersion.Remix | RecordingVersion.Acoustic | RecordingVersion.Extended;
 
     /// <summary>
+    /// «Достаточное качество» of the owner.
+    /// </summary>
+    internal QualityGoal Goal => QualitySettings.GoalOf(settings);
+
+    /// <summary>
     /// The sources that are on and may be asked now.
     /// </summary>
     internal IReadOnlyList<ISearchSource> Open => online.Sources.Where(source => IsAsked(source.Provider) && source.IsEnabled && sources.MayAsk(source.Provider)).ToList();
@@ -76,7 +81,7 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
                 return new(WishlistSearchState.Found, best, []);
             // Another copy of the same recording may reach the target where the best ranked one does not.
             var same = await WithFormatsAsync(plain.Where(copy => RecordingClusterer.SameRecording(best, copy)), intent, token).ConfigureAwait(false);
-            if (same.FirstOrDefault(ReachesTarget) is { } better)
+            if (same.FirstOrDefault(copy => ReachesTarget(copy, Goal)) is { } better)
                 return new(WishlistSearchState.Found, better, []);
             below = same.FirstOrDefault(copy => WishlistOption.QualityOf(copy.Raw) is not null);
             unknown = same.Where(copy => WishlistOption.QualityOf(copy.Raw) is null).Select(copy => decision.Options[0] with { Copy = copy }).ToList();
@@ -91,7 +96,7 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
             _ => KnownTargetMatcher.Decide(target, copies).Options,
         };
         var peers = KnownTargetMatcher.Decide(target, (await PeersAsync(item, refused, intent, token).ConfigureAwait(false))
-            .Where(copy => item.Mode == WishlistMode.Any || ReachesTarget(copy))).Options;
+            .Where(copy => item.Mode == WishlistMode.Any || ReachesTarget(copy, Goal))).Options;
         var offered = options.Concat(peers).OrderByDescending(option => option.Identity).Take(KnownTargetMatcher.MaxOptions)
             .Select(option => WishlistOption.Of(item, option.Copy, option.Version)).ToList();
         if (offered.Count > 0)
@@ -132,9 +137,10 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
         {
             var same = await WithFormatsAsync(plain.Where(copy => RecordingClusterer.SameRecording(decision.Options[0].Copy, copy) && BetterCopySearch.Matches(facts, copy)),
                 intent, token).ConfigureAwait(false);
-            var weighed = same.Where(ReachesTarget).Select(copy => (Copy: copy, Candidate: CandidateOf(copy)))
+            var goal = Goal;
+            var weighed = same.Where(copy => ReachesTarget(copy, goal)).Select(copy => (Copy: copy, Candidate: CandidateOf(copy)))
                 .Where(x => BetterCopyChoices.SameVersion(facts.Version, x.Candidate.Version))
-                .Select(x => (x.Copy, x.Candidate, Decision: Replacement.Decide(facts.Quality, x.Candidate.Quality)))
+                .Select(x => (x.Copy, x.Candidate, Decision: Replacement.Decide(facts.Quality, x.Candidate.Quality, goal)))
                 .Where(x => x.Decision.Automatic)
                 .OrderByDescending(x => x.Decision.Outcome).ThenBy(x => CopyRanking.Of(x.Copy.Raw), CopyRanking.Instance).ToList();
             var known = await KnownAsync(weighed.Select(x => x.Candidate)).ConfigureAwait(false);
@@ -148,7 +154,7 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
         // Nothing replaces the file by itself: what may be better is offered, also what a connected Soulseek has.
         var peers = KnownTargetMatcher.Decide(target, await PeersAsync(item, refused, intent, token).ConfigureAwait(false)).Options;
         var offers = options.Concat(peers).Where(option => WishlistOption.QualityOf(option.Copy.Raw) is not { } quality
-                || QualityTarget.Of(quality) == TargetState.Reached && Replacement.Decide(facts.Quality, quality).Outcome != ReplacementOutcome.NoGain)
+                || QualityTarget.Of(quality, Goal) == TargetState.Reached && Replacement.Decide(facts.Quality, quality, Goal).Outcome != ReplacementOutcome.NoGain)
             .Select(option => (Option: option, Candidate: CandidateOf(option.Copy))).ToList();
         var declined = await KnownAsync(offers.Select(offer => offer.Candidate)).ConfigureAwait(false);
         var offered = offers.Where(offer => !declined.Contains(offer.Candidate.Ref.Key)).OrderByDescending(offer => offer.Option.Identity)
@@ -169,7 +175,7 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
     private async Task<IReadOnlyList<NormalizedCopy>> WithFormatsAsync(IEnumerable<NormalizedCopy> copies, OutboundIntent intent, CancellationToken token)
     {
         var ranked = copies.OrderBy(copy => CopyRanking.Of(copy.Raw), CopyRanking.Instance).ToList();
-        if (probe is null || ranked.Any(ReachesTarget))
+        if (probe is null || ranked.Any(copy => ReachesTarget(copy, Goal)))
             return ranked;
         for (var i = 0; i < Math.Min(ranked.Count, Looks); i++)
         {
@@ -195,7 +201,7 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
                     sources.Pause(OutboundProvider.YouTubeMusic, exception.RetryAfter);
             }
 
-            if (ReachesTarget(ranked[i]))
+            if (ReachesTarget(ranked[i], Goal))
                 break;
         }
 
@@ -215,7 +221,8 @@ public sealed class RecheckSearch(OnlineSearch online, WishlistStore wishlist, R
     private static bool IsDerived(MatchQuery target, NormalizedCopy copy) =>
         ((RecordingMatcher.VersionOf(copy.Raw.Title) | copy.Version) & Derived & ~RecordingMatcher.VersionOf(target.Title)) != 0;
 
-    private static bool ReachesTarget(NormalizedCopy copy) => WishlistOption.QualityOf(copy.Raw) is { } quality && QualityTarget.Of(quality) == TargetState.Reached;
+    private static bool ReachesTarget(NormalizedCopy copy, QualityGoal goal) =>
+        WishlistOption.QualityOf(copy.Raw) is { } quality && QualityTarget.Of(quality, goal) == TargetState.Reached;
 
     private static bool Suits(MatchQuery target, RawResult raw)
     {

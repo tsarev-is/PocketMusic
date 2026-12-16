@@ -81,6 +81,12 @@ internal static class OutboundRegistry
                 (HttpProvider(OutboundOperation.Download, uri, method, redirect) is
                     (OutboundProvider.YouTubeMusic or OutboundProvider.SoundCloud or OutboundProvider.Bandcamp) and var provider ? provider : null);
 
+        // «Автоматическая замена копий»: the download of the copy the check found, and nothing else: no search, no catalog of music data and no
+        // archive of covers.
+        if (operation == OutboundOperation.QualityReplacement)
+            return HttpProvider(OutboundOperation.Download, uri, method, redirect) is
+                (OutboundProvider.YouTubeMusic or OutboundProvider.SoundCloud or OutboundProvider.Bandcamp) and var copy ? copy : null;
+
         // «Проверка качества альбомов»: the search of an album and the tracklists of what it found, and the edition of the album by its ID. No
         // cover, no stream, no redirect.
         if (operation == OutboundOperation.AlbumQualityCheck)
@@ -370,7 +376,7 @@ internal static class OutboundRegistry
         return stream
             ? operation is OutboundOperation.Download or OutboundOperation.Preview or OutboundOperation.ExtractorUpdate or OutboundOperation.CopyLookup
                   or OutboundOperation.QualityUpgrade or OutboundOperation.WishlistRecheck or OutboundOperation.DiscoveryCandidates
-                  or OutboundOperation.NetworkTrackStream &&
+                  or OutboundOperation.NetworkTrackStream or OutboundOperation.QualityReplacement &&
               host.EndsWith(".googlevideo.com", StringComparison.Ordinal)
             : host is "youtube.com" or "youtu.be" || host.EndsWith(".youtube.com", StringComparison.Ordinal);
     }
@@ -383,7 +389,8 @@ internal static class OutboundRegistry
     {
         OutboundOperation.SourceSearch or OutboundOperation.CopyLookup => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.CoverFromSources or OutboundOperation.QualityUpgrade => provider == OutboundProvider.YouTubeMusic,
-        OutboundOperation.WishlistRecheck => provider is OutboundProvider.YouTubeMusic or OutboundProvider.YouTube or OutboundProvider.SoundCloud,
+        OutboundOperation.WishlistRecheck or OutboundOperation.QualityReplacement =>
+            provider is OutboundProvider.YouTubeMusic or OutboundProvider.YouTube or OutboundProvider.SoundCloud,
         OutboundOperation.ExtractorUpdate => provider == OutboundProvider.YouTubeMusic,
         OutboundOperation.ArtistCatalog =>
             provider is OutboundProvider.YouTube or OutboundProvider.YouTubeMusic,

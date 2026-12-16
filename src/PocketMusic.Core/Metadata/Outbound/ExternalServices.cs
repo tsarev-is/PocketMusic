@@ -28,7 +28,9 @@ public sealed class ExternalServices
         QualityUpgrades = new OperationGrant(OutboundOperation.QualityUpgrade, writer);
         SoulseekWishlist = new OperationGrant(OutboundOperation.SoulseekWishlist, writer);
         WishlistRecheck = new OperationGrant(OutboundOperation.WishlistRecheck, writer);
-        AlbumQuality = new OperationGrant(OutboundOperation.AlbumQualityCheck, writer);
+        QualityReplacement = new OperationGrant(OutboundOperation.QualityReplacement, writer);
+        AlbumQuality = new OperationGrant(OutboundOperation.AlbumQualityCheck, writer) { Dependents = [QualityReplacement] };
+        QualityReplacement.Parent = AlbumQuality;
         PodcastSearch = new OperationGrant(OutboundOperation.PodcastSearch, writer);
         PodcastNightRefresh = new OperationGrant(OutboundOperation.PodcastFeed, writer, nameof(PodcastNightRefresh));
         Podcasts = new OperationGrant(OutboundOperation.PodcastFeed, writer, nameof(Podcasts))
@@ -91,6 +93,11 @@ public sealed class ExternalServices
     public OperationGrant AlbumQuality { get; }
 
     /// <summary>
+    /// The consent to «Заменять автоматически» under «Когда найдена копия лучше»: only while the check of the quality is on.
+    /// </summary>
+    public OperationGrant QualityReplacement { get; }
+
+    /// <summary>
     /// Tells whether an operation under a numbered consent still has the one its request was started with; any other operation has none.
     /// </summary>
     internal bool HasCurrentGrant(OutboundIntent intent) => intent.Operation switch
@@ -106,6 +113,7 @@ public sealed class ExternalServices
         OutboundOperation.SoulseekWishlist => SoulseekWishlist.IsCurrent(intent),
         OutboundOperation.WishlistRecheck => WishlistRecheck.IsCurrent(intent),
         OutboundOperation.AlbumQualityCheck => AlbumQuality.IsCurrent(intent),
+        OutboundOperation.QualityReplacement => QualityReplacement.IsCurrent(intent),
         OutboundOperation.RadioCatalog or OutboundOperation.RadioStream => InternetRadio.IsCurrent(intent),
         _ => true,
     };

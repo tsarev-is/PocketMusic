@@ -147,4 +147,11 @@ public enum OutboundOperation
     /// MusicBrainz ID of the album for its tracklist; under a numbered consent of its own. It downloads nothing.
     /// </summary>
     AlbumQualityCheck,
+
+    /// <summary>
+    /// «Автоматическая замена копий»: the download of a copy the check of the quality found for sure, from the source and the address the check
+    /// found it at, in place of the files of an album or a track; under a numbered consent of its own that only the check can have. It searches
+    /// nothing.
+    /// </summary>
+    QualityReplacement,
 }

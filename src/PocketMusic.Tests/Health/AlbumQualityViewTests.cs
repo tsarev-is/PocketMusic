@@ -66,6 +66,67 @@ public sealed class AlbumQualityViewTests
     [AvaloniaTest]
     [TestCase(1.0)]
     [TestCase(2.0)]
+    public async Task ACopyWhosePeerIsOfflineSaysSo_AndOffersToSearchAgain_ATrackWaitsBesideTheAlbums(double scale)
+    {
+        await using var scene = await Scene.CreateAsync(on: true, scale: scale, reachable: false);
+        var album = await scene.Rig.AlbumAsync("Группа крови");
+        var track = await scene.Rig.LooseTrackAsync("Кукушка");
+        scene.Rig.Answer = (facts, _) => Task.FromResult(AlbumQualityRig.FoundCopy(facts, "mp3", 320));
+        scene.Rig.TrackAnswer = (facts, _) => Task.FromResult(AlbumQualityRig.ForTrack(facts, copies: [("Soulseek", "mp3", 320)]));
+        await Task.Run(() => scene.Rig.RunAsync());
+        ShellHarness.PumpUntil(() => scene.Model.AttentionCount == 2);
+        scene.Open();
+        Assert.That(scene.Shell.Find<Control>("TrackOffer." + track), Is.Not.Null, "a single track waits beside the albums");
+
+        scene.Shell.Click("OfferReplace." + album);
+        ShellHarness.PumpUntil(() => scene.Shell.Find<Control>("OfferUnavailable." + album) is { IsEffectivelyVisible: true });
+        scene.Settle();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(scene.Texts, Does.Contain(AlbumQualityTexts.Unavailable));
+            Assert.That(scene.Files.Found, Is.Empty, "nothing is searched by itself");
+            var bounds = scene.Shell.BoundsInWindow(scene.Shell.Get<Button>("OfferSearchAgain." + album));
+            Assert.That((bounds.Height >= 48, bounds.Left >= 0, bounds.Right <= scene.Shell.Window.Width), Is.EqualTo((true, true, true)));
+        });
+        scene.Shell.Click("OfferSearchAgain." + album);
+        Assert.That(scene.Files.Found, Is.EqualTo(new[] { album }), "the sheet «Найти копию лучше» of the album");
+    }
+
+    [AvaloniaTest]
+    [TestCase(1.0)]
+    [TestCase(2.0)]
+    public async Task WhatWasReplacedAutomaticallyIsListed_AndRestorePreviousBringsItBack(double scale)
+    {
+        await using var scene = await Scene.CreateAsync(on: true, scale: scale, automatic: true);
+        var album = await scene.Rig.AlbumAsync("Группа крови");
+        scene.Rig.Answer = (facts, _) => Task.FromResult(AlbumQualityRig.FoundCopy(facts, "mp3", 320));
+        await Task.Run(() => scene.Rig.RunAsync());
+        await scene.Rig.HashAsync();
+        await scene.Rig.Services.QualityReplacement.SetAsync(true);
+        await Task.Run(() => scene.Quality.Replacements!.RunAsync(default));
+        var swap = await scene.Rig.SwappedAsync(album);
+        var id = scene.Rig.Library.Read(c => PocketMusic.Core.Library.Data.Sql.Scalar<long>(c, "SELECT id FROM quality_replacement"));
+        await scene.Model.RefreshAsync();
+        scene.Open();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(scene.Shell.Find<Control>("AutoReplaced." + id), Is.Not.Null);
+            Assert.That(scene.Texts, Does.Contain(AlbumQualityTexts.Replaced).And.Contain("MP3 320 · Soulseek вместо MP3 128"));
+            Assert.That(scene.Model.AttentionCount, Is.Zero, "nothing waits for the owner");
+            var bounds = scene.Shell.BoundsInWindow(scene.Shell.Get<Button>("ReplacedRestore." + id));
+            Assert.That((bounds.Height >= 48, bounds.Left >= 0, bounds.Right <= scene.Shell.Window.Width), Is.EqualTo((true, true, true)));
+        });
+
+        scene.Shell.Click("ReplacedRestore." + id);
+        ShellHarness.PumpUntil(() => scene.Shell.Find<Control>("AutoReplaced." + id) is null);
+        Assert.That(scene.Undone, Is.EqualTo(new[] { swap }));
+    }
+
+    [AvaloniaTest]
+    [TestCase(1.0)]
+    [TestCase(2.0)]
     public async Task DownloadsAskOnceWhetherToCheck_AndTheSheetTellsWhatGoesOut(double scale)
     {
         await using var scene = await Scene.CreateAsync(on: false, scale: scale);
@@ -151,14 +212,22 @@ public sealed class AlbumQualityViewTests
 
         public IReadOnlyList<string> Texts => Shell.Window.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text ?? "").ToList();
 
-        public static async Task<Scene> CreateAsync(bool on, double scale = 1, ThemeVariant? theme = null)
+        /// <summary>
+        /// The groups «Вернуть прежнюю» brought back.
+        /// </summary>
+        public List<long> Undone { get; init; } = [];
+
+        public static async Task<Scene> CreateAsync(bool on, double scale = 1, ThemeVariant? theme = null, bool? reachable = null, bool automatic = false)
         {
             var rig = await AlbumQualityRig.CreateAsync(on);
-            var quality = new AlbumQualityViewModel(rig.Services, rig.Offers, new MemorySettings(), NullLogger<AlbumQualityViewModel>.Instance);
+            var undone = new List<long>();
+            var quality = new AlbumQualityViewModel(rig.Services, rig.Offers, new MemorySettings(), NullLogger<AlbumQualityViewModel>.Instance,
+                quality: rig.Quality, replacement: reachable is { } peer ? rig.Replacement(peer) : null,
+                replacements: automatic ? rig.Automatic(undone: undone) : null);
             DownloadsViewModel? model = null;
             var shell = ShellHarness.Create(fontScale: scale, theme: theme, configureRoots: (h, _) => h.AddDownloads(model = new DownloadsViewModel(rig.H.Coordinator, h.Navigator,
                 h.Settings, rig.Library.Storage, announcer: h.Announcer, time: rig.Time, covers: h.TrackInfo, libraryEvents: rig.Library.Events, albumQuality: quality)));
-            var scene = new Scene { Rig = rig, Shell = shell, Model = model!, Quality = quality };
+            var scene = new Scene { Rig = rig, Shell = shell, Model = model!, Quality = quality, Undone = undone };
             App.Services = new Layered(new ServiceCollection().AddSingleton<IAlbumFileActions>(scene.Files).BuildServiceProvider(), scene._previous);
             return scene;
         }

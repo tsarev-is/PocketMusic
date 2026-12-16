@@ -56,7 +56,14 @@ public enum AlbumReplacementState
 /// <param name="Candidate">
 /// The copy as the source shows it.
 /// </param>
-public sealed record AlbumTrackCopy(long TrackId, DownloadRequest Request, CopyCandidate Candidate);
+public sealed record AlbumTrackCopy(long TrackId, DownloadRequest Request, CopyCandidate Candidate)
+{
+    /// <summary>
+    /// The primary file the copy was weighed against: a track whose file is another one now keeps it. <see langword="null"/> takes the file
+    /// the track has.
+    /// </summary>
+    public long? FileId { get; init; }
+}
 
 /// <summary>
 /// What the replacement of an album came to.
@@ -133,7 +140,7 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     /// </param>
     /// <param name="enqueue">
     /// Queues a download; the action it is given runs in the transaction that creates the job, and is not run for a job that was
-    /// already queued.
+    /// already queued; the check it is given runs in that transaction before the job is created, and no job is created when it fails.
     /// </param>
     /// <param name="remember">
     /// Records the copy of a queued job as a track of the album, in the transaction that creates the job: no job of the album can run
@@ -142,55 +149,127 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     /// <param name="token">
     /// Gives up.
     /// </param>
+    /// <param name="automatic">
+    /// The number of the permission of «Заменять автоматически» for a copy nobody pressed for: the album is then replaced whole or not at all,
+    /// without a message.
+    /// </param>
+    /// <param name="holds">
+    /// What the copy was chosen for still holds (the offer that was shown, against the files it was weighed for), asked in the transaction that
+    /// records the album and, first of all, in that of each download: once it fails, or a track cannot be queued against the file it was
+    /// weighed for, nothing more is queued and the album stops whole.
+    /// </param>
     /// <returns>
-    /// The album replacement, or <see langword="null"/> when a track changed, a copy of a track is already queued on its own, or the
-    /// folder of the collection is not available.
+    /// The album replacement, or <see langword="null"/> when a track changed, a copy of a track is already queued on its own, what the copy
+    /// was chosen for changed, or the folder of the collection is not available.
     /// </returns>
     public async Task<long?> StartAsync(long releaseId, string candidateKey, IReadOnlyList<AlbumTrackCopy> tracks,
-        Func<long, FileSwapVersion, DownloadRequest, Action<SqliteConnection, long>, Task<long?>> enqueue,
-        Action<SqliteConnection, long, AlbumTrackCopy, long> remember, CancellationToken token = default)
+        Func<long, FileSwapVersion, DownloadRequest, Action<SqliteConnection, long>, Func<SqliteConnection, bool>?, Task<long?>> enqueue,
+        Action<SqliteConnection, long, AlbumTrackCopy, long> remember, CancellationToken token = default, AutomaticStart? automatic = null,
+        Func<SqliteConnection, bool>? holds = null)
     {
-        // A track whose file cannot be read now keeps it; the others are replaced.
+        var stale = false;
+        bool Holds(SqliteConnection c)
+        {
+            if (holds is null || holds(c))
+            {
+                return true;
+            }
+
+            stale = true;
+            return false;
+        }
+
+        // A track whose file cannot be read now, or is not the one the copy was weighed against, keeps it; the others are replaced.
         var versions = new List<(AlbumTrackCopy Copy, FileSwapVersion Version)>();
         foreach (var track in tracks)
         {
-            if (await swaps.GetVersionAsync(track.TrackId, token).ConfigureAwait(false) is { } version)
+            if (await swaps.GetVersionAsync(track.TrackId, token).ConfigureAwait(false) is { } version && (track.FileId ?? version.FileId) == version.FileId)
             {
                 versions.Add((track, version));
             }
         }
 
-        if (versions.Count == 0)
+        // An automatic replacement takes every track or none.
+        if (versions.Count == 0 || automatic is not null && versions.Count < tracks.Count)
         {
             return null;
         }
 
-        var id = await writer.ExecuteAsync(c => c.Insert(
-            """
-            INSERT INTO album_replacement (release_id, candidate_key, state, track_count, created_at)
-            VALUES (@r, @k, 'downloading', @n, @now)
-            """,
-            ("@r", releaseId), ("@k", candidateKey), ("@n", versions.Count), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds())), token)
-            .ConfigureAwait(false);
-        var queued = 0;
-        foreach (var (copy, version) in versions)
+        var id = await writer.ExecuteAsync(c =>
         {
-            var created = false;
-            var job = await enqueue(copy.TrackId, version, copy.Request, (c, job) =>
+            if (!Holds(c))
             {
-                remember(c, job, copy, id);
-                created = true;
-            }).ConfigureAwait(false);
-            // A changed track, or a copy of it queued on its own before: that one goes its own way, the album goes on without the track.
-            if (job is not null && created)
-            {
-                queued++;
+                return 0;
             }
+
+            var inserted = c.Insert(
+                """
+                INSERT INTO album_replacement (release_id, candidate_key, state, track_count, created_at, grant_epoch)
+                VALUES (@r, @k, 'downloading', @n, @now, @grant)
+                """,
+                ("@r", releaseId), ("@k", candidateKey), ("@n", versions.Count), ("@now", time.GetUtcNow().ToUnixTimeMilliseconds()),
+                ("@grant", automatic?.Grant));
+            // What the automatic replacement keeps of the album is there before any of its downloads.
+            automatic?.Album?.Invoke(c, inserted);
+            return inserted;
+        }, token).ConfigureAwait(false);
+        if (id == 0)
+        {
+            return null;
+        }
+
+        var queued = 0;
+        try
+        {
+            foreach (var (copy, version) in versions)
+            {
+                var created = false;
+                var job = await enqueue(copy.TrackId, version, copy.Request, (c, job) =>
+                {
+                    remember(c, job, copy, id);
+                    created = true;
+                }, holds is null ? null : Holds).ConfigureAwait(false);
+                // An album queued for an offer goes whole or not at all: a track whose file changed meanwhile stops it too.
+                if (stale || holds is not null && job is null)
+                {
+                    stale = true;
+                    break;
+                }
+
+                // A changed track, or a copy of it queued on its own before: that one goes its own way, the album goes on without the track.
+                if (job is not null && created)
+                {
+                    queued++;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The queue was cut off: what it made stops with the album, and nothing waits for the tracks that never came.
+            await FinishAsync(id, AlbumReplacementState.Cancelled, Interrupted, null, null, await MemberJobsAsync(id).ConfigureAwait(false),
+                DownloadReason.TargetRevoked).ConfigureAwait(false);
+            throw;
+        }
+
+        if (stale)
+        {
+            // The offer changed while the album was queued (a later look, or «Не предлагать»): nothing of it goes on.
+            await FinishAsync(id, AlbumReplacementState.Cancelled, FileSwapService.Changed, null, null, await MemberJobsAsync(id).ConfigureAwait(false),
+                DownloadReason.TargetChanged).ConfigureAwait(false);
+            return null;
         }
 
         if (queued == 0)
         {
             await FinishAsync(id, AlbumReplacementState.Cancelled, AlreadyQueued, null, null, []).ConfigureAwait(false);
+            return null;
+        }
+
+        if (queued < versions.Count && automatic is not null)
+        {
+            // A track already on its way by itself: an automatic replacement does not go on without it.
+            await FinishAsync(id, AlbumReplacementState.Cancelled, AlreadyQueued, null, null, await MemberJobsAsync(id).ConfigureAwait(false),
+                DownloadReason.TargetRevoked).ConfigureAwait(false);
             return null;
         }
 
@@ -250,6 +329,11 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     /// The reason of an album whose queueing was cut off by the end of the process.
     /// </summary>
     public const string Interrupted = "interrupted";
+
+    /// <summary>
+    /// The reason of an automatic album a track of which stopped because its source was switched off: the copy is not out of reach.
+    /// </summary>
+    public const string SourceOff = "source_disabled";
 
     /// <summary>
     /// Takes over the staged file of a track of an album: it waits in the album's staging folder for the other tracks.
@@ -325,6 +409,15 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                 return;
             }
 
+            // An automatic replacement is whole or none: the album keeps every file.
+            if (await AutomaticAsync(albumId).ConfigureAwait(false) is not null)
+            {
+                var others = (await MembersAsync(albumId).ConfigureAwait(false)).Select(member => member.Job).Where(other => other != job).ToList();
+                await FinishAsync(albumId, AlbumReplacementState.Rejected, DownloadFileReplacement.QualityNotConfirmed, null, null, others,
+                    DownloadReason.TargetRevoked).ConfigureAwait(false);
+                return;
+            }
+
             // The track keeps its file, the rest of the album goes on.
             if (await DetachAsync(albumId, [job]).ConfigureAwait(false) == 0)
             {
@@ -387,7 +480,26 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     /// <returns>
     /// A task that completes when the album is looked at.
     /// </returns>
-    public async Task SubmitAsync(long albumId, CancellationToken token = default)
+    public async Task SubmitAsync(long albumId, CancellationToken token = default) => await SubmitAsync(albumId, null, token).ConfigureAwait(false);
+
+    /// <summary>
+    /// Looks at an album: an automatic one is put in place of the files only by the work that downloaded it, with the check it gives; any
+    /// other look only settles what did not come.
+    /// </summary>
+    /// <param name="albumId">
+    /// The album replacement.
+    /// </param>
+    /// <param name="guard">
+    /// The check of the work, which the journal makes in the transactions that record and take the files (<see cref="FileSwapService.Attend"/>),
+    /// or <see langword="null"/> outside the work.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the album is looked at.
+    /// </returns>
+    internal async Task SubmitAsync(long albumId, Func<SqliteConnection, IReadOnlyList<long>, string?>? guard, CancellationToken token)
     {
         Listen();
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -397,7 +509,7 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
             var members = await MembersAsync(albumId).ConfigureAwait(false);
             if (state is AlbumReplacementState.Submitted or AlbumReplacementState.Waiting)
             {
-                await FollowAsync(albumId, members).ConfigureAwait(false);
+                await FollowAsync(albumId, members, guard is not null).ConfigureAwait(false);
                 return;
             }
 
@@ -406,9 +518,9 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                 return;
             }
 
-            var (count, createdAt) = await writer.Database.ReadAsync(c => c.Query(
-                "SELECT track_count, created_at FROM album_replacement WHERE id = @id", r => (r.GetInt32(0), r.GetInt64(1)), ("@id", albumId)).Single(),
-                token).ConfigureAwait(false);
+            var (count, createdAt, automatic) = await writer.Database.ReadAsync(c => c.Query(
+                "SELECT track_count, created_at, grant_epoch FROM album_replacement WHERE id = @id", r => (r.GetInt32(0), r.GetInt64(1), r.GetInt64OrNull(2)),
+                ("@id", albumId)).Single(), token).ConfigureAwait(false);
             if (members.Count < count)
             {
                 // Not every track is queued yet; an album left so by an earlier process never gets the rest.
@@ -439,6 +551,23 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
 
             var alive = downloads.Where(job => job.State is not (DownloadState.Failed or DownloadState.Cancelled) && !IsAsking(job))
                 .Select(job => job.Id).ToHashSet();
+            if (alive.Count < members.Count && automatic is not null)
+            {
+                // An automatic replacement is whole or none: the album keeps its files. The album keeps the cause too: a copy that did not come
+                // (it failed, its peer went, it asked for another file) leaves the offer «temporarily unavailable»; a track stopped for another
+                // cause (its source switched off, its file changed, the consent withdrawn) leaves the offer as it was, for the owner.
+                var dead = downloads.Where(job => !alive.Contains(job.Id)).ToList();
+                var lost = dead.Any(job => job.State == DownloadState.Failed || IsAsking(job)
+                    || job is { State: DownloadState.Cancelled, Reason: DownloadReason.PeerUnavailable or DownloadReason.VerificationFailed });
+                var cause = lost ? PublishCodes.Lost
+                    : dead.Any(job => job.Reason == DownloadReason.SourceDisabled) ? SourceOff
+                    : dead.Any(job => job.Reason is DownloadReason.TargetChanged or DownloadReason.TargetRemoved) ? FileSwapService.Changed
+                    : FileSwapService.Revoked;
+                await FinishAsync(albumId, lost ? AlbumReplacementState.Rejected : AlbumReplacementState.Cancelled, cause, null, null,
+                    members.Select(member => member.Job).ToList(), DownloadReason.TargetRevoked).ConfigureAwait(false);
+                return;
+            }
+
             if (alive.Count < members.Count)
             {
                 await DetachAsync(albumId, members.Where(member => !alive.Contains(member.Job)).Select(member => member.Job).ToList()).ConfigureAwait(false);
@@ -463,12 +592,23 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                 return;
             }
 
+            // The files of an automatic replacement are taken only by the work that downloaded them, under its conditions.
+            if (automatic is not null && guard is null)
+            {
+                return;
+            }
+
             await writer.ExecuteAsync(c => c.Execute("UPDATE album_replacement SET state = 'submitted' WHERE id = @id", ("@id", albumId)), token)
                 .ConfigureAwait(false);
             // Each file goes to the check with what its source showed.
             var described = await writer.Database.ReadAsync(c => members.Select(member => BetterCopySearch.WithSource(c, member.Job,
                 new FileSwapCandidate(member.TrackId, member.Expected, member.Staged!))).ToList(), token).ConfigureAwait(false);
-            var request = new FileSwapRequest(FileSwapKind.Manual, described) { Chosen = true, LeavesOut = true };
+            // An automatic replacement goes in whole, only while its permission is the stored one and its work allows it, and only with a
+            // sure answer of the copy check: nobody chose these copies, so a doubtful one waits for the owner in «Нужна проверка».
+            var request = new FileSwapRequest(FileSwapKind.Manual, described, automatic is null ? null : DownloadJobStore.AutoReplaceOperation, automatic)
+            {
+                Chosen = automatic is null, LeavesOut = automatic is null,
+            };
             var result = await swaps.ReplaceAsync(request, token).ConfigureAwait(false);
             if (result.Id > 0)
             {
@@ -476,7 +616,7 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                     token).ConfigureAwait(false);
             }
 
-            await ApplyAsync(albumId, members, result).ConfigureAwait(false);
+            await ApplyAsync(albumId, members, result, automatic is not null).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -528,7 +668,7 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     }
 
     // A submitted album whose group the journal decided later (the owner in «Нужна проверка», or a restart).
-    private async Task FollowAsync(long albumId, IReadOnlyList<Member> members)
+    private async Task FollowAsync(long albumId, IReadOnlyList<Member> members, bool guarded = false)
     {
         var swap = await writer.Database.ReadAsync(c => c.Scalar<long?>("SELECT swap_id FROM album_replacement WHERE id = @id", ("@id", albumId)))
             .ConfigureAwait(false);
@@ -551,16 +691,19 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
 
         if (await swaps.GetStatusAsync(id).ConfigureAwait(false) is { } status)
         {
-            if (status.State is "review" or "pending" && await StateAsync(albumId).ConfigureAwait(false) == AlbumReplacementState.Submitted)
+            var automatic = await AutomaticAsync(albumId).ConfigureAwait(false) is not null;
+            // An automatic album the process left in the middle goes on only in the work that downloaded it.
+            if (status.State is "review" or "pending" && (!automatic || guarded)
+                && await StateAsync(albumId).ConfigureAwait(false) == AlbumReplacementState.Submitted)
             {
                 status = await swaps.ResumeRepairAsync(id, CancellationToken.None).ConfigureAwait(false);
             }
 
-            await ApplyAsync(albumId, members, status).ConfigureAwait(false);
+            await ApplyAsync(albumId, members, status, automatic).ConfigureAwait(false);
         }
     }
 
-    private async Task ApplyAsync(long albumId, IReadOnlyList<Member> members, FileSwapResult result)
+    private async Task ApplyAsync(long albumId, IReadOnlyList<Member> members, FileSwapResult result, bool automatic = false)
     {
         if (result.Left.Count > 0)
         {
@@ -589,8 +732,8 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                 ids = ids.Except(rest).ToList();
             }
 
-            // The owner who replaced the album in «Нужна проверка» saw its snackbar there.
-            var decided = await StateAsync(albumId).ConfigureAwait(false) == AlbumReplacementState.Waiting;
+            // The owner who replaced the album in «Нужна проверка» saw its snackbar there; an automatic replacement is told in «Загрузки».
+            var decided = automatic || await StateAsync(albumId).ConfigureAwait(false) == AlbumReplacementState.Waiting;
             await FinishAsync(albumId, AlbumReplacementState.Replaced, null, null, result.Id, ids, DownloadReason.ReviewReplaced, deleteFiles: false)
                 .ConfigureAwait(false);
             if (!decided)
@@ -603,6 +746,11 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
 
         switch (result)
         {
+            case { State: "cancelled", Reason: FileSwapService.Deferred }:
+                // The phone or the owner stopped the work at the very moment: the staged files wait for its next run.
+                await writer.ExecuteAsync(c => c.Execute("UPDATE album_replacement SET state = 'downloading', swap_id = NULL WHERE id = @id",
+                    ("@id", albumId))).ConfigureAwait(false);
+                return;
             case { State: "review" }:
                 var checks = await swaps.GetDecisionsAsync(result.Id).ConfigureAwait(false);
                 var doubtful = checks.FirstOrDefault(check => check.Decision == CopyDecision.NeedsReview)?.Position;
@@ -743,6 +891,66 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
 
         logger.LogInformation("Album replacement {Album}: {State} ({Reason}).", albumId, state, reason);
     }
+
+    private Task<IReadOnlyList<long>> MemberJobsAsync(long albumId) => writer.Database.ReadAsync<IReadOnlyList<long>>(c => c.Query(
+        "SELECT job_id FROM better_copy_job WHERE album_id = @a ORDER BY job_id", r => r.GetInt64(0), ("@a", albumId)));
+
+    /// <summary>
+    /// Withdraws the automatic albums whose permission is no longer the stored one and that have not replaced the files: their downloads stop,
+    /// the tracks already staged go with the folder of the album, and the offer stays an offer. The journal cancels their groups first
+    /// (<see cref="FileSwapService.WithdrawRevokedAsync"/>).
+    /// </summary>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// How many albums were withdrawn.
+    /// </returns>
+    internal async Task<int> WithdrawRevokedAsync(CancellationToken token = default)
+    {
+        var revoked = await writer.Database.ReadAsync(c => c.Query(
+            """
+            SELECT a.id FROM album_replacement a WHERE a.grant_epoch IS NOT NULL AND a.state IN ('downloading', 'submitted', 'waiting') AND NOT EXISTS (
+                SELECT 1 FROM operation_grant g WHERE g.operation = @op AND g.enabled = 1 AND g.grant_epoch = a.grant_epoch)
+            -- A group of its copies the owner took over in “Needs review” (no operation any more) is the owner's.
+            AND NOT EXISTS (SELECT 1 FROM better_copy_job b JOIN file_swap s ON s.staging_path = b.staged_path
+                WHERE b.album_id = a.id AND s.operation IS NULL AND s.state IN ('review', 'pending', 'switched', 'retired', 'done'))
+            ORDER BY a.id
+            """, r => r.GetInt64(0), ("@op", FileSwapService.UnattendedOperation)), token).ConfigureAwait(false);
+        var withdrawn = 0;
+        foreach (var id in revoked)
+        {
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                // A group the journal switched in the meantime is the album's answer: it is followed, not withdrawn.
+                if (await StateAsync(id).ConfigureAwait(false) is not (AlbumReplacementState.Downloading or AlbumReplacementState.Submitted
+                    or AlbumReplacementState.Waiting)
+                    || await writer.Database.ReadAsync(c => c.Scalar<long>(
+                        """
+                        SELECT EXISTS (SELECT 1 FROM album_replacement a JOIN file_swap s ON s.id = a.swap_id
+                            WHERE a.id = @id AND s.state NOT IN ('review', 'pending', 'cancelled', 'expired'))
+                        """, ("@id", id)), token).ConfigureAwait(false) != 0)
+                {
+                    continue;
+                }
+
+                await FinishAsync(id, AlbumReplacementState.Cancelled, FileSwapService.Revoked, null, null, await MemberJobsAsync(id).ConfigureAwait(false),
+                    DownloadReason.TargetRevoked).ConfigureAwait(false);
+                withdrawn++;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        return withdrawn;
+    }
+
+    // The permission an automatic replacement was started with; null for one the owner started.
+    private Task<long?> AutomaticAsync(long albumId) => writer.Database.ReadAsync(c => c.Scalar<long?>(
+        "SELECT grant_epoch FROM album_replacement WHERE id = @id", ("@id", albumId)));
 
     private Task<AlbumReplacementState?> StateAsync(long albumId) => writer.Database.ReadAsync(c => c.Query(
         "SELECT state FROM album_replacement WHERE id = @id", r => (AlbumReplacementState?)Parse(r.GetString(0)), ("@id", albumId)).FirstOrDefault());

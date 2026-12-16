@@ -10,7 +10,7 @@ namespace PocketMusic.Core.Library.Health;
 /// The categories of «Здоровье библиотеки» as queries of the library database on a reading connection: no table
 /// of results is kept, so a fix shows in the counts as soon as it is committed.
 /// </summary>
-public sealed class HealthQueries(LibraryDatabase database)
+public sealed class HealthQueries(LibraryDatabase database, QualitySettings? quality = null)
 {
     /// <summary>
     /// The categories that depend on the analysis of the files: they say «проверено N из M» until it is complete.
@@ -33,6 +33,9 @@ public sealed class HealthQueries(LibraryDatabase database)
 
     private const string TrackColumns = "t.id, coalesce(t.title_override, rec.title), coalesce(ar.name, ''), t.release_id, f.id, f.sha256";
 
+    // «Ниже цели качества» follows «Достаточное качество» of the owner.
+    private QualityGoal Goal => quality?.Goal ?? QualityGoal.Standard;
+
     /// <summary>
     /// Reads the report.
     /// </summary>
@@ -46,7 +49,7 @@ public sealed class HealthQueries(LibraryDatabase database)
     {
         var counts = Enum.GetValues<HealthCategory>().Select(category =>
         {
-            var count = Count(c, category);
+            var count = Count(c, category, Goal);
             return new HealthCount(category, count, AnalysisCategories.Contains(category),
                 category == HealthCategory.NoLyrics ? UncheckedLyrics(c) : 0);
         }).ToList();
@@ -66,7 +69,7 @@ public sealed class HealthQueries(LibraryDatabase database)
     /// The rows.
     /// </returns>
     public Task<IReadOnlyList<HealthItem>> ReadItemsAsync(HealthCategory category, CancellationToken token = default) =>
-        database.ReadAsync<IReadOnlyList<HealthItem>>(c => Items(c, category), token);
+        database.ReadAsync<IReadOnlyList<HealthItem>>(c => Items(c, category, Goal), token);
 
     /// <summary>
     /// Reads where the analysis of files is: «Проверить снова» waits while it is not done or failed.
@@ -125,14 +128,14 @@ public sealed class HealthQueries(LibraryDatabase database)
     /// <returns>
     /// The rows.
     /// </returns>
-    internal static List<HealthItem> Items(SqliteConnection c, HealthCategory category) => category switch
+    internal static List<HealthItem> Items(SqliteConnection c, HealthCategory category, QualityGoal goal = QualityGoal.Standard) => category switch
     {
         HealthCategory.NoTags => NoTags(c),
         HealthCategory.LegacyTags => LegacyTags(c),
         HealthCategory.NoCover => NoCover(c),
         HealthCategory.Broken => Broken(c),
         HealthCategory.Upscale => Upscale(c),
-        HealthCategory.BelowTarget => BelowTarget(c),
+        HealthCategory.BelowTarget => BelowTarget(c, goal),
         HealthCategory.Unsupported => Unsupported(c),
         HealthCategory.NoLyrics => NoLyrics(c),
         _ => [],
@@ -141,7 +144,7 @@ public sealed class HealthQueries(LibraryDatabase database)
     /// <summary>
     /// The count of one category: an aggregate where the category is a query, the rows where they need the rules of the analysis.
     /// </summary>
-    internal static int Count(SqliteConnection c, HealthCategory category) => category switch
+    internal static int Count(SqliteConnection c, HealthCategory category, QualityGoal goal = QualityGoal.Standard) => category switch
     {
         HealthCategory.NoTags => CountOf(c, NoTagsSql),
         HealthCategory.LegacyTags => CountOf(c, LegacyTagsSql),
@@ -149,7 +152,7 @@ public sealed class HealthQueries(LibraryDatabase database)
         HealthCategory.Broken => CountOf(c, BrokenSql) + CountOf(c, UnreadableSql),
         HealthCategory.NoLyrics => CountOf(c, NoLyricsSql),
         HealthCategory.Duplicates => DuplicateFinder.Find(c).Sum(group => group.Copies.Count),
-        _ => Items(c, category).Count,
+        _ => Items(c, category, goal).Count,
     };
 
     private static int CountOf(SqliteConnection c, string sql) => (int)c.Scalar<long>($"SELECT count(*) FROM ({sql})");
@@ -293,7 +296,7 @@ public sealed class HealthQueries(LibraryDatabase database)
             .ToList();
     }
 
-    private static List<HealthItem> BelowTarget(SqliteConnection c) => c.Query(
+    private static List<HealthItem> BelowTarget(SqliteConnection c, QualityGoal goal) => c.Query(
         $"""
         SELECT {TrackColumns}, f.codec, a.effective_bitrate_kbps, a.bitrate_mode,
             a.transcode_confidence = 'high' AND a.transcode_reference_cutoff_hz IS NOT NULL,
@@ -311,7 +314,7 @@ public sealed class HealthQueries(LibraryDatabase database)
                 TranscodeConfirmed = !r.IsDBNull(9) && r.GetBoolean(9),
                 FromClip = r.GetBoolean(10),
             };
-            var state = QualityTarget.Of(facts);
+            var state = QualityTarget.Of(facts, goal);
             BelowTargetReason? reason = state == TargetState.Undetermined ? null
                 : facts.FromClip ? BelowTargetReason.Clip
                 : facts.TranscodeConfirmed ? BelowTargetReason.Transcode
