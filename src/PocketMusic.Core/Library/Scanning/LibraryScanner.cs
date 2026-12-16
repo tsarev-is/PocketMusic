@@ -673,7 +673,15 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 return interrupted;
             }
 
-            var lost = disappeared.Where(f => !claimed.Contains(f.Id)).ToList();
+            var unclaimed = disappeared.Where(f => !claimed.Contains(f.Id)).ToList();
+            // A path that differs from a listed one only by case was renamed: shared storage ignores case, so the old path still opens.
+            var listedAnyCase = disk.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var lost = unclaimed.Where(f => listedAnyCase.Contains(f.Path) || !StillResolves(f.Path)).ToList();
+            if (lost.Count < unclaimed.Count)
+            {
+                _logger.LogWarning("The folder listing left out {Count} files that still open by their path; they stay in the library.", unclaimed.Count - lost.Count);
+            }
+
             var goneSkips = skips.Keys.Where(p => !disk.ContainsKey(p) && !unlisted.Any(u => CollectionPaths.IsInside(p, u))).ToList();
             if (lost.Count > 0 || goneSkips.Count > 0)
             {
@@ -720,6 +728,29 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 added, updated, lost.Count, rejected, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             _progress.Complete(result);
             return result;
+        }
+    }
+
+    /// <summary>
+    /// Asks storage for one file by its path. The Android document provider can list every folder empty while each file still opens, so a file
+    /// missing from the listing is lost only when this lookup does not find it either; a failed lookup proves nothing and keeps the file.
+    /// </summary>
+    /// <param name="path">
+    /// Absolute path of a file the listing did not return.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when the file is still there or the lookup failed.
+    /// </returns>
+    private bool StillResolves(string path)
+    {
+        try
+        {
+            return _files.FileExists(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(exception, "File lookup failed, the file is kept: {Path}", path);
+            return true;
         }
     }
 

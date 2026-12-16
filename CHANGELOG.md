@@ -6,6 +6,12 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-16
+
+### Fixed
+
+- The library no longer empties itself when Android lists the music folders as empty while the files are still there: before a file is marked missing, the app looks it up by its path and keeps it when it opens. Some Android 17 builds do this after an update of the app, and Home showed “Your music will appear here”.
+
 ## [0.19.1] - 2026-12-16
 
 ### Changed

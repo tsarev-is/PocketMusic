@@ -110,6 +110,37 @@ public sealed class LibraryScannerTests
         Assert.That(_library.Changes, Has.None.Matches<LibraryChange>(change => change.Kind == LibraryChangeKind.Missing));
     }
 
+    [Test]
+    public async Task FoldersListedEmptyWhileFilesStillOpen_NothingMarkedMissing()
+    {
+        var kept = AudioFiles.Tagged(_library.Lib("A", "01.mp3"), title: "Kept");
+        var deleted = AudioFiles.Tagged(_library.Lib("A", "02.mp3"), title: "Deleted");
+        await _library.ScanAsync();
+        File.Delete(deleted);
+        using var scanner = new LibraryScanner(_library.Writer, _library.Tags, _library.Storage, _library.Reservations,
+            _library.Reconciliation, _library.AppState, _library.Events, _library.Progress, _library.Thumbnails,
+            _library.Time, _library.Log.For<LibraryScanner>(), new EmptyListingFileSystem());
+
+        var result = await scanner.ScanAsync(ScanScope.Full);
+
+        var tracks = (await _library.Queries.GetAllTracksAsync()).ToDictionary(t => t.Title);
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(kept), Is.True);
+            Assert.That(result.MissingFiles, Is.EqualTo(1));
+            Assert.That(tracks["Kept"].Status, Is.EqualTo("visible"));
+            Assert.That(tracks["Deleted"].Status, Is.EqualTo("missing"));
+        });
+    }
+
+    /// <summary>
+    /// Lists every folder empty while files still open by path, as the stuck Android document provider does.
+    /// </summary>
+    private sealed class EmptyListingFileSystem : LocalFileSystem
+    {
+        public override IReadOnlyList<StorageEntry> List(string folder) => [];
+    }
+
     private sealed class ListingSnapshotFileSystem(string path, Action afterListing) : LocalFileSystem
     {
         public override IReadOnlyList<StorageEntry> List(string folder)
