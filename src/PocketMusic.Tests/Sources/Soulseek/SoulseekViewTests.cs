@@ -49,6 +49,38 @@ public sealed class SoulseekViewTests
     }
 
     [AvaloniaTest]
+    public async Task SignInFormSaysThatTheFirstSignInCreatesTheAccount()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.Session.Ready;
+        fixture.Wire.LoginResult = SoulseekLoginResult.Created;
+        fixture.BuildRunner();
+
+        var page = new SoulseekSettingsView(new SoulseekSettingsViewModel(fixture.Session, fixture.Coordinator));
+        var window = DesignTestApp.Show(page);
+        try
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var hint = page.GetVisualDescendants().OfType<TextBlock>().Single(label => label.Name == "SoulseekNewAccount");
+            Assert.That(hint.IsEffectivelyVisible, Is.True);
+            Assert.That(hint.Text, Does.Contain("учётная запись создастся при первом входе"));
+
+            var fields = page.GetVisualDescendants().OfType<TextBox>().ToList();
+            fields.Single(field => field.Name == "SoulseekName").Text = "fake-owner";
+            fields.Single(field => field.Name == "SoulseekPassword").Text = "fake-pass";
+            page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SoulseekSignIn")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await DownloadHarness.WaitUntilAsync(() => fixture.Session.SignedIn, "sign-in");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.That(hint.IsEffectivelyVisible, Is.False);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task DoneAppliesTheTypedLimit()
     {
         await using var fixture = await SoulseekFixture.CreateAsync();

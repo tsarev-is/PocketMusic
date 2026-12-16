@@ -786,6 +786,7 @@
   <data name="Settings.SoulseekIdle" xml:space="preserve"><value>Не подключено · подключится при поиске</value></data>
   <data name="Settings.SoulseekInvalidName" xml:space="preserve"><value>Недопустимое имя учётной записи Soulseek. Выберите другое имя</value></data>
   <data name="Settings.SoulseekLibraryFolder" xml:space="preserve"><value>Папка Library/</value></data>
+  <data name="Settings.SoulseekNewAccount" xml:space="preserve"><value>Нет учётной записи Soulseek? Придумайте имя и пароль и нажмите «Войти»: учётная запись создастся при первом входе. Почта и регистрация не нужны. Если имя уже занято, выберите другое.</value></data>
   <data name="Settings.SoulseekNoLimit" xml:space="preserve"><value>Без ограничения</value></data>
   <data name="Settings.SoulseekNotNow" xml:space="preserve"><value>Не сейчас</value></data>
   <data name="Settings.SoulseekOff" xml:space="preserve"><value>Soulseek выключен</value></data>

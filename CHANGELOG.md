@@ -6,14 +6,16 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+### Changed
+
+- «Settings → Soulseek» explains that no sign-up is needed: a new name and password create the account at the first “Sign in”.
+- Network tracks start faster: the JavaScript challenges of YouTube, which took 8 to 15 seconds per track in the bundled QuickJS, are now solved by V8 from the phone's WebView. Phones whose WebView cannot run them keep QuickJS.
+
 ### Fixed
 
 - A track of a mix or the radio that plays from the network for the first time has 30 seconds to start instead of 10, counted from the press, and shows that it loads all the while: on a phone the address of its stream may take 10 to 20 seconds to find. Before, such tracks were skipped one after another. A stream that stops after it began, also one whose beginning was on the phone already, still has 10 seconds.
 - A press on the next track while its address is being found goes on with that search instead of beginning anew, and a next track whose address only takes long is no longer skipped before its turn.
 - The tracks from the network of new mixes are received in the night right after the mixes are made, before older ones, under the usual conditions of the ready stock (Wi-Fi without a data limit, the phone not in use), instead of waiting for the next run of the stock. In the morning they start at once.
-### Changed
-
-- Network tracks start faster: the JavaScript challenges of YouTube, which took 8 to 15 seconds per track in the bundled QuickJS, are now solved by V8 from the phone's WebView. Phones whose WebView cannot run them keep QuickJS.
 
 ## [0.19.3] - 2026-12-16
 

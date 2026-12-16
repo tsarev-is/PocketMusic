@@ -785,6 +785,7 @@
   <data name="Settings.SoulseekIdle" xml:space="preserve"><value>Not connected · will connect on search</value></data>
   <data name="Settings.SoulseekInvalidName" xml:space="preserve"><value>Invalid Soulseek account name. Choose another name</value></data>
   <data name="Settings.SoulseekLibraryFolder" xml:space="preserve"><value>Library/ folder</value></data>
+  <data name="Settings.SoulseekNewAccount" xml:space="preserve"><value>No Soulseek account? Make up a name and a password and tap “Sign in”: the first sign-in creates the account. No email or sign-up is needed. If the name is taken, choose another.</value></data>
   <data name="Settings.SoulseekNoLimit" xml:space="preserve"><value>No limit</value></data>
   <data name="Settings.SoulseekNotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="Settings.SoulseekOff" xml:space="preserve"><value>Soulseek is off</value></data>

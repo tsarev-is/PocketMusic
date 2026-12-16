@@ -92,6 +92,9 @@ public sealed class SoulseekSettingsView : UserControl
         var status = SettingsLayout.Text("");
         var message = SettingsLayout.Text("");
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
+        // Soulseek has no sign-up page: the first sign-in with a free name creates the account, which nobody would guess.
+        var newAccount = SettingsLayout.Text(Strings.Settings_SoulseekNewAccount, "Subhead");
+        newAccount.Name = "SoulseekNewAccount";
         var name = new TextBox { Name = "SoulseekName", PlaceholderText = Strings.Settings_SoulseekAccountName };
         var password = new TextBox { Name = "SoulseekPassword", PlaceholderText = Strings.Settings_SoulseekPassword, PasswordChar = '●' };
         AutomationProperties.SetName(name, name.PlaceholderText);
@@ -131,7 +134,7 @@ public sealed class SoulseekSettingsView : UserControl
         var slots = new SettingsRow(SlotsLabel, activate: () => ShowLimits(slots: true));
         var speed = new SettingsRow(SpeedLabel, activate: () => ShowLimits(slots: false));
         status.Margin = sharing.Margin = new Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 12);
-        Content = SettingsLayout.CardPage("Soulseek", new SettingsCard(enabled, status, signOut), name, password, enter, message, retry,
+        Content = SettingsLayout.CardPage("Soulseek", new SettingsCard(enabled, status, signOut), newAccount, name, password, enter, message, retry,
             new SettingsCard(share, sharing, slots, speed));
 
         name.TextChanging += (_, _) => Render();
@@ -184,7 +187,7 @@ public sealed class SoulseekSettingsView : UserControl
             message.Text = model.Message;
             message.IsVisible = !string.IsNullOrEmpty(model.Message);
             var showLogin = preferences.Enabled && !session.SignedIn;
-            name.IsVisible = password.IsVisible = enter.IsVisible = showLogin;
+            newAccount.IsVisible = name.IsVisible = password.IsVisible = enter.IsVisible = showLogin;
             signOut.IsVisible = preferences.Enabled && session.SignedIn;
             name.IsEnabled = password.IsEnabled = enabled.IsEnabled = signOut.IsEnabled = !model.Busy;
             share.IsEnabled = slots.IsEnabled = speed.IsEnabled = preferences.Enabled && session.SignedIn && !model.Busy;
