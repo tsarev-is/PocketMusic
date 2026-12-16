@@ -6,6 +6,12 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-16
+
+### Fixed
+
+- After the language of the app is switched, “Now Playing” names the current queue in the new language: “Playing from “Tracks”” no longer stays in the old one. This holds for the queues the app names itself: tracks of the library, the queue, top tracks, the library health report and a search.
+
 ## [0.19.2] - 2026-12-16
 
 ### Fixed

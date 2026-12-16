@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Resources;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Text;
 using PocketMusic.Resources;
@@ -498,7 +501,7 @@ public static class ShellTexts
     {
         if (EditionTexts.Source(source, mixes) is { } generated)
             return Loc.Format(Strings.Shell_PlayingFromGenerated, generated);
-        var title = string.IsNullOrWhiteSpace(source?.Title) ? null : source!.Title;
+        var title = Title(source);
         return (source?.Type, title) switch
         {
             (PlaybackSurfaces.Album, { } t) => Loc.Format(Strings.Shell_PlayingFromAlbum, t),
@@ -509,6 +512,50 @@ public static class ShellTexts
             (_, { } t) => Loc.Format(Strings.Shell_PlayingFromTitle, t),
             _ => Strings.Shell_PlayingFromQueue,
         };
+    }
+
+    /// <summary>
+    /// The interface languages: the names a queue was saved with can be in any of them.
+    /// </summary>
+    private static readonly CultureInfo[] Languages = [CultureInfo.InvariantCulture, CultureInfo.GetCultureInfo("ru")];
+
+    /// <summary>
+    /// The names the app gives a queue of tracks itself, kept with the queue in the language of that moment.
+    /// </summary>
+    private static readonly (ResourceManager Resources, string Key)[] AppNames =
+    [
+        (Strings.ResourceManager, "LibSectionTracks"),
+        (Strings.ResourceManager, "Stats.TopTracks"),
+        (Strings.ResourceManager, "Health.Title"),
+        (new ResourceManager("PocketMusic.Core.Resources.CoreStrings", typeof(ContinueService).Assembly), "Queue.Title"),
+    ];
+
+    /// <summary>
+    /// The title of a queue source in the current language. A queue keeps the title it got when it started, so a name the app
+    /// gave it («Tracks», «Queue», «search “...”») would stay in the old language after the language is switched.
+    /// </summary>
+    /// <param name="source">
+    /// The source of the queue.
+    /// </param>
+    /// <returns>
+    /// The title, or <see langword="null"/> when the source has none.
+    /// </returns>
+    internal static string? Title(QueueSource? source)
+    {
+        var title = string.IsNullOrWhiteSpace(source?.Title) ? null : source!.Title;
+        if (title is null)
+            return null;
+        foreach (var (resources, key) in source!.Type == PlaybackSurfaces.Tracks ? AppNames : [])
+        {
+            if (Languages.Any(language => resources.GetString(key, language) == title))
+                return resources.GetString(key, CultureInfo.CurrentUICulture) ?? title;
+        }
+
+        if (source.Type == PlaybackSurfaces.Search && source.Id is { } query && !query.Contains(':')
+            && Languages.Any(language => Strings.ResourceManager.GetString("Search.PlayingFrom", language) is { } format
+                && string.Format(language, format, query.Trim()) == title))
+            return PocketMusic.Search.SearchTexts.PlayingFrom(query);
+        return title;
     }
 
     /// <summary>
@@ -527,7 +574,7 @@ public static class ShellTexts
     {
         if (EditionTexts.Source(source, mixes) is { } generated)
             return Loc.Format(Strings.Shell_FromGenerated, generated);
-        var title = string.IsNullOrWhiteSpace(source?.Title) ? null : source!.Title;
+        var title = Title(source);
         return (source?.Type, title) switch
         {
             (PlaybackSurfaces.Album, { } t) => Loc.Format(Strings.Shell_FromAlbum, t),

@@ -69,6 +69,27 @@ public sealed class ShellLanguageSwitchTests
         }
     }
 
+    [Test]
+    public void AQueueNamedByTheAppIsCalledInTheNewLanguage()
+    {
+        var tracks = new QueueSource(PlaybackSurfaces.Tracks, null, Strings.ResourceManager.GetString("LibSectionTracks", TestLanguage.English));
+        var search = new QueueSource(PlaybackSurfaces.Search, "kino",
+            string.Format(TestLanguage.English, Strings.ResourceManager.GetString("Search.PlayingFrom", TestLanguage.English)!, "kino"));
+        var playlist = new QueueSource(PlaybackSurfaces.Playlist, "7", Strings.ResourceManager.GetString("LibSectionTracks", TestLanguage.English));
+
+        using (TestLanguage.Use("ru"))
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(ShellTexts.PlayingFrom(tracks), Does.Contain(Strings.ResourceManager.GetString("LibSectionTracks", TestLanguage.Russian)));
+                Assert.That(ShellTexts.FromSource(tracks), Does.Contain(Strings.ResourceManager.GetString("LibSectionTracks", TestLanguage.Russian)));
+                Assert.That(ShellTexts.PlayingFrom(search), Does.Contain(PocketMusic.Search.SearchTexts.PlayingFrom("kino")));
+                Assert.That(ShellTexts.PlayingFrom(playlist), Does.Contain(Strings.ResourceManager.GetString("LibSectionTracks", TestLanguage.English)),
+                    "a playlist the owner called «Tracks» keeps its name");
+            });
+        }
+    }
+
     [AvaloniaTest]
     public async Task ARecreatedActivityRequestsLightIconsOverTheRestoredPlayerInLightTheme()
     {
