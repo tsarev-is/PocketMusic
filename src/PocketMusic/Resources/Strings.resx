@@ -569,7 +569,6 @@
   </data>
   <data name="ExtractorStable" xml:space="preserve"><value>Stable</value></data>
   <data name="ExtractorNightly" xml:space="preserve"><value>Nightly</value></data>
-  <data name="AnalysisCharging" xml:space="preserve"><value>Analyze only while charging</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>Library analysis: {0:N0} of {1:N0}</value></data>
   <data name="AnalysisLoudness" xml:space="preserve"><value>Loudness</value></data>
   <data name="AnalysisTagged" xml:space="preserve"><value>from tags</value></data>
@@ -697,7 +696,7 @@
   <data name="Podcasts.NeedAccess" xml:space="preserve"><value>Allow access to the collection folder</value></data>
   <data name="Podcasts.New" xml:space="preserve"><value>New</value></data>
   <data name="Podcasts.Night" xml:space="preserve"><value>Refresh podcasts at night</value></data>
-  <data name="Podcasts.NightHint" xml:space="preserve"><value>From 02:00 to 05:00 on unmetered Wi-Fi, while charging and with no music</value></data>
+  <data name="Podcasts.NightHint" xml:space="preserve"><value>From 02:00 to 05:00 on unmetered Wi-Fi, while no music is playing</value></data>
   <data name="Podcasts.NoFeed" xml:space="preserve"><value>No podcast feed at this link</value></data>
   <data name="Podcasts.NotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="Podcasts.NothingFound" xml:space="preserve"><value>Nothing found</value></data>
@@ -1627,6 +1626,7 @@
   <data name="Health.Undo" xml:space="preserve"><value>Undo</value></data>
   <data name="Health.WaitingAccess" xml:space="preserve"><value>waiting for folder access</value></data>
   <data name="Health.WaitingCharge" xml:space="preserve"><value>waiting for charging</value></data>
+  <data name="Health.WaitingUse" xml:space="preserve"><value>waiting while you use the app</value></data>
   <data name="Health.WaitingCool" xml:space="preserve"><value>waiting for the phone to cool down</value></data>
   <data name="Health.WaitingNetwork" xml:space="preserve"><value>Waiting for network</value></data>
   <data name="Health.WaitingPause" xml:space="preserve"><value>waiting for a pause in playback</value></data>
@@ -2619,7 +2619,7 @@
   <data name="Recheck.ServiceSignedOut" xml:space="preserve"><value>not signed in, not used</value></data>
   <data name="Recheck.ServiceUsed" xml:space="preserve"><value>used</value></data>
   <data name="Recheck.SheetTitle" xml:space="preserve"><value>What leaves the phone</value></data>
-  <data name="Recheck.StopCharging" xml:space="preserve"><value>the phone was unplugged</value></data>
+  <data name="Recheck.StopCharging" xml:space="preserve"><value>to save the battery</value></data>
   <data name="Recheck.StopConsent" xml:space="preserve"><value>recheck turned off</value></data>
   <data name="Recheck.StopLimit" xml:space="preserve"><value>today's limit</value></data>
   <data name="Recheck.StopMusic" xml:space="preserve"><value>music was playing</value></data>
@@ -2632,7 +2632,7 @@
   <data name="Recheck.Today" xml:space="preserve"><value>today</value></data>
   <data name="Recheck.Traffic" xml:space="preserve"><value>traffic {0}</value></data>
   <data name="Recheck.TurnOn" xml:space="preserve"><value>Turn on</value></data>
-  <data name="Recheck.When" xml:space="preserve"><value>At night from 01:00 to 06:00: on unmetered Wi-Fi, while charging and while no music is playing.</value></data>
+  <data name="Recheck.When" xml:space="preserve"><value>At night from 01:00 to 06:00: on unmetered Wi-Fi, while no music is playing. The phone is charging, or has more than 30 % battery with battery saver off and “Work on battery” on.</value></data>
   <data name="Recheck.Where" xml:space="preserve"><value>Where</value></data>
   <data name="Recheck.Yesterday" xml:space="preserve"><value>yesterday</value></data>
   <data name="Wishlist.AtNight" xml:space="preserve"><value>at night</value></data>
@@ -2988,7 +2988,7 @@
   <data name="AlbumQuality.ReplaceDownloads" xml:space="preserve"><value>When the check finds a copy that is surely the same music in better quality, Pocket Music downloads it from that source by itself. It replaces the files only when the comparison of the sound confirms the copy; otherwise the copy waits for you in “Needs review”. An album is replaced whole or not at all.</value></data>
   <data name="AlbumQuality.ReplaceKept" xml:space="preserve"><value>The previous files are kept for 30 days: “Restore previous” in “Downloads” brings them back. A copy that does not download stays an offer.</value></data>
   <data name="AlbumQuality.ReplaceTitle" xml:space="preserve"><value>Replace automatically?</value></data>
-  <data name="AlbumQuality.ReplaceWhen" xml:space="preserve"><value>Only on unmetered Wi-Fi while the phone is charging and not in use, at most {0} tracks and {1} a day.</value></data>
+  <data name="AlbumQuality.ReplaceWhen" xml:space="preserve"><value>Only on unmetered Wi-Fi while the phone is not in use, at most {0} tracks and {1} a day. The phone is charging, or has more than 30 % battery with battery saver off and “Work on battery” on.</value></data>
   <data name="AlbumQuality.Replaced" xml:space="preserve"><value>Replaced automatically</value></data>
   <data name="AlbumQuality.ReplacementOperation" xml:space="preserve"><value>Automatic replacement of copies</value></data>
   <data name="AlbumQuality.Restore" xml:space="preserve"><value>Restore previous</value></data>
@@ -3072,17 +3072,19 @@
   <data name="Settings.CurrentOutput" xml:space="preserve"><value>Now: {0}</value></data>
   <data name="Background.Title" xml:space="preserve"><value>Background processes</value></data>
   <data name="Background.Hint" xml:space="preserve"><value>What the app does by itself</value></data>
+  <data name="Background.Battery" xml:space="preserve"><value>Work on battery</value></data>
+  <data name="Background.BatteryHint" xml:space="preserve"><value>When the battery has more than 30 % and battery saver is off. Otherwise background work waits for charging.</value></data>
   <data name="Background.SectionMixes" xml:space="preserve"><value>Mixes and recommendations</value></data>
   <data name="Background.SectionCollection" xml:space="preserve"><value>Collection</value></data>
   <data name="Background.SectionUpdates" xml:space="preserve"><value>Updates</value></data>
   <data name="Background.Editions" xml:space="preserve"><value>Make mixes</value></data>
-  <data name="Background.EditionsHint" xml:space="preserve"><value>At night, while the phone is charging or not in use. When this is off, the latest mixes stay</value></data>
+  <data name="Background.EditionsHint" xml:space="preserve"><value>At night. When this is off, the latest mixes stay</value></data>
   <data name="Background.NewMusic" xml:space="preserve"><value>Find new music</value></data>
   <data name="Background.NewMusicHint" xml:space="preserve"><value>On Wi-Fi: tracks that aren’t in your collection. When this is off, mixes use only your own tracks</value></data>
   <data name="Background.Releases" xml:space="preserve"><value>Follow new releases</value></data>
   <data name="Background.ReleasesHint" xml:space="preserve"><value>Once a day on Wi-Fi: new releases by your artists, and similar artists</value></data>
   <data name="Background.Wishlist" xml:space="preserve"><value>Look for the wishlist at night</value></data>
-  <data name="Background.WishlistHint" xml:space="preserve"><value>On Wi-Fi, while charging: what could not be found before</value></data>
+  <data name="Background.WishlistHint" xml:space="preserve"><value>At night on Wi-Fi: what could not be found before</value></data>
   <data name="Background.Analysis" xml:space="preserve"><value>Analyze the collection</value></data>
   <data name="Background.AnalysisHint" xml:space="preserve"><value>Volume, key and sound of the tracks. New tracks are always measured</value></data>
   <data name="Background.Started" xml:space="preserve"><value>“{0}”: started</value></data>

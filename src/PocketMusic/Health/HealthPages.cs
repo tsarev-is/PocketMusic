@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Library.Health;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Library;
 using PocketMusic.Player;
@@ -95,8 +96,8 @@ public sealed class HealthNavigation(IServiceProvider services) : IHealthNavigat
 }
 
 /// <summary>
-/// Why the analysis of the library waits, from the state of its scheduler: access, temperature, the owner's choice «только при зарядке» and
-/// the pause of playback a slow decode waits for. The conditions have no events of their own, so the reason is polled while someone listens.
+/// Why the analysis of the library waits, from the state of its scheduler: access, temperature, the power, the use of the
+/// phone and the pause of playback a slow decode waits for. The conditions have no events of their own, so the reason is polled while someone listens.
 /// </summary>
 public sealed class AnalysisWaitReason : IAnalysisWait, IDisposable
 {
@@ -106,7 +107,7 @@ public sealed class AnalysisWaitReason : IAnalysisWait, IDisposable
     internal static readonly TimeSpan Poll = TimeSpan.FromSeconds(2);
 
     private readonly IAnalysisConditions _conditions;
-    private readonly AnalysisPreferences _preferences;
+    private readonly BackgroundCalm _calm;
     private readonly AnalysisWork? _work;
     private readonly TimeProvider _clock;
     private readonly Lock _lock = new();
@@ -120,8 +121,8 @@ public sealed class AnalysisWaitReason : IAnalysisWait, IDisposable
     /// <param name="conditions">
     /// The conditions of the device.
     /// </param>
-    /// <param name="preferences">
-    /// «Только при зарядке».
+    /// <param name="calm">
+    /// Whether the phone has the power, and whether the owner needs it.
     /// </param>
     /// <param name="work">
     /// The analysis, which knows whether it waits for a pause of playback.
@@ -129,19 +130,19 @@ public sealed class AnalysisWaitReason : IAnalysisWait, IDisposable
     /// <param name="clock">
     /// The clock of the polling.
     /// </param>
-    public AnalysisWaitReason(IAnalysisConditions conditions, AnalysisPreferences preferences, AnalysisWork? work = null, TimeProvider? clock = null)
+    public AnalysisWaitReason(IAnalysisConditions conditions, BackgroundCalm calm, AnalysisWork? work = null, TimeProvider? clock = null)
     {
         _conditions = conditions;
-        _preferences = preferences;
+        _calm = calm;
         _work = work;
         _clock = clock ?? TimeProvider.System;
-        _preferences.Changed += Check;
     }
 
     /// <inheritdoc />
     public string? Reason => !_conditions.CanRead ? HealthTexts.WaitingAccess
         : _conditions.Hot ? HealthTexts.WaitingCool
-        : _preferences.OnlyCharging && !_conditions.Charging ? HealthTexts.WaitingCharge
+        : !_calm.HasPower ? HealthTexts.WaitingCharge
+        : !_calm.MayWork ? HealthTexts.WaitingUse
         : _work?.WaitingForPause == true ? HealthTexts.WaitingPause
         : null;
 
@@ -178,7 +179,6 @@ public sealed class AnalysisWaitReason : IAnalysisWait, IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        _preferences.Changed -= Check;
         lock (_lock)
         {
             _timer?.Dispose();

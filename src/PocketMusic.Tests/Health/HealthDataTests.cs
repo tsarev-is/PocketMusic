@@ -266,7 +266,7 @@ public sealed class HealthDataTests
         var analysis = new AnalysisStore(_library.Writer, _library.Time, _library.Events);
         var decoder = new AnalysisWorkTests.Decoder { Measure = _ => throw new InvalidDataException("bad frame") };
         var device = new AnalysisWorkTests.Device { CanRead = true, Charging = true };
-        var work = new AnalysisWork(analysis, decoder, device, new AnalysisPreferences(new MemorySettings()), _library.Time,
+        var work = new AnalysisWork(analysis, decoder, device, device.Power.Calm, _library.Time,
             NullLogger<AnalysisWork>.Instance);
         var fixes = new HealthFixes(_library.Writer, _library.Commands, null, analysis, null, new FakeNetwork(), _library.Time);
         await work.RunAsync(priority: false, default);

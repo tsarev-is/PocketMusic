@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Acquisition;
@@ -308,6 +309,7 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
 
                 foreach (var item in portion)
                 {
+                    ScheduledRun.Check(cancellationToken);
                     // An item that goes to the network waits while a step of the upgrades counts the traffic of the app.
                     using (network is not null && work.Constraints.Network != MaintenanceNetwork.None
                         ? await network.EnterAsync(cancellationToken).ConfigureAwait(false) : null)
@@ -315,6 +317,9 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
                         await work.ProcessAsync(item, cancellationToken).ConfigureAwait(false);
                     }
 
+                    // A step that could not ask its source any more leaves the item in its queue: the next run begins with it.
+                    if (!ScheduledRun.MayGoOn)
+                        throw new OperationCanceledException(cancellationToken);
                     processed.Add(item);
                     // The cursor moves after every item: a stop in the middle of a portion repeats nothing that was finished.
                     lock (_gate)
@@ -326,7 +331,7 @@ public sealed class MaintenanceBatches(IAppSettings settings, IThermalStatus the
                 }
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || !ScheduledRun.MayGoOn)
         {
             return MaintenanceOutcome.Stopped;
         }

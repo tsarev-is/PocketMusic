@@ -1,5 +1,8 @@
+using System.Runtime.CompilerServices;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Tests.Background;
+using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.Acquisition;
 
@@ -74,4 +77,154 @@ public sealed class DownloadRunnerCallersTests
             Assert.That(subscriptionGoesOn, Is.EqualTo(DownloadState.Downloading));
         });
     }
+
+    [TestCase("level")]
+    [TestCase("app")]
+    [TestCase("music")]
+    public async Task ASubscriptionGivesWayWhenTheCalmEndsAndGoesOnWhenItIsBack(string end)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var power = new PowerRig();
+        power.Unplug(50);
+        h.BuildRunner(calm: power.Calm);
+        var subscription = await SubscribeAsync(h);
+        h.Engine.Scripts.Enqueue(DownloadHarness.Endless());
+        using var background = new CancellationTokenSource();
+
+        var run = h.Runner.RunAsync(background.Token, DownloadScope.Subscriptions);
+        await h.WaitForStateAsync(subscription, DownloadState.Downloading);
+        Set(true);
+        await run.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.That(((await h.JobAsync(subscription)).State, h.Runner.HoldsSubscriptions), Is.EqualTo((DownloadState.Queued, true)), "its job comes back for it");
+
+        Set(false);
+        h.Engine.Scripts.Enqueue(DownloadHarness.Endless());
+        run = h.Runner.RunAsync(background.Token, DownloadScope.Subscriptions);
+        await h.WaitForStateAsync(subscription, DownloadState.Downloading);
+        Assert.That(h.Runner.HoldsSubscriptions, Is.False);
+        background.Cancel();
+        await run.WaitAsync(TimeSpan.FromSeconds(20));
+
+        void Set(bool ends)
+        {
+            if (end == "level") power.Phone.BatteryLevel = ends ? 30 : 50;
+            else if (end == "app") power.Presence.IsVisible = ends;
+            else if (ends) power.Playing.Play(1);
+            else power.Playing.Pause();
+        }
+    }
+
+    [Test]
+    public async Task TheExecutorOfTheOwnerLeavesASubscriptionToItsOwnJobWhileTheCalmIsAway()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var power = new PowerRig();
+        power.Presence.IsVisible = true;
+        h.BuildRunner(calm: power.Calm);
+        var owner = await h.EnqueueTrackAsync("o1", "Своё");
+        h.Engine.Scripts.Enqueue(DownloadHarness.Endless());
+        using var user = new CancellationTokenSource();
+        var run = h.Runner.RunAsync(user.Token);
+        await h.WaitForStateAsync(owner, DownloadState.Downloading);
+
+        var subscription = await SubscribeAsync(h);
+        h.Work.AutomaticScheduled.Clear();
+        await h.Coordinator.ScheduleAsync();
+        await Task.Delay(200);
+        var held = (await h.JobAsync(subscription)).State;
+        var scheduled = h.Work.AutomaticScheduled.Count;
+
+        h.Engine.Scripts.Enqueue(DownloadHarness.Endless());
+        power.Presence.IsVisible = false;
+        await h.WaitForStateAsync(subscription, DownloadState.Downloading);
+        var ownerGoesOn = (await h.JobAsync(owner)).State;
+        user.Cancel();
+        await run.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(held, Is.EqualTo(DownloadState.Queued));
+            Assert.That(scheduled, Is.EqualTo(1));
+            Assert.That(ownerGoesOn, Is.EqualTo(DownloadState.Downloading));
+        });
+    }
+
+    [TestCase(DownloadScope.Subscriptions)]
+    [TestCase(DownloadScope.All)]
+    public async Task AFileIsNotCheckedOnceTheCalmHasEnded(DownloadScope scope)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var power = new PowerRig();
+        power.Unplug(50);
+        h.BuildRunner(calm: power.Calm);
+        var subscription = await SubscribeAsync(h);
+
+        // Nobody is told of the end: only a look at the power finds it.
+        power.Phone.IsQuiet = true;
+        h.Engine.Scripts.Enqueue(LosesPowerAsync);
+        await h.Runner.RunAsync(default, scope).WaitAsync(TimeSpan.FromSeconds(20));
+
+        var held = await h.JobAsync(subscription);
+        Assert.That((h.Verifier.Calls, held.State, held.StopKind, h.Runner.HoldsSubscriptions), Is.EqualTo((0, DownloadState.Queued, StopKind.None, true)));
+        Assert.That(File.Exists(held.StagedFile), Is.True);
+
+        power.Phone.BatteryLevel = 50;
+        await h.Runner.RunAsync(default, scope).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.That(((await h.JobAsync(subscription)).State, h.Verifier.Calls, h.Engine.Units.Count), Is.EqualTo((DownloadState.Imported, 1, 1)), "the file was here");
+
+        async IAsyncEnumerable<EngineEvent> LosesPowerAsync(DownloadUnit unit, string root, [EnumeratorCancellation] CancellationToken token)
+        {
+            await foreach (var item in FakeEngine.DownloadAll(unit, root, "251", token))
+            {
+                if (item is ItemFinished)
+                    power.Phone.BatteryLevel = 30;
+                yield return item;
+            }
+        }
+    }
+
+    [Test]
+    public async Task TheExtractorIsNotStartedOnceTheCalmHasEnded()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var power = new PowerRig();
+        power.Unplug(50);
+        h.BuildRunner(calm: power.Calm);
+        var subscription = await SubscribeAsync(h);
+        power.Phone.IsQuiet = true;
+        h.Engine.PinGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var run = h.Runner.RunAsync(default, DownloadScope.Subscriptions);
+        await DownloadHarness.WaitUntilAsync(() => h.Engine.Pins == 1, "the version of the extractor");
+        power.Phone.BatteryLevel = 30;
+        h.Engine.PinGate.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.That((h.Engine.Units.Count, (await h.JobAsync(subscription)).State, h.Runner.HoldsSubscriptions), Is.EqualTo((0, DownloadState.Queued, true)));
+    }
+
+    [Test]
+    public async Task TheLocalJobLeavesAStagedSubscriptionToTheCalm()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var power = new PowerRig();
+        power.Presence.IsVisible = true;
+        h.BuildRunner(calm: power.Calm);
+        var subscription = await SubscribeAsync(h);
+        var folder = Path.Combine(h.StagingOf(subscription), subscription.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var file = Path.Combine(folder, "s1.cache.mp3");
+        AudioFiles.Tagged(file, "Подписка", "Кино", null);
+        await h.Store.UpdateAsync(subscription, j => j with { StagedFile = file, StagingPath = folder });
+
+        await h.Runner.RunAsync(default, DownloadScope.Local).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.That(((await h.JobAsync(subscription)).State, h.Verifier.Calls, h.Runner.HoldsSubscriptions), Is.EqualTo((DownloadState.Queued, 0, true)));
+
+        power.Presence.IsVisible = false;
+        await h.Runner.RunAsync(default, DownloadScope.Local).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.That(((await h.JobAsync(subscription)).State, h.Engine.Units.Count), Is.EqualTo((DownloadState.Imported, 0)));
+    }
+
+    private static async Task<long> SubscribeAsync(DownloadHarness h) => (await h.Store.EnqueueAsync(new DownloadRequest(DownloadKind.Track,
+        DownloadHarness.Item("s1", "Подписка") with { Discography = new DiscographyJob { Subscription = true } }, WifiOnly: true))).Id;
 }

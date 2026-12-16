@@ -195,7 +195,6 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Analysis.ICopyAudioAnalyzer>(s => s.GetRequiredService<Analysis.MediaCodecDecoder>());
         services.AddSingleton<PocketMusic.Core.Analysis.CopyVerifier>();
         services.AddSingleton<PocketMusic.Core.Analysis.IAnalysisConditions, Analysis.AnalysisConditions>();
-        services.AddSingleton<PocketMusic.Core.Analysis.AnalysisPreferences>();
         services.AddSingleton<PocketMusic.Core.Analysis.AnalysisStore>();
         // How the tracks sound. Another set of models is another IEmbeddingModel. The download is offered only by a build
         // with SoundModelDownload=true (build/onnxruntime.targets).
@@ -478,6 +477,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Platform.AppPresence>();
         // «Фоновые процессы»: what the app does by itself, and what the owner starts by hand.
         services.AddSingleton<PocketMusic.Core.Background.BackgroundSwitches>();
+        services.AddSingleton<IPowerStatus, AndroidPowerStatus>();
+        services.AddSingleton<PocketMusic.Core.Background.BackgroundPower>();
+        services.AddSingleton<PowerJobs>();
         services.AddSingleton<PocketMusic.Core.Background.IBackgroundRunner, OwnerJobs>();
         services.AddSingleton<PocketMusic.Core.Background.BackgroundProcesses>();
         services.AddSingleton<PocketMusic.Settings.BackgroundSettingsViewModel>();
@@ -679,7 +681,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             downloadCovers: sp.GetRequiredService<PocketMusic.Core.Metadata.CoverArt.DownloadCoverService>(),
             trackSearch: sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>(),
             startupGate: token => WaitForDownloadStartupAsync(sp, token),
-            cached: sp.GetRequiredService<NetworkTrackFiles>()));
+            cached: sp.GetRequiredService<NetworkTrackFiles>(), calm: sp.GetRequiredService<BackgroundCalm>()));
         services.AddSingleton<PocketMusic.Core.Acquisition.DownloadCoordinator>();
         services.AddSingleton<PocketMusic.Core.Acquisition.MaintenanceBatches>();
         services.AddSingleton<MaintenanceBatchScheduler>();
@@ -1098,6 +1100,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             RecapScheduler.EnsureScheduled(services.GetRequiredService<Context>(), services);
             NetworkStockScheduler.Start(services.GetRequiredService<Context>(), services);
             StartFollowChecks(services);
+            services.GetRequiredService<PowerJobs>().Start();
 
             // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.
             void Recheck(object? sender, EventArgs e) => _ = RecheckDownloadsAsync(services);
@@ -1228,7 +1231,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             try
             {
-                FollowCheckScheduler.Sync(context, external);
+                FollowCheckScheduler.Sync(context, external, services.GetRequiredService<PowerJobs>());
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -1245,7 +1248,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             try
             {
-                QualityReplacementJobs.Sync(context, external);
+                QualityReplacementJobs.Sync(context, external, services.GetRequiredService<PowerJobs>());
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {

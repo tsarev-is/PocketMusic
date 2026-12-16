@@ -5,7 +5,7 @@ using PocketMusic.Core.Upgrades;
 namespace PocketMusic.Core.Acquisition.WishlistRecheck;
 
 /// <summary>
-/// The conditions of a pass: those of the upgrades (charging, a network without a tariff, the folder, the heat), the night, and the silence
+/// The conditions of a pass: those of the upgrades (the power, a network without a tariff, the folder, the heat), the night, and the silence
 /// of the player for 15 minutes.
 /// </summary>
 /// <param name="phone">

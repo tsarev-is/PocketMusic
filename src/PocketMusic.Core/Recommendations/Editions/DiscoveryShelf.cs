@@ -523,7 +523,7 @@ public sealed partial class DiscoveryShelf
         // Asked right before every request: the night may have ended, or the phone left the Wi-Fi, since the last one.
         internal void Check()
         {
-            Token.ThrowIfCancellationRequested();
+            ScheduledRun.Check(Token);
             if (_shelf._playing is { IsPlaying: true })
             {
                 throw new PlaybackDeferredException();

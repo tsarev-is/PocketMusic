@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using PocketMusic.Core.Background;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Analysis;
@@ -14,10 +14,6 @@ public interface IAnalysisConditions
     /// </summary>
     bool CanRead { get; }
     /// <summary>
-    /// Whether the phone is currently charging.
-    /// </summary>
-    bool Charging { get; }
-    /// <summary>
     /// Whether the thermal status or headroom requires analysis to pause.
     /// </summary>
     bool Hot { get; }
@@ -25,29 +21,6 @@ public interface IAnalysisConditions
     /// Whether audio playback is active.
     /// </summary>
     bool Playing { get; }
-}
-
-/// <summary>
-/// Persists the collection analysis charging policy.
-/// </summary>
-public sealed class AnalysisPreferences(IAppSettings settings)
-{
-    /// <summary>
-    /// Raised when the charging policy changes.
-    /// </summary>
-    public event Action? Changed;
-    /// <summary>
-    /// Whether collection jobs must run on external power.
-    /// </summary>
-    public bool OnlyCharging
-    {
-        get => settings.Get("analysis.charging") != "off";
-        set
-        {
-            settings.Set("analysis.charging", value ? "on" : "off");
-            Changed?.Invoke();
-        }
-    }
 }
 
 /// <summary>
@@ -59,13 +32,20 @@ internal sealed class AnalysisEnvironmentException(string message, Exception cau
 /// Serializes decodes and persists each file outcome before advancing the portion.
 /// </summary>
 public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, IAnalysisConditions device,
-    AnalysisPreferences preferences, TimeProvider time, ILogger<AnalysisWork> logger, Sound.SoundAnalysis? sound = null)
+    BackgroundCalm calm, TimeProvider time, ILogger<AnalysisWork> logger, Sound.SoundAnalysis? sound = null)
 {
     private readonly SemaphoreSlim _decoder = new(1, 1);
     private readonly Queue<double> _durations = new();
 
     internal static readonly TimeSpan ThermalRetry = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long the collection waits for the power, or for the owner to leave the phone. The end of that brings the work back sooner while the app lives.
+    /// </summary>
+    internal static readonly TimeSpan CalmRetry = TimeSpan.FromMinutes(30);
+
     private volatile bool _slow;
+
     /// <summary>
     /// Whether representative decode times exceed the playback budget while music is playing.
     /// </summary>
@@ -87,7 +67,8 @@ public sealed class AnalysisWork(AnalysisStore store, IAudioAnalyzer analyzer, I
             {
                 token.ThrowIfCancellationRequested();
                 if (device.Hot) return ThermalRetry;
-                if (!device.CanRead || (!priority && preferences.OnlyCharging && !device.Charging && !OwnerRun.IsAsked)) return TimeSpan.FromMinutes(1);
+                if (!device.CanRead) return TimeSpan.FromMinutes(1);
+                if (!priority && !calm.MayWork) return CalmRetry;
                 if (WaitingForPause) break;
                 if (time.GetElapsedTime(start) >= TimeSpan.FromMinutes(4)) break;
 

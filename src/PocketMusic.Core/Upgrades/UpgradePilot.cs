@@ -213,7 +213,7 @@ public sealed class UpgradePilot
     }
 
     /// <summary>
-    /// Gives the consent to the pilot; the work starts when the phone charges on an unmetered network.
+    /// Gives the consent to the pilot; the work starts when the phone has the power and is on an unmetered Wi-Fi.
     /// </summary>
     /// <returns>
     /// A task that completes when the consent is saved.

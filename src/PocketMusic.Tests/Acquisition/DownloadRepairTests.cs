@@ -253,7 +253,7 @@ public sealed class DownloadRepairTests
             },
         };
         var device = new AnalysisWorkTests.Device { CanRead = true, Charging = true };
-        var worker = new AnalysisWork(store, decoder, device, new(new MemorySettings()),
+        var worker = new AnalysisWork(store, decoder, device, device.Power.Calm,
             h.Library.Time, h.Library.Log.For<AnalysisWork>());
         await worker.RunAsync(priority: false, default);
         Assert.That(await store.ProgressAsync(), Is.EqualTo((1L, 1L)));

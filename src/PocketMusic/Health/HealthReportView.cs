@@ -516,7 +516,7 @@ public sealed class HealthReportView : UserControl
     private const int Large = 100_000;
 
     private static string[] AnalysisReserves() =>
-        new string?[] { null, HealthTexts.WaitingAccess, HealthTexts.WaitingCool, HealthTexts.WaitingCharge, HealthTexts.WaitingPause }
+        new string?[] { null, HealthTexts.WaitingAccess, HealthTexts.WaitingCool, HealthTexts.WaitingCharge, HealthTexts.WaitingUse, HealthTexts.WaitingPause }
             .Select(reason => HealthTexts.Analysis(Large, Large, reason)).ToArray();
 
     // The few longest texts of each place of a row: the width of the letters differs, so not only the very longest.

@@ -137,7 +137,7 @@ public sealed class FollowCheck(ArtistFollows follows, LibraryDbWriter writer, M
             """, r => (Id: r.GetInt64(0), Mbid: r.GetStringOrNull(1), FollowedAt: r.GetInt64OrNull(2)), ("@due", due))).ConfigureAwait(false);
         foreach (var artist in artists)
         {
-            token.ThrowIfCancellationRequested();
+            ScheduledRun.Check(token);
             if (playing?.IsPlaying == true || network is { IsUnmetered: false })
                 return FollowCheckOutcome.Deferred;
             if (artist.Mbid is not { } mbid)

@@ -26,7 +26,7 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     InstalledVersion version, SnackbarQueue messages, LibraryEvents library, TimeProvider clock,
     ILogger<SettingsViewModel> logger, Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
     Core.Sources.Bandcamp.BandcampClient? bandcamp = null, Core.Preview.PreviewController? preview = null, INetworkStatus? network = null,
-    Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null,
+    Core.Analysis.AnalysisStore? analysis = null,
     CoverPolicy? covers = null, ExternalServices? externalServices = null, Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null,
     IAppSettings? appSettings = null, RecommendationSettingsViewModel? recommendations = null, EqualizerViewModel? equalizer = null,
     CarModeController? carMode = null, Core.Podcasts.PodcastDownloads? podcasts = null,
@@ -248,19 +248,6 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
         SourceFailure.Broken => Strings.Settings_BandcampBroken,
         _ => bandcamp?.HasOutcome == true ? Strings.Settings_BandcampWorks : Strings.Settings_BandcampNoOperations,
     };
-
-    /// <summary>
-    /// Whether background collection analysis requires external power.
-    /// </summary>
-    public bool AnalysisOnlyCharging
-    {
-        get => analysisPreferences?.OnlyCharging ?? true;
-        set
-        {
-            if (analysisPreferences != null) analysisPreferences.OnlyCharging = value;
-            OnPropertyChanged();
-        }
-    }
 
     /// <summary>
     /// Localized file counts while analysis is incomplete.

@@ -1,8 +1,8 @@
 namespace PocketMusic.Core.Metadata;
 
 /// <summary>
-/// An automatic request was not sent because music started to play: the time of a request must not tell what is being listened to.
-/// The step that asked waits for the next portion after playback stops.
+/// An automatic request was not sent because music started to play: the time of a request must not tell what is being listened to. The same holds
+/// for a job of the schedule that may not go on (<see cref="Background.ScheduledRun"/>). The step that asked waits for the next portion.
 /// </summary>
 public sealed class PlaybackDeferredException : Exception
 {
@@ -10,7 +10,7 @@ public sealed class PlaybackDeferredException : Exception
     /// Creates the exception.
     /// </summary>
     public PlaybackDeferredException()
-        : base("Music plays: the automatic request waits until it stops.")
+        : base("The automatic request waits: music plays, or its job may not go on now.")
     {
     }
 

@@ -86,7 +86,7 @@ public sealed class AcoustIdTests
 
     private AnalysisJobQueue Jobs(AnalysisWorkTests.Device device, AnalysisWorkTests.Decoder decoder)
     {
-        var analysis = new AnalysisWork(_analysis, decoder, device, new(new MemorySettings()), _library.Time, NullLogger<AnalysisWork>.Instance);
+        var analysis = new AnalysisWork(_analysis, decoder, device, device.Power.Calm, _library.Time, NullLogger<AnalysisWork>.Instance);
         return new(analysis, _analysis, _work, device);
     }
 

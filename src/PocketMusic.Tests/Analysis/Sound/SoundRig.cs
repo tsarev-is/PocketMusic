@@ -24,7 +24,6 @@ internal sealed class SoundRig : IAsyncDisposable, ISoundDecoder, IEmbeddingMode
         Installer = server.Installer();
         Analysis = new(library.Writer, library.Time, library.Events);
         Store = new(library.Writer, library.Time, library.Events);
-        Preferences = new(new MemorySettings());
         Plain.Measure = _ => AnalysisWorkTests.Measure();
         Restart();
         library.Events.SoundChanged += tracks => Announced.AddRange(tracks);
@@ -43,7 +42,6 @@ internal sealed class SoundRig : IAsyncDisposable, ISoundDecoder, IEmbeddingMode
     internal SoundModelInstaller Installer { get; }
     internal AnalysisStore Analysis { get; }
     internal SoundStore Store { get; }
-    internal AnalysisPreferences Preferences { get; }
     internal AnalysisWorkTests.Device Device { get; } = new() { CanRead = true, Charging = true };
     internal AnalysisWorkTests.Decoder Plain { get; } = new();
     internal AnalysisWork Work { get; private set; } = null!;
@@ -81,8 +79,8 @@ internal sealed class SoundRig : IAsyncDisposable, ISoundDecoder, IEmbeddingMode
     internal void Restart()
     {
         var sound = new SoundAnalysis(this, Installer, Store, this, NullLogger<SoundAnalysis>.Instance);
-        Work = new(Analysis, Plain, Device, Preferences, Library.Time, NullLogger<AnalysisWork>.Instance, sound);
-        Sound = new(sound, Store, Work, Device, Preferences, Library.Time, NullLogger<SoundWork>.Instance);
+        Work = new(Analysis, Plain, Device, Device.Power.Calm, Library.Time, NullLogger<AnalysisWork>.Instance, sound);
+        Sound = new(sound, Store, Work, Device, Device.Power.Calm, Library.Time, NullLogger<SoundWork>.Instance);
         Queue = new(Work, Analysis, null!, Device, sound: Sound);
     }
 

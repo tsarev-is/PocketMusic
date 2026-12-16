@@ -45,6 +45,8 @@ public sealed class OutboundBoundary(OutboundJournal journal, ExternalServices s
         // Work under a consent starts no process while music plays either; an HTTP request is asked once more right before it leaves.
         if (intent.GrantEpoch is not null)
             PlaybackDeferredException.ThrowIfHeld(intent.MayDispatch);
+        // A job of the schedule asks nothing more once the phone has no power left for it, or the owner needs the phone.
+        PlaybackDeferredException.ThrowIfHeld(static () => Background.ScheduledRun.MayGoOn);
         // Automatic work carries its conditions to every request it makes, also to those it makes through the actions of the owner.
         if (OutboundIntent.CurrentAutomatic is { } automatic)
         {

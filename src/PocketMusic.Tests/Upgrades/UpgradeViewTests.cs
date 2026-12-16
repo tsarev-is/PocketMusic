@@ -184,7 +184,7 @@ public sealed class UpgradeViewTests
             var sheet = window.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "QualityReplaceSheet")
                 .GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text ?? "").ToList();
             Assert.That(sheet, Does.Contain(AlbumQualityTexts.ReplaceDownloads).And.Contain(AlbumQualityTexts.ReplaceKept)
-                .And.Contain("Только на Wi-Fi без тарификации, пока телефон заряжается и им не пользуются, не больше 20 треков и 250 МБ в день."));
+                .And.Contain("Только на Wi-Fi без тарификации, пока телефоном не пользуются, не больше 20 треков и 250 МБ в день. Телефон на зарядке, либо заряд больше 30 %, энергосбережение выключено и включено «Работать от батареи»."));
             Assert.That(rig.Services.QualityReplacement.Enabled, Is.False, "nothing before the answer");
 
             Press(window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "QualityReplaceAccept" && button.IsEffectivelyEnabled));

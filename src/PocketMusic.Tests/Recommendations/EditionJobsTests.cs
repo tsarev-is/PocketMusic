@@ -81,6 +81,40 @@ public sealed class EditionJobsTests
     }
 
     [Test]
+    public void AnotherTimeZoneMovesANightThatIsMinutesAway()
+    {
+        _clock.SetUtcNow(Utc(2, 3).AddMinutes(-10));
+        _clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("west", TimeSpan.FromHours(-5), "west", "west"));
+        _jobs.Arm(network: true);
+
+        Assert.That(_table.Armed.Select(j => j.At), Is.All.EqualTo(Utc(2, 8)), "ten in the evening there is no night");
+
+        // One that has come due waits for the power and stays where it is.
+        _clock.SetUtcNow(Utc(2, 9));
+        _jobs.Arm(network: true);
+        Assert.That(_table.Armed.Select(j => j.At), Is.All.EqualTo(Utc(2, 8)));
+    }
+
+    [Test]
+    public void AnotherTimeZoneMovesTheMidnightOfTheShelf()
+    {
+        var jobs = new EditionJobs(_table, AllIds, _clock);
+        jobs.Arm(network: true, shelf: true);
+        _clock.SetUtcNow(Utc(1, 23));
+        _clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("west", TimeSpan.FromHours(-5), "west", "west"));
+        jobs.Arm(network: true, shelf: true);
+        Assert.That((At(EditionJobKind.ShelfCharging), At(EditionJobKind.ShelfIdle)), Is.EqualTo((Utc(2, 5), Utc(2, 5))), "the old midnight is seven in the evening there");
+
+        // A search that goes on the same night stays where it is.
+        _clock.SetUtcNow(Utc(2, 6));
+        var id = _table.Jobs.First(j => j.Value.Kind == EditionJobKind.ShelfCharging).Key;
+        jobs.Ended(id, made: false, network: true, shelf: true);
+        _table.Jobs.Remove(id);
+        jobs.Arm(network: true, shelf: true);
+        Assert.That(At(EditionJobKind.ShelfCharging), Is.EqualTo(Utc(2, 6) + EditionJobs.GoOn));
+    }
+
+    [Test]
     public void WithoutAPermissionToAskThereIsNoNetworkJob()
     {
         _jobs.Arm(network: false);

@@ -46,7 +46,7 @@ public sealed class SettingsPagesTests
         {
             (new SettingsStorageRef(), typeof(StorageSettingsView),
                 [Strings.SettingsTrash, Strings.SettingsCache, NetworkTrackTexts.Cache, Strings.Podcasts_Downloads, Strings.Podcasts_DeletePlayed, Strings.Podcasts_DeleteDownloads,
-                    Strings.CoverStorageTitle, Strings.AnalysisCharging, Strings.SettingsCollectionFolder, Strings.ScopedAccessTitle]),
+                    Strings.CoverStorageTitle, Strings.SettingsCollectionFolder, Strings.ScopedAccessTitle]),
             (new SettingsPlaybackRef(), typeof(SoundSettingsView),
                 [Strings.Equalizer_Title, Strings.SettingsLoudness, Strings.SettingsPreamp, Strings.Crossfade_Title, Strings.Crossfade_Smooth, Strings.Crossfade_SoftFades]),
             (new SettingsSourcesRef(), typeof(SourcesSettingsView), ["YouTube", "SoundCloud", "Bandcamp", "Soulseek", Strings.Settings_AlbumPriority, Strings.ExtractorTitle]),

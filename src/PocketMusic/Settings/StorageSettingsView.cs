@@ -16,7 +16,7 @@ namespace PocketMusic.Settings;
 /// </summary>
 internal sealed class StorageSettingsView : SettingsPageView
 {
-    private readonly SettingsRow _folderAccess, _cache, _covers, _trash, _charging;
+    private readonly SettingsRow _folderAccess, _cache, _covers, _trash;
     private readonly Button _clearCache;
     private readonly TextBlock _analysisProgress;
     private readonly ProgressIndicator _coverProgress = new() { Name = "CoverRefreshProgress", ShowsLabel = false };
@@ -44,7 +44,6 @@ internal sealed class StorageSettingsView : SettingsPageView
             Name = "CoverStorageRow", PlaceValueBelowLabel = true,
         };
         _covers.FocusTarget.Name = "RefreshCovers";
-        _charging = Toggle(Strings.AnalysisCharging, () => model.AnalysisOnlyCharging = !model.AnalysisOnlyCharging);
         _analysisProgress = SettingsLayout.Text(string.Empty);
         _analysisProgress.Margin = new Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 8);
         _coverProgress.Margin = new Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 8);
@@ -62,7 +61,7 @@ internal sealed class StorageSettingsView : SettingsPageView
             children.AddRange([SettingsLayout.SectionHeading(Strings.Podcasts_Title), new SettingsCard(PodcastStorage.Section(podcasts))]);
         children.AddRange([
             SettingsLayout.SectionHeading(Strings.Settings_CoversAndAnalysis),
-            new SettingsCard(_covers, _coverProgress, _charging, _analysisProgress),
+            new SettingsCard(_covers, _coverProgress, _analysisProgress),
             new SettingsCard(LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder), _folderAccess),
         ]);
         Content = SettingsLayout.CardPage(Strings.Settings_PhoneMusic, children.ToArray());
@@ -97,7 +96,6 @@ internal sealed class StorageSettingsView : SettingsPageView
         if (Model.RefreshingCovers)
             _coverProgress.ReportFraction(Strings.CoverStorageTitle, Model.CoverProgress is { Total: > 0 } value ? (double)value.Done / value.Total : null);
 
-        _charging.IsOn = Model.AnalysisOnlyCharging;
         _analysisProgress.Text = Model.AnalysisProgress;
         _analysisProgress.IsVisible = Model.AnalysisProgress is not null;
         AutomationProperties.SetName(_analysisProgress, Model.AnalysisProgress ?? string.Empty);

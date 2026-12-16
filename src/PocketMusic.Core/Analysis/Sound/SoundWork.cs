@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using PocketMusic.Core.Background;
+using PocketMusic.Core.NetworkTracks;
 
 namespace PocketMusic.Core.Analysis.Sound;
 
@@ -7,7 +7,7 @@ namespace PocketMusic.Core.Analysis.Sound;
 /// Hears the recordings the audio analyzer was done with before a model came: the collection on the day of the installation, and all of it again
 /// after a new version of the models. It keeps the conditions of the analysis of the collection and shares its decoder.
 /// </summary>
-internal sealed class SoundWork(SoundAnalysis sound, SoundStore store, AnalysisWork analysis, IAnalysisConditions device, AnalysisPreferences preferences,
+internal sealed class SoundWork(SoundAnalysis sound, SoundStore store, AnalysisWork analysis, IAnalysisConditions device, BackgroundCalm calm,
     TimeProvider time, ILogger<SoundWork> logger)
 {
     private const int PortionSize = 25;
@@ -67,7 +67,7 @@ internal sealed class SoundWork(SoundAnalysis sound, SoundStore store, AnalysisW
     }
 
     private TimeSpan? Conditions() => device.Hot ? AnalysisWork.ThermalRetry
-        : !device.CanRead || preferences.OnlyCharging && !device.Charging && !OwnerRun.IsAsked ? TimeSpan.FromMinutes(1) : null;
+        : !device.CanRead ? TimeSpan.FromMinutes(1) : !calm.MayWork ? AnalysisWork.CalmRetry : null;
 
     private async Task<TimeSpan?> DescribeAsync(SoundAnalysis.Portion portion, SoundJob job, CancellationToken stop)
     {

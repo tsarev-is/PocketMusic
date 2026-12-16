@@ -5,7 +5,8 @@ using PocketMusic.Core.Platform;
 namespace PocketMusic.Core.NetworkTracks;
 
 /// <summary>
-/// The moments that belong to nobody: the app is not on the screen, no music plays and the network costs nothing. Only then music is received ahead.
+/// The moments that belong to nobody: the app is not on the screen, no music plays, the network costs nothing and the phone has the power. Only then
+/// music is received ahead.
 /// </summary>
 /// <param name="presence">
 /// Whether the app is on the screen.
@@ -16,7 +17,10 @@ namespace PocketMusic.Core.NetworkTracks;
 /// <param name="network">
 /// The network.
 /// </param>
-public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing, INetworkStatus network)
+/// <param name="power">
+/// The charger and the battery; without it the phone counts as charging.
+/// </param>
+public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing, INetworkStatus network, BackgroundPower? power = null)
 {
     /// <summary>
     /// Whether it is such a moment.
@@ -29,8 +33,53 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
     /// </summary>
     public bool IsTariffFreeCalm => Is(OwnerRun.IsAsked, tariffFree: true);
 
+    /// <summary>
+    /// Whether the phone has the power for work nobody waits for, or the owner has asked for it.
+    /// </summary>
+    public bool HasPower => OwnerRun.IsAsked || power?.Allows != false;
+
+    /// <summary>
+    /// Whether a job of the schedule may work, with or without the network: the phone has the power, the app is not on the screen and no music plays.
+    /// </summary>
+    public bool MayWork => Works(OwnerRun.IsAsked);
+
+    /// <summary>
+    /// Follows <see cref="MayWork"/> for one job of the schedule.
+    /// </summary>
+    /// <param name="token">
+    /// Ends the work for another reason.
+    /// </param>
+    /// <returns>
+    /// The watch; its token is cancelled as soon as the job may not work any more.
+    /// </returns>
+    public ConditionWatch FollowWork(CancellationToken token)
+    {
+        // The changes are told from other flows.
+        var asked = OwnerRun.IsAsked;
+        IDisposable? changes = null;
+        return new ConditionWatch(() => Works(asked), look => changes = FollowChanges(look), _ => changes!.Dispose(), token);
+    }
+
+    /// <summary>
+    /// Hears every change that may begin or end the calm.
+    /// </summary>
+    /// <param name="look">
+    /// Called from any thread.
+    /// </param>
+    /// <returns>
+    /// Ends the hearing.
+    /// </returns>
+    internal IDisposable FollowChanges(Action look)
+    {
+        var changes = new Changes(this, look);
+        Subscribe(look, changes.OnEvent);
+        return changes;
+    }
+
+    private bool Works(bool asked) => asked || !presence.IsVisible && !playing.IsPlaying && power?.Allows != false;
+
     // The owner who starts the work by hand looks at the app at that moment.
-    private bool Is(bool asked, bool tariffFree) => (asked || !presence.IsVisible) && !playing.IsPlaying && network is { IsConnected: true, IsUnmetered: true } &&
+    private bool Is(bool asked, bool tariffFree) => (asked || !presence.IsVisible && power?.Allows != false) && !playing.IsPlaying && network is { IsConnected: true, IsUnmetered: true } &&
         (!tariffFree || network.IsTariffFree);
 
     /// <summary>
@@ -108,11 +157,22 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
         }
     }
 
+    private sealed class Changes(BackgroundCalm calm, Action look) : IDisposable
+    {
+        internal void OnEvent(object? sender, EventArgs e) => look();
+
+        public void Dispose() => calm.Unsubscribe(look, OnEvent);
+    }
+
     private void Subscribe(Action look, EventHandler handler)
     {
         presence.Changed += look;
         playing.Changed += handler;
         network.Changed += handler;
+        if (power is not null)
+        {
+            power.Changed += look;
+        }
     }
 
     private void Unsubscribe(Action look, EventHandler handler)
@@ -120,5 +180,9 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
         presence.Changed -= look;
         playing.Changed -= handler;
         network.Changed -= handler;
+        if (power is not null)
+        {
+            power.Changed -= look;
+        }
     }
 }

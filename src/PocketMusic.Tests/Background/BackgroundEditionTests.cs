@@ -1,3 +1,4 @@
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Tests.Recommendations;
@@ -39,6 +40,44 @@ public sealed class BackgroundEditionTests
 
         var after = (await rig.ShownAsync(EditionCatalog.Mix, 1))!;
         Assert.That((after.Id, after.Rows.Count), Is.EqualTo((before.Id, before.Rows.Count)));
+    }
+
+    [Test]
+    public async Task AListTheEndOfThePowerPrecedesIsNotMade()
+    {
+        await using var rig = await CreateAsync();
+        var mix = (await rig.MakeAsync(EditionCatalog.Mix, 1))!;
+        rig.At(3, 4, 12);
+        var power = new PowerRig();
+        power.Unplug(50);
+        using (var run = power.Calm.FollowWork(default))
+        using (ScheduledRun.Begin(() => run.Holds))
+        {
+            power.Phone.IsQuiet = true;
+            power.Phone.BatteryLevel = 30;
+            Assert.CatchAsync<OperationCanceledException>(() => rig.Service.RunDueAsync(ahead: false, run.Token));
+        }
+
+        Assert.That((await rig.ShownAsync(EditionCatalog.Mix, 1))!.Id, Is.EqualTo(mix.Id));
+        Assert.That(await rig.Service.RunDueAsync(ahead: false), Is.Positive, "the next run makes it");
+        Assert.That((await rig.ShownAsync(EditionCatalog.Mix, 1))!.Id, Is.Not.EqualTo(mix.Id));
+    }
+
+    [Test]
+    public async Task OnlyAMissedMorningIsToBeCaughtUp()
+    {
+        await using var rig = await CreateAsync();
+        await rig.MakeAsync(EditionCatalog.Mix, 1);
+        await rig.Service.RunDueAsync(ahead: false);
+        Assert.That(await rig.Service.IsDueAsync(), Is.False);
+
+        rig.At(3, 4, 12);
+        Assert.That(await rig.Service.IsDueAsync(), Is.True);
+        rig.Switches.Editions = false;
+        Assert.That(await rig.Service.IsDueAsync(), Is.False);
+        rig.Switches.Editions = true;
+        await rig.Service.RunDueAsync(ahead: false);
+        Assert.That(await rig.Service.IsDueAsync(), Is.False);
     }
 
     [Test]

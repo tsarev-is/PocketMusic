@@ -20,6 +20,26 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
     // The system stops a job after about ten minutes.
     private static readonly TimeSpan AskedPortion = TimeSpan.FromMinutes(8);
 
+    private static readonly TimeSpan From = TimeSpan.FromHours(2);
+    private static readonly TimeSpan To = TimeSpan.FromHours(5);
+
+    private static bool IsNight(TimeSpan now) => now >= From && now < To;
+
+    /// <summary>
+    /// The wait until the podcasts may be refreshed at night.
+    /// </summary>
+    /// <param name="now">
+    /// The local time.
+    /// </param>
+    /// <param name="completed">
+    /// Whether the refresh of this night is over.
+    /// </param>
+    /// <returns>
+    /// The wait; zero while the night lasts.
+    /// </returns>
+    public static TimeSpan UntilNight(DateTime now, bool completed) => IsNight(now.TimeOfDay) && !completed ? TimeSpan.Zero
+        : (now.TimeOfDay < From ? now.Date : now.Date.AddDays(1)) + From - now;
+
     public async Task SubscribeAsync(string link, CancellationToken token = default)
     {
         var address = PodcastHttp.Address(link.Trim()) ?? throw new InvalidDataException();
@@ -37,7 +57,8 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
 
     public Task<bool> RefreshAsync(bool force, CancellationToken token = default) => RefreshAsync(force, null, token);
 
-    private async Task<bool> RefreshAsync(bool force, Func<bool>? night, CancellationToken token, HashSet<Uri>? urls = null)
+    private async Task<bool> RefreshAsync(bool force, Func<bool>? night, CancellationToken token, HashSet<Uri>? urls = null,
+        long? since = null)
     {
         await _pass.WaitAsync(token).ConfigureAwait(false);
         try
@@ -47,6 +68,7 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
                 return false;
             var shows = await store.ShowsAsync(token).ConfigureAwait(false);
             var results = await Task.WhenAll(shows.Where(s => urls is null || urls.Contains(s.Feed))
+                .Where(s => since is null || s.LastFailed || s.Refreshed < since)
                 .Where(s => force || s.LastFailed || s.Refreshed == 0 || store.Now - s.Refreshed > 3600000).Select(UpdateAsync))
                 .ConfigureAwait(false);
             return results.All(ok => ok);
@@ -146,17 +168,42 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
         }
     }
 
-    public async Task NightAsync(IPlayingTracks playing, Func<bool> conditions, CancellationToken token)
+    /// <summary>
+    /// Refreshes the podcasts and downloads their new episodes at night, as long as the conditions hold.
+    /// </summary>
+    /// <param name="playing">
+    /// The player: no request is made while it plays.
+    /// </param>
+    /// <param name="conditions">
+    /// Reads the power and the network.
+    /// </param>
+    /// <param name="token">
+    /// Stops the pass.
+    /// </param>
+    /// <returns>
+    /// Whether the pass met the end of its conditions and has to go on this night. The owner who asks for it and a night that is over leave nothing.
+    /// </returns>
+    public async Task<bool> NightAsync(IPlayingTracks playing, Func<bool> conditions, CancellationToken token)
     {
         bool Allowed() => services.Podcasts.Enabled && services.PodcastNightRefresh.Enabled;
         // The changes of the player are told from other flows.
         var asked = OwnerRun.IsAsked;
-        bool CanRun() => Allowed() && (asked || time.GetLocalNow().Hour is >= 2 and < 5) && conditions() && !playing.IsPlaying;
+        bool IsOpen() => Allowed() && (asked || IsNight(time.GetLocalNow().TimeOfDay));
+        // Whoever reads the end of the conditions gives its feed or episode up: the pass is not over, even when they come back at once.
+        var isCut = false;
+        bool CanRun()
+        {
+            if (IsOpen() && conditions() && !playing.IsPlaying)
+                return true;
+            Volatile.Write(ref isCut, true);
+            return false;
+        }
+        bool GoesOn() => Volatile.Read(ref isCut) && !asked && IsOpen();
         if (!CanRun())
-            return;
-        var left = asked ? AskedPortion : TimeSpan.FromHours(5) - time.GetLocalNow().TimeOfDay;
+            return GoesOn();
+        var left = asked ? AskedPortion : To - time.GetLocalNow().TimeOfDay;
         if (left <= TimeSpan.Zero)
-            return;
+            return false;
         using var end = new CancellationTokenSource(left, time);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, end.Token);
         void Changed(object? sender, EventArgs args)
@@ -168,12 +215,15 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
         try
         {
             using var scope = OutboundIntent.BeginAutomatic(new AutomaticWork(Allowed, CanRun));
-            await RefreshAsync(true, CanRun, stop.Token).ConfigureAwait(false);
+            // A night that was interrupted goes on with the feeds it has not come to. The owner who asks now gets all of them.
+            var since = asked ? (long?)null : new DateTimeOffset(time.GetLocalNow().Date + From, time.GetLocalNow().Offset).ToUnixTimeMilliseconds();
+            await RefreshAsync(true, CanRun, stop.Token, since: since).ConfigureAwait(false);
             if (CanRun())
                 await downloads.RunNightAsync(DateOnly.FromDateTime(time.GetLocalNow().Date).DayNumber, CanRun, stop.Token)
                     .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         finally { playing.Changed -= Changed; }
+        return GoesOn();
     }
 }

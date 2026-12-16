@@ -7,6 +7,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Tests.DataSafety;
+using PocketMusic.Tests.Background;
 using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.Analysis;
@@ -50,7 +51,6 @@ public sealed class CopyVerificationStorageTests
     {
         public bool CanRead => true;
         public bool Playing => false;
-        public bool Charging => true;
         public bool Hot => false;
     }
 
@@ -147,7 +147,7 @@ public sealed class CopyVerificationStorageTests
         var store = new AnalysisStore(library.Writer, library.Time, library.Events);
         Assert.That((await store.PendingAsync(false, 25)).Any(job => job.Id == original.FileId && job.TransitionsOnly), Is.True);
         decoder.Shift = 2000;
-        var work = new AnalysisWork(store, decoder, new Conditions(), new(new MemorySettings()), library.Time, NullLogger<AnalysisWork>.Instance);
+        var work = new AnalysisWork(store, decoder, new Conditions(), new PowerRig().Calm, library.Time, NullLogger<AnalysisWork>.Instance);
         await work.RunAsync(false, default);
         Assert.That(catalogue.GetTracks([track])[track].Transition?.AudibleStartMs, Is.EqualTo(2000));
     }

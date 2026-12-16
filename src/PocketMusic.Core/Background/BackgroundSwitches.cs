@@ -3,7 +3,7 @@ using PocketMusic.Core.Platform;
 namespace PocketMusic.Core.Background;
 
 /// <summary>
-/// The switches of «Фоновые процессы» for the work that has no consent or setting of its own. Both are on until the owner decides otherwise.
+/// The switches of «Фоновые процессы» for the work that has no consent or setting of its own. All are on until the owner decides otherwise.
 /// </summary>
 /// <param name="settings">
 /// Where they are kept.
@@ -12,6 +12,7 @@ public sealed class BackgroundSwitches(IAppSettings settings)
 {
     internal const string EditionsKey = "background.editions";
     internal const string AnalysisKey = "background.analysis";
+    internal const string BatteryKey = "background.battery";
 
     /// <summary>
     /// Raised when a switch has changed.
@@ -37,6 +38,15 @@ public sealed class BackgroundSwitches(IAppSettings settings)
     }
 
     /// <summary>
+    /// Whether the work goes on without a charger while the battery has enough charge (<see cref="BackgroundPower"/>).
+    /// </summary>
+    public bool OnBattery
+    {
+        get => Read(BatteryKey);
+        set => Write(BatteryKey, value);
+    }
+
+    /// <summary>
     /// Follows a switch for one piece of work.
     /// </summary>
     /// <param name="isOn">
@@ -48,7 +58,7 @@ public sealed class BackgroundSwitches(IAppSettings settings)
     /// <returns>
     /// The watch; its token is cancelled as soon as the switch is off.
     /// </returns>
-    public Watch Follow(Func<bool> isOn, CancellationToken token) => new(this, isOn, token);
+    public ConditionWatch Follow(Func<bool> isOn, CancellationToken token) => new(isOn, look => Changed += look, look => Changed -= look, token);
 
     private bool Read(string key) => settings.Get(key) != "off";
 
@@ -61,53 +71,5 @@ public sealed class BackgroundSwitches(IAppSettings settings)
 
         settings.Set(key, value ? "on" : "off");
         Changed?.Invoke();
-    }
-
-    /// <summary>
-    /// The switch during one piece of work.
-    /// </summary>
-    public sealed class Watch : IDisposable
-    {
-        private readonly BackgroundSwitches _switches;
-        private readonly Func<bool> _isOn;
-        private readonly CancellationTokenSource _stop;
-
-        internal Watch(BackgroundSwitches switches, Func<bool> isOn, CancellationToken token)
-        {
-            (_switches, _isOn) = (switches, isOn);
-            _stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-            switches.Changed += Look;
-            Look();
-        }
-
-        /// <summary>
-        /// Cancelled when the switch is off.
-        /// </summary>
-        public CancellationToken Token => _stop.Token;
-
-        /// <inheritdoc />
-        public void Dispose()
-        {
-            _switches.Changed -= Look;
-            _stop.Dispose();
-        }
-
-        private void Look()
-        {
-            if (_isOn())
-            {
-                return;
-            }
-
-            try
-            {
-                // Away from the caller: it is the thread of the screen.
-                _ = _stop.CancelAsync();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The work has ended at the same moment.
-            }
-        }
     }
 }

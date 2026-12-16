@@ -314,10 +314,11 @@ internal sealed class DownloadHarness : IAsyncDisposable
     /// </summary>
     public void BuildRunner(Func<CancellationToken, Task>? startupGate = null, IDownloadEngine? engine = null,
         Core.Sources.YouTube.YouTubeMusicSearch? trackSearch = null, Core.Metadata.CoverArt.DownloadCoverService? downloadCovers = null,
-        IMediaVerifier? verifier = null, Core.Analysis.DecodeGuard? decodes = null, Core.NetworkTracks.NetworkTrackFiles? cached = null)
+        IMediaVerifier? verifier = null, Core.Analysis.DecodeGuard? decodes = null, Core.NetworkTracks.NetworkTrackFiles? cached = null,
+        Core.NetworkTracks.BackgroundCalm? calm = null)
     {
         Runner = new DownloadRunner(Store, engine ?? Engine, verifier ?? Verifier, Publishing, Library.Storage, Network, Files, Safety.Directories,
-            Library.Log.For<DownloadRunner>(), Fast, startupGate, replacement: RepairPublisher(), downloadCovers: downloadCovers, trackSearch: trackSearch, cached: cached);
+            Library.Log.For<DownloadRunner>(), Fast, startupGate, replacement: RepairPublisher(), downloadCovers: downloadCovers, trackSearch: trackSearch, cached: cached, calm: calm);
         Coordinator = new DownloadCoordinator(Store, Runner, Work, Network, Library.Storage, Files, Safety.Directories, Settings,
             Library.Log.For<DownloadCoordinator>(), decodes: decodes);
     }

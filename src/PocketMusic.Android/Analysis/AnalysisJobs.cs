@@ -10,28 +10,19 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.AcoustId;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 
 namespace PocketMusic.Android.Analysis;
 
 /// <summary>
-/// Reads storage, power, playback and thermal conditions between files on the analysis worker.
+/// Reads storage, playback and thermal conditions between files on the analysis worker.
 /// </summary>
 internal sealed class AnalysisConditions(Context context, IStorageAccess storage, IPlaybackService playback, IThermalStatus thermal) : IAnalysisConditions
 {
     public bool CanRead => storage.HasCollectionAccess && storage.IsMounted;
     public bool Playing => playback.State.IsPlaying;
-    public bool Charging
-    {
-        get
-        {
-            using var filter = new IntentFilter(Intent.ActionBatteryChanged);
-            using var battery = context.RegisterReceiver(null, filter);
-            return battery?.GetIntExtra(BatteryManager.ExtraPlugged, 0) > 0;
-        }
-    }
-
     public bool Hot => (context.GetSystemService(Context.PowerService) as PowerManager)?.CurrentThermalStatus >= ThermalStatus.Moderate
         || thermal.Headroom(TimeSpan.FromSeconds(10)) >= AnalysisTuning.ThermalLimit;
 }
@@ -40,7 +31,7 @@ internal sealed class AnalysisConditions(Context context, IStorageAccess storage
 /// Schedules and runs the import (7200), collection (7201), AcoustID (7202) and sound (7203) jobs on background workers.
 /// </summary>
 internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, AnalysisStore store, Reconciler reconciler,
-    AcoustIdAccount account, LibraryEvents events, AnalysisPreferences preferences, IAnalysisConditions device,
+    AcoustIdAccount account, LibraryEvents events, BackgroundPower power, BackgroundCalm calm, IAnalysisConditions device,
     IStorageAccess storage, ExternalServices services, IPlaybackService playback, LibraryDbWriter writer,
     TimeProvider time, BackgroundNetwork network, PocketMusic.Core.Analysis.Sound.SoundModelInstaller soundModel, BackgroundSwitches switches, ILogger<AnalysisJobs> logger)
 {
@@ -70,10 +61,10 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
 
     internal void Start()
     {
-        if (context.GetSystemService(Context.PowerService) is PowerManager power)
-            power.AddThermalStatusListener(new ThermalListener(() => _ = RefreshAsync(null, default, checkCooling: true)));
+        if (context.GetSystemService(Context.PowerService) is PowerManager manager)
+            manager.AddThermalStatusListener(new ThermalListener(() => _ = RefreshAsync(null, default, checkCooling: true)));
         events.Changed += (_, _) => Refresh();
-        preferences.Changed += () => Refresh();
+        calm.FollowChanges(() => { if (calm.MayWork) Refresh(); });
         switches.Changed += () => Refresh();
         store.WorkAdded += () => Refresh();
         account.Changed += () => Refresh();
@@ -126,7 +117,11 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
                 return TimeSpan.Zero;
             }
         }
-        finally { Interlocked.Decrement(ref _running[job - Imports]); }
+        finally
+        {
+            // A refresh passes over a job that runs. One the system has stopped tells nobody its end, and what it asks for may have changed meanwhile.
+            if (Interlocked.Decrement(ref _running[job - Imports]) == 0 && token.IsCancellationRequested) Refresh();
+        }
     }
 
     // A persisted minimum-latency job remains the fallback if Android reclaims the process.
@@ -162,9 +157,10 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
                     if (pending != null) scheduler.Cancel(job);
                     continue;
                 }
-                bool resume = checkCooling && pending?.Extras.GetBoolean("thermal") == true && !device.Hot;
+                bool resume = checkCooling && pending?.Extras.GetBoolean("thermal") == true && !device.Hot
+                    || pending?.Extras.GetBoolean("calm") == true && calm.MayWork;
                 if (resume) _due.Remove(job);
-                bool charging = job is Collection or Sound && preferences.OnlyCharging;
+                bool charging = job is Collection or Sound && power.NeedsCharger;
                 long earliest = Math.Max(when.Value, _due.GetValueOrDefault(job));
                 if (!resume && finished != job && pending != null && pending.IsRequireCharging == charging &&
                     pending.Extras.GetLong("due") <= Math.Max(earliest, now)) continue;
@@ -172,6 +168,8 @@ internal sealed class AnalysisJobs(Context context, AnalysisJobQueue queue, Anal
                 using var extras = new PersistableBundle();
                 bool thermal = !resume && (finished == job ? delay == AnalysisWork.ThermalRetry : pending?.Extras.GetBoolean("thermal") == true);
                 extras.PutBoolean("thermal", thermal);
+                // The end of what the collection waits for brings it back before its time.
+                extras.PutBoolean("calm", !resume && (finished == job ? delay == AnalysisWork.CalmRetry : pending?.Extras.GetBoolean("calm") == true));
                 extras.PutLong("due", earliest);
                 using var builder = new JobInfo.Builder(job, component);
                 builder.SetExtras(extras);

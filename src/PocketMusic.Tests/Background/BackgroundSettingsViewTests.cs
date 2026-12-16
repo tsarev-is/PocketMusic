@@ -45,6 +45,22 @@ public sealed class BackgroundSettingsViewTests
     }
 
     [AvaloniaTest]
+    public void WorkOnBatteryIsOneSwitchForAllProcesses()
+    {
+        using var scene = new Scene();
+        var battery = Row(scene.Page, BackgroundTexts.Battery);
+        Assert.That((battery.IsOn, battery.Description), Is.EqualTo((true, BackgroundTexts.BatteryHint)));
+
+        Press(scene, battery);
+        Assert.That((battery.IsOn, scene.Switches.OnBattery, scene.Switches.Editions, scene.Switches.Analysis), Is.EqualTo((false, false, true, true)));
+
+        scene.Switches.OnBattery = true;
+        scene.Settle();
+        Assert.That(battery.IsOn, Is.True);
+        Assert.That(scene.Runner.Started, Is.Empty);
+    }
+
+    [AvaloniaTest]
     public void AFingerThatRestsForFiveSecondsStartsTheProcess()
     {
         using var scene = new Scene();

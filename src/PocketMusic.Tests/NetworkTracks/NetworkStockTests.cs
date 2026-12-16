@@ -8,6 +8,7 @@ using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Background;
 using PocketMusic.Tests.Metadata;
 using PocketMusic.Tests.Recommendations;
 
@@ -215,6 +216,32 @@ public sealed class NetworkStockTests
         Assert.That((await rig.RunAsync()).Wait, Is.EqualTo(NetworkStock.Busy), "the schedule still waits");
     }
 
+    [TestCase("level")]
+    [TestCase("saver")]
+    public async Task TheRunEndsBetweenTwoTracksWithThePowerAndTheNextOneGoesOn(string what)
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Power.Unplug(31);
+        rig.Cache.Filling = (_, _) =>
+        {
+            (rig.Power.Phone.BatteryLevel, rig.Power.Phone.IsSaving) = what == "level" ? (30, false) : (31, true);
+            return Task.FromResult(true);
+        };
+
+        var run = await rig.RunAsync();
+        Assert.That((run.Wait, rig.Cache.Filled.Count), Is.EqualTo((NetworkStock.Busy, 1)), "the track that has come stays");
+        Assert.That((await rig.RunAsync()).Added, Is.Zero, "nothing begins without the power");
+
+        // The charger comes, or the battery is full again and the battery saver is off.
+        rig.Power.Phone.IsCharging = what == "level";
+        (rig.Power.Phone.BatteryLevel, rig.Power.Phone.IsSaving) = what == "level" ? (30, true) : (80, false);
+        rig.Cache.Filling = (_, _) => Task.FromResult(true);
+        run = await rig.RunAsync();
+        Assert.That(run.Wait, Is.EqualTo(NetworkStock.Full));
+        Assert.That(run.Added, Is.GreaterThan(1));
+        Assert.That(rig.Cache.Filled, Is.Unique, "the first track is not received again");
+    }
+
     [TestCase("screen")]
     [TestCase("music")]
     [TestCase("mobile")]
@@ -376,7 +403,7 @@ public sealed class NetworkStockTests
             _streams = new NetworkStreamResolver(Source, tracks, editions.Taste.Network, Cache, () => false, library.Time, NullLogger<NetworkStreamResolver>.Instance);
             _keeper = new NetworkTrackKeeper(tracks, null!, library.Writer, NullLogger<NetworkTrackKeeper>.Instance);
             Stock = new NetworkStock(library.Writer, editions.Taste.Recommender, _streams, Cache, Cache, editions.Taste.Network, tracks, _keeper,
-                new BackgroundCalm(Presence, Playing, Network), editions.Taste.Settings, new MemorySettings(), library.Time, NullLogger<NetworkStock>.Instance, _ =>
+                new BackgroundCalm(Presence, Playing, Network, Power.Power), editions.Taste.Settings, new MemorySettings(), library.Time, NullLogger<NetworkStock>.Instance, _ =>
                 {
                     Searches++;
                     return Task.CompletedTask;
@@ -392,6 +419,8 @@ public sealed class NetworkStockTests
         internal AppPresence Presence { get; } = new();
 
         internal FakePlaying Playing { get; } = new();
+
+        internal PowerRig Power { get; } = new();
 
         internal FakeNetwork Network { get; } = new();
 

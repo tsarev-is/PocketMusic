@@ -29,7 +29,7 @@ public enum RecheckStop
     Network,
 
     /// <summary>
-    /// The phone left the charger.
+    /// The phone left the charger, and the battery did not allow the work.
     /// </summary>
     Charging,
 

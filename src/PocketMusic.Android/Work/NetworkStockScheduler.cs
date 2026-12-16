@@ -8,8 +8,8 @@ using PocketMusic.Core.NetworkTracks;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// The jobs that receive new tracks ahead (<see cref="NetworkStock"/>) in <see cref="MaintenanceJobService"/>: one on the charger and one while the
-/// phone is idle, both on an unmetered network. Whichever runs arms both again, as soon as its work says. The night job that makes new
+/// The jobs that receive new tracks ahead (<see cref="NetworkStock"/>) in <see cref="MaintenanceJobService"/>: one as soon as the phone has the power and one
+/// while it is idle, both on an unmetered network. Whichever runs arms both again, as soon as its work says. The night job that makes new
 /// editions receives their tracks itself and arms both too (<see cref="FollowEditionsAsync"/>).
 /// </summary>
 internal static class NetworkStockScheduler
@@ -192,31 +192,32 @@ internal static class NetworkStockScheduler
         if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler)
             return;
 
-        if (!IsAllowed(services))
+        lock (PowerJobs.Gate)
         {
-            scheduler.Cancel(ChargingJobId);
-            scheduler.Cancel(IdleJobId);
-            return;
-        }
+            if (!IsAllowed(services))
+            {
+                scheduler.Cancel(ChargingJobId);
+                scheduler.Cancel(IdleJobId);
+                return;
+            }
 
-        foreach (var id in new[] { ChargingJobId, IdleJobId })
-        {
-            // At the start of the app a waiting job keeps its time; after a run the other one waits as long as the one that ran.
-            if (ended is null && scheduler.GetPendingJob(id) is not null)
-                continue;
+            foreach (var id in new[] { ChargingJobId, IdleJobId })
+            {
+                // At the start of the app a waiting job keeps its time; after a run the other one waits as long as the one that ran.
+                if (ended is null && scheduler.GetPendingJob(id) is not null)
+                    continue;
 
-            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
-            using var builder = new JobInfo.Builder(id, component);
-            builder.SetRequiredNetworkType(NetworkType.Unmetered);
-            builder.SetMinimumLatency((long)wait.TotalMilliseconds);
-            builder.SetPersisted(true);
-            if (id == ChargingJobId)
-                builder.SetRequiresCharging(true);
-            else
-                builder.SetRequiresDeviceIdle(true)!.SetRequiresBatteryNotLow(true);
-            using var job = builder.Build()!;
-            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
-                services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning("The job {JobId} of the stock could not be scheduled.", id);
+                using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
+                using var builder = new JobInfo.Builder(id, component);
+                builder.SetRequiredNetworkType(NetworkType.Unmetered);
+                builder.SetPersisted(true);
+                if (id == IdleJobId)
+                    builder.SetRequiresDeviceIdle(true)!.SetRequiresBatteryNotLow(true);
+                services.GetRequiredService<PowerJobs>().AskOnce(builder, wait);
+                using var job = builder.Build()!;
+                if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+                    services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning("The job {JobId} of the stock could not be scheduled.", id);
+            }
         }
     }
 }

@@ -29,7 +29,7 @@ internal sealed class SettingsViewFixture : IDisposable
     internal SettingsViewFixture(INavigator? navigator = null, FakeStorageAccess? access = null, ISettingsStore? store = null,
         Core.Acquisition.DownloadCoordinator? downloads = null, Core.Sources.YouTube.YouTubeHealth? health = null,
         Core.Sources.Bandcamp.BandcampClient? bandcamp = null, INetworkStatus? network = null,
-        Core.Analysis.AnalysisPreferences? analysisPreferences = null, Core.Analysis.AnalysisStore? analysis = null, LibraryEvents? library = null,
+        Core.Analysis.AnalysisStore? analysis = null, LibraryEvents? library = null,
         Core.Metadata.CoverArt.CoverPolicy? covers = null, Core.Metadata.Outbound.ExternalServices? externalServices = null,
         Core.Sources.SoundCloud.SoundCloudHealth? soundCloud = null, IAppSettings? appSettings = null,
         PocketMusic.Recommendations.RecommendationSettingsViewModel? recommendations = null, EqualizerViewModel? equalizer = null, CarModeController? carMode = null,
@@ -41,7 +41,7 @@ internal sealed class SettingsViewFixture : IDisposable
         Messages = new SnackbarQueue(Clock, new DesignBehaviorTests.Timeout());
         Model = new SettingsViewModel(Store, Usage, Access, Backup, Restore, navigator ?? new NoNavigation(), Diagnostics,
             new InstalledVersion("0.2.0", 200, "85880f0d"), Messages, library ?? Library, Clock, NullLogger<SettingsViewModel>.Instance, downloads, health, bandcamp, network: network,
-            analysisPreferences: analysisPreferences, analysis: analysis, covers: covers, externalServices: externalServices,
+            analysis: analysis, covers: covers, externalServices: externalServices,
             soundCloud: soundCloud, appSettings: appSettings, recommendations: recommendations, equalizer: equalizer, carMode: carMode, podcasts: podcasts, networkCache: networkCache, language: language, updates: updates);
     }
 

@@ -569,7 +569,6 @@
   </data>
   <data name="ExtractorStable" xml:space="preserve"><value>Стабильный</value></data>
   <data name="ExtractorNightly" xml:space="preserve"><value>Ночной</value></data>
-    <data name="AnalysisCharging" xml:space="preserve"><value>Анализ только на зарядке</value></data>
     <data name="AnalysisProgress" xml:space="preserve"><value>Анализ библиотеки: {0:N0} из {1:N0}</value></data>
     <data name="AnalysisLoudness" xml:space="preserve"><value>Громкость</value></data>
     <data name="AnalysisTagged" xml:space="preserve"><value>из тегов</value></data>
@@ -697,7 +696,7 @@
   <data name="Podcasts.NeedAccess" xml:space="preserve"><value>Дайте доступ к папке коллекции</value></data>
   <data name="Podcasts.New" xml:space="preserve"><value>Новые</value></data>
   <data name="Podcasts.Night" xml:space="preserve"><value>Обновлять подкасты ночью</value></data>
-  <data name="Podcasts.NightHint" xml:space="preserve"><value>С 02:00 до 05:00 по Wi-Fi без тарификации, на зарядке и без музыки</value></data>
+  <data name="Podcasts.NightHint" xml:space="preserve"><value>С 02:00 до 05:00 по Wi-Fi без тарификации, пока не играет музыка</value></data>
   <data name="Podcasts.NoFeed" xml:space="preserve"><value>По этой ссылке нет ленты подкаста</value></data>
   <data name="Podcasts.NotNow" xml:space="preserve"><value>Не сейчас</value></data>
   <data name="Podcasts.NothingFound" xml:space="preserve"><value>Ничего не нашлось</value></data>
@@ -1637,6 +1636,7 @@
   <data name="Health.Undo" xml:space="preserve"><value>Отменить</value></data>
   <data name="Health.WaitingAccess" xml:space="preserve"><value>ждёт доступа к папке</value></data>
   <data name="Health.WaitingCharge" xml:space="preserve"><value>ждёт зарядки</value></data>
+  <data name="Health.WaitingUse" xml:space="preserve"><value>ждёт, пока вы в приложении</value></data>
   <data name="Health.WaitingCool" xml:space="preserve"><value>ждёт, пока телефон остынет</value></data>
   <data name="Health.WaitingNetwork" xml:space="preserve"><value>Ждёт сети</value></data>
   <data name="Health.WaitingPause" xml:space="preserve"><value>ждёт паузы в воспроизведении</value></data>
@@ -2648,7 +2648,7 @@
   <data name="Recheck.ServiceSignedOut" xml:space="preserve"><value>вход не выполнен, не используется</value></data>
   <data name="Recheck.ServiceUsed" xml:space="preserve"><value>используется</value></data>
   <data name="Recheck.SheetTitle" xml:space="preserve"><value>Что уходит наружу</value></data>
-  <data name="Recheck.StopCharging" xml:space="preserve"><value>телефон сняли с зарядки</value></data>
+  <data name="Recheck.StopCharging" xml:space="preserve"><value>берегли заряд батареи</value></data>
   <data name="Recheck.StopConsent" xml:space="preserve"><value>перепроверка выключена</value></data>
   <data name="Recheck.StopLimit" xml:space="preserve"><value>лимит на сегодня</value></data>
   <data name="Recheck.StopMusic" xml:space="preserve"><value>играла музыка</value></data>
@@ -2661,7 +2661,7 @@
   <data name="Recheck.Today" xml:space="preserve"><value>сегодня</value></data>
   <data name="Recheck.Traffic" xml:space="preserve"><value>трафик {0}</value></data>
   <data name="Recheck.TurnOn" xml:space="preserve"><value>Включить</value></data>
-  <data name="Recheck.When" xml:space="preserve"><value>Ночью с 01:00 до 06:00: на Wi-Fi без тарификации, на зарядке и пока не играет музыка.</value></data>
+  <data name="Recheck.When" xml:space="preserve"><value>Ночью с 01:00 до 06:00: на Wi-Fi без тарификации и пока не играет музыка. Телефон на зарядке, либо заряд больше 30 %, энергосбережение выключено и включено «Работать от батареи».</value></data>
   <data name="Recheck.Where" xml:space="preserve"><value>Куда</value></data>
   <data name="Recheck.Yesterday" xml:space="preserve"><value>вчера</value></data>
   <data name="Wishlist.AtNight" xml:space="preserve"><value>ночью</value></data>
@@ -3020,7 +3020,7 @@
   <data name="AlbumQuality.ReplaceDownloads" xml:space="preserve"><value>Когда проверка находит копию, которая точно та же музыка в лучшем качестве, Pocket Music сам скачивает её из этого источника. Файлы заменяются, только если сравнение звука подтвердит копию; иначе она ждёт вас в «Нужна проверка». Альбом заменяется целиком или не заменяется совсем.</value></data>
   <data name="AlbumQuality.ReplaceKept" xml:space="preserve"><value>Прежние файлы хранятся 30 дней: «Вернуть прежнюю» в «Загрузках» возвращает их. Копия, которая не скачалась, остаётся предложением.</value></data>
   <data name="AlbumQuality.ReplaceTitle" xml:space="preserve"><value>Заменять автоматически?</value></data>
-  <data name="AlbumQuality.ReplaceWhen" xml:space="preserve"><value>Только на Wi-Fi без тарификации, пока телефон заряжается и им не пользуются, не больше {0} треков и {1} в день.</value></data>
+  <data name="AlbumQuality.ReplaceWhen" xml:space="preserve"><value>Только на Wi-Fi без тарификации, пока телефоном не пользуются, не больше {0} треков и {1} в день. Телефон на зарядке, либо заряд больше 30 %, энергосбережение выключено и включено «Работать от батареи».</value></data>
   <data name="AlbumQuality.Replaced" xml:space="preserve"><value>Заменено автоматически</value></data>
   <data name="AlbumQuality.ReplacementOperation" xml:space="preserve"><value>Автоматическая замена копий</value></data>
   <data name="AlbumQuality.Restore" xml:space="preserve"><value>Вернуть прежнюю</value></data>
@@ -3104,17 +3104,19 @@
   <data name="Settings.CurrentOutput" xml:space="preserve"><value>Сейчас: {0}</value></data>
   <data name="Background.Title" xml:space="preserve"><value>Фоновые процессы</value></data>
   <data name="Background.Hint" xml:space="preserve"><value>Что приложение делает само</value></data>
+  <data name="Background.Battery" xml:space="preserve"><value>Работать от батареи</value></data>
+  <data name="Background.BatteryHint" xml:space="preserve"><value>Когда заряд выше 30 % и не включено энергосбережение. Иначе фоновая работа ждёт зарядки.</value></data>
   <data name="Background.SectionMixes" xml:space="preserve"><value>Подборки и рекомендации</value></data>
   <data name="Background.SectionCollection" xml:space="preserve"><value>Коллекция</value></data>
   <data name="Background.SectionUpdates" xml:space="preserve"><value>Обновления</value></data>
   <data name="Background.Editions" xml:space="preserve"><value>Собирать подборки</value></data>
-  <data name="Background.EditionsHint" xml:space="preserve"><value>Ночью, на зарядке или пока телефон не нужен. Если выключить, останутся последние подборки</value></data>
+  <data name="Background.EditionsHint" xml:space="preserve"><value>Ночью. Если выключить, останутся последние подборки</value></data>
   <data name="Background.NewMusic" xml:space="preserve"><value>Подбирать новую музыку</value></data>
   <data name="Background.NewMusicHint" xml:space="preserve"><value>По Wi-Fi: треки, которых нет в коллекции. Если выключить, подборки будут только из ваших треков</value></data>
   <data name="Background.Releases" xml:space="preserve"><value>Следить за новыми релизами</value></data>
   <data name="Background.ReleasesHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi: новинки ваших исполнителей и поиск похожих</value></data>
   <data name="Background.Wishlist" xml:space="preserve"><value>Искать „Желаемое“ ночью</value></data>
-  <data name="Background.WishlistHint" xml:space="preserve"><value>По Wi-Fi, на зарядке: то, что раньше не нашлось</value></data>
+  <data name="Background.WishlistHint" xml:space="preserve"><value>Ночью по Wi-Fi: то, что раньше не нашлось</value></data>
   <data name="Background.Analysis" xml:space="preserve"><value>Анализировать коллекцию</value></data>
   <data name="Background.AnalysisHint" xml:space="preserve"><value>Громкость, тональность и звучание треков. Новые треки измеряются всегда</value></data>
   <data name="Background.Started" xml:space="preserve"><value>„{0}“: запущено</value></data>

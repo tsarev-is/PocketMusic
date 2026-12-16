@@ -113,7 +113,7 @@ public sealed class SoundStoreTests
 
         Assert.That(await rig.Queue.NextDueAsync(AnalysisJobQueue.Sound), Is.Zero, "the end of the work is work, too");
         rig.Device.Charging = false;
-        Assert.That(await rig.Sound.RunAsync(default), Is.EqualTo(TimeSpan.FromMinutes(1)), "under the same conditions");
+        Assert.That(await rig.Sound.RunAsync(default), Is.EqualTo(AnalysisWork.CalmRetry), "under the same conditions");
         rig.Device.Charging = true;
         await rig.Sound.RunAsync(default);
 

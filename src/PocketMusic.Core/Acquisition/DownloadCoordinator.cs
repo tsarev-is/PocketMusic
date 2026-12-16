@@ -1088,7 +1088,10 @@ public sealed class DownloadCoordinator
         await ReconcileAtStartAsync().ConfigureAwait(false);
         if (_runner.RunsAll && !force)
         {
-            // The running executor takes new jobs itself; scheduling the same job again would stop it.
+            // The running executor takes new jobs itself; scheduling the same job again would stop it. The subscriptions it may not take now
+            // have their own job.
+            if (!_runner.MayRunSubscriptions)
+                ScheduleSubscriptions([.. (await QueueAsync().ConfigureAwait(false)).Where(j => j.IsWorkItem && IsSubscription(j) && j.State is DownloadState.Queued or DownloadState.WaitingForNetwork)]);
             return null;
         }
 
@@ -1136,15 +1139,19 @@ public sealed class DownloadCoordinator
             }
         }
 
-        if (subscriptions.Count > 0 && !(result == ScheduleResult.Accepted && _runner.RunsAll))
-        {
-            var automatic = _work.ScheduleAutomaticDownloads(subscriptions.Sum(j => SpacePolicy.ExpectedSize(j) + ResolveOverhead));
-            if (automatic == ScheduleResult.Refused)
-                _logger.LogWarning("The system refused to schedule the automatic downloads; they wait for the app.");
+        if (!(result == ScheduleResult.Accepted && _runner.RunsAll && _runner.MayRunSubscriptions) && ScheduleSubscriptions(subscriptions) is { } automatic)
             result ??= automatic;
-        }
-
         return result;
+    }
+
+    private ScheduleResult? ScheduleSubscriptions(IReadOnlyCollection<DownloadJob> subscriptions)
+    {
+        if (subscriptions.Count == 0)
+            return null;
+        var automatic = _work.ScheduleAutomaticDownloads(subscriptions.Sum(j => SpacePolicy.ExpectedSize(j) + ResolveOverhead));
+        if (automatic == ScheduleResult.Refused)
+            _logger.LogWarning("The system refused to schedule the automatic downloads; they wait for the app.");
+        return automatic;
     }
 
     // The jobs the executor of the downloads runs: the finds of the nightly recheck have a job of the system of their own.

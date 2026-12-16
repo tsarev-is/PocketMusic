@@ -140,9 +140,9 @@ public sealed class SoundWorkTests
         for (var i = 1; i <= 3; i++) await _rig.AddAsync(i, analyzed: true);
 
         _rig.Device.Charging = false;
-        Assert.That(await Run(), Is.EqualTo(TimeSpan.FromMinutes(1)));
+        Assert.That(await Run(), Is.EqualTo(AnalysisWork.CalmRetry));
         Assert.That(_rig.Decoded, Is.Empty);
-        _rig.Preferences.OnlyCharging = false;
+        _rig.Device.Power.Phone.BatteryLevel = 80;
         _rig.Device.Hot = true;
         Assert.That(await Run(), Is.EqualTo(AnalysisWork.ThermalRetry));
         Assert.That(_rig.Decoded, Is.Empty);

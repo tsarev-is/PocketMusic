@@ -4,8 +4,9 @@ using Android.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Analysis;
-using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Reconciliation;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Upgrades;
 
@@ -29,9 +30,9 @@ internal sealed class AndroidTrafficMeter : ITrafficMeter
 }
 
 /// <summary>
-/// The charger, the metered flag of the network, the heat and the access to the collection.
+/// The power, the metered flag of the network, the heat and the access to the collection.
 /// </summary>
-internal sealed class AndroidUpgradeConditions(Context context, IAnalysisConditions device) : IUpgradeConditions
+internal sealed class AndroidUpgradeConditions(Context context, IAnalysisConditions device, BackgroundCalm calm) : IUpgradeConditions
 {
     /// <inheritdoc />
     public bool Metered => Capabilities()?.HasCapability(NetCapability.NotMetered) != true;
@@ -41,10 +42,12 @@ internal sealed class AndroidUpgradeConditions(Context context, IAnalysisConditi
     {
         get
         {
-            if (!device.Charging && !OwnerRun.IsAsked)
+            if (!calm.HasPower)
                 return UpgradeBlocker.Charging;
+            if (!calm.MayWork)
+                return UpgradeBlocker.InUse;
             using var capabilities = Capabilities();
-            if (capabilities?.HasCapability(NetCapability.Internet) != true || !capabilities.HasCapability(NetCapability.NotMetered))
+            if (capabilities?.HasTransport(TransportType.Wifi) != true || !capabilities.HasCapability(NetCapability.Internet) || !capabilities.HasCapability(NetCapability.NotMetered))
                 return UpgradeBlocker.Network;
             if (!device.CanRead)
                 return UpgradeBlocker.Access;
@@ -61,8 +64,8 @@ internal sealed class AndroidUpgradeConditions(Context context, IAnalysisConditi
 }
 
 /// <summary>
-/// The ordinary system job of the upgrades (background-work, «Фоновая задача улучшений»): charging, battery not low, unmetered network. It is
-/// never a user-initiated transfer and playback does not start it.
+/// The ordinary system job of the upgrades (background-work, «Фоновая задача улучшений»): the power, battery not low, Wi-Fi without a tariff. It
+/// is never a user-initiated transfer and playback does not start it.
 /// </summary>
 internal sealed class UpgradeJobs(Context context, IServiceProvider services, ILogger<UpgradeJobs> logger) : IUpgradeScheduler
 {
@@ -73,25 +76,34 @@ internal sealed class UpgradeJobs(Context context, IServiceProvider services, IL
     {
         if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler)
             return;
-        using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
-        using var requestBuilder = new NetworkRequest.Builder();
-        requestBuilder.AddCapability(NetCapability.Internet);
-        requestBuilder.AddCapability(NetCapability.NotMetered);
-        using var request = requestBuilder.Build();
-        using var builder = new JobInfo.Builder(JobId, component);
-        builder.SetRequiredNetwork(request);
-        builder.SetRequiresCharging(true);
-        builder.SetRequiresBatteryNotLow(true);
-        builder.SetPersisted(true);
-        if (delay > TimeSpan.Zero)
-            builder.SetMinimumLatency((long)delay.TotalMilliseconds);
-        using var job = builder.Build()!;
-        if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
-            logger.LogWarning("Android declined the job of the upgrades.");
+        lock (PowerJobs.Gate)
+        {
+            // A run that ends while the owner withdraws the consent does not bring the job back.
+            if (services.GetRequiredService<ExternalServices>().QualityUpgrades is { Enabled: false, Ready.IsCompleted: true })
+                return;
+            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
+            using var requestBuilder = new NetworkRequest.Builder();
+            requestBuilder.AddTransportType(TransportType.Wifi);
+            requestBuilder.AddCapability(NetCapability.Internet);
+            requestBuilder.AddCapability(NetCapability.NotMetered);
+            using var request = requestBuilder.Build();
+            using var builder = new JobInfo.Builder(JobId, component);
+            builder.SetRequiredNetwork(request);
+            builder.SetRequiresBatteryNotLow(true);
+            builder.SetPersisted(true);
+            services.GetRequiredService<PowerJobs>().AskOnce(builder, delay);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+                logger.LogWarning("Android declined the job of the upgrades.");
+        }
     }
 
     /// <inheritdoc />
-    public void Cancel() => (context.GetSystemService(Context.JobSchedulerService) as JobScheduler)?.Cancel(JobId);
+    public void Cancel()
+    {
+        lock (PowerJobs.Gate)
+            (context.GetSystemService(Context.JobSchedulerService) as JobScheduler)?.Cancel(JobId);
+    }
 
     /// <summary>
     /// Runs the pilot once the library is open and its journal is settled.

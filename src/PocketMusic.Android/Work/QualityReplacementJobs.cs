@@ -11,8 +11,8 @@ using PocketMusic.Core.Metadata.Outbound;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// «Заменять автоматически»: a periodic job of <see cref="MaintenanceJobService"/> on a network without a tariff while the phone charges and
-/// its battery is not low, scheduled while the owner chose it. It downloads the sure copies the check of the quality found.
+/// «Заменять автоматически»: a periodic job of <see cref="MaintenanceJobService"/> on a network without a tariff while the phone has the
+/// power and its battery is not low, scheduled while the owner chose it. It downloads the sure copies the check of the quality found.
 /// </summary>
 internal static class QualityReplacementJobs
 {
@@ -29,36 +29,42 @@ internal static class QualityReplacementJobs
     /// <param name="services">
     /// The consents.
     /// </param>
-    internal static void Sync(Context context, ExternalServices services)
+    /// <param name="power">
+    /// What the job asks for.
+    /// </param>
+    internal static void Sync(Context context, ExternalServices services, PowerJobs power)
     {
         if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler)
             return;
-        // Until the consent is read nothing is known about it: a job that waits stays.
-        if (!services.QualityReplacement.Ready.IsCompleted)
-            return;
-        if (!services.QualityReplacement.Enabled)
+        lock (PowerJobs.Gate)
         {
-            scheduler.Cancel(JobId);
-            return;
-        }
+            // Until the consent is read nothing is known about it: a job that waits stays.
+            if (!services.QualityReplacement.Ready.IsCompleted)
+                return;
+            if (!services.QualityReplacement.Enabled)
+            {
+                scheduler.Cancel(JobId);
+                return;
+            }
 
-        if (scheduler.GetPendingJob(JobId) is not null)
-            return;
-        using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
-        using var requestBuilder = new NetworkRequest.Builder();
-        requestBuilder.AddCapability(NetCapability.Internet);
-        requestBuilder.AddCapability(NetCapability.NotMetered);
-        using var request = requestBuilder.Build();
-        using var builder = new JobInfo.Builder(JobId, component);
-        builder.SetRequiredNetwork(request);
-        builder.SetRequiresCharging(true);
-        builder.SetRequiresBatteryNotLow(true);
-        builder.SetPeriodic((long)Period.TotalMilliseconds, (long)TimeSpan.FromHours(2).TotalMilliseconds);
-        builder.SetPersisted(true);
-        using var job = builder.Build()!;
-        if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
-            MainApplication.Services.GetRequiredService<ILogger<MaintenanceJobService>>()
-                .LogWarning("The automatic replacement could not be scheduled.");
+            if (scheduler.GetPendingJob(JobId) is not null)
+                return;
+            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
+            using var requestBuilder = new NetworkRequest.Builder();
+            requestBuilder.AddCapability(NetCapability.Internet);
+            requestBuilder.AddCapability(NetCapability.NotMetered);
+            using var request = requestBuilder.Build();
+            using var builder = new JobInfo.Builder(JobId, component);
+            builder.SetRequiredNetwork(request);
+            power.Ask(builder);
+            builder.SetRequiresBatteryNotLow(true);
+            builder.SetPeriodic((long)Period.TotalMilliseconds, (long)TimeSpan.FromHours(2).TotalMilliseconds);
+            builder.SetPersisted(true);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+                MainApplication.Services.GetRequiredService<ILogger<MaintenanceJobService>>()
+                    .LogWarning("The automatic replacement could not be scheduled.");
+        }
     }
 
     /// <summary>

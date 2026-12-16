@@ -78,6 +78,7 @@ public sealed class NetworkPoolJob
     private readonly IPlayingTracks? _playing;
     private readonly ICandidateSound? _sound;
     private readonly AppPresence? _presence;
+    private readonly BackgroundPower? _power;
 
     /// <summary>
     /// Creates the job.
@@ -115,12 +116,15 @@ public sealed class NetworkPoolJob
     /// <param name="presence">
     /// Whether the app is on the screen: then the job waits. Without it the job keeps to the night.
     /// </param>
+    /// <param name="power">
+    /// The charger and the battery: without power the job waits.
+    /// </param>
     public NetworkPoolJob(LibraryDbWriter writer, AffinityStore affinities, ArtistGraphStore graph, ExternalServices services, IEnumerable<ICandidateSource> sources,
         INetworkStatus network, TimeProvider clock, ILogger<NetworkPoolJob> logger, IPlayingTracks? playing = null, ICandidateSound? sound = null,
-        AppPresence? presence = null)
+        AppPresence? presence = null, BackgroundPower? power = null)
     {
         (_writer, _affinities, _graph, _services, _network, _clock, _logger, _playing, _sound) = (writer, affinities, graph, services, network, clock, logger, playing, sound);
-        _presence = presence;
+        (_presence, _power) = (presence, power);
         _source = sources.FirstOrDefault(s => NetworkTrackIds.IsSupported(s.Id));
     }
 
@@ -197,11 +201,12 @@ public sealed class NetworkPoolJob
 
     private bool IsNight => Local.Hour is >= EditionSchedule.NightHour and < NightEnd;
 
-    private bool MayAsk() => (OwnerRun.IsAsked || (_presence is { } presence ? !presence.IsVisible : IsNight)) && _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
+    private bool MayAsk() => (OwnerRun.IsAsked || (_presence is { } presence ? !presence.IsVisible : IsNight) && _power?.Allows != false) &&
+        _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
 
     private void Check(CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
+        ScheduledRun.Check(token);
         PlaybackDeferredException.ThrowIfHeld(() => _playing is not { IsPlaying: true });
         if (!MayAsk())
         {
@@ -223,7 +228,7 @@ public sealed class NetworkPoolJob
 
         // The calculation walks the graph once for every part: it stops as soon as the app comes to the screen, music plays or the Wi-Fi is gone.
         Plan plan;
-        using (var calm = _presence is { } presence && _playing is { } playing ? new BackgroundCalm(presence, playing, _network).Begin(token) : null)
+        using (var calm = _presence is { } presence && _playing is { } playing ? new BackgroundCalm(presence, playing, _network, _power).Begin(token) : null)
         {
             var watch = calm?.Token ?? token;
             plan = await _writer.Database.ReadAsync(c => Wanted(c, profile, graph, now, offset, watch), watch).ConfigureAwait(false);

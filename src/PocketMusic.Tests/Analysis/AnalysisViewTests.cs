@@ -120,18 +120,17 @@ public sealed class AnalysisViewTests
     }
 
     [AvaloniaTest]
-    public async Task ChargingSwitchWritesThePolicyAndProgressDisappearsWhenComplete()
+    public async Task ProgressDisappearsWhenComplete()
     {
         await using var library = await TempLibrary.CreateAsync();
         var store = new AnalysisStore(library.Writer, library.Time, library.Events);
-        var preferences = new AnalysisPreferences(new MemorySettings());
         var first = await library.IndexAsync(library.Lib("first.mp3"), new TagSnapshot { Title = "First" });
         await library.Writer.ExecuteAsync(c => c.Execute("""
             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000)
             INSERT INTO file(path,size,mtime,container,codec,tags_read_at) SELECT 'track-'||i,1,1,'mp3','mp3',1 FROM n;
             UPDATE file_analysis SET state='done' WHERE file_id<>@first;
             """, ("@first", first.FileId)));
-        using var settings = new SettingsViewFixture(analysisPreferences: preferences, analysis: store, library: library.Events);
+        using var settings = new SettingsViewFixture(analysis: store, library: library.Events);
         var view = new StorageSettingsView(settings.Model);
         var window = DesignTestApp.Show(view);
         try
@@ -140,10 +139,6 @@ public sealed class AnalysisViewTests
             var text = settings.Model.AnalysisProgress!;
             Assert.That(text.Replace(' ', ' ').Replace(' ', ' '), Is.EqualTo("Анализ библиотеки: 1 000 из 1 001"));
             Assert.That(text, Does.Not.Contain("1 000"));
-            var row = SettingsViewTests.Row(view, "Анализ только на зарядке");
-            Assert.That(row.IsOn, Is.True);
-            ((Button)row.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.That(preferences.OnlyCharging, Is.False);
             var progress = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == settings.Model.AnalysisProgress);
             Assert.That(progress.IsVisible, Is.True);
             await store.CompleteAsync(first.FileId, 0, AnalysisWorkTests.Measure(), AnalysisState.Done, default);

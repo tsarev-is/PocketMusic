@@ -179,13 +179,98 @@ public sealed class PodcastDataTests
         await rig.Refresh.NightAsync(music, () => true, default);
         rig.Http.Items = 8;
         await rig.Refresh.NightAsync(music, () => true, default);
-        Assert.That(rig.Http.Calls.Select(u => u.AbsolutePath), Is.EqualTo(new[] { "/feed", "/5", "/4", "/3", "/feed" }));
+        Assert.That(rig.Http.Calls.Select(u => u.AbsolutePath), Is.EqualTo(new[] { "/feed", "/5", "/4", "/3" }));
         Assert.That((await rig.Store.EpisodesAsync()).Count(e => e.Downloaded), Is.EqualTo(3));
         rig.Http.Calls.Clear();
         rig.Library.Time.Advance(TimeSpan.FromHours(3));
         await rig.Refresh.NightAsync(music, () => true, default);
         Assert.That(rig.Http.Calls, Is.Empty);
     }
+
+    [Test]
+    public async Task ANightThatWasInterruptedGoesOnWithTheFeedsItHasNotComeTo()
+    {
+        await using var rig = await CreateAsync();
+        foreach (var name in new[] { "first", "second" })
+            await rig.Refresh.SubscribeAsync($"https://{name}.example/feed");
+        await rig.Services.PodcastNightRefresh.SetAsync(true);
+        rig.Library.Time.SetLocalTimeZone(TimeZoneInfo.Utc);
+        var now = rig.Library.Time.GetLocalNow();
+        rig.Library.Time.Advance(now.Date.AddDays(1).AddHours(3) - now.DateTime);
+        rig.Http.Calls.Clear();
+        var firstIsHere = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Http.Handler = async (request, token) =>
+        {
+            if (request.RequestUri!.Host == "second.example")
+                await Task.Delay(Timeout.Infinite, token);
+            firstIsHere.TrySetResult();
+            return Reply(Feed());
+        };
+        using var stop = new CancellationTokenSource();
+        var since = rig.Store.Now;
+
+        var night = rig.Refresh.NightAsync(new Music(), () => true, stop.Token);
+        await firstIsHere.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        for (var i = 0; i < 500 && (await rig.Store.ShowsAsync()).All(s => s.Refreshed < since); i++)
+            await Task.Delay(10);
+        stop.Cancel();
+        try { await night.WaitAsync(TimeSpan.FromSeconds(5)); }
+        catch (OperationCanceledException) { }
+
+        rig.Http.Calls.Clear();
+        rig.Http.Handler = null;
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(10));
+        await rig.Refresh.NightAsync(new Music(), () => true, default);
+        Assert.That(rig.Http.Calls.Select(u => u.Host), Is.EqualTo(new[] { "second.example" }));
+
+        rig.Http.Calls.Clear();
+        rig.Library.Time.Advance(TimeSpan.FromDays(1));
+        await rig.Refresh.NightAsync(new Music(), () => true, default);
+        Assert.That(rig.Http.Calls.Select(u => u.Host), Is.EquivalentTo(new[] { "first.example", "second.example" }), "the next night asks all of them");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task APassThatMeetsTheEndOfItsConditionsGoesOnTheSameNight(bool atAnEpisode)
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        await rig.Store.AutomaticAsync((await rig.Store.ShowsAsync()).Single().Id, true);
+        await rig.Services.PodcastNightRefresh.SetAsync(true);
+        rig.Library.Time.SetLocalTimeZone(TimeZoneInfo.Utc);
+        var now = rig.Library.Time.GetLocalNow();
+        rig.Library.Time.Advance(now.Date.AddDays(1).AddHours(3) - now.DateTime);
+        rig.Http.Items = 3;
+        var allows = true;
+        rig.Http.Handler = (request, _) =>
+        {
+            // The power goes before anybody is told, and no token is cancelled.
+            if (atAnEpisode == (request.RequestUri!.Host == "audio.example"))
+                allows = false;
+            return Task.FromResult(request.RequestUri.Host == "audio.example" ? Reply("abcdef"u8.ToArray(), "audio/mpeg") : Reply(Feed(3)));
+        };
+
+        Assert.That(await rig.Refresh.NightAsync(new Music(), () => allows, default), Is.True);
+        Assert.That((await rig.Store.EpisodesAsync()).Count(e => e.Downloaded), Is.LessThan(2));
+        Assert.That(await rig.Refresh.NightAsync(new Music(), () => allows, default), Is.True, "still away");
+
+        allows = true;
+        rig.Http.Handler = null;
+        Assert.That(await rig.Refresh.NightAsync(new Music(), () => allows, default), Is.False);
+        Assert.That((await rig.Store.EpisodesAsync()).Count(e => e.Downloaded), Is.GreaterThanOrEqualTo(2));
+
+        rig.Library.Time.Advance(TimeSpan.FromHours(3));
+        Assert.That(await rig.Refresh.NightAsync(new Music(), () => false, default), Is.False, "the night is over: the next one begins anew");
+    }
+
+    [TestCase(1, 0, false, 60)]
+    [TestCase(2, 0, false, 0)]
+    [TestCase(4, 59, false, 0)]
+    [TestCase(5, 0, false, 21 * 60)]
+    [TestCase(14, 0, false, 12 * 60)]
+    [TestCase(3, 0, true, 23 * 60)]
+    public void TheWaitForTheNight(int hour, int minute, bool completed, int minutes) =>
+        Assert.That(PodcastRefresh.UntilNight(new DateTime(2026, 3, 2, hour, minute, 0), completed), Is.EqualTo(TimeSpan.FromMinutes(minutes)));
 
     [Test]
     public async Task FeedConsentIsCheckedAgainAfterAnInterruptedRefresh()

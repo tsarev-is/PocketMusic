@@ -186,6 +186,7 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
     {
         // The consumer runs in the flow of whoever started it: each request runs as the work that asked it does.
         Outbound.OutboundIntent.CurrentAutomatic = item.Automatic;
+        Background.ScheduledRun.Current = item.Scheduled;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(item.Token, _stop.Token);
         for (var attempt = 0; ; attempt++)
         {
@@ -249,6 +250,8 @@ public sealed class MusicBrainzQueue : IAsyncDisposable
         public Outbound.RepeatAllowance? Repeats { get; } = repeats;
 
         public Outbound.AutomaticWork? Automatic { get; } = automatic;
+
+        public Background.ScheduledRun.Scope? Scheduled { get; } = Background.ScheduledRun.Current;
 
         public bool Repeat { get; } = repeat;
 

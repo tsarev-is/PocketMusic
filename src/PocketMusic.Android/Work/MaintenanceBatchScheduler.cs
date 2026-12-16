@@ -61,35 +61,38 @@ internal sealed class MaintenanceBatchScheduler(Context context, IServiceProvide
             return;
         }
 
-        if (scheduler.GetPendingJob(jobId.Value) is not null)
+        lock (PowerJobs.Gate)
         {
-            // The job waits or runs. A running job counts as pending too: its end checks this note and asks to run again.
-            lock (_gate)
+            if (scheduler.GetPendingJob(jobId.Value) is not null)
             {
-                _skipped.Add(work.Name);
+                // The job waits or runs. A running job counts as pending too: its end checks this note and asks to run again.
+                lock (_gate)
+                {
+                    _skipped.Add(work.Name);
+                }
+
+                return;
             }
 
-            return;
-        }
-
-        using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
-        using var extras = new PersistableBundle();
-        extras.PutString(WorkExtra, work.Name);
-        using var builder = new JobInfo.Builder(jobId.Value, component);
-        builder.SetExtras(extras);
-        builder.SetRequiresBatteryNotLow(true);
-        builder.SetRequiresDeviceIdle(work.Constraints.RequiresIdle);
-        builder.SetRequiredNetworkType(work.Constraints.Network switch
-        {
-            MaintenanceNetwork.Any => NetworkType.Any,
-            MaintenanceNetwork.Unmetered => NetworkType.Unmetered,
-            _ => NetworkType.None,
-        });
-        builder.SetPersisted(true);
-        using var job = builder.Build()!;
-        if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
-        {
-            logger.LogWarning("The maintenance work {Work} could not be scheduled.", work.Name);
+            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
+            using var extras = new PersistableBundle();
+            extras.PutString(WorkExtra, work.Name);
+            using var builder = new JobInfo.Builder(jobId.Value, component);
+            builder.SetExtras(extras);
+            services.GetRequiredService<PowerJobs>().Ask(builder);
+            builder.SetRequiresDeviceIdle(work.Constraints.RequiresIdle);
+            builder.SetRequiredNetworkType(work.Constraints.Network switch
+            {
+                MaintenanceNetwork.Any => NetworkType.Any,
+                MaintenanceNetwork.Unmetered => NetworkType.Unmetered,
+                _ => NetworkType.None,
+            });
+            builder.SetPersisted(true);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+            {
+                logger.LogWarning("The maintenance work {Work} could not be scheduled.", work.Name);
+            }
         }
     }
 

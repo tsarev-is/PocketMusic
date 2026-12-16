@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
@@ -73,7 +74,7 @@ public sealed class SubscriptionDownloads(ArtistFollows follows, DiscographyCata
         var work = new AutomaticWork(() => services.SubscriptionDownloadsEnabled, () => playing is not { IsPlaying: true });
         foreach (var release in await follows.PendingAsync().ConfigureAwait(false))
         {
-            token.ThrowIfCancellationRequested();
+            ScheduledRun.Check(token);
             if (!services.SubscriptionDownloadsEnabled || network is { IsUnmetered: false } || playing?.IsPlaying == true)
                 return;
 

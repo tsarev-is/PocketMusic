@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
@@ -102,7 +103,7 @@ public sealed class ArtistGraphRefresh
             var relationsDue = await DueAsync(MusicBrainzClient.RelationsProvider, cancellationToken).ConfigureAwait(false);
             for (var i = 0; i < Math.Max(listenBrainz ? similarDue.Count : 0, musicBrainz ? relationsDue.Count : 0); i++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                ScheduledRun.Check(cancellationToken);
                 if (listenBrainz && i < similarDue.Count)
                 {
                     var mbid = similarDue[i];

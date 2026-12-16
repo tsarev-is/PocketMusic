@@ -1,6 +1,7 @@
 using System.Net;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Acquisition.WishlistRecheck;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata;
@@ -9,6 +10,7 @@ using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Core.Upgrades;
+using PocketMusic.Tests.Background;
 using PocketMusic.Tests.Discography;
 using PocketMusic.Tests.Health;
 using PocketMusic.Tests.Metadata;
@@ -76,6 +78,29 @@ public sealed class RecheckOutboundTests
         playing = false;
         using var answer = await client.SendAsync(Request(intent));
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public async Task AJobOfTheScheduleAsksNothingMoreOnceItMayNotWork()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        rig.Network.Route(uri => uri.AbsolutePath == "/youtubei/v1/search", _ => FakeWeb.JsonAnswer("{}"));
+        using var client = new OutboundHttpClientFactory(Boundary(rig)).CreateClient(rig.Network);
+        await rig.Services.WishlistRecheck.SetAsync(true);
+        var intent = (await rig.Services.WishlistRecheck.StartAsync(false, default, tariffFree: true))!;
+        var power = new PowerRig();
+        power.Unplug(50);
+        power.Phone.IsQuiet = true;
+        using (var run = power.Calm.FollowWork(default))
+        using (ScheduledRun.Begin(() => run.Holds))
+        {
+            using (await client.SendAsync(Request(intent)))
+                Assert.That(rig.Network.Requests, Has.Count.EqualTo(1));
+            power.Phone.BatteryLevel = 30;
+            Assert.CatchAsync<PlaybackDeferredException>(() => client.SendAsync(Request(intent)));
+        }
+
+        Assert.That(rig.Network.Requests, Has.Count.EqualTo(1));
     }
 
     // The whole pass over the real client of YouTube Music: six wishes, with a library the owner listens to and likes.

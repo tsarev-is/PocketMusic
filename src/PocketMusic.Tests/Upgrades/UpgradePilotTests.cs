@@ -255,6 +255,29 @@ public sealed class UpgradePilotTests
     }
 
     [Test]
+    public async Task ALookTheEndOfTheConditionsBreaksIsNoAttempt()
+    {
+        await using var rig = await UpgradeRig.CreateAsync();
+        var track = await rig.PublishAsync("Кукушка", "video000001");
+        await rig.StartAsync(track);
+        rig.Source.Stream = _ =>
+        {
+            rig.Conditions.Blocker = UpgradeBlocker.Charging;
+            throw new UpgradeProbeException(EngineError.Transient, "connection lost");
+        };
+
+        Assert.That(await rig.Work.RunAsync(CancellationToken.None), Is.EqualTo(UpgradePilotWork.ConditionsRetry));
+        Assert.That(rig.Library.Count("SELECT coalesce(sum(attempts), 0) FROM upgrade_pilot_track"), Is.Zero);
+        Assert.That(rig.Item(track).State, Is.EqualTo("pending"));
+
+        rig.Conditions.Blocker = UpgradeBlocker.None;
+        rig.Source.Stream = _ => UpgradeRig.Opus();
+        rig.H.Engine.Scripts.Enqueue(rig.Download());
+        Assert.That(await rig.Work.RunAsync(CancellationToken.None), Is.Null);
+        Assert.That(rig.Item(track), Is.EqualTo(("done", "applied")));
+    }
+
+    [Test]
     public async Task TemporaryFailuresComeBackAfter6And24Hours_AndThenEnd()
     {
         await using var rig = await UpgradeRig.CreateAsync();
@@ -620,17 +643,23 @@ public sealed class UpgradePilotTests
     }
 
     [Test]
-    public async Task AnUnlimitedNetworkThatIsNotWifiIsEnough()
+    public async Task AnUnlimitedNetworkThatIsNotWifiIsNotEnough()
     {
         await using var rig = await UpgradeRig.CreateAsync();
         (rig.H.Network.IsUnmetered, rig.H.Network.TariffFree) = (false, true);
         var track = await rig.PublishAsync("Кукушка", "video000001");
         await rig.StartAsync(track);
         // The general «Только по Wi-Fi» is about the owner's downloads.
-        await rig.H.Coordinator.SetWifiOnlyAsync(true);
+        await rig.H.Coordinator.SetWifiOnlyAsync(false);
         rig.Source.Stream = _ => UpgradeRig.Opus();
-        rig.H.Engine.Scripts.Enqueue(rig.Download());
 
+        Assert.That(await rig.Work.RunAsync(CancellationToken.None), Is.EqualTo(UpgradePilotWork.ConditionsRetry));
+        var job = await rig.UpgradeAsync();
+        Assert.That((rig.H.Engine.Units.Count, job.State, job.WifiOnly), Is.EqualTo((0, DownloadState.WaitingForNetwork, true)));
+        Assert.That(NetworkPolicy.Blocker(job with { WifiOnly = false }, rig.H.Network), Is.EqualTo(DownloadReason.WifiRequired), "one queued before waits for Wi-Fi too");
+
+        (rig.H.Network.IsUnmetered, rig.H.Network.TariffFree) = (true, true);
+        rig.H.Engine.Scripts.Enqueue(rig.Download());
         Assert.That(await rig.Work.RunAsync(CancellationToken.None), Is.Null);
         Assert.That(rig.Item(track), Is.EqualTo(("done", "applied")));
     }

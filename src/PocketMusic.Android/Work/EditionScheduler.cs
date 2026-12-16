@@ -16,12 +16,12 @@ using PocketMusic.Core.Recommendations.Graph;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// The night jobs of the generated lists in <see cref="MaintenanceJobService"/>. The editions are made on the charger or while the phone is
-/// idle, whichever comes first after three in the morning: two jobs with one condition each, and the one that runs takes the other away. When it
+/// The night jobs of the generated lists in <see cref="MaintenanceJobService"/>. The editions are made as soon as the phone has the
+/// power or while it is idle, whichever comes first after three in the morning: two jobs, and the one that runs takes the other away. When it
 /// has made new editions, the same run receives their tracks from the network into the stock. The feed of new releases and, without a sound
 /// model, the shelf «Можно скачать» have a job of their own on an unmetered network. With a model the shelf works from midnight on in two jobs
-/// of its own, on the charger or while the phone is idle. «Сейчас подходит» has a job before each of its hours. Each job runs once and is armed
-/// again under its second number (<see cref="EditionJobs"/>).
+/// of its own, in the same way. «Сейчас подходит» has a job before each of its hours. Each job runs once and is armed
+/// again under its second number (<see cref="EditionJobs"/>). What a night has missed is made by one more job, once the owner has left the app.
 /// </summary>
 internal static class EditionScheduler
 {
@@ -39,6 +39,7 @@ internal static class EditionScheduler
     internal const int ShelfIdleNextJobId = 7022;
     internal const int SlotsJobId = 7023;
     internal const int SlotsNextJobId = 7024;
+    internal const int CatchUpJobId = 7051;
 
     private static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(2);
 
@@ -56,6 +57,11 @@ internal static class EditionScheduler
     };
 
     /// <summary>
+    /// The numbers of all jobs of this class.
+    /// </summary>
+    internal static IEnumerable<int> JobIds => Ids.Values.SelectMany(pair => new[] { pair.First, pair.Second }).Append(CatchUpJobId);
+
+    /// <summary>
     /// Whether a job belongs to the generated lists.
     /// </summary>
     /// <param name="jobId">
@@ -64,7 +70,7 @@ internal static class EditionScheduler
     /// <returns>
     /// <see langword="true"/> for the jobs of this class.
     /// </returns>
-    internal static bool IsJob(int jobId) => jobId is >= ChargingJobId and <= NetworkNextJobId or >= ShelfChargingJobId and <= SlotsNextJobId;
+    internal static bool IsJob(int jobId) => jobId is >= ChargingJobId and <= NetworkNextJobId or >= ShelfChargingJobId and <= SlotsNextJobId or CatchUpJobId;
 
     /// <summary>
     /// Whether a job of this class loads the network, so that it takes its turn with the other automatic work.
@@ -173,6 +179,12 @@ internal static class EditionScheduler
             return true;
         }
 
+        if (jobId == CatchUpJobId)
+        {
+            await editions.RunDueAsync(ahead: false, token).ConfigureAwait(false);
+            return true;
+        }
+
         if (!UsesNetwork(jobId))
         {
             // This job runs every night, whatever the owner allows: the pool gets old also when nothing fills it.
@@ -215,8 +227,8 @@ internal static class EditionScheduler
         await services.GetRequiredService<NetworkPoolJob>().RunAsync(token).ConfigureAwait(false) != GraphRefreshOutcome.Deferred;
 
     /// <summary>
-    /// Makes the editions that should be out already and are not: called when the app comes to the front. Those of the coming morning are
-    /// left to the night.
+    /// Arms the job of the editions that should be out already and are not: called when the app comes to the front. They are made as all work in the
+    /// background is, once the app has left the screen and no music plays. Those of the coming morning are left to the night.
     /// </summary>
     /// <param name="context">
     /// The context.
@@ -225,7 +237,7 @@ internal static class EditionScheduler
     /// The services.
     /// </param>
     /// <returns>
-    /// A task that completes when nothing is missing.
+    /// A task that completes when the job is armed, or nothing is missing.
     /// </returns>
     internal static async Task CatchUpAsync(Context context, IServiceProvider services)
     {
@@ -236,11 +248,31 @@ internal static class EditionScheduler
                 return;
 
             EnsureScheduled(context, services);
-            await services.GetRequiredService<EditionService>().RunDueAsync(ahead: false).ConfigureAwait(false);
+            if (await services.GetRequiredService<EditionService>().IsDueAsync().ConfigureAwait(false))
+                ArmCatchUp(context, services);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning(exception, "The delayed lists could not be made.");
+            services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning(exception, "The delayed lists could not be scheduled.");
+        }
+    }
+
+    // A run that meets the open app ends at once, and the job comes back when the owner has left.
+    private static void ArmCatchUp(Context context, IServiceProvider services)
+    {
+        if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler)
+            return;
+        lock (PowerJobs.Gate)
+        {
+            if (scheduler.GetPendingJob(CatchUpJobId) is not null)
+                return;
+            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
+            using var builder = new JobInfo.Builder(CatchUpJobId, component);
+            builder.SetPersisted(true);
+            services.GetRequiredService<PowerJobs>().AskOnce(builder, TimeSpan.Zero);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+                services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning("The delayed lists could not be scheduled.");
         }
     }
 
@@ -317,8 +349,8 @@ internal static class EditionScheduler
                 return;
 
             var clock = services.GetRequiredService<TimeProvider>();
-            lock (Ids)
-                work(new EditionJobs(new Table(context, scheduler, clock, logger), Ids, clock));
+            lock (PowerJobs.Gate)
+                work(new EditionJobs(new Table(context, scheduler, clock, services.GetRequiredService<PowerJobs>(), logger), Ids, clock));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -326,14 +358,12 @@ internal static class EditionScheduler
         }
     }
 
-    private sealed class Table(Context context, JobScheduler scheduler, TimeProvider clock, ILogger logger) : IEditionJobTable
+    private sealed class Table(Context context, JobScheduler scheduler, TimeProvider clock, PowerJobs power, ILogger logger) : IEditionJobTable
     {
-        private const string Moment = "at";
-
         public DateTimeOffset? PendingFor(int jobId)
         {
             using var job = scheduler.GetPendingJob(jobId);
-            return job is null ? null : DateTimeOffset.FromUnixTimeMilliseconds(job.Extras.GetLong(Moment));
+            return job is null ? null : DateTimeOffset.FromUnixTimeMilliseconds(job.Extras.GetLong(PowerJobs.Moment));
         }
 
         public void Schedule(int jobId, EditionJobKind kind, DateTimeOffset at)
@@ -341,16 +371,17 @@ internal static class EditionScheduler
             using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
             using var builder = new JobInfo.Builder(jobId, component);
             using var extras = new PersistableBundle();
-            extras.PutLong(Moment, at.ToUnixTimeMilliseconds());
+            extras.PutLong(PowerJobs.Moment, at.ToUnixTimeMilliseconds());
             _ = kind switch
             {
-                EditionJobKind.Charging => builder.SetRequiresCharging(true),
+                EditionJobKind.Charging => builder,
                 EditionJobKind.Idle => builder.SetRequiresDeviceIdle(true),
-                EditionJobKind.ShelfCharging => builder.SetRequiredNetworkType(NetworkType.Unmetered)!.SetRequiresCharging(true),
+                EditionJobKind.ShelfCharging => builder.SetRequiredNetworkType(NetworkType.Unmetered),
                 EditionJobKind.ShelfIdle => builder.SetRequiredNetworkType(NetworkType.Unmetered)!.SetRequiresDeviceIdle(true)!.SetRequiresBatteryNotLow(true),
                 EditionJobKind.Slots => builder.SetRequiresBatteryNotLow(true),
                 _ => builder.SetRequiredNetworkType(NetworkType.Unmetered)!.SetRequiresBatteryNotLow(true),
             };
+            power.Ask(builder);
             builder.SetExtras(extras);
             builder.SetMinimumLatency(Math.Max(0, (long)(at - clock.GetUtcNow()).TotalMilliseconds));
             builder.SetPersisted(true);

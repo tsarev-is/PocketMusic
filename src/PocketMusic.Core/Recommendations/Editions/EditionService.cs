@@ -90,6 +90,18 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
         RunAsync(() => store.MissingAsync(ahead, cancellationToken), cancellationToken, published: published);
 
     /// <summary>
+    /// Whether an edition whose hour has passed is missing.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// Whether <see cref="RunDueAsync(bool, CancellationToken)"/> has something to do without the coming morning.
+    /// </returns>
+    public async Task<bool> IsDueAsync(CancellationToken cancellationToken = default) =>
+        !IsOff && (await store.MissingAsync(ahead: false, cancellationToken).ConfigureAwait(false)).Count > 0 && await HasTracksAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
     /// Makes every edition of now again from what is known at this moment: the owner does not want to wait for the night.
     /// </summary>
     /// <param name="cancellationToken">
@@ -174,7 +186,7 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
             var made = 0;
             foreach (var (list, at) in missing)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                ScheduledRun.Check(cancellationToken);
                 if (IsOff)
                 {
                     break;

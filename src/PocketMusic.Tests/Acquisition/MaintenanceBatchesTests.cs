@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Platform;
+using PocketMusic.Tests.Background;
 
 namespace PocketMusic.Tests.Acquisition;
 
@@ -51,6 +53,33 @@ public sealed class MaintenanceBatchesTests
             Assert.That(work.Portions, Is.All.EqualTo(MaintenanceBatches.PortionSize));
             Assert.That(batches.CursorOf("enrichment"), Is.EqualTo(120));
         });
+    }
+
+    [Test]
+    public async Task ARunThatMayNotGoOnLeavesTheItemItWasAtToTheNextOne()
+    {
+        var batches = new MaintenanceBatches(new MemorySettings(), new FakeThermal(), NullLogger<MaintenanceBatches>.Instance);
+        var power = new PowerRig();
+        power.Unplug(50);
+        power.Phone.IsQuiet = true;
+        var first = new Work(60) { OnItem = item => { if (item == 30) power.Phone.BatteryLevel = 30; } };
+
+        MaintenanceOutcome stopped;
+        using (var run = power.Calm.FollowWork(default))
+        using (ScheduledRun.Begin(() => run.Holds))
+        {
+            stopped = await batches.RunAsync(first, run.Token);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(stopped, Is.EqualTo(MaintenanceOutcome.Stopped));
+            Assert.That(first.Processed, Has.Count.EqualTo(30));
+            Assert.That(batches.CursorOf("enrichment"), Is.EqualTo(29), "what it could still do of the last one is not known");
+        });
+        var second = new Work(60);
+        Assert.That(await batches.RunAsync(second, default), Is.EqualTo(MaintenanceOutcome.Done));
+        Assert.That(second.Processed[0], Is.EqualTo(30));
     }
 
     [Test]

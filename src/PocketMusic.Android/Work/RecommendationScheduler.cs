@@ -2,6 +2,7 @@ using Android.App.Job;
 using Android.Content;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
@@ -12,7 +13,7 @@ namespace PocketMusic.Android.Work;
 
 /// <summary>
 /// The periodic jobs of the recommendations in <see cref="MaintenanceJobService"/>: the daily update of the graph of artists and of the feed of new releases on an
-/// unmetered network, the daily calculation of the taste from the journal with the orders the weekly comparison needs, and the weekly measures on the charger.
+/// unmetered network, the daily calculation of the taste from the journal with the orders the weekly comparison needs, and the weekly measures. The first and the last wait for the power.
 /// </summary>
 internal static class RecommendationScheduler
 {
@@ -43,14 +44,18 @@ internal static class RecommendationScheduler
     internal static void Start(Context context, IServiceProvider services)
     {
         var external = services.GetRequiredService<ExternalServices>();
+        var power = services.GetRequiredService<PowerJobs>();
         void Sync(object? sender, EventArgs args)
         {
             try
             {
-                if (external.IsOperationEnabled(OutboundOperation.ArtistSimilarity))
-                    Schedule(context, GraphJobId, TimeSpan.FromDays(1), builder => builder.SetRequiredNetworkType(NetworkType.Unmetered)!.SetRequiresBatteryNotLow(true));
-                else
-                    (context.GetSystemService(Context.JobSchedulerService) as JobScheduler)?.Cancel(GraphJobId);
+                lock (PowerJobs.Gate)
+                {
+                    if (external.IsOperationEnabled(OutboundOperation.ArtistSimilarity))
+                        Schedule(context, GraphJobId, TimeSpan.FromDays(1), builder => power.Ask(builder.SetRequiredNetworkType(NetworkType.Unmetered)!));
+                    else
+                        (context.GetSystemService(Context.JobSchedulerService) as JobScheduler)?.Cancel(GraphJobId);
+                }
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -61,8 +66,8 @@ internal static class RecommendationScheduler
 
         external.OperationToggled += Sync;
         Sync(null, EventArgs.Empty);
-        Schedule(context, ProfileJobId, TimeSpan.FromDays(1), builder => builder.SetRequiresBatteryNotLow(true));
-        Schedule(context, MetricsJobId, TimeSpan.FromDays(7), builder => builder.SetRequiresCharging(true));
+        Schedule(context, ProfileJobId, TimeSpan.FromDays(1), power.Ask);
+        Schedule(context, MetricsJobId, TimeSpan.FromDays(7), power.Ask);
     }
 
     /// <summary>
@@ -92,7 +97,9 @@ internal static class RecommendationScheduler
                     feed == GraphRefreshOutcome.Deferred;
             case ProfileJobId:
                 await services.GetRequiredService<AffinityStore>().RebuildAsync(token).ConfigureAwait(false);
+                ScheduledRun.Check(token);
                 await services.GetRequiredService<ArtistGraphStore>().RebuildLocalAsync(token).ConfigureAwait(false);
+                ScheduledRun.Check(token);
                 await services.GetRequiredService<RecommendationMetrics>().GuessAsync(token).ConfigureAwait(false);
                 return false;
             default:
@@ -101,18 +108,21 @@ internal static class RecommendationScheduler
         }
     }
 
-    private static void Schedule(Context context, int jobId, TimeSpan period, Func<JobInfo.Builder, JobInfo.Builder?> conditions)
+    private static void Schedule(Context context, int jobId, TimeSpan period, Action<JobInfo.Builder> conditions)
     {
-        if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler || scheduler.GetPendingJob(jobId) is not null)
-            return;
+        lock (PowerJobs.Gate)
+        {
+            if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler || scheduler.GetPendingJob(jobId) is not null)
+                return;
 
-        using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
-        using var builder = new JobInfo.Builder(jobId, component);
-        conditions(builder);
-        builder.SetPeriodic((long)period.TotalMilliseconds);
-        builder.SetPersisted(true);
-        using var job = builder.Build()!;
-        if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
-            MainApplication.Services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning("The recommendation job {JobId} could not be scheduled.", jobId);
+            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
+            using var builder = new JobInfo.Builder(jobId, component);
+            conditions(builder);
+            builder.SetPeriodic((long)period.TotalMilliseconds);
+            builder.SetPersisted(true);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+                MainApplication.Services.GetRequiredService<ILogger<MaintenanceJobService>>().LogWarning("The recommendation job {JobId} could not be scheduled.", jobId);
+        }
     }
 }

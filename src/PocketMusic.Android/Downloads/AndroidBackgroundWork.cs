@@ -5,6 +5,7 @@ using Android.Content;
 using Android.Content.PM;
 using Android.Net;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Android.Work;
 using PocketMusic.Core.Platform;
 using DownloadNetwork = PocketMusic.Core.Platform.DownloadNetwork;
 
@@ -25,6 +26,7 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
 
     private readonly object _scheduleGate = new();
     private readonly Context _context;
+    private readonly PowerJobs _power;
     private readonly IAppSettings _settings;
     private readonly ILogger<AndroidBackgroundWork> _logger;
 
@@ -40,9 +42,10 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
     /// <param name="logger">
     /// Log.
     /// </param>
-    public AndroidBackgroundWork(Context context, IAppSettings settings, ILogger<AndroidBackgroundWork> logger)
+    public AndroidBackgroundWork(Context context, IAppSettings settings, PowerJobs power, ILogger<AndroidBackgroundWork> logger)
     {
         _context = context;
+        _power = power;
         _settings = settings;
         _logger = logger;
     }
@@ -125,7 +128,7 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
     {
         if (Scheduler is not { } scheduler)
             return ScheduleResult.Refused;
-        lock (_scheduleGate)
+        lock (PowerJobs.Gate)
         {
             // An ordinary job of the same executor on Wi-Fi: the automatic downloads of subscriptions are not the owner's transfer.
             if (scheduler.GetPendingJob(DownloadJobService.AutomaticJobId) is not null)
@@ -133,7 +136,7 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
             using var component = new ComponentName(_context, Java.Lang.Class.FromType(typeof(DownloadJobService)));
             using var builder = new JobInfo.Builder(DownloadJobService.AutomaticJobId, component);
             builder.SetRequiredNetworkType(NetworkType.Unmetered);
-            builder.SetRequiresBatteryNotLow(true);
+            _power.Ask(builder);
             builder.SetEstimatedNetworkBytes(Math.Max(estimatedBytes, 0), 0);
             builder.SetPersisted(true);
             using var job = builder.Build()!;
@@ -179,9 +182,11 @@ internal sealed class AndroidBackgroundWork : IBackgroundWork
         lock (_scheduleGate)
         {
             Scheduler?.Cancel(DownloadJobService.JobId);
-            Scheduler?.Cancel(DownloadJobService.AutomaticJobId);
             Scheduler?.Cancel(DownloadJobService.LocalJobId);
         }
+
+        lock (PowerJobs.Gate)
+            Scheduler?.Cancel(DownloadJobService.AutomaticJobId);
     }
 
     private static bool IsVisible()

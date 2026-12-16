@@ -6,6 +6,7 @@ using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
+using PocketMusic.Tests.Background;
 using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.Analysis;
@@ -15,16 +16,17 @@ public sealed class AnalysisWorkTests
     private TempLibrary _library = null!;
     private AnalysisStore _store = null!;
     private readonly Device _device = new();
-    private AnalysisPreferences _preferences = null!;
     private readonly Decoder _decoder = new();
-    private AnalysisWork NewWorker() => new(_store, _decoder, _device, _preferences, _library.Time, NullLogger<AnalysisWork>.Instance);
+    private AnalysisWork NewWorker() => new(_store, _decoder, _device, _device.Power.Calm, _library.Time, NullLogger<AnalysisWork>.Instance);
 
     [SetUp]
     public async Task SetUp()
     {
         _library = await TempLibrary.CreateAsync();
         _store = new(_library.Writer, _library.Time, _library.Events);
-        _preferences = new(new MemorySettings());
+        _device.Power.Phone.BatteryLevel = 20;
+        _device.Power.Phone.IsSaving = _device.Power.Presence.IsVisible = false;
+        _device.Power.Switches.OnBattery = true;
         _device.CanRead = true;
         _device.Charging = true;
         _device.Hot = _device.Playing = false;
@@ -60,7 +62,14 @@ public sealed class AnalysisWorkTests
     internal sealed class Device : IAnalysisConditions
     {
         public bool CanRead { get; set; }
-        public bool Charging { get; set; }
+        internal PowerRig Power { get; } = new();
+
+        internal bool Charging
+        {
+            get => Power.Phone.IsCharging;
+            set => Power.Phone.IsCharging = value;
+        }
+
         public bool Hot { get; set; }
         public bool Playing { get; set; }
     }
@@ -150,7 +159,7 @@ public sealed class AnalysisWorkTests
         Assert.That(_decoder.Calls, Is.Empty);
         await NewWorker().RunAsync(true, default);
         Assert.That(_decoder.Calls.Count, Is.EqualTo(1));
-        _preferences.OnlyCharging = false;
+        _device.Power.Phone.BatteryLevel = 80;
         await NewWorker().RunAsync(false, default);
         Assert.That(await _store.ProgressAsync(), Is.EqualTo((26L, 28L)));
         await NewWorker().RunAsync(false, default);
@@ -197,6 +206,9 @@ public sealed class AnalysisWorkTests
 
     [TestCase("heat")]
     [TestCase("unplug")]
+    [TestCase("level")]
+    [TestCase("saver")]
+    [TestCase("app")]
     public async Task ConditionsAreCheckedBetweenFiles(string interruption)
     {
         await Add(1);
@@ -205,17 +217,56 @@ public sealed class AnalysisWorkTests
         {
             if (interruption == "heat") _device.Hot = true;
             if (interruption == "unplug") _device.Charging = false;
+            if (interruption == "level") _device.Power.Phone.BatteryLevel = 30;
+            if (interruption == "saver") _device.Power.Phone.IsSaving = true;
+            if (interruption == "app") _device.Power.Presence.IsVisible = true;
             return Measure();
         };
+        if (interruption is "level" or "saver" or "app") _device.Power.Unplug(50);
         var worker = NewWorker();
         var delay = await worker.RunAsync(false, default);
         Assert.That(_decoder.Calls.Count, Is.EqualTo(1));
-        Assert.That(delay, Is.EqualTo(TimeSpan.FromMinutes(interruption == "heat" ? 5 : 1)));
+        Assert.That(delay, Is.EqualTo(interruption == "heat" ? AnalysisWork.ThermalRetry : AnalysisWork.CalmRetry));
         Assert.That(await worker.RunAsync(false, default), Is.EqualTo(delay));
         Assert.That(_decoder.Calls, Has.Count.EqualTo(1));
-        _device.Hot = _device.Playing = false;
+        _device.Hot = _device.Playing = _device.Power.Presence.IsVisible = false;
         _device.Charging = true;
         await worker.RunAsync(false, default);
+        Assert.That(await _store.ProgressAsync(), Is.EqualTo((2L, 2L)));
+    }
+
+    [Test]
+    public async Task TheChargerTakenAwayDoesNotEndAPortionTheBatteryCanCarry()
+    {
+        for (var i = 1; i <= 3; i++) await Add(i);
+        _device.Power.Phone.BatteryLevel = 50;
+        _decoder.Measure = _ =>
+        {
+            _device.Charging = false;
+            return Measure();
+        };
+
+        await NewWorker().RunAsync(false, default);
+        Assert.That(await _store.ProgressAsync(), Is.EqualTo((3L, 3L)));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task OnTheChargerTheCollectionWaitsForTheOwnerToo(bool music)
+    {
+        await Add(1);
+        await Add(2, imported: true);
+        if (music) _device.Power.Playing.Play(1);
+        else _device.Power.Presence.IsVisible = true;
+
+        Assert.That(await NewWorker().RunAsync(false, default), Is.EqualTo(AnalysisWork.CalmRetry));
+        Assert.That(_decoder.Calls, Is.Empty);
+        await NewWorker().RunAsync(true, default);
+        Assert.That(_decoder.Calls, Has.Count.EqualTo(1), "what has just arrived does not wait");
+
+        _device.Power.Playing.Pause();
+        _device.Power.Presence.IsVisible = false;
+        await NewWorker().RunAsync(false, default);
         Assert.That(await _store.ProgressAsync(), Is.EqualTo((2L, 2L)));
     }
 

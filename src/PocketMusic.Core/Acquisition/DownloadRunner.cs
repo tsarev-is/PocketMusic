@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition.Discography;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Library.Tags;
@@ -90,6 +91,8 @@ public sealed partial class DownloadRunner
     private readonly SemaphoreSlim _claim = new(1, 1);
     private ExecutorRun? _current;
     private StopCause? _lastStop;
+    private readonly NetworkTracks.BackgroundCalm? _calm;
+    private volatile bool _holds;
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _planning;
     private volatile bool _idle;
@@ -139,13 +142,17 @@ public sealed partial class DownloadRunner
     /// <param name="cached">
     /// The whole files of network tracks the radio and the mixes have played.
     /// </param>
+    /// <param name="calm">
+    /// When the downloads of subscriptions may work; without it always.
+    /// </param>
     public DownloadRunner(DownloadJobStore store, IDownloadEngine engine, IMediaVerifier verifier, IPublishRequests publish,
         IStorageAccess storage, INetworkStatus network, IDownloadFiles files, IAppDirectories directories, ILogger<DownloadRunner> logger,
         DownloadTuning? tuning = null, Func<CancellationToken, Task>? startupGate = null, IDownloadEnrichment? enrichment = null,
         DiscographyCovers? covers = null, TagWriter? tags = null, DownloadFileReplacement? replacement = null,
         DownloadCoverService? downloadCovers = null, Sources.YouTube.YouTubeMusicSearch? trackSearch = null,
-        NetworkTracks.NetworkTrackFiles? cached = null)
+        NetworkTracks.NetworkTrackFiles? cached = null, NetworkTracks.BackgroundCalm? calm = null)
     {
+        _calm = calm;
         _enrichment = enrichment;
         _covers = covers;
         _downloadCovers = downloadCovers;
@@ -306,8 +313,20 @@ public sealed partial class DownloadRunner
 
     private static bool IsSubscription(DownloadUnit unit) => IsSubscription(unit.Owner) && unit.Tracks.All(IsSubscription);
 
-    private bool Takes(DownloadScope scope, DownloadUnit unit) => scope.HasFlag(DownloadScope.Owner) ||
-        scope.HasFlag(DownloadScope.Subscriptions) && IsSubscription(unit) || scope.HasFlag(DownloadScope.Local) && unit.Tracks.All(IsLocal);
+    // Nobody waits for a subscription, also when the executor runs for the owner: it keeps to the conditions of the work in the background.
+    private bool Takes(DownloadScope scope, DownloadUnit unit) =>
+        (IsSubscription(unit) ? scope.HasFlag(DownloadScope.Subscriptions) && MayRunSubscriptions : scope.HasFlag(DownloadScope.Owner)) ||
+        scope.HasFlag(DownloadScope.Local) && unit.Tracks.All(IsLocal) && (!IsSubscription(unit) || MayRunSubscriptions);
+
+    /// <summary>
+    /// Gets whether the downloads of subscriptions may work now.
+    /// </summary>
+    internal bool MayRunSubscriptions => _calm?.MayWork != false;
+
+    /// <summary>
+    /// Gets whether the executor has left downloads of subscriptions in the queue because they may not work now: their job has to come back.
+    /// </summary>
+    public bool HoldsSubscriptions => _holds;
 
     /// <summary>
     /// Stops the running executor (from <c>onStopJob</c>): the processes end and the jobs get the stop kind of the cause.
@@ -516,6 +535,8 @@ public sealed partial class DownloadRunner
         var tasks = new Dictionary<Task, DownloadUnit>();
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = token.Register(() => cancelled.TrySetResult());
+        using var changes = _calm?.FollowChanges(Wake);
+        _holds = false;
         try
         {
             if (_startupGate is not null)
@@ -557,6 +578,14 @@ public sealed partial class DownloadRunner
                     continue;
                 }
 
+                var subscriptions = MayRunSubscriptions;
+                _holds = !subscriptions && jobs.Any(j => j is { IsWorkItem: true, RunsAtNight: false, State: not (DownloadState.Paused or DownloadState.WaitingForUser) } && !j.IsFinished && IsSubscription(j));
+                if (!subscriptions)
+                {
+                    foreach (var held in _running.Where(r => IsSubscription(r.Key) && !r.Value.IsReplan).Select(r => r.Value).ToList())
+                        held.Replan();
+                }
+
                 var busy = _running.Keys.SelectMany(u => u.Tracks).Select(t => t.Id).ToHashSet();
                 var advanced = false;
                 foreach (var album in jobs.Where(j => j is { Kind: DownloadKind.Album, State: DownloadState.Failed, RunsAtNight: false, Discography.Candidates.Count: > 1 }
@@ -582,7 +611,7 @@ public sealed partial class DownloadRunner
                     tasks[RunUnitAsync(unit, run)] = unit;
                 }
 
-                if (tasks.Count == 0 && !jobs.Any(j => KeepsExecutor(j) && (executor.Scope.HasFlag(DownloadScope.Owner) || executor.Scope.HasFlag(DownloadScope.Subscriptions) && IsSubscription(j))))
+                if (tasks.Count == 0 && !jobs.Any(j => KeepsExecutor(j) && (IsSubscription(j) ? subscriptions && executor.Scope.HasFlag(DownloadScope.Subscriptions) : executor.Scope.HasFlag(DownloadScope.Owner))))
                 {
                     // The last look at the queue. A job added after it was read has woken the executor, which then looks again;
                     // otherwise the run ends here, and from now on a new job is scheduled rather than left to this run.
@@ -687,6 +716,7 @@ public sealed partial class DownloadRunner
     private async Task RunUnitAsync(DownloadUnit plan, UnitRun run)
     {
         await Task.Yield();
+        using var scheduled = _calm is { } calm && IsSubscription(plan) ? ScheduledRun.Begin(() => calm.MayWork) : null;
         try
         {
             var unit = await PrepareAsync(plan).ConfigureAwait(false);
@@ -756,6 +786,14 @@ public sealed partial class DownloadRunner
             {
                 await DownloadAsync(unit with { Tracks = toDownload }, run).ConfigureAwait(false);
             }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or Metadata.PlaybackDeferredException
+            && !run.Token.IsCancellationRequested && (IsSubscription(plan) || !ScheduledRun.MayGoOn))
+        {
+            // The calm ended between two steps, before the executor has heard of it: the rest goes back to the queue.
+            run.Replan();
+            await StoppedAsync(plan, run).ConfigureAwait(false);
+            await SaveSoulseekOffsetsAsync(plan).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -959,6 +997,7 @@ public sealed partial class DownloadRunner
 
     private async Task DownloadAsync(DownloadUnit unit, UnitRun run)
     {
+        ScheduledRun.Check(run.Token);
         var root = StagingOf(unit);
         _files.EnsureFolder(root);
         var version = await VersionOfAsync(unit, run.Token).ConfigureAwait(false);
@@ -970,6 +1009,7 @@ public sealed partial class DownloadRunner
         var moved = new HashSet<long>();
         var peerQueued = new HashSet<long>();
         EngineFailedException? processError = null;
+        ScheduledRun.Check(run.Token);
         try
         {
             await foreach (var item in _engine.RunAsync(unit, root, version, run.Token).ConfigureAwait(false))
@@ -1232,7 +1272,8 @@ public sealed partial class DownloadRunner
                 var reason = track.WifiOnly && _network.IsConnected ? DownloadReason.WifiRequired : DownloadReason.NoNetwork;
                 await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, reason).ConfigureAwait(false);
             }
-            else if (cause is not null || !run.IsReplan)
+            // A job of subscriptions comes back by itself: what it leaves waits for no press of the owner.
+            else if ((cause is not null || !run.IsReplan) && !(IsSubscription(track) && !run.Executor.Scope.HasFlag(DownloadScope.Owner)))
             {
                 await _store.ApplyAsync(track.Id, DownloadTrigger.SystemStop).ConfigureAwait(false);
             }
@@ -1444,6 +1485,9 @@ public sealed partial class DownloadRunner
             await _store.ApplyAsync(id, DownloadTrigger.Recover, update: j => j with { StagedFile = null, BytesDone = 0 }).ConfigureAwait(false);
             return;
         }
+
+        // The check of a file is work of its own: one of a subscription waits in staging for the calm.
+        ScheduledRun.Check(token);
 
         // An older build may have corrupted a verified file while preparing it for publication.
         if (!CheckStagedContainer(staged, job.RepairFileId is not null, token))

@@ -29,32 +29,39 @@ internal static class FollowCheckScheduler
     /// <param name="services">
     /// The switches of «Внешние сервисы».
     /// </param>
-    internal static void Sync(Context context, ExternalServices services)
+    /// <param name="power">
+    /// What the job asks for.
+    /// </param>
+    internal static void Sync(Context context, ExternalServices services, PowerJobs power)
     {
         if (context.GetSystemService(Context.JobSchedulerService) is not JobScheduler scheduler)
             return;
-        // Until the consent to the check of the albums is read nothing is known about it: a job that waits stays.
-        if (!services.IsOperationEnabled(OutboundOperation.NewReleases) && !services.AlbumQuality.Enabled)
+        lock (PowerJobs.Gate)
         {
-            if (!services.AlbumQuality.Ready.IsCompleted)
+            // Until the consent to the check of the albums is read nothing is known about it: a job that waits stays.
+            if (!services.IsOperationEnabled(OutboundOperation.NewReleases) && !services.AlbumQuality.Enabled)
+            {
+                if (!services.AlbumQuality.Ready.IsCompleted)
+                    return;
+
+                scheduler.Cancel(JobId);
+                return;
+            }
+            if (scheduler.GetPendingJob(JobId) is not null)
                 return;
 
-            scheduler.Cancel(JobId);
-            return;
+            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
+            using var builder = new JobInfo.Builder(JobId, component);
+            builder.SetRequiredNetworkType(NetworkType.Unmetered);
+            builder.SetRequiresBatteryNotLow(true);
+            power.Ask(builder);
+            builder.SetPeriodic((long)Period.TotalMilliseconds, (long)TimeSpan.FromHours(6).TotalMilliseconds);
+            builder.SetPersisted(true);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+                MainApplication.Services.GetRequiredService<ILogger<MaintenanceJobService>>()
+                    .LogWarning("The daily checks could not be scheduled.");
         }
-        if (scheduler.GetPendingJob(JobId) is not null)
-            return;
-
-        using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
-        using var builder = new JobInfo.Builder(JobId, component);
-        builder.SetRequiredNetworkType(NetworkType.Unmetered);
-        builder.SetRequiresBatteryNotLow(true);
-        builder.SetPeriodic((long)Period.TotalMilliseconds, (long)TimeSpan.FromHours(6).TotalMilliseconds);
-        builder.SetPersisted(true);
-        using var job = builder.Build()!;
-        if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
-            MainApplication.Services.GetRequiredService<ILogger<MaintenanceJobService>>()
-                .LogWarning("The daily checks could not be scheduled.");
     }
 
     /// <summary>

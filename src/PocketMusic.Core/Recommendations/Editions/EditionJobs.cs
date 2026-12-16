@@ -6,7 +6,7 @@ namespace PocketMusic.Core.Recommendations.Editions;
 public enum EditionJobKind
 {
     /// <summary>
-    /// The editions, on the charger.
+    /// The editions, as soon as the phone has the power: on the charger, or on battery when that is allowed.
     /// </summary>
     Charging,
 
@@ -21,7 +21,7 @@ public enum EditionJobKind
     Network,
 
     /// <summary>
-    /// The candidates with their fragments from midnight on, over an unmetered network and on the charger.
+    /// The candidates with their fragments from midnight on, over an unmetered network, as soon as the phone has the power.
     /// </summary>
     ShelfCharging,
 
@@ -204,8 +204,9 @@ public sealed class EditionJobs(IEditionJobTable table, IReadOnlyDictionary<Edit
                     continue;
                 }
 
-                // A search that goes on tonight is sooner than the next midnight and stays.
-                if (armed || pending > now && (IsShelf(kind) ? pending > at : pending != at))
+                // A search that goes on tonight is sooner than the next midnight and stays. A midnight of another time zone may be sooner, too, but by day.
+                var isWrong = IsShelf(kind) ? pending > at || TimeZoneInfo.ConvertTime(pending, zone).Hour >= DiscoveryShelf.SoundNightEnd : pending != at;
+                if (armed || pending > now && isWrong)
                 {
                     table.Cancel(id);
                     continue;

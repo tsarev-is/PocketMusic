@@ -10,6 +10,8 @@ internal static class BackgroundTexts
 {
     internal static string Title => Strings.Background_Title;
     internal static string Hint => Strings.Background_Hint;
+    internal static string Battery => Strings.Background_Battery;
+    internal static string BatteryHint => Strings.Background_BatteryHint;
     internal static string SectionMixes => Strings.Background_SectionMixes;
     internal static string SectionCollection => Strings.Background_SectionCollection;
     internal static string SectionUpdates => Strings.Background_SectionUpdates;

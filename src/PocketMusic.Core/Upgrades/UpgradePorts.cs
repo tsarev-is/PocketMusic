@@ -11,7 +11,7 @@ public enum UpgradeBlocker
     None,
 
     /// <summary>
-    /// The phone is not charging.
+    /// The phone is not charging, and the battery does not allow the work.
     /// </summary>
     Charging,
 
@@ -39,6 +39,11 @@ public enum UpgradeBlocker
     /// The night is over (the nightly recheck only).
     /// </summary>
     Window,
+
+    /// <summary>
+    /// The owner uses the app or listens to music.
+    /// </summary>
+    InUse,
 }
 
 /// <summary>

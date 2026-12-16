@@ -11,7 +11,7 @@ namespace PocketMusic.Android.Work;
 
 /// <summary>
 /// The ordinary system job of the recheck of the wishlist (background-work, «Фоновая задача перепроверки желаемого»): an unmetered network,
-/// charging, battery not low; it outlives a reboot. It is never a user-initiated transfer, and neither playback nor the start of the app
+/// the power, battery not low; it outlives a reboot. It is never a user-initiated transfer, and neither playback nor the start of the app
 /// runs it. The night, the heat and the access to the folder are looked at by the pass.
 /// </summary>
 internal sealed class WishlistRecheckJobs(Context context, IServiceProvider services, ILogger<WishlistRecheckJobs> logger) : IRecheckScheduler
@@ -28,25 +28,31 @@ internal sealed class WishlistRecheckJobs(Context context, IServiceProvider serv
     {
         if (Scheduler is not { } scheduler)
             return;
-        using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
-        using var requestBuilder = new NetworkRequest.Builder();
-        requestBuilder.AddCapability(NetCapability.Internet);
-        requestBuilder.AddCapability(NetCapability.NotMetered);
-        using var request = requestBuilder.Build();
-        using var builder = new JobInfo.Builder(JobId, component);
-        builder.SetRequiredNetwork(request);
-        builder.SetRequiresCharging(true);
-        builder.SetRequiresBatteryNotLow(true);
-        builder.SetPersisted(true);
-        if (delay > TimeSpan.Zero)
-            builder.SetMinimumLatency((long)delay.TotalMilliseconds);
-        using var job = builder.Build()!;
-        if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
-            logger.LogWarning("Android declined the job of the wishlist recheck.");
+        lock (PowerJobs.Gate)
+        {
+            using var component = new ComponentName(context, Java.Lang.Class.FromType(typeof(MaintenanceJobService)));
+            using var requestBuilder = new NetworkRequest.Builder();
+            requestBuilder.AddTransportType(TransportType.Wifi);
+            requestBuilder.AddCapability(NetCapability.Internet);
+            requestBuilder.AddCapability(NetCapability.NotMetered);
+            using var request = requestBuilder.Build();
+            using var builder = new JobInfo.Builder(JobId, component);
+            builder.SetRequiredNetwork(request);
+            builder.SetRequiresBatteryNotLow(true);
+            builder.SetPersisted(true);
+            services.GetRequiredService<PowerJobs>().AskOnce(builder, delay);
+            using var job = builder.Build()!;
+            if (scheduler.Schedule(job) != JobScheduler.ResultSuccess)
+                logger.LogWarning("Android declined the job of the wishlist recheck.");
+        }
     }
 
     /// <inheritdoc />
-    public void Cancel() => Scheduler?.Cancel(JobId);
+    public void Cancel()
+    {
+        lock (PowerJobs.Gate)
+            Scheduler?.Cancel(JobId);
+    }
 
     /// <summary>
     /// Runs the pass once the library is open and its journal is settled; outside the night nothing is opened and nothing is asked.

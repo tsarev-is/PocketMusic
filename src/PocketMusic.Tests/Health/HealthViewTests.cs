@@ -924,9 +924,8 @@ public sealed class HealthViewTests
     public void TheWaitReasonFollowsTheConditionsWhileSomeoneListens()
     {
         var device = new Analysis.AnalysisWorkTests.Device { CanRead = true, Charging = false };
-        var preferences = new Core.Analysis.AnalysisPreferences(new Core.Platform.MemorySettings());
         var clock = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
-        using var wait = new AnalysisWaitReason(device, preferences, null, clock);
+        using var wait = new AnalysisWaitReason(device, device.Power.Calm, null, clock);
         var changes = 0;
         void Count() => changes++;
         Assert.That(wait.Reason, Is.EqualTo("ждёт зарядки"));
@@ -942,10 +941,16 @@ public sealed class HealthViewTests
         clock.Advance(AnalysisWaitReason.Poll);
         Assert.That((wait.Reason, changes), Is.EqualTo(("ждёт доступа к папке", 3)));
 
+        (device.CanRead, device.Hot) = (true, false);
+        device.Power.Unplug(80);
+        device.Power.Presence.IsVisible = true;
+        clock.Advance(AnalysisWaitReason.Poll);
+        Assert.That((wait.Reason, changes), Is.EqualTo(("ждёт, пока вы в приложении", 4)));
+
         wait.Changed -= Count;
-        device.CanRead = true;
+        device.Charging = true;
         clock.Advance(AnalysisWaitReason.Poll * 3);
-        Assert.That(changes, Is.EqualTo(3), "nothing is polled without a listener");
+        Assert.That(changes, Is.EqualTo(4), "nothing is polled without a listener");
     }
 
     [AvaloniaTest]

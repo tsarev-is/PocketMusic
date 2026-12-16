@@ -25,6 +25,7 @@ public static class HealthTexts
     internal static string Loading => Strings.Health_Loading;
     internal static string More => Strings.Health_More;
     internal static string WaitingCharge => Strings.Health_WaitingCharge;
+    internal static string WaitingUse => Strings.Health_WaitingUse;
     internal static string WaitingCool => Strings.Health_WaitingCool;
     internal static string WaitingAccess => Strings.Health_WaitingAccess;
     internal static string WaitingPause => Strings.Health_WaitingPause;

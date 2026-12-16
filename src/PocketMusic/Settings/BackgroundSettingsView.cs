@@ -29,6 +29,8 @@ internal sealed class BackgroundSettingsView : UserControl
         _model = model;
         Name = "BackgroundSettingsPage";
         var switches = model.Switches;
+        // It holds for every process below and starts none of them.
+        var power = new SettingsCard(Switch("Battery", BackgroundTexts.Battery, BackgroundTexts.BatteryHint, () => switches.OnBattery, on => switches.OnBattery = on));
         var mixes = new SettingsCard(
             Toggle(BackgroundProcess.Editions, BackgroundTexts.EditionsHint, () => switches.Editions, on => switches.Editions = on),
             Toggle(BackgroundProcess.NewMusic, BackgroundTexts.NewMusicHint, () => model.NewMusic, on => model.NewMusic = on),
@@ -63,7 +65,7 @@ internal sealed class BackgroundSettingsView : UserControl
         if (model.HasExtractor)
             updates.Children.Add(Toggle(BackgroundProcess.Extractor, BackgroundTexts.ExtractorHint, () => model.Extractor, on => model.Extractor = on));
 
-        List<Control> cards = [SettingsLayout.SectionHeading(BackgroundTexts.SectionMixes), mixes, SettingsLayout.SectionHeading(BackgroundTexts.SectionCollection), collection];
+        List<Control> cards = [power, SettingsLayout.SectionHeading(BackgroundTexts.SectionMixes), mixes, SettingsLayout.SectionHeading(BackgroundTexts.SectionCollection), collection];
         if (updates.Children.Count > 0)
             cards.AddRange([SettingsLayout.SectionHeading(BackgroundTexts.SectionUpdates), updates]);
         Content = SettingsLayout.CardPage(BackgroundTexts.Title, [.. cards]);
@@ -89,17 +91,20 @@ internal sealed class BackgroundSettingsView : UserControl
             _marks.Value = UpgradeTexts.MarksValue(marks.Enabled, marks.StoppedForYield);
     }
 
-    private SettingsRow Toggle(BackgroundProcess process, string hint, Func<bool> isOn, Action<bool> set)
+    private SettingsRow Toggle(BackgroundProcess process, string hint, Func<bool> isOn, Action<bool> set) =>
+        Startable(process, Switch(process.ToString(), BackgroundSettingsViewModel.Name(process), hint, isOn, set));
+
+    private SettingsRow Switch(string name, string title, string hint, Func<bool> isOn, Action<bool> set)
     {
-        var row = SettingsLayout.Toggle(BackgroundSettingsViewModel.Name(process), () =>
+        var row = SettingsLayout.Toggle(title, () =>
         {
             set(!isOn());
             Render();
         });
-        row.Name = "Background" + process;
+        row.Name = "Background" + name;
         row.Description = hint;
         _rows.Add((row, isOn));
-        return Startable(process, row);
+        return row;
     }
 
     private SettingsRow Startable(BackgroundProcess process, SettingsRow row)

@@ -35,10 +35,10 @@ public sealed class DecodeGuardTests
 
     private static DecodeGuard Guard(string directory) => new(directory, NullLogger<DecodeGuard>.Instance);
 
-    private (AnalysisWork Work, AnalysisStore Store) Process(DecodeGuard guard, AnalysisPreferences? preferences = null)
+    private (AnalysisWork Work, AnalysisStore Store) Process(DecodeGuard guard)
     {
         var store = new AnalysisStore(_library.Writer, _library.Time, _library.Events, guard);
-        var work = new AnalysisWork(store, new MarkingDecoder(guard, _decoder), _device, preferences ?? new AnalysisPreferences(new MemorySettings()),
+        var work = new AnalysisWork(store, new MarkingDecoder(guard, _decoder), _device, _device.Power.Calm,
             _library.Time, NullLogger<AnalysisWork>.Instance);
         return (work, store);
     }

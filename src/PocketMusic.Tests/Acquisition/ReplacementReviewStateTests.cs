@@ -21,7 +21,6 @@ public sealed class ReplacementReviewStateTests
     {
         public bool CanRead => true;
         public bool Playing => false;
-        public bool Charging => true;
         public bool Hot => false;
     }
 

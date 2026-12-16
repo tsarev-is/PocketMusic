@@ -2,6 +2,7 @@ using Android.App;
 using Android.App.Job;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Android.Work;
 using PocketMusic.Core.Acquisition;
 
 namespace PocketMusic.Android.Downloads;
@@ -101,6 +102,8 @@ public sealed class DownloadJobService : JobService
         }
 
         var retry = false;
+        var runner = services.GetRequiredService<DownloadRunner>();
+        using var automatic = run.Parameters.JobId == AutomaticJobId ? services.GetRequiredService<PowerJobs>().Enter(run.Parameters) : null;
         var podcasts = services.GetRequiredService<Core.Podcasts.PodcastDownloads>();
         podcasts.TransferChanged += Update;
         store.Changed += Update;
@@ -120,7 +123,7 @@ public sealed class DownloadJobService : JobService
                     return false;
                 }
             }
-            var music = services.GetRequiredService<DownloadRunner>().RunAsync(run.Token,
+            var music = runner.RunAsync(run.Token,
                 run.Parameters.JobId switch { AutomaticJobId => DownloadScope.Subscriptions, LocalJobId => DownloadScope.Local, _ => DownloadScope.All });
             if (run.Parameters.IsUserInitiatedJob)
                 retry = await EpisodesAsync().ConfigureAwait(false);
@@ -128,6 +131,14 @@ public sealed class DownloadJobService : JobService
             // Another press may have joined the same UIDT while the music queue was running.
             if (run.Parameters.IsUserInitiatedJob && !retry)
                 retry = await EpisodesAsync().ConfigureAwait(false);
+            // The downloads of subscriptions that may not work now wait in a job of their own.
+            if (runner.HoldsSubscriptions)
+            {
+                if (automatic is not null)
+                    automatic.GoesOn = retry = true;
+                else
+                    services.GetRequiredService<PocketMusic.Core.Platform.IBackgroundWork>().ScheduleAutomaticDownloads(0);
+            }
         }
         catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
         {

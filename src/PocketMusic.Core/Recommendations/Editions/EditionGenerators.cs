@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Facets;
@@ -192,7 +193,7 @@ internal static partial class EditionGenerators
         var empty = EditionHint.SmallCollection;
         for (var i = 0; i < plans.Length; i++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            ScheduledRun.Check(cancellationToken);
             var plan = plans[i];
             var (rows, hint) = MixRows(connection, data, plan.Tracks, [.. outside[i]], slots[i], at, plan.Facet, plan.Family, cancellationToken);
             if (rows.Count < MixMinimum)
