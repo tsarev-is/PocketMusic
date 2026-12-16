@@ -47,6 +47,11 @@ internal static class FacetTuning
     internal const double SameFacet = 0.8;
 
     /// <summary>
+    /// From this cosine of the middles on a facet too small for a mix gives its tracks of one family to the mix of that family; a farther one leaves them out.
+    /// </summary>
+    internal const double SameKind = 0.5;
+
+    /// <summary>
     /// «Моё радио»: every facet with more than this share gets a place among so many tracks.
     /// </summary>
     internal const double SmallestShare = 0.05;

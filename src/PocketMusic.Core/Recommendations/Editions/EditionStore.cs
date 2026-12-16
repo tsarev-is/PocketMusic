@@ -568,14 +568,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var issue = connection.Insert(
             """
             INSERT INTO generated_issue (generator, slot, issue_date, visible_from, visible_utc, provisional, state, hint, playlist_id, subtitle, artists_json, cold_start, created_at,
-                facet_model, facet_f16, first_by_sound)
-            VALUES (@list, @slot, @day, @from, @utc, @provisional, @state, @hint, @playlist, @subtitle, @artists, @cold, @now, @model, @center, @first)
+                facet_model, facet_f16, first_by_sound, family)
+            VALUES (@list, @slot, @day, @from, @utc, @provisional, @state, @hint, @playlist, @subtitle, @artists, @cold, @now, @model, @center, @first, @family)
             """,
             ("@list", draft.List.Generator), ("@slot", draft.Slot), ("@day", EditionSchedule.Key(draft.List, visible)), ("@from", EditionSchedule.Format(visible)),
             ("@utc", EditionSchedule.ToUtc(visible, clock.LocalTimeZone).ToUnixTimeMilliseconds()), ("@provisional", draft.Provisional), ("@state", draft.Rows.Count > 0 ? "ready" : "empty"),
             ("@hint", draft.Rows.Count > 0 ? null : (draft.Hint ?? EditionHint.NotReady).ToString()), ("@playlist", playlist), ("@subtitle", draft.Subtitle),
             ("@artists", JsonSerializer.Serialize(draft.Artists.ToArray(), RecommendationJson.Default.Int64Array)), ("@cold", draft.ColdStart), ("@now", now),
-            ("@model", draft.Facet?.Model), ("@center", draft.Facet is { } facet ? Analysis.Sound.SoundMath.Pack(facet.Center) : null), ("@first", draft.FirstBySound));
+            ("@model", draft.Facet?.Model), ("@center", draft.Facet is { } facet ? Analysis.Sound.SoundMath.Pack(facet.Center) : null), ("@first", draft.FirstBySound),
+            ("@family", GenreFamilies.Code(draft.Family)));
         var network = NetworkTrackTable.Read(connection, draft.Rows.Select(r => r.Entry.TrackId ?? 0)).ToDictionary(t => t.TrackId);
         NetworkTrackTable.Offered(connection, network.Keys, now);
         for (var i = 0; i < draft.Rows.Count; i++)
@@ -639,9 +640,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     private static long? Previous(SqliteConnection connection, long issueId) => connection.Scalar<long?>(
         $"""
         SELECT p.id FROM generated_issue i JOIN generated_issue p ON p.generator = i.generator AND p.slot = i.slot AND p.issue_date < i.issue_date AND p.state = 'ready'
-            AND {Counts("p")}
+            AND p.family IS i.family AND {Counts("p")}
         WHERE i.id = @id ORDER BY p.issue_date DESC LIMIT 1
         """, ("@id", issueId));
+
+    // A mix made before the families stands for its number only until the first mix with a family is out: then its number may belong to another kind of
+    // music. A run saved ahead of its hour leaves the mixes before it on Home until then.
+    private static string OfFamily(string issue) =>
+        $"({issue}.slot = 0 OR {issue}.family IS NOT NULL OR NOT EXISTS (SELECT 1 FROM generated_issue f WHERE f.generator = {issue}.generator AND f.family IS NOT NULL "
+        + "AND (f.released = 1 OR f.visible_from <= @local)))";
 
     // A mix shorter than the shortest one, made before the rule, is no edition of its number.
     private static string Counts(string issue) =>
@@ -653,7 +660,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     private (string, object?) Moment() => ("@local", EditionSchedule.Format(Local));
 
     private long? LastReady(SqliteConnection connection, EditionList list, int slot) => connection.Scalar<long?>(
-        $"SELECT id FROM generated_issue i WHERE generator = @list AND slot = @slot AND state = 'ready' AND {Visible} AND {Counts("i")} ORDER BY issue_date DESC LIMIT 1",
+        $"SELECT id FROM generated_issue i WHERE generator = @list AND slot = @slot AND state = 'ready' AND {Visible} AND {Counts("i")} AND {OfFamily("i")} ORDER BY issue_date DESC LIMIT 1",
         [("@list", list.Generator), ("@slot", slot), Moment()]);
 
     // The visible editions of a list, each with its place among the editions of its slot.
@@ -661,7 +668,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         $"""
         WITH issues AS (
             SELECT id, slot, issue_date, state, hint, subtitle, cold_start, seen_at, first_by_sound, artists_json, {Counts("i")} AS counts, max(issue_date) OVER () AS last_run
-            FROM generated_issue i WHERE generator = @list AND {Visible}
+            FROM generated_issue i WHERE generator = @list AND {Visible} AND {OfFamily("i")}
         ),
         visible_issues AS (
             SELECT *, state = 'ready' AND counts OR hint IS '{nameof(EditionHint.NoSoundOfWeek)}' AS eligible,

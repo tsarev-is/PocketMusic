@@ -7,6 +7,11 @@ namespace PocketMusic.Core.Recommendations.Editions;
 
 internal sealed record MixSubtitle(string? Style, string[] Artists)
 {
+    /// <summary>
+    /// The family of the mix (<see cref="GenreFamilies.Code"/>), named in the language of the moment when no style of it is known.
+    /// </summary>
+    public string? Family { get; init; }
+
     internal string Save() => "mix:" + JsonSerializer.Serialize(this, RecommendationJson.Default.MixSubtitle);
 
     internal static string? Display(string? saved)
@@ -56,10 +61,22 @@ internal sealed record MixSubtitle(string? Style, string[] Artists)
         return null;
     }
 
+    private static string? Named(GenreFamily? family) => family switch
+    {
+        GenreFamily.HipHop => CoreStrings.Editions_Family_HipHop,
+        GenreFamily.Electronic => CoreStrings.Editions_Family_Electronic,
+        GenreFamily.Rock => CoreStrings.Editions_Family_Rock,
+        GenreFamily.Pop => CoreStrings.Editions_Family_Pop,
+        GenreFamily.Classical => CoreStrings.Editions_Family_Classical,
+        GenreFamily.Jazz => CoreStrings.Editions_Family_Jazz,
+        GenreFamily.Folk => CoreStrings.Editions_Family_Folk,
+        _ => null,
+    };
+
     private string Format()
     {
         var list = Artists.Length < 2 ? Artists.FirstOrDefault() ?? ""
             : CoreText.Format(CoreStrings.Editions_ArtistsAnd, string.Join(", ", Artists[..^1]), Artists[^1]);
-        return string.Join(" · ", new[] { Style, list }.Where(part => !string.IsNullOrEmpty(part)));
+        return string.Join(" · ", new[] { Style ?? Named(GenreFamilies.Parse(Family)), list }.Where(part => !string.IsNullOrEmpty(part)));
     }
 }

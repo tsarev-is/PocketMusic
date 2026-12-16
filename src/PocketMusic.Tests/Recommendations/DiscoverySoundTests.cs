@@ -488,17 +488,18 @@ public sealed class DiscoverySoundTests
 
         public void Dispose() => Open--;
 
-        public async Task<(HearOutcome, float[]?)> HearAsync(RawResult copy, OutboundIntent intent, Func<CancellationToken, Task<bool>> reserve, CancellationToken token)
+        public async Task<(HearOutcome, float[]?, IReadOnlyList<Core.Analysis.Sound.SoundStyle>?)> HearAsync(RawResult copy, OutboundIntent intent, Func<CancellationToken, Task<bool>> reserve,
+            CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (!IsReady)
             {
-                return (HearOutcome.NoModel, null);
+                return (HearOutcome.NoModel, null, null);
             }
 
             if (!await reserve(token))
             {
-                return (HearOutcome.Refused, null);
+                return (HearOutcome.Refused, null, null);
             }
 
             Reserved++;
@@ -511,7 +512,7 @@ public sealed class DiscoverySoundTests
 
             if (Expires && !await reserve(token))
             {
-                return (HearOutcome.NoFragment, null);
+                return (HearOutcome.NoFragment, null, null);
             }
 
             Reserved += Expires ? 1 : 0;
@@ -522,7 +523,7 @@ public sealed class DiscoverySoundTests
             }
 
             var vector = Sounds(copy);
-            return (vector is null ? HearOutcome.NoFragment : HearOutcome.Heard, vector);
+            return (vector is null ? HearOutcome.NoFragment : HearOutcome.Heard, vector, null);
         }
 
         /// <summary>

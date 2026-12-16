@@ -256,12 +256,15 @@ public sealed class EditionComposerTests
     }
 
     [Test]
-    public void AMixKeepsItsNumberWhileItsArtistsStay()
+    public void AMixKeepsItsNumberWhileItsArtistsAndItsFamilyStay()
     {
-        var last = new Dictionary<int, HashSet<long>> { [1] = [1, 2, 3], [3] = [10, 11, 12, 13] };
+        var last = new Dictionary<int, (HashSet<long>, GenreFamily?)> { [1] = ([1, 2, 3], GenreFamily.Rock), [3] = ([10, 11, 12, 13], GenreFamily.Rock), [4] = ([20, 21], null) };
 
-        var slots = EditionGenerators.Slots([[10, 11, 12, 14], [1, 2, 3, 4], [20, 21]], last);
+        var slots = EditionGenerators.Slots([([10, 11, 12, 14], GenreFamily.Rock), ([1, 2, 3, 4], GenreFamily.Rock), ([20, 21], GenreFamily.Rock)], last);
+        Assert.That(slots, Is.EqualTo(new[] { 3, 1, 2 }), "the third and the first stay, the new one takes the free number, also beside a mix made before the families");
 
-        Assert.That(slots, Is.EqualTo(new[] { 3, 1, 2 }), "the third and the first stay, the new one takes the free number");
+        // The same artists played rock in the first mix and electronic music in the second: the electronic mix keeps the second number.
+        var both = new Dictionary<int, (HashSet<long>, GenreFamily?)> { [1] = ([1, 2, 3], GenreFamily.Rock), [2] = ([1, 2, 3], GenreFamily.Electronic) };
+        Assert.That(EditionGenerators.Slots([([1, 2, 3], GenreFamily.Electronic)], both), Is.EqualTo(new[] { 2 }));
     }
 }

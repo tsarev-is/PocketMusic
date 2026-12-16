@@ -221,6 +221,52 @@ public sealed class EditionGeneratorTests
         Assert.That(repeated, Is.LessThanOrEqualTo(tomorrow.Rows.Count / 2));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TastesTheTagsAndTheGraphJoinAreSplitByTheirKindAndASmallKindStaysOut(bool firstWeeks)
+    {
+        // Rap and dubstep share a tag and their artists are connected; two jazz artists are too few for a mix of their own.
+        await using var rig = await EditionRig.CreateAsync();
+        if (!firstWeeks)
+        {
+            await rig.WarmUpAsync();
+        }
+
+        var artists = new Dictionary<string, List<long>>();
+        foreach (var (tag, count) in new[] { ("рэп", 4), ("дабстеп", 4), ("джаз", 2) })
+        {
+            artists[tag] = [];
+            for (var i = 0; i < count; i++)
+            {
+                var name = $"{tag} {i}";
+                await rig.Taste.ArtistAsync(name, ArtistGraphTests.Mbid(artists.Count * 10 + i));
+                for (var j = 0; j < 10; j++)
+                {
+                    var track = await rig.Taste.TrackAsync($"{name} {j}", name, [tag, "музыка"]);
+                    await rig.Taste.ListenAsync(track, ago: TimeSpan.FromDays(2 + j % 3));
+                    artists[tag].Add(track);
+                }
+            }
+        }
+
+        await ArtistGraphTests.EdgeAsync(rig.Taste, [.. Enumerable.Range(0, 4).SelectMany(i => Enumerable.Range(0, 4).Select(j =>
+            new ArtistEdge(ArtistGraph.Node(ArtistGraphTests.Mbid(10 + i)), ArtistGraph.Node(ArtistGraphTests.Mbid(20 + j)), ArtistEdgeKind.Similar, 0.9)))]);
+        rig.At(3, 2, 12);
+        await rig.Service.RunDueAsync(ahead: true);
+
+        var kinds = new List<string>();
+        foreach (var state in await MixesAsync(rig))
+        {
+            var tracks = EditionRig.Tracks(await rig.Store.OpenAsync(state.IssueId!.Value));
+            var kind = artists.Single(a => a.Value.Contains(tracks[0])).Key;
+            Assert.That(tracks, Is.SubsetOf(artists[kind]), state.Title);
+            Assert.That(state.ColdStart, Is.EqualTo(firstWeeks));
+            kinds.Add(kind);
+        }
+
+        Assert.That(kinds, Is.EquivalentTo(new[] { "рэп", "дабстеп" }));
+    }
+
     [Test]
     public async Task ASmallCollectionHasNoMixes()
     {

@@ -162,6 +162,54 @@ internal sealed class EditionData
     internal bool ColdStart => TotalListens < ColdStartListens;
 
     /// <summary>
+    /// The family of every recording of the collection (<see cref="GenreFamilies"/>).
+    /// </summary>
+    internal IReadOnlyDictionary<long, GenreFamily> Families { get; init; } = new Dictionary<long, GenreFamily>();
+
+    /// <summary>
+    /// The styles the active model heard in every recording it analysed.
+    /// </summary>
+    internal IReadOnlyDictionary<long, IReadOnlyList<Analysis.Sound.SoundStyle>> HeardStyles { get; init; } = new Dictionary<long, IReadOnlyList<Analysis.Sound.SoundStyle>>();
+
+    private Dictionary<string, Dictionary<GenreFamily, double>>? _artistFamilies;
+
+    private readonly Dictionary<long, GenreFamily> _networkFamilies = [];
+
+    /// <summary>
+    /// The family of a track: of its recording for a track of the collection; for a track outside it, of the styles the model heard in its fragment, then
+    /// of the neighbours of its artist in the collection, then of the styles the search gave it.
+    /// </summary>
+    /// <param name="track">
+    /// The track.
+    /// </param>
+    /// <returns>
+    /// The family, <see cref="GenreFamily.Unknown"/> when nothing tells it.
+    /// </returns>
+    internal GenreFamily FamilyOf(TrackCandidate track)
+    {
+        if (!track.Network || track.ArtistIds.Count == 0)
+        {
+            return Families.GetValueOrDefault(track.RecordingId);
+        }
+
+        // What the model heard in the track itself tells more than the artist's neighbours: an artist of rap may have made one dubstep track.
+        if (track.Sound?.Styles is { Count: > 0 } heard && GenreFamilies.OfRecording([], heard) is { } own && own != GenreFamily.Unknown)
+        {
+            return own;
+        }
+
+        var artist = track.ArtistIds[0];
+        if (!_networkFamilies.TryGetValue(artist, out var family))
+        {
+            _artistFamilies ??= GenreFamilies.OfArtists(Ranking.Pool, Families, Ranking.Nodes);
+            _networkFamilies[artist] = family = GenreFamilies.OfNeighbours(Graph,
+                Ranking.NetworkNodes.GetValueOrDefault(artist) ?? Ranking.Nodes.GetValueOrDefault(artist), _artistFamilies);
+        }
+
+        return family != GenreFamily.Unknown ? family : GenreFamilies.OfRecording(track.Styles, null) ?? GenreFamily.Unknown;
+    }
+
+    /// <summary>
     /// Reads everything.
     /// </summary>
     /// <param name="connection">
@@ -200,6 +248,7 @@ internal sealed class EditionData
         var today = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeMilliseconds(now).ToOffset(offset).DateTime);
         var listens = ReadListens(connection, now);
         var sound = hasModel ? SoundStore.ReadTraits(connection).Traits : new Dictionary<long, SoundTraits>();
+        var (families, heard) = GenreFamilies.Read(connection, ranking.Pool, ranking.Sounds);
         return new EditionData
         {
             NowUtc = now,
@@ -228,6 +277,8 @@ internal sealed class EditionData
             Week = ReadWeek(connection, now),
             Timed = ReadTimed(connection, now),
             RefusedOffers = connection.Query("SELECT key FROM release_offer WHERE status = 'dismissed'", r => r.GetString(0)).ToHashSet(StringComparer.Ordinal),
+            Families = families,
+            HeardStyles = heard,
         };
     }
 
@@ -272,15 +323,18 @@ internal sealed class EditionData
     /// <summary>
     /// The rows of the edition right before a moment, as keys of <see cref="TrackKey"/> and of the offers. A day without an edition stands
     /// between two editions like any other: after it the tracks may return. With <paramref name="bySound"/> only an edition by a facet counts: the
-    /// mix by the rules of v1 with the same number was another one.
+    /// mix by the rules of v1 with the same number was another one. Only an edition of the same family counts as well: a mix of another kind of music,
+    /// or one made before the families, was another one.
     /// </summary>
-    internal static HashSet<string> PreviousRows(SqliteConnection connection, EditionList list, int slot, DateTime at, bool bySound = false) => connection.Query(
+    internal static HashSet<string> PreviousRows(SqliteConnection connection, EditionList list, int slot, DateTime at, bool bySound = false, GenreFamily? family = null) =>
+        connection.Query(
         """
         SELECT coalesce('track:' || t.recording_id, 'track:' || m.recording_id, o.key) FROM generated_issue_item m LEFT JOIN track t ON t.id = m.track_id LEFT JOIN release_offer o ON o.id = m.offer_id
-        WHERE m.issue_id = (SELECT id FROM (SELECT id, facet_model FROM generated_issue WHERE generator = @list AND slot = @slot AND issue_date < @day ORDER BY issue_date DESC LIMIT 1)
-            WHERE @sound = 0 OR facet_model IS NOT NULL)
+        WHERE m.issue_id = (SELECT id FROM (SELECT id, facet_model, family FROM generated_issue WHERE generator = @list AND slot = @slot AND issue_date < @day ORDER BY issue_date DESC LIMIT 1)
+            WHERE (@sound = 0 OR facet_model IS NOT NULL) AND family IS @family)
         """,
-        r => r.GetStringOrNull(0) ?? string.Empty, ("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at)), ("@sound", bySound)).ToHashSet(StringComparer.Ordinal);
+        r => r.GetStringOrNull(0) ?? string.Empty, ("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at)), ("@sound", bySound),
+        ("@family", GenreFamilies.Code(family))).ToHashSet(StringComparer.Ordinal);
 
     internal static string TrackKey(long recordingId) => FormattableString.Invariant($"track:{recordingId}");
 
@@ -300,31 +354,32 @@ internal sealed class EditionData
         .ToHashSet();
 
     /// <summary>
-    /// The artists of the last mix of each number in the days before a day while its editions are shown (<see cref="EditionStore.KeptSlotDays"/>); a mix
-    /// that had no edition on the last day keeps its number.
+    /// The artists and the family of the last mix of each number in the days before a day while its editions are shown (<see cref="EditionStore.KeptSlotDays"/>);
+    /// a mix that had no edition on the last day keeps its number. A mix made before the families has none.
     /// </summary>
-    internal static Dictionary<int, HashSet<long>> LastMixes(SqliteConnection connection, DateOnly day) => connection.Query(
+    internal static Dictionary<int, (HashSet<long> Artists, GenreFamily? Family)> LastMixes(SqliteConnection connection, DateOnly day) => connection.Query(
         """
-        SELECT slot, artists_json FROM generated_issue i WHERE generator = @list AND slot > 0 AND issue_date >= @since AND issue_date =
+        SELECT slot, artists_json, family FROM generated_issue i WHERE generator = @list AND slot > 0 AND issue_date >= @since AND issue_date =
             (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND issue_date < @day)
         """,
-        r => (Slot: r.GetInt32(0), Artists: r.GetStringOrNull(1)), ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day)),
-        ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))))
-        .ToDictionary(r => r.Slot, r => (System.Text.Json.JsonSerializer.Deserialize(r.Artists ?? "[]", Explanations.RecommendationJson.Default.Int64Array) ?? []).ToHashSet());
+        r => (Slot: r.GetInt32(0), Artists: r.GetStringOrNull(1), Family: GenreFamilies.Parse(r.GetStringOrNull(2))), ("@list", RecommendationSurfaces.Mix),
+        ("@day", EditionSchedule.Format(day)), ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))))
+        .ToDictionary(r => r.Slot, r => ((System.Text.Json.JsonSerializer.Deserialize(r.Artists ?? "[]", Explanations.RecommendationJson.Default.Int64Array) ?? []).ToHashSet(),
+            r.Family));
 
     /// <summary>
-    /// The middle of the facet of the last mix of each number in the days before a day while its editions are shown (<see cref="EditionStore.KeptSlotDays"/>);
-    /// none for a number whose last mix was made by the rules of v1 or cannot be compared with the vectors of today. A mix that had no edition on the last
-    /// day keeps its number.
+    /// The middle of the facet and the family of the last mix of each number in the days before a day while its editions are shown
+    /// (<see cref="EditionStore.KeptSlotDays"/>); none for a number whose last mix was made by the rules of v1 or cannot be compared with the vectors of
+    /// today. A mix that had no edition on the last day keeps its number. A mix made before the families has none.
     /// </summary>
-    internal static Dictionary<int, float[]> LastFacets(SqliteConnection connection, DateOnly day, Facets.SoundSpace space) => connection.Query(
+    internal static Dictionary<int, (float[] Center, GenreFamily? Family)> LastFacets(SqliteConnection connection, DateOnly day, Facets.SoundSpace space) => connection.Query(
         """
-        SELECT slot, facet_model, facet_f16 FROM generated_issue i WHERE generator = @list AND slot > 0 AND facet_f16 IS NOT NULL AND issue_date >= @since AND issue_date =
-            (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND issue_date < @day)
+        SELECT slot, facet_model, facet_f16, family FROM generated_issue i WHERE generator = @list AND slot > 0 AND facet_f16 IS NOT NULL AND issue_date >= @since
+            AND issue_date = (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND issue_date < @day)
         """,
-        r => (Slot: r.GetInt32(0), Center: space.Adopt(r.GetStringOrNull(1), Analysis.Sound.SoundMath.Unpack((byte[])r[2]))),
+        r => (Slot: r.GetInt32(0), Center: space.Adopt(r.GetStringOrNull(1), Analysis.Sound.SoundMath.Unpack((byte[])r[2])), Family: GenreFamilies.Parse(r.GetStringOrNull(3))),
         ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day)), ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))))
-        .Where(r => r.Center is not null).ToDictionary(r => r.Slot, r => r.Center!);
+        .Where(r => r.Center is not null).ToDictionary(r => r.Slot, r => (r.Center!, r.Family));
 
     // Heard is heard, also in a session that is not counted: what the owner knows is no discovery. How often it sounded is learned only
     // from what the recommendations may know.

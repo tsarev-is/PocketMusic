@@ -56,6 +56,13 @@
   <data name="Sniff.NoMatroskaSegment" xml:space="preserve"><value>no Matroska segment</value></data>
   <data name="Sniff.MatroskaNoAudio" xml:space="preserve"><value>Matroska has no audio track</value></data>
   <data name="Editions.ArtistsAnd" xml:space="preserve"><value>{0} and {1}</value></data>
+  <data name="Editions.Family.HipHop" xml:space="preserve"><value>Hip hop</value></data>
+  <data name="Editions.Family.Electronic" xml:space="preserve"><value>Electronic</value></data>
+  <data name="Editions.Family.Rock" xml:space="preserve"><value>Rock</value></data>
+  <data name="Editions.Family.Pop" xml:space="preserve"><value>Pop</value></data>
+  <data name="Editions.Family.Classical" xml:space="preserve"><value>Classical</value></data>
+  <data name="Editions.Family.Jazz" xml:space="preserve"><value>Jazz</value></data>
+  <data name="Editions.Family.Folk" xml:space="preserve"><value>Folk</value></data>
   <data name="Editions.Mix" xml:space="preserve"><value>Mix</value></data>
   <data name="Editions.OnRepeat" xml:space="preserve"><value>On Repeat</value></data>
   <data name="Editions.FavoritesMix" xml:space="preserve"><value>Liked mix</value></data>

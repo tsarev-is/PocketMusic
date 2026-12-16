@@ -177,7 +177,8 @@ internal sealed class RankingData
 
         var tracks = connection.Query(
             $"""
-            SELECT -n.num, {NetworkTracks.NetworkTrackTable.ArtistNumber}, n.title, n.version, n.duration_ms, n.styles_json, n.sound_model, n.sound_vec, n.artist, n.id, n.album
+            SELECT -n.num, {NetworkTracks.NetworkTrackTable.ArtistNumber}, n.title, n.version, n.duration_ms, n.styles_json, n.sound_model, n.sound_vec, n.artist, n.id, n.album,
+                n.sound_styles
             FROM network_track n {NetworkTracks.NetworkTrackTable.ArtistJoin}
             WHERE n.pooled = 1 AND n.refused = 0 AND n.owned_track_id IS NULL AND na.never_at IS NULL AND NOT (n.failed_day IS @day AND n.failures >= {NetworkTracks.NetworkTrackStore.FailuresPerDay})
                 AND max(n.found_at, coalesce(n.last_offered_at, 0)) >= @from
@@ -200,7 +201,7 @@ internal sealed class RankingData
                     InstrumentalOf = RecommendationFilter.InstrumentalOf(normalized, r.GetString(3), r.GetStringOrNull(10)),
                     DurationMs = r.GetInt64(4),
                     Styles = NetworkTracks.NetworkTrackTable.ReadStyles(r.GetString(5)),
-                    Sound = vector is null ? null : new SoundTraits(vector),
+                    Sound = vector is null ? null : new SoundTraits(vector) { Styles = r.IsDBNull(11) ? null : Analysis.Sound.SoundStore.ReadStyles(r.GetString(11)) },
                     Language = LanguageOf.Names([title, r.GetString(8)]),
                     Heard = listen.Heard,
                     Liked = listen.Liked,

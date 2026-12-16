@@ -229,6 +229,11 @@ internal sealed record EditionDraft(EditionList List, int Slot, DateOnly Day, IR
     internal (string Model, float[] Center)? Facet { get; init; }
 
     /// <summary>
+    /// The kind of music a mix keeps to, or <see langword="null"/> for the other lists.
+    /// </summary>
+    internal GenreFamily? Family { get; init; }
+
+    /// <summary>
     /// The mixes are made by the sound for the first time.
     /// </summary>
     internal bool FirstBySound { get; init; }

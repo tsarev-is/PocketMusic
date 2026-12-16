@@ -46,6 +46,11 @@ internal sealed record SoundTraits(float[] Vector)
     /// The probability of the mood «Грустное».
     /// </summary>
     internal double? Sad { get; init; }
+
+    /// <summary>
+    /// The styles the model heard in a track outside the collection, when they were kept.
+    /// </summary>
+    internal IReadOnlyList<SoundStyle>? Styles { get; init; }
 }
 
 /// <summary>

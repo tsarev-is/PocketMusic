@@ -214,7 +214,7 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
                     bpm = @bpm, analyzed_at = @now
                 WHERE recording_id = @r AND model = @model AND {SameContent}
                 """, ("@vector", SoundMath.Pack(vector)), ("@spread", sound.Spread),
-                ("@styles", new JsonArray([.. sound.Styles.Select(s => (JsonNode)new JsonArray(s.Name, Math.Round(s.Score, 4)))]).ToJsonString()),
+                ("@styles", WriteStyles(sound.Styles)),
                 ("@moods", new JsonObject
                 {
                     ["aggressive"] = Math.Round(sound.Moods.Aggressive, 4), ["happy"] = Math.Round(sound.Moods.Happy, 4),
@@ -428,6 +428,8 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
         double Of(string name) => moods.RootElement.TryGetProperty(name, out var value) ? value.GetDouble() : 0;
         return new(Of("aggressive"), Of("happy"), Of("party"), Of("relaxed"), Of("sad"));
     }
+
+    internal static string WriteStyles(IEnumerable<SoundStyle> styles) => new JsonArray([.. styles.Select(s => (JsonNode)new JsonArray(s.Name, Math.Round(s.Score, 4)))]).ToJsonString();
 
     internal static List<SoundStyle> ReadStyles(string? json)
     {

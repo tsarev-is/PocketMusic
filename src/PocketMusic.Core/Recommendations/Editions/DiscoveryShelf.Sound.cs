@@ -246,7 +246,7 @@ public sealed partial class DiscoveryShelf
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(run.Token, leave.Token);
         try
         {
-            (outcome, vector) = await ear.HearAsync(row.Offer.Copy!, run.FragmentIntent, ReserveAsync, stop.Token).ConfigureAwait(false);
+            (outcome, vector, _) = await ear.HearAsync(row.Offer.Copy!, run.FragmentIntent, ReserveAsync, stop.Token).ConfigureAwait(false);
 
             // A source reports everything as its own failure: when the run had to stop, the candidate is not to blame. What is heard after the night has
             // ended comes too late for the shelf: the candidate keeps its place by the graph.

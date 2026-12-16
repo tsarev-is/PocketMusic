@@ -255,7 +255,9 @@ public sealed class FragmentTests
         var sound = Sound(resolver);
         using (var ear = sound.Begin())
         {
-            Assert.That(await ear.HearAsync(Copy("1"), Intent, Grant, default), Is.EqualTo((HearOutcome.Heard, new[] { 7f, 1, 0, 0 })).Using<(HearOutcome, float[]?)>((a, b) => a.Item1 == b.Item1 && a.Item2!.SequenceEqual(b.Item2!)));
+            var (outcome, vector, styles) = await ear.HearAsync(Copy("1"), Intent, Grant, default);
+            Assert.That((outcome, vector), Is.EqualTo((HearOutcome.Heard, new[] { 7f, 1, 0, 0 })).Using<(HearOutcome, float[]?)>((a, b) => a.Item1 == b.Item1 && a.Item2!.SequenceEqual(b.Item2!)));
+            Assert.That(styles!.Select(s => s.Name), Is.EqualTo(new[] { "Electronic---Synth-pop", "Electronic---Electro" }), "the styles heard in it tell its kind of music");
             Assert.That((await ear.HearAsync(Copy("2"), Intent, Grant, default)).Outcome, Is.EqualTo(HearOutcome.Heard));
             Assert.That((_sound.Opened, _sound.Closed), Is.EqualTo((1, 0)), "one load of the models for the run");
         }

@@ -33,6 +33,9 @@ internal static partial class EditionGenerators
     private const double LovedAffinity = 0.7;
     private const double LovedWeight = 5;
     private const double SameCluster = 0.5;
+
+    // A mix whose connection with a track outside the collection is weaker than this part of the strongest one is of another taste for that track.
+    private const double LeastLink = 0.25;
     private const int SilentDays = 60;
     private const int RestDays = 7;
     private const int AddedDays = 7;
@@ -150,54 +153,128 @@ internal static partial class EditionGenerators
         return (rows, unheard.Count > 0 ? EditionHint.OfferedRecently : EditionHint.EverythingHeard);
     }
 
+    // A mix to make: of a facet of the taste within a family, by the sound, or of a cluster of artists within a family, by the rules of v1.
+    private sealed record MixPlan(GenreFamily Family, TrackCandidate[] Tracks, int? Facet, IReadOnlyList<ClusterArtist>? Members);
+
     private static IReadOnlyList<EditionDraft> Mixes(SqliteConnection connection, EditionData data, DateTime at, CancellationToken cancellationToken)
     {
         var day = DateOnly.FromDateTime(at);
         var pool = data.Pool();
-        if (FacetMixes(connection, data, pool, at, cancellationToken) is { } bySound)
-        {
-            return bySound;
-        }
+        var facets = data.Ranking.Facets;
+        var centers = facets.Select(f => f.Center).ToArray();
 
-        var tracks = pool.Where(t => t.ArtistIds.Count > 0).GroupBy(t => t.ArtistIds[0]).ToDictionary(g => g.Key, g => g.ToArray());
-        var artists = tracks.Select(p => new ClusterArtist(p.Key, data.Ranking.Nodes[p.Key], Weight(p.Key, p.Value.Length),
-            p.Value.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (double)g.Count() / p.Value.Length, StringComparer.Ordinal))).ToList();
-        var found = TasteClusters.Find(artists, data.Graph, cancellationToken);
-        var clusters = TasteClusters.Gather(found, c => FillsMix(c.SelectMany(a => tracks[a.Id]), MinClusterTracks) && c.Sum(a => a.Weight) > 0, data.Graph)
-            .Take(EditionCatalog.MaxMixes).Select(c => (Artists: c, Tracks: c.SelectMany(a => tracks[a.Id]).ToArray())).ToList();
-        if (clusters.Count == 0)
+        // By the sound when there are facets of the taste. A family that makes no mix by the sound, as one whose tracks were not analysed, makes its mixes
+        // by the rules of v1, as every family does without facets.
+        var bySound = facets.Count == 0 ? [] : SoundGroups(data, pool, centers, [.. facets.Select(f => f.Weight)]);
+        var covered = bySound.Select(g => g.Family).ToHashSet();
+        var rest = facets.Count == 0 ? pool : [.. pool.Where(t => data.FamilyOf(t) is var family && family != GenreFamily.Unknown && !covered.Contains(family))];
+        var plans = FirstOfEveryFamily([.. bySound.Select(g => new MixPlan(g.Family, g.Tracks, g.Facet, null))
+            .Concat(FamilyClusters(data, rest, cancellationToken).Select(c => new MixPlan(c.Family, c.Tracks, null, c.Artists)))], p => p.Family);
+        if (plans.Length == 0)
         {
             return [new EditionDraft(EditionCatalog.Mix, 0, day, []) { Hint = EditionHint.SmallCollection, ColdStart = data.ColdStart }];
         }
 
-        var slots = Slots(clusters.Select(c => c.Artists.Select(a => a.Id).ToHashSet()).ToList(), EditionData.LastMixes(connection, day));
+        var first = facets.Count > 0 && !EditionStore.HadFacetMixes(connection);
+        var lastFacets = EditionData.LastFacets(connection, day, data.Ranking.Sounds);
+        var lastMixes = EditionData.LastMixes(connection, day);
+        // A mix by the sound also takes the number of the mix of its family by the rules of v1 that had most of its artists, on the first day by the
+        // sound too. The numbers of the other mixes of a family stay theirs while there are free ones; a mix by the rules of v1 of the tracks nobody knows
+        // the kind of gives its number away once the mixes follow the sound, which makes none of those.
+        var byRules = lastMixes.Where(l => !lastFacets.ContainsKey(l.Key)).ToDictionary();
+        var standing = lastMixes.Where(l => l.Value.Family is { } family && (facets.Count == 0 || family != GenreFamily.Unknown || lastFacets.ContainsKey(l.Key)))
+            .Select(l => l.Key).ToArray();
+        var slots = Slots(plans.Length, plans.SelectMany((plan, i) => plan.Facet is { } facet
+            ? FacetPairs(i, (centers[facet], plan.Family), lastFacets).Concat(ClusterPairs(i, (ArtistsOf(plan.Tracks), plan.Family), byRules))
+            : ClusterPairs(i, (plan.Members!.Select(a => a.Id).ToHashSet(), plan.Family), lastMixes)), standing);
+        var outside = Outside(data, [.. plans.Select(p => ((IReadOnlyList<TrackCandidate>)p.Tracks, p.Family, p.Facet is { } f ? centers[f] : null))]);
         var drafts = new List<EditionDraft>();
         var empty = EditionHint.SmallCollection;
-        var outside = Outside(data, clusters.Select(c => (c.Artists.Select(a => a.Node).ToHashSet(StringComparer.Ordinal),
-            c.Tracks.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (double)g.Count() / c.Tracks.Length, StringComparer.Ordinal))).ToArray(), null);
-        for (var i = 0; i < clusters.Count; i++)
+        for (var i = 0; i < plans.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (members, own) = clusters[i];
-            var (rows, hint) = MixRows(connection, data, own, [.. outside[i]], slots[i], at, null, cancellationToken);
+            var plan = plans[i];
+            var (rows, hint) = MixRows(connection, data, plan.Tracks, [.. outside[i]], slots[i], at, plan.Facet, plan.Family, cancellationToken);
             if (rows.Count < MixMinimum)
             {
                 empty = hint;
                 continue;
             }
 
-            drafts.Add(new EditionDraft(EditionCatalog.Mix, slots[i], day, rows)
+            if (plan.Facet is { } facet)
             {
-                Hint = hint,
-                Subtitle = Subtitle(data, members, own),
-                Artists = members.Select(a => a.Id).ToArray(),
-                ColdStart = data.ColdStart,
-            });
+                var artists = plan.Tracks.Where(t => t.ArtistIds.Count > 0).GroupBy(t => t.ArtistIds[0]).OrderByDescending(g => data.ColdStart ? 0 : Loved(data, g.Key))
+                    .ThenByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).ToArray();
+                drafts.Add(new EditionDraft(EditionCatalog.Mix, slots[i], day, rows)
+                {
+                    Hint = hint,
+                    Subtitle = FacetSubtitle(data, plan.Family, plan.Tracks, facets[facet].Label, artists),
+                    Artists = artists,
+                    ColdStart = data.ColdStart,
+                    Facet = (data.Ranking.Sounds.Model!, centers[facet]),
+                    FirstBySound = first,
+                    Family = plan.Family,
+                });
+            }
+            else
+            {
+                drafts.Add(new EditionDraft(EditionCatalog.Mix, slots[i], day, rows)
+                {
+                    Hint = hint,
+                    Subtitle = Subtitle(data, plan.Members!, plan.Tracks, plan.Family),
+                    Artists = plan.Members!.Select(a => a.Id).ToArray(),
+                    ColdStart = data.ColdStart,
+                    FirstBySound = first,
+                    Family = plan.Family,
+                });
+            }
         }
 
         return drafts.Count == 0 ? [new EditionDraft(EditionCatalog.Mix, 0, day, []) { Hint = empty, ColdStart = data.ColdStart }] : drafts.OrderBy(d => d.Slot).ToArray();
+    }
 
-        double Weight(long artist, int count) => data.ColdStart ? count : Loved(data, artist);
+    /// <summary>
+    /// The six mixes of the day: the first one of every family before the second one of any, so that a small kind of music keeps its mix beside the many
+    /// of a large one. Their order stays.
+    /// </summary>
+    /// <typeparam name="T">
+    /// A mix.
+    /// </typeparam>
+    /// <param name="mixes">
+    /// The mixes that can be made, the best first.
+    /// </param>
+    /// <param name="family">
+    /// The family of a mix.
+    /// </param>
+    /// <returns>
+    /// At most <see cref="EditionCatalog.MaxMixes"/> of them.
+    /// </returns>
+    private static T[] FirstOfEveryFamily<T>(IReadOnlyList<T> mixes, Func<T, GenreFamily> family) =>
+        [.. Enumerable.Range(0, mixes.Count).GroupBy(i => family(mixes[i])).Select(g => g.First()).Concat(Enumerable.Range(0, mixes.Count)).Distinct()
+            .Take(EditionCatalog.MaxMixes).Order().Select(i => mixes[i])];
+
+    // The clusters of the taste within every family, the one with most of the taste first: an artist of two kinds of music is in each by its tracks of
+    // that kind, and what is too little of its kind for a mix stays out.
+    private static List<(GenreFamily Family, IReadOnlyList<ClusterArtist> Artists, TrackCandidate[] Tracks)> FamilyClusters(EditionData data, IReadOnlyList<TrackCandidate> pool,
+        CancellationToken cancellationToken)
+    {
+        var clusters = new List<(GenreFamily Family, IReadOnlyList<ClusterArtist> Artists, TrackCandidate[] Tracks)>();
+        foreach (var family in pool.Where(t => t.ArtistIds.Count > 0).GroupBy(data.FamilyOf).OrderBy(g => g.Key))
+        {
+            var tracks = family.GroupBy(t => t.ArtistIds[0]).ToDictionary(g => g.Key, g => g.ToArray());
+            var artists = tracks.Select(p => new ClusterArtist(p.Key, data.Ranking.Nodes[p.Key], data.ColdStart ? p.Value.Length : Loved(data, p.Key),
+                p.Value.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (double)g.Count() / p.Value.Length, StringComparer.Ordinal))).ToList();
+            bool Suitable(IReadOnlyList<ClusterArtist> c) => FillsMix(c.SelectMany(a => tracks[a.Id]), MinClusterTracks) && c.Sum(a => a.Weight) > 0;
+            var gathered = TasteClusters.Gather(TasteClusters.Find(artists, data.Graph, cancellationToken), Suitable, data.Graph);
+
+            // A few artists of one kind have little to tell apart: the groups they fall into may each be too small, while all of them together make a mix.
+            // The kind connects them; artists whose kind nobody knows are connected by nothing of the sort.
+            IReadOnlyList<ClusterArtist> whole = [.. artists.OrderByDescending(a => a.Weight).ThenBy(a => a.Id)];
+            clusters.AddRange((gathered.Count == 0 && family.Key != GenreFamily.Unknown && Suitable(whole) ? [whole] : gathered)
+                .Select(c => (family.Key, c, c.SelectMany(a => tracks[a.Id]).ToArray())));
+        }
+
+        return [.. clusters.OrderByDescending(c => c.Artists.Sum(a => a.Weight)).ThenBy(c => c.Artists[0].Id).ThenBy(c => c.Family)];
     }
 
     /// <summary>
@@ -236,54 +313,64 @@ internal static partial class EditionGenerators
     }
 
     /// <summary>
-    /// Chooses the facets that make the mixes, the heaviest six of the ones that can make a mix of their own (<see cref="FillsMix"/> with
-    /// <see cref="MixMinimum"/>), the ones that fill a whole mix first; every other facet gives its tracks to the chosen one whose middle is
-    /// nearest to its own.
+    /// Chooses the groups that make the mixes, a group being the tracks of one family in one facet: the heaviest six of the ones that can make a mix of
+    /// their own (<see cref="FillsMix"/> with <see cref="MixMinimum"/>), the ones that fill a whole mix first, but the first one of every family before
+    /// the second one of any (<see cref="FirstOfEveryFamily"/>). Every other group gives its tracks to the chosen one of its family whose middle is nearest
+    /// to its own, when it is at least <see cref="FacetTuning.SameKind"/>; otherwise they stay out.
     /// </summary>
     /// <param name="groups">
-    /// The tracks of each facet.
+    /// The tracks of each group.
     /// </param>
     /// <param name="centers">
     /// The middles of the facets.
     /// </param>
     /// <param name="weights">
-    /// The weights of the facets.
+    /// The weights of the facets; a group weighs the share of its facet its tracks are.
     /// </param>
     /// <returns>
-    /// The chosen facets in their order, with their tracks and the ones they took in; none when no facet can make a mix.
+    /// The chosen groups in their order, with their tracks and the ones they took in; none when no group can make a mix.
     /// </returns>
-    internal static List<(int Facet, TrackCandidate[] Tracks)> GatherFacets(IReadOnlyList<(int Facet, TrackCandidate[] Tracks)> groups, IReadOnlyList<float[]> centers,
-        IReadOnlyList<double> weights)
+    internal static List<(int Facet, GenreFamily Family, TrackCandidate[] Tracks)> GatherFacets(IReadOnlyList<(int Facet, GenreFamily Family, TrackCandidate[] Tracks)> groups,
+        IReadOnlyList<float[]> centers, IReadOnlyList<double> weights)
     {
-        var kept = groups.Where(g => FillsMix(g.Tracks, MixMinimum)).OrderByDescending(g => FillsMix(g.Tracks, MinClusterTracks)).ThenByDescending(g => weights[g.Facet])
-            .ThenBy(g => g.Facet).Take(EditionCatalog.MaxMixes).Select(g => (g.Facet, Tracks: g.Tracks.ToList())).ToList();
+        var sizes = groups.GroupBy(g => g.Facet).ToDictionary(g => g.Key, g => g.Sum(f => f.Tracks.Length));
+        var kept = FirstOfEveryFamily([.. groups.Where(g => FillsMix(g.Tracks, MixMinimum)).OrderByDescending(g => FillsMix(g.Tracks, MinClusterTracks))
+            .ThenByDescending(g => weights[g.Facet] * g.Tracks.Length / sizes[g.Facet]).ThenBy(g => g.Facet).ThenBy(g => g.Family)], g => g.Family)
+            .Select(g => (g.Facet, g.Family, Tracks: g.Tracks.ToList())).ToList();
         if (kept.Count == 0)
         {
             return [];
         }
 
-        foreach (var (facet, tracks) in groups.Where(g => !kept.Any(k => k.Facet == g.Facet)))
+        foreach (var (facet, family, tracks) in groups.Where(g => !kept.Any(k => k.Facet == g.Facet && k.Family == g.Family)))
         {
-            kept.MaxBy(k => Analysis.Sound.SoundMath.Dot(centers[facet], centers[k.Facet])).Tracks.AddRange(tracks);
+            var nearest = kept.Where(k => k.Family == family).Select(k => (Group: k, Same: Analysis.Sound.SoundMath.Dot(centers[facet], centers[k.Facet])))
+                .Where(k => k.Same >= FacetTuning.SameKind).OrderByDescending(k => k.Same).Select(k => k.Group.Tracks).FirstOrDefault();
+            nearest?.AddRange(tracks);
         }
 
-        return kept.Select(k => (k.Facet, k.Tracks.ToArray())).ToList();
+        return kept.Select(k => (k.Facet, k.Family, k.Tracks.ToArray())).ToList();
     }
 
     /// <summary>
-    /// Gives every facet the number of the mix whose facet had nearly the same middle, while that mix is shown; a new one takes the first free number.
+    /// Gives every group the number of the mix of its family whose facet had nearly the same middle, while that mix is shown; a new one takes the first
+    /// free number. A mix made before the families gives its number to none.
     /// </summary>
-    /// <param name="centers">
-    /// The middles of the facets that make the mixes, in their order.
+    /// <param name="groups">
+    /// The middles of the facets and the families of the groups that make the mixes, in their order.
     /// </param>
     /// <param name="last">
-    /// The middle of the last mix of each number (<see cref="EditionData.LastFacets"/>).
+    /// The middle and the family of the last mix of each number (<see cref="EditionData.LastFacets"/>).
     /// </param>
     /// <returns>
-    /// The numbers, in the order of the facets.
+    /// The numbers, in the order of the groups.
     /// </returns>
-    internal static int[] FacetSlots(IReadOnlyList<float[]> centers, IReadOnlyDictionary<int, float[]> last) => Slots(centers.Count,
-        centers.SelectMany((center, i) => last.Select(l => (Cluster: i, Slot: l.Key, Same: Analysis.Sound.SoundMath.Dot(center, l.Value)))).Where(p => p.Same >= FacetTuning.SameFacet));
+    internal static int[] FacetSlots(IReadOnlyList<(float[] Center, GenreFamily Family)> groups, IReadOnlyDictionary<int, (float[] Center, GenreFamily? Family)> last) =>
+        Slots(groups.Count, groups.SelectMany((group, i) => FacetPairs(i, group, last)), Standing(last));
+
+    private static IEnumerable<(int Cluster, int Slot, double Same)> FacetPairs(int index, (float[] Center, GenreFamily Family) group,
+        IReadOnlyDictionary<int, (float[] Center, GenreFamily? Family)> last) => last.Where(l => l.Value.Family == group.Family)
+        .Select(l => (Cluster: index, Slot: l.Key, Same: Analysis.Sound.SoundMath.Dot(group.Center, l.Value.Center))).Where(p => p.Same >= FacetTuning.SameFacet);
 
     private static double Loved(EditionData data, long artist)
     {
@@ -292,7 +379,7 @@ internal static partial class EditionGenerators
     }
 
     private static (List<DraftRow> Rows, EditionHint Hint) MixRows(SqliteConnection connection, EditionData data, IReadOnlyList<TrackCandidate> own,
-        IReadOnlyList<TrackCandidate> outside, int slot, DateTime at, int? facet, CancellationToken cancellationToken)
+        IReadOnlyList<TrackCandidate> outside, int slot, DateTime at, int? facet, GenreFamily family, CancellationToken cancellationToken)
     {
         // In the first weeks what sounded at all is the familiar, and the rest of the collection the less played.
         var context = data.ColdStart && outside.Count == 0 ? null : data.Ranking.Context(data.Profile, data.Graph, data.Preferences.Novelty, 0.1, facet);
@@ -303,46 +390,90 @@ internal static partial class EditionGenerators
         {
             PerArtist = MixPerArtist, Minimum = MixMinimum, LessPlayedShare = data.Preferences.Novelty,
         };
-        return Compose(connection, data, EditionCatalog.Mix, slot, at, ranked, rules, EditionHint.SmallCollection, r => r.Track.Network || !IsFamiliar(r), facet is not null);
+        return Compose(connection, data, EditionCatalog.Mix, slot, at, ranked, rules, EditionHint.SmallCollection, r => r.Track.Network || !IsFamiliar(r), facet is not null, family);
 
         bool IsFamiliar(RankedTrack r) => (data.ColdStart || r.Parts.Affinity >= FamiliarAffinity) && data.Listens.GetValueOrDefault(r.Track.RecordingId).Count > 0;
     }
 
     /// <summary>
-    /// Gives every track outside the collection to the mix it is closest to: by its own sound when it was heard, then by the connections of its artist
-    /// in the graph, then by the styles. What is connected with none of them comes into none.
+    /// The mixes a track outside the collection may come into by the connections of its artist with the artists of each mix: the ones whose connection is
+    /// at least <see cref="LeastLink"/> of the strongest. A weak connection across tastes admits nothing.
+    /// </summary>
+    /// <param name="links">
+    /// The connection with each mix.
+    /// </param>
+    /// <returns>
+    /// The numbers of the mixes, in their order; none without any connection.
+    /// </returns>
+    internal static IReadOnlyList<int> Destinations(IReadOnlyList<double> links)
+    {
+        var most = links.Count == 0 ? 0 : links.Max();
+        return most <= 0 ? [] : Enumerable.Range(0, links.Count).Where(i => links[i] > 0 && links[i] >= LeastLink * most).ToArray();
+    }
+
+    /// <summary>
+    /// Gives every track outside the collection to a mix it is close to: by its own sound when it was heard, then by the connections of its artist
+    /// in the graph (<see cref="Destinations"/>), then by the styles. A connection with an artist of several mixes counts for each of them by the share of
+    /// the artist's tracks it holds, so that an artist with a few tracks in another mix does not take the candidates of its neighbours there. The tracks
+    /// that may come into several mixes are shared between them by the strength of the connections: mixes of one taste that differ by the sound all get
+    /// some, as their own tracks do. What is connected with none of them comes into none. Every track goes only to the mixes of its own family
+    /// (<see cref="EditionData.FamilyOf"/>), which for a track whose fragment was analysed is the one heard in it.
     /// </summary>
     /// <param name="data">
     /// The taste and the candidates.
     /// </param>
-    /// <param name="mixes">
-    /// The artists and the shares of the styles of each mix.
-    /// </param>
-    /// <param name="centers">
-    /// The middles of the mixes by the sound, or <see langword="null"/> for the mixes by the rules of v1.
+    /// <param name="groups">
+    /// The tracks of each mix from the collection, its family and its middle by the sound, <see langword="null"/> for a mix by the rules of v1: a track outside
+    /// the collection comes only into a mix of its own family, whatever its sound, connections or styles say of the others.
     /// </param>
     /// <returns>
     /// The candidates of each mix, in the order of the mixes.
     /// </returns>
-    private static List<TrackCandidate>[] Outside(EditionData data, IReadOnlyList<(HashSet<string> Nodes, Dictionary<string, double> Styles)> mixes, IReadOnlyList<float[]>? centers)
+    private static List<TrackCandidate>[] Outside(EditionData data, IReadOnlyList<(IReadOnlyList<TrackCandidate> Tracks, GenreFamily Family, float[]? Center)> groups)
     {
+        var mixes = groups.Select(g => g.Tracks).ToArray();
         var result = mixes.Select(_ => new List<TrackCandidate>()).ToArray();
-        foreach (var artist in data.NetworkPool().GroupBy(t => t.ArtistIds[0]))
+        var network = data.NetworkPool();
+        if (network.Count == 0)
+        {
+            return result;
+        }
+
+        var counts = mixes.Select(m => m.Where(t => t.ArtistIds.Count > 0).CountBy(t => data.Ranking.Nodes[t.ArtistIds[0]]).ToDictionary(StringComparer.Ordinal)).ToArray();
+        var totals = counts.SelectMany(c => c).GroupBy(c => c.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (double)g.Sum(c => c.Value), StringComparer.Ordinal);
+        var styles = mixes.Select(m => m.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (double)g.Count() / m.Count, StringComparer.Ordinal)).ToArray();
+
+        // How many connected tracks each mix should have had so far by the strength of the connections, and how many it got.
+        var (due, got) = (new double[mixes.Length], new double[mixes.Length]);
+        foreach (var artist in network.GroupBy(t => t.ArtistIds[0]))
         {
             var node = data.Ranking.NetworkNodes.GetValueOrDefault(artist.Key) ?? data.Ranking.Nodes.GetValueOrDefault(artist.Key);
-            var links = new double[mixes.Count];
+            var connections = new double[mixes.Length];
             foreach (var neighbour in node is null ? [] : data.Graph.Neighbours(node))
             {
-                for (var i = 0; i < links.Length; i++)
+                for (var i = 0; i < mixes.Length; i++)
                 {
-                    links[i] += mixes[i].Nodes.Contains(neighbour.Node) ? neighbour.Strength : 0;
+                    connections[i] += counts[i].TryGetValue(neighbour.Node, out var held) ? neighbour.Strength * held / totals[neighbour.Node] : 0;
                 }
             }
 
+            // The family is the track's own: an analysed track by the styles heard in it, the others by the neighbours of their artist.
             foreach (var track in artist)
             {
-                var home = track.Sound is { } sound && centers is not null ? FacetClusters.Nearest(sound.Vector, centers).Group
-                    : Best(links) ?? Best(mixes.Select(m => track.Styles.Sum(s => m.Styles.GetValueOrDefault(s))).ToArray());
+                var family = data.FamilyOf(track);
+                var allowed = Enumerable.Range(0, mixes.Length).Where(i => groups[i].Family == family).ToArray();
+                if (allowed.Length == 0)
+                {
+                    continue;
+                }
+
+                var links = Enumerable.Range(0, mixes.Length).Select(i => allowed.Contains(i) ? connections[i] : 0).ToArray();
+                var destinations = Destinations(links);
+                var heard = allowed.Where(i => groups[i].Center is not null).ToArray();
+                var home = track.Sound is { } sound && heard.Length > 0 ? heard[FacetClusters.Nearest(sound.Vector, [.. heard.Select(i => groups[i].Center!)]).Group]
+                    : destinations.Count > 0 ? Connected(links, destinations)
+                    : Best([.. Enumerable.Range(0, mixes.Length).Select(i => allowed.Contains(i) ? track.Styles.Sum(s => styles[i].GetValueOrDefault(s)) : 0)]);
                 if (home is { } mix)
                 {
                     result[mix].Add(track);
@@ -352,82 +483,83 @@ internal static partial class EditionGenerators
 
         return result;
 
+        // The mix it may come into that is furthest behind its part of the connected tracks; at a tie the first.
+        int Connected(double[] links, IReadOnlyList<int> destinations)
+        {
+            var strength = destinations.Sum(i => links[i]);
+            foreach (var i in destinations)
+            {
+                due[i] += links[i] / strength;
+            }
+
+            var mix = destinations.MaxBy(i => due[i] - got[i]);
+            got[mix]++;
+            return mix;
+        }
+
         static int? Best(double[] links) => links.Max() is > 0 and var most ? Array.IndexOf(links, most) : null;
     }
 
     /// <summary>
-    /// The mixes by the facets of the taste, the heaviest six: first the ones that fill a mix, then the smaller ones. A track goes to the facet it sounds most like; one that was
-    /// not analysed goes where most tracks of its artist are. A facet that makes no mix gives its tracks to the nearest one that does (<see cref="GatherFacets"/>).
+    /// The groups of the mixes by the facets of the taste within the families of music (<see cref="GenreFamilies"/>), the heaviest six: first the ones that fill a
+    /// mix, then the smaller ones. A track goes to the facet it sounds most like, among the tracks of its family; one that was not analysed goes where most tracks
+    /// of its artist and its family are. A group that makes no mix gives its tracks to the nearest one of its family that does, when it sounds near enough
+    /// (<see cref="GatherFacets"/>).
     /// </summary>
     /// <returns>
-    /// The mixes that hold at least <see cref="MixMinimum"/> tracks, one empty edition when there is none, or <see langword="null"/> when there are no facets: then
-    /// they are made by the rules of v1.
+    /// The groups that may make the mixes; none when no group can.
     /// </returns>
-    private static IReadOnlyList<EditionDraft>? FacetMixes(SqliteConnection connection, EditionData data, IReadOnlyList<TrackCandidate> pool, DateTime at, CancellationToken cancellationToken)
+    private static List<(int Facet, GenreFamily Family, TrackCandidate[] Tracks)> SoundGroups(EditionData data, IReadOnlyList<TrackCandidate> pool, float[][] centers,
+        IReadOnlyList<double> weights)
     {
-        var day = DateOnly.FromDateTime(at);
-        var facets = data.Ranking.Facets;
-        if (facets.Count == 0)
-        {
-            return null;
-        }
-
-        var centers = facets.Select(f => f.Center).ToArray();
+        var families = pool.ToDictionary(t => t.TrackId, data.FamilyOf);
         var known = pool.Where(t => t.Sound is not null).ToDictionary(t => t.TrackId, t => FacetClusters.Nearest(t.Sound!.Vector, centers).Group);
-        var homes = pool.Where(t => t.ArtistIds.Count > 0 && known.ContainsKey(t.TrackId)).GroupBy(t => t.ArtistIds[0])
+
+        // A track that was not analysed goes where most analysed tracks of its artist and its family went.
+        var homes = pool.Where(t => t.ArtistIds.Count > 0 && known.ContainsKey(t.TrackId)).GroupBy(t => (t.ArtistIds[0], families[t.TrackId]))
             .ToDictionary(g => g.Key, g => g.GroupBy(t => known[t.TrackId]).OrderByDescending(f => f.Count()).ThenBy(f => f.Key).First().Key);
-        var all = pool.Select(t => (Track: t, Facet: known.TryGetValue(t.TrackId, out var own) ? own : t.ArtistIds.Count > 0 && homes.TryGetValue(t.ArtistIds[0], out var home) ? home : -1))
-            .Where(t => t.Facet >= 0).GroupBy(t => t.Facet, t => t.Track).OrderBy(g => g.Key).Select(g => (Facet: g.Key, Tracks: g.ToArray())).ToArray();
-        var groups = GatherFacets(all, centers, facets.Select(f => f.Weight).ToArray()).ToArray();
-        if (groups.Length == 0)
+        var all = pool.Select(t => (Track: t, Family: families[t.TrackId],
+                Facet: known.TryGetValue(t.TrackId, out var own) ? own : t.ArtistIds.Count > 0 && homes.TryGetValue((t.ArtistIds[0], families[t.TrackId]), out var home) ? home : -1))
+            .Where(t => t.Facet >= 0).GroupBy(t => (t.Facet, t.Family), t => t.Track).OrderBy(g => g.Key.Facet).ThenBy(g => g.Key.Family)
+            .Select(g => (g.Key.Facet, g.Key.Family, Tracks: g.ToArray())).ToArray();
+        return GatherFacets(all, centers, weights);
+    }
+
+    // The styles of the family the model heard in the tracks of the mix, then the genre tags of the family, then the name of the family. A mix of the
+    // tracks whose family nobody knows keeps the name of its facet.
+    private static string FacetSubtitle(EditionData data, GenreFamily family, IReadOnlyList<TrackCandidate> tracks, string facet, IReadOnlyList<long> artists)
+    {
+        var label = family == GenreFamily.Unknown ? facet : FacetStore.Label(tracks.DistinctBy(t => t.RecordingId).Select(t => data.HeardStyles.GetValueOrDefault(t.RecordingId))
+            .OfType<IReadOnlyList<Analysis.Sound.SoundStyle>>().Select(styles => (IReadOnlyList<Analysis.Sound.SoundStyle>)styles.Where(s => GenreFamilies.OfLabel(s.Name) == family).ToArray())
+            .Where(styles => styles.Count > 0));
+        if (string.IsNullOrEmpty(label))
         {
-            return [new EditionDraft(EditionCatalog.Mix, 0, day, []) { Hint = EditionHint.SmallCollection, ColdStart = data.ColdStart }];
+            var tag = tracks.SelectMany(t => t.Styles).Where(s => GenreFamilies.OfTag(s)?.Family == family).GroupBy(s => s, StringComparer.Ordinal)
+                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => data.Ranking.StyleNames.GetValueOrDefault(g.Key, g.Key)).FirstOrDefault();
+            label = string.IsNullOrEmpty(tag) ? null : char.ToUpper(tag[0], CultureInfo.InvariantCulture) + tag[1..];
         }
 
-        var first = !EditionStore.HadFacetMixes(connection);
-        var last = EditionData.LastFacets(connection, day, data.Ranking.Sounds);
-        var slots = FacetSlots(groups.Select(g => centers[g.Facet]).ToArray(), last);
-        var drafts = new List<EditionDraft>();
-        var empty = EditionHint.SmallCollection;
-        var outside = Outside(data, groups.Select(g => (g.Tracks.Where(t => t.ArtistIds.Count > 0).Select(t => data.Ranking.Nodes[t.ArtistIds[0]]).ToHashSet(StringComparer.Ordinal),
-            g.Tracks.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).ToDictionary(s => s.Key, s => (double)s.Count() / g.Tracks.Length, StringComparer.Ordinal))).ToArray(),
-            groups.Select(g => centers[g.Facet]).ToArray());
-        for (var i = 0; i < groups.Length; i++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var group = groups[i];
-            var artists = group.Tracks.Where(t => t.ArtistIds.Count > 0).GroupBy(t => t.ArtistIds[0]).OrderByDescending(g => data.ColdStart ? 0 : Loved(data, g.Key))
-                .ThenByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).ToArray();
-            var (rows, hint) = MixRows(connection, data, group.Tracks, outside[i], slots[i], at, group.Facet, cancellationToken);
-            if (rows.Count < MixMinimum)
-            {
-                empty = hint;
-                continue;
-            }
-
-            drafts.Add(new EditionDraft(EditionCatalog.Mix, slots[i], day, rows)
-            {
-                Hint = hint,
-                Subtitle = new MixSubtitle(facets[group.Facet].Label, Names(data, artists)).Save(),
-                Artists = artists,
-                ColdStart = data.ColdStart,
-                Facet = (data.Ranking.Sounds.Model!, centers[group.Facet]),
-                FirstBySound = first,
-            });
-        }
-
-        return drafts.Count == 0 ? [new EditionDraft(EditionCatalog.Mix, 0, day, []) { Hint = empty, ColdStart = data.ColdStart }] : drafts.OrderBy(d => d.Slot).ToArray();
+        return new MixSubtitle(label, Names(data, artists)) { Family = label is null ? GenreFamilies.Code(family) : null }.Save();
     }
 
     /// <summary>
-    /// Gives a cluster the number of the mix it was, when at least half of the artists are the same; a new one takes the first free number.
+    /// Gives a cluster the number of the mix of its family it was, when at least half of the artists are the same; a new one takes the first free number.
+    /// A mix made before the families gives its number to none.
     /// </summary>
-    internal static int[] Slots(IReadOnlyList<HashSet<long>> clusters, IReadOnlyDictionary<int, HashSet<long>> last) => Slots(clusters.Count,
-        clusters.SelectMany((set, i) => last.Select(l => (Cluster: i, Slot: l.Key, Same: (double)set.Intersect(l.Value).Count() / Math.Max(1, set.Union(l.Value).Count()))))
-            .Where(p => p.Same >= SameCluster));
+    internal static int[] Slots(IReadOnlyList<(HashSet<long> Artists, GenreFamily Family)> clusters, IReadOnlyDictionary<int, (HashSet<long> Artists, GenreFamily? Family)> last) =>
+        Slots(clusters.Count, clusters.SelectMany((cluster, i) => ClusterPairs(i, cluster, last)), Standing(last));
 
-    // The most alike pairs keep their number first; what is left takes the free numbers in order.
-    private static int[] Slots(int count, IEnumerable<(int Cluster, int Slot, double Same)> alike)
+    private static HashSet<long> ArtistsOf(IEnumerable<TrackCandidate> tracks) => [.. tracks.Where(t => t.ArtistIds.Count > 0).Select(t => t.ArtistIds[0])];
+
+    // The numbers whose last mix stands in for a day without an edition: a mix made before the families gives way to the first ones with a family.
+    private static int[] Standing<T>(IReadOnlyDictionary<int, (T, GenreFamily? Family)> last) => [.. last.Where(l => l.Value.Family is not null).Select(l => l.Key)];
+
+    private static IEnumerable<(int Cluster, int Slot, double Same)> ClusterPairs(int index, (HashSet<long> Artists, GenreFamily Family) cluster,
+        IReadOnlyDictionary<int, (HashSet<long> Artists, GenreFamily? Family)> last) => last.Where(l => l.Value.Family == cluster.Family).Select(l => (Cluster: index, Slot: l.Key,
+            Same: (double)cluster.Artists.Intersect(l.Value.Artists).Count() / Math.Max(1, cluster.Artists.Union(l.Value.Artists).Count()))).Where(p => p.Same >= SameCluster);
+
+    // The most alike pairs keep their number first; what is left takes a free number, the first one no mix stands in for when there is one.
+    private static int[] Slots(int count, IEnumerable<(int Cluster, int Slot, double Same)> alike, IReadOnlyCollection<int> kept)
     {
         var result = new int[count];
         foreach (var (cluster, slot, _) in alike.OrderByDescending(p => p.Same).ThenBy(p => p.Slot))
@@ -442,19 +574,23 @@ internal static partial class EditionGenerators
         {
             if (result[i] == 0)
             {
-                result[i] = Enumerable.Range(1, EditionCatalog.MaxMixes).First(slot => !result.Contains(slot));
+                // A number no shown mix holds first: a mix that was short today keeps showing its last edition under its own.
+                var free = Enumerable.Range(1, EditionCatalog.MaxMixes).Where(slot => !result.Contains(slot)).ToArray();
+                result[i] = free.Where(slot => !kept.Contains(slot)).DefaultIfEmpty(free[0]).First();
             }
         }
 
         return result;
     }
 
-    private static string Subtitle(EditionData data, IReadOnlyList<ClusterArtist> artists, IReadOnlyList<TrackCandidate> tracks)
+    // The style most tracks of the family have, or the name of the family when none of their styles is of it.
+    private static string Subtitle(EditionData data, IReadOnlyList<ClusterArtist> artists, IReadOnlyList<TrackCandidate> tracks, GenreFamily family)
     {
-        var style = tracks.SelectMany(t => t.Styles).GroupBy(s => s, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+        var style = tracks.SelectMany(t => t.Styles).Where(s => family == GenreFamily.Unknown || GenreFamilies.OfTag(s)?.Family == family)
+            .GroupBy(s => s, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => data.Ranking.StyleNames.GetValueOrDefault(g.Key, g.Key)).FirstOrDefault();
         var label = string.IsNullOrEmpty(style) ? null : char.ToUpper(style[0], CultureInfo.InvariantCulture) + style[1..];
-        return new MixSubtitle(label, Names(data, artists.Select(a => a.Id))).Save();
+        return new MixSubtitle(label, Names(data, artists.Select(a => a.Id))) { Family = label is null ? GenreFamilies.Code(family) : null }.Save();
     }
 
     private static string[] Names(EditionData data, IEnumerable<long> artists) =>
@@ -594,8 +730,8 @@ internal static partial class EditionGenerators
     }
 
     private static (List<DraftRow>, EditionHint) Compose(SqliteConnection connection, EditionData data, EditionList list, int slot, DateTime at, List<RankedTrack> ranked, EditionRules rules, EditionHint empty,
-        Func<RankedTrack, bool>? lessPlayed = null, bool bySound = false) =>
-        (EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, list, slot, at, bySound), lessPlayed,
+        Func<RankedTrack, bool>? lessPlayed = null, bool bySound = false, GenreFamily? family = null) =>
+        (EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, list, slot, at, bySound, family), lessPlayed,
             open: list == EditionCatalog.Mix || list == EditionCatalog.FavoritesMix), rules, sound: data.Sound), ranked.Count > 0 ? EditionHint.NothingNew : empty);
 
     private static List<EditionPick> Picks(IEnumerable<RankedTrack> ranked, HashSet<string> previous, Func<RankedTrack, bool>? lessPlayed = null, bool open = false) => ranked.Select((r, i) =>

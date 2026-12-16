@@ -26,3 +26,4 @@ src/PocketMusic.Core/Library/Indexing/CreditText.cs	words that join names in art
 src/PocketMusic.Core/Recommendations/Ranking/LanguageOf.cs	letters that tell languages apart
 src/PocketMusic/Library/AlphabetScrubber.cs	sample Cyrillic letter that sizes the scrubber (not shown as text)
 src/PocketMusic/DesignSystem/Gallery/DesignSystemGalleryView.cs	sample artist name in the debug design gallery (names are not translated)
+src/PocketMusic.Core/Recommendations/Editions/GenreFamilies.cs	Russian genre tag names matched against tags

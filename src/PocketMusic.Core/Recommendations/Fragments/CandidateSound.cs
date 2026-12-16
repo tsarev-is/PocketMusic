@@ -90,7 +90,7 @@ public interface ICandidateEar : IDisposable
     /// Stops the work.
     /// </param>
     /// <returns>
-    /// What came of it, with the whole vector of a heard candidate.
+    /// What came of it, with the whole vector of a heard candidate and the styles the model heard in it.
     /// </returns>
     /// <exception cref="OutboundWifiRequiredException">
     /// The phone left the Wi-Fi.
@@ -98,7 +98,8 @@ public interface ICandidateEar : IDisposable
     /// <exception cref="PlaybackDeferredException">
     /// Music plays.
     /// </exception>
-    Task<(HearOutcome Outcome, float[]? Vector)> HearAsync(RawResult copy, OutboundIntent intent, Func<CancellationToken, Task<bool>> reserve, CancellationToken token);
+    Task<(HearOutcome Outcome, float[]? Vector, IReadOnlyList<SoundStyle>? Styles)> HearAsync(RawResult copy, OutboundIntent intent, Func<CancellationToken, Task<bool>> reserve,
+        CancellationToken token);
 }
 
 /// <summary>
@@ -219,16 +220,17 @@ public sealed class CandidateSound(SoundAnalysis sound, AnalysisWork analysis, F
         private SoundAnalysis.Portion? _portion;
         private long _since;
 
-        public async Task<(HearOutcome, float[]?)> HearAsync(RawResult copy, OutboundIntent intent, Func<CancellationToken, Task<bool>> reserve, CancellationToken token)
+        public async Task<(HearOutcome, float[]?, IReadOnlyList<SoundStyle>?)> HearAsync(RawResult copy, OutboundIntent intent, Func<CancellationToken, Task<bool>> reserve,
+            CancellationToken token)
         {
             if (!await OpenAsync(token).ConfigureAwait(false))
             {
-                return (HearOutcome.NoModel, null);
+                return (HearOutcome.NoModel, null, null);
             }
 
             if (!await reserve(token).ConfigureAwait(false))
             {
-                return (HearOutcome.Refused, null);
+                return (HearOutcome.Refused, null, null);
             }
 
             // Whatever asks for the stream of a copy does it as this operation, not as a preview of the owner.
@@ -238,18 +240,19 @@ public sealed class CandidateSound(SoundAnalysis sound, AnalysisWork analysis, F
             try
             {
                 var pass = await owner.LoadAsync(copy, intent, reserve, limit.Token).ConfigureAwait(false);
-                return await _portion!.DescribeAsync(pass.Inputs, limit.Token).ConfigureAwait(false) is { } description ? (HearOutcome.Heard, description.Vector) : (HearOutcome.NoFragment, null);
+                return await _portion!.DescribeAsync(pass.Inputs, limit.Token).ConfigureAwait(false) is { } description
+                    ? (HearOutcome.Heard, description.Vector, description.Styles) : (HearOutcome.NoFragment, null, null);
             }
             catch (Exception exception) when (exception is not (OutOfMemoryException or OutboundWifiRequiredException or PlaybackDeferredException))
             {
                 token.ThrowIfCancellationRequested();
                 if (_portion is { IsOver: true })
                 {
-                    return (HearOutcome.NoModel, null);
+                    return (HearOutcome.NoModel, null, null);
                 }
 
                 owner.Logger.LogInformation("A fragment of {Source} could not be heard ({ErrorType}).", copy.Source, exception.GetType().Name);
-                return (HearOutcome.NoFragment, null);
+                return (HearOutcome.NoFragment, null, null);
             }
         }
 
