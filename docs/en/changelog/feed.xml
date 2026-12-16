@@ -8,6 +8,13 @@
   <updated>2026-12-16T00:00:00Z</updated>
   <author><name>Pocket Music</name></author>
   <entry>
+    <title>Pocket Music 0.19.3</title>
+    <id>https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.3</id>
+    <link href="https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.3"/>
+    <updated>2026-12-16T00:00:00Z</updated>
+    <content type="html">&lt;h3&gt;Fixed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;After the language of the app is switched, “Now Playing” names the current queue in the new language: “Playing from “Tracks”” no longer stays in the old one. This holds for the queues the app names itself: tracks of the library, the queue, top tracks, the library health report and a search.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
     <title>Pocket Music 0.19.2</title>
     <id>https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.2</id>
     <link href="https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.2"/>
