@@ -8,6 +8,13 @@
   <updated>2026-12-16T00:00:00Z</updated>
   <author><name>Pocket Music</name></author>
   <entry>
+    <title>Pocket Music 0.19.2</title>
+    <id>https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.2</id>
+    <link href="https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.2"/>
+    <updated>2026-12-16T00:00:00Z</updated>
+    <content type="html">&lt;h3&gt;Fixed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;The library no longer empties itself when Android lists the music folders as empty while the files are still there: before a file is marked missing, the app looks it up by its path and keeps it when it opens. Some Android 17 builds do this after an update of the app, and Home showed “Your music will appear here”.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
     <title>Pocket Music 0.19.1</title>
     <id>https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.1</id>
     <link href="https://tsarev-is.github.io/PocketMusic/en/changelog/#v0.19.1"/>
