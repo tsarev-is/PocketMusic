@@ -221,6 +221,12 @@ public sealed class DesignHostTests
             scroller.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>().Single()
                 .RaiseEvent(new ScrollGestureEndedEventArgs(1));
             Assert.That(scroller.Offset.X % 156, Is.Zero);
+            var end = scroller.Extent.Width - scroller.Viewport.Width;
+            Assert.That(end % 156, Is.Not.Zero, "the end is not the edge of a card");
+            scroller.Offset = new Vector(end, 0);
+            scroller.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>().Single()
+                .RaiseEvent(new ScrollGestureEndedEventArgs(2));
+            Assert.That(scroller.Offset.X, Is.EqualTo(end), "the last card stays whole");
             shelf.SetItems([albums[0]]); window.UpdateLayout();
             Assert.That(albums[0].Bounds.Width, Is.EqualTo(328));
             var title = albums[0].GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "In Rainbows");

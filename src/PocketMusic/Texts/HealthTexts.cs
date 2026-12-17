@@ -13,6 +13,13 @@ public static class HealthTexts
     /// The report and its states.
     /// </summary>
     internal static string Title => Strings.Health_Title;
+    internal static string Tidy(Health.HealthTidyState state) => state switch
+    {
+        Health.HealthTidyState.Off => Strings.Health_TidyOff,
+        Health.HealthTidyState.Due => Strings.Health_TidyDue,
+        Health.HealthTidyState.Analyzing => Strings.Health_TidyAnalyzing,
+        _ => Strings.Health_TidyOk,
+    };
     internal static string Ok => Strings.Health_Ok;
     internal static string Clean => Strings.Health_Clean;
     internal static string CleanHint => Strings.Health_CleanHint;

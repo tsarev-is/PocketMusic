@@ -86,7 +86,7 @@ public sealed class NowPlayingView : Grid
     private readonly RepeatModeButton _repeat = new() { Name = "RepeatButton" };
     private readonly Ellipse _shuffleDot = Dot("ShuffleDot"), _repeatDot = Dot("RepeatDot");
     private readonly PlayPauseButton _playPause = new() { Name = "NowPlayingPlayPause", Width = PlaySize, Height = PlaySize };
-    private readonly WrapPanel _buttons = new() { Name = "RoundButtons", HorizontalAlignment = HorizontalAlignment.Center, LineSpacing = 8 };
+    private readonly RoundButtonRow _buttons = new() { Name = "RoundButtons" };
     private readonly Button _format, _timer, _output, _queue, _lyrics, _radioWish;
     private readonly Grid _onAir = new() { Name = "RadioOnAir", ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(24, 4), IsVisible = false };
     private readonly TextBlock _onAirText = Ui.Text(RadioTexts.OnAir, "Subhead", 1);
@@ -304,12 +304,10 @@ public sealed class NowPlayingView : Grid
         _speed = Ui.Button("", Speed, "chip");
         _speed.Name = "EpisodeSpeed";
         _speed.IsVisible = false;
+        _speed.HorizontalAlignment = HorizontalAlignment.Stretch;
         _buttons.Children.AddRange([_speed, _radioWish, _lyrics, _queue, _timer, _output, _format]);
         _buttons.Margin = new Thickness(PageMargin, 8, PageMargin, 16);
         _layout.Place(_buttons, 0, 6);
-        _layout.SizeChanged += (_, _) => FitRoundButtons();
-        ActualThemeVariantChanged += (_, _) => FitRoundButtons();
-        this.GetResourceObservable("Font.Scale").Subscribe(new Avalonia.Reactive.AnonymousObserver<object?>(_ => FitRoundButtons()));
 
         _titleTip.Child = _titleTipText;
         _titleTip.Role(Border.BackgroundProperty, "Surface3");
@@ -434,29 +432,6 @@ public sealed class NowPlayingView : Grid
         _layout.Margin = insets;
     }
 
-    /// <summary>
-    /// The round buttons share the width between the page margins in equal cells: all in one row, or three to a row at a large
-    /// font, where each caption wraps inside its own cell.
-    /// </summary>
-    private void FitRoundButtons()
-    {
-        var visible = _buttons.Children.Where(child => child.IsVisible).ToList();
-        var width = _layout.Bounds.Width - 2 * PageMargin;
-        if (visible.Count == 0 || width <= 0)
-        {
-            return;
-        }
-
-        var scale = this.TryFindResource("Font.Scale", out var value) && value is double factor ? factor : 1;
-        var fits = Math.Max(1, (int)(width / TouchSize));
-        var columns = Math.Min(visible.Count, scale > 1.3 ? Math.Min(3, fits) : fits);
-        var cell = Math.Floor(width / columns);
-        foreach (var child in visible)
-        {
-            child.Width = cell;
-        }
-    }
-
     private Button Round(string name, string glyph, string caption, Action click)
     {
         var icon = new PmIcon { Text = glyph, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -472,6 +447,7 @@ public sealed class NowPlayingView : Grid
             Name = name,
             MinWidth = 48,
             Padding = new Thickness(0, 4),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
             VerticalContentAlignment = VerticalAlignment.Top,
@@ -570,7 +546,6 @@ public sealed class NowPlayingView : Grid
             or nameof(NowPlayingViewModel.RadioAction) or nameof(NowPlayingViewModel.CanAddRadioSong))
         {
             UpdateRadio();
-            FitRoundButtons();
         }
 
         if (property is null or nameof(NowPlayingViewModel.Shuffle))

@@ -188,16 +188,29 @@ public sealed class AlbumRegroups
             r.GetBoolean(16), r.GetBoolean(17), r.GetBoolean(18), r.GetInt64(19)) { Sha = r.GetStringOrNull(20) });
 
     // What an import was looked at with. Without MusicBrainz its recordings were not looked up, so the import is due again once the owner allows it.
-    private string StampOf(IEnumerable<Row> rows)
+    private string StampOf(IEnumerable<Row> rows) => StampOf(rows, _services.IsEnabled(OutboundProvider.MusicBrainz));
+
+    private static string StampOf(IEnumerable<Row> rows, bool musicBrainz)
     {
         var ordered = rows.OrderBy(r => r.FileId).ToList();
         var text = string.Join('\n', ordered.Select(r => $"{r.FileId}:{r.Recording}:{r.Heard}:{r.Decided}"));
-        if (ordered.Exists(r => r.Recording is not null) && !_services.IsEnabled(OutboundProvider.MusicBrainz))
+        if (ordered.Exists(r => r.Recording is not null) && !musicBrainz)
         {
             text += "\nwithout MusicBrainz";
         }
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    /// <summary>
+    /// Whether an import or a folder changed since it was looked at.
+    /// </summary>
+    internal static bool HasChanged(SqliteConnection c) => Changed(c, (rows, stamp) => stamp == StampOf(rows, true) || stamp == StampOf(rows, false)).Any();
+
+    private static IEnumerable<IGrouping<string, Row>> Changed(SqliteConnection c, Func<IEnumerable<Row>, string?, bool> looked)
+    {
+        var known = c.Query("SELECT key, stamp FROM album_cohort", r => (r.GetString(0), r.GetStringOrNull(1))).ToDictionary(r => r.Item1, r => r.Item2);
+        return ReadRows(c).Where(r => !r.OwnAlbum).GroupBy(r => r.Cohort).Where(g => !looked(g, known.GetValueOrDefault(g.Key)));
     }
 
     /// <summary>
@@ -214,12 +227,10 @@ public sealed class AlbumRegroups
         await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
         var due = await _writer.Database.ReadAsync(c =>
         {
-            var known = c.Query("SELECT key, stamp FROM album_cohort", r => (r.GetString(0), r.GetStringOrNull(1))).ToDictionary(r => r.Item1, r => r.Item2);
             var unfinished = c.Query("""
                 SELECT DISTINCT batch_id FROM import_item WHERE state IN ('receiving', 'staged', 'waiting_access', 'extracting', 'publishing')
                 """, r => r.GetInt64(0)).ToHashSet();
-            var changed = ReadRows(c).Where(r => !r.OwnAlbum).GroupBy(r => r.Cohort)
-                .Where(g => known.GetValueOrDefault(g.Key) != StampOf(g) && !g.Any(r => r.Batch is { } batch && unfinished.Contains(batch))).ToList();
+            var changed = Changed(c, (rows, stamp) => stamp == StampOf(rows)).Where(g => !g.Any(r => r.Batch is { } batch && unfinished.Contains(batch))).ToList();
             if (changed.Count == 0)
             {
                 return [];

@@ -114,6 +114,9 @@ public static class SettingsPages
     {
         pages.Register<SettingsRef>(_ => services.GetRequiredService<SettingsViewModel>(),
             model => new SettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<QuickSetupRef>(_ => new QuickSetupPage(services.GetRequiredService<QuickSetupViewModel>(), services.GetRequiredService<SoulseekSettingsViewModel>(),
+                services.GetRequiredService<SettingsViewModel>(), services.GetRequiredService<BackgroundSettingsViewModel>()),
+            model => new QuickSetupView((QuickSetupPage)model), availableWithoutCollection: true);
         pages.Register<SettingsStorageRef>(_ => services.GetRequiredService<SettingsViewModel>(),
             model => new StorageSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsPlaybackRef>(_ => services.GetRequiredService<SettingsViewModel>(),

@@ -116,6 +116,11 @@ public sealed record HealthAnalysis(long Done, long Total)
 public sealed record HealthReport(IReadOnlyList<HealthCount> Counts, long Tracks, HealthAnalysis Analysis)
 {
     /// <summary>
+    /// Whether «Исправлять названия и обложки» has names, covers or albums to look at.
+    /// </summary>
+    public bool TidyDue { get; init; }
+
+    /// <summary>
     /// Whether no category has a problem.
     /// </summary>
     public bool Clean => Counts.All(count => count.Count == 0);

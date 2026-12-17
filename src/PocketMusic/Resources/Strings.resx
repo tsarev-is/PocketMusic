@@ -3140,4 +3140,21 @@
   <data name="Health.Gathered" xml:space="preserve"><value>Gathered from scattered tracks: {0} of {1}</value></data>
   <data name="Background.Tidy" xml:space="preserve"><value>Tidy names and covers</value></data>
   <data name="Background.TidyHint" xml:space="preserve"><value>On Wi-Fi: removes numbers, repeated artists and site names from track names, also in the tags and the name of the file, replaces poor album covers and gathers scattered tracks into albums and folders. Where it can, it recognizes the track by sound. Every fix can be reverted in Library health</value></data>
+  <data name="Setup.Title" xml:space="preserve"><value>Quick setup</value></data>
+  <data name="Setup.CardText" xml:space="preserve"><value>Better quality through Soulseek, replacing copies, Wi-Fi and battery: a minute, and it can be skipped</value></data>
+  <data name="Setup.Open" xml:space="preserve"><value>Set up</value></data>
+  <data name="Setup.NotNow" xml:space="preserve"><value>Not now</value></data>
+  <data name="Setup.Skip" xml:space="preserve"><value>Skip, keep the defaults</value></data>
+  <data name="Setup.Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Setup.Text" xml:space="preserve"><value>The app already works with the defaults. Change only what you want: all of this is in “Settings” too.</value></data>
+  <data name="Setup.Soulseek" xml:space="preserve"><value>A network where people share music from their collections, often in FLAC and MP3 320. An account is free: you get better sources and can share yours.</value></data>
+  <data name="Setup.SignedIn" xml:space="preserve"><value>Signed in: {0}</value></data>
+  <data name="Setup.Quality" xml:space="preserve"><value>Better quality</value></data>
+  <data name="Setup.Phone" xml:space="preserve"><value>Network and battery</value></data>
+  <data name="Setup.LinkHint" xml:space="preserve"><value>Soulseek, quality, network and battery on one page</value></data>
+  <data name="Health.TidyOff" xml:space="preserve"><value>Off: names, covers and album folders are not put in order</value></data>
+  <data name="Health.TidyDue" xml:space="preserve"><value>Recommended: some names, covers or album folders can be put in order. At night it is done by itself</value></data>
+  <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Recommended: some names, covers or album folders can be put in order. At night it is done by itself, as the library analysis reaches the tracks</value></data>
+  <data name="Health.TidyOk" xml:space="preserve"><value>Names, covers and album folders are in order, ready for Soulseek</value></data>
+  <data name="Health.TidyStart" xml:space="preserve"><value>Tidy now</value></data>
 </root>

@@ -8,9 +8,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Settings;
 using PocketMusic.Texts;
 using PocketMusic.ViewModels;
@@ -49,6 +51,32 @@ public enum HealthReportState
 }
 
 /// <summary>
+/// Where «Исправлять названия и обложки» stands.
+/// </summary>
+internal enum HealthTidyState
+{
+    /// <summary>
+    /// The work is switched off.
+    /// </summary>
+    Off,
+
+    /// <summary>
+    /// Something is left to look at.
+    /// </summary>
+    Due,
+
+    /// <summary>
+    /// Something is left, and the analysis has not reached every track yet: only a track it reached is recognized by sound.
+    /// </summary>
+    Analyzing,
+
+    /// <summary>
+    /// Nothing is left.
+    /// </summary>
+    Tidy,
+}
+
+/// <summary>
 /// One row of the report.
 /// </summary>
 /// <param name="Count">
@@ -67,7 +95,8 @@ public sealed record HealthRow(HealthCount Count, string? Caption, bool Opens);
 /// fixed problem is already gone when the owner comes back.
 /// </summary>
 public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents library, HealthSignals signals, IHealthNavigation navigation,
-    SnackbarQueue messages, TimeProvider clock, ILogger<HealthReportViewModel> logger, IAnalysisWait? wait = null, HealthBatch? batch = null)
+    SnackbarQueue messages, TimeProvider clock, ILogger<HealthReportViewModel> logger, IAnalysisWait? wait = null, HealthBatch? batch = null,
+    BackgroundSettingsViewModel? background = null)
     : ObservableObject
 {
     private readonly SettingsRefreshDelay _refresh = new(clock);
@@ -103,12 +132,36 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
         : HealthReportState.Data;
 
     /// <summary>
+    /// Where «Исправлять названия и обложки» stands, or <see langword="null"/> where the work is not there.
+    /// </summary>
+    internal HealthTidyState? Tidy => background is null ? null
+        : !background.Switches.Tidy ? HealthTidyState.Off
+        : !(Report?.TidyDue ?? LastTidyDue) ? HealthTidyState.Tidy
+        : (Report is { } report ? !report.Analysis.Complete : LastAnalysisPending) ? HealthTidyState.Analyzing : HealthTidyState.Due;
+
+    /// <summary>
+    /// «Включить» or «Разобрать сейчас»: the pass begins at once, not at night.
+    /// </summary>
+    internal void StartTidy()
+    {
+        if (background is null)
+        {
+            return;
+        }
+
+        background.Switches.Tidy = true;
+        background.Start(BackgroundProcess.Tidy, isOn: true);
+    }
+
+    /// <summary>
     /// The order of the categories of the last report read (in this process): the skeletons stand where the counts will be.
     /// </summary>
     internal static IReadOnlyList<HealthCategory> LastOrder { get; private set; } = Enum.GetValues<HealthCategory>();
 
     // On the first open allow for pending work. Later skeletons follow the last successful count.
     internal static bool LastAnalysisPending { get; private set; } = true;
+
+    private static bool LastTidyDue { get; set; }
 
     /// <summary>
     /// Forgets the report read in this process, as at the first open after a start (tests of the cold report).
@@ -117,6 +170,7 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
     {
         LastOrder = Enum.GetValues<HealthCategory>();
         LastAnalysisPending = true;
+        LastTidyDue = false;
     }
 
     /// <summary>
@@ -217,6 +271,11 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
             batch.Finished += BatchFinished;
         }
 
+        if (background is not null)
+        {
+            background.Switches.Changed += TidyChanged;
+        }
+
         _ = LoadAsync();
     }
 
@@ -234,6 +293,11 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
         if (batch is not null)
         {
             batch.Finished -= BatchFinished;
+        }
+
+        if (background is not null)
+        {
+            background.Switches.Changed -= TidyChanged;
         }
     }
 
@@ -296,6 +360,7 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
             Failed = false;
             LastOrder = Rows.Select(row => row.Count.Category).ToList();
             LastAnalysisPending = !report.Analysis.Complete;
+            LastTidyDue = report.TidyDue;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -314,6 +379,8 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
 
     private static long LyricsUnchecked(HealthReport report) =>
         report.Counts.FirstOrDefault(count => count.Category == HealthCategory.NoLyrics)?.Unchecked ?? 0;
+
+    private void TidyChanged() => UiThread.Run(() => OnPropertyChanged(nameof(Tidy)));
 
     // Only the line changes: the counts stay as they are.
     private void WaitChanged() => UiThread.Run(() => OnPropertyChanged(nameof(AnalysisLine)));
@@ -393,6 +460,10 @@ public sealed class HealthReportView : UserControl
 
     // What the rows of the last report showed (in this process): a skeleton takes the room of the text that will stand in its place.
     private static readonly Dictionary<HealthCategory, (string Description, string Value)> LastTexts = [];
+    private readonly SettingsRow _tidy = new(BackgroundTexts.Tidy) { Name = "HealthTidy" };
+    private readonly Button _tidyStart;
+    private readonly SettingsCard _tidyCard;
+    private HealthTidyState? _tidyShown;
     private readonly Control _clean;
     private readonly Control _empty;
     private readonly Control _error;
@@ -430,6 +501,11 @@ public sealed class HealthReportView : UserControl
             placeholder.AddValuePlaceholder(new Panel { Children = { reserve, skeleton } }, 1);
             _skeletons[category] = (placeholder, reserve);
         }
+
+        _tidyStart = Ui.Button("", model.StartTidy, "secondary");
+        _tidyStart.Name = "HealthTidyStart";
+        _tidy.SetAction(_tidyStart);
+        _tidyCard = new SettingsCard(_tidy) { Margin = new Thickness(0, 0, 0, 12) };
 
         _clean = new EmptyState(Icons.CheckCircle, HealthTexts.Clean, HealthTexts.CleanHint) { Name = "HealthClean" };
         _empty = new EmptyState(Icons.LibraryMusic, HealthTexts.EmptyLibrary, HealthTexts.EmptyLibraryHint, HealthTexts.AddFiles, model.AddFilesCommand)
@@ -476,6 +552,7 @@ public sealed class HealthReportView : UserControl
                     // Match both the analysis line and the row order of the previous report.
                     SetAnalysisLine(null, reserve: HealthReportViewModel.LastAnalysisPending);
                     children.Add(_analysisRoom);
+                    ShowTidy(children);
                     foreach (var category in HealthReportViewModel.LastOrder)
                     {
                         var (skeletonRow, reserve) = _skeletons[category];
@@ -495,10 +572,12 @@ public sealed class HealthReportView : UserControl
                 break;
             case HealthReportState.Clean:
                 children.Add(_clean);
+                ShowTidy(children);
                 break;
             default:
                 SetAnalysisLine(_model.AnalysisLine);
                 children.Add(_analysisRoom);
+                ShowTidy(children);
                 foreach (var row in _model.Rows)
                 {
                     categories.Add(Row(row));
@@ -510,6 +589,29 @@ public sealed class HealthReportView : UserControl
         _categories.Children.SetTo(categories);
         if (categories.Count > 0) children.Add(_categories);
         _list.SetChildren(children);
+    }
+
+    // Green when nothing is left to tidy, yellow while something is or the work is off.
+    private void ShowTidy(List<Control> children)
+    {
+        if (_model.Tidy is not { } state)
+        {
+            return;
+        }
+
+        if (_tidyShown != state)
+        {
+            _tidyShown = state;
+            _tidy.Icon = state == HealthTidyState.Tidy ? Icons.CheckCircle : Icons.Warning;
+            _tidy.IconRole = state == HealthTidyState.Tidy ? "State.Success" : "State.Warning";
+            _tidy.Description = HealthTexts.Tidy(state);
+            _tidyStart.IsVisible = state != HealthTidyState.Tidy;
+            var label = state == HealthTidyState.Off ? Strings.Recheck_TurnOn : Strings.Health_TidyStart;
+            _tidyStart.Content = label;
+            AutomationProperties.SetName(_tidyStart, label + ": " + BackgroundTexts.Tidy);
+        }
+
+        children.Add(_tidyCard);
     }
 
     // Counts far over the size of a phone library: the room of the longest numbers.

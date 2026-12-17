@@ -3172,4 +3172,21 @@
   <data name="Health.Gathered" xml:space="preserve"><value>Собран из разбросанных треков: {0} из {1}</value></data>
   <data name="Background.Tidy" xml:space="preserve"><value>Исправлять названия и обложки</value></data>
   <data name="Background.TidyHint" xml:space="preserve"><value>По Wi-Fi: убирает из названий треков номера, повтор исполнителя и названия сайтов, в том числе в тегах и имени файла, заменяет плохие обложки альбомов и собирает разбросанные треки в альбомы и папки. Где можно, узнаёт трек по звуку. Любое исправление можно вернуть в «Здоровье библиотеки»</value></data>
+  <data name="Setup.Title" xml:space="preserve"><value>Быстрая настройка</value></data>
+  <data name="Setup.CardText" xml:space="preserve"><value>Лучшее качество через Soulseek, замена копий, Wi-Fi и батарея: одна минута, можно пропустить</value></data>
+  <data name="Setup.Open" xml:space="preserve"><value>Настроить</value></data>
+  <data name="Setup.NotNow" xml:space="preserve"><value>Не сейчас</value></data>
+  <data name="Setup.Skip" xml:space="preserve"><value>Пропустить и оставить как есть</value></data>
+  <data name="Setup.Done" xml:space="preserve"><value>Готово</value></data>
+  <data name="Setup.Text" xml:space="preserve"><value>Приложение уже работает с обычными настройками. Меняйте только то, что нужно: всё это есть и в «Настройках».</value></data>
+  <data name="Setup.Soulseek" xml:space="preserve"><value>Сеть, где люди делятся музыкой из своих коллекций, часто во FLAC и MP3 320. Учётная запись бесплатна: вы получаете источники лучшего качества и можете отдавать свои.</value></data>
+  <data name="Setup.SignedIn" xml:space="preserve"><value>Вход выполнен: {0}</value></data>
+  <data name="Setup.Quality" xml:space="preserve"><value>Лучшее качество</value></data>
+  <data name="Setup.Phone" xml:space="preserve"><value>Сеть и батарея</value></data>
+  <data name="Setup.LinkHint" xml:space="preserve"><value>Soulseek, качество, сеть и батарея на одной странице</value></data>
+  <data name="Health.TidyOff" xml:space="preserve"><value>Выключено: названия, обложки и папки альбомов не приводятся в порядок</value></data>
+  <data name="Health.TidyDue" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Ночью это делается само</value></data>
+  <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Ночью это делается само, по мере анализа библиотеки</value></data>
+  <data name="Health.TidyOk" xml:space="preserve"><value>Названия, обложки и папки альбомов в порядке, можно отдавать в Soulseek</value></data>
+  <data name="Health.TidyStart" xml:space="preserve"><value>Разобрать</value></data>
 </root>

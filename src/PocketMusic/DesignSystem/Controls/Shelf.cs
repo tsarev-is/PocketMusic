@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Styling;
 using PocketMusic.Resources;
@@ -12,7 +13,7 @@ namespace PocketMusic.DesignSystem.Controls;
 /// </summary>
 public sealed class Shelf : StackPanel
 {
-    private readonly StackPanel cards = new() { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(16, 0) };
+    private readonly CardRow cards = new() { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(16, 0) };
     private readonly ScrollViewer scroller;
     private readonly Button all;
 
@@ -45,6 +46,12 @@ public sealed class Shelf : StackPanel
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalSnapPointsType = SnapPointsType.Mandatory
         };
+        scroller.ScrollChanged += (_, e) =>
+        {
+            // The last snap point depends on the width of the screen, which is known only after the cards were arranged.
+            if (e.ExtentDelta.X != 0 || e.ViewportDelta.X != 0)
+                cards.End = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+        };
         Children.Add(scroller);
         SetItems(items);
     }
@@ -71,5 +78,37 @@ public sealed class Shelf : StackPanel
         cards.Orientation = single ? Orientation.Vertical : Orientation.Horizontal;
         scroller.HorizontalScrollBarVisibility = single ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
         if (single && cards.Children[0] is AlbumCard album) album.SetWide(true);
+    }
+
+    /// <summary>
+    /// The cards: the shelf stops at the left edge of each, and at its end. A plain <see cref="StackPanel"/> has no stop at the end, and a shelf
+    /// scrolled to the last card goes back to the card before.
+    /// </summary>
+    private sealed class CardRow : StackPanel, IScrollSnapPointsInfo
+    {
+        private double _end;
+
+        protected override Type StyleKeyOverride => typeof(StackPanel);
+
+        /// <summary>
+        /// The farthest the shelf scrolls.
+        /// </summary>
+        internal double End
+        {
+            get => _end;
+            set
+            {
+                if (_end == value)
+                    return;
+                _end = value;
+                RaiseEvent(new RoutedEventArgs(HorizontalSnapPointsChangedEvent));
+            }
+        }
+
+        IReadOnlyList<double> IScrollSnapPointsInfo.GetIrregularSnapPoints(Orientation orientation, SnapPointsAlignment snapPointsAlignment)
+        {
+            var points = GetIrregularSnapPoints(orientation, snapPointsAlignment);
+            return orientation == Orientation.Horizontal && points.Count != 0 ? [.. points.Where(point => point < End), End] : points;
+        }
     }
 }

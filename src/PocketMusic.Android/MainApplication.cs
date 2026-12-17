@@ -483,6 +483,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Background.IBackgroundRunner, OwnerJobs>();
         services.AddSingleton<PocketMusic.Core.Background.BackgroundProcesses>();
         services.AddSingleton<PocketMusic.Settings.BackgroundSettingsViewModel>();
+        services.AddSingleton<PocketMusic.Settings.QuickSetupViewModel>();
         services.AddSingleton<BackgroundCalm>();
         services.AddSingleton(sp => new NetworkStock(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<PocketMusic.Core.Recommendations.RecommendationService>(),
             sp.GetRequiredService<NetworkStreamResolver>(), sp.GetRequiredService<INetworkTrackCache>(), sp.GetRequiredService<INetworkStockFiller>(), sp.GetRequiredService<INetworkTrackAccess>(),

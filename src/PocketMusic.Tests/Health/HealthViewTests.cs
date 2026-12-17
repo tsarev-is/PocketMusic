@@ -9,13 +9,17 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Health;
+using PocketMusic.Settings;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Metadata;
 using static PocketMusic.Tests.Settings.SettingsViewTests;
@@ -40,6 +44,39 @@ public sealed class HealthViewTests
             Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В библиотеке пока нет треков"));
             view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Добавить файлы").Command!.Execute(null);
             Assert.That(fixture.Navigation.Calls, Is.EqualTo(new[] { "add-files" }));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task TheTidyRowTellsWhetherTheLibraryIsInOrder_AndStartsTheWork()
+    {
+        await using var rig = await AlbumRig.CreateAsync();
+        await rig.AddAsync("Music/song.mp3", AlbumRig.Songs(1)[0], recognized: false);
+        using var fixture = new Fixture(rig.Library);
+        var runner = new Background.BackgroundProcessesTests.Runner();
+        var switches = new BackgroundSwitches(new MemorySettings()) { Tidy = false };
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout(60));
+        var background = new BackgroundSettingsViewModel(switches, new BackgroundProcesses(runner, new Acquisition.FakeNetwork(), new FakePlaying()), messages,
+            new Core.Metadata.Outbound.ExternalServices(new MemorySettings()));
+        var view = new HealthReportView(fixture.Report(background));
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            SettingsRow Row() => view.GetVisualDescendants().OfType<SettingsRow>().Single(row => row.Name == "HealthTidy");
+            Button Start() => view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HealthTidyStart");
+            Assert.That((Row().Description, Start().Content), Is.EqualTo((HealthTexts.Tidy(HealthTidyState.Off), "Включить")));
+
+            Start().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await fixture.SettleAsync();
+            Assert.That((switches.Tidy, runner.Started.Single()), Is.EqualTo((true, BackgroundProcess.Tidy)));
+            Assert.That((Row().Description, Start().Content), Is.EqualTo((HealthTexts.Tidy(HealthTidyState.Due), "Разобрать")),
+                "the folder of the track was not looked at yet");
+
+            await rig.PassAsync();
+            await fixture.ReloadAsync();
+            Assert.That((Row().Description, Start().IsVisible), Is.EqualTo((HealthTexts.Tidy(HealthTidyState.Tidy), false)));
         }
         finally { window.Close(); }
     }
@@ -1430,8 +1467,8 @@ public sealed class HealthViewTests
 
         private HealthCategoryViewModel? _category;
 
-        public HealthReportViewModel Report() => _report = new HealthReportViewModel(new HealthQueries(library.Database), library.Events, Signals,
-            Navigation, Messages, Clock, NullLogger<HealthReportViewModel>.Instance, this);
+        public HealthReportViewModel Report(BackgroundSettingsViewModel? background = null) => _report = new HealthReportViewModel(new HealthQueries(library.Database), library.Events, Signals,
+            Navigation, Messages, Clock, NullLogger<HealthReportViewModel>.Instance, this, background: background);
 
         public HealthCategoryViewModel Category(HealthCategory category, HealthBatch? batch = null, ITrackEnrichment? enrichment = null,
             LegacyTagsFix? legacyTags = null, HealthFixes? fixes = null, AlbumRegroups? albums = null)

@@ -50,6 +50,7 @@ public sealed class SettingsRow : Grid
     private readonly Control _trailing;
     private PmIcon? _chevron;
     private PmIcon? _icon;
+    private IDisposable? _iconColor;
     private readonly Control? _picture;
     private string? _current;
     private string? _detail;
@@ -123,12 +124,25 @@ public sealed class SettingsRow : Grid
             if (_icon is null)
             {
                 _icon = new PmIcon { VerticalAlignment = VerticalAlignment.Center };
-                _icon.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+                _iconColor = _icon.Bind(TextBlock.ForegroundProperty, _icon.GetResourceObservable("Text.Secondary"));
                 _layout.Children.Add(_icon);
             }
             _icon.Text = value;
             _icon.IsVisible = value is not null;
             ArrangeValue(GetValue(FontScaleProperty));
+        }
+    }
+
+    /// <summary>
+    /// The colour of the icon, for a row that tells a state.
+    /// </summary>
+    internal string IconRole
+    {
+        set
+        {
+            if (_icon is null) return;
+            _iconColor?.Dispose();
+            _iconColor = _icon.Bind(TextBlock.ForegroundProperty, _icon.GetResourceObservable(value));
         }
     }
 
@@ -373,8 +387,12 @@ public sealed class SettingsRow : Grid
 
         // With an action of its own the texts stand beside the press surface and keep the same insets.
         _layout.Margin = _layout.Parent == this ? new Thickness(inset, 8, 0, 8) : default;
-        if (_action is Button { Padding: var padding } && inset > 0)
-            _action.Margin = new Thickness(Math.Max(0, inset - padding.Left), 0, Math.Max(0, inset - padding.Right), 0);
+        if (_action is Button { Padding: var padding } button && inset > 0)
+        {
+            // The text of a button without a frame stands on the inset; a button with one ends there itself.
+            var framed = button.Classes.Contains("secondary") || button.Classes.Contains("primary");
+            _action.Margin = new Thickness(Math.Max(0, inset - padding.Left), 0, framed ? inset : Math.Max(0, inset - padding.Right), 0);
+        }
     }
 
     private void ArrangeValue(double scale)

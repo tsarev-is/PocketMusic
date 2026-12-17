@@ -20,6 +20,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
 {
     private readonly IAppLifecycle? _lifecycle;
     private readonly ILogger<ShellViewModel> _logger;
+    private readonly Settings.QuickSetupViewModel? _setup;
 
     [ObservableProperty]
     private TabViewModel _selectedTab;
@@ -94,6 +95,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     /// <param name="downloads">
     /// «Загрузки»: what waits for the owner is marked on «Библиотека» before the page was ever opened.
     /// </param>
+    /// <param name="setup">«Быстрая настройка», opened after the first run.</param>
     public ShellViewModel(
         TabRootRegistry roots,
         ShellNavigator navigator,
@@ -112,8 +114,10 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         ILogger<ShellViewModel>? logger = null,
         PlaybackMessagePresenter? playbackMessages = null,
         CarModeViewModel? carMode = null,
-        DownloadsViewModel? downloads = null)
+        DownloadsViewModel? downloads = null,
+        Settings.QuickSetupViewModel? setup = null)
     {
+        _setup = setup;
         CarMode = carMode;
         Downloads = downloads;
         PlaybackMessages = playbackMessages;
@@ -167,6 +171,7 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         {
             // The first run had nothing to ask (access was granted beforehand, no copy, no folders): it ends in «Библиотека».
             SelectTab(TabId.Library);
+            OfferSetup();
         }
         AccessGate.PropertyChanged += OnOverlayChanged;
         if (Safety is not null)
@@ -639,10 +644,20 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
         if (!Onboarding.IsActive)
         {
             SelectTab(TabId.Library);
+            OfferSetup();
         }
 
         OnPropertyChanged(nameof(IsOnboardingStep));
         UpdateCovered();
+    }
+
+    // «Быстрая настройка» follows the first run once, over «Библиотека»: «назад» or «Пропустить» leads there.
+    private void OfferSetup()
+    {
+        if (_setup is { IsOffered: true } setup)
+        {
+            setup.Open();
+        }
     }
 
     /// <summary>

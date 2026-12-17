@@ -59,13 +59,15 @@ public sealed class UpgradeViewTests
         await page.WaitAsync(() => page.All<SettingsRow>().Any(r => r.Name == "MarksEnabled" && r.IsEffectivelyVisible), "the switch again");
     }
 
-    // «Отметки Soulseek» are a row of «Фоновые процессы»; the page behind it has the switch and the list.
+    // «Отметки Soulseek» are a row of the Soulseek settings; the page behind it has the switch and the list.
     [AvaloniaTest]
-    public async Task TheMarksAreOpenedFromTheBackgroundProcesses_WhichTellsWhetherTheyAreOn()
+    public async Task TheMarksAreOpenedFromTheSoulseekSettings_WhichTellWhetherTheyAreOn()
     {
-        using var rig = new MarksRig(await SoulseekFixture.CreateAsync());
+        var fixture = await SoulseekFixture.CreateAsync();
+        using var rig = new MarksRig(fixture);
+        fixture.BuildRunner();
         var navigator = new Navigation();
-        using var page = Page.Show(new BackgroundSettingsView(Background(marks: rig.Marks, navigator: navigator)));
+        using var page = Page.Show(new SoulseekSettingsView(new SoulseekSettingsViewModel(fixture.Session, fixture.Coordinator, rig.Marks, navigator)));
         await page.WaitAsync(() => page.Find<SettingsRow>("SoulseekMarksRow").Value == "Выключены", "the marks as they are");
 
         await Task.Run(() => rig.Marks.SetEnabledAsync(true));
@@ -129,7 +131,7 @@ public sealed class UpgradeViewTests
             }
 
             var rows = window.GetVisualDescendants().OfType<SettingsRow>().Select(row => row.Name).ToList();
-            Assert.That(rows.IndexOf("QualityGoalRow") - rows.IndexOf("AlbumQualitySwitch"), Is.EqualTo(1), "next to the switch");
+            Assert.That(rows.IndexOf("QualityGoalRow") - rows.IndexOf("QualityWhenFoundRow"), Is.EqualTo(1), "under «Когда найдена лучшая копия»");
             Assert.That((Row("QualityGoalRow").Label, Row("QualityGoalRow").Value, Row("QualityGoalRow").Description),
                 Is.EqualTo(("Достаточное качество", "Обычное", AlbumQualityTexts.GoalHint)));
 
@@ -171,7 +173,7 @@ public sealed class UpgradeViewTests
                 .Single(option => Avalonia.Automation.AutomationProperties.GetName(option) == label && option.IsEffectivelyEnabled));
 
             var rows = window.GetVisualDescendants().OfType<SettingsRow>().Select(row => row.Name).ToList();
-            Assert.That(rows.IndexOf("QualityWhenFoundRow") - rows.IndexOf("QualityGoalRow"), Is.EqualTo(1), "under «Достаточное качество»");
+            Assert.That(rows.IndexOf("QualityWhenFoundRow") - rows.IndexOf("AlbumQualitySwitch"), Is.EqualTo(1), "next to the switch");
             Assert.That((Row("QualityWhenFoundRow").Label, Row("QualityWhenFoundRow").Value, Row("QualityWhenFoundRow").IsEnabled),
                 Is.EqualTo(("Когда найдена копия лучше", "Предлагать", false)), "not without the check");
 
@@ -273,10 +275,9 @@ public sealed class UpgradeViewTests
         Assert.That(await Task.Run(() => rig.Marks.IsMarkedAsync(refused)), Is.True, "the mark of a refused copy stays");
     }
 
-    private static BackgroundSettingsViewModel Background(AlbumQualityViewModel? albums = null, SoulseekMarks? marks = null, INavigator? navigator = null) =>
+    private static BackgroundSettingsViewModel Background(AlbumQualityViewModel? albums = null) =>
         new(new BackgroundSwitches(new MemorySettings()), new BackgroundProcesses(new BackgroundProcessesTests.Runner(), new FakeNetwork(), new FakePlaying()),
-            new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout(60)), new ExternalServices(new MemorySettings()), albums, marks: marks,
-            navigator: navigator);
+            new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout(60)), new ExternalServices(new MemorySettings()), albums);
 
     private sealed class Navigation : INavigator
     {

@@ -284,19 +284,13 @@ internal static class ArtistFollowUi
             Spacing = 8,
             Children = { Ui.Text(target.Name, "Headline", 2), Ui.Text(FollowTexts.OfferText, "Subhead", 3), automatic },
         };
-        var footer = new StackPanel
-        {
-            Spacing = 8,
-            Children =
+        var footer = Settings.SettingsLayout.Answers(
+            Ui.Button(FollowTexts.Follow, () =>
             {
-                Ui.Button(FollowTexts.Follow, () =>
-                {
-                    host.TryCloseTop();
-                    _ = FollowChosenAsync(anchor, target, automatic.IsOn ? FollowMode.AutoDownload : FollowMode.RadarOnly);
-                }, "primary"),
-                Ui.Button(FollowTexts.Later, () => host.TryCloseTop(), "link"),
-            },
-        };
+                host.TryCloseTop();
+                _ = FollowChosenAsync(anchor, target, automatic.IsOn ? FollowMode.AutoDownload : FollowMode.RadarOnly);
+            }, "primary"),
+            Ui.Button(FollowTexts.Later, () => host.TryCloseTop(), "secondary"));
         host.Show(new BottomSheet(PlayerSheets.Header(FollowTexts.OfferTitle), body, footer) { Name = "FollowOfferSheet" });
     }
 

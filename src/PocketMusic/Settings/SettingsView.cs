@@ -57,12 +57,15 @@ public sealed class SettingsView : SettingsPageView
         appearance = new SettingsRow(Strings.SettingsAppearance, Strings.SettingsOpen, () =>
             SheetHost?.Show(SettingsSheets.Appearance(model), appearance.FocusTarget)) { OpensPage = true, Icon = Icons.Palette };
         var backups = Link(Strings.SettingsBackups, new SettingsBackupsRef(), Icons.Restore);
+        var setup = Link(Strings.Setup_Title, new QuickSetupRef(), Icons.CheckCircle);
+        setup.Name = "QuickSetupLink";
+        setup.Description = Strings.Setup_LinkHint;
         var more = Link(Strings.Settings_More, new SettingsMoreRef(), Icons.Tune);
 
         Content = SettingsLayout.CardPage(Strings.SettingsTitle,
             new StorageSummary(model, () => model.Navigate(new SettingsStorageRef())),
             new SettingsCard(wifi, autoplay), new SettingsCard(sound, sources, recommendations),
-            new SettingsCard(appearance, backups, more));
+            new SettingsCard(appearance, backups, setup, more));
 
         void Render()
         {

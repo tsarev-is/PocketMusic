@@ -5,6 +5,7 @@ using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -201,6 +202,45 @@ internal sealed class RowPlace : Control
     }
 
     /// <inheritdoc />
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (Kept is { } row)
+        {
+            MeasureAnew(row);
+        }
+
+        var size = base.MeasureOverride(availableSize);
+
+        // A row that grows or shrinks on its own tells the list first: the base panel forgets where its rows stand when one of them has another
+        // height than at its last measuring, and shows other items.
+        if (DesiredSize.Height > 0 && size.Height != DesiredSize.Height && this.GetVisualParent() is RecyclingRowsPanel { Measures: false } panel)
+        {
+            panel.Resize(this);
+            return DesiredSize;
+        }
+
+        return size;
+    }
+
+    // A row that took another item while it was hidden changed deep inside, and a parent learns that only from the next layout pass. Until then
+    // the row answers with the height of the item before, and the list loses its place when the height changes under it.
+    private static bool MeasureAnew(Layoutable control)
+    {
+        var changed = !control.IsMeasureValid;
+        foreach (var child in control.GetVisualChildren())
+        {
+            changed |= child is Layoutable part && MeasureAnew(part);
+        }
+
+        if (changed)
+        {
+            control.InvalidateMeasure();
+        }
+
+        return changed;
+    }
+
+    /// <inheritdoc />
     protected override AutomationPeer OnCreateAutomationPeer() => new PlacePeer(this);
 
     // Each row exposes its own actions, text and selection state. Its place is only layout.
@@ -352,6 +392,7 @@ internal sealed class RecyclingRowsPanel : VirtualizingStackPanel
     private const int MostParked = 48;
 
     private readonly LinkedList<RowPlace> _parked = new();
+    private readonly List<RowPlace> _resized = [];
     private readonly Dictionary<object, RowPlace> _ready = [];
     private readonly Func<object?, int, RowPlace?>? _build;
     private readonly DispatcherTimer? _timer;
@@ -423,6 +464,43 @@ internal sealed class RecyclingRowsPanel : VirtualizingStackPanel
         _parked.Remove(ready);
         VisualChildren.Remove(ready);
         return ready.Give();
+    }
+
+    /// <summary>
+    /// Whether the column measures its rows now.
+    /// </summary>
+    internal bool Measures { get; private set; }
+
+    /// <summary>
+    /// Takes the new height of a row in the next layout pass.
+    /// </summary>
+    /// <param name="place">
+    /// The place of the row.
+    /// </param>
+    internal void Resize(RowPlace place)
+    {
+        _resized.Add(place);
+        InvalidateMeasure();
+    }
+
+    /// <inheritdoc />
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        foreach (var place in _resized)
+        {
+            place.InvalidateMeasure();
+        }
+
+        _resized.Clear();
+        Measures = true;
+        try
+        {
+            return base.MeasureOverride(availableSize);
+        }
+        finally
+        {
+            Measures = false;
+        }
     }
 
     // One row at a time: a touch that comes now waits for one row at most.

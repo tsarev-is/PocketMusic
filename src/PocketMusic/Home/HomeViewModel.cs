@@ -95,13 +95,16 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="soundModel">
     /// Availability of the sound model required by the weekly mood.
     /// </param>
+    /// <param name="setup">The offer of «Быстрая настройка».</param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
         HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
         AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null,
         EditionStore? editions = null, AffinityStore? affinities = null, TimeProvider? clock = null, HomeArtwork? artwork = null,
-        MoodChipsViewModel? moods = null, SoundModelInstaller? soundModel = null, Settings.AppUpdateViewModel? updates = null)
+        MoodChipsViewModel? moods = null, SoundModelInstaller? soundModel = null, Settings.AppUpdateViewModel? updates = null,
+        Settings.QuickSetupViewModel? setup = null)
     {
         Updates = updates;
+        Setup = setup;
         Moods = moods;
         _soundModel = soundModel;
         Clock = clock ?? TimeProvider.System;
@@ -156,6 +159,11 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// The new version of the app, for its card above the sections.
     /// </summary>
     internal Settings.AppUpdateViewModel? Updates { get; }
+
+    /// <summary>
+    /// «Быстрая настройка», for its card above the sections.
+    /// </summary>
+    internal Settings.QuickSetupViewModel? Setup { get; }
 
     /// <summary>
     /// Gets the screen title.

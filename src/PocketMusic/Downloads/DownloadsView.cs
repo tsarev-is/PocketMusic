@@ -70,7 +70,7 @@ public sealed class DownloadsView : Grid
         header.Children.Add(new RootHeader(DownloadTexts.Downloads, "RootHeader", back: back));
         _downloadsSegment = Ui.Segment(DownloadTexts.Downloads, "SegmentDownloads", () => model.SelectSegment(DownloadSegment.Downloads));
         _wishlistSegment = Ui.Segment(DownloadTexts.Wishlist, "SegmentWishlist", () => model.SelectSegment(DownloadSegment.Wishlist));
-        var segments = new UniformGrid { Columns = 2, Margin = new Thickness(16, 0), Children = { _downloadsSegment, _wishlistSegment } };
+        var segments = new UniformGrid { Columns = 2, ColumnSpacing = 8, Margin = new Thickness(16, 0), Children = { _downloadsSegment, _wishlistSegment } };
         header.Children.Add(segments);
 
         // «Продолжить все» under it takes the downloads up again: one button for that, not two.

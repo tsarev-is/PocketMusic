@@ -1486,6 +1486,47 @@ public sealed partial class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task RowsOfDifferentHeight_FollowTheFingerAndKeepTheirPlaceWhenOneGrows()
+    {
+        await using var s = Screen.Create();
+        for (var i = 0; i < 30; i++)
+        {
+            var id = (await s.Store.EnqueueAsync(Track("v" + i, "Трек " + i))).Id;
+            if (i < 10) await s.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Blocked);
+            if (i > 14) await s.Store.ApplyAsync(id, DownloadTrigger.AlreadyImported);
+        }
+
+        s.Open();
+        await s.RefreshAsync();
+        s.Settle();
+        var view = (DownloadsView)s.Shell.Shell.SelectedTab.Stack.Top.View!;
+        DownloadRowView[] Shown() => [.. view.GetVisualDescendants().OfType<DownloadRowView>().Where(row => row.IsEffectivelyVisible)];
+        Dictionary<string, double> Tops() => Shown().ToDictionary(row => AutomationProperties.GetAutomationId(row)!, row => s.Shell.BoundsInWindow(row).Top);
+
+        foreach (var step in new[] { 24d, -24d })
+        {
+            while (step > 0 ? view.Scroller.Offset.Y + step < view.Scroller.Extent.Height - view.Scroller.Viewport.Height : view.Scroller.Offset.Y + step > 0)
+            {
+                var (before, offset) = (Tops(), view.Scroller.Offset.Y);
+                view.Scroller.Offset = new(0, offset + step);
+                s.Settle();
+                var moved = Tops().Where(row => before.ContainsKey(row.Key)).Select(row => before[row.Key] - row.Value).ToList();
+                Assert.That(moved, Is.Not.Empty.And.All.EqualTo(step).Within(1), $"from {offset} by {step}");
+            }
+        }
+
+        view.Scroller.Offset = new(0, 900);
+        s.Settle();
+        var still = Tops();
+        Shown()[1].MinHeight = Shown()[1].Bounds.Height + 60;
+        s.Settle();
+        var grown = Tops();
+        Assert.That(grown.Keys.Take(2), Is.EqualTo(still.Keys.Take(2)));
+        Assert.That(grown.Values.Take(2), Is.EqualTo(still.Values.Take(2)).Within(1));
+        Assert.That(grown.Values.ElementAt(2) - still.Values.ElementAt(2), Is.EqualTo(60).Within(1));
+    }
+
+    [AvaloniaTest]
     public async Task LongList_RealizesOnlyTheVisibleRows()
     {
         await using var s = Screen.Create();

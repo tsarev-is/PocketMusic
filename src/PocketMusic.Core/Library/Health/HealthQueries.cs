@@ -53,7 +53,10 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
             return new HealthCount(category, count, AnalysisCategories.Contains(category),
                 category == HealthCategory.NoLyrics ? UncheckedLyrics(c) : 0);
         }).ToList();
-        return new HealthReport(counts, Tracks(c), Analysis(c));
+        return new HealthReport(counts, Tracks(c), Analysis(c))
+        {
+            TidyDue = TidyCovers.Candidates(c).Count > 0 || TidyNames.Read(c).Any(name => name.Due) || AlbumRegroups.HasChanged(c),
+        };
     }, token);
 
     /// <summary>

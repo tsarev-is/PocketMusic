@@ -327,7 +327,7 @@ public sealed class NowPlayingViewTests
 
         Assert.That(layer.GetVisualDescendants().OfType<ScrollViewer>(), Is.Empty);
         AssertButtonsInside(shell, layer, height);
-        Assert.That(Rows(shell.Get<WrapPanel>("RoundButtons")), Is.EqualTo(2));
+        Assert.That(Rows(shell.Get<Panel>("RoundButtons")), Is.EqualTo(2));
     }
 
     [AvaloniaTest]
@@ -485,7 +485,7 @@ public sealed class NowPlayingViewTests
         Assert.That((shell.Get<Button>("TitleButton").Bounds.Height, artistButton.Bounds.Height), Is.EqualTo((48d, 48d)).Using<(double, double)>((a, b) => Math.Abs(a.Item1 - b.Item1) < 1 && a.Item2 >= b.Item2 - .5 ? 0 : 1));
 
         // 6: the round buttons keep the 24 dp margins of the page, in one row.
-        var buttons = shell.Get<WrapPanel>("RoundButtons").Children.Where(c => c.IsVisible).Select(c => shell.BoundsInWindow(c)).ToList();
+        var buttons = shell.Get<Panel>("RoundButtons").Children.Where(c => c.IsVisible).Select(c => shell.BoundsInWindow(c)).ToList();
         Assert.That(buttons.Min(b => b.Left), Is.GreaterThanOrEqualTo(24 - .5));
         Assert.That(buttons.Max(b => b.Right), Is.LessThanOrEqualTo(411 - 24 + .5));
         Assert.That(buttons.Select(b => b.Top).Distinct().Count(), Is.EqualTo(1));
@@ -504,7 +504,7 @@ public sealed class NowPlayingViewTests
         ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
         shell.Pump();
 
-        var captions = shell.Get<WrapPanel>("RoundButtons").Children.Where(c => c.IsVisible)
+        var captions = shell.Get<Panel>("RoundButtons").Children.Where(c => c.IsVisible)
             .Select(c => shell.BoundsInWindow(c.GetVisualDescendants().OfType<TextBlock>().Last(t => t.Name?.EndsWith("Text", StringComparison.Ordinal) == true)))
             .ToList();
         for (var i = 0; i < captions.Count; i++)
@@ -865,7 +865,7 @@ public sealed class NowPlayingViewTests
         await using var shell = ShellHarness.Create();
         shell.StartAlbum();
         shell.OpenNowPlaying();
-        var panel = shell.Get<WrapPanel>("RoundButtons");
+        var panel = shell.Get<Panel>("RoundButtons");
 
         var visible = panel.Children.Where(c => c.IsVisible).ToList();
         Assert.That(visible.Select(c => c.Name), Is.EqualTo(new[] { "QueueButton", "TimerButton", "OutputButton", "FormatButton" }));
@@ -886,8 +886,30 @@ public sealed class NowPlayingViewTests
         ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
         shell.Pump();
 
-        var visible = shell.Get<WrapPanel>("RoundButtons").Children.Where(c => c.IsVisible).OrderBy(c => c.Bounds.Top).ThenBy(c => c.Bounds.Left);
+        var visible = shell.Get<Panel>("RoundButtons").Children.Where(c => c.IsVisible).OrderBy(c => c.Bounds.Top).ThenBy(c => c.Bounds.Left);
         Assert.That(visible.Select(c => c.Name), Is.EqualTo(new[] { "LyricsButton", "QueueButton", "TimerButton", "OutputButton", "FormatButton" }));
+    }
+
+    // «Текст» appears while the player is open, beside four buttons that shared the width. On some screens the layout also rounded five buttons up to more
+    // than the row.
+    [AvaloniaTest]
+    public async Task WithLyrics_AllFiveRoundButtonsStandInOneRowOnEveryScreen([Values(2, 2.625, 2.75, 3, 3.5)] double density,
+        [Values(1080, 1224, 1440)] int pixels)
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Window.SetRenderScaling(density);
+        shell.Window.Width = pixels / density;
+        shell.Facts.Lyrics[2] = new LyricsText("Строка", null);
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        Assert.That(shell.NowPlaying.HasLyrics, Is.False);
+        shell.NowPlaying.Next();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
+        shell.Pump();
+
+        var visible = shell.Get<Panel>("RoundButtons").Children.Where(c => c.IsVisible).ToList();
+        Assert.That(visible, Has.Count.EqualTo(5));
+        Assert.That(Rows(shell.Get<Panel>("RoundButtons")), Is.EqualTo(1), string.Join(", ", visible.Select(c => c.Bounds)));
     }
 
     [AvaloniaTest]
@@ -1188,7 +1210,7 @@ public sealed class NowPlayingViewTests
     /// <summary>
     /// Counts the lines of a wrap panel: items whose vertical ranges overlap share a line.
     /// </summary>
-    private static int Rows(WrapPanel panel)
+    private static int Rows(Panel panel)
     {
         var bottoms = new List<double>();
         foreach (var item in panel.Children.Where(c => c.IsVisible).OrderBy(c => c.Bounds.Top))

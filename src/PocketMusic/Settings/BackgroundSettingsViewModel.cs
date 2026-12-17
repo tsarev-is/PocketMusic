@@ -23,18 +23,16 @@ public sealed class BackgroundSettingsViewModel
     private readonly SnackbarQueue _messages;
     private readonly ExternalServices _services;
     private readonly IExtractorRuntime? _extractor;
-    private readonly INavigator? _navigator;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BackgroundSettingsViewModel"/> class.
     /// </summary>
     public BackgroundSettingsViewModel(BackgroundSwitches switches, BackgroundProcesses processes, SnackbarQueue messages, ExternalServices services,
         AlbumQualityViewModel? albums = null, WishlistRecheckViewModel? wishlist = null, PodcastConsent? podcasts = null, AppUpdateViewModel? updates = null,
-        IExtractorRuntime? extractor = null, SoulseekMarks? marks = null, INavigator? navigator = null)
+        IExtractorRuntime? extractor = null)
     {
         (Switches, _processes, _messages, _services, _extractor) = (switches, processes, messages, services, extractor);
         (Albums, Wishlist, Podcasts, Updates) = (albums, wishlist, podcasts, updates);
-        (Marks, _navigator) = (marks, navigator);
         processes.Finished += (process, result) => _messages.Show(new SnackbarMessage(BackgroundTexts.Result(Name(process), result)));
     }
 
@@ -52,11 +50,6 @@ public sealed class BackgroundSettingsViewModel
     internal PodcastConsent? Podcasts { get; }
 
     internal AppUpdateViewModel? Updates { get; }
-
-    /// <summary>
-    /// «Отметки Soulseek»: the tracks the owner asked to find in better quality.
-    /// </summary>
-    internal SoulseekMarks? Marks { get; }
 
     internal bool HasExtractor => _extractor is not null;
 
@@ -110,18 +103,9 @@ public sealed class BackgroundSettingsViewModel
     internal void Start(BackgroundProcess process, bool isOn) =>
         _messages.Show(new SnackbarMessage(isOn ? BackgroundTexts.Start(Name(process), _processes.Start(process)) : BackgroundTexts.Off(Name(process))));
 
-    internal void OpenMarks() => _navigator?.Open(new SoulseekMarksRef());
-
     internal void StartObserving()
     {
         Switches.Changed += Raise;
-        if (Marks is not null)
-        {
-            Marks.Changed += Raise;
-            // The consent is read once after the start of the app.
-            if (!Marks.Ready.IsCompleted)
-                _ = Marks.Ready.ContinueWith(_ => Raise(), TaskScheduler.Default);
-        }
         _services.OperationToggled += OnToggled;
         if (_extractor is not null) _extractor.StatusChanged += OnToggled;
         if (Updates is not null)
@@ -134,7 +118,6 @@ public sealed class BackgroundSettingsViewModel
     internal void StopObserving()
     {
         Switches.Changed -= Raise;
-        if (Marks is not null) Marks.Changed -= Raise;
         _services.OperationToggled -= OnToggled;
         if (_extractor is not null) _extractor.StatusChanged -= OnToggled;
         if (Updates is not null)

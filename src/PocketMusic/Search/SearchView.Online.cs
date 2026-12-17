@@ -33,7 +33,7 @@ public sealed partial class SearchView
     {
         _modeCollection = Ui.Segment(OnlineSearchTexts.ModeCollection, "SearchModeCollection", () => Run(() => _model.SelectModeAsync(SearchMode.Collection)));
         _modeNetwork = Ui.Segment(OnlineSearchTexts.ModeFindAndDownload, "SearchModeNetwork", () => Run(() => _model.SelectModeAsync(SearchMode.FindAndDownload)));
-        var bar = new UniformGrid { Name = "SearchModes", Columns = 2, Margin = new Thickness(16, 8, 16, 0), Children = { _modeCollection, _modeNetwork } };
+        var bar = new UniformGrid { Name = "SearchModes", Columns = 2, ColumnSpacing = 8, Margin = new Thickness(16, 8, 16, 0), Children = { _modeCollection, _modeNetwork } };
         AutomationProperties.SetName(bar, OnlineSearchTexts.ModeName);
         _modeBar = bar;
         return bar;

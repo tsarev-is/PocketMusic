@@ -96,9 +96,9 @@ internal static class AlbumQualityControls
             _ = model.SetReplacesAsync(true);
         }, "primary");
         accept.Name = "QualityReplaceAccept";
-        var cancel = SettingsLayout.Button(Strings.Recheck_NotNow, () => host.TryCloseTop(), "link");
+        var cancel = SettingsLayout.Button(Strings.Recheck_NotNow, () => host.TryCloseTop(), "secondary");
         cancel.Name = "QualityReplaceNotNow";
-        return new BottomSheet(SettingsLayout.Heading(AlbumQualityTexts.ReplaceTitle), body, new StackPanel { Spacing = 4, Children = { accept, cancel } });
+        return new BottomSheet(SettingsLayout.Heading(AlbumQualityTexts.ReplaceTitle), body, SettingsLayout.Answers(accept, cancel));
     }
 
     // The sheet of a choice: a press closes the sheet and saves the choice, which may open a sheet of its own.
@@ -163,8 +163,8 @@ internal static class AlbumQualityControls
             _ = model.AcceptAsync();
         }, "primary");
         accept.Name = "AlbumQualityAccept";
-        var cancel = SettingsLayout.Button(Strings.Recheck_NotNow, () => host.TryCloseTop(), "link");
+        var cancel = SettingsLayout.Button(Strings.Recheck_NotNow, () => host.TryCloseTop(), "secondary");
         cancel.Name = "AlbumQualityNotNow";
-        return new BottomSheet(SettingsLayout.Heading(Strings.Recheck_SheetTitle), body, new StackPanel { Spacing = 4, Children = { accept, cancel } });
+        return new BottomSheet(SettingsLayout.Heading(Strings.Recheck_SheetTitle), body, SettingsLayout.Answers(accept, cancel));
     }
 }

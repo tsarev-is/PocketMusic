@@ -22,7 +22,6 @@ internal sealed class BackgroundSettingsView : UserControl
 
     private readonly BackgroundSettingsViewModel _model;
     private readonly List<(SettingsRow Row, Func<bool> IsOn)> _rows = [];
-    private readonly SettingsRow? _marks;
 
     internal BackgroundSettingsView(BackgroundSettingsViewModel model)
     {
@@ -40,8 +39,9 @@ internal sealed class BackgroundSettingsView : UserControl
         if (model.Albums is { } albums)
         {
             collection.Children.Add(Startable(BackgroundProcess.AlbumQuality, AlbumQualityControls.Switch(albums)));
-            collection.Children.Add(AlbumQualityControls.Goal(albums));
+            // What the switch turns on stands right under it; the quality also serves the report of «Здоровье библиотеки».
             collection.Children.Add(AlbumQualityControls.WhenFound(albums));
+            collection.Children.Add(AlbumQualityControls.Goal(albums));
         }
         if (model.Wishlist is { } wishlist)
         {
@@ -54,11 +54,6 @@ internal sealed class BackgroundSettingsView : UserControl
             collection.Children.Add(Startable(BackgroundProcess.Podcasts, podcasts.NightSwitch()));
         collection.Children.Add(Toggle(BackgroundProcess.Analysis, BackgroundTexts.AnalysisHint, () => switches.Analysis, on => switches.Analysis = on));
         collection.Children.Add(Toggle(BackgroundProcess.Tidy, BackgroundTexts.TidyHint, () => switches.Tidy, on => switches.Tidy = on));
-        if (model.Marks is not null)
-            collection.Children.Add(_marks = new SettingsRow(UpgradeTexts.Marks, Strings.SettingsOpen, model.OpenMarks)
-            {
-                Name = "SoulseekMarksRow", Description = UpgradeTexts.MarksHint, PlaceValueBelowLabel = true, OpensPage = true,
-            });
 
         var updates = new SettingsCard();
         if (model.Updates is { } app)
@@ -88,8 +83,6 @@ internal sealed class BackgroundSettingsView : UserControl
     {
         foreach (var (row, isOn) in _rows)
             row.IsOn = isOn();
-        if (_marks is not null && _model.Marks is { Ready.IsCompletedSuccessfully: true } marks)
-            _marks.Value = UpgradeTexts.MarksValue(marks.Enabled, marks.StoppedForYield);
     }
 
     private SettingsRow Toggle(BackgroundProcess process, string hint, Func<bool> isOn, Action<bool> set) =>

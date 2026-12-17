@@ -208,7 +208,7 @@ public sealed class SoulseekMarksView : UserControl
             _ = _model.SetEnabledAsync(true);
         }, "primary");
         allow.Name = "MarksConsentAllow";
-        var later = SettingsLayout.Button(UpgradeTexts.NotNow, () => host.TryCloseTop(), "link");
-        host.Show(new BottomSheet(SettingsLayout.Heading(UpgradeTexts.Marks), body, new StackPanel { Spacing = 4, Children = { allow, later } }));
+        var later = SettingsLayout.Button(UpgradeTexts.NotNow, () => host.TryCloseTop(), "secondary");
+        host.Show(new BottomSheet(SettingsLayout.Heading(UpgradeTexts.Marks), body, SettingsLayout.Answers(allow, later)));
     }
 }

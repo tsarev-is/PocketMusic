@@ -36,6 +36,12 @@ internal sealed class ShellHarness : IAsyncDisposable
     private bool _withEqualizer;
     private bool _withNetwork;
     private bool _withSharing;
+    private bool _withQuickSetup;
+
+    /// <summary>
+    /// «Быстрая настройка», when the test asked for it.
+    /// </summary>
+    internal PocketMusic.Settings.QuickSetupViewModel? QuickSetup { get; private set; }
 
     /// <summary>
     /// The Soulseek client «Поделиться» asks, when the test asked for it.
@@ -209,7 +215,7 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// </returns>
     public static ShellHarness Create(int tracks = 12, ISearchTabRoot? search = null, double width = 360, double height = 800,
         double fontScale = 1, ThemeVariant? theme = null, bool firstRunDone = true, bool access = true, Action<ShellHarness, TabRootRegistry>? configureRoots = null,
-        bool recommendations = false, bool equalizer = false, bool network = false, bool sharing = false)
+        bool recommendations = false, bool equalizer = false, bool network = false, bool sharing = false, bool quickSetup = false)
     {
         var library = Task.Run(() => TempLibrary.CreateAsync(firstRunDone)).GetAwaiter().GetResult();
         var harness = new ShellHarness(library);
@@ -228,6 +234,7 @@ internal sealed class ShellHarness : IAsyncDisposable
         harness._withEqualizer = equalizer;
         harness._withNetwork = network;
         harness._withSharing = sharing;
+        harness._withQuickSetup = quickSetup;
         harness.Build(tracks, search, width, height, fontScale, theme, access, configureRoots);
         return harness;
     }
@@ -539,7 +546,8 @@ internal sealed class ShellHarness : IAsyncDisposable
         NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer, lyricsFinder: Finder, credits: Credits,
             clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio, network: Network?.Actions, share: Sharing);
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
-        Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations);
+        QuickSetup = _withQuickSetup ? new PocketMusic.Settings.QuickSetupViewModel(Settings, Navigator) : null;
+        Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations, setup: QuickSetup);
         var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,
             NullLogger<LibraryOverviewViewModel>.Instance);
         var roots = ShellRoots.Register(new TabRootRegistry(), Home, new LibraryRootViewModel(overview, null));
@@ -551,7 +559,7 @@ internal sealed class ShellHarness : IAsyncDisposable
 
         Gate = new AccessGateViewModel(Library.Storage, Status, Library.AppState, NullLogger<AccessGateViewModel>.Instance);
         Shell = new ShellViewModel(roots, Navigator, new ScanStatusStripViewModel(Library.Progress, Announcer), Gate, Mini, NowPlaying,
-            snackbars: Snackbars, settings: Settings, lifecycle: Lifecycle, playbackMessages: messages, carMode: CarMode, importEntry: ImportEntry, downloads: Downloads);
+            snackbars: Snackbars, settings: Settings, lifecycle: Lifecycle, playbackMessages: messages, carMode: CarMode, importEntry: ImportEntry, downloads: Downloads, setup: QuickSetup);
         View = new ShellView { DataContext = Shell, Clock = Playback.Clock };
         Window = new Window { Width = width, Height = height, Content = View };
         if (theme is not null)
