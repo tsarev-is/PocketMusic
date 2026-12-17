@@ -478,14 +478,17 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
     internal static void Remember(SqliteConnection c, long job, long trackId, CopyCandidate candidate, long? albumId, long now) => c.Execute(
         """
         INSERT OR REPLACE INTO better_copy_job (job_id, track_id, candidate_key, source_size, source_format, codec, kbps, linked_album,
-            album_id, recording_mbid, source_title, source_album, created_at, v0, nominal)
-        VALUES (@job, @track, @key, @size, @format, @codec, @kbps, @linked, @album, @mbid, @title, @source_album, @now, @v0, @nominal)
+            album_id, recording_mbid, source_title, source_album, created_at, v0, nominal, edition_release, edition_disc, edition_track,
+            edition_title, edition_duration_ms)
+        VALUES (@job, @track, @key, @size, @format, @codec, @kbps, @linked, @album, @mbid, @title, @source_album, @now, @v0, @nominal,
+            @edition, @disc, @number, @edition_title, @edition_ms)
         """,
         ("@job", job), ("@track", trackId), ("@key", candidate.Ref.Key), ("@size", candidate.Ref.Size), ("@format", candidate.Ref.Format),
         ("@codec", candidate.Quality.Codec), ("@kbps", candidate.Quality.Kbps), ("@linked", candidate.Quality.LinkedAlbumTrack ? 1 : 0),
         ("@v0", candidate.Quality.V0), ("@nominal", candidate.Quality.Nominal),
         ("@album", albumId), ("@mbid", candidate.RecordingMbid), ("@title", candidate.SourceTitle), ("@source_album", candidate.SourceAlbum),
-        ("@now", now));
+        ("@now", now), ("@edition", candidate.Edition?.ReleaseMbid), ("@disc", candidate.Edition?.Disc), ("@number", candidate.Edition?.Track),
+        ("@edition_title", candidate.Edition?.Title), ("@edition_ms", candidate.Edition?.DurationMs));
 
     /// <summary>
     /// The candidate of a queued copy as the copy check takes it: what the source showed (its title with the version labels it names, the
@@ -508,14 +511,26 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
     {
         var row = c.Query(
             """
-            SELECT b.source_title, b.source_album, d.source, b.recording_mbid, b.linked_album
+            SELECT b.source_title, b.source_album, d.source, b.recording_mbid, b.linked_album, b.edition_release, b.edition_disc,
+                b.edition_track, b.edition_title, b.edition_duration_ms
             FROM better_copy_job b JOIN download_job d ON d.id = b.job_id WHERE b.job_id = @j
             """,
             r => (Found: true, Title: r.GetStringOrNull(0), Album: r.GetStringOrNull(1), Source: r.GetStringOrNull(2), Mbid: r.GetStringOrNull(3),
-                Linked: r.GetBoolean(4)),
+                Linked: r.GetBoolean(4), Edition: r.GetStringOrNull(5) is { } release && r.GetInt32OrNull(6) is { } disc
+                    && r.GetInt32OrNull(7) is { } number && r.GetStringOrNull(8) is { } title
+                    ? new EditionPlace(release, disc, number, title, r.GetInt64OrNull(9)) : null),
             ("@j", job)).FirstOrDefault();
-        return !row.Found ? candidate : candidate with
+        if (!row.Found)
+            return candidate;
+        // The library's track holds this place of the verified edition; the copy has to show it in its own tags (FileSwapService.WithTags).
+        var place = row.Edition;
+        return candidate with
         {
+            CurrentIdentity = place is null ? candidate.CurrentIdentity : (candidate.CurrentIdentity ?? new()) with
+            {
+                ReleaseId = place.ReleaseMbid,
+                Position = new(place.Disc, place.Track, Analysis.PositionSource.ReleaseTracklist),
+            },
             CandidateIdentity = new Analysis.CopyIdentity
             {
                 Title = row.Title,
@@ -523,6 +538,9 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
                 RecordingId = row.Mbid,
                 ReliableRecordingId = row.Mbid is not null,
                 Labels = FileSwapService.LabelsOf(row.Title, row.Album),
+                Mixes = RecordingMatcher.MixesOf(row.Title, row.Album),
+                Tracklist = place is null ? null
+                    : new(place.Disc, place.Track, Analysis.PositionSource.FileTags, place.Title, place.DurationMs),
             },
             YouTubeCounterpart = row.Linked,
             SourceJobId = job,

@@ -1,10 +1,43 @@
 use crate::Analyzer;
 use rusty_chromaprint::{match_fingerprints, Configuration};
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::{
+    ffi::c_void,
+    panic::{catch_unwind, AssertUnwindSafe},
+};
 
 const SEARCH_COVERAGE: f64 = 0.70;
 const BIT_ERROR_LIMIT: u32 = 10;
 const NO_SHIFT: i32 = i32::MIN;
+/// The result of a comparison its caller stopped.
+const STOPPED: i32 = -3;
+
+/// How much of a stream a comparison may take. One budget of about 45 MB covers everything a stream keeps for it: about 38 KB a second with
+/// the waveforms of the whole-track comparison, about 8 KB a second without them.
+pub(super) const fn budget_seconds(whole: bool) -> usize {
+    if whole {
+        20 * 60
+    } else {
+        90 * 60
+    }
+}
+
+/// Asked during a comparison whether it goes on; anything but 0 stops it.
+pub type Checkpoint = Option<unsafe extern "C" fn(*mut c_void) -> i32>;
+
+pub(super) struct Stopped;
+
+pub(super) struct Progress {
+    checkpoint: Checkpoint,
+    context: *mut c_void,
+}
+impl Progress {
+    pub(super) fn check(&self) -> Result<(), Stopped> {
+        match self.checkpoint {
+            Some(ask) if unsafe { ask(self.context) } != 0 => Err(Stopped),
+            _ => Ok(()),
+        }
+    }
+}
 
 pub(super) struct Timeline {
     rate: u32,
@@ -30,7 +63,12 @@ impl Timeline {
         }
     }
 
-    pub(super) fn feed(&mut self, pcm: &[f32]) {
+    /// Returns false when there is no memory for more.
+    pub(super) fn feed(&mut self, pcm: &[f32]) -> bool {
+        let more = pcm.len() / self.channels * 1000 / self.rate as usize + 2;
+        if self.pcm.try_reserve(more).is_err() || self.power.try_reserve(more).is_err() {
+            return false;
+        }
         for frame in pcm.chunks_exact(self.channels) {
             for &sample in frame {
                 self.sum += sample;
@@ -47,6 +85,7 @@ impl Timeline {
                 self.squares = 0.;
             }
         }
+        true
     }
 
     fn active(&self, center: f64, hop: f64) -> bool {
@@ -100,6 +139,7 @@ pub struct Comparison {
     pub candidate_band: i32,
     pub current_confidence: i32,
     pub candidate_confidence: i32,
+    pub whole: crate::whole::Whole,
 }
 
 impl Default for Comparison {
@@ -117,6 +157,7 @@ impl Default for Comparison {
             candidate_band: 0,
             current_confidence: 0,
             candidate_confidence: 0,
+            whole: crate::whole::Whole::default(),
         }
     }
 }
@@ -132,13 +173,25 @@ fn window_shift(
     let segments = match_fingerprints(&short[start..=end], long, config).ok()?;
     let segment = segments.iter().max_by_key(|s| s.items_count)?;
     let shift = segment.offset2 as i32 - (start + segment.offset1) as i32;
-    let covered = active
+    agrees_at(short, long, active, shift).then_some(shift)
+}
+
+fn agrees_at(short: &[u32], long: &[u32], active: &[usize], shift: i32) -> bool {
+    agreeing(short, long, active, shift).0 as f64 >= active.len() as f64 * SEARCH_COVERAGE
+}
+
+/// How many of the words agree at a shift, and how many have a word on the other side at all.
+fn agreeing(short: &[u32], long: &[u32], active: &[usize], shift: i32) -> (usize, usize) {
+    active
         .iter()
-        .filter(|&&i| {
-            aligned_error(short, long, i, shift).is_some_and(|error| error < BIT_ERROR_LIMIT)
-        })
-        .count();
-    (covered as f64 >= active.len() as f64 * SEARCH_COVERAGE).then_some(shift)
+        .filter_map(|&i| aligned_error(short, long, i, shift))
+        .fold((0, 0), |(agree, all), error| (agree + usize::from(error < BIT_ERROR_LIMIT), all + 1))
+}
+
+/// Whether a window also agrees at another shift, judged by the part of it that has audio on the other side.
+fn also_agrees_at(short: &[u32], long: &[u32], active: &[usize], shift: i32) -> bool {
+    let (agree, all) = agreeing(short, long, active, shift);
+    all * 4 >= active.len() && agree as f64 >= all as f64 * SEARCH_COVERAGE
 }
 
 fn aligned_error(short: &[u32], long: &[u32], index: usize, shift: i32) -> Option<u32> {
@@ -146,14 +199,14 @@ fn aligned_error(short: &[u32], long: &[u32], index: usize, shift: i32) -> Optio
         .map(|word| (short[index] ^ word).count_ones())
 }
 
-fn active_words(stream: &Analyzer, hop: f64, delay: f64) -> Vec<usize> {
+pub(super) fn active_words(stream: &Analyzer, hop: f64, delay: f64) -> Vec<usize> {
     let timeline = stream.timeline.as_ref().unwrap();
     (0..stream.fp.fingerprint().len())
         .filter(|&i| timeline.active(i as f64 * hop + delay, hop))
         .collect()
 }
 
-fn compare(short: &Analyzer, long: &Analyzer, reverse: bool) -> Comparison {
+fn compare(short: &Analyzer, long: &Analyzer, reverse: bool, progress: &Progress) -> Result<Comparison, Stopped> {
     let config = Configuration::preset_test2();
     let hop = f64::from(config.item_duration_in_seconds());
     // Each word describes a window of FFT/filter history. Use the center of that history.
@@ -161,29 +214,41 @@ fn compare(short: &Analyzer, long: &Analyzer, reverse: bool) -> Comparison {
     let active = active_words(short, hop, delay);
     let mut output = Comparison::default();
     if active.is_empty() {
-        return output;
+        return Ok(output);
     }
     let short_words = short.fp.fingerprint();
     let long_words = long.fp.fingerprint();
     let width = ((30. / hop).ceil() as usize).min(active.len());
     let last = active.len() - width;
+    let mut found = [None; 3];
+    let windows = [0, last / 2, last].map(|start| &active[start..start + width]);
+    for (shift, words) in found.iter_mut().zip(windows) {
+        progress.check()?;
+        *shift = window_shift(short_words, long_words, words, words[0], words[width - 1], &config);
+    }
+    // Windows found at different shifts contradict each other only when each has that one alignment. A window that also agrees where another
+    // one was found, or close to where a copy belongs (a loop, a repeated part), tells neither that the copies agree nor that they differ.
+    let known: Vec<i32> = found.into_iter().flatten().collect();
+    let contradict = known.iter().max().zip(known.iter().min()).is_some_and(|(high, low)| high - low > 2);
+    let near = (crate::whole::MOST_OFFSET_SECONDS / hop).ceil() as i32;
     let mut shifts = Vec::new();
-    for (window, start) in [0, last / 2, last].into_iter().enumerate() {
-        if let Some(shift) = window_shift(
-            short_words,
-            long_words,
-            &active[start..start + width],
-            active[start],
-            active[start + width - 1],
-            &config,
-        ) {
+    for (window, words) in windows.into_iter().enumerate() {
+        let Some(shift) = found[window] else { continue };
+        let ambiguous = contradict
+            && known
+                .iter()
+                .copied()
+                .chain(-near..=near)
+                .any(|other| other.abs_diff(shift) > 2 && also_agrees_at(short_words, long_words, words, other));
+        if !ambiguous {
             shifts.push(shift);
             output.shifts[window] = if reverse { -shift } else { shift };
         }
     }
     if shifts.is_empty() {
-        return output;
+        return Ok(output);
     }
+    progress.check()?;
     shifts.sort_unstable();
     let shift = shifts[shifts.len() / 2];
     let short_time = short.timeline.as_ref().unwrap();
@@ -210,8 +275,9 @@ fn compare(short: &Analyzer, long: &Analyzer, reverse: bool) -> Comparison {
         .filter(|&seconds| short_time.active(seconds, hop))
         .collect();
     if positions.is_empty() {
-        return output;
+        return Ok(output);
     }
+    progress.check()?;
     let mut covered: Vec<_> = positions
         .iter()
         .map(|&position| {
@@ -291,7 +357,7 @@ fn compare(short: &Analyzer, long: &Analyzer, reverse: bool) -> Comparison {
     } else {
         (a, b, ac, bc)
     };
-    output
+    Ok(output)
 }
 
 // Isolated matches cannot bridge an edit. Edges use the same sustained match mask as coverage.
@@ -437,11 +503,14 @@ fn refine(short: &Timeline, long: &Timeline, coarse: i32) -> i32 {
     }
 }
 
-/// Compares finished analysis handles opened for local copy verification.
+/// Compares finished analysis handles opened for local copy verification. The checkpoint is asked all through the work; when it answers
+/// anything but 0 the comparison ends with -3 and no result. A stream over the budget of a comparison gives a result without an alignment.
 #[no_mangle]
 pub unsafe extern "C" fn pm_compare(
     current: *const Analyzer,
     candidate: *const Analyzer,
+    checkpoint: Checkpoint,
+    context: *mut c_void,
     output: *mut Comparison,
 ) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
@@ -449,17 +518,28 @@ pub unsafe extern "C" fn pm_compare(
         else {
             return -1;
         };
+        if a.budget.is_none() || b.budget.is_none() || !a.done || !b.done {
+            return -1;
+        }
+        if a.exceeded || b.exceeded {
+            *out = Comparison::default();
+            return 0;
+        }
         let (Some(at), Some(bt)) = (&a.timeline, &b.timeline) else {
             return -1;
         };
-        if !a.done || !b.done {
-            return -1;
-        }
-        *out = if at.pcm.len() <= bt.pcm.len() {
-            compare(a, b, false)
+        let progress = Progress { checkpoint, context };
+        let compared = if at.pcm.len() <= bt.pcm.len() {
+            compare(a, b, false, &progress)
         } else {
-            compare(b, a, true)
+            compare(b, a, true, &progress)
         };
+        let Ok(mut result) = compared else { return STOPPED };
+        let Ok(whole) = crate::whole::measure(a, b, &progress) else {
+            return STOPPED;
+        };
+        result.whole = whole;
+        *out = result;
         0
     }))
     .unwrap_or(-99)
@@ -507,7 +587,7 @@ mod tests {
             let handles: Vec<_> = [a, b]
                 .into_iter()
                 .map(|pcm| {
-                    let handle = pm_comparison_new(RATE as u32, 1);
+                    let handle = pm_comparison_new(RATE as u32, 1, 1);
                     for chunk in pcm.chunks(4096) {
                         assert_eq!(pm_feed(handle, chunk.as_ptr(), chunk.len()), 0);
                     }
@@ -522,7 +602,7 @@ mod tests {
                 })
                 .collect();
             let mut out = Comparison::default();
-            assert_eq!(pm_compare(handles[0], handles[1], &mut out), 0);
+            assert_eq!(pm_compare(handles[0], handles[1], None, std::ptr::null_mut(), &mut out), 0);
             for handle in handles {
                 assert_eq!(pm_free(handle), 0);
             }
@@ -659,5 +739,91 @@ mod tests {
             "coverage {}",
             m.coverage
         );
+    }
+
+    #[test]
+    fn a_loop_gives_no_contradicting_alignments() {
+        for seed in [3, 5, 7, 9] {
+            let bar = music(seed, 4);
+            let pcm = bar.repeat(20);
+            let mut later = bar[RATE..].to_vec();
+            later.extend(bar.repeat(19));
+            for m in [measure(&pcm, &pcm), measure(&pcm, &later)] {
+                let known: Vec<i32> = m.shifts.into_iter().filter(|&s| s != NO_SHIFT).collect();
+                assert!(known.iter().all(|s| s.abs_diff(known[0]) <= 2), "seed {seed}: {:?}", m.shifts);
+            }
+        }
+    }
+
+    fn fed(whole: i32, seconds: usize) -> (*mut Analyzer, Vec<i32>) {
+        const LOW: usize = 8000;
+        let second: Vec<f32> = (0..LOW).map(|i| (i as f64 / LOW as f64 * 440. * TAU).sin() as f32 * 0.2).collect();
+        let handle = pm_comparison_new(LOW as u32, 1, whole);
+        let codes = (0..seconds).map(|_| unsafe { pm_feed(handle, second.as_ptr(), LOW) }).collect();
+        (handle, codes)
+    }
+
+    #[test]
+    fn a_stream_over_the_budget_is_measured_but_not_compared() {
+        unsafe {
+            let most = budget_seconds(true);
+            let (long, codes) = fed(1, most + 5);
+            assert!(codes[..most].iter().all(|&c| c == 0) && codes[most..].iter().all(|&c| c == 1));
+            assert!((*long).timeline.is_none() && (*long).wave.is_none() && (*long).spectrum.bands.is_empty());
+            let mut out = MaybeUninit::<Output>::zeroed();
+            assert_eq!(pm_finish(long, out.as_mut_ptr()), 0);
+            assert!((*out.as_ptr()).lufs.is_finite(), "the file itself is measured to its end");
+            let (short, _) = fed(1, 60);
+            assert_eq!(pm_finish(short, out.as_mut_ptr()), 0);
+            for (a, b) in [(short, long), (long, short)] {
+                let mut result = Comparison { coverage: 1., ..Comparison::default() };
+                assert_eq!(pm_compare(a, b, None, std::ptr::null_mut(), &mut result), 0);
+                assert_eq!(result.shifts, [NO_SHIFT; 3]);
+                assert!(result.coverage == 0. && result.whole.offset_ms.is_nan());
+            }
+            let (basic, codes) = fed(0, most + 5);
+            assert!(codes.iter().all(|&c| c == 0), "without the waveforms more fits");
+            assert!((*basic).wave.is_none());
+            for handle in [long, short, basic] {
+                assert_eq!(pm_free(handle), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_checkpoint_stops_a_comparison() {
+        unsafe extern "C" fn ask(context: *mut c_void) -> i32 {
+            let left = &mut *context.cast::<i32>();
+            *left -= 1;
+            i32::from(*left < 0)
+        }
+        unsafe {
+            let pcm = music(11, 72);
+            let handles = [0, 1].map(|_| {
+                let handle = pm_comparison_new(RATE as u32, 1, 1);
+                for chunk in pcm.chunks(4096) {
+                    assert_eq!(pm_feed(handle, chunk.as_ptr(), chunk.len()), 0);
+                }
+                let mut out = MaybeUninit::<Output>::zeroed();
+                assert_eq!(pm_finish(handle, out.as_mut_ptr()), 0);
+                handle
+            });
+            let compare = |left: &mut i32, out: &mut Comparison| {
+                pm_compare(handles[0], handles[1], Some(ask), std::ptr::from_mut(left).cast(), out)
+            };
+            let mut out = Comparison::default();
+            let mut left = 100_000;
+            assert_eq!(compare(&mut left, &mut out), 0);
+            let asked = 100_000 - left;
+            assert!(asked > 30, "asked {asked} times");
+            for stop in [0, 2, asked / 2, asked - 1] {
+                let mut left = stop;
+                assert_eq!(compare(&mut left, &mut out), STOPPED);
+                assert_eq!(left, -1, "nothing more is done after the answer");
+            }
+            for handle in handles {
+                assert_eq!(pm_free(handle), 0);
+            }
+        }
     }
 }

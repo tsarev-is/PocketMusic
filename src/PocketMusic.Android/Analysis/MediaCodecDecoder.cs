@@ -103,23 +103,38 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
         }
     }
 
-    public ComparedCopies Compare(string current, string candidate, Action checkpoint, CancellationToken token) =>
-        Compare(current, candidate, checkpoint, token, null);
+    /// <inheritdoc />
+    public ComparedCopies Compare(string current, string candidate, CopyComparison comparison, DecodedCopy? decoded, Action checkpoint, CancellationToken token) =>
+        Compare(current, candidate, comparison, decoded, checkpoint, token, null);
 
+    /// <inheritdoc />
     public ComparedCopies CompareOpening(string current, string candidate, Action checkpoint, CancellationToken token) =>
-        Compare(current, candidate, checkpoint, token, 40000);
+        Compare(current, candidate, CopyComparison.Alignment, null, checkpoint, token, 40000);
 
-    private ComparedCopies Compare(string current, string candidate, Action checkpoint, CancellationToken token, int? limitMs) =>
+    /// <inheritdoc />
+    public DecodedCopy Decode(string path, CopyComparison comparison, CancellationToken token) =>
+        Background(() =>
+        {
+            // The quality is needed of a file of any length: one that is too long to compare is still measured to its end.
+            var decoded = Decode("copy", path, token, plan: Plan.Measurements with { Comparison = comparison });
+            return new DecodedCopy(decoded.Measurements!, decoded.Comparison, comparison);
+        });
+
+    private ComparedCopies Compare(string current, string candidate, CopyComparison comparison, DecodedCopy? decoded, Action checkpoint,
+        CancellationToken token, int? limitMs) =>
         Background(() =>
         {
             // A held copy stops the comparison before either file is decoded.
             guard.ThrowIfHeld(current, candidate);
-            var first = Decode("copy", current, token, checkpoint, limitMs);
+            if (decoded?.Stream is { OverBudget: true }) throw new CopyTooLongException();
+            var plan = Plan.Measurements with { Comparison = comparison, StopsOverBudget = true };
+            var first = Decode("copy", current, token, checkpoint, limitMs, plan);
             using var a = first.Comparison;
-            var second = Decode("copy", candidate, token, checkpoint, limitMs);
-            using var b = second.Comparison;
+            var second = decoded?.Stream is null ? Decode("copy", candidate, token, checkpoint, limitMs, plan) : null;
+            using var b = second?.Comparison;
             checkpoint();
-            return new ComparedCopies(first.Measurements!, second.Measurements!, NativeAnalyzer.Compare(a!, b!));
+            return new ComparedCopies(first.Measurements!, second?.Measurements ?? decoded!.Measurements,
+                NativeAnalyzer.Compare(a!, b ?? decoded!.Stream!, checkpoint));
         });
 
     /// <summary>
@@ -153,6 +168,16 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
         /// The only parts to decode.
         /// </summary>
         public SoundWindows? Windows { get; init; }
+
+        /// <summary>
+        /// What a comparison of the decoded stream will measure, or <see langword="null"/> when there is none.
+        /// </summary>
+        public CopyComparison? Comparison { get; init; }
+
+        /// <summary>
+        /// Whether a stream that no longer fits a comparison ends the pass.
+        /// </summary>
+        public bool StopsOverBudget { get; init; }
     }
 
     private Decoded Decode(string kind, string path, CancellationToken token, Action? checkpoint = null, int? limitMs = null, Plan? plan = null)
@@ -248,7 +273,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
 
         var thermal = Stopwatch.StartNew();
         PcmReaders? readers = null;
-        PcmSink feed = (_, pcm) => (readers ??= new PcmReaders(plan, stream.Rate, stream.Channels, checkpoint is not null, limitMs)).Feed(pcm);
+        PcmSink feed = (_, pcm) => (readers ??= new PcmReaders(plan, stream.Rate, stream.Channels, limitMs)).Feed(pcm);
         try
         {
             while (true)
@@ -260,6 +285,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
                     thermal.Restart();
                 }
                 var ended = !stream.Read(feed);
+                if (plan.StopsOverBudget && readers?.OverBudget == true) throw new CopyTooLongException();
                 var prefixComplete = readers is not null && limitMs is { } limit && (readers.DecodedMilliseconds >= limit || readers.IsAtLimit);
                 if (!ended && !prefixComplete && readers?.IsFull != true) continue;
                 if (readers is null) throw new InvalidDataException("Empty audio track.");
@@ -267,7 +293,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
                 if (ended && limitMs is null) AnalysisTuning.CheckDuration(container, expectedMs, duration);
                 var measurements = readers.Measure(stream.AudioBytes, nominal);
                 var spectrograms = readers.Spectrograms();
-                return new(measurements, checkpoint is null ? null : readers.TakeAnalyzer(), duration, spectrograms, readers.FrontEnd);
+                return new(measurements, plan.Comparison is null ? null : readers.TakeAnalyzer(), duration, spectrograms, readers.FrontEnd);
             }
         }
         finally { readers?.Dispose(); }
@@ -289,7 +315,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
         private readonly long _mostFrames = long.MaxValue;
         private long _frames;
 
-        internal PcmReaders(Plan plan, int rate, int channels, bool compare, int? limitMs)
+        internal PcmReaders(Plan plan, int rate, int channels, int? limitMs)
         {
             // A comparison may run over its limit by a packet; a fragment is never longer than it may be.
             if (limitMs is { } most && plan.Measure == SoundMeasurements.None) _mostFrames = (long)most * rate / 1000;
@@ -298,7 +324,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
             try
             {
                 if (plan.Measure != SoundMeasurements.None)
-                    _analyzer = new(rate, channels, compare, plan.Measure == SoundMeasurements.Transitions);
+                    _analyzer = new(rate, channels, plan.Comparison, plan.Measure == SoundMeasurements.Transitions);
                 foreach (var recipe in plan.Spectrograms) _spectrograms.Add(new(recipe, rate, channels));
             }
             catch
@@ -314,6 +340,8 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
         /// The time the spectrograms took.
         /// </summary>
         internal TimeSpan FrontEnd { get; private set; }
+
+        internal bool OverBudget => _analyzer?.OverBudget == true;
 
         internal bool IsAtLimit => _frames >= _mostFrames;
 

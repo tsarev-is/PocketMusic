@@ -761,7 +761,7 @@ public sealed class BetterCopyReplaceTests
     [Test]
     public async Task AnAutomaticCopyIsTakenOnlyInsideItsWork_OutsideItWaitsStaged_AndAFullStoreEndsIt()
     {
-        await using var rig = await Rig.CreateAsync(verify: false);
+        await using var rig = await Rig.CreateAsync(verify: true, confirms: true);
         var track = await rig.PublishAsync("Кукушка");
         var version = await rig.VersionAsync(track);
 
@@ -805,7 +805,7 @@ public sealed class BetterCopyReplaceTests
     [Test]
     public async Task AnAutomaticCopyTheWorkLeftAtItsSwitchWaits_NoReplayOfTheJournalTakesTheFile()
     {
-        await using var rig = await Rig.CreateAsync(verify: false);
+        await using var rig = await Rig.CreateAsync(verify: true, confirms: true);
         var track = await rig.PublishAsync("Кукушка");
         var version = await rig.VersionAsync(track);
 
@@ -843,7 +843,7 @@ public sealed class BetterCopyReplaceTests
     [Test]
     public async Task AWithdrawnConsentCancelsAnAutomaticCopyThatWaitsForItsSwitch()
     {
-        await using var rig = await Rig.CreateAsync(verify: false);
+        await using var rig = await Rig.CreateAsync(verify: true, confirms: true);
         var track = await rig.PublishAsync("Кукушка");
         var version = await rig.VersionAsync(track);
         var asked = 0;
@@ -898,6 +898,48 @@ public sealed class BetterCopyReplaceTests
         crash.Failing = false;
         await rig.Swaps.ReconcileAsync();
         Assert.That(tracks.Select(rig.PrimaryFile).Zip(versions).All(pair => pair.First != pair.Second.FileId), Is.True, "every track is replaced");
+    }
+
+    [Test]
+    public async Task TheSoundDecodedForTheQualityServesTheCopyCheckToo()
+    {
+        var decoder = new CopyVerificationStorageTests.Decoder { Kept = [] };
+        await using var rig = await Rig.CreateAsync(verify: true, decoder, measure: decoder, confirms: true);
+        var chosen = await rig.PublishAsync("Кукушка");
+        await rig.DownloadAsync(chosen, await rig.VersionAsync(chosen), Opus80);
+        var automatic = await rig.PublishAsync("Звезда");
+        await rig.DownloadAutomaticallyAsync(automatic, await rig.VersionAsync(automatic), Opus80, (_, _) => null);
+        // A track of an album waits for its check in the folder of the album, under another name.
+        await rig.DownloadAutomaticAlbumAsync([await rig.PublishAsync("Группа крови")]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(decoder.Comparisons, Is.EqualTo(new[]
+            {
+                (CopyComparison.Alignment, true), (CopyComparison.WholeTrack, true), (CopyComparison.WholeTrack, true),
+            }));
+            Assert.That(decoder.Staged, Has.Count.EqualTo(3), "each copy is decoded once");
+            Assert.That(decoder.Kept.All(stream => stream.Freed), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task AnAutomaticAlbumLeftByAnEarlierVersionWaitsForTheOwner()
+    {
+        var crash = new FailingAt("file-swap-pending") { Failing = true };
+        await using var rig = await Rig.CreateAsync(verify: true, crash: crash, confirms: true);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var files = tracks.Select(rig.PrimaryFile).ToList();
+        var album = await rig.DownloadAutomaticAlbumAsync(tracks);
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Submitted));
+
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file_swap SET verifier_version = verifier_version - 1"));
+        crash.Failing = false;
+        await rig.Swaps.ReconcileAsync();
+
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State == AlbumReplacementState.Waiting,
+            "the album waits in «Нужна проверка»");
+        Assert.That(tracks.Select(rig.PrimaryFile), Is.EqualTo(files));
     }
 
     // Fails the step of the protocol as a full folder of the collection would, while it is told to.
@@ -960,15 +1002,21 @@ public sealed class BetterCopyReplaceTests
         public BetterCopyOutcomes Outcomes { get; }
 
         public static async Task<Rig> CreateAsync(bool verify, CopyVerificationStorageTests.Decoder? decoder = null, ICrashPoint? crash = null,
-            IAudioAnalyzer? measure = null)
+            IAudioAnalyzer? measure = null, bool confirms = false)
         {
             var h = await DownloadHarness.CreateAsync();
             if (verify)
             {
                 decoder ??= new CopyVerificationStorageTests.Decoder();
                 h.SwapAudio = decoder;
-                h.SwapVerifier = new CopyVerifier(decoder, new ReplacementReviewStateTests.Conditions(), h.Library.Time,
-                    NullLogger<CopyVerifier>.Instance);
+                // An automatic copy is taken only when the comparison confirms it.
+                h.SwapVerifier = !confirms ? new CopyVerifier(decoder, new ReplacementReviewStateTests.Conditions(), h.Library.Time,
+                    NullLogger<CopyVerifier>.Instance) : new CopyVerifier(decoder, new ReplacementReviewStateTests.Conditions(), h.Library.Time,
+                    NullLogger<CopyVerifier>.Instance)
+                {
+                    Calibration = CopyVerdictTests.AllProofs,
+                    Judge = (_, _, _, _) => new CopyVerification(CopyDecision.SameVersion, CopyReason.None, CopyEvidence.SameEdition),
+                };
             }
 
             return new Rig(h, crash, measure);

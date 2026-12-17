@@ -157,4 +157,93 @@ public sealed class GeneratedAudioTests
             return NativeAnalyzer.Compare(first, second);
         }
     }
+
+    [Test]
+    public void TheWholeTrackComparisonFindsAWordChangedAfterTheRecognitionWindow()
+    {
+        if (!NativeLibrary.TryLoad("libpmaudio.so", out var handle))
+        {
+            if (Environment.GetEnvironmentVariable("POCKETMUSIC_NATIVE_TESTS") == "1") Assert.Fail("Missing host libpmaudio.so.");
+            Assert.Ignore("The native sample check requires the host libpmaudio.so.");
+        }
+        NativeLibrary.Free(handle);
+        GeneratedAudio.Require("ffmpeg", "-version");
+        GeneratedAudio.Require("ffprobe", "-version");
+        const int rate = 44100;
+        using var files = new GeneratedAudio();
+        var audio = GeneratedAudio.Music(23, 150, rate);
+        var noise = new Random(29);
+        for (int i = 0; i < audio.Length; i++) audio[i] += (float)(noise.NextDouble() - 0.5) * 0.02f;
+        // Four tenths of a second at 2:20, well after the two minutes the recognition fingerprint covers.
+        var edited = (float[])audio.Clone();
+        GeneratedAudio.Music(91, 1, rate).AsSpan(0, rate * 2 * 2 / 5).CopyTo(edited.AsSpan(140 * rate * 2));
+        var master = files.Write("master.wav", audio, rate, 2);
+        var current = files.Encode(master, "current.m4a", "-c:a", "aac", "-b:a", "128k");
+        var same = files.Encode(master, "same.flac", "-c:a", "flac");
+        var word = files.Encode(files.Write("edited.wav", edited, rate, 2), "edited.flac", "-c:a", "flac");
+
+        var copy = Compare(current, same);
+        var edit = Compare(current, word);
+        Assert.Multiple(() =>
+        {
+            Assert.That(WholeTrackGate.Shipped.Check(copy), Is.Null, "the same master in another codec");
+            Assert.That(edit.Alignment.WindowsAgree && edit.Alignment.Coverage >= 0.9, Is.True, "the windows of the fingerprint agree");
+            Assert.That(edit.Alignment.Whole!.WorstWave, Is.LessThan(0.5));
+            Assert.That(WholeTrackGate.Shipped.Check(edit), Is.EqualTo(CopyReason.Sound));
+        });
+
+        static ComparedCopies Compare(string current, string candidate)
+        {
+            var a = GeneratedAudio.Decode(current);
+            var b = GeneratedAudio.Decode(candidate);
+            var (first, firstAudio) = GeneratedAudio.Analyze(a.Pcm, a.Rate, a.Channels);
+            using (first)
+            {
+                var (second, secondAudio) = GeneratedAudio.Analyze(b.Pcm, b.Rate, b.Channels);
+                using (second)
+                    return new(firstAudio, secondAudio, NativeAnalyzer.Compare(first, second));
+            }
+        }
+    }
+
+    [Test]
+    public void ACheckpointStopsTheNativeComparison_AndAStreamOverTheBudgetIsNotCompared()
+    {
+        if (!NativeLibrary.TryLoad("libpmaudio.so", out var handle))
+        {
+            if (Environment.GetEnvironmentVariable("POCKETMUSIC_NATIVE_TESTS") == "1") Assert.Fail("Missing host libpmaudio.so.");
+            Assert.Ignore("The comparison requires the host libpmaudio.so.");
+        }
+        NativeLibrary.Free(handle);
+        const int rate = 16000;
+        var audio = GeneratedAudio.Music(7, 72);
+        var (first, measured) = GeneratedAudio.Analyze(audio, rate, 2);
+        using var current = first;
+        using var candidate = GeneratedAudio.Analyze(audio, rate, 2).Analyzer;
+        var asked = 0;
+        Assert.That(NativeAnalyzer.Compare(current, candidate, () => asked++).WindowsAgree, Is.True);
+        Assert.That(asked, Is.GreaterThan(10));
+        // Music begins in the middle of the comparison.
+        var stopAt = asked / 2;
+        asked = 0;
+        Assert.Throws<OperationCanceledException>(() => NativeAnalyzer.Compare(current, candidate, () =>
+        {
+            if (++asked == stopAt) throw new OperationCanceledException();
+        }));
+        Assert.That(asked, Is.EqualTo(stopAt), "nothing more is measured");
+
+        using var basic = new NativeAnalyzer(rate, 2, CopyComparison.Alignment);
+        GeneratedAudio.Feed(basic, audio, 2);
+        basic.Finish();
+        Assert.That(NativeAnalyzer.Compare(basic, basic), Has.Property(nameof(CopyAlignment.WindowsAgree)).True
+            .And.Property(nameof(CopyAlignment.Whole)).Null);
+
+        using var longer = new NativeAnalyzer(rate, 2, CopyComparison.WholeTrack);
+        for (var round = 0; round < 17; round++) GeneratedAudio.Feed(longer, audio, 2);
+        Assert.That(longer.OverBudget, Is.True);
+        Assert.That(longer.Finish().LoudnessLufs, Is.EqualTo(measured.LoudnessLufs).Within(0.2), "its quality is measured all the same");
+        var pair = new ComparedCopies(measured, measured, NativeAnalyzer.Compare(current, longer));
+        Assert.That(CopyVerdict.Verdict(pair, CopyVerdictTests.Edition, CopyVerdictTests.Edition, false, CopyVerdictTests.AllProofs),
+            Is.EqualTo(new CopyVerification(CopyDecision.NeedsReview, CopyReason.Inconclusive)));
+    }
 }

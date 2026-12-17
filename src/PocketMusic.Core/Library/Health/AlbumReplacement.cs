@@ -660,7 +660,10 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     private async Task ReconcileWaitingAsync()
     {
         var waiting = await writer.Database.ReadAsync(c => c.Query(
-            "SELECT id FROM album_replacement WHERE state = 'waiting' ORDER BY id", r => r.GetInt64(0))).ConfigureAwait(false);
+            """
+            SELECT id FROM album_replacement WHERE state = 'waiting'
+                OR state = 'submitted' AND swap_id IN (SELECT id FROM file_swap WHERE state = 'review') ORDER BY id
+            """, r => r.GetInt64(0))).ConfigureAwait(false);
         foreach (var id in waiting)
         {
             await SubmitAsync(id).ConfigureAwait(false);

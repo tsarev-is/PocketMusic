@@ -102,6 +102,37 @@ public sealed partial class FileSwapService
 
     private static bool Unattended(string? operation) => operation == UnattendedOperation;
 
+    // Nobody pressed for these copies: an automatic replacement, an upgrade, a copy of the recheck. Only a sure answer of the copy check of this
+    // version takes the file, whoever goes on with the group.
+    private static bool NeedsProof(FileSwapRequest request) =>
+        Unattended(request.Operation) || request.Kind == FileSwapKind.Upgrade || request.ReviewsOtherRecording;
+
+    /// <summary>
+    /// Decodes a staged copy for its quality and keeps the decoded sound for the copy check that follows, so that the file is decoded once.
+    /// </summary>
+    /// <param name="path">
+    /// The staged copy.
+    /// </param>
+    /// <param name="chosen">
+    /// Whether the owner chose the copy.
+    /// </param>
+    /// <param name="token">
+    /// Stops the work.
+    /// </param>
+    /// <returns>
+    /// The measurements, or <see langword="null"/> when nothing is kept here and the file is to be measured by itself.
+    /// </returns>
+    internal AudioMeasurements? MeasureForCheck(string path, bool chosen, CancellationToken token) =>
+        _verifier?.Measure(path, _files.ComputeSha256(path), chosen, token);
+
+    /// <summary>
+    /// Frees what <see cref="MeasureForCheck"/> keeps and no check took.
+    /// </summary>
+    /// <param name="sha">
+    /// The digest of the copy, or <see langword="null"/> for all of them.
+    /// </param>
+    internal void ForgetMeasured(string? sha = null) => _verifier?.Forget(sha);
+
     internal const string JobCancelled = "download_cancelled";
     internal const string Access = "file_access_required";
 
@@ -281,7 +312,7 @@ public sealed partial class FileSwapService
                 var current = request.Kind != FileSwapKind.Repair && _verifier is not null && HasAccess
                     ? await _writer.Database.ReadAsync(c => Primary(c, candidate.TrackId), token).ConfigureAwait(false) : null;
                 var verification = request.Kind == FileSwapKind.Repair || _verifier is null ? null
-                    : await VerifyCandidateAsync(candidate, current, sniff, request.Chosen, token).ConfigureAwait(false);
+                    : await VerifyCandidateAsync(candidate, hash, current, sniff, request.Chosen, token).ConfigureAwait(false);
                 candidates.Add(new(candidate, hash, stamp, current, verification));
                 if (verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.ReviewsOtherRecording
                     && !request.LeavesOut) break;
@@ -318,7 +349,8 @@ public sealed partial class FileSwapService
                     return rejected;
                 }
             }
-            var state = candidates.Any(row => row.Candidate.NeedsReview
+            // A copy nobody pressed for that was not compared (no verifier, no access to the file) is never taken: it waits for the owner.
+            var state = candidates.Any(row => row.Candidate.NeedsReview || NeedsProof(request) && row.Verification is null
                 || row.Verification?.Verification.Decision is CopyDecision.NeedsReview or CopyDecision.DifferentRecording) ? "review" : "pending";
             var reason = candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.IsrcConflict) ? IsrcConflict
                 : candidates.Any(row => row.Verification?.Verification.Reason == CopyReason.RecordingConflict) ? RecordingConflict : null;
@@ -351,6 +383,8 @@ public sealed partial class FileSwapService
                         job: request.DownloadJobId, expectedMtime: request.ExpectedMtime);
                     if (candidate.SourceJobId is { } source)
                         c.Execute("UPDATE file_swap SET source_job_id=@job WHERE id=@id", ("@job", source), ("@id", child));
+                    if (NeedsProof(request))
+                        c.Execute("UPDATE file_swap SET unattended=1 WHERE id IN (@id,@parent)", ("@id", child), ("@parent", parent));
                     if (index == 0) first = child;
                     var pair = verification?.Measurements;
                     if (verification is not null)
@@ -360,8 +394,8 @@ public sealed partial class FileSwapService
                         c.Execute("""
                             UPDATE file_swap SET verifier_version=@version,alignment_ms=@offset,
                                 candidate_cutoff_hz=@cutoff,candidate_transcode_confidence=@confidence,
-                                copy_decision=@decision,copy_reason=@why WHERE id=@id
-                            """, ("@version", verification.Verification.VerifierVersion),
+                                copy_decision=@decision,copy_reason=@why,copy_evidence=@evidence WHERE id=@id
+                            """, ("@evidence", verification.Verification.Evidence?.ToString().ToLowerInvariant()), ("@version", verification.Verification.VerifierVersion),
                             ("@decision", DecisionName(verification.Verification.Decision)), ("@why", ReasonName(verification.Verification.Reason)),
                             ("@offset", audio is { Coverage: >= 0.90, LongestGapSeconds: <= 3 } ? audio.OffsetMs : null),
                             ("@cutoff", band?.CutoffHz), ("@confidence", band?.ConfidenceName), ("@id", child));
@@ -565,6 +599,8 @@ public sealed partial class FileSwapService
                             ("@file", version.FileId), ("@sha", version.Sha256), ("@id", member.Id));
                     }
                 }
+                // The owner looked at the copies: their word takes the place of the proof.
+                c.Execute("UPDATE file_swap SET unattended=0 WHERE id=@id OR parent_id=@id", ("@id", id));
                 // The owner's press takes over a replacement nobody pressed for: it goes on as one the owner started, also after a restart, and
                 // the album it belongs to with it, so that «Предлагать» no longer takes it back.
                 if (Unattended(root.Operation))
@@ -814,7 +850,7 @@ public sealed partial class FileSwapService
         if (changed) ReviewsChanged?.Invoke();
     }
 
-    private async Task<CopyVerificationResult> VerifyCandidateAsync(FileSwapCandidate candidate, FileRow? current,
+    private async Task<CopyVerificationResult> VerifyCandidateAsync(FileSwapCandidate candidate, string hash, FileRow? current,
         SniffResult sniff, bool chosen, CancellationToken token)
     {
         if (current is null || current.Id != candidate.Expected.FileId || current.Sha != candidate.Expected.Sha256
@@ -848,7 +884,7 @@ public sealed partial class FileSwapService
         };
         var second = WithTags(candidate.CandidateIdentity, candidateTags);
         var compared = await _verifier!.VerifyAsync(current.Path, candidate.StagingPath, first, second,
-            candidate.YouTubeCounterpart, token, chosen).ConfigureAwait(false);
+            candidate.YouTubeCounterpart, token, chosen, hash).ConfigureAwait(false);
         return _files.GetStamp(current.Path) == current.Stamp ? compared
             : new(new(CopyDecision.NeedsReview, CopyReason.Unavailable), null);
     }
@@ -857,9 +893,14 @@ public sealed partial class FileSwapService
     {
         identity ??= new();
         var labels = LabelsOf(tags.Title, tags.Album);
+        var mixes = RecordingMatcher.MixesOf(tags.Title, tags.Album);
+        // The copy's own tags tell its place; the verified tracklist has to confirm it by the title and the duration there.
+        var tagged = identity is { Position: null, Tracklist: { } entry } && tags.TrackNumber is { } number && !string.IsNullOrWhiteSpace(tags.Title)
+            ? entry with { Disc = tags.DiscNumber ?? 1, Track = number } : null;
         return identity with
         {
-            Title = identity.Title ?? tags.Title,
+            Title = tagged is null ? identity.Title ?? tags.Title : tags.Title,
+            Position = identity.Position ?? tagged,
             RecordingId = tags.RecordingMbid ?? identity.RecordingId,
             ReliableRecordingId = identity.ReliableRecordingId || tags.RecordingMbid is not null,
             RecordingFactsConflict = identity.RecordingFactsConflict || identity.ReliableRecordingId
@@ -871,6 +912,8 @@ public sealed partial class FileSwapService
             ContentRating = identity.ContentRating == LyricsContentRating.Unknown
                 ? RatingFromTagTitle(tags.Title) : identity.ContentRating,
             Labels = identity.Labels | labels,
+            Mixes = identity.Mixes is not { } named ? mixes : mixes is null ? named
+                : string.Join('|', named.Split('|').Union(mixes.Split('|'), StringComparer.Ordinal).Order(StringComparer.Ordinal)),
         };
     }
 
@@ -895,6 +938,11 @@ public sealed partial class FileSwapService
         if (versions.HasFlag(RecordingVersion.Extended)) labels |= CopyVersionLabels.Extended;
         if (versions.HasFlag(RecordingVersion.RadioEdit)) labels |= CopyVersionLabels.RadioEdit;
         if (versions.HasFlag(RecordingVersion.Altered)) labels |= CopyVersionLabels.SpedUp;
+        // Notes the search lets through but a copy must share: another recording of the song, a clean edit, another mix or take.
+        var qualifiers = RecordingMatcher.QualifiersOf(title) | RecordingMatcher.QualifiersOf(album);
+        if (qualifiers.HasFlag(VersionQualifiers.Rerecording)) labels |= CopyVersionLabels.Rerecording;
+        if (qualifiers.HasFlag(VersionQualifiers.Edited)) labels |= CopyVersionLabels.Edited;
+        if (qualifiers.HasFlag(VersionQualifiers.AlternateMix)) labels |= CopyVersionLabels.AlternateMix;
         return labels;
     }
 
@@ -950,7 +998,8 @@ public sealed partial class FileSwapService
     private static List<Swap> Read(SqliteConnection c, string predicate, params (string, object?)[] parameters) => c.Query($"""
         SELECT id,parent_id,track_id,position,kind,state,expected_file_id,expected_sha256,expected_mtime,previous_path,
             trash_path,new_file_id,new_sha256,staging_path,target_path,undo_of,operation,grant_epoch,created_at,
-            retired_at,previous_removed,discard_previous,notified,review_as_new,imported,error_code,error_position,media_scanned,added_track_id,dismissed,alignment_ms,candidate_cutoff_hz,candidate_transcode_confidence,verifier_version
+            retired_at,previous_removed,discard_previous,notified,review_as_new,imported,error_code,error_position,media_scanned,added_track_id,dismissed,alignment_ms,candidate_cutoff_hz,candidate_transcode_confidence,verifier_version,
+            unattended,copy_decision,copy_evidence
         FROM file_swap WHERE {predicate} ORDER BY position,id
         """, r => new Swap(r.GetInt64(0), r.GetInt64OrNull(1), r.GetInt64OrNull(2), r.IsDBNull(3) ? null : r.GetInt32(3),
             r.GetString(4), r.GetString(5), r.GetInt64OrNull(6) is { } file ? new(file, r.GetString(7)) : null,
@@ -958,7 +1007,8 @@ public sealed partial class FileSwapService
             r.GetStringOrNull(13), r.GetStringOrNull(14), r.GetInt64OrNull(15), r.GetStringOrNull(16), r.GetInt64OrNull(17),
             r.GetInt64(18), r.GetInt64OrNull(19), r.GetBoolean(20), r.GetBoolean(21), r.GetBoolean(22), r.GetBoolean(23),
             r.GetBoolean(24), r.GetStringOrNull(25), r.IsDBNull(26) ? null : r.GetInt32(26), r.GetInt32(27), r.GetInt64OrNull(28), r.GetBoolean(29), r.GetInt64OrNull(30),
-            r.GetInt32OrNull(31) is { } hz ? new(hz, Enum.Parse<TranscodeConfidence>(r.GetString(32), ignoreCase: true)) : null, r.GetInt32OrNull(33)), parameters);
+            r.GetInt32OrNull(31) is { } hz ? new(hz, Enum.Parse<TranscodeConfidence>(r.GetString(32), ignoreCase: true)) : null, r.GetInt32OrNull(33),
+            r.GetBoolean(34), r.GetStringOrNull(35), r.GetStringOrNull(36)), parameters);
 
     private static long Insert(SqliteConnection c, long? parent, long? track, int? position, string kind, string state, long created,
         FileSwapVersion? expected = null, string? staging = null, string? hash = null, long? undo = null,
@@ -986,5 +1036,6 @@ public sealed partial class FileSwapService
     private sealed record Swap(long Id, long? ParentId, long? TrackId, int? Position, string Kind, string State,
         FileSwapVersion? Expected, long? ExpectedMtime, string? PreviousPath, string? TrashPath, long? NewFile, string? NewSha,
         string? Staging, string? Target, long? UndoOf, string? Operation, long? Epoch, long Created, long? Retired,
-        bool Removed, bool Discard, bool Notified, bool AsNew, bool Imported, string? Error, int? ErrorPosition, int MediaScanned, long? AddedTrack, bool Dismissed, long? AlignmentMs, BandObservation? CandidateBand, int? VerifierVersion);
+        bool Removed, bool Discard, bool Notified, bool AsNew, bool Imported, string? Error, int? ErrorPosition, int MediaScanned, long? AddedTrack, bool Dismissed, long? AlignmentMs, BandObservation? CandidateBand, int? VerifierVersion,
+        bool Unattended, string? Decision, string? Evidence);
 }

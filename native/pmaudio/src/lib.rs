@@ -1,6 +1,7 @@
 mod comparison;
 mod mel;
 mod transition;
+mod whole;
 
 pub const PM_RESULT_V3: u32 = 3;
 
@@ -109,6 +110,22 @@ pub struct Analyzer {
     scratch: Vec<i16>,
     done: bool,
     timeline: Option<comparison::Timeline>,
+    wave: Option<whole::Wave>,
+    /// The frames a comparison may take, for a handle opened for one.
+    budget: Option<usize>,
+    exceeded: bool,
+}
+impl Analyzer {
+    /// Gives up the comparison and its memory; the measurements of the file go on.
+    fn exceed(&mut self) {
+        self.exceeded = true;
+        self.timeline = None;
+        self.wave = None;
+        self.left = 0;
+        self.fp = Fingerprinter::new(&Configuration::preset_test2());
+        self.spectrum.local = None;
+        self.spectrum.bands = Vec::new();
+    }
 }
 #[repr(C)]
 pub struct Output {
@@ -128,21 +145,24 @@ pub struct Output {
 }
 #[no_mangle]
 pub extern "C" fn pm_analyzer_new(rate: u32, channels: u32) -> *mut Analyzer {
-    new_analyzer(rate, channels, false, false)
+    new_analyzer(rate, channels, None, false)
 }
 
 #[no_mangle]
 pub extern "C" fn pm_transition_new(rate: u32, channels: u32) -> *mut Analyzer {
-    new_analyzer(rate, channels, false, true)
+    new_analyzer(rate, channels, None, true)
 }
 
+/// Opens a handle for a comparison; `whole` also keeps what the comparison of the whole track needs.
 #[no_mangle]
-pub extern "C" fn pm_comparison_new(rate: u32, channels: u32) -> *mut Analyzer {
-    new_analyzer(rate, channels, true, false)
+pub extern "C" fn pm_comparison_new(rate: u32, channels: u32, whole: i32) -> *mut Analyzer {
+    new_analyzer(rate, channels, Some(whole != 0), false)
 }
 
-fn new_analyzer(rate: u32, channels: u32, compare: bool, transition_only: bool) -> *mut Analyzer {
+fn new_analyzer(rate: u32, channels: u32, comparison: Option<bool>, transition_only: bool) -> *mut Analyzer {
     catch_unwind(|| {
+        let compare = comparison.is_some();
+        let whole = comparison == Some(true);
         if !(8000..=384000).contains(&rate) || !(1..=8).contains(&channels) {
             return ptr::null_mut();
         }
@@ -167,12 +187,17 @@ fn new_analyzer(rate: u32, channels: u32, compare: bool, transition_only: bool) 
                 120 * rate as usize * channels as usize
             },
             timeline: compare.then(|| comparison::Timeline::new(rate, channels as usize)),
+            wave: whole.then(|| whole::Wave::new(rate, channels as usize)),
+            budget: compare.then(|| comparison::budget_seconds(whole) * rate as usize),
+            exceeded: false,
             scratch: Vec::new(),
             done: false,
         }))
     })
     .unwrap_or(ptr::null_mut())
 }
+/// Returns 1 once the stream no longer fits the budget of a comparison (it is measured further, but cannot be compared), 0 otherwise,
+/// and a negative code on an error.
 #[no_mangle]
 pub unsafe extern "C" fn pm_feed(h: *mut Analyzer, pcm: *const f32, frames: usize) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
@@ -206,8 +231,14 @@ pub unsafe extern "C" fn pm_feed(h: *mut Analyzer, pcm: *const f32, frames: usiz
             remaining = rest;
         }
         a.spectrum.feed(x);
-        if let Some(timeline) = &mut a.timeline {
-            timeline.feed(x);
+        if let Some(budget) = a.budget.filter(|_| !a.exceeded) {
+            // Checked before anything grows. An allocation that fails ends the comparison the same way instead of the process.
+            let fits = a.frames <= budget
+                && a.timeline.as_mut().is_none_or(|timeline| timeline.feed(x))
+                && a.wave.as_mut().is_none_or(|wave| wave.feed(x));
+            if !fits {
+                a.exceed();
+            }
         }
         let n = a.left.min(x.len());
         if n > 0 {
@@ -217,7 +248,7 @@ pub unsafe extern "C" fn pm_feed(h: *mut Analyzer, pcm: *const f32, frames: usiz
             a.fp.consume(&a.scratch);
             a.left -= n;
         }
-        0
+        i32::from(a.exceeded)
     }))
     .unwrap_or(-99)
 }
@@ -232,6 +263,9 @@ pub unsafe extern "C" fn pm_finish(h: *mut Analyzer, out: *mut Output) -> i32 {
         }
         a.done = true;
         a.fp.finish();
+        if a.wave.as_mut().is_some_and(|wave| !wave.finish()) {
+            a.exceed();
+        }
         if a.spectrum.blocks % a.spectrum.band_blocks() != 0 {
             a.spectrum.finish_band();
         }
@@ -241,7 +275,7 @@ pub unsafe extern "C" fn pm_finish(h: *mut Analyzer, out: *mut Output) -> i32 {
             .fold(0., f64::max);
         let lufs = a.meter.loudness_global().unwrap();
         // Short TEST2 streams can emit a few startup words; five seconds is our minimum for recognition.
-        if a.timeline.is_none()
+        if a.budget.is_none()
             && lufs.is_finite()
             && a.frames >= 5 * a.spectrum.rate as usize
             && !fp.is_empty()

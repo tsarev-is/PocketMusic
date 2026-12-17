@@ -5,8 +5,16 @@ namespace PocketMusic.Tests.Analysis;
 public sealed class CopyVerdictTests
 {
     internal static readonly CopyCalibration AllProofs = new(true, true, true, true);
+    // The whole track of two transcodes of one master, as the native comparison measures it.
+    internal static readonly WholeTrack Whole = new()
+    {
+        OffsetMs = 0, OffsetMargin = 0.3, OffsetCorrelation = 0.99, DriftMs = 0, CurrentActiveSeconds = 80, CandidateActiveSeconds = 80,
+        AlignedSeconds = 80, CurrentOverlap = 1, CandidateOverlap = 1, MismatchSeconds = 0, MeanAgreement = 0.98, MinWindowAgreement = 0.96,
+        WorstWave = 0.99, WorstLevelDb = 0.2, SideCorrelation = 0.99, SideLow = 0.95, LevelSpreadDb = 0.2, CrestLowDb = -0.2, CrestHighDb = 0.2, TiltDb = 0.2,
+        StereoDb = 0.3, BalanceDb = 0.1, SideChangeDb = 0.1, SectionMidDb = 0.2, SectionSideDb = 0.3, PeakLowDb = -0.2, PeakHighDb = 0.1,
+    };
     internal static readonly CopyAlignment Agreement = new(0, 0, 0, 0, 1, 0, true, true, 1, 0,
-        new(20000, TranscodeConfidence.Low), new(20000, TranscodeConfidence.Low));
+        new(20000, TranscodeConfidence.Low), new(20000, TranscodeConfidence.Low)) { Whole = Whole };
     internal static readonly CopyIdentity Track = new() { Title = "Fixture", ContentRating = LyricsContentRating.Clean };
     internal static readonly CopyIdentity Edition = Track with { Source = "youtube", SourceReleaseId = "album",
         Position = new(1, 5, PositionSource.ReleaseTracklist) };
@@ -65,12 +73,14 @@ public sealed class CopyVerdictTests
             candidate: Edition with { RecordingId = "two", ReliableRecordingId = true }).Reason, Is.EqualTo(CopyReason.RecordingConflict));
     }
 
-    [TestCase(4000, 0, 4, false, 80000, CopyDecision.SameVersion)]
+    [TestCase(800, 0, 0, false, 80000, CopyDecision.SameVersion)]
+    // Longer than the album track: the whole-track agreement is needed of a clip too.
+    [TestCase(4000, 0, 4, false, 80000, CopyDecision.NeedsReview)]
     [TestCase(4000, 6, 4, false, 80000, CopyDecision.NeedsReview)]
     [TestCase(90000, 0, 90, false, 80000, CopyDecision.NeedsReview)]
     [TestCase(4000, 0, 4, true, 80000, CopyDecision.NeedsReview)]
     [TestCase(4000, 0, 4, false, 48000, CopyDecision.NeedsReview)]
-    public void ClipContentSupersedesDurationAndEdgesOnly(int delta, double gap, double extra, bool isrcConflict,
+    public void AClipMayDifferInItsEdgesAndRecordingOnly(int delta, double gap, double extra, bool isrcConflict,
         int duration, CopyDecision expected)
     {
         var alignment = Agreement with { StartCovered = false, EndCovered = false, LongestGapSeconds = gap, ExtraActiveSeconds = extra };
@@ -91,7 +101,8 @@ public sealed class CopyVerdictTests
     public void DifferentVersionLabelsReject(CopyVersionLabels label) =>
         Assert.That(Evaluate(candidate: Edition with { Labels = label }).Decision, Is.EqualTo(CopyDecision.DifferentRecording));
 
-    [TestCase(2000, CopyDecision.SameVersion)]
+    [TestCase(1000, CopyDecision.SameVersion)]
+    [TestCase(1001, CopyDecision.NeedsReview)]
     [TestCase(2001, CopyDecision.NeedsReview)]
     [TestCase(3000, CopyDecision.NeedsReview)]
     [TestCase(3001, CopyDecision.DifferentRecording)]
@@ -112,8 +123,9 @@ public sealed class CopyVerdictTests
     {
         var explicitTrack = Edition with { ContentRating = LyricsContentRating.Explicit };
         Assert.That(Evaluate(current: explicitTrack).Reason, Is.EqualTo(CopyReason.ContentRating));
-        Assert.That(Evaluate(current: explicitTrack, candidate: Edition with { ContentRating = LyricsContentRating.Unknown }).Reason,
-            Is.EqualTo(CopyReason.ContentRating));
+        // A rating nobody knows does not hold back a copy whose whole track sounds the same: a clean edit changes the sound.
+        Assert.That(Evaluate(current: explicitTrack, candidate: Edition with { ContentRating = LyricsContentRating.Unknown }).Decision,
+            Is.EqualTo(CopyDecision.SameVersion));
         Assert.That(Evaluate(Pair() with { Candidate = Audio(channels: 1) }).Reason, Is.EqualTo(CopyReason.ChannelLayout));
         Assert.That(Evaluate(new(Audio(48000), Audio(48000), Agreement)).Reason, Is.EqualTo(CopyReason.ShortTrack));
     }
@@ -160,6 +172,181 @@ public sealed class CopyVerdictTests
         }, download);
         Assert.That((checkedCount, download.IsCancellationRequested), Is.EqualTo((calls, cancelled)));
         if (!cancelled)
-            Assert.That(Evaluate(Pair(Agreement with { EndShift = null })).Decision, Is.EqualTo(CopyDecision.DifferentRecording));
+            Assert.That(Evaluate(Pair(Agreement with { EndShift = 5 })).Decision, Is.EqualTo(CopyDecision.DifferentRecording));
+    }
+
+    private static ComparedCopies Measured(Func<WholeTrack, WholeTrack?> change) =>
+        Pair(Agreement with { Whole = change(Whole) });
+
+    [Test]
+    public void ACopyNobodyChoseNeedsTheWholeTrackToAgree()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Evaluate().Decision, Is.EqualTo(CopyDecision.SameVersion));
+            // Nothing measured, no single alignment, no drift measure, too little audio, an ambiguous shift: the check cannot decide.
+            foreach (var unknown in new Func<WholeTrack, WholeTrack?>[]
+            {
+                _ => null, w => w with { OffsetMs = null }, w => w with { DriftMs = null }, w => w with { AlignedSeconds = 30 },
+                w => w with { OffsetMargin = 0.01 },
+            })
+                Assert.That(Evaluate(Measured(unknown)), Is.EqualTo(new CopyVerification(CopyDecision.NeedsReview, CopyReason.Inconclusive)));
+            // Each difference the whole track shows keeps the copy for the owner.
+            foreach (var difference in new Func<WholeTrack, WholeTrack?>[]
+            {
+                w => w with { DriftMs = 25 }, w => w with { CurrentOverlap = 0.95 }, w => w with { CandidateOverlap = 0.95 },
+                w => w with { MismatchSeconds = 2 }, w => w with { MeanAgreement = 0.8 }, w => w with { MinWindowAgreement = 0.6 },
+                w => w with { WorstWave = 0.1 }, w => w with { WorstLevelDb = 20 }, w => w with { SideCorrelation = -0.9 }, w => w with { SideLow = -1 },
+                w => w with { SideChangeDb = 3.5 }, w => w with { SideChangeDb = -3.5 }, w => w with { SectionMidDb = 6 },
+                w => w with { SectionSideDb = 6 }, w => w with { PeakLowDb = -2 }, w => w with { PeakHighDb = 2 },
+                w => w with { PeakLowDb = -0.7, PeakHighDb = -0.5 },
+                w => w with { LevelSpreadDb = 6 }, w => w with { CrestLowDb = -4 }, w => w with { CrestHighDb = 4 }, w => w with { TiltDb = 4 }, w => w with { StereoDb = 9 },
+                w => w with { BalanceDb = 6 },
+            })
+                Assert.That(Evaluate(Measured(difference)), Is.EqualTo(new CopyVerification(CopyDecision.NeedsReview, CopyReason.Sound)));
+            Assert.That(Evaluate(Pair() with { Candidate = Audio(lufs: -21) }).Reason, Is.EqualTo(CopyReason.Sound), "a louder master");
+            Assert.That(Evaluate(Pair() with { Candidate = Audio(81500) }).Reason, Is.EqualTo(CopyReason.Sound), "1.5 s longer");
+            // A copy the owner chose keeps its rule: the same sound replaces it unless something speaks against it.
+            Assert.That(CopyVerdict.Verdict(Measured(_ => null), Edition, Edition, false, AllProofs, chosen: true).Decision,
+                Is.EqualTo(CopyDecision.SameVersion));
+        });
+    }
+
+    [TestCase("Love Story (Taylor's Version)", "Love Story")]
+    [TestCase("Song (Re-Recorded)", "Song")]
+    [TestCase("Song (Clean)", "Song")]
+    [TestCase("Song [Edited Version]", "Song")]
+    [TestCase("Song - Clean", "Song")]
+    [TestCase("Song (Club Mix)", "Song")]
+    [TestCase("Song (Alternate Take)", "Song")]
+    [TestCase("Song (Mono)", "Song")]
+    [TestCase("Song (2009 Stereo Mix)", "Song")]
+    public void AnotherRecordingEditOrMixOfTheSongIsAnotherVersion(string candidate, string current)
+    {
+        var labels = (Current: DataSafetyLabels(current), Candidate: DataSafetyLabels(candidate));
+        Assert.That(labels.Candidate, Is.Not.EqualTo(labels.Current));
+        Assert.That(Evaluate(current: Edition with { Labels = labels.Current }, candidate: Edition with { Labels = labels.Candidate }).Decision,
+            Is.EqualTo(CopyDecision.DifferentRecording));
+    }
+
+    [TestCase("Song (Original Mix)")]
+    [TestCase("Song (Album Version)")]
+    [TestCase("Clean")]
+    [TestCase("Cleaning Up")]
+    [TestCase("Song (feat. Clean Bandit)")]
+    public void AnOrdinaryTitleCarriesNoVersionNote(string title) =>
+        Assert.That(DataSafetyLabels(title) & (CopyVersionLabels.Rerecording | CopyVersionLabels.Edited | CopyVersionLabels.AlternateMix),
+            Is.EqualTo(CopyVersionLabels.None));
+
+    private static CopyVersionLabels DataSafetyLabels(string title) =>
+        PocketMusic.Core.DataSafety.Publishing.FileSwapService.LabelsOf(title, null);
+
+    // Null is a window that was not found, or that fits in several places.
+    [TestCase(null, null, null, 0d)]
+    [TestCase(0, null, null, 0.4)]
+    [TestCase(null, 0, null, 1d)]
+    [TestCase(0, 0, null, 1d)]
+    [TestCase(null, 1, 0, 0.97)]
+    public void AnUnknownAlignmentIsAskedAboutAndNeverAnotherRecording(int? start, int? middle, int? end, double coverage)
+    {
+        var known = new[] { start, middle, end }.Count(shift => shift is not null);
+        var pair = Pair(Agreement with { StartShift = start, MiddleShift = middle, EndShift = end, OffsetMs = null, Coverage = coverage,
+            StartCovered = known > 1, EndCovered = known > 1 });
+        var unsure = new CopyVerification(CopyDecision.NeedsReview, CopyReason.Inconclusive);
+        Assert.That(Evaluate(pair), Is.EqualTo(unsure));
+        Assert.That(CopyVerdict.Verdict(pair, Edition, Edition, false, AllProofs, chosen: true), Is.EqualTo(unsure), "also of a chosen copy");
+        Assert.That(Evaluate(pair, clip: true).Decision, Is.EqualTo(CopyDecision.NeedsReview));
+    }
+
+    [TestCase(0, 9, null, 1d)]
+    [TestCase(0, 0, null, 0.5)]
+    public void TwoWindowsThatWereFoundCanTellAnotherRecording(int? start, int? middle, int? end, double coverage) =>
+        Assert.That(Evaluate(Pair(Agreement with { StartShift = start, MiddleShift = middle, EndShift = end, Coverage = coverage })),
+            Is.EqualTo(new CopyVerification(CopyDecision.DifferentRecording, CopyReason.Sound)));
+
+    [Test]
+    public void AClipIsConfirmedOnlyByTheWholeTrackAndByItsOwnEvidence()
+    {
+        var edition = new CopyCalibration(true, true, false, true);
+        var clips = new CopyCalibration(true, false, true, false);
+        var other = Edition with { RecordingId = "video", ReliableRecordingId = true };
+        var song = Edition with { RecordingId = "song", ReliableRecordingId = true };
+        Assert.Multiple(() =>
+        {
+            Assert.That(Evaluate(clip: true, calibration: clips).Evidence, Is.EqualTo(CopyEvidence.YouTubeCounterpart));
+            foreach (var change in new Func<WholeTrack, WholeTrack?>[] { _ => null, w => w with { WorstWave = 0.1 }, w => w with { DriftMs = null } })
+                Assert.That(Evaluate(Measured(change), clip: true, calibration: clips).Decision, Is.EqualTo(CopyDecision.NeedsReview));
+            // A clip that keeps the ordinary rules may be confirmed as any other copy; one that leans on the link may not.
+            Assert.That(Evaluate(clip: true, calibration: edition).Evidence, Is.EqualTo(CopyEvidence.SameEdition));
+            Assert.That(Evaluate(current: song, candidate: other, clip: true, calibration: edition),
+                Is.EqualTo(new CopyVerification(CopyDecision.NeedsReview, CopyReason.Calibration, CopyEvidence.YouTubeCounterpart)));
+            Assert.That(Evaluate(Pair(Agreement with { StartCovered = false }), clip: true, calibration: edition).Decision, Is.EqualTo(CopyDecision.NeedsReview));
+            Assert.That(Evaluate(current: song, candidate: other, clip: true, calibration: clips).Decision, Is.EqualTo(CopyDecision.SameVersion));
+        });
+    }
+
+    private static readonly (string Name, Func<WholeTrack, double?, WholeTrack> With, WholeTrackChecks Check)[] Measurements =
+    [
+        ("offset", (w, v) => w with { OffsetMs = v }, default), ("margin", (w, v) => w with { OffsetMargin = v ?? double.NaN }, default),
+        ("drift", (w, v) => w with { DriftMs = v }, default), ("aligned", (w, v) => w with { AlignedSeconds = v ?? double.NaN }, default),
+        ("current overlap", (w, v) => w with { CurrentOverlap = v ?? double.NaN }, default),
+        ("candidate overlap", (w, v) => w with { CandidateOverlap = v ?? double.NaN }, default),
+        ("mismatch", (w, v) => w with { MismatchSeconds = v ?? double.NaN }, default), ("mean", (w, v) => w with { MeanAgreement = v ?? double.NaN }, default),
+        ("window", (w, v) => w with { MinWindowAgreement = v ?? double.NaN }, default), ("wave", (w, v) => w with { WorstWave = v ?? double.NaN }, default),
+        ("level", (w, v) => w with { WorstLevelDb = v ?? double.NaN }, default), ("spread", (w, v) => w with { LevelSpreadDb = v ?? double.NaN }, default),
+        ("crest low", (w, v) => w with { CrestLowDb = v }, default), ("crest high", (w, v) => w with { CrestHighDb = v }, default),
+        ("tilt", (w, v) => w with { TiltDb = v ?? double.NaN }, default), ("section mid", (w, v) => w with { SectionMidDb = v ?? double.NaN }, default),
+        ("peak low", (w, v) => w with { PeakLowDb = v }, default), ("peak high", (w, v) => w with { PeakHighDb = v }, default),
+        ("side", (w, v) => w with { SideCorrelation = v }, WholeTrackChecks.Side), ("side change", (w, v) => w with { SideChangeDb = v }, WholeTrackChecks.Side),
+        ("side low", (w, v) => w with { SideLow = v }, WholeTrackChecks.WideSide),
+        ("stereo", (w, v) => w with { StereoDb = v ?? double.NaN }, WholeTrackChecks.Stereo), ("balance", (w, v) => w with { BalanceDb = v ?? double.NaN }, WholeTrackChecks.Stereo),
+        ("section side", (w, v) => w with { SectionSideDb = v ?? double.NaN }, WholeTrackChecks.SectionSide),
+    ];
+
+    [Test]
+    public void AMissingMeasurementNeverPasses_UnlessItsCheckDoesNotApply()
+    {
+        var unsure = new CopyVerification(CopyDecision.NeedsReview, CopyReason.Inconclusive);
+        var mono = new ComparedCopies(Audio(channels: 1), Audio(channels: 1), Agreement);
+        Assert.Multiple(() =>
+        {
+            foreach (var (name, with, check) in Measurements)
+            {
+                foreach (var missing in new double?[] { null, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+                    Assert.That(Evaluate(Measured(w => with(w, missing))), Is.EqualTo(unsure), $"{name} {missing}");
+                // Every other check marked as not applicable excuses nothing.
+                var others = (WholeTrackChecks.Side | WholeTrackChecks.WideSide | WholeTrackChecks.Stereo | WholeTrackChecks.SectionSide) & ~check;
+                var channels = mono with { Alignment = Agreement with { Whole = with(Whole, null) with { Inapplicable = others } } };
+                Assert.That(Evaluate(channels), Is.EqualTo(unsure), name);
+                if (check == default) continue;
+                var marked = Agreement with { Whole = with(Whole, null) with { Inapplicable = check } };
+                Assert.That(Evaluate(mono with { Alignment = marked }).Decision, Is.EqualTo(CopyDecision.SameVersion), name);
+            }
+
+            Assert.That(Evaluate(Measured(w => w with { Inapplicable = WholeTrackChecks.Stereo })), Is.EqualTo(unsure), "stereo files have a stereo image");
+            foreach (var silent in new double?[] { null, double.NaN, double.NegativeInfinity })
+                Assert.That(Evaluate(Pair() with { Candidate = Audio() with { LoudnessLufs = silent } }), Is.EqualTo(unsure), "no loudness");
+        });
+    }
+
+    [TestCase("Love Story (Taylor’s Version)")]
+    [TestCase("Love Story (Taylorʼs Version)")]
+    [TestCase("Love Story (Taylor‘s Version)")]
+    [TestCase("Love Story (Taylor's Version)")]
+    public void AnyApostropheNamesANewRecording(string title) =>
+        Assert.That(DataSafetyLabels(title).HasFlag(CopyVersionLabels.Rerecording), Is.True);
+
+    [TestCase("Song (Club Mix)", "Song (Dub Mix)", CopyDecision.DifferentRecording)]
+    [TestCase("Song (Take 1)", "Song (Take 2)", CopyDecision.DifferentRecording)]
+    [TestCase("Song (1987 Mix)", "Song (2009 Mix)", CopyDecision.DifferentRecording)]
+    [TestCase("Song (Mono)", "Song (Stereo Mix)", CopyDecision.DifferentRecording)]
+    [TestCase("Song (Club Mix)", "Song [club  mix]", CopyDecision.SameVersion)]
+    [TestCase("Song (Alt Take)", "Song (Alternative Take)", CopyDecision.SameVersion)]
+    [TestCase("Song (Mono Mix)", "Song (Mono)", CopyDecision.SameVersion)]
+    [TestCase("Song (Club Mix)", "Song (Club Mix, Mono)", CopyDecision.NeedsReview)]
+    public void DifferentMixesOfTheSongAreToldApart(string current, string candidate, CopyDecision expected)
+    {
+        CopyIdentity Named(string title) => Edition with { Labels = DataSafetyLabels(title), Mixes = Core.Search.Matching.RecordingMatcher.MixesOf(title, null) };
+        Assert.That(Evaluate(current: Named(current), candidate: Named(candidate)).Decision, Is.EqualTo(expected));
     }
 }

@@ -289,6 +289,8 @@ public sealed class QualityReplacements : IDayTraffic
         }
         finally
         {
+            // The sound decoded for the checks of this run is not kept for the next one.
+            _swaps.ForgetMeasured();
             _turn.Release();
         }
     }

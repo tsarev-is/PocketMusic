@@ -27,6 +27,8 @@ public sealed partial class FileSwapService
                 await ProcessReviewAsync(root, token).ConfigureAwait(false);
             if (root.State == "pending")
             {
+                if (await AskAboutUnprovenAsync(id, token).ConfigureAwait(false))
+                    return await FinishPendingAsync(root, token).ConfigureAwait(false);
                 if (guard is not null)
                 {
                     var held = await _writer.ExecuteAsync(c => Hold(c, Root(c, id), guard), token).ConfigureAwait(false);
@@ -76,6 +78,8 @@ public sealed partial class FileSwapService
                 var switched = await _scan.RunAsync(() => _writer.ExecuteAsync(c => Switch(c, Root(c, id), inspected, measured, guard, token)), token)
                     .ConfigureAwait(false);
                 _crash.Reach(switched ? "file-swap-switched" : "file-swap-cancelled");
+                if (!switched)
+                    await AskAboutUnprovenAsync(id, token).ConfigureAwait(false);
                 var finished = await FinishPendingAsync(root, token).ConfigureAwait(false);
                 // The check stopped the switch at its very moment: the copies wait in place for the next run of the work.
                 return guard is not null && finished.State == "pending" ? finished with { Reason = Deferred } : finished;
@@ -96,6 +100,57 @@ public sealed partial class FileSwapService
             await _writer.ExecuteAsync(c => SetGroup(c, id, "cancelled", reason, member.Position), token).ConfigureAwait(false);
             return await FinishPendingAsync(root, token).ConfigureAwait(false);
         }
+    }
+
+    // Whether the copy check of this version, with evidence that is still trusted, confirmed a copy nobody chose. An undo needs no proof.
+    private bool IsProven(Swap row) => row.UndoOf is not null || UnprovenReason(row) is null;
+
+    private CopyReason? UnprovenReason(Swap row)
+    {
+        if (row.VerifierVersion != CopyVerdict.VerifierVersion || row.Decision != DecisionName(CopyDecision.SameVersion)
+            || !Enum.TryParse<CopyEvidence>(row.Evidence, ignoreCase: true, out var evidence))
+            return CopyReason.EvidenceMissing;
+        var calibration = _verifier?.Calibration ?? CopyCalibration.Shipped;
+        return calibration.Passed && calibration.Accepts(evidence) ? null : CopyReason.Calibration;
+    }
+
+    private static bool NeedsProof(Swap root) => root.Unattended || Unattended(root.Operation);
+
+    // A pending group nobody pressed for whose proof is missing or old (an older version recorded it, or its evidence is no longer trusted) goes
+    // to «Нужна проверка» with its staged copies; what was already installed for it is taken back. Repeating it after a crash is safe.
+    private async Task<bool> AskAboutUnprovenAsync(long id, CancellationToken token)
+    {
+        var asked = await _writer.ExecuteAsync(c =>
+        {
+            var root = Root(c, id);
+            if (root.State != "pending" || !NeedsProof(root) || !HasGrant(c, root)) return false;
+            var members = Members(c, root);
+            if (members.All(IsProven)) return false;
+            foreach (var row in members)
+            {
+                if (row.Target is { } target)
+                {
+                    EnsureAccess();
+                    if (c.Scalar<long>("SELECT count(*) FROM file WHERE path=@path", ("@path", target)) == 0)
+                    {
+                        if (Valid(target, row.NewSha!)) _files.Delete(target);
+                        _files.Delete(PublishJob.PartPathOf(target));
+                    }
+                }
+
+                c.Execute("UPDATE file_swap SET target_path=NULL,previous_path=NULL,trash_path=NULL WHERE id=@id", ("@id", row.Id));
+                if (row.UndoOf is null && UnprovenReason(row) is { } reason)
+                    c.Execute("UPDATE file_swap SET copy_decision=@decision,copy_reason=@why WHERE id=@id",
+                        ("@decision", DecisionName(CopyDecision.NeedsReview)), ("@why", ReasonName(reason)), ("@id", row.Id));
+            }
+
+            SetGroup(c, id, "review");
+            return true;
+        }, token).ConfigureAwait(false);
+        if (!asked) return false;
+        _log.LogInformation($"Replacement {id} has no current proof of its copies and waits for the owner.");
+        ReviewsChanged?.Invoke();
+        return true;
     }
 
     private async Task<FileSwapResult> FinishPendingAsync(Swap root, CancellationToken token)
@@ -251,6 +306,10 @@ public sealed partial class FileSwapService
 
         // The work without a press is asked in the very transaction that takes the files: it may have stopped since the copies were installed.
         if (guard is not null && Hold(c, root, guard) is not null)
+            return false;
+
+        // Asked again where the files are taken: every member needs its own current proof.
+        if (NeedsProof(root) && !members.All(IsProven))
             return false;
 
         foreach (var member in members)

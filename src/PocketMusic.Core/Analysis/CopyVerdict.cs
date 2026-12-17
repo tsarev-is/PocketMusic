@@ -48,6 +48,18 @@ public enum CopyVersionLabels
     /// An edition label relevant to master evidence.
     /// </summary>
     Edition = 256,
+    /// <summary>
+    /// The artist recorded the song again.
+    /// </summary>
+    Rerecording = 512,
+    /// <summary>
+    /// A clean, censored or edited version.
+    /// </summary>
+    Edited = 1024,
+    /// <summary>
+    /// Another mix or take.
+    /// </summary>
+    AlternateMix = 2048,
 }
 
 /// <summary>
@@ -96,7 +108,7 @@ public enum CopyEvidence
     /// </summary>
     SameEdition,
     /// <summary>
-    /// YouTube links the copies and the audio meets the content rule.
+    /// YouTube links the copies, the audio meets the content rule, and the whole track agrees.
     /// </summary>
     YouTubeCounterpart,
     /// <summary>
@@ -184,6 +196,11 @@ public enum CopyReason
     /// The files could not be compared.
     /// </summary>
     Unavailable,
+    /// <summary>
+    /// The comparison of the whole track cannot decide: no single alignment, too little audio, a measurement that is missing, or a
+    /// track too long to measure.
+    /// </summary>
+    Inconclusive,
 }
 
 /// <summary>
@@ -258,9 +275,18 @@ public sealed record CopyIdentity
     /// </summary>
     public ReleasePosition? Position { get; init; }
     /// <summary>
+    /// The entry of the verified edition's tracklist the copy was queued for: a position from the copy's own tags counts only with it.
+    /// </summary>
+    internal ReleasePosition? Tracklist { get; init; }
+    /// <summary>
     /// Version labels read from tags or supplied by the provider.
     /// </summary>
     public CopyVersionLabels Labels { get; init; }
+    /// <summary>
+    /// The mixes and takes the title and the album name («club mix», «take 2»), as <see cref="PocketMusic.Core.Search.Matching.RecordingMatcher.MixesOf"/>
+    /// writes them: <see cref="CopyVersionLabels.AlternateMix"/> says only that there is one.
+    /// </summary>
+    public string? Mixes { get; init; }
     /// <summary>
     /// The declared content rating of the copy.
     /// </summary>
@@ -369,8 +395,27 @@ public sealed record CopyAlignment(int? StartShift, int? MiddleShift, int? EndSh
     double Coverage, double LongestGapSeconds, bool StartCovered, bool EndCovered, double Score,
     double ExtraActiveSeconds, BandObservation CurrentBand, BandObservation CandidateBand)
 {
-    internal bool WindowsAgree => StartShift is { } start && MiddleShift is { } middle && EndShift is { } end
-        && Math.Max(start, Math.Max(middle, end)) - Math.Min(start, Math.Min(middle, end)) <= 2;
+    /// <summary>
+    /// How the copies agree over the whole track at one fixed alignment, or <see langword="null"/> when it was not measured.
+    /// </summary>
+    public WholeTrack? Whole { get; init; }
+
+    private int[] KnownShifts => [.. new[] { StartShift, MiddleShift, EndShift }.OfType<int>()];
+
+    /// <summary>
+    /// Whether all three windows were found at one shift.
+    /// </summary>
+    internal bool WindowsAgree => KnownShifts is { Length: 3 } shifts && shifts.Max() - shifts.Min() <= 2;
+
+    /// <summary>
+    /// Whether two windows were found at different shifts. A window that was not found, or whose place is ambiguous, says nothing.
+    /// </summary>
+    internal bool WindowsContradict => KnownShifts is { Length: >= 2 } shifts && shifts.Max() - shifts.Min() > 2;
+
+    /// <summary>
+    /// Whether at least two windows share a shift, so that the coverage and the gaps were measured where the copies belong.
+    /// </summary>
+    internal bool IsAligned => KnownShifts.Length >= 2 && !WindowsContradict;
 }
 
 /// <summary>
@@ -395,7 +440,9 @@ public sealed record CopyVerification(CopyDecision Decision, CopyReason Reason, 
 
 internal sealed record CopyCalibration(bool Passed, bool SameEdition, bool YouTubeCounterpart, bool SameMaster)
 {
-    // See the calibration report before changing these flags or the versioned verdict thresholds.
+    // No class may confirm a copy by itself: on recordings kept aside from the tuning the limits of version 3 accepted 264 of 329 true
+    // copies, but also 4 of 1647 edits (a quarter of a second muted in a near-silent pause, two of these; peaks clipped by 3 dB; a treble and bass
+    // lift of a recording with almost neither). A class is enabled only after a run of the current version on other recordings accepts no edit.
     internal static CopyCalibration Shipped { get; } = new(false, false, false, false);
 
     internal bool Accepts(CopyEvidence evidence) => evidence switch
@@ -418,7 +465,7 @@ public static class CopyVerdict
     /// <summary>
     /// The version of the comparison and verdict rules.
     /// </summary>
-    public const int VerifierVersion = 2;
+    public const int VerifierVersion = 4;
     /// <summary>
     /// Whether the shipped thresholds passed the calibration gate.
     /// </summary>
@@ -444,30 +491,37 @@ public static class CopyVerdict
         bool youtubeCounterpart = false) => Verdict(copies, current, candidate, youtubeCounterpart, CopyCalibration.Shipped);
 
     internal static CopyVerification Verdict(ComparedCopies copies, CopyIdentity current, CopyIdentity candidate,
-        bool youtubeCounterpart, CopyCalibration calibration, bool chosen = false)
+        bool youtubeCounterpart, CopyCalibration calibration, bool chosen = false, WholeTrackGate? gate = null)
     {
+        gate ??= WholeTrackGate.Shipped;
         var a = copies.Current;
         var b = copies.Candidate;
         var audio = copies.Alignment;
         long durationDelta = Math.Abs(a.DurationMs - b.DurationMs);
         if (((current.Labels ^ candidate.Labels) & ~CopyVersionLabels.Edition) != 0) return Reject(CopyReason.VersionLabels);
         if (!youtubeCounterpart && durationDelta > 3000) return Reject(CopyReason.Duration);
-        if (!youtubeCounterpart && (!audio.WindowsAgree || audio.Coverage < 0.90
-            || audio.LongestGapSeconds > 3 || !audio.StartCovered || !audio.EndCovered))
+        // Only measured audio says that the copies differ. Windows that were not found or fit in several places leave the question open.
+        if (!youtubeCounterpart && (audio.WindowsContradict
+            || audio.IsAligned && !(audio is { Coverage: >= 0.90, LongestGapSeconds: <= 3, StartCovered: true, EndCovered: true })))
             return Reject(CopyReason.Sound);
+        var mixes = CompareMixes(current.Mixes, candidate.Mixes);
+        if (mixes == CopyDecision.DifferentRecording) return Reject(CopyReason.VersionLabels);
+        if (mixes == CopyDecision.NeedsReview) return Review(CopyReason.VersionLabels);
 
         if (current.IsrcFactsConflict || candidate.IsrcFactsConflict || IsrcsConflict(current.Isrc, candidate.Isrc)) return Review(CopyReason.IsrcConflict);
-        if (current.RecordingFactsConflict || candidate.RecordingFactsConflict || !youtubeCounterpart
-            && current.ReliableRecordingId && candidate.ReliableRecordingId && Conflicts(current.RecordingId, candidate.RecordingId))
+        var otherRecording = current.ReliableRecordingId && candidate.ReliableRecordingId && Conflicts(current.RecordingId, candidate.RecordingId);
+        if (current.RecordingFactsConflict || candidate.RecordingFactsConflict || !youtubeCounterpart && otherRecording)
             return Review(CopyReason.RecordingConflict);
-        // Of a copy the owner chose only a contradiction is asked about, not a fact nobody knows.
+        // Only a contradiction is asked about, not a rating nobody knows: a clean edit changes the sound of its words, which the
+        // comparison of the whole track below finds.
         var unrated = current.ContentRating == LyricsContentRating.Unknown || candidate.ContentRating == LyricsContentRating.Unknown;
-        if (unrated ? !chosen : current.ContentRating != candidate.ContentRating)
+        if (!unrated && current.ContentRating != candidate.ContentRating)
             return Review(CopyReason.ContentRating);
         if (a.Channels is null || a.Channels is < 1 or > 2 || a.Channels != b.Channels)
             return Review(CopyReason.ChannelLayout);
         if (!chosen && Math.Min(a.DurationMs, b.DurationMs) < 60000) return Review(CopyReason.ShortTrack);
         if (!youtubeCounterpart && durationDelta > 2000) return Review(CopyReason.Duration);
+        if (!youtubeCounterpart && !audio.WindowsAgree) return Review(CopyReason.Inconclusive);
         if (youtubeCounterpart && (!audio.WindowsAgree || audio.Coverage < 0.95
             || audio.LongestGapSeconds > 1 || audio.ExtraActiveSeconds > 60))
             return Review(CopyReason.CounterpartContent);
@@ -477,10 +531,16 @@ public static class CopyVerdict
         if (candidateBand.Confidence >= TranscodeConfidence.Medium && currentBand.CutoffHz > candidateBand.CutoffHz)
             return Review(CopyReason.CandidateTranscode);
 
+        // Nobody chose this copy: its sound must agree with the file over the whole track, whatever the evidence says.
+        if (!chosen && gate.Check(copies) is { } difference)
+            return Review(difference);
+
         var evidence = new List<CopyEvidence>(3);
         if (youtubeCounterpart) evidence.Add(CopyEvidence.YouTubeCounterpart);
-        if (SameEdition(current, candidate, a.DurationMs, b.DurationMs)) evidence.Add(CopyEvidence.SameEdition);
-        if (current.ReliableRecordingId && candidate.ReliableRecordingId
+        // A clip may differ in its length, its edges and its recording ID only as a clip: where it did, no other class vouches for it.
+        var ordinary = !otherRecording && durationDelta <= 2000 && audio is { WindowsAgree: true, StartCovered: true, EndCovered: true };
+        if (ordinary && SameEdition(current, candidate, a.DurationMs, b.DurationMs)) evidence.Add(CopyEvidence.SameEdition);
+        if (ordinary && current.ReliableRecordingId && candidate.ReliableRecordingId
             && Same(current.RecordingId, candidate.RecordingId) && Same(current.ReleaseGroupId, candidate.ReleaseGroupId)
             && ((current.Labels | candidate.Labels) & (CopyVersionLabels.Remaster | CopyVersionLabels.Edition)) == 0
             && durationDelta <= 1000 && a.LoudnessLufs is { } al && b.LoudnessLufs is { } bl
@@ -493,6 +553,15 @@ public static class CopyVerdict
         if (chosen) return new(CopyDecision.SameVersion, CopyReason.None);
         return evidence.Count == 0 ? Review(CopyReason.EvidenceMissing)
             : new(CopyDecision.NeedsReview, CopyReason.Calibration, evidence[0]);
+    }
+
+    // Two copies that name different mixes or takes are different; one that names more than the other is asked about.
+    private static CopyDecision CompareMixes(string? a, string? b)
+    {
+        var (first, second) = ((a ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries), (b ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries));
+        var shared = first.Intersect(second, StringComparer.Ordinal).Count();
+        return shared == first.Length && shared == second.Length ? CopyDecision.SameVersion
+            : shared == first.Length || shared == second.Length ? CopyDecision.NeedsReview : CopyDecision.DifferentRecording;
     }
 
     private static bool SameEdition(CopyIdentity a, CopyIdentity b, long currentMs, long candidateMs) =>

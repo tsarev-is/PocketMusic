@@ -54,7 +54,8 @@ public sealed class DecodeGuardTests
             return inner.Analyze(path, token);
         }
 
-        public ComparedCopies Compare(string current, string candidate, Action checkpoint, CancellationToken token)
+        public ComparedCopies Compare(string current, string candidate, CopyComparison comparison, DecodedCopy? decoded, Action checkpoint,
+            CancellationToken token)
         {
             guard.ThrowIfHeld(current, candidate);
             using (guard.Enter("copy", current)) inner.Analyze(current, token);
@@ -149,13 +150,13 @@ public sealed class DecodeGuardTests
             return AnalysisWorkTests.Measure();
         };
         var guard = Guard(_marks);
-        Assert.Throws<OutOfMemoryException>(() => new MarkingDecoder(guard, _decoder).Compare(current, candidate, () => { }, default));
+        Assert.Throws<OutOfMemoryException>(() => new MarkingDecoder(guard, _decoder).Compare(current, candidate, CopyComparison.WholeTrack, null, () => { }, default));
         Assert.That(Directory.GetFiles(_marks, "active-*.txt"), Is.Empty);
 
         var next = Guard(dead);
         Assert.That(next.Held, Is.EqualTo(new[] { current }));
         Assert.That(next.IsHeld(candidate), Is.False, "the unopened candidate stays free");
-        var refused = Assert.Throws<InvalidDataException>(() => new MarkingDecoder(next, _decoder).Compare(current, candidate, () => { }, default));
+        var refused = Assert.Throws<InvalidDataException>(() => new MarkingDecoder(next, _decoder).Compare(current, candidate, CopyComparison.WholeTrack, null, () => { }, default));
         Assert.That(DecodeInterruptedException.Is(refused!), Is.True);
         Assert.That(_decoder.Calls, Is.EqualTo(new[] { current }), "a held copy stops the comparison before any decode");
     }

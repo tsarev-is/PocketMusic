@@ -405,11 +405,10 @@ public sealed class UpgradePilotTests
     [Test]
     public async Task UntilTheCopyCheckIsCalibratedThePilotCannotBegin()
     {
-        // The check and its calibration as the app ships them.
-        await using var rig = await UpgradeRig.CreateAsync(calibration: CopyCalibration.Shipped);
-        Assert.That(CopyCheckEvidence.Shipped.Calibrated, Is.EqualTo(CopyCalibration.Shipped.Passed));
-        if (CopyCalibration.Shipped.Passed)
-            Assert.Ignore("The calibration passed: the gate is open.");
+        // Another class that passed its calibration does not open the pilot: its routes take their copies from YouTube.
+        Assert.That(CopyCheckEvidence.Shipped.Calibrated, Is.EqualTo(CopyCalibration.Shipped is { Passed: true, YouTubeCounterpart: true }));
+        var closed = new CopyCalibration(false, false, false, false);
+        await using var rig = await UpgradeRig.CreateAsync(calibration: closed);
         var track = await rig.PublishAsync("Кукушка", "video000001");
         await rig.MeasuredAsync();
 
@@ -419,7 +418,7 @@ public sealed class UpgradePilotTests
         rig.Build();
         await rig.Pilot.ConfirmAsync([track]);
         await rig.Pilot.AllowAsync();
-        rig.Build(calibration: CopyCalibration.Shipped);
+        rig.Build(calibration: closed);
         var scheduled = rig.Scheduler.Scheduled.Count;
         await rig.Pilot.ResumeAsync();
 

@@ -127,6 +127,7 @@ public sealed class RecheckReplacementTests
         var decoder = new CopyVerificationStorageTests.Decoder();
         var verifier = new CopyVerifier(decoder, new ReplacementReviewStateTests.Conditions(), library.Time, NullLogger<CopyVerifier>.Instance)
         {
+            Calibration = CopyVerdictTests.AllProofs,
             Judge = (_, _, _, _) => new CopyVerification(decision, CopyReason.None, CopyEvidence.SameEdition),
         };
         var swaps = h.Safety.Swaps(verifier: verifier, audio: decoder);

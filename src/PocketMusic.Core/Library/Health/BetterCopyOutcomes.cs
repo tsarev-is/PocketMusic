@@ -146,7 +146,11 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
         {
             // Nobody chose a copy of «Заменять автоматически»: only the header of its encoder tells V0, not what its source called it.
             var namedV0 = row.Declared.V0 && !job.AutoReplace;
-            measured = Measuring is { } measuring ? measuring(staged, namedV0) : Measure(staged, token, namedV0);
+            // The copy check follows at once, except for a track of an album, which waits for the others: only the work without a press goes
+            // through such an album in one go. Then the sound decoded here serves the check too.
+            var checkFollows = row.Album is null || FileSwapService.AttendedGuard is not null;
+            bool? chosen = checkFollows ? target.SwapKind == FileSwapKind.Manual && !job.FromRecheck && !job.AutoReplace : null;
+            measured = Measuring is { } measuring ? measuring(staged, namedV0) : Measure(staged, token, namedV0, chosen);
         }
         catch (InvalidDataException exception) when (DecodeInterruptedException.Is(exception))
         {
@@ -202,10 +206,14 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     /// <param name="namedV0">
     /// Whether the source named the copy V0.
     /// </param>
+    /// <param name="chosen">
+    /// Whether the owner chose the copy, when its copy check follows at once and takes over the decoded sound; <see langword="null"/> when
+    /// nothing is kept for it.
+    /// </param>
     /// <returns>
     /// The quality, or <see langword="null"/> when it cannot be measured.
     /// </returns>
-    internal QualityFacts? Measure(string path, CancellationToken token = default, bool namedV0 = false)
+    internal QualityFacts? Measure(string path, CancellationToken token = default, bool namedV0 = false, bool? chosen = null)
     {
         try
         {
@@ -218,7 +226,8 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
             if (_audio is not null)
             {
                 // The header of the encoder tells V0; a variable MP3 its source named V0 is one too, as the analysis of the library takes it.
-                return _audio.Analyze(path, token).Profile is { EffectiveBitrateKbps: { } effective } profile
+                var audio = (chosen is { } wanted ? _swaps.MeasureForCheck(path, wanted, token) : null) ?? _audio.Analyze(path, token);
+                return audio.Profile is { EffectiveBitrateKbps: { } effective } profile
                     ? new QualityFacts(sniff.Codec, effective)
                     {
                         Evidence = QualityEvidence.Measured, V0 = profile.Nominal.WithSourceV0(namedV0).Mode == Analysis.AudioBitrateMode.LameV0,

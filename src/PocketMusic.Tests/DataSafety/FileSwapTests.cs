@@ -510,7 +510,7 @@ public sealed class FileSwapTests
         {
             checkpoint.TrySetResult();
             release.Task.WaitAsync(timeout).GetAwaiter().GetResult();
-        }));
+        }), verifier: Analysis.CopyVerificationStorageTests.Confirming(fixture.Library.Time));
         var track = await PrepareAsync(fixture, swaps, "Grant race");
         var replacement = Task.Run(() => swaps.ReplaceAsync(new(FileSwapKind.Upgrade, [track.Candidate], "CoverFromSources", 0)));
         await checkpoint.Task.WaitAsync(timeout);
@@ -536,7 +536,7 @@ public sealed class FileSwapTests
     public async Task RevocationSurvivesProcessExitAndRemovesCandidates(string point)
     {
         await using var fixture = await DataSafetyFixture.CreateAsync();
-        var swaps = fixture.Swaps(new ThrowingCrashPoint(point));
+        var swaps = fixture.Swaps(new ThrowingCrashPoint(point), verifier: Analysis.CopyVerificationStorageTests.Confirming(fixture.Library.Time));
         var track = await PrepareAsync(fixture, swaps, "Grant");
         Assert.ThrowsAsync<SimulatedCrash>(() => swaps.ReplaceAsync(new(FileSwapKind.Upgrade, [track.Candidate], "CoverFromSources", 0)));
         await RevokeAsync(fixture);

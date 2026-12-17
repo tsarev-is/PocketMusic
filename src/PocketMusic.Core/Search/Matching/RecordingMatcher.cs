@@ -91,6 +91,33 @@ public enum RecordingVersion
 }
 
 /// <summary>
+/// Version notes the search keeps as they are but the copy check tells apart: the same song, another recording or another edit of it.
+/// </summary>
+[Flags]
+public enum VersionQualifiers
+{
+    /// <summary>
+    /// No such note.
+    /// </summary>
+    None = 0,
+
+    /// <summary>
+    /// The artist recorded the song again («Taylor's Version», «Re-Recorded»).
+    /// </summary>
+    Rerecording = 1,
+
+    /// <summary>
+    /// A clean, censored or edited version: words are muted or replaced.
+    /// </summary>
+    Edited = 2,
+
+    /// <summary>
+    /// Another mix or take of the same recording session («Club Mix», «Alternate Take», «Mono»).
+    /// </summary>
+    AlternateMix = 4,
+}
+
+/// <summary>
 /// What is looked for.
 /// </summary>
 /// <param name="Title">
@@ -321,6 +348,72 @@ public static partial class RecordingMatcher
     }
 
     /// <summary>
+    /// Reads the version notes of a title or an album that the copy check tells apart, though the search does not.
+    /// </summary>
+    /// <param name="text">
+    /// The title or the album.
+    /// </param>
+    /// <returns>
+    /// The notes; <see cref="VersionQualifiers.None"/> when there are none.
+    /// </returns>
+    public static VersionQualifiers QualifiersOf(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return VersionQualifiers.None;
+        }
+
+        text = PlainApostrophes(text);
+        var qualifiers = VersionQualifiers.None;
+        if (Rerecorded().IsMatch(text))
+        {
+            qualifiers |= VersionQualifiers.Rerecording;
+        }
+
+        if (EditedVersion().IsMatch(text))
+        {
+            qualifiers |= VersionQualifiers.Edited;
+        }
+
+        if (AlternateMix().IsMatch(text))
+        {
+            qualifiers |= VersionQualifiers.AlternateMix;
+        }
+
+        return qualifiers;
+    }
+
+    /// <summary>
+    /// Names the mixes and takes of <see cref="VersionQualifiers.AlternateMix"/>, so that two different ones are told apart.
+    /// </summary>
+    /// <param name="texts">
+    /// The title and the album.
+    /// </param>
+    /// <returns>
+    /// The normalized names in alphabetical order, separated by «|», or <see langword="null"/> when there are none.
+    /// </returns>
+    public static string? MixesOf(params string?[] texts)
+    {
+        var names = texts.OfType<string>()
+            .SelectMany(text => AlternateMix().Matches(text))
+            .SelectMany(note => MixName().Matches(note.Value))
+            .Select(match => Normalize(match.Value))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        return names.Count == 0 ? null : string.Join('|', names);
+
+        static string Normalize(string name)
+        {
+            var words = name.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (words[0] is "alt" or "alternative")
+                words[0] = "alternate";
+            // «Mono Mix» and «Mono» say the same.
+            return words is ["mono" or "stereo", ..] ? words[0] : string.Join(' ', words);
+        }
+    }
+
+    private static string PlainApostrophes(string text) => ApostropheLike().Replace(text, "'");
+
+    /// <summary>
     /// Compares two names: token-set Jaro-Winkler over the normal form and over the transliterated key, the better of the two.
     /// </summary>
     /// <param name="a">
@@ -461,6 +554,24 @@ public static partial class RecordingMatcher
 
     [GeneratedRegex(@"\s+[-–]\s+" + Editions + @"(?:\s*$|(?<more>\s*[/–-]\s+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DashedMarks();
+
+    [GeneratedRegex(@"\b(?:taylor'?s? version|re-?record(?:ed|ing)|new recording|перезапис)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Rerecorded();
+
+    [GeneratedRegex(@"[\(\[][^\(\)\[\]]*\b(?:clean(?! bandit)|censored|edited)\b[^\(\)\[\]]*[\)\]]|\s[-–]\s(?:clean(?! bandit)|censored|edited)\b|[\(\[]\s*(?:цензур|без мата)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EditedVersion();
+
+    private const string MixNames = @"\b(?:(?:club|dub|vocal|alternate|alternative|alt|early|rough|single|mono|stereo|\d{4})\s+mix|(?:alternate|alternative|alt)\s+(?:version|take)|take\s+\d+|mono|stereo)\b";
+
+    [GeneratedRegex(@"[\(\[][^\(\)\[\]]*" + MixNames + @"[^\(\)\[\]]*[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AlternateMix();
+
+    [GeneratedRegex(MixNames, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MixName();
+
+    [GeneratedRegex("[\u2018\u2019\u02BC\u2032\u00B4`]", RegexOptions.CultureInvariant)]
+    private static partial Regex ApostropheLike();
 
     [GeneratedRegex(@"[\(\[]clean version[\)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CleanVersion();

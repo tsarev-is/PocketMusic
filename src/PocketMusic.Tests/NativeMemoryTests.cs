@@ -17,7 +17,8 @@ public sealed class NativeMemoryTests
     // Every place where memory or a callback of the app reaches native code, one entry per declaration or call site. Each one was
     // reviewed: managed memory is pinned only for the call (fixed, LibraryImport) and native code keeps no
     // pointer to it, the ONNX tensor stays pinned until its OrtValue is disposed after the run, SQLite functions are delegates the
-    // connection keeps alive, and the other pointers address native memory (codec buffers, Skia pixels, AllocHGlobal).
+    // connection keeps alive, the checkpoint of a comparison is a static function whose GCHandle lives until the call returns, and the
+    // other pointers address native memory (codec buffers, Skia pixels, AllocHGlobal).
     private static readonly string[] ReviewedHandoffs =
     [
         "PocketMusic.Android/Analysis/OnnxEmbeddingModel.cs: ONNX tensor over a managed array in Run",
@@ -26,14 +27,17 @@ public sealed class NativeMemoryTests
         "PocketMusic.Android/Analysis/PcmStreams.cs: address of a direct buffer in IsEncoderHeader",
         "PocketMusic.Android/Analysis/PcmStreams.cs: address of a direct buffer in Read",
         "PocketMusic.Android/Analysis/PcmStreams.cs: address of a direct buffer in Read",
-        "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial int pm_compare(NativeAnalyzer current, NativeAnalyzer candidate, out Comparison output);",
+        "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial int pm_compare(NativeAnalyzer current, NativeAnalyzer candidate, delegate* unmanaged[Cdecl]<nint, int> checkpoint,",
         "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial int pm_feed(NativeAnalyzer handle, float* pcm, nuint frames);",
         "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial int pm_finish(NativeAnalyzer handle, out Output output);",
         "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial int pm_free(nint handle);",
         "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial nint pm_analyzer_new(uint rate, uint channels);",
-        "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial nint pm_comparison_new(uint rate, uint channels);",
+        "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial nint pm_comparison_new(uint rate, uint channels, int whole);",
         "PocketMusic.Core/Analysis/NativeAnalyzer.cs: P/Invoke private static partial nint pm_transition_new(uint rate, uint channels);",
+        "PocketMusic.Core/Analysis/NativeAnalyzer.cs: native callback in (file)",
+        "PocketMusic.Core/Analysis/NativeAnalyzer.cs: native callback in (file)",
         "PocketMusic.Core/Analysis/NativeAnalyzer.cs: pinned for a call in Feed",
+        "PocketMusic.Core/Analysis/NativeAnalyzer.cs: pinned handle in Compare",
         "PocketMusic.Core/Analysis/Sound/NativeSpectrogram.cs: P/Invoke private static partial int pm_mel_feed(NativeSpectrogram handle, float* pcm, nuint frames);",
         "PocketMusic.Core/Analysis/Sound/NativeSpectrogram.cs: P/Invoke private static partial int pm_mel_finish(NativeSpectrogram handle, out Output output);",
         "PocketMusic.Core/Analysis/Sound/NativeSpectrogram.cs: P/Invoke private static partial int pm_mel_free(nint handle);",

@@ -191,7 +191,9 @@ public sealed record RouteDecision(UpgradeRoute Route, IReadOnlyList<PilotThresh
 public sealed record CopyCheckEvidence(bool Calibrated, HardNegatives? Negatives = null)
 {
     /// <summary>
-    /// The evidence this version of the app ships with.
+    /// The evidence this version of the app ships with. The routes of the pilot take their copies from YouTube, so the pilot
+    /// waits for the calibration of that class, whatever other classes passed.
     /// </summary>
-    public static CopyCheckEvidence Shipped { get; } = new(Analysis.CopyVerdict.CalibrationPassed);
+    public static CopyCheckEvidence Shipped { get; } = new(Analysis.CopyVerdict.CalibrationPassed
+        && Analysis.CopyCalibration.Shipped.YouTubeCounterpart);
 }

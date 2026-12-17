@@ -3,7 +3,7 @@ using PocketMusic.Core.Analysis;
 
 namespace PocketMusic.Tests.Analysis;
 
-public sealed class CopyCalibrationTests
+public sealed partial class CopyCalibrationTests
 {
     private const int Rate = 16000;
     private const int Channels = 2;
@@ -77,18 +77,18 @@ public sealed class CopyCalibrationTests
         }
 
         Assert.That(negatives, Is.GreaterThanOrEqualTo(100));
-        var measured = CopyCalibration.FromRun(acceptedPairs,
-            positives[CopyEvidence.SameEdition] / (double)tracks,
-            positives[CopyEvidence.YouTubeCounterpart] / (double)tracks,
-            positives[CopyEvidence.SameMaster] / (double)tracks);
         TestContext.Out.WriteLine($"Verifier {CopyVerdict.VerifierVersion}: {acceptedPairs}/{negatives} distinct negatives accepted before the calibration gate.");
         foreach (var proof in evidenceClasses)
             TestContext.Out.WriteLine($"{proof}: positives {positives[proof]}/{tracks}, false accepts {falseAccepts[proof]}/{negatives}.");
         foreach (var (edit, count) in byEdit)
             TestContext.Out.WriteLine($"{edit}: {count}/{tracks} false accepts across one or more classes.");
         Assert.That(shippedFalseAccepts, Is.Zero);
-        Assert.That(CopyVerdict.CalibrationPassed, Is.EqualTo(measured.Passed));
-        if (acceptedPairs > 0) Assert.That(CopyVerdict.CalibrationPassed, Is.False);
+        // A class that accepted one of these pairs never ships as enabled.
+        Assert.Multiple(() =>
+        {
+            foreach (var proof in evidenceClasses.Where(e => falseAccepts[e] > 0))
+                Assert.That(CopyCalibration.Shipped.Accepts(proof), Is.False, proof.ToString());
+        });
     }
 
     private static bool Accepts(CopyEvidence proof, ComparedCopies pair,

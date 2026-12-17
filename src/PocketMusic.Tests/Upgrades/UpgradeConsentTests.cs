@@ -149,7 +149,8 @@ public sealed class UpgradeConsentTests
         await rig.H.Store.ApplyAsync(id, DownloadTrigger.Start);
         await rig.H.Store.ApplyAsync(id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = staged });
         await rig.H.Store.ApplyAsync(id, DownloadTrigger.Verified);
-        var crashed = rig.H.RepairPublisher(swaps: rig.H.Safety.Swaps(new ThrowingCrashPoint(point), grants: rig.Services));
+        var crashed = rig.H.RepairPublisher(swaps: rig.H.Safety.Swaps(new ThrowingCrashPoint(point), grants: rig.Services,
+            verifier: Analysis.CopyVerificationStorageTests.Confirming(rig.Library.Time)));
         // The candidate is taken by the journal as unfinished, then the process ends.
         Assert.ThrowsAsync<SimulatedCrash>(async () => await crashed.PublishAsync(await rig.H.JobAsync(id), staged));
         await rig.Library.Writer.ExecuteAsync(c => c.Execute(

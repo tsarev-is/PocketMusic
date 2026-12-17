@@ -401,6 +401,9 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         var children = (request.Children ?? []).Where(child => child.Item is { SourceId: not null, Discography.Position: not null })
             .ToDictionary(child => child.Item.Discography!.Position!.Value);
         var edition = prepared.Edition.Tracks;
+        // The edition MusicBrainz verified for the album (not the library's own tracklist): the copy check may find the same release in the
+        // tags of a copy.
+        var verified = album.Mbid is { } mbid && string.Equals(prepared.Edition.Id, mbid, StringComparison.OrdinalIgnoreCase) ? mbid : null;
         // A copy the owner took from «Показать другие» replaces every track it has.
         var improves = choice.Decision.Outcome > ReplacementOutcome.Tie;
 
@@ -418,7 +421,11 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
             var item = child.Item with { Discography = null, InitialReason = DownloadReason.None, ExistingTrackId = null };
             // What the source shows for this track goes to the copy check of its file, against the file it was weighed for.
             copies.Add(new AlbumTrackCopy(track.TrackId, child with { Item = item },
-                choice.Candidate with { SourceTitle = child.Item.Title, SourceAlbum = child.Item.Album })
+                choice.Candidate with
+                {
+                    SourceTitle = child.Item.Title, SourceAlbum = child.Item.Album,
+                    Edition = verified is null ? null : new(verified, edition[i].Disc, edition[i].Number, edition[i].Title, edition[i].DurationMs),
+                })
             {
                 FileId = files?.GetValueOrDefault(track.TrackId) ?? track.FileId,
             });

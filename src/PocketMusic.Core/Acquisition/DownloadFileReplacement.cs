@@ -355,37 +355,47 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                 ? new(PublishOutcome.Duplicate, TargetPath: null, TrackId: replacement.TrackId)
                 : Failed(PublishCodes.SourceChanged);
         }
-        switch (candidates is null ? CandidateGate.Go : await candidates.BeforeSwapAsync(job, staged, token).ConfigureAwait(false))
+        var waits = false;
+        try
         {
-            case CandidateGate.NotConfirmed:
-                return new(PublishOutcome.Rejected, ErrorCode: QualityNotConfirmed, TrackId: replacement.TrackId);
-            case CandidateGate.Held:
-                return new(PublishOutcome.AwaitingReview, ErrorCode: AlbumWaiting, TrackId: replacement.TrackId);
-            case CandidateGate.Interrupted:
-                return Failed(PublishCodes.Interrupted);
-        }
+            switch (candidates is null ? CandidateGate.Go : await candidates.BeforeSwapAsync(job, staged, token).ConfigureAwait(false))
+            {
+                case CandidateGate.NotConfirmed:
+                    return new(PublishOutcome.Rejected, ErrorCode: QualityNotConfirmed, TrackId: replacement.TrackId);
+                case CandidateGate.Held:
+                    waits = true;
+                    return new(PublishOutcome.AwaitingReview, ErrorCode: AlbumWaiting, TrackId: replacement.TrackId);
+                case CandidateGate.Interrupted:
+                    return Failed(PublishCodes.Interrupted);
+            }
 
-        var candidate = new FileSwapCandidate(replacement.TrackId, replacement.Expected, staged);
-        if (candidates is not null)
-        {
-            candidate = await candidates.DescribeAsync(job, candidate, token).ConfigureAwait(false);
-        }
+            var candidate = new FileSwapCandidate(replacement.TrackId, replacement.Expected, staged);
+            if (candidates is not null)
+            {
+                candidate = await candidates.DescribeAsync(job, candidate, token).ConfigureAwait(false);
+            }
 
-        var upgrade = replacement.SwapKind == FileSwapKind.Upgrade;
-        // A copy of «Заменять автоматически» replaces the file only while its permission is the stored one, as an upgrade does, and only in the
-        // work that downloaded it, while its conditions and limits hold (the journal asks the check of the work).
-        var automatic = job is { AutoReplace: true, GrantEpoch: not null };
-        var request = new FileSwapRequest(replacement.SwapKind, [candidate],
-            upgrade ? DownloadJobStore.UpgradeOperation : automatic ? DownloadJobStore.AutoReplaceOperation : null,
-            upgrade || automatic ? job.GrantEpoch ?? -1 : null)
+            var upgrade = replacement.SwapKind == FileSwapKind.Upgrade;
+            // A copy of «Заменять автоматически» replaces the file only while its permission is the stored one, as an upgrade does, and only in the
+            // work that downloaded it, while its conditions and limits hold (the journal asks the check of the work).
+            var automatic = job is { AutoReplace: true, GrantEpoch: not null };
+            var request = new FileSwapRequest(replacement.SwapKind, [candidate],
+                upgrade ? DownloadJobStore.UpgradeOperation : automatic ? DownloadJobStore.AutoReplaceOperation : null,
+                upgrade || automatic ? job.GrantEpoch ?? -1 : null)
+            {
+                DownloadJobId = job.Id,
+                ReviewsOtherRecording = job.FromRecheck,
+                // Nobody chose a copy of the recheck or of «Заменять автоматически»: only a sure answer of the copy check replaces the file.
+                Chosen = replacement.SwapKind == FileSwapKind.Manual && !job.FromRecheck && !job.AutoReplace,
+            };
+            return await ResultAsync(await swaps.ReplaceAsync(request, token).ConfigureAwait(false), replacement.TrackId, token)
+                .ConfigureAwait(false);
+        }
+        finally
         {
-            DownloadJobId = job.Id,
-            ReviewsOtherRecording = job.FromRecheck,
-            // Nobody chose a copy of the recheck or of «Заменять автоматически»: only a sure answer of the copy check replaces the file.
-            Chosen = replacement.SwapKind == FileSwapKind.Manual && !job.FromRecheck && !job.AutoReplace,
-        };
-        return await ResultAsync(await swaps.ReplaceAsync(request, token).ConfigureAwait(false), replacement.TrackId, token)
-            .ConfigureAwait(false);
+            // What the check did not take (the copy was refused, or the work stopped) is freed. A track of an album is checked later.
+            if (!waits) swaps.ForgetMeasured(hash);
+        }
     }
 
     // The digest of the primary file's bytes, read while the track still has that primary file with its indexed stamp; null

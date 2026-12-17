@@ -27,11 +27,44 @@ struct Analyzer *pm_transition_new(uint32_t rate, uint32_t channels);
 
 struct Analyzer *pm_analyzer_new(uint32_t rate, uint32_t channels);
 
+/* Returns 1 once the stream no longer fits the budget of a comparison (it is measured further), 0 otherwise, a negative code on an error. */
 int32_t pm_feed(struct Analyzer *h, const float *pcm, uintptr_t frames);
 
 int32_t pm_finish(struct Analyzer *h, struct Output *out);
 
 int32_t pm_free(struct Analyzer *h);
+
+typedef struct Whole {
+  double offset_ms;
+  double offset_margin;
+  double offset_correlation;
+  double drift_ms;
+  double current_active_seconds;
+  double candidate_active_seconds;
+  double aligned_seconds;
+  double current_overlap;
+  double candidate_overlap;
+  double mismatch_seconds;
+  double mean_agreement;
+  double min_window_agreement;
+  double worst_wave;
+  double worst_level_db;
+  double side_correlation;
+  double side_low;
+  double level_spread_db;
+  double crest_low_db;
+  double crest_high_db;
+  double tilt_db;
+  double stereo_db;
+  double balance_db;
+  double side_change_db;
+  double section_mid_db;
+  double section_side_db;
+  double peak_low_db;
+  double peak_high_db;
+  /* The checks that do not apply to the pair: 1 = no side signal, 2 = no strong side, 4 = both copies are mono. */
+  int32_t inapplicable;
+} Whole;
 
 typedef struct Comparison {
   int32_t shifts[3];
@@ -46,11 +79,16 @@ typedef struct Comparison {
   int32_t candidate_band;
   int32_t current_confidence;
   int32_t candidate_confidence;
+  Whole whole;
 } Comparison;
 
-struct Analyzer *pm_comparison_new(uint32_t rate, uint32_t channels);
+/* whole: also keep what the comparison of the whole track needs. */
+struct Analyzer *pm_comparison_new(uint32_t rate, uint32_t channels, int32_t whole);
 
-int32_t pm_compare(const struct Analyzer *current, const struct Analyzer *candidate, struct Comparison *out);
+/* Asked all through a comparison; anything but 0 stops it, and pm_compare returns -3. May be NULL. */
+typedef int32_t (*Checkpoint)(void *context);
+
+int32_t pm_compare(const struct Analyzer *current, const struct Analyzer *candidate, Checkpoint checkpoint, void *context, struct Comparison *out);
 
 typedef struct Mel Mel;
 

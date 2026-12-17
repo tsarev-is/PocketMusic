@@ -7,6 +7,7 @@ using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.Tests.Acquisition;
 
 namespace PocketMusic.Tests.Health;
 
@@ -581,6 +582,8 @@ public sealed class QualityReplacementTests
         // «Предлагать».
         await rig.Services.QualityReplacement.SetAsync(false);
         Assert.That(await replacements.RunAsync(default), Is.EqualTo(QualityReplacementOutcome.Disabled));
+        // The choice itself withdraws in the background too: the state of the album is written before its folder goes.
+        await DownloadHarness.WaitUntilAsync(() => !Directory.Exists(folder), "the staged tracks go with the album");
 
         Assert.Multiple(async () =>
         {

@@ -53,7 +53,33 @@ public sealed record CopyCandidate(CandidateRef Ref, string Source, QualityFacts
     /// The album of the copy as the source shows it, for the copy check.
     /// </summary>
     public string? SourceAlbum { get; init; }
+
+    /// <summary>
+    /// The place of the track on the verified edition of its album, when the copy is a track of an album whose MusicBrainz release the
+    /// library knows; the copy check takes it as «то же издание» only when the copy's own tags name the same release and place.
+    /// </summary>
+    public EditionPlace? Edition { get; init; }
 }
+
+/// <summary>
+/// A track's place on a verified edition.
+/// </summary>
+/// <param name="ReleaseMbid">
+/// The MusicBrainz release of the edition.
+/// </param>
+/// <param name="Disc">
+/// The disc, counting from 1.
+/// </param>
+/// <param name="Track">
+/// The number on the disc.
+/// </param>
+/// <param name="Title">
+/// The title in the edition's tracklist.
+/// </param>
+/// <param name="DurationMs">
+/// The duration in the edition's tracklist, when it tells it.
+/// </param>
+public sealed record EditionPlace(string ReleaseMbid, int Disc, int Track, string Title, long? DurationMs);
 
 /// <summary>
 /// One row of the sheet.

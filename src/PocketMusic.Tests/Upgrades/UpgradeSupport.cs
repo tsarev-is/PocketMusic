@@ -175,6 +175,7 @@ internal sealed class UpgradeRig : IAsyncDisposable
         var evidence = new CopyCheckEvidence(calibration.Passed, Negatives);
         var verifier = new CopyVerifier(Decoder, new ReplacementReviewStateTests.Conditions(), Library.Time, NullLogger<CopyVerifier>.Instance)
         {
+            Calibration = calibration,
             Judge = (pair, current, candidate, clip) => CopyVerdict.Verdict(pair, current, candidate, clip, calibration) is var verdict
                 && calibration == CopyVerdictTests.AllProofs && verdict.Decision == CopyDecision.NeedsReview
                     ? new CopyVerification(CopyDecision.SameVersion, CopyReason.None, CopyEvidence.SameEdition) : verdict,

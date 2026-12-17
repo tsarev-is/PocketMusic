@@ -113,7 +113,7 @@ internal sealed class GeneratedAudio : IDisposable
 
     public static (NativeAnalyzer Analyzer, AudioMeasurements Audio) Analyze(float[] pcm, int rate, int channels)
     {
-        var analyzer = new NativeAnalyzer(rate, channels, compare: true);
+        var analyzer = new NativeAnalyzer(rate, channels, CopyComparison.WholeTrack);
         try
         {
             Feed(analyzer, pcm, channels);
