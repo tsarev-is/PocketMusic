@@ -1401,7 +1401,7 @@ public sealed partial class DownloadRunner
         var options = Candidates(track);
         var next = options.SkipWhile(candidate => candidate.Url != track.Url).Skip(1).FirstOrDefault();
         var ofAlbum = next is null && await _store.IsOfAlbumReplacementAsync(track.Id).ConfigureAwait(false);
-        if (ofAlbum && reason == DownloadReason.PeerUnavailable && track.Attempt < _tuning.MaxAttempts)
+        if (ofAlbum && reason == DownloadReason.PeerUnavailable && code != SoulseekDownload.QueueTooLong && track.Attempt < _tuning.MaxAttempts)
         {
             // The peer who has the whole album may be back in a moment.
             await _store.ApplyAsync(track.Id, DownloadTrigger.TransferCondition, reason, j => j with { ErrorDetail = code, Speed = null })

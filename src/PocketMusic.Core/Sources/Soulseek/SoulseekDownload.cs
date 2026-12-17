@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,6 +15,23 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
     ILogger<SoulseekDownload> logger, DownloadJobStore? store = null) : ISource
 {
     internal const int MaxPeers = 3;
+
+    /// <summary>
+    /// The code of a copy given up because its peer kept it in line for too long.
+    /// </summary>
+    internal const string QueueTooLong = "soulseek_peer_queue";
+
+    /// <summary>
+    /// How long a file waits in the line of a peer. The wait holds the download job and keeps the phone awake.
+    /// </summary>
+    internal static readonly TimeSpan QueueLimit = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// How long the other files of a peer whose line was too long are given up at once.
+    /// </summary>
+    internal static readonly TimeSpan SlowPeerMemory = TimeSpan.FromMinutes(10);
+
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _slowPeers = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _peers = new(MaxPeers, MaxPeers);
 
     public SourceCapabilities Capabilities => SourceCapabilities.Download;
@@ -108,6 +126,10 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
         Func<ISoulseekWire, DownloadJob, SoulseekHit, string, CancellationToken, Task> stageCover,
         ChannelWriter<EngineEvent> events, CancellationToken token)
     {
+        // Not disposed: a late report of the transfer may still come after it has ended.
+        var line = new CancellationTokenSource(Timeout.InfiniteTimeSpan, clock);
+        using var transfer = CancellationTokenSource.CreateLinkedTokenSource(token, line.Token);
+        var waits = false;
         try
         {
             if (!session.Preferences.Enabled)
@@ -124,6 +146,12 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
             await _peers.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                if (_slowPeers.TryGetValue(hit.Peer.Name, out var until) && clock.GetUtcNow() < until)
+                {
+                    events.TryWrite(new ItemFailed(EngineError.PeerUnavailable, QueueTooLong));
+                    return;
+                }
+
                 using var use = session.Use(download: true);
                 var wire = await session.ConnectAsync(token).ConfigureAwait(false);
                 Directory.CreateDirectory(folder);
@@ -149,7 +177,7 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
                         if (offset > 0)
                             Report(new(offset, size));
                         if (offset < size)
-                            await wire.DownloadAsync(hit, part, offset, Report, token).ConfigureAwait(false);
+                            await wire.DownloadAsync(hit, part, offset, Report, transfer.Token).ConfigureAwait(false);
                         if (!File.Exists(part) || new FileInfo(part).Length != size)
                             throw new SoulseekTransferException(SoulseekProblem.Rejected);
                         try
@@ -176,6 +204,12 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
         }
+        catch (OperationCanceledException) when (line.IsCancellationRequested)
+        {
+            _slowPeers[hit.Peer.Name] = clock.GetUtcNow() + SlowPeerMemory;
+            logger.LogInformation("The line of a Soulseek peer is too long; its copy is given up.");
+            events.TryWrite(new ItemFailed(EngineError.PeerUnavailable, QueueTooLong));
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             var failure = ex switch
@@ -193,15 +227,25 @@ public sealed class SoulseekDownload(SoulseekSession session, INetworkStatus net
         }
         finally
         {
+            line.CancelAfter(Timeout.InfiniteTimeSpan);
             events.TryComplete();
         }
 
         void Report(SoulseekTransferProgress progress)
         {
             if (progress.Queue is { } position)
+            {
+                if (!waits)
+                    line.CancelAfter(QueueLimit);
+                waits = true;
                 events.TryWrite(new ItemPeerQueued(position));
-            else
-                events.TryWrite(new ItemProgress(progress.Bytes, progress.Total, progress.Speed, null));
+                return;
+            }
+
+            if (waits)
+                line.CancelAfter(Timeout.InfiniteTimeSpan);
+            waits = false;
+            events.TryWrite(new ItemProgress(progress.Bytes, progress.Total, progress.Speed, null));
         }
     }
 

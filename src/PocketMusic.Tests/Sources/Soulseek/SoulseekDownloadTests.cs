@@ -315,6 +315,69 @@ public sealed class SoulseekDownloadTests
     }
 
     [Test]
+    public async Task ALongLineOfAPeerEndsTheWait_AndTheOtherFilesOfThatPeerDoNotWaitAgain()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+        fixture.Wire.Download = async (_, _, _, progress, token) =>
+        {
+            progress(new(0, 2400000, Queue: 567));
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+
+        var first = await fixture.Coordinator.EnqueueAsync(Request(SoulseekFixture.Hit("busy")));
+        var run = fixture.Runner.RunAsync();
+        await WaitForReasonAsync(fixture, first, DownloadReason.PeerQueued);
+        fixture.Library.Time.Advance(SoulseekDownload.QueueLimit - TimeSpan.FromMinutes(1));
+        Assert.That((await fixture.Downloads.JobAsync(first)).Reason, Is.EqualTo(DownloadReason.PeerQueued), "half an hour is waited");
+        fixture.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        await WaitForReasonAsync(fixture, first, DownloadReason.ChoiceRequired);
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var second = await fixture.Coordinator.EnqueueAsync(Request(SoulseekFixture.Hit("busy", @"Music\Artist\2003 - Album [MP3 320]\02. Artist - Other.mp3")));
+        await fixture.Runner.RunAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixture.Downloads.JobAsync(second).Result.Reason, Is.EqualTo(DownloadReason.ChoiceRequired));
+            Assert.That(fixture.Wire.Transfers, Has.Count.EqualTo(1), "the second file does not stand in the same line");
+        });
+
+        fixture.Library.Time.Advance(SoulseekDownload.SlowPeerMemory);
+        await fixture.Coordinator.EnqueueAsync(Request(SoulseekFixture.Hit("busy", @"Music\Artist\2003 - Album [MP3 320]\03. Artist - Third.mp3")));
+        _ = fixture.Runner.RunAsync();
+        await DownloadHarness.WaitUntilAsync(() => fixture.Wire.Transfers.Count == 2, "later the peer is asked again");
+    }
+
+    [Test]
+    public async Task ATransferThatLeftTheLineHasNoLimit()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+        var audio = await File.ReadAllBytesAsync(AudioFiles.Tagged(Path.Combine(fixture.Library.Root, "recording.mp3"), "Title", "Artist", "Album"));
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Wire.Download = async (_, path, _, progress, token) =>
+        {
+            progress(new(0, audio.Length, Queue: 2));
+            progress(new(0, audio.Length));
+            sending.TrySetResult();
+            await finish.Task.WaitAsync(token);
+            await File.WriteAllBytesAsync(path, audio, token);
+        };
+        fixture.Downloads.Verifier.Probe = _ => new(true, 60_000);
+
+        var id = await fixture.Coordinator.EnqueueAsync(Request(SoulseekFixture.Hit(size: audio.Length)));
+        var run = fixture.Runner.RunAsync();
+        await sending.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        fixture.Library.Time.Advance(SoulseekDownload.QueueLimit * 2);
+        finish.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That((await fixture.Downloads.JobAsync(id)).State, Is.EqualTo(DownloadState.Imported));
+    }
+
+    [Test]
     public async Task MobileTransferWorksWithoutWifiOnly()
     {
         await using var fixture = await SoulseekFixture.CreateAsync();

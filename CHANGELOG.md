@@ -29,6 +29,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Fixed
 
+- A Soulseek download waits in a peer's line for 30 minutes at most, then takes another copy or asks you to choose one, so it no longer keeps the phone awake all night.
 - A copy titled as a new recording of the song (“Taylor's Version”, “Re-Recorded”), a clean or edited version, or another mix or take (“Club Mix”, “Alternate Take”, “Mono”) is no longer taken for the same recording by the copy check, and two different mixes or takes are told apart.
 - A copy whose sound could not be lined up with the file waits in “Needs review” instead of being refused as another recording.
 - Reverting an edit of the tags also removes a track or disc number the file did not have, and an MP3 that has only a year keeps it as a year.
