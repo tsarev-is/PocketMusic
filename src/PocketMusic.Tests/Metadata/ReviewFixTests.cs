@@ -459,6 +459,9 @@ public sealed class ReviewFixTests
         var other = "9f000000-0000-4000-8000-000000000002";
         _rig.Network.Json(u => u.AbsolutePath == "/ws/2/release/" + other, ReleaseOf(other, ("Paranoid Android", Rec(3), 1)));
         new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording, ReleaseMbid = other });
+
+        // The edition is looked up by the tags the library has read: another program's write is scanned first.
+        await _rig.Library.ScanAsync();
         var before = _rig.TagsOf(path).Digest();
 
         await _rig.Engine.EnrichAsync(fileId, default);
@@ -477,6 +480,9 @@ public sealed class ReviewFixTests
         var wrong = "9f000000-0000-4000-8000-000000000003";
         _rig.Network.Json(u => u.AbsolutePath == "/ws/2/recording/" + wrong, "{\"id\":\"" + wrong + "\",\"title\":\"Fake Plastic Trees\",\"length\":290000," + Credit + ",\"releases\":[]}");
         new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(path, new TagEdit { RecordingMbid = wrong });
+
+        // The edition is looked up by the tags the library has read: another program's write is scanned first.
+        await _rig.Library.ScanAsync();
 
         await _rig.Engine.EnrichAsync(fileId, default);
 

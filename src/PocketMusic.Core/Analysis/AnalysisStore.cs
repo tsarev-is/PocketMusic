@@ -239,14 +239,17 @@ public sealed class AnalysisStore(LibraryDbWriter writer, TimeProvider time, Lib
     /// <param name="file">
     /// The file.
     /// </param>
+    /// <param name="tidy">
+    /// Whether the automatic pass asks, not the owner: the lookup then runs in that pass alone, with its conditions.
+    /// </param>
     /// <returns>
     /// The tracks of the file to pass to <see cref="Announce"/> after the commit, or <see langword="null"/> when the file cannot be asked about.
     /// </returns>
-    internal static IReadOnlyList<long>? Authorize(SqliteConnection c, long file)
+    internal static IReadOnlyList<long>? Authorize(SqliteConnection c, long file, bool tidy = false)
     {
         var updated = c.Execute("""
-            UPDATE file_analysis SET lookup_requested=1,acoustid_state='none',retry_at=0,attempts=0 WHERE file_id=@id AND local_replacement=0
-            """, ("@id", file));
+            UPDATE file_analysis SET lookup_requested=1,acoustid_state='none',retry_at=0,attempts=0,lookup_tidy=@tidy WHERE file_id=@id AND local_replacement=0
+            """, ("@id", file), ("@tidy", tidy ? 1 : 0));
         return updated == 0 ? null : c.Query("SELECT track_id FROM track_file WHERE file_id=@id", r => r.GetInt64(0), ("@id", file));
     }
 

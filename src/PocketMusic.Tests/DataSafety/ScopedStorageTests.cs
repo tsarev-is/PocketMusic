@@ -134,80 +134,450 @@ public sealed class ScopedStorageTests
         }
     }
 
+    // Every step of the journal, in order. Up to the last one the original is somewhere in the folder, whole.
     [TestCase("replace-ready", "old")]
-    [TestCase("replace-deleted", "verified")]
-    [TestCase("original-removed", "verified")]
+    [TestCase("original-renamed", "old")]
     [TestCase("replace-renamed", "verified")]
+    [TestCase("replace-verified", "verified")]
+    [TestCase("backup-deleted", "verified")]
     public void InterruptedReplacementRecoversOnRepeatedStarts(string step, string expected)
     {
-        var root = Directory.CreateTempSubdirectory("pm-replace-");
-        try
+        using var place = new ReplacedFile();
+        Assert.Throws<SimulatedCrash>(() => place.Journal(step).Replace(place.Files, place.Part, place.Target));
+        Assert.That(place.Contents(), step == "backup-deleted" ? Does.Not.Contain("old") : Does.Contain("old"));
+
+        var restarted = place.Journal();
+        restarted.Recover(place.Files);
+        restarted.Recover(place.Files);
+
+        Assert.That(place.Contents(), Is.EqualTo(new[] { expected }));
+        Assert.That(File.ReadAllText(place.Target), Is.EqualTo(expected));
+        Assert.That(place.Records(), Is.Empty);
+    }
+
+    // The process died, and before the next start something happened to the copy, wherever it was then.
+    [TestCase("original-renamed", "gone")]
+    [TestCase("original-renamed", "damaged")]
+    [TestCase("replace-renamed", "gone")]
+    [TestCase("replace-renamed", "damaged")]
+    [TestCase("replace-verified", "gone")]
+    [TestCase("replace-verified", "damaged")]
+    public void TheOriginalComesBackWhenItsCopyDoesNotHold(string step, string what)
+    {
+        using var place = new ReplacedFile();
+        Assert.Throws<SimulatedCrash>(() => place.Journal(step).Replace(place.Files, place.Part, place.Target));
+        var copy = step == "original-renamed" ? place.Part : place.Target;
+        if (what == "gone")
         {
-            var files = new LocalFileSystem();
-            var target = Path.Combine(root.FullName, "track.mp3");
-            var part = Path.Combine(root.FullName, ".track.mp3.pocketmusic.rewrite");
-            File.WriteAllText(target, "old");
-            File.WriteAllText(part, "verified");
-            var journal = new ReplacementJournal(root.FullName, new ThrowingCrashPoint(step));
-            Assert.Throws<SimulatedCrash>(() => journal.Replace(files, part, target));
-            var restarted = new ReplacementJournal(root.FullName, new NoCrashPoint());
-            restarted.Recover(files);
-            restarted.Recover(files);
-            Assert.That(File.ReadAllText(target), Is.EqualTo(expected));
-            Assert.That(root.GetFiles().Select(f => f.Name), Is.EqualTo(new[] { "track.mp3" }));
+            File.Delete(copy);
         }
-        finally { root.Delete(true); }
+        else
+        {
+            // The same size and time: the storage lost some of its bytes.
+            ReplacedFile.Change(copy, "damaged!");
+        }
+
+        place.Journal().Recover(place.Files);
+
+        Assert.That(File.ReadAllText(place.Target), Is.EqualTo(copy == place.Target && what == "damaged" ? "damaged!" : "old"), "the original comes back beside what stands in its place");
+        Assert.That(place.Contents(), Is.EqualTo(what == "gone" ? ["old"] : new[] { "damaged!", "old" }), "what is not the copy is nobody's to delete");
+        Assert.That(place.Records(), Is.Empty);
+    }
+
+    // A file of the same size and time came to the target after the hashes were taken, right before the rename: only its own bytes tell.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AnOriginalThatIsNotTheOneThatWasReadIsNeitherReplacedNorLost(bool killed)
+    {
+        using var place = new ReplacedFile();
+        var (before, copy) = (place.Files.ComputeSha256(place.Target), place.Files.ComputeSha256(place.Part));
+        var journal = new ReplacementJournal(place.Folder, new StepCrashPoint(step =>
+        {
+            if (step == "replace-ready") ReplacedFile.Change(place.Target, "new");
+            if (killed && step == "replace-renamed") throw new SimulatedCrash(step);
+        }));
+
+        if (killed)
+        {
+            Assert.Throws<SimulatedCrash>(() => journal.Replace(place.Files, place.Part, place.Target, copy, before));
+            place.Journal().Recover(place.Files);
+        }
+        else
+        {
+            Assert.Throws<IOException>(() => journal.Replace(place.Files, place.Part, place.Target, copy, before));
+        }
+
+        Assert.That(File.ReadAllText(place.Target), Is.EqualTo("new"));
+        Assert.That(place.Contents(), Is.EqualTo(new[] { "new", "verified" }), "the copy is all there is of the original");
+        Assert.That(place.Records(), Is.Empty);
+    }
+
+    // The same, and the former name of the copy is taken too: there is nowhere to take the copy back to.
+    [Test]
+    public void ACopyWhoseOriginalIsGoneStaysWhereItIs()
+    {
+        using var place = new ReplacedFile();
+        var journal = new ReplacementJournal(place.Folder, new StepCrashPoint(step =>
+        {
+            if (step == "replace-ready") ReplacedFile.Change(place.Target, "new");
+            if (step == "replace-renamed") throw new SimulatedCrash(step);
+        }));
+        Assert.Throws<SimulatedCrash>(() => journal.Replace(place.Files, place.Part, place.Target));
+        File.WriteAllText(place.Part, "stranger");
+
+        place.Journal().Recover(place.Files);
+
+        Assert.That(place.Contents(), Is.EqualTo(new[] { "new", "stranger", "verified" }));
+        Assert.That(place.Records(), Is.Empty);
     }
 
     [Test]
-    public void RestartPreservesTheVerifiedReplacementWhenAnotherWriterTookTheTarget()
+    public void ACopyThatCannotTakeItsPlaceLeavesTheOriginalThere()
+    {
+        using var place = new ReplacedFile();
+        var files = new RefusingFiles { Moves = (from, _) => from == place.Part };
+
+        Assert.Throws<IOException>(() => place.Journal().Replace(files, place.Part, place.Target));
+
+        Assert.That((File.ReadAllText(place.Target), File.ReadAllText(place.Part)), Is.EqualTo(("old", "verified")));
+        Assert.That(place.Contents(), Has.Length.EqualTo(2));
+        Assert.That(place.Records(), Is.Empty);
+    }
+
+    [Test]
+    public void ABackupThatCannotBeRemovedNowGoesAtTheNextStart()
+    {
+        using var place = new ReplacedFile();
+        var files = new RefusingFiles { Deletes = path => path.EndsWith(".pocketmusic.backup", StringComparison.Ordinal) };
+
+        place.Journal().Replace(files, place.Part, place.Target);
+
+        Assert.That(File.ReadAllText(place.Target), Is.EqualTo("verified"), "the replacement is done");
+        Assert.That(place.Contents(), Is.EqualTo(new[] { "old", "verified" }));
+        place.Journal().Recover(place.Files);
+        Assert.That(place.Contents(), Is.EqualTo(new[] { "verified" }));
+        Assert.That(place.Records(), Is.Empty);
+    }
+
+    [TestCase("replace-ready")]
+    [TestCase("original-renamed")]
+    public void TheSameReplacementBegunAgainUsesItsCopy(string step)
+    {
+        using var place = new ReplacedFile();
+        var (before, copy) = (place.Files.ComputeSha256(place.Target), place.Files.ComputeSha256(place.Part));
+        Assert.Throws<SimulatedCrash>(() => place.Journal(step).Replace(place.Files, place.Part, place.Target, copy, before));
+
+        place.Journal().Replace(place.Files, place.Part, place.Target, copy, before);
+
+        Assert.That(place.Contents(), Is.EqualTo(new[] { "verified" }));
+        Assert.That(place.Records(), Is.Empty);
+    }
+
+    // Version 0.20.0 was killed inside a replacement, and this version starts next.
+    [TestCase(EarlierReplacement.Ready, true, "old")]
+    [TestCase(EarlierReplacement.Ready, false, "verified")]
+    [TestCase(EarlierReplacement.Removed, false, "verified")]
+    public void AReplacementAnEarlierVersionLeftIsFinished(string step, bool original, string expected)
+    {
+        using var place = new ReplacedFile();
+        EarlierReplacement.Write(place.Folder, step, place.Part, place.Target, place.Files.ComputeSha256(place.Part), place.Files.ComputeSha256(place.Target));
+        if (!original)
+        {
+            File.Delete(place.Target);
+        }
+
+        place.Journal().Recover(place.Files);
+
+        Assert.That(place.Contents(), Is.EqualTo(new[] { expected }));
+        Assert.That(File.Exists(place.Target));
+        Assert.That(place.Records(), Is.Empty);
+    }
+
+    // An original with the bytes "old", its finished copy with the bytes "verified", and the journals in a folder beside them.
+    private sealed class ReplacedFile : IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("pm-replace-");
+
+        public ReplacedFile()
+        {
+            Directory.CreateDirectory(Folder);
+            Directory.CreateDirectory(Path.GetDirectoryName(Target)!);
+            File.WriteAllText(Target, "old");
+            File.WriteAllText(Part, "verified");
+        }
+
+        public LocalFileSystem Files { get; } = new();
+
+        public string Folder => Path.Combine(_root.FullName, "journals");
+
+        public string Target => Path.Combine(_root.FullName, "music", "track.mp3");
+
+        public string Part => Path.Combine(_root.FullName, "music", ".track.mp3.pocketmusic.rewrite");
+
+        public ReplacementJournal Journal(string? crashAt = null) => new(Folder, crashAt is null ? new NoCrashPoint() : new ThrowingCrashPoint(crashAt));
+
+        public string[] Contents() => [.. Directory.GetFiles(Path.GetDirectoryName(Target)!).Select(File.ReadAllText).Order(StringComparer.Ordinal)];
+
+        public string[] Records() => Directory.GetFiles(Folder);
+
+        // Other bytes of the same size and time.
+        public static void Change(string path, string text)
+        {
+            var written = File.GetLastWriteTimeUtc(path);
+            Assert.That(text, Has.Length.EqualTo(new FileInfo(path).Length));
+            File.WriteAllText(path, text);
+            File.SetLastWriteTimeUtc(path, written);
+        }
+
+        public void Dispose() => _root.Delete(true);
+    }
+
+    private sealed class StepCrashPoint(Action<string> reached) : ICrashPoint
+    {
+        public void Reach(string step) => reached(step);
+    }
+
+    private sealed class RefusingFiles : LocalFileSystem
+    {
+        public Func<string, string, bool> Moves { get; init; } = (_, _) => false;
+
+        public Func<string, bool> Deletes { get; init; } = _ => false;
+
+        public override void Move(string from, string to)
+        {
+            if (Moves(from, to)) throw new IOException("Document rename failed.");
+            base.Move(from, to);
+        }
+
+        public override void Delete(string path)
+        {
+            if (Deletes(path)) throw new IOException("Document deletion failed.");
+            base.Delete(path);
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AReplacementWithAnotherDocumentThanTheVerifiedOneTouchesNeither(bool target)
     {
         var root = Directory.CreateTempSubdirectory("pm-replace-");
         try
         {
             var files = new LocalFileSystem();
-            var target = Path.Combine(root.FullName, "track.mp3");
-            var part = Path.Combine(root.FullName, ".track.mp3.pocketmusic.rewrite");
-            File.WriteAllText(target, "old");
+            var (place, part) = (Path.Combine(root.FullName, "track.mp3"), Path.Combine(root.FullName, "copy.part"));
+            File.WriteAllText(place, "old");
             File.WriteAllText(part, "verified");
-            var journal = new ReplacementJournal(root.FullName, new ThrowingCrashPoint("replace-deleted"));
-            Assert.Throws<SimulatedCrash>(() => journal.Replace(files, part, target));
-            File.WriteAllText(target, "another writer");
-            journal.Recover(files);
-            Assert.That(File.ReadAllText(Path.Combine(root.FullName, "track (2).mp3")), Is.EqualTo("verified"));
-            Assert.That(File.ReadAllText(target), Is.EqualTo("another writer"));
-            Assert.That(root.GetFiles(), Has.Length.EqualTo(2));
+            var (before, copy) = (files.ComputeSha256(place), files.ComputeSha256(part));
+            File.WriteAllText(target ? place : part, "another writer");
+            var journal = new ReplacementJournal(root.FullName, new NoCrashPoint());
+
+            Assert.Throws<IOException>(() => journal.Replace(files, part, place, copy, before));
+
+            Assert.That((File.ReadAllText(place), File.ReadAllText(part)), Is.EqualTo(target ? ("another writer", "verified") : ("old", "another writer")));
+            Assert.That(root.GetFiles(), Has.Length.EqualTo(2), "no record stays open");
         }
         finally { root.Delete(true); }
     }
 
-    [Test]
-    public void MissingReplacementClosesAndAnUnreadableReplacementIsIsolated()
+    // The copy was verified and the journal written; only then another program (or a cleaner) comes to the copy.
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public void TheOriginalStaysWhenItsCopyChangesRightBeforeTheRemoval(bool hashesGiven, bool missing)
     {
         var root = Directory.CreateTempSubdirectory("pm-replace-");
         try
         {
             var files = new LocalFileSystem();
-            var target = Path.Combine(root.FullName, "track");
-            var part = target + ".tmp";
-            File.WriteAllText(target, "original");
+            var (place, part) = (Path.Combine(root.FullName, "track.mp3"), Path.Combine(root.FullName, "copy.part"));
+            File.WriteAllText(place, "old");
             File.WriteAllText(part, "verified");
-            var interrupted = new ReplacementJournal(root.FullName, new ThrowingCrashPoint("replace-deleted"));
-            Assert.Throws<SimulatedCrash>(() => interrupted.Replace(files, part, target));
-            File.WriteAllText(part, "damaged");
-            var restarted = new ReplacementJournal(root.FullName, new NoCrashPoint());
-            restarted.Recover(files);
-            Assert.Throws<IOException>(() => restarted.BeforeMutation(files, part));
-            var other = Path.Combine(root.FullName, "other");
-            File.WriteAllText(other + ".tmp", "unrelated");
-            restarted.Replace(files, other + ".tmp", other);
-            Assert.That(File.ReadAllText(other), Is.EqualTo("unrelated"));
-            File.Delete(part);
-            restarted.Recover(files);
-            restarted.BeforeMutation(files, target);
-            Assert.That(root.GetFiles().Select(f => f.FullName), Is.EqualTo(new[] { other }));
+            var written = File.GetLastWriteTimeUtc(part);
+            var (before, copy) = (files.ComputeSha256(place), files.ComputeSha256(part));
+            var journal = new ReplacementJournal(root.FullName, new ActingCrashPoint("replace-ready", () =>
+            {
+                File.Delete(part);
+                if (!missing)
+                {
+                    // The same size and time: only the bytes tell.
+                    File.WriteAllText(part, "damaged!");
+                    File.SetLastWriteTimeUtc(part, written);
+                }
+            }));
+
+            Assert.Catch<IOException>(() =>
+            {
+                if (hashesGiven) journal.Replace(files, part, place, copy, before);
+                else journal.Replace(files, part, place);
+            });
+
+            Assert.That(root.GetFiles().Select(f => File.ReadAllText(f.FullName)).Order(), Is.EqualTo(missing ? ["old"] : new[] { "damaged!", "old" }), "no record stays open");
+            Assert.That(File.ReadAllText(place), Is.EqualTo(missing ? "old" : "damaged!"), "nothing is moved away on a guess");
         }
         finally { root.Delete(true); }
+    }
+
+    // Between the last look at the original and its step aside a file of the same size and time takes its name.
+    [Test]
+    public void AFileThatCameToThePlaceIsNotWrittenOver()
+    {
+        using var place = new ReplacedFile();
+        var files = new RefusingFiles
+        {
+            Moves = (from, _) =>
+            {
+                if (from == place.Target && File.ReadAllText(from) == "old") ReplacedFile.Change(from, "new");
+                return false;
+            },
+        };
+
+        Assert.Catch<IOException>(() => files.Replace(place.Part, place.Target, files.ComputeSha256(place.Part), files.ComputeSha256(place.Target)));
+
+        Assert.That((File.ReadAllText(place.Target), File.ReadAllText(place.Part)), Is.EqualTo(("new", "verified")));
+        Assert.That(place.Contents(), Has.Length.EqualTo(2));
+    }
+
+    // The process died with the original under its hidden name; a file of the same size and time stands in its place.
+    [Test]
+    public void TheOriginalComesBackBesideAFileThatOnlyLooksLikeTheCopy()
+    {
+        using var place = new ReplacedFile();
+        Assert.Throws<SimulatedCrash>(() => place.Journal("original-renamed").Replace(place.Files, place.Part, place.Target));
+        var written = File.GetLastWriteTimeUtc(place.Part);
+        File.Delete(place.Part);
+        File.WriteAllText(place.Target, "stranger");
+        File.SetLastWriteTimeUtc(place.Target, written);
+
+        place.Journal().Recover(place.Files);
+
+        Assert.That(File.ReadAllText(place.Target), Is.EqualTo("stranger"));
+        Assert.That(place.Contents(), Is.EqualTo(new[] { "old", "stranger" }));
+        Assert.That(Directory.GetFiles(Path.GetDirectoryName(place.Target)!).Select(Path.GetFileName), Has.None.StartsWith("."), "the owner sees it");
+    }
+
+    // A copy that could not be finished goes when it is the very file that was created, and not for its name or for what is in it.
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("ver")]
+    [TestCase("the same")]
+    public void OnlyTheUnfinishedCopyItselfIsRemoved(string? stranger)
+    {
+        var root = Directory.CreateTempSubdirectory("pm-copy-");
+        try
+        {
+            var (source, copy) = (Path.Combine(root.FullName, "a"), Path.Combine(root.FullName, "b"));
+            File.WriteAllBytes(source, new byte[3 * 1024 * 1024]);
+            using var stop = new CancellationTokenSource();
+            var files = new WatchedReads(source, () =>
+            {
+                if (stranger == "the same")
+                {
+                    // Somebody else's file with the very bytes written so far.
+                    stranger = new string('\0', 1024 * 1024);
+                }
+
+                if (stranger is not null)
+                {
+                    File.Delete(copy);
+                    File.WriteAllText(copy, stranger);
+                }
+
+                stop.Cancel();
+            });
+
+            Assert.Catch<OperationCanceledException>(() => files.CopyNew(source, copy, static () => { }, stop.Token));
+
+            Assert.That(File.Exists(copy) ? File.ReadAllText(copy) : null, Is.EqualTo(stranger));
+        }
+        finally { root.Delete(true); }
+    }
+
+    // Acts when the second part of a file is read.
+    private sealed class WatchedReads(string watched, Action act) : LocalFileSystem
+    {
+        public override FileStream OpenRead(string path) => path == watched ? new Watched(path, act) : base.OpenRead(path);
+
+        private sealed class Watched(string path, Action act) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+        {
+            private int _reads;
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                if (++_reads == 2) act();
+                return base.Read(buffer, offset, count);
+            }
+        }
+    }
+
+    [Test]
+    public void ANewDocumentNeverTakesTheNameOfAnother()
+    {
+        var root = Directory.CreateTempSubdirectory("pm-replace-");
+        try
+        {
+            var files = new LocalFileSystem();
+            var (source, taken) = (Path.Combine(root.FullName, "a"), Path.Combine(root.FullName, "b"));
+            File.WriteAllText(source, "ours");
+            File.WriteAllText(taken, "theirs");
+            var created = false;
+
+            Assert.Catch<IOException>(() => files.CopyNew(source, taken, () => created = true, default));
+
+            Assert.That((created, File.ReadAllText(taken)), Is.EqualTo((false, "theirs")));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [TestCase("original-renamed")]
+    [TestCase("replace-renamed")]
+    public void TheOriginalComesBackBesideAFileOfAnotherWriter(string step)
+    {
+        using var place = new ReplacedFile();
+        Assert.Throws<SimulatedCrash>(() => place.Journal(step).Replace(place.Files, place.Part, place.Target));
+        File.WriteAllText(place.Target, "another writer");
+
+        place.Journal().Recover(place.Files);
+
+        Assert.That(File.ReadAllText(place.Target), Is.EqualTo("another writer"));
+        Assert.That(File.ReadAllText(Path.Combine(Path.GetDirectoryName(place.Target)!, "track (2).mp3")), Is.EqualTo("old"));
+        Assert.That(place.Contents(), Has.Length.EqualTo(2));
+        Assert.That(place.Records(), Is.Empty);
+    }
+
+    [Test]
+    public void AnEarlierVersionsCopyGoesBesideAFileOfAnotherWriter()
+    {
+        using var place = new ReplacedFile();
+        EarlierReplacement.Write(place.Folder, EarlierReplacement.Removed, place.Part, place.Target, place.Files.ComputeSha256(place.Part), place.Files.ComputeSha256(place.Target));
+        File.WriteAllText(place.Target, "another writer");
+
+        place.Journal().Recover(place.Files);
+
+        Assert.That(File.ReadAllText(Path.Combine(Path.GetDirectoryName(place.Target)!, "track (2).mp3")), Is.EqualTo("verified"));
+        Assert.That(File.ReadAllText(place.Target), Is.EqualTo("another writer"));
+        Assert.That(place.Contents(), Has.Length.EqualTo(2));
+    }
+
+    [Test]
+    public void AMissingCopyOfAnEarlierVersionClosesItsRecordAndADamagedOneStopsNoOther()
+    {
+        using var place = new ReplacedFile();
+        EarlierReplacement.Write(place.Folder, EarlierReplacement.Removed, place.Part, place.Target, place.Files.ComputeSha256(place.Part), place.Files.ComputeSha256(place.Target));
+        File.Delete(place.Target);
+        File.WriteAllText(place.Part, "damaged");
+        var restarted = place.Journal();
+        restarted.Recover(place.Files);
+        Assert.Throws<IOException>(() => restarted.BeforeMutation(place.Files, place.Part));
+        var other = Path.Combine(Path.GetDirectoryName(place.Target)!, "other");
+        File.WriteAllText(other + ".tmp", "unrelated");
+        restarted.Replace(place.Files, other + ".tmp", other);
+        Assert.That(File.ReadAllText(other), Is.EqualTo("unrelated"));
+        File.Delete(place.Part);
+        restarted.Recover(place.Files);
+        restarted.BeforeMutation(place.Files, place.Target);
+        Assert.That(place.Contents(), Is.EqualTo(new[] { "unrelated" }));
+        Assert.That(place.Records(), Is.Empty);
     }
 
     [Test]
@@ -271,7 +641,7 @@ public sealed class ScopedStorageTests
     {
         using var module = ModuleDefinition.ReadModule(typeof(Publisher).Assembly.Location);
         string[] writers = ["Publisher", "FileRewriter", "TagWriter", "M3u8Exporter", "AlbumCoverPublisher", "TrashPurger",
-            "DownloadRunner", "InboxStabilityTracker", "BackupService", "ImportService", "EnrichmentEngine", "PublishJournal", "LibraryScanner"];
+            "AlbumRegroups", "DownloadRunner", "InboxStabilityTracker", "BackupService", "ImportService", "EnrichmentEngine", "PublishJournal", "LibraryScanner"];
         foreach (var writer in writers)
         {
             var owner = module.Types.Single(t => t.Name == writer);

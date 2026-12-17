@@ -112,6 +112,13 @@ public sealed class BackupService : IBackupService
 
     private const string BeforeRestoreName = "library.before-restore.db";
     private const long SpaceReserve = 16L * 1024 * 1024;
+    private const int SettleTries = 30;
+
+    /// <summary>
+    /// The pause between the looks whether the files have settled.
+    /// </summary>
+    internal TimeSpan SettlePause { get; set; } = TimeSpan.FromSeconds(2);
+
 
     private readonly LibraryDatabase _database;
     private readonly BackupKeys _keys;
@@ -422,7 +429,20 @@ public sealed class BackupService : IBackupService
 
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report(new BackupProgress(BackupStage.OpenPart, 0.1));
-            PartBuilder.TakeSnapshot(_database.Path, snapshotDb);
+            for (var tries = 1; !PartBuilder.TakeSettledSnapshot(_database.Path, snapshotDb); tries++)
+            {
+                // Files are changing places: the library of this moment is true only together with the journal of this phone, which no backup has.
+                if (tries == SettleTries)
+                {
+                    throw new IOException("Files are still changing places; the backup is made later.");
+                }
+
+                if (cancellationToken.WaitHandle.WaitOne(SettlePause))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
+
             _crash.Reach(CrashSteps.BackupSnapshotTaken);
             var counts = PartBuilder.BuildFromSnapshot(snapshotDb, TableClass.Open, openDb);
             var openSize = new FileInfo(openDb).Length;

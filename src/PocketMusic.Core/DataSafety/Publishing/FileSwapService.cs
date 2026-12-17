@@ -971,8 +971,10 @@ public sealed partial class FileSwapService
 
     private bool IsLibrary(string path) => path != LibraryRoot && CollectionPaths.IsInLibrary(path, LibraryRoot, checkLinks: false);
 
-    private string TrashPath(long fileId, string path) =>
-        Path.Combine(_storage.CollectionRoot, ".trash", "file-swap", fileId.ToString(System.Globalization.CultureInfo.InvariantCulture), Path.GetFileName(path));
+    private string TrashPath(long fileId, string path) => TrashPath(_storage.CollectionRoot, fileId, path);
+
+    internal static string TrashPath(string root, long fileId, string path) =>
+        Path.Combine(root, ".trash", "file-swap", fileId.ToString(System.Globalization.CultureInfo.InvariantCulture), Path.GetFileName(path));
 
     private static FileSwapResult Result(Swap row) =>
         new(row.Id, row.State, row.Error, row.ErrorPosition, AddedAsNew: row.AsNew && row.State == "done") { VerifierVersion = row.VerifierVersion };
@@ -999,7 +1001,7 @@ public sealed partial class FileSwapService
         SELECT id,parent_id,track_id,position,kind,state,expected_file_id,expected_sha256,expected_mtime,previous_path,
             trash_path,new_file_id,new_sha256,staging_path,target_path,undo_of,operation,grant_epoch,created_at,
             retired_at,previous_removed,discard_previous,notified,review_as_new,imported,error_code,error_position,media_scanned,added_track_id,dismissed,alignment_ms,candidate_cutoff_hz,candidate_transcode_confidence,verifier_version,
-            unattended,copy_decision,copy_evidence
+            unattended,copy_decision,copy_evidence,displaced
         FROM file_swap WHERE {predicate} ORDER BY position,id
         """, r => new Swap(r.GetInt64(0), r.GetInt64OrNull(1), r.GetInt64OrNull(2), r.IsDBNull(3) ? null : r.GetInt32(3),
             r.GetString(4), r.GetString(5), r.GetInt64OrNull(6) is { } file ? new(file, r.GetString(7)) : null,
@@ -1008,7 +1010,7 @@ public sealed partial class FileSwapService
             r.GetInt64(18), r.GetInt64OrNull(19), r.GetBoolean(20), r.GetBoolean(21), r.GetBoolean(22), r.GetBoolean(23),
             r.GetBoolean(24), r.GetStringOrNull(25), r.IsDBNull(26) ? null : r.GetInt32(26), r.GetInt32(27), r.GetInt64OrNull(28), r.GetBoolean(29), r.GetInt64OrNull(30),
             r.GetInt32OrNull(31) is { } hz ? new(hz, Enum.Parse<TranscodeConfidence>(r.GetString(32), ignoreCase: true)) : null, r.GetInt32OrNull(33),
-            r.GetBoolean(34), r.GetStringOrNull(35), r.GetStringOrNull(36)), parameters);
+            r.GetBoolean(34), r.GetStringOrNull(35), r.GetStringOrNull(36), r.GetBoolean(37)), parameters);
 
     private static long Insert(SqliteConnection c, long? parent, long? track, int? position, string kind, string state, long created,
         FileSwapVersion? expected = null, string? staging = null, string? hash = null, long? undo = null,
@@ -1037,5 +1039,5 @@ public sealed partial class FileSwapService
         FileSwapVersion? Expected, long? ExpectedMtime, string? PreviousPath, string? TrashPath, long? NewFile, string? NewSha,
         string? Staging, string? Target, long? UndoOf, string? Operation, long? Epoch, long Created, long? Retired,
         bool Removed, bool Discard, bool Notified, bool AsNew, bool Imported, string? Error, int? ErrorPosition, int MediaScanned, long? AddedTrack, bool Dismissed, long? AlignmentMs, BandObservation? CandidateBand, int? VerifierVersion,
-        bool Unattended, string? Decision, string? Evidence);
+        bool Unattended, string? Decision, string? Evidence, bool Displaced);
 }

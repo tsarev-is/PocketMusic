@@ -52,6 +52,11 @@ public enum BackgroundProcess
     /// Looks for a new version of yt-dlp.
     /// </summary>
     Extractor = 8,
+
+    /// <summary>
+    /// Tidies untidy names and replaces poor covers.
+    /// </summary>
+    Tidy = 9,
 }
 
 /// <summary>

@@ -3098,4 +3098,46 @@
   <data name="Background.Failed" xml:space="preserve"><value>“{0}”: did not work</value></data>
   <data name="Background.ExtractorHint" xml:space="preserve"><value>Once a day on Wi-Fi. Without a fresh version, downloads may stop working</value></data>
   <data name="Health.OthersStay" xml:space="preserve"><value>the other tracks stay as they are</value></data>
+  <data name="Health.Name.UntidyNames" xml:space="preserve"><value>Untidy names</value></data>
+  <data name="Health.Hint.UntidyNames" xml:space="preserve"><value>Numbers, artists or site names in the names</value></data>
+  <data name="Health.Name.AutoFixed" xml:space="preserve"><value>Fixed automatically</value></data>
+  <data name="Health.Hint.AutoFixed" xml:space="preserve"><value>Names, tags, covers and albums the app tidied itself</value></data>
+  <data name="Health.FixNames" xml:space="preserve"><value>Fix</value></data>
+  <data name="Health.FixAllNames" xml:space="preserve"><value>Fix all</value></data>
+  <data name="Health.KeepNames" xml:space="preserve"><value>Keep as is</value></data>
+  <data name="Health.Revert" xml:space="preserve"><value>Revert</value></data>
+  <data name="Health.AcceptAll" xml:space="preserve"><value>Accept all</value></data>
+  <data name="Health.WillBe" xml:space="preserve"><value>Will be: {0}</value></data>
+  <data name="Health.WillBeBy" xml:space="preserve"><value>Will be: {0} · {1}</value></data>
+  <data name="Health.WillChange" xml:space="preserve"><value>The tags will be tidied</value></data>
+  <data name="Health.WasTitle" xml:space="preserve"><value>Was: {0}</value></data>
+  <data name="Health.CoverSmall" xml:space="preserve"><value>The cover was too small</value></data>
+  <data name="Health.CoverVideo" xml:space="preserve"><value>The cover was a video frame</value></data>
+  <data name="Health.CoverMixed" xml:space="preserve"><value>The tracks had different covers</value></data>
+  <data name="Health.NamesFixed" xml:space="preserve"><value>Names fixed: {0}</value></data>
+  <data name="Health.NamesFixedPartly" xml:space="preserve"><value>Names fixed: {0} · {1} failed</value></data>
+  <data name="Health.NamesNotFixed" xml:space="preserve"><value>Couldn't fix the names. If the track is playing, try later</value></data>
+  <data name="Health.NamesFixing" xml:space="preserve"><value>Fixing names: {0} of {1}</value></data>
+  <data name="Health.Reverted" xml:space="preserve"><value>Put back as it was</value></data>
+  <data name="Health.RevertChanged" xml:space="preserve"><value>Changed since the fix: nothing was put back</value></data>
+  <data name="Health.KeptAsIs" xml:space="preserve"><value>Kept as is</value></data>
+  <data name="Health.AcceptedAll" xml:space="preserve"><value>Fixes accepted</value></data>
+  <data name="Health.Name.ScatteredAlbums" xml:space="preserve"><value>Scattered albums</value></data>
+  <data name="Health.Hint.ScatteredAlbums" xml:space="preserve"><value>Tracks that fit several editions: choose one</value></data>
+  <data name="Health.EditionsFit" xml:space="preserve"><value>Several editions fit</value></data>
+  <data name="Health.ChooseEdition" xml:space="preserve"><value>Choose the edition</value></data>
+  <data name="Health.WhichEdition" xml:space="preserve"><value>Which edition is it?</value></data>
+  <data name="Health.ThisEdition" xml:space="preserve"><value>This edition</value></data>
+  <data name="Health.EditionOn" xml:space="preserve"><value>chosen</value></data>
+  <data name="Health.EditionOff" xml:space="preserve"><value>not chosen</value></data>
+  <data name="Health.EditionDiscs" xml:space="preserve"><value>Discs: {0}</value></data>
+  <data name="Health.EditionHas" xml:space="preserve"><value>you have {0} of {1}</value></data>
+  <data name="Health.GatherAlbum" xml:space="preserve"><value>Gather the album</value></data>
+  <data name="Health.AlbumGathering" xml:space="preserve"><value>Gathering the album</value></data>
+  <data name="Health.AlbumGathered" xml:space="preserve"><value>The album is gathered</value></data>
+  <data name="Health.AlbumWaits" xml:space="preserve"><value>The album will be gathered when its files are free</value></data>
+  <data name="Health.RevertBusy" xml:space="preserve"><value>A file is in use: try again when the track ends</value></data>
+  <data name="Health.Gathered" xml:space="preserve"><value>Gathered from scattered tracks: {0} of {1}</value></data>
+  <data name="Background.Tidy" xml:space="preserve"><value>Tidy names and covers</value></data>
+  <data name="Background.TidyHint" xml:space="preserve"><value>On Wi-Fi: removes numbers, repeated artists and site names from track names, also in the tags and the name of the file, replaces poor album covers and gathers scattered tracks into albums and folders. Where it can, it recognizes the track by sound. Every fix can be reverted in Library health</value></data>
 </root>

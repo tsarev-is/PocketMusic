@@ -52,7 +52,8 @@ public sealed partial class FileSwapService
     /// <returns>
     /// The bytes.
     /// </returns>
-    internal static long PreviousBytes(SqliteConnection c, IReadOnlyCollection<long> except) => c.Scalar<long>(TrashBytes) + c.Scalar<long>("""
+    internal static long PreviousBytes(SqliteConnection c, IReadOnlyCollection<long> except) => c.Scalar<long>(TrashBytes)
+        + c.Scalar<long>("SELECT coalesce(sum(f.size),0) FROM displaced_file d JOIN file f ON f.id=d.file_id") + c.Scalar<long>("""
         SELECT coalesce(sum(f.size),0) FROM file f WHERE f.id IN (
             SELECT s.expected_file_id FROM file_swap s JOIN file x ON x.id=s.expected_file_id
             WHERE s.track_id IS NOT NULL AND s.undo_of IS NULL AND s.previous_removed=0 AND s.discard_previous=0 AND x.path IS NOT s.trash_path
@@ -94,8 +95,21 @@ public sealed partial class FileSwapService
             token.ThrowIfCancellationRequested();
             try
             {
+                // The owner may delete a copy at any time. Time alone deletes an original only when the file that took its place was read and is
+                // whole: otherwise it may be the last copy with that sound.
+                var active = limit is not null && row.Displaced ? await InspectActiveAsync(row, token).ConfigureAwait(false) : null;
+                if (active is { Kept: true })
+                {
+                    _log.LogInformation($"The original {row.Id} stays: the file that took its place is missing or is another one.");
+                    continue;
+                }
+
                 var intact = await InspectTrashCopyAsync(row, token).ConfigureAwait(false);
-                var purged = await _writer.ExecuteAsync(c => PurgeCopy(c, row, intact)).ConfigureAwait(false);
+                var purged = await _writer.ExecuteAsync(c =>
+                {
+                    if (active?.File is { } file && (_files.GetStamp(file.Path) != active.Stamp || ActiveOf(c, row).File != file)) return false;
+                    return PurgeCopy(c, row, intact);
+                }).ConfigureAwait(false);
                 if (purged) deleted++;
                 if (!purged) failed++;
             }
@@ -119,6 +133,40 @@ public sealed partial class FileSwapService
         if (file is null || file.Path != row.TrashPath || _files.GetStamp(file.Path) is not { } stamp) return null;
         return Valid(file.Path, row.Expected!.Sha256) && _files.GetStamp(file.Path) == stamp ? stamp : null;
     }
+
+    // What the track of an original plays now, and the hash the app recorded for it: of the file that took the place of the original, or of the one that
+    // replaced that file. No file: the track is gone for good.
+    private static (FileRow? File, string? Sha, bool Deleted) ActiveOf(SqliteConnection c, Swap row)
+    {
+        if (c.Scalar<string>("SELECT state FROM track WHERE id=@track", ("@track", row.TrackId)) is null or "deleted") return (null, null, true);
+        var file = c.Query("""
+            SELECT f.id,f.path,f.sha256,f.size,f.mtime FROM track_file tf JOIN file f ON f.id=tf.file_id
+            WHERE tf.track_id=@track AND tf.is_primary=1 AND f.publish_state='published'
+            """, MapFile, ("@track", row.TrackId)).SingleOrDefault();
+        var sha = file is null ? null : file.Id == row.NewFile ? row.NewSha : c.Scalar<string>("""
+            SELECT new_sha256 FROM file_swap WHERE track_id=@track AND new_file_id=@file AND state IN ('switched','retired','done') ORDER BY id DESC LIMIT 1
+            """, ("@track", row.TrackId), ("@file", file.Id));
+        return (file, sha, false);
+    }
+
+    private async Task<Active> InspectActiveAsync(Swap row, CancellationToken token)
+    {
+        var (file, sha, gone) = await _writer.Database.ReadAsync(c => ActiveOf(c, row), token).ConfigureAwait(false);
+        if (gone) return new(false, null, null);
+        if (file is null || sha is null || _files.GetStamp(file.Path) is not { } stamp || !Valid(file.Path, sha) || _files.GetStamp(file.Path) != stamp)
+            return new(true, null, null);
+        return new(false, file, stamp);
+    }
+
+    // Whether the file that took the place of an original is missing or is another one. inspectFiles: it is read, not only looked up.
+    private bool IsActiveLost(SqliteConnection c, Swap row, bool inspectFiles)
+    {
+        var (file, sha, gone) = ActiveOf(c, row);
+        return !gone && (file is null || sha is null || (file.Sha ?? sha) != sha || inspectFiles && !Valid(file.Path, sha));
+    }
+
+    // Kept: the file could not be verified, so the original is not deleted.
+    private sealed record Active(bool Kept, FileRow? File, FileStamp? Stamp);
 
     private bool PurgeCopy(SqliteConnection c, Swap row, FileStamp? intact)
     {

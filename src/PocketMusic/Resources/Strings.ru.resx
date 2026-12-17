@@ -3130,4 +3130,46 @@
   <data name="Background.Failed" xml:space="preserve"><value>„{0}“: не получилось</value></data>
   <data name="Background.ExtractorHint" xml:space="preserve"><value>Раз в сутки по Wi-Fi. Без свежей версии загрузки могут перестать работать</value></data>
   <data name="Health.OthersStay" xml:space="preserve"><value>остальные треки не изменятся</value></data>
+  <data name="Health.Name.UntidyNames" xml:space="preserve"><value>Неаккуратные названия</value></data>
+  <data name="Health.Hint.UntidyNames" xml:space="preserve"><value>Номера, исполнители или сайты в названиях</value></data>
+  <data name="Health.Name.AutoFixed" xml:space="preserve"><value>Исправлено автоматически</value></data>
+  <data name="Health.Hint.AutoFixed" xml:space="preserve"><value>Названия, теги, обложки и альбомы, которые приложение исправило само</value></data>
+  <data name="Health.FixNames" xml:space="preserve"><value>Исправить</value></data>
+  <data name="Health.FixAllNames" xml:space="preserve"><value>Исправить все</value></data>
+  <data name="Health.KeepNames" xml:space="preserve"><value>Оставить как есть</value></data>
+  <data name="Health.Revert" xml:space="preserve"><value>Вернуть как было</value></data>
+  <data name="Health.AcceptAll" xml:space="preserve"><value>Принять все</value></data>
+  <data name="Health.WillBe" xml:space="preserve"><value>Станет: {0}</value></data>
+  <data name="Health.WillBeBy" xml:space="preserve"><value>Станет: {0} · {1}</value></data>
+  <data name="Health.WillChange" xml:space="preserve"><value>Теги станут аккуратнее</value></data>
+  <data name="Health.WasTitle" xml:space="preserve"><value>Было: {0}</value></data>
+  <data name="Health.CoverSmall" xml:space="preserve"><value>Обложка была слишком маленькой</value></data>
+  <data name="Health.CoverVideo" xml:space="preserve"><value>Обложка была кадром из видео</value></data>
+  <data name="Health.CoverMixed" xml:space="preserve"><value>У треков были разные обложки</value></data>
+  <data name="Health.NamesFixed" xml:space="preserve"><value>Названия исправлены: {0}</value></data>
+  <data name="Health.NamesFixedPartly" xml:space="preserve"><value>Названия исправлены: {0} · {1} не удалось</value></data>
+  <data name="Health.NamesNotFixed" xml:space="preserve"><value>Не удалось исправить названия. Если трек играет, попробуйте позже</value></data>
+  <data name="Health.NamesFixing" xml:space="preserve"><value>Исправляем названия: {0} из {1}</value></data>
+  <data name="Health.Reverted" xml:space="preserve"><value>Возвращено как было</value></data>
+  <data name="Health.RevertChanged" xml:space="preserve"><value>После исправления здесь уже что-то менялось: ничего не возвращено</value></data>
+  <data name="Health.KeptAsIs" xml:space="preserve"><value>Оставлено как есть</value></data>
+  <data name="Health.AcceptedAll" xml:space="preserve"><value>Исправления приняты</value></data>
+  <data name="Health.Name.ScatteredAlbums" xml:space="preserve"><value>Несобранные альбомы</value></data>
+  <data name="Health.Hint.ScatteredAlbums" xml:space="preserve"><value>Треки подходят к нескольким изданиям: выберите нужное</value></data>
+  <data name="Health.EditionsFit" xml:space="preserve"><value>Подходит несколько изданий</value></data>
+  <data name="Health.ChooseEdition" xml:space="preserve"><value>Выбрать издание</value></data>
+  <data name="Health.WhichEdition" xml:space="preserve"><value>Какое это издание?</value></data>
+  <data name="Health.ThisEdition" xml:space="preserve"><value>Это издание</value></data>
+  <data name="Health.EditionOn" xml:space="preserve"><value>выбрано</value></data>
+  <data name="Health.EditionOff" xml:space="preserve"><value>не выбрано</value></data>
+  <data name="Health.EditionDiscs" xml:space="preserve"><value>Дисков: {0}</value></data>
+  <data name="Health.EditionHas" xml:space="preserve"><value>есть {0} из {1}</value></data>
+  <data name="Health.GatherAlbum" xml:space="preserve"><value>Собрать альбом</value></data>
+  <data name="Health.AlbumGathering" xml:space="preserve"><value>Собираем альбом</value></data>
+  <data name="Health.AlbumGathered" xml:space="preserve"><value>Альбом собран</value></data>
+  <data name="Health.AlbumWaits" xml:space="preserve"><value>Альбом соберётся, когда его файлы освободятся</value></data>
+  <data name="Health.RevertBusy" xml:space="preserve"><value>Файл занят: попробуйте, когда трек закончится</value></data>
+  <data name="Health.Gathered" xml:space="preserve"><value>Собран из разбросанных треков: {0} из {1}</value></data>
+  <data name="Background.Tidy" xml:space="preserve"><value>Исправлять названия и обложки</value></data>
+  <data name="Background.TidyHint" xml:space="preserve"><value>По Wi-Fi: убирает из названий треков номера, повтор исполнителя и названия сайтов, в том числе в тегах и имени файла, заменяет плохие обложки альбомов и собирает разбросанные треки в альбомы и папки. Где можно, узнаёт трек по звуку. Любое исправление можно вернуть в «Здоровье библиотеки»</value></data>
 </root>

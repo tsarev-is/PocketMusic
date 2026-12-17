@@ -190,7 +190,7 @@ public sealed class RecognizeTests
 
         public LookupResult Answer { get; set; } = new("unrecognized", null);
 
-        public Task<LookupResult> LookupAsync(string fingerprint, long durationMs, string? userKey, CancellationToken token)
+        public Task<LookupResult> LookupAsync(string fingerprint, long durationMs, string? userKey, CancellationToken token, OutboundIntent? intent = null)
         {
             Asked.Add(fingerprint);
             return Task.FromResult(Answer);

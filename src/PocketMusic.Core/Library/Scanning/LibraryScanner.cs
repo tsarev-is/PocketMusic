@@ -895,13 +895,13 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 }
             }
 
-            if (TryHash(file.Path) is { } sha)
+            try
             {
-                await _writer.ExecuteAsync(
-                    c => c.Execute(
-                        "UPDATE file SET sha256 = @s WHERE id = @id AND size = @size AND mtime = @mtime",
-                        ("@s", sha), ("@id", file.Id), ("@size", file.Size), ("@mtime", file.Mtime)),
-                    cancellationToken).ConfigureAwait(false);
+                await ScannedBytes.NameAsync(_writer, _events, _files, _tags, _time, file.Id, file.Path, new FileStamp(file.Size, file.Mtime), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogDebug(exception, "Hashing failed, the hash stays empty: {Path}", file.Path);
             }
 
             _progress.Report(new ScanProgressState(ScanPhase.Hashing, ++done, pending.Count, isFirstScan));

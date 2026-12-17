@@ -287,6 +287,7 @@ public sealed class TagReader
             TrackNumber = track.TrackNumber is > 0 and var t ? t : null,
             DiscNumber = track.DiscNumber is > 0 and var dn ? dn : null,
             DiscTotal = track.DiscTotal is > 0 and var dt ? dt : null,
+            TrackTotal = track.TrackTotal is > 0 and var tt ? tt : null,
             Year = track.Year is > 0 and var year ? year : null,
             Date = date,
             IsCompilation = compilation is "1" or "true" or "True" or "TRUE",

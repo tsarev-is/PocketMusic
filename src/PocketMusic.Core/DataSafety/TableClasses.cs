@@ -158,6 +158,17 @@ public static class TableClasses
         ["album_replacement"] = TableClass.Excluded,
         ["import_hold"] = TableClass.Excluded,
         ["legacy_tags_fix"] = TableClass.Excluded,
+        // What the owner decided about names, covers and albums («Изменить теги», «Оставить как есть», «Вернуть как было») goes with the library: no
+        // automatic work touches these files after a restore either. The fixes themselves, their undo and the journals are filtered out below. What the owner
+        // wrote and no file has yet goes along with its pictures (OwnerEditBackup).
+        ["owner_edit"] = TableClass.Open,
+        ["tidy_name"] = TableClass.Open,
+        ["tidy_cover"] = TableClass.Open,
+        ["album_change"] = TableClass.Open,
+        ["album_change_member"] = TableClass.Open,
+        ["album_cohort"] = TableClass.Excluded,
+        // An original on its way to the previous copies: without its row nobody would know the hidden file it waits in.
+        ["displaced_file"] = TableClass.Open,
         // Legacy 0.4.0 tables, dropped by migration 0040. Classify them before migrating old backups.
         ["telegram_feed_item"] = TableClass.Excluded,
         ["telegram_feed_state"] = TableClass.Excluded,
@@ -254,7 +265,7 @@ public static class TableClasses
     /// </summary>
     public static IReadOnlyList<RowFilter> OpenFilters { get; } =
     [
-        new("file", "publish_state <> 'publishing'"),
+        new("file", "publish_state <> 'publishing' OR id IN (SELECT file_id FROM displaced_file)"),
         new("file_analysis", "file_id IN (SELECT id FROM file)"),
         new("track_transition", "file_id IN (SELECT id FROM file)"),
         new("lyrics_offset", "file_id IN (SELECT id FROM file)"),
@@ -273,6 +284,11 @@ public static class TableClasses
         new("release_language", "mbid IN (SELECT mbid FROM release WHERE mbid IS NOT NULL)"),
         new("transfer_batch", "state = 'applied'"),
         new("radio_station", "favorite_pos IS NOT NULL"),
+        new("owner_edit", "file_id IN (SELECT id FROM file)"),
+        new("tidy_name", "(state IN ('kept', 'undone') OR undo_pending = 1) AND file_id IN (SELECT id FROM file)"),
+        new("tidy_cover", "state = 'undone' AND release_id IN (SELECT id FROM release)"),
+        new("album_change", "coalesce(decision, '') IN ('kept', 'undone') AND undo_of IS NULL AND state IN ('done', 'cancelled')"),
+        new("album_change_member", "change_id IN (SELECT id FROM album_change) AND file_id IN (SELECT id FROM file)"),
     ];
 
     /// <summary>

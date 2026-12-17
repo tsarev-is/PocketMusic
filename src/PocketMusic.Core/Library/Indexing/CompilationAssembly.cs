@@ -119,7 +119,7 @@ internal static class CompilationAssembly
                 ("@dc", Math.Max(1, member.Disc ?? 1)), ("@date", YearText(member.Year)), ("@r", target));
         }
 
-        FollowResumePoints(c, moves);
+        FollowResumePoints(c, moves.Select(m => (m.Member.TrackId, m.Member.ReleaseId, m.Target)).ToList());
         var sources = moves.Where(m => m.Member.ReleaseId is not null)
             .GroupBy(m => m.Member.ReleaseId!.Value)
             .OrderBy(g => g.Key)
@@ -555,7 +555,7 @@ internal static class CompilationAssembly
     /// the album: the target takes the group when it has none; otherwise the reactions move to the target's group, unless another
     /// album still shares the source group.
     /// </summary>
-    private static void PassReleaseGroup(SqliteConnection c, long sourceId, long targetId)
+    internal static void PassReleaseGroup(SqliteConnection c, long sourceId, long targetId)
     {
         var from = c.Scalar<long?>("SELECT release_group_id FROM release WHERE id = @r", ("@r", sourceId));
         if (from is not { } fromGroup)
@@ -582,15 +582,15 @@ internal static class CompilationAssembly
     /// Points the «Продолжить» positions of the albums the moves touch at the albums their tracks are in now, all at once: each album
     /// ends with the newest position whose track is in it.
     /// </summary>
-    private static void FollowResumePoints(SqliteConnection c, IReadOnlyList<(Member Member, long Target)> moves)
+    internal static void FollowResumePoints(SqliteConnection c, IReadOnlyList<(long Track, long? From, long Target)> moves)
     {
         if (c.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'resume_point'") == 0)
         {
             return;
         }
 
-        var moved = moves.ToDictionary(m => m.Member.TrackId, m => m.Target);
-        var releases = moves.Select(m => m.Target).Concat(moves.Where(m => m.Member.ReleaseId is not null).Select(m => m.Member.ReleaseId!.Value))
+        var moved = moves.ToDictionary(m => m.Track, m => m.Target);
+        var releases = moves.Select(m => m.Target).Concat(moves.Where(m => m.From is not null).Select(m => m.From!.Value))
             .Distinct().ToList();
         var (trackList, trackParameters) = Sql.InList(moved.Keys.ToList(), "t");
         var (releaseList, releaseParameters) = Sql.InList(releases, "r");

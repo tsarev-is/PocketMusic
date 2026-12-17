@@ -609,8 +609,17 @@ public sealed class DownloadRepairTests
         // As the earlier version left it: its same-path replacement of the damaged copy ended at this step.
         var part = PublishJob.PartPathOf(published.TargetPath!);
         File.Copy(staged, part);
-        h.Safety.Files.Replacements = new ReplacementJournal(h.Safety.Directories.NoBackupDirectory, new ThrowingCrashPoint(step));
-        Assert.Throws<SimulatedCrash>(() => h.Safety.Files.Replace(part, published.TargetPath!));
+        EarlierReplacement.Write(h.Safety.Directories.NoBackupDirectory, step == "replace-renamed" ? EarlierReplacement.Removed : EarlierReplacement.Ready,
+            part, published.TargetPath!, repairedHash, damagedHash);
+        if (step != "replace-ready")
+        {
+            File.Delete(published.TargetPath!);
+        }
+
+        if (step == "replace-renamed")
+        {
+            File.Move(part, published.TargetPath!);
+        }
 
         var recovery = new ReplacementJournal(h.Safety.Directories.NoBackupDirectory, new NoCrashPoint());
         h.Safety.Files.Replacements = recovery;
@@ -656,6 +665,15 @@ public sealed class DownloadRepairTests
         Assert.That(queued.State, Is.EqualTo(DownloadState.Queued));
 
         await h.Library.Writer.MigrateAsync(new MigrationRunner());
+
+        // Later migrations, which this library already has, added these columns to the table that was dropped above.
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("""
+            ALTER TABLE file_swap ADD COLUMN copy_decision TEXT;
+            ALTER TABLE file_swap ADD COLUMN copy_reason TEXT;
+            ALTER TABLE file_swap ADD COLUMN copy_evidence TEXT;
+            ALTER TABLE file_swap ADD COLUMN unattended INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE file_swap ADD COLUMN displaced INTEGER NOT NULL DEFAULT 0;
+            """));
         h.BuildRunner();
         h.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
         await h.RunAsync();

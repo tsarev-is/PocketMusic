@@ -31,6 +31,7 @@ public sealed partial class FileSwapService
             if (active is not null) return Result(active);
             var check = CheckUndo(c, id, inspectFiles: true);
             if (check.State != "available" || original is null) return check;
+            if (original.Displaced && IsActiveLost(c, original, inspectFiles: true)) return new FileSwapResult(id, "beside");
 
             var now = Now();
             long? parent = original.TrackId is null
@@ -45,6 +46,7 @@ public sealed partial class FileSwapService
             }
             return new FileSwapResult(parent ?? child, "pending");
         }, token).ConfigureAwait(false);
+        if (inverse.State == "beside") return await RestoreBesideAsync(id, token).ConfigureAwait(false);
         if (inverse.State != "pending") return inverse;
         _crash.Reach("file-swap-recorded");
         return await ContinueAsync(inverse.Id, token).ConfigureAwait(false);
@@ -65,6 +67,58 @@ public sealed partial class FileSwapService
     /// </returns>
     internal bool Restorable(SqliteConnection c, long id) => CheckUndo(c, id, inspectFiles: false) is not { State: "unavailable", Reason: Removed or Changed };
 
+    private static bool IsActive(SqliteConnection c, long track) => c.Scalar<string>("SELECT state FROM track WHERE id=@track", ("@track", track)) == "active";
+
+    // Gives an original back when the file that took its place is missing or is another one: a verified copy goes to a free name, the track plays it,
+    // and whatever is at the former place stays there for the scanner. The stored copy goes last, in the same way as after any undo.
+    private async Task<FileSwapResult> RestoreBesideAsync(long id, CancellationToken token)
+    {
+        var restored = await _scan.RunAsync(async () =>
+        {
+            EnsureAccess();
+            var (row, stored, target) = await _writer.Database.ReadAsync(c =>
+            {
+                var found = Read(c, "id=@id", ("@id", id)).Single();
+                var former = ActiveOf(c, found).File;
+                var free = !_files.FileExists(found.PreviousPath!) && !Taken(c, found.PreviousPath!, exceptFile: former?.Id ?? found.NewFile ?? 0);
+                return (found, FileOf(c, found.Expected!.FileId), free ? found.PreviousPath! : AvailablePath(c, found.PreviousPath!, Path.GetExtension(found.PreviousPath!)));
+            }, token).ConfigureAwait(false);
+            var sha = row.Expected!.Sha256;
+            if (stored is null || stored.Path != row.TrashPath || !Valid(stored.Path, sha)) return new FileSwapResult(id, "unavailable", Removed);
+            _files.CreateDirectory(Path.GetDirectoryName(target)!);
+            var part = HiddenName.Beside(target, ".pocketmusic.part");
+            _files.CopyNew(stored.Path, part, static () => { }, token);
+            _crash.Reach("file-swap-copied");
+            _files.Move(part, target);
+            _crash.Reach("file-swap-renamed");
+            if (_files.GetStamp(target) is not { } stamp || !Valid(target, sha) || _files.GetStamp(target) != stamp)
+                throw new IOException("The restored original did not match its saved digest.");
+            return await _writer.ExecuteAsync(c =>
+            {
+                var current = Read(c, "id=@id", ("@id", id)).Single();
+                if (current.Removed || !IsActive(c, row.TrackId!.Value) || _files.GetStamp(target) != stamp) return new FileSwapResult(id, "unavailable", Changed);
+                var now = Now();
+                // The library forgets the former file: what is at its path now, if anything, is read as a file of its own.
+                var former = c.Scalar<long?>("SELECT file_id FROM track_file WHERE track_id=@track AND is_primary=1", ("@track", row.TrackId));
+                c.Execute("""
+                    DELETE FROM track_file WHERE track_id=@track AND file_id=@former;
+                    DELETE FROM file WHERE id=@former AND NOT EXISTS (SELECT 1 FROM track_file WHERE file_id=@former);
+                    """, ("@track", row.TrackId), ("@former", former));
+                c.Execute("""
+                    UPDATE file SET path=@path,size=@size,mtime=0,publish_state='published',missing_since=NULL WHERE id=@file;
+                    UPDATE track_file SET is_primary=0 WHERE track_id=@track AND is_primary=1;
+                    INSERT INTO track_file (track_id,file_id,is_primary) VALUES (@track,@file,1) ON CONFLICT (track_id,file_id) DO UPDATE SET is_primary=1;
+                    UPDATE file_swap SET previous_removed=1 WHERE id=@undo;
+                    """, ("@path", target), ("@size", stamp.Size), ("@file", row.Expected.FileId), ("@track", row.TrackId), ("@undo", id));
+                var undo = Insert(c, null, row.TrackId, 1, "manual", "retired", now, new(current.NewFile!.Value, current.NewSha!), hash: sha, undo: id, newFile: row.Expected.FileId);
+                c.Execute("UPDATE file_swap SET previous_path=@old,target_path=@target,retired_at=@now,previous_removed=1 WHERE id=@id",
+                    ("@old", row.PreviousPath), ("@target", target), ("@now", now), ("@id", undo));
+                return new FileSwapResult(undo, "retired");
+            }, CancellationToken.None).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+        return restored.State == "retired" ? await ContinueAsync(restored.Id, token).ConfigureAwait(false) : restored;
+    }
+
     private FileSwapResult CheckUndo(SqliteConnection c, long id, bool inspectFiles)
     {
         var original = Read(c, "id=@id", ("@id", id)).SingleOrDefault();
@@ -78,6 +132,13 @@ public sealed partial class FileSwapService
             var old = FileOf(c, row.Expected!.FileId);
             if (row.Removed || row.Discard || old is null || old.Sha != row.Expected.Sha256)
                 return new(id, "unavailable", Removed, position);
+            if (row.Displaced && IsActive(c, row.TrackId!.Value) && IsActiveLost(c, row, inspectFiles))
+            {
+                // There is no file of the app to take the place back from: the original goes to a free name, and nothing is replaced.
+                if (inspectFiles && !Valid(old.Path, row.Expected.Sha256)) return new(id, "unavailable", Removed, position);
+                continue;
+            }
+
             var current = Primary(c, row.TrackId!.Value);
             if (current is null || current.Id != row.NewFile || current.Sha != row.NewSha
                 || inspectFiles && !Valid(current.Path, row.NewSha!))

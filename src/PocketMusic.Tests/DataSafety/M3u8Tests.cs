@@ -64,9 +64,10 @@ public sealed class M3u8Tests
     }
 
     [TestCase("replace-ready")]
-    [TestCase("replace-deleted")]
-    [TestCase("original-removed")]
+    [TestCase("original-renamed")]
     [TestCase("replace-renamed")]
+    [TestCase("replace-verified")]
+    [TestCase("backup-deleted")]
     public async Task RestartFinishesAnInterruptedPlaylistExport(string step)
     {
         await using var fixture = await BackupFixture.CreateAsync(tracks: 3);
@@ -82,7 +83,7 @@ public sealed class M3u8Tests
         var recovered = files.Replacements.Recover(files);
         await fixture.Playlists.RecoverAsync(library.CollectionRoot, recovered);
         Assert.That(File.ReadAllText(path), Is.EqualTo(expected));
-        Assert.That(files.EnumerateFiles(fixture.PlaylistsDirectory).Any(f => f.EndsWith(".tmp")), Is.False);
+        Assert.That(files.EnumerateFiles(fixture.PlaylistsDirectory).Where(f => Path.GetFileName(f).StartsWith('.')), Is.Empty);
     }
 
     [Test]

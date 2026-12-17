@@ -82,6 +82,7 @@ public sealed class EnrichmentTests
     {
         var (fileId, _, path) = await ImportKarmaPoliceAsync();
         new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording, ReleaseMbid = MusicBrainzAnswers.OkComputerRelease });
+        await _rig.Library.ScanAsync();
 
         await _rig.Engine.EnrichAsync(fileId, default);
 
@@ -89,6 +90,51 @@ public sealed class EnrichmentTests
         Assert.That(_rig.Network.Requests.Select(r => r.Uri.AbsolutePath), Does.Not.Contain("/ws/2/recording"), "no search");
         Assert.That(_rig.Network.Requests.Select(r => r.Uri.AbsolutePath), Does.Contain("/ws/2/recording/" + MusicBrainzAnswers.KarmaPoliceRecording));
         Assert.That(_rig.TagsOf(PathOf(fileId)).Album, Is.EqualTo("OK Computer"));
+    }
+
+    [Test]
+    public async Task TheEditionOfAFileThatWasReplacedWhileItWasLookedUpIsNotUsed()
+    {
+        var (fileId, _, path) = await ImportKarmaPoliceAsync();
+        var came = default(string);
+        _rig.Network.Json(_ =>
+        {
+            if (came is null)
+            {
+                var time = File.GetLastWriteTimeUtc(path);
+                var bytes = File.ReadAllBytes(path);
+                bytes[^200] ^= 0xFF;
+                File.WriteAllBytes(path, bytes);
+                File.SetLastWriteTimeUtc(path, time);
+                came = _rig.Files.ComputeSha256(path);
+            }
+
+            return false;
+        }, "{}");
+
+        await _rig.Engine.EnrichAsync(fileId, default);
+
+        Assert.That(came, Is.Not.Null);
+        Assert.That((PathOf(fileId), _rig.Files.ComputeSha256(path), OutcomeOf(fileId)), Is.EqualTo((path, came, "pending")), "the file that came is looked up by itself");
+    }
+
+    // MusicBrainz calls the song «Karma Police»; which version of it the file is, the tags say.
+    [TestCase("karma police (Remastered 2009)", "Karma Police (Remastered 2009)")]
+    [TestCase("karma police [Explicit]", "Karma Police [Explicit]")]
+    [TestCase("06 - karma police", "Karma Police")]
+    [TestCase("karma police (Official Video)", "Karma Police")]
+    [TestCase("karma police (film)", "karma police (film)")]
+    public async Task Found_TheVersionInTheTitleStays(string title, string expected)
+    {
+        var (fileId, trackId, path) = await ImportKarmaPoliceAsync(title: title);
+        new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording, ReleaseMbid = MusicBrainzAnswers.OkComputerRelease });
+        await _rig.Library.ScanAsync();
+
+        await _rig.Engine.EnrichAsync(fileId, default);
+
+        Assert.That(OutcomeOf(fileId), Is.EqualTo("found"));
+        Assert.That((_rig.TagsOf(PathOf(fileId)).Title, _rig.TagsOf(PathOf(fileId)).Album), Is.EqualTo((expected, "OK Computer")));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT r.title FROM track t JOIN recording r ON r.id = t.recording_id WHERE t.id = @t", ("@t", trackId))), Is.EqualTo(expected));
     }
 
     [Test]
@@ -236,6 +282,7 @@ public sealed class EnrichmentTests
     {
         var imported = await _rig.ImportAsync("Karma Police", "Some Other Band", "Other", 2001);
         new TagWriter(_rig.Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()).Write(imported.Path, new TagEdit { RecordingMbid = MusicBrainzAnswers.KarmaPoliceRecording });
+        await _rig.Library.ScanAsync();
         _rig.Network.WithKarmaPolice(_rig.DurationOf(imported.Path));
         _rig.Network.Json(u => u.AbsolutePath == "/ws/2/recording" && u.Query.Contains("query=", StringComparison.Ordinal), """{"recordings":[]}""");
         var before = _rig.TagsOf(imported.Path).Digest();
@@ -281,6 +328,9 @@ public sealed class EnrichmentTests
         await _rig.RunPortionAsync();
         Assert.That(_rig.Network.MusicBrainzCalls, Is.EqualTo(asked));
         Assert.That(OutcomeOf(fileId), Is.EqualTo("kept"));
+        Assert.That(_rig.Library.Count("SELECT count(*) FROM owner_edit"), Is.EqualTo(1), "the decision is kept apart from the work of this phone");
+        Assert.That(await _rig.Store.RequeueFileAsync(fileId));
+        Assert.That(_rig.Library.Count("SELECT count(*) FROM owner_edit"), Is.Zero);
     }
 
     [Test]

@@ -229,7 +229,9 @@ public sealed partial class FileSwapService
         // A previous copy still in the library (shared, held by the player, or moved there by the owner and kept under its
         // file ID by the scanner) is linked back where it is now; its bytes are verified before the switch.
         if (file.Path == path || file.Path != original.TrashPath && IsLibrary(file.Path)) return file.Path;
-        return Taken(c, path, row.Id, file.Id, row.ParentId) || (_files.FileExists(path) && !Valid(path, row.NewSha!)) ? null : path;
+        if (!Taken(c, path, row.Id, file.Id, row.ParentId) && (!_files.FileExists(path) || Valid(path, row.NewSha!))) return path;
+        // The original of a file that only got other tags: that file stands at its path still, so it comes back beside it.
+        return original.Displaced ? AvailablePath(c, path, Path.GetExtension(path)) : null;
     }
 
     private string AvailablePath(SqliteConnection c, string oldPath, string extension)
@@ -252,7 +254,7 @@ public sealed partial class FileSwapService
     internal static bool ReservesPath(SqliteConnection c, string path) => c.Scalar<long>("""
         SELECT EXISTS(SELECT 1 FROM file_swap WHERE
             (target_path=@path AND state IN ('pending','cancelled'))
-            OR (previous_path=@path AND previous_removed=0 AND state IN ('switched','retired','done')))
+            OR (previous_path=@path AND previous_removed=0 AND displaced=0 AND state IN ('switched','retired','done')))
         """, ("@path", path)) != 0;
 
     private static bool Taken(SqliteConnection c, string path, long exceptSwap = 0, long exceptFile = 0, long? parent = null) =>
@@ -329,7 +331,8 @@ public sealed partial class FileSwapService
             var stamp = facts.TargetStamp!.Value;
             var newFile = member.NewFile ?? IndexCandidate(c, member, facts, stamp);
             if (member.UndoOf is not null)
-                c.Execute("UPDATE file SET path=@path,size=@size,mtime=@mtime,publish_state='published',missing_since=NULL WHERE id=@id",
+                // A file whose tags the library does not know is read by the next scan.
+                c.Execute("UPDATE file SET path=@path,size=@size,mtime=CASE WHEN tag_digest IS NULL THEN 0 ELSE @mtime END,publish_state='published',missing_since=NULL WHERE id=@id",
                     ("@path", member.Target), ("@size", stamp.Size), ("@mtime", stamp.MtimeMs), ("@id", newFile));
 
             c.Execute("""

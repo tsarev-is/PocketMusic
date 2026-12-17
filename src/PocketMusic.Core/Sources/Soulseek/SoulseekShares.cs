@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Platform;
 using Soulseek;
 using PeerDirectory = Soulseek.Directory;
@@ -13,11 +14,14 @@ public sealed record SoulseekShareSummary(int Files, long Bytes);
 internal sealed record SoulseekShareFile(string VirtualPath, string LocalPath, long Size, Func<Stream> Open);
 
 internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess storage, IPublishFileSystem files,
-    INetworkStatus network, ILogger<SoulseekShares> logger)
+    INetworkStatus network, ILogger<SoulseekShares> logger) : IUploadingFiles
 {
     private const string Root = "Library\\";
     private readonly object _sync = new();
     private readonly List<Upload> _uploads = [];
+    private readonly List<Hold> _holds = [];
+    private readonly Dictionary<string, long> _outdated = new(StringComparer.Ordinal);
+    private long _changes;
     private TaskCompletionSource _slotsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IReadOnlyDictionary<string, SoulseekShareFile> _index = new Dictionary<string, SoulseekShareFile>();
     private IReadOnlyCollection<string>? _phrases;
@@ -25,7 +29,90 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
     private CancellationTokenSource? _active;
     private int _slots = 2;
 
-    internal event Action? TransferEnded;
+    /// <inheritdoc />
+    public event Action? TransferEnded;
+
+    /// <inheritdoc />
+    public bool IsUploading(string path)
+    {
+        lock (_sync)
+            return _uploads.Any(u => u.LocalPath == path);
+    }
+
+    /// <inheritdoc/>
+    public IUploadHold? TryHold(IReadOnlyCollection<string> paths)
+    {
+        lock (_sync)
+        {
+            if (_uploads.Any(u => paths.Contains(u.LocalPath)))
+                return null;
+            var hold = new Hold(this, paths);
+            _holds.Add(hold);
+            return hold;
+        }
+    }
+
+    // The files of a hold are about to be gone or to have other bytes: neither the lists for peers nor a request of theirs finds them. What was changed
+    // stays hidden after the hold until a list that was read later replaces this one.
+    private sealed class Hold(SoulseekShares shares, IReadOnlyCollection<string> paths) : IUploadHold
+    {
+        private bool _changed;
+        private bool _ended;
+
+        internal IReadOnlyCollection<string> Paths => paths;
+
+        public void Changed()
+        {
+            lock (shares._sync)
+                _changed = true;
+        }
+
+        public void Dispose()
+        {
+            lock (shares._sync)
+            {
+                if (_ended)
+                    return;
+                _ended = true;
+                shares._holds.Remove(this);
+                if (_changed)
+                {
+                    shares._changes++;
+                    foreach (var path in paths)
+                        shares._outdated[path] = shares._changes;
+                }
+            }
+
+            if (_changed)
+                shares.Outdated?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Raised when files that peers are shown have changed: the list has to be read again before they are shown any more.
+    /// </summary>
+    internal event Action? Outdated;
+
+    /// <summary>
+    /// How many changes of shown files have ended. Taken before the list is read, it tells <see cref="UpdateIndex"/> which of them the list knows of.
+    /// </summary>
+    internal long Changes
+    {
+        get
+        {
+            lock (_sync)
+                return _changes;
+        }
+    }
+
+    // Under the lock.
+    private bool IsHidden(string path) => _outdated.ContainsKey(path) || _holds.Exists(hold => hold.Paths.Contains(path));
+
+    private List<SoulseekShareFile> Shown()
+    {
+        lock (_sync)
+            return _outdated.Count == 0 && _holds.Count == 0 ? [.. _index.Values] : [.. _index.Values.Where(file => !IsHidden(file.LocalPath))];
+    }
 
     internal int Slots => Volatile.Read(ref _slots);
     internal bool Active => Volatile.Read(ref _active) is not null && Volatile.Read(ref _wire)?.Connected == true
@@ -86,12 +173,23 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
             () => files.OpenRead(localPath));
     }
 
-    internal void UpdateIndex(IReadOnlyList<SoulseekShareFile> index)
+    /// <summary>
+    /// Shows peers another list of files.
+    /// </summary>
+    /// <param name="index">
+    /// The files.
+    /// </param>
+    /// <param name="changes">
+    /// <see cref="Changes"/> as it was before the list was read: files that changed later stay hidden until the next list.
+    /// </param>
+    internal void UpdateIndex(IReadOnlyList<SoulseekShareFile> index, long changes)
     {
         var next = index.ToDictionary(file => file.VirtualPath, StringComparer.Ordinal);
         lock (_sync)
         {
             Volatile.Write(ref _index, next);
+            foreach (var path in _outdated.Where(entry => entry.Value <= changes).Select(entry => entry.Key).ToList())
+                _outdated.Remove(path);
             SignalSlots();
         }
     }
@@ -143,15 +241,15 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
 
     internal (int Directories, int Files) Counts()
     {
-        var index = Volatile.Read(ref _index);
-        return (index.Values.Select(file => SoulseekPaths.Folder(file.VirtualPath)).Distinct().Count(), index.Count);
+        var index = Shown();
+        return (index.Select(file => SoulseekPaths.Folder(file.VirtualPath)).Distinct().Count(), index.Count);
     }
 
     internal IEnumerable<PeerDirectory> Browse(string? folder = null)
     {
         if (!Active)
             return [];
-        return Volatile.Read(ref _index).Values
+        return Shown()
             .GroupBy(file => SoulseekPaths.Folder(file.VirtualPath))
             .Where(group => folder is null || folder == group.Key)
             .Select(group => new PeerDirectory(group.Key, group.Select(file => ProtocolFile(file, fullPath: false))))
@@ -162,7 +260,7 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
     {
         if (!Active || Volatile.Read(ref _phrases) is not { } phrases)
             return null;
-        var matching = Volatile.Read(ref _index).Values.Where(f =>
+        var matching = Shown().Where(f =>
             !Excludes(phrases, f.VirtualPath) &&
             query.Terms.All(word => f.VirtualPath.Contains(word, StringComparison.OrdinalIgnoreCase)) &&
             !query.Exclusions.Any(word => f.VirtualPath.Contains(word, StringComparison.OrdinalIgnoreCase)))
@@ -181,14 +279,15 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
         lock (_sync)
         {
             if (!Active || _active is null || wire != _wire ||
-                !Volatile.Read(ref _index).TryGetValue(path, out var file) || !files.FileExists(file.LocalPath))
+                !Volatile.Read(ref _index).TryGetValue(path, out var file) || IsHidden(file.LocalPath) ||
+                !files.FileExists(file.LocalPath))
                 return Task.FromException(new DownloadEnqueueException("File not shared"));
 
             if (_uploads.Any(u => u.Peer == peer && u.Path == path))
                 return Task.CompletedTask;
             if (_uploads.Count >= 1000)
                 return Task.FromException(new DownloadEnqueueException("Upload queue is full"));
-            var upload = new Upload(peer, path);
+            var upload = new Upload(peer, path, file.LocalPath);
             _uploads.Add(upload);
             _ = TransferAsync(wire, upload, file, _active.Token);
             return Task.CompletedTask;
@@ -259,7 +358,7 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
         _slotsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private sealed record Upload(string Peer, string Path)
+    private sealed record Upload(string Peer, string Path, string LocalPath)
     {
         internal bool Started { get; set; }
     }

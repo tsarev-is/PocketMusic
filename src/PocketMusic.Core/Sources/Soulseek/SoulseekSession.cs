@@ -88,6 +88,7 @@ public sealed class SoulseekSession : IDisposable
         _logger = logger;
         _createWire = createWire;
         shares.TransferEnded += ArmIdle;
+        shares.Outdated += ReadSharesAgain;
         _idle = clock.CreateTimer(_ => Background(CheckIdleAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _shareRefresh = clock.CreateTimer(_ => Background(RefreshAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         Ready = LoadAsync();
@@ -555,6 +556,13 @@ public sealed class SoulseekSession : IDisposable
                 LibraryChangeKind.Restored or LibraryChangeKind.Deleted or LibraryChangeKind.Missing)))
             return;
 
+        ReadSharesAgain();
+    }
+
+    private void ReadSharesAgain()
+    {
+        if (_dispose.IsCancellationRequested)
+            return;
         Interlocked.Increment(ref _shareRevision);
         if (MayShare && _wire is { Connected: true })
             _shareRefresh.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
@@ -616,10 +624,11 @@ public sealed class SoulseekSession : IDisposable
         var revision = Volatile.Read(ref _shareRevision);
         if (revision != _indexedRevision)
         {
+            var changes = _shares.Changes;
             var files = await _shares.ReadAsync(token).ConfigureAwait(false);
             if (!MayShare || revision != Volatile.Read(ref _shareRevision))
                 return;
-            _shares.UpdateIndex(files);
+            _shares.UpdateIndex(files, changes);
             _indexedRevision = revision;
         }
         _shares.SetSlots(_preferences.Slots);
@@ -717,6 +726,7 @@ public sealed class SoulseekSession : IDisposable
         _storage.Changed -= OnConditionsChanged;
         _library.Changed -= OnLibraryChanged;
         _shares.TransferEnded -= ArmIdle;
+        _shares.Outdated -= ReadSharesAgain;
         _dispose.Cancel();
         _idle.Dispose();
         _shareRefresh.Dispose();

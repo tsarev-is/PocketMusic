@@ -41,6 +41,31 @@ public sealed class MetadataMigrationTests
     }
 
     [Test]
+    public async Task Upgrade_WhatTheOwnerKeptOrEditedBeforeStaysTheirs()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "pocketmusic-md-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "db", "library-v1.db"), path);
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            connection.Open();
+            var all = MigrationRunner.LoadEmbedded();
+            await new MigrationRunner(all.Where(m => m.Version < 61).ToList()).ApplyAsync(connection, CancellationToken.None);
+            var files = connection.Query("SELECT id FROM file ORDER BY id LIMIT 2", r => r.GetInt64(0));
+            connection.Execute("INSERT INTO enrichment_item (file_id, outcome, created_at, updated_at) VALUES (@a, 'kept', 1, 1), (@b, 'found', 1, 1)", ("@a", files[0]), ("@b", files[1]));
+
+            await new MigrationRunner(all).ApplyAsync(connection, CancellationToken.None);
+
+            Assert.That(connection.Query("SELECT file_id FROM owner_edit", r => r.GetInt64(0)), Is.EqualTo(new[] { files[0] }));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
+    }
+
+    [Test]
     public async Task Outcome_OutsideTheKnownSet_IsRefused_AndAFileTakesItsStateWithIt()
     {
         await using var rig = await MetadataRig.CreateAsync();

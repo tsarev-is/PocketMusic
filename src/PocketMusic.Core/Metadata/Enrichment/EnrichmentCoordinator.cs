@@ -345,7 +345,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
             // Only a track that still waits for the choice is kept: a result that arrived meanwhile is not overwritten.
             if (await _store.GetStatusAsync(trackId).ConfigureAwait(false) is { Outcome: EnrichmentOutcome.NeedsReview } status)
             {
-                await _store.SetOutcomeAsync(status.FileId, EnrichmentOutcome.Kept).ConfigureAwait(false);
+                await _store.KeepAsync(status.FileId).ConfigureAwait(false);
                 Changed?.Invoke(this, EventArgs.Empty);
             }
         }

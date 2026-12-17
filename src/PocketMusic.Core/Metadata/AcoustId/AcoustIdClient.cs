@@ -33,7 +33,7 @@ public interface IAcoustIdLookup
     /// <summary>
     /// Looks up one fingerprint with the full file duration in milliseconds.
     /// </summary>
-    Task<LookupResult> LookupAsync(string fingerprint, long durationMs, string? userKey, CancellationToken token);
+    Task<LookupResult> LookupAsync(string fingerprint, long durationMs, string? userKey, CancellationToken token, OutboundIntent? intent = null);
 }
 
 /// <summary>
@@ -63,13 +63,13 @@ public sealed class AcoustIdClient : IAcoustIdLookup, IDisposable
     /// <summary>
     /// Looks up the recording candidates for a fingerprint.
     /// </summary>
-    public async Task<LookupResult> LookupAsync(string fingerprint, long durationMs, string? userKey, CancellationToken token)
+    public async Task<LookupResult> LookupAsync(string fingerprint, long durationMs, string? userKey, CancellationToken token, OutboundIntent? intent = null)
     {
         if (string.IsNullOrWhiteSpace(_configuration.ClientKey)) return new(VerificationState.KeyRequired) { ApplicationKey = true };
         var seconds = (durationMs + 500) / 1000;
         var url = FormattableString.Invariant($"https://api.acoustid.org/v2/lookup?meta=recordings&duration={seconds}&fingerprint={Uri.EscapeDataString(fingerprint)}");
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Options.Set(OutboundHttpClientFactory.Operation, new OutboundIntent(OutboundOperation.AcoustIdLookup));
+        request.Options.Set(OutboundHttpClientFactory.Operation, intent ?? new OutboundIntent(OutboundOperation.AcoustIdLookup));
         request.Headers.Add("Acoustid-App-Key", _configuration.ClientKey);
         if (!string.IsNullOrEmpty(userKey)) request.Headers.Add("Acoustid-User-Key", userKey);
         try
@@ -80,6 +80,7 @@ public sealed class AcoustIdClient : IAcoustIdLookup, IDisposable
             return response.IsSuccessStatusCode || answer.State == VerificationState.KeyRequired ? answer : new(VerificationState.InvalidRequest);
         }
         catch (OutboundServiceDisabledException) { return new(VerificationState.Disabled); }
+        catch (Exception ex) when (ex is OutboundWifiRequiredException or OutboundBlockedException && intent is not null) { throw; }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return new(VerificationState.InvalidRequest);

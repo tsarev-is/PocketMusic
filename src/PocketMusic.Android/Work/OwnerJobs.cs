@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Android.Analysis;
 using PocketMusic.Android.Updates;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Background;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library;
@@ -125,6 +126,13 @@ internal sealed class OwnerJobs(Context context, ILogger<OwnerJobs> logger) : IB
                 // The pass takes the turn at the network for each of its steps.
                 await services.GetRequiredService<WishlistRecheckJobs>().RunAsync(token).ConfigureAwait(false);
                 return BackgroundResult.Done;
+            case BackgroundProcess.Tidy:
+                // The pass takes the turn at the network for each file, and begins anew from the first.
+                var batches = services.GetRequiredService<MaintenanceBatches>();
+                var tidy = services.GetRequiredService<TidyWork>();
+                batches.ResetCursor(tidy.Name);
+                return Result(await batches.RunAsync(tidy, token).ConfigureAwait(false) == MaintenanceOutcome.Deferred
+                    || await batches.RunAsync(services.GetRequiredService<AlbumRegroupWork>(), token).ConfigureAwait(false) == MaintenanceOutcome.Deferred);
         }
 
         using var turn = await services.GetRequiredService<BackgroundNetwork>().EnterAsync(token).ConfigureAwait(false);

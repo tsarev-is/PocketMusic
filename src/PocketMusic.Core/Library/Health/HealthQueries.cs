@@ -138,6 +138,9 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         HealthCategory.BelowTarget => BelowTarget(c, goal),
         HealthCategory.Unsupported => Unsupported(c),
         HealthCategory.NoLyrics => NoLyrics(c),
+        HealthCategory.UntidyNames => UntidyNames(c),
+        HealthCategory.ScatteredAlbums => Albums(c, HealthCategory.ScatteredAlbums, ScatteredAlbumsSql).Select(row => row.Item).ToList(),
+        HealthCategory.AutoFixed => AutoFixed(c),
         _ => [],
     };
 
@@ -151,6 +154,8 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         HealthCategory.NoCover => CountOf(c, NoCoverSql),
         HealthCategory.Broken => CountOf(c, BrokenSql) + CountOf(c, UnreadableSql),
         HealthCategory.NoLyrics => CountOf(c, NoLyricsSql),
+        HealthCategory.AutoFixed => CountOf(c, AutoFixedNamesSql) + CountOf(c, AutoFixedCoversSql) + CountOf(c, GatheredAlbumsSql),
+        HealthCategory.ScatteredAlbums => CountOf(c, ScatteredAlbumsSql),
         HealthCategory.Duplicates => DuplicateFinder.Find(c).Sum(group => group.Copies.Count),
         _ => Items(c, category, goal).Count,
     };
@@ -365,6 +370,87 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         WHERE (l.recording_id IS NULL OR l.outcome IN ('unchecked', 'unavailable'))
         ORDER BY t.id
         """, r => r.GetInt64(0));
+
+    // The tracks the tidy pass did not tidy by itself: what is not sure, what waits for it, and what it was not allowed to touch yet.
+    private static List<HealthItem> UntidyNames(SqliteConnection c) => TidyNames.Read(c)
+        .Where(candidate => candidate.Offered)
+        .OrderBy(candidate => candidate.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(candidate => candidate.TrackId)
+        .Select(candidate => new HealthItem(HealthCategory.UntidyNames, candidate.Title, candidate.Artist)
+        {
+            TrackId = candidate.TrackId,
+            ReleaseId = candidate.ReleaseId,
+            FileId = candidate.FileId,
+            FixedTitle = candidate.NewTitle,
+            FixedArtist = candidate.NewArtist,
+            TidyReasons = candidate.Proposal.Reasons,
+            Note = candidate.State == TidyState.Waiting ? HealthNote.Recognizing : HealthNote.None,
+        })
+        .ToList();
+
+    private const string AutoFixedNamesSql =
+        """
+        SELECT x.file_id, x.before_title, coalesce(t.title_override, rec.title), t.id, t.release_id,
+            coalesce((SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id WHERE ra.recording_id = rec.id AND ra.role = 'primary'
+                AND a.kind <> 'unknown' ORDER BY ra.position LIMIT 1), ''), x.reasons, x.updated_at
+        FROM tidy_name x
+        JOIN track_file tf ON tf.file_id = x.file_id AND tf.is_primary = 1
+        JOIN v_track_visible t ON t.id = tf.track_id
+        JOIN recording rec ON rec.id = t.recording_id
+        WHERE x.state = 'fixed' AND x.automatic = 1
+        """;
+
+    private const string AutoFixedCoversSql =
+        """
+        SELECT x.release_id, r.title, coalesce(ar.name, ''), x.reason, x.updated_at
+        FROM tidy_cover x JOIN release r ON r.id = x.release_id
+        LEFT JOIN artist ar ON ar.id = r.album_artist_id
+        WHERE x.state = 'fixed' AND r.hidden_at IS NULL
+        """;
+
+    private const string ScatteredAlbumsSql =
+        """
+        SELECT g.id, coalesce(g.title, ''), coalesce(g.artist, ''), g.matched, g.total, g.updated_at, g.candidates, g.release_id
+        FROM album_change g WHERE g.state = 'offer'
+        """;
+
+    // Also an album the owner chose the edition of: it is taken back here as well.
+    private const string GatheredAlbumsSql =
+        """
+        SELECT g.id, coalesce(g.title, ''), coalesce(g.artist, ''), g.matched, g.total, g.updated_at, NULL, g.release_id
+        FROM album_change g WHERE g.kind = 'regroup' AND g.state = 'done' AND g.decision IS NULL AND g.undo_of IS NULL
+        """;
+
+    private static List<(long At, HealthItem Item)> Albums(SqliteConnection c, HealthCategory category, string sql) => c.Query(sql + " ORDER BY g.updated_at DESC, g.id",
+        r => (At: r.GetInt64(5), Item: new HealthItem(category, r.GetString(1), r.GetString(2))
+        {
+            ChangeId = r.GetInt64(0),
+            ReleaseId = r.GetInt64OrNull(7),
+            Matched = r.GetInt32(3),
+            Total = r.GetInt32(4),
+            Candidates = r.GetStringOrNull(6),
+        }));
+
+    // What the app tidied by itself, the latest first.
+    private static List<HealthItem> AutoFixed(SqliteConnection c) =>
+    [
+        .. c.Query(AutoFixedNamesSql, r => (At: r.GetInt64(7), Item: new HealthItem(HealthCategory.AutoFixed, r.GetString(2), r.GetString(5))
+        {
+            FileId = r.GetInt64(0),
+            BeforeTitle = r.GetStringOrNull(1),
+            FixedTitle = r.GetString(2),
+            TrackId = r.GetInt64(3),
+            ReleaseId = r.GetInt64OrNull(4),
+            TidyReasons = (Tags.TidyReason)r.GetInt64(6),
+        }))
+        .Concat(c.Query(AutoFixedCoversSql, r => (At: r.GetInt64(4), Item: new HealthItem(HealthCategory.AutoFixed, r.GetString(1), r.GetString(2))
+        {
+            ReleaseId = r.GetInt64(0),
+            CoverReason = TidyCovers.Parse(r.GetStringOrNull(3)),
+        })))
+        .Concat(Albums(c, HealthCategory.AutoFixed, GatheredAlbumsSql))
+        .OrderByDescending(row => row.At).ThenBy(row => row.Item.Title, StringComparer.CurrentCultureIgnoreCase)
+        .Select(row => row.Item),
+    ];
 
     private static HashSet<string> Dismissed(SqliteConnection c, string kind) =>
         c.Query("SELECT subject_key FROM health_dismissal WHERE kind = @k", r => r.GetString(0), ("@k", kind)).ToHashSet(StringComparer.Ordinal);

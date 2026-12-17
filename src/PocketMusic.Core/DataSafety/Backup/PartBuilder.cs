@@ -77,6 +77,37 @@ public static class PartBuilder
     }
 
     /// <summary>
+    /// The same, but only of a library in which no file is on its way between two places: such a row can name a hidden file or bytes nobody checked yet.
+    /// </summary>
+    /// <param name="sourceDatabase">
+    /// Path of <c>library.db</c>.
+    /// </param>
+    /// <param name="snapshot">
+    /// Path of the copy to create.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when files are moving; no copy is left then.
+    /// </returns>
+    public static bool TakeSettledSnapshot(string sourceDatabase, string snapshot)
+    {
+        TakeSnapshot(sourceDatabase, snapshot);
+        using (var copy = Open(snapshot, create: false))
+        {
+            // The copy itself is asked: what it holds cannot change any more.
+            if (copy.Scalar<long>("""
+                SELECT EXISTS (SELECT 1 FROM enrichment_item WHERE write_state IN ('copying', 'swapped'))
+                    OR EXISTS (SELECT 1 FROM album_change WHERE state IN ('installing', 'switched'))
+                """) == 0)
+            {
+                return true;
+            }
+        }
+
+        DeleteDatabaseFiles(snapshot);
+        return false;
+    }
+
+    /// <summary>
     /// Makes a part database from a snapshot taken by <see cref="TakeSnapshot"/>: only the tables of <paramref name="keep"/> stay
     /// filled and the file is vacuumed.
     /// </summary>
@@ -167,9 +198,30 @@ public static class PartBuilder
                         """);
                 }
 
+                if (!existing.Contains("displaced_file"))
+                {
+                    // A library of an earlier version: no original is on its way to the previous copies.
+                    copy.Execute("CREATE TEMP TABLE displaced_file (file_id INTEGER)");
+                }
+
                 foreach (var filter in TableClasses.OpenFilters.Where(f => existing.Contains(f.Table)))
                 {
                     copy.Execute($"DELETE FROM \"{filter.Table}\" WHERE NOT ({filter.KeepWhere})");
+                }
+                if (existing.Contains("tidy_name") && existing.Contains("album_change_member"))
+                {
+                    // Only the decision of the owner is kept: the tags of before, the pictures and the copies an undo needs are on this phone. An undo that
+                    // still waits for its file was decided all the same.
+                    copy.Execute("""
+                        UPDATE tidy_name SET state=CASE WHEN undo_pending=1 THEN 'undone' ELSE state END,undo_pending=0,fix_tags=NULL,undo_tags=NULL,
+                            wrote_file=0,owns_item=0;
+                        UPDATE tidy_cover SET change_id=NULL;
+                        UPDATE album_change SET cohort=NULL,candidates=NULL,problem=NULL;
+                        UPDATE album_change_member SET edit='{}',undo=NULL,part_path=NULL,aside_path=NULL,tidy_undo=NULL,lesser_of=NULL;
+                        """);
+
+                    // What the owner wrote by hand and no file has yet is nowhere else: it goes along with the file it is for and its pictures.
+                    Metadata.Enrichment.OwnerEditBackup.Collect(copy);
                 }
                 if (existing.Contains("external_item") && HasColumn(copy, "external_item", "active_download_id"))
                 {

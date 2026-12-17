@@ -726,6 +726,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Search.NetworkSearchActions>();
 
         services.AddSingleton<SoulseekShares>();
+        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.IUploadingFiles>(sp => sp.GetRequiredService<SoulseekShares>());
         services.AddSingleton(sp => new SoulseekSession(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<ISecretStore>(),
             sp.GetRequiredService<OutboundBoundary>(), sp.GetRequiredService<INetworkStatus>(), sp.GetRequiredService<IStorageAccess>(),
             sp.GetRequiredService<LibraryEvents>(), sp.GetRequiredService<SoulseekShares>(), sp.GetRequiredService<TimeProvider>(),
@@ -812,7 +813,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.Identifier>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.TagWriter>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.IPlayingTracks, PocketMusic.Core.Metadata.Enrichment.PlaybackInUse>();
-        services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.FileRewriter>();
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<PocketMusic.Core.Metadata.Enrichment.FileRewriter>(sp,
+            Path.Combine(context.NoBackupFilesDir!.AbsolutePath, "album-pictures")));
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentStore>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentEngine>();
         services.AddSingleton<PocketMusic.Core.Metadata.Enrichment.EnrichmentWork>();
@@ -856,12 +858,29 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Library.Health.HealthFixes>();
         services.AddSingleton<PocketMusic.Core.Library.Health.HealthBatch>();
         services.AddSingleton<PocketMusic.Core.Library.Health.LegacyTagsFix>();
+        // «Исправлять названия и обложки»: untidy names by the fingerprint first, then by the safe rules; poor covers of identified albums.
+        services.AddSingleton(sp => new PocketMusic.Core.Library.Health.TidyFixes(sp.GetRequiredService<LibraryDbWriter>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.FileRewriter>(), sp.GetRequiredService<PocketMusic.Core.Library.Tags.TagReader>(),
+            sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Library.Health.TidyFixes>>(),
+            sp.GetRequiredService<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>(), sp.GetRequiredService<PocketMusic.Core.Analysis.AnalysisStore>(),
+            sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthSignals>(),
+            () => sp.GetRequiredService<PocketMusic.Core.Background.BackgroundSwitches>().Analysis, gathersAlbums: true));
+        services.AddSingleton<PocketMusic.Core.Library.Health.AlbumRegroups>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.AlbumRegroupWork>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumRegroupWork>());
+        services.AddSingleton<PocketMusic.Core.Library.Health.TidyCovers>();
+        services.AddSingleton<PocketMusic.Core.Library.Health.TidyWork>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Health.TidyWork>());
+        services.AddSingleton<PocketMusic.Core.Library.Health.TidyCoordinator>();
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<PocketMusic.Core.Metadata.Enrichment.OwnerTagEditor>(sp,
-            Path.Combine(context.NoBackupFilesDir!.AbsolutePath, "owner-covers")));
+            Path.Combine(context.NoBackupFilesDir!.AbsolutePath, PocketMusic.Core.Metadata.Enrichment.OwnerEditBackup.CoverFolder)));
         services.AddSingleton(sp => new PocketMusic.Health.HealthServices(
             sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthDismissals>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.DuplicateMerger>(),
             sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthBatch>(),
-            sp.GetService<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>()));
+            sp.GetService<PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>(),
+            sp.GetRequiredService<PocketMusic.Core.Library.Health.TidyFixes>(), sp.GetRequiredService<PocketMusic.Core.Library.Health.TidyCovers>(),
+            sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumRegroups>()));
         services.AddSingleton<PocketMusic.Health.IHealthNavigation, PocketMusic.Health.HealthNavigation>();
         services.AddSingleton<PocketMusic.Shell.SheetPresenter>();
         services.AddSingleton<PocketMusic.Downloads.MobileDownloadPrompt>();
@@ -1119,6 +1138,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             await services.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>().FollowUpAsync().ConfigureAwait(false);
             // «Исправить теги» killed in the middle: the file is indexed with its new tags, or left as it was, and the copies go.
             await services.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>().RecoverAsync().ConfigureAwait(false);
+            // The tidy pass follows the library, the answers of AcoustID and its switch.
+            services.GetRequiredService<PocketMusic.Core.Library.Health.TidyCoordinator>().Start();
             // The pilot of the upgrades: what a withdrawn consent left unfinished is rolled back, then its job is asked for again.
             await services.GetRequiredService<PocketMusic.Core.Upgrades.UpgradePilot>().ResumeAsync().ConfigureAwait(false);
             services.GetRequiredService<PocketMusic.Core.Upgrades.SoulseekMarks>().Start();

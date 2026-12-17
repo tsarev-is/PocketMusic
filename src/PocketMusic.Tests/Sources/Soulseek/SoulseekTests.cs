@@ -1,3 +1,5 @@
+using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Library.Health;
 using System.Text;
 using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.DataSafety.Backup;
@@ -484,6 +486,147 @@ public sealed class SoulseekTests
         library.Time.Advance(TimeSpan.FromSeconds(1));
         await DownloadHarness.WaitUntilAsync(() => fixture.Wire.Shares.Count == advertised + 1, "one share catalogue announcement");
         Assert.That(fixture.Shares.Search(1, new SearchQuery("second"))?.Files, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AFileAPeerReceivesOrWaitsForIsHeldAndItsNewNameIsShared()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        var library = fixture.Library;
+        var path = AudioFiles.Tagged(Path.Combine(library.LibraryRoot, "Song (Official Video).mp3"), "Song (Official Video)", "Artist");
+        await library.ScanAsync();
+        await fixture.SignInAsync();
+        await fixture.Session.SetShareAsync(true, confirmed: true);
+        await fixture.Session.SetLimitsAsync(1, 500);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Wire.Upload = async (_, _, slot, token) =>
+        {
+            await slot(token);
+            started.TrySetResult();
+            await finish.Task.WaitAsync(token);
+        };
+        IUploadingFiles uploads = fixture.Shares;
+        var ended = 0;
+        uploads.TransferEnded += () => Interlocked.Increment(ref ended);
+        const string shared = @"Library\Song (Official Video).mp3";
+        Assert.That(uploads.IsUploading(path), Is.False);
+
+        await fixture.Shares.EnqueueAsync(fixture.Wire, "one", shared);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await fixture.Shares.EnqueueAsync(fixture.Wire, "two", shared);
+        Assert.That(uploads.IsUploading(path), Is.True);
+        Assert.That(uploads.IsUploading(path + "x"), Is.False);
+        finish.SetResult();
+        await DownloadHarness.WaitUntilAsync(() => !uploads.IsUploading(path) && Volatile.Read(ref ended) > 0, "both peers have the file");
+
+        var metadata = fixture.Metadata;
+        var file = library.Read(c => c.Scalar<long>("SELECT id FROM file"));
+        var fixes = new TidyFixes(library.Writer, metadata.Rewriter, library.Tags, metadata.Services, library.Time, library.Log.For<TidyFixes>(), analysisOn: () => false);
+        Assert.That(await fixes.TidyAsync(file, OutboundIntent.AutomaticEnrichment(() => true, wifiOnly: true), default), Is.EqualTo(TidyStep.Fixed));
+
+        library.Time.Advance(TimeSpan.FromSeconds(2));
+        await DownloadHarness.WaitUntilAsync(() => fixture.Shares.Search(1, new SearchQuery("song"))?.Files.Single().Filename == @"Library\Song.mp3",
+            "peers see the tidy name");
+        var renamed = library.Read(c => c.Scalar<string>("SELECT path FROM file WHERE id = @f", ("@f", file)))!;
+        Assert.That(fixture.Shares.Search(1, new SearchQuery("song"))!.Files.Single().Size, Is.EqualTo(new FileInfo(renamed).Length));
+    }
+
+    [Test]
+    public async Task HeldFilesAreNotGivenOutAndAFileAPeerReceivesCannotBeHeld()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        var library = fixture.Library;
+        var path = AudioFiles.Tagged(Path.Combine(library.LibraryRoot, "Song.mp3"), "Song", "Artist");
+        await library.ScanAsync();
+        await fixture.SignInAsync();
+        await fixture.Session.SetShareAsync(true, confirmed: true);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Wire.Upload = async (_, _, slot, token) =>
+        {
+            await slot(token);
+            started.TrySetResult();
+            await finish.Task.WaitAsync(token);
+        };
+        IUploadingFiles uploads = fixture.Shares;
+
+        using (var hold = uploads.TryHold([path]))
+        {
+            Assert.That(hold, Is.Not.Null);
+            Assert.ThrowsAsync<DownloadEnqueueException>(() => fixture.Shares.EnqueueAsync(fixture.Wire, "one", @"Library\Song.mp3"));
+        }
+
+        await fixture.Shares.EnqueueAsync(fixture.Wire, "one", @"Library\Song.mp3");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(uploads.TryHold([path]), Is.Null);
+        finish.SetResult();
+        await DownloadHarness.WaitUntilAsync(() => !uploads.IsUploading(path), "the peer has the file");
+    }
+
+    [Test]
+    public async Task AFileThatChangesIsShownAgainOnlyInAListReadAfterwards()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        var library = fixture.Library;
+        var path = AudioFiles.Tagged(Path.Combine(library.LibraryRoot, "Song.mp3"), "Song", "Artist");
+        AudioFiles.Tagged(Path.Combine(library.LibraryRoot, "Other.mp3"), "Other", "Artist");
+        await library.ScanAsync();
+        await fixture.SignInAsync();
+        await fixture.Session.SetShareAsync(true, confirmed: true);
+        IUploadingFiles uploads = fixture.Shares;
+        string[] Listed() => [.. fixture.Shares.Browse().SelectMany(d => d.Files).Select(f => f.Filename).Order(StringComparer.Ordinal)];
+        Assert.That(Listed(), Is.EqualTo(new[] { "Other.mp3", "Song.mp3" }));
+
+        uploads.TryHold([path])!.Dispose();
+        Assert.That(Listed(), Has.Length.EqualTo(2), "nothing changed under that hold");
+
+        var old = await fixture.Shares.ReadAsync(default);
+        var before = fixture.Shares.Changes;
+        using (var hold = uploads.TryHold([path])!)
+        {
+            Assert.That(Listed(), Is.EqualTo(new[] { "Other.mp3" }));
+            Assert.That(fixture.Shares.Search(1, new SearchQuery("song")), Is.Null);
+            Assert.That(fixture.Shares.Counts().Files, Is.EqualTo(1));
+            hold.Changed();
+        }
+
+        Assert.That(Listed(), Is.EqualTo(new[] { "Other.mp3" }), "the list of before the change does not name it any more");
+        Assert.ThrowsAsync<DownloadEnqueueException>(() => fixture.Shares.EnqueueAsync(fixture.Wire, "one", @"Library\Song.mp3"));
+        fixture.Shares.UpdateIndex(old, before);
+        Assert.That(Listed(), Is.EqualTo(new[] { "Other.mp3" }), "a list read before the change was over is no better");
+
+        library.Time.Advance(TimeSpan.FromSeconds(2));
+        await DownloadHarness.WaitUntilAsync(() => Listed().Length == 2, "the list that is read again by itself");
+    }
+
+    [Test]
+    public async Task PeersSeeAGatheredAlbumInItsOneFolder()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        var albums = PocketMusic.Tests.Health.AlbumRig.Over(fixture.Metadata);
+        var songs = PocketMusic.Tests.Health.AlbumRig.Songs(3);
+        albums.Knows("group", "Out of It", "Brad Sucks", ("edition", "2008", [songs]));
+        await albums.AddAsync("Mess/a.mp3", songs[0]);
+        await albums.AddAsync("Other mess/b.mp3", songs[1]);
+        await albums.AddAsync("Mess/a.flac", songs[0], basis: "plain.flac");
+        await albums.ImportedTogetherAsync([.. fixture.Library.Read(c => c.Query("SELECT f.id, tf.track_id, f.path FROM file f JOIN track_file tf ON tf.file_id = f.id",
+            r => new PocketMusic.Tests.Health.AlbumRig.Added(r.GetInt64(0), r.GetInt64(1), r.GetString(2))))]);
+        await fixture.SignInAsync();
+        await fixture.Session.SetShareAsync(true, confirmed: true);
+        IReadOnlyList<string> Seen() => [.. (fixture.Shares.Search(1, new SearchQuery("song"))?.Files ?? []).Select(f => f.Filename).Order(StringComparer.Ordinal)];
+        await DownloadHarness.WaitUntilAsync(() => fixture.Shares.Search(1, new SearchQuery("mess")) is not null, "the scattered files are shared");
+
+        Assert.That(await albums.PassAsync(), Is.EqualTo(1));
+        fixture.Library.Time.Advance(TimeSpan.FromSeconds(2));
+
+        await DownloadHarness.WaitUntilAsync(() => Seen().Any(name => name.Contains("Out of It", StringComparison.Ordinal)), "peers see the album");
+        Assert.That(Seen(), Is.EqualTo(new[]
+        {
+            @"Library\Brad Sucks\2008 - Out of It\01 - rec song A.flac", @"Library\Brad Sucks\2008 - Out of It\02 - rec song B.mp3",
+        }));
+        Assert.That(fixture.Shares.Search(1, new SearchQuery("mess")), Is.Null);
+        await fixture.Shares.EnqueueAsync(fixture.Wire, "one", @"Library\Brad Sucks\2008 - Out of It\02 - rec song B.mp3");
     }
 
     [Test]

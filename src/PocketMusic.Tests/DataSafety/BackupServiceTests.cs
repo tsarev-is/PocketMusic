@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Tests.DataSafety;
@@ -50,6 +51,34 @@ public sealed partial class BackupServiceTests
             "library-2026-03-01-1202.pmbak", "library-2026-03-01.pmbak",
             "private-2026-03-01-1202.pmenc", "private-2026-03-01.pmenc",
         }));
+    }
+
+    // While files change places the library is true only with the journal of the phone, and no backup has it.
+    [TestCase("UPDATE enrichment_item SET write_state = 'swapped'", "UPDATE enrichment_item SET write_state = NULL", true)]
+    [TestCase("UPDATE enrichment_item SET write_state = 'copying'", "UPDATE enrichment_item SET write_state = NULL", false)]
+    [TestCase("INSERT INTO album_change (kind, state, created_at, updated_at) VALUES ('regroup', 'switched', 0, 0)", "UPDATE album_change SET state = 'done'", true)]
+    public async Task Snapshot_WaitsUntilFilesHaveChangedPlaces(string begin, string end, bool settles)
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var writer = fixture.Data.Library.Writer;
+        await writer.ExecuteAsync(c =>
+        {
+            c.Execute("INSERT OR IGNORE INTO enrichment_item (file_id, outcome, created_at, updated_at) SELECT id, 'kept', 0, 0 FROM file LIMIT 1");
+            c.Execute(begin);
+        });
+        fixture.Service.SettlePause = TimeSpan.FromMilliseconds(settles ? 100 : 1);
+
+        var backup = Task.Run(() => fixture.Service.RunNowAsync());
+        if (settles)
+        {
+            await Task.Delay(400);
+            Assert.That(backup.IsCompleted, Is.False);
+            Assert.That(fixture.Catalog.Scan(fixture.BackupDirectory), Is.Empty);
+            await writer.ExecuteAsync(c => c.Execute(end));
+        }
+
+        Assert.That((await backup).IsGoodPair, Is.EqualTo(settles));
+        Assert.That(fixture.Catalog.Scan(fixture.BackupDirectory), Has.Count.EqualTo(settles ? 1 : 0));
     }
 
     [Test]

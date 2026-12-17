@@ -47,6 +47,15 @@ public static class HealthTexts
     internal static string FixTags => Strings.Health_FixTags;
     internal static string Enable => Strings.Health_Enable;
     internal static string Undo => Strings.Health_Undo;
+    internal static string FixNames => Strings.Health_FixNames;
+    internal static string FixAllNames => Strings.Health_FixAllNames;
+    internal static string KeepNames => Strings.Health_KeepNames;
+    internal static string Revert => Strings.Health_Revert;
+    internal static string AcceptAll => Strings.Health_AcceptAll;
+    internal static string Reverted => Strings.Health_Reverted;
+    internal static string RevertChanged => Strings.Health_RevertChanged;
+    internal static string KeptAsIs => Strings.Health_KeptAsIs;
+    internal static string AcceptedAll => Strings.Health_AcceptedAll;
 
     /// <summary>
     /// The notes and messages of the categories.
@@ -225,6 +234,9 @@ public static class HealthTexts
         HealthCategory.Upscale => Strings.Health_Hint_Upscale,
         HealthCategory.BelowTarget => Strings.Health_Hint_BelowTarget,
         HealthCategory.Unsupported => Strings.Health_Hint_Unsupported,
+        HealthCategory.UntidyNames => Strings.Health_Hint_UntidyNames,
+        HealthCategory.ScatteredAlbums => Strings.Health_Hint_ScatteredAlbums,
+        HealthCategory.AutoFixed => Strings.Health_Hint_AutoFixed,
         _ => Strings.Health_Hint_NoLyrics,
     };
 
@@ -247,6 +259,9 @@ public static class HealthTexts
         HealthCategory.Upscale => Strings.Health_Name_Upscale,
         HealthCategory.BelowTarget => Strings.Health_Name_BelowTarget,
         HealthCategory.Unsupported => Strings.Health_Name_Unsupported,
+        HealthCategory.UntidyNames => Strings.Health_Name_UntidyNames,
+        HealthCategory.ScatteredAlbums => Strings.Health_Name_ScatteredAlbums,
+        HealthCategory.AutoFixed => Strings.Health_Name_AutoFixed,
         _ => Strings.Health_Name_NoLyrics,
     };
 
@@ -264,7 +279,7 @@ public static class HealthTexts
     /// </returns>
     internal static string Count(HealthCategory category, int count) => category switch
     {
-        HealthCategory.NoCover => Nouns.Album.Count(count),
+        HealthCategory.NoCover or HealthCategory.ScatteredAlbums => Nouns.Album.Count(count),
         HealthCategory.Broken or HealthCategory.Upscale or HealthCategory.Unsupported => Nouns.File.Count(count),
         _ => Nouns.Track.Count(count),
     };
@@ -452,6 +467,118 @@ public static class HealthTexts
         ? Strings.Health_TagsNotFixed
         : failed == 0 ? Loc.Format(Strings.Health_TagsFixed, TextFormat.Number(fixedCount))
         : Loc.Format(Strings.Health_TagsFixedPartly, TextFormat.Number(fixedCount), TextFormat.Number(failed));
+
+    /// <summary>
+    /// What an untidy track becomes: «Станет: Пачка сигарет», «Станет: Пачка сигарет · Кино».
+    /// </summary>
+    /// <param name="item">
+    /// The row.
+    /// </param>
+    /// <returns>
+    /// The line, or «Теги станут аккуратнее» when only the album or the comment changes.
+    /// </returns>
+    internal static string WillBe(HealthItem item) => (item.FixedTitle, item.FixedArtist) switch
+    {
+        ({ } title, { } artist) => Loc.Format(Strings.Health_WillBeBy, title, artist),
+        ({ } title, null) => Loc.Format(Strings.Health_WillBe, title),
+        (null, { } artist) => Loc.Format(Strings.Health_WillBeBy, item.Title, artist),
+        _ => Strings.Health_WillChange,
+    };
+
+    /// <summary>
+    /// What a track or an album fixed automatically was: «Было: 01 - Пачка сигарет», «Обложка была слишком маленькой».
+    /// </summary>
+    /// <param name="item">
+    /// The row.
+    /// </param>
+    /// <returns>
+    /// The line, or <see langword="null"/> when there is nothing to say.
+    /// </returns>
+    internal static string? Was(HealthItem item) => item.CoverReason switch
+    {
+        TidyCoverReason.Small => Strings.Health_CoverSmall,
+        TidyCoverReason.Video => Strings.Health_CoverVideo,
+        TidyCoverReason.Mixed => Strings.Health_CoverMixed,
+        _ => item.BeforeTitle is { Length: > 0 } before && before != item.Title ? Loc.Format(Strings.Health_WasTitle, before) : null,
+    };
+
+    /// <summary>
+    /// The choice of an edition for scattered tracks, and what became of it.
+    /// </summary>
+    internal static string EditionsFit => Strings.Health_EditionsFit;
+    internal static string ChooseEdition => Strings.Health_ChooseEdition;
+    internal static string WhichEdition => Strings.Health_WhichEdition;
+    internal static string ThisEdition => Strings.Health_ThisEdition;
+    internal static string EditionOn => Strings.Health_EditionOn;
+    internal static string EditionOff => Strings.Health_EditionOff;
+    internal static string GatherAlbum => Strings.Health_GatherAlbum;
+    internal static string AlbumGathering => Strings.Health_AlbumGathering;
+    internal static string AlbumGathered => Strings.Health_AlbumGathered;
+    internal static string AlbumWaits => Strings.Health_AlbumWaits;
+    internal static string RevertBusy => Strings.Health_RevertBusy;
+
+    /// <summary>
+    /// «2005 · US · Дисков: 2 · есть 3 из 14».
+    /// </summary>
+    /// <param name="edition">
+    /// The edition.
+    /// </param>
+    /// <returns>
+    /// The line.
+    /// </returns>
+    internal static string Edition(AlbumEdition edition) => string.Join(" · ", new[]
+    {
+        edition.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        // MusicBrainz marks «the whole world» and «Europe» with codes nobody knows.
+        edition.Country is { Length: 2 } country && country[0] != 'X' ? country : null,
+        edition.Discs > 1 ? Loc.Format(Strings.Health_EditionDiscs, TextFormat.Number(edition.Discs)) : null,
+        Loc.Format(Strings.Health_EditionHas, TextFormat.Number(edition.Matched), TextFormat.Number(edition.Total)),
+    }.Where(part => part is not null));
+
+    /// <summary>
+    /// «Собран из разбросанных треков: 8 из 12».
+    /// </summary>
+    /// <param name="matched">
+    /// The tracks the library has.
+    /// </param>
+    /// <param name="total">
+    /// The tracks of the edition.
+    /// </param>
+    /// <returns>
+    /// The line.
+    /// </returns>
+    internal static string Gathered(int matched, int total) => Loc.Format(Strings.Health_Gathered, TextFormat.Number(matched), TextFormat.Number(total));
+
+    /// <summary>
+    /// «Исправляем названия: 3 из 12».
+    /// </summary>
+    /// <param name="done">
+    /// Tracks behind.
+    /// </param>
+    /// <param name="total">
+    /// Tracks.
+    /// </param>
+    /// <returns>
+    /// The line.
+    /// </returns>
+    internal static string NamesFixing(int done, int total) => Loc.Format(Strings.Health_NamesFixing, TextFormat.Number(done), TextFormat.Number(total));
+
+    /// <summary>
+    /// The snackbar of «Исправить»: «Названия исправлены: 3» or «Названия исправлены: 2 · 1 не удалось».
+    /// </summary>
+    /// <param name="fixedCount">
+    /// Tracks whose names are tidy now.
+    /// </param>
+    /// <param name="failed">
+    /// Tracks left as they were.
+    /// </param>
+    /// <returns>
+    /// The snackbar.
+    /// </returns>
+    internal static string NamesFixed(int fixedCount, int failed) => fixedCount == 0
+        ? Strings.Health_NamesNotFixed
+        : failed == 0 ? Loc.Format(Strings.Health_NamesFixed, TextFormat.Number(fixedCount))
+        : Loc.Format(Strings.Health_NamesFixedPartly, TextFormat.Number(fixedCount), TextFormat.Number(failed));
 
     /// <summary>
     /// «Перемещено в корзину: 1».

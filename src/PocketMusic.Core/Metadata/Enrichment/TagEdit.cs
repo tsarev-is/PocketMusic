@@ -56,6 +56,16 @@ public sealed record TagEdit
     public int? DiscTotal { get; init; }
 
     /// <summary>
+    /// Gets the number of tracks on the disc.
+    /// </summary>
+    public int? TrackTotal { get; init; }
+
+    /// <summary>
+    /// Gets whether the album is a compilation of various artists; <see langword="null"/> leaves the mark as it is.
+    /// </summary>
+    public bool? Compilation { get; init; }
+
+    /// <summary>
     /// Gets the MBID of the recording.
     /// </summary>
     public string? RecordingMbid { get; init; }
@@ -105,6 +115,17 @@ public sealed record TagEdit
     /// </summary>
     public const string AlbumArtistIdentity = "albumArtistId";
 
+    /// <summary>
+    /// The field of <see cref="Clear"/> that takes the MBID of the recording out of the file. Like the other identities it is cleared before
+    /// the values of the same edit are written.
+    /// </summary>
+    public const string RecordingIdentity = "recordingId";
+
+    /// <summary>
+    /// The field of <see cref="Clear"/> that takes the MBIDs of the edition and of its group and the type of the group out of the file.
+    /// </summary>
+    public const string ReleaseIdentity = "releaseId";
+
     // A credit that is written anew says by itself who is behind it; the separate names of the one before do not.
     [JsonIgnore]
     internal bool ReplacesArtist => Artist is not null || Artists is not null || Clears("artist");
@@ -127,9 +148,21 @@ public sealed record TagEdit
     public string? Genre { get; init; }
 
     /// <summary>
+    /// The comment without the name of a site that stood in it.
+    /// </summary>
+    public string? Comment { get; init; }
+
+    /// <summary>
     /// The path the file must take instead of the one of the folder template: the previous path of an undone owner edit.
     /// </summary>
     public string? TargetPath { get; init; }
+
+    /// <summary>
+    /// Whether the edit tidies untidy names, or takes such a fix back. The file then takes the file name of the folder template and leaves its
+    /// folder only when the artist or the album itself changes; a name that is taken is waited for, never numbered; and a finished replacement
+    /// of the file stays undoable.
+    /// </summary>
+    public bool Tidy { get; init; }
 
     /// <summary>
     /// A prepared JPEG to embed as the front cover (the owner's «Обложка»), kept until the write is done.
@@ -143,7 +176,9 @@ public sealed record TagEdit
 
     /// <summary>
     /// The fields to remove from the file (the undo of an owner edit that filled a field the file did not have): any of
-    /// <c>title</c>, <c>artist</c>, <c>album</c>, <c>albumArtist</c>, <c>date</c>, <c>track</c>, <c>disc</c>, <c>genre</c>.
+    /// <c>title</c>, <c>artist</c>, <c>album</c>, <c>albumArtist</c>, <c>date</c>, <c>track</c>, <c>disc</c>, <c>discTotal</c>, <c>genre</c>,
+    /// <c>comment</c>, or an identity (<see cref="RecordingIdentity"/>, <see cref="ReleaseIdentity"/>, <see cref="ArtistIdentity"/>,
+    /// <see cref="AlbumArtistIdentity"/>).
     /// </summary>
     public IReadOnlyList<string>? Clear { get; init; }
 
@@ -158,15 +193,25 @@ public sealed record TagEdit
     public IReadOnlyList<string>? Genres { get; init; }
 
     /// <summary>
-    /// The embedded pictures the file must carry instead of its own, as saved files named <c>&lt;sha&gt;.&lt;type&gt;.pic</c> (the undo of a new
-    /// cover over a file with pictures); wins over <see cref="CoverPath"/>.
+    /// The embedded pictures the file must carry instead of its own, as saved files named <c>&lt;sha&gt;.&lt;type&gt;.pic</c>; wins over
+    /// <see cref="CoverPath"/>. Only edits that an earlier version left waiting have it: a new cover touches the front cover alone now.
     /// </summary>
     public IReadOnlyList<string>? Pictures { get; init; }
 
     /// <summary>
-    /// Whether every embedded picture is removed (the undo of a new cover over a file that had none).
+    /// The front cover to put back as the file had it (the undo of a new cover); the other pictures of the file stay. <see cref="CoverSha256"/> tells the
+    /// picture the file showed as its cover then.
+    /// </summary>
+    public SavedCover? FormerCover { get; init; }
+
+    /// <summary>
+    /// Whether the front cover is removed (the undo of a new cover over a file that had none); the other pictures of the file stay.
     /// </summary>
     public bool RemoveCover { get; init; }
+
+    // Puts back the pictures of before a new cover.
+    [JsonIgnore]
+    internal bool SetsFormerCover => Pictures is not null || FormerCover is not null || RemoveCover;
 
     internal bool Clears(string field) => Clear?.Contains(field) == true;
 
@@ -201,12 +246,15 @@ public sealed record TagEdit
         Sets(newer.Date is not null, "date");
         Sets(newer.TrackNumber is not null, "track");
         Sets(newer.DiscNumber is not null, "disc");
+        Sets(newer.DiscTotal is not null, "discTotal");
+        Sets(newer.TrackTotal is not null, "trackTotal");
         Sets(newer.Genre is not null || newer.Genres is not null, "genre");
+        Sets(newer.Comment is not null, "comment");
         Sets(newer.ArtistMbid is not null || newer.CreditedArtists is not null, ArtistIdentity);
         Sets(newer.AlbumArtistMbid is not null || newer.CreditedAlbumArtists is not null, AlbumArtistIdentity);
         var clear = (older.Clear ?? []).Where(field => !newerSets.Contains(field)).Concat(newer.Clear ?? []).Distinct(StringComparer.Ordinal).ToList();
         bool Cleared(string field) => newer.Clear?.Contains(field) == true;
-        var newerCover = newer.CoverPath is not null || newer.Pictures is not null || newer.RemoveCover;
+        var newerCover = newer.CoverPath is not null || newer.SetsFormerCover;
         return older with
         {
             SourceEdition = newer.SourceEdition ?? older.SourceEdition,
@@ -219,21 +267,27 @@ public sealed record TagEdit
             Date = Cleared("date") ? null : newer.Date ?? older.Date,
             TrackNumber = Cleared("track") ? null : newer.TrackNumber ?? older.TrackNumber,
             DiscNumber = Cleared("disc") ? null : newer.DiscNumber ?? older.DiscNumber,
-            DiscTotal = newer.DiscTotal ?? older.DiscTotal,
+            DiscTotal = Cleared("discTotal") ? null : newer.DiscTotal ?? older.DiscTotal,
+            TrackTotal = Cleared("trackTotal") ? null : newer.TrackTotal ?? older.TrackTotal,
+            Compilation = newer.Compilation ?? older.Compilation,
             Genre = Cleared("genre") ? null : newer.Genres is not null ? null : newer.Genre ?? older.Genre,
             Genres = Cleared("genre") ? null : newer.Genres ?? (newer.Genre is not null ? null : older.Genres),
-            RecordingMbid = newer.RecordingMbid ?? older.RecordingMbid,
-            ReleaseMbid = newer.ReleaseMbid ?? older.ReleaseMbid,
-            ReleaseGroupMbid = newer.ReleaseGroupMbid ?? older.ReleaseGroupMbid,
-            ReleaseType = newer.ReleaseType ?? older.ReleaseType,
-            ArtistMbid = Cleared(ArtistIdentity) ? null : newer.ArtistMbid ?? older.ArtistMbid,
-            AlbumArtistMbid = Cleared(AlbumArtistIdentity) ? null : newer.AlbumArtistMbid ?? older.AlbumArtistMbid,
+            Comment = Cleared("comment") ? null : newer.Comment ?? older.Comment,
+            RecordingMbid = newer.RecordingMbid ?? (Cleared(RecordingIdentity) ? null : older.RecordingMbid),
+            ReleaseMbid = newer.ReleaseMbid ?? (Cleared(ReleaseIdentity) ? null : older.ReleaseMbid),
+            ReleaseGroupMbid = newer.ReleaseGroupMbid ?? (Cleared(ReleaseIdentity) ? null : older.ReleaseGroupMbid),
+            ReleaseType = newer.ReleaseType ?? (Cleared(ReleaseIdentity) ? null : older.ReleaseType),
+            ArtistMbid = newer.ArtistMbid ?? (Cleared(ArtistIdentity) ? null : older.ArtistMbid),
+            AlbumArtistMbid = newer.AlbumArtistMbid ?? (Cleared(AlbumArtistIdentity) ? null : older.AlbumArtistMbid),
             CreditedArtists = newer.CreditedArtists ?? (newer.ReplacesArtist ? null : older.CreditedArtists),
             CreditedAlbumArtists = newer.CreditedAlbumArtists ?? (newer.ReplacesAlbumArtist ? null : older.CreditedAlbumArtists),
-            TargetPath = newer.TargetPath ?? older.TargetPath,
+            // A tidied file waits for a name made of its tags of that moment: newer tags make another name.
+            TargetPath = newer.TargetPath ?? (older.Tidy ? null : older.TargetPath),
+            Tidy = older.Tidy || newer.Tidy,
             CoverPath = newerCover ? newer.CoverPath : older.CoverPath,
             CoverSha256 = newerCover ? newer.CoverSha256 : older.CoverSha256,
             Pictures = newerCover ? newer.Pictures : older.Pictures,
+            FormerCover = newerCover ? newer.FormerCover : older.FormerCover,
             RemoveCover = newerCover ? newer.RemoveCover : older.RemoveCover,
             Clear = clear.Count == 0 ? null : clear,
         };
@@ -286,18 +340,22 @@ public sealed record TagEdit
             Year = Clears("date") ? null : Year ?? tags.Year,
             TrackNumber = Clears("track") ? null : TrackNumber ?? tags.TrackNumber,
             DiscNumber = Clears("disc") ? null : DiscNumber ?? tags.DiscNumber,
-            DiscTotal = DiscTotal ?? tags.DiscTotal,
-            RecordingMbid = RecordingMbid ?? tags.RecordingMbid,
-            ReleaseMbid = ReleaseMbid ?? tags.ReleaseMbid,
-            ReleaseGroupMbid = ReleaseGroupMbid ?? tags.ReleaseGroupMbid,
-            ReleaseType = ReleaseType ?? tags.ReleaseType,
-            ArtistMbid = CreditedArtists is { Count: > 0 } credits ? credits[0].Mbid : Clears(ArtistIdentity) ? null : ArtistMbid ?? tags.ArtistMbid,
+            DiscTotal = Clears("discTotal") ? null : DiscTotal ?? tags.DiscTotal,
+            TrackTotal = Clears("trackTotal") ? null : TrackTotal ?? tags.TrackTotal,
+            IsCompilation = Compilation ?? tags.IsCompilation,
+            RecordingMbid = RecordingMbid ?? (Clears(RecordingIdentity) ? null : tags.RecordingMbid),
+            ReleaseMbid = ReleaseMbid ?? (Clears(ReleaseIdentity) ? null : tags.ReleaseMbid),
+            ReleaseGroupMbid = ReleaseGroupMbid ?? (Clears(ReleaseIdentity) ? null : tags.ReleaseGroupMbid),
+            ReleaseType = ReleaseType ?? (Clears(ReleaseIdentity) ? null : tags.ReleaseType),
+            ArtistMbid = CreditedArtists is { Count: > 0 } credits ? credits[0].Mbid
+                : ArtistMbid ?? (Clears(ArtistIdentity) ? null : tags.ArtistMbid),
             AlbumArtistMbid = CreditedAlbumArtists is { Count: > 0 } albumCredits ? albumCredits[0].Mbid
-                : Clears(AlbumArtistIdentity) ? null : AlbumArtistMbid ?? tags.AlbumArtistMbid,
+                : AlbumArtistMbid ?? (Clears(AlbumArtistIdentity) ? null : tags.AlbumArtistMbid),
             CreditedArtists = CreditedArtists ?? (ReplacesArtist ? [] : tags.CreditedArtists),
             CreditedAlbumArtists = CreditedAlbumArtists ?? (ReplacesAlbumArtist ? [] : tags.CreditedAlbumArtists),
             Genres = Clears("genre") ? [] : Genres is { Count: > 0 } genres ? genres : Genre is { Length: > 0 } genre ? [genre] : tags.Genres,
-            Artwork = RemoveCover ? null : CoverSha256 is { } cover ? new ArtworkFacts(cover, "image/jpeg", null, null) : tags.Artwork,
+            Comment = Clears("comment") ? null : Comment ?? tags.Comment,
+            Artwork = CoverSha256 is { } cover ? new ArtworkFacts(cover, "image/jpeg", null, null) : SetsFormerCover ? null : tags.Artwork,
         };
     }
 
@@ -310,7 +368,8 @@ public sealed record TagEdit
     /// <returns>
     /// <see langword="true"/> when the file already carries these tags.
     /// </returns>
-    public bool IsAlreadyIn(TagSnapshot tags) => ApplyTo(tags).Digest() == tags.Digest();
+    public bool IsAlreadyIn(TagSnapshot tags) => ApplyTo(tags) is var after && after.Digest() == tags.Digest()
+        && after.TrackTotal == tags.TrackTotal && string.Equals(after.Comment, tags.Comment, StringComparison.Ordinal);
 }
 
 /// <summary>

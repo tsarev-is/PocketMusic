@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Data;
@@ -258,6 +259,49 @@ internal sealed class FakePlaying : IPlayingTracks
 }
 
 /// <summary>
+/// The files peers receive, set by the test.
+/// </summary>
+internal sealed class FakeUploads : IUploadingFiles
+{
+    public HashSet<string> Paths { get; } = [];
+
+    public event Action? TransferEnded;
+
+    public bool IsUploading(string path) => Paths.Contains(path);
+
+    public HashSet<string> Held { get; } = [];
+
+    /// <summary>
+    /// The files that changed while they were held.
+    /// </summary>
+    public HashSet<string> Changed { get; } = [];
+
+    public IUploadHold? TryHold(IReadOnlyCollection<string> paths)
+    {
+        if (paths.Any(Paths.Contains))
+        {
+            return null;
+        }
+
+        Held.UnionWith(paths);
+        return new Hold(this, paths);
+    }
+
+    private sealed class Hold(FakeUploads uploads, IReadOnlyCollection<string> paths) : IUploadHold
+    {
+        public void Changed() => uploads.Changed.UnionWith(paths);
+
+        public void Dispose() => uploads.Held.ExceptWith(paths);
+    }
+
+    public void End()
+    {
+        Paths.Clear();
+        TransferEnded?.Invoke();
+    }
+}
+
+/// <summary>
 /// Remembers which automatic work was scheduled.
 /// </summary>
 internal sealed class RecordingScheduler : IMaintenanceScheduler
@@ -387,6 +431,12 @@ internal sealed class MetadataRig : IAsyncDisposable
 
     public FakePlaying Playing { get; }
 
+    public FakeUploads Uploads { get; } = new();
+
+    public Core.Playback.PlaybackFileLeases Leases { get; } = new();
+
+    public M3u8Exporter Playlists => new(Library.Database, Library.AppState, Files, Library.Log.For<M3u8Exporter>());
+
     public EnrichmentStore Store { get; private set; } = null!;
 
     public FileRewriter Rewriter { get; private set; } = null!;
@@ -419,7 +469,8 @@ internal sealed class MetadataRig : IAsyncDisposable
     {
         Store = new EnrichmentStore(Library.Writer, Library.Time, Cache);
         Rewriter = new FileRewriter(Library.Writer, Files, Library.Tags, new TagWriter(Library.Log.For<TagWriter>(), new Core.Platform.LocalFileSystem()), Library.MediaIndex, Library.Events, Library.Storage,
-            crash ?? new NoCrashPoint(), Playing, Library.Time, Library.Log.For<FileRewriter>(), Library.ScanGate);
+            crash ?? new NoCrashPoint(), Playing, Library.Time, Library.Log.For<FileRewriter>(), Library.ScanGate, Uploads, Playlists,
+            Path.Combine(Library.Root, "album-pictures"), leases: Leases);
         var publisher = new AlbumCoverPublisher(Library.Writer, Files, Library.Thumbnails, Library.Events, Library.Log.For<AlbumCoverPublisher>(), tags: Library.Tags);
         CoverPolicy = new CoverPolicy(Library.Writer, Covers, publisher, Services, Files, Library.Log.For<CoverPolicy>(), YouTubeCovers);
         Engine = new EnrichmentEngine(Store, Identifier, Rewriter, CoverPolicy, Library.Writer, Services, Library.Tags, Tuning,

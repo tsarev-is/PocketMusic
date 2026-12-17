@@ -440,6 +440,117 @@ public sealed class RestoreSwitchTests
     private const string Password = "correct horse";
 
     [Test]
+    public async Task Restore_WhatTheOwnerDecidedAboutNamesCoversAndAlbumsStillHolds()
+    {
+        await using var fixture = await BackupFixture.CreateAsync(tracks: 5, password: false);
+        await fixture.Data.Library.Writer.ExecuteAsync(c =>
+        {
+            var files = c.Query("SELECT id FROM file ORDER BY id", r => r.GetInt64(0));
+            var release = c.Scalar<long>("SELECT min(id) FROM release");
+            c.Execute("INSERT INTO owner_edit (file_id, revision, updated_at, cover) VALUES (@f, 3, 1, 1)", ("@f", files[0]));
+            // That file is an album of its own, with an edition and a poor cover.
+            var edited = c.Insert(
+                "INSERT INTO release (title, title_norm, album_artist_id, created_at) SELECT 'Edited', 'edited', album_artist_id, 1 FROM release WHERE id = @r", ("@r", release));
+            c.Execute("UPDATE track SET release_id = @r WHERE id = (SELECT track_id FROM track_file WHERE file_id = @f)", ("@r", edited), ("@f", files[0]));
+            var poor = c.Insert("INSERT INTO artwork (sha256, source_kind, source_path, mime, width, height) VALUES ('poor', 'folder', '/poor.jpg', 'image/jpeg', 100, 100)");
+            c.Execute("UPDATE release SET mbid = 'edition', artwork_id = @a WHERE id = @r", ("@a", poor), ("@r", edited));
+            c.Execute("INSERT INTO tidy_name (file_id, state, undo_tags, created_at, updated_at) VALUES (@f, 'kept', '{\"title\":\"secret\"}', 1, 1)", ("@f", files[1]));
+            c.Execute("INSERT INTO tidy_name (file_id, state, undo_pending, undo_tags, created_at, updated_at) VALUES (@f, 'fixed', 1, '{}', 1, 1)", ("@f", files[2]));
+            c.Execute("INSERT INTO tidy_name (file_id, state, undo_tags, created_at, updated_at) VALUES (@f, 'fixed', '{}', 1, 1)", ("@f", files[3]));
+            c.Execute("INSERT INTO tidy_cover (release_id, state, reason, created_at, updated_at) VALUES (@r, 'undone', 'small', 1, 1)", ("@r", release));
+            foreach (var (id, decision, file) in new[] { (7, "undone", files[3]), (8, null, files[4]) })
+            {
+                c.Execute("INSERT INTO album_change (id, kind, state, decision, cohort, created_at, updated_at) VALUES (@id, 'regroup', 'done', @d, 'folder:/storage/x', 1, 1)",
+                    ("@id", id), ("@d", decision));
+                c.Execute("INSERT INTO album_change_member (change_id, file_id, edit, undo, old_path, new_path) VALUES (@id, @f, '{\"album\":\"A\"}', '{}', '/a', '/b')", ("@id", id), ("@f", file));
+            }
+        });
+        await fixture.Service.RunNowAsync();
+        var rig = RestoreRig.For(fixture);
+        bool[] Decided() => [.. fixture.Data.Library.Read(c => c.Query("SELECT id FROM file ORDER BY id", r => r.GetInt64(0))
+            .Select(f => Core.Metadata.Enrichment.AlbumChangeRules.IsDecided(c, f)).ToList())];
+        var before = Decided();
+        Assert.That(before, Is.EqualTo(new[] { true, true, true, true, false }));
+        await fixture.Data.Library.Writer.ExecuteAsync(c => c.Execute(
+            "DELETE FROM owner_edit; DELETE FROM tidy_name; DELETE FROM tidy_cover; DELETE FROM album_change_member; DELETE FROM album_change;"));
+
+        Assert.That(await rig.Service.RestoreAsync(rig.Latest(), password: null, includeHistory: false), Is.EqualTo(RestoreStatus.Ready));
+
+        var library = fixture.Data.Library;
+        Assert.Multiple(() =>
+        {
+            Assert.That(Decided(), Is.EqualTo(before));
+            Assert.That(library.Read(c => c.Query("SELECT state || undo_pending || coalesce(undo_tags, '-') FROM tidy_name ORDER BY file_id", r => r.GetString(0))),
+                Is.EqualTo(new[] { "kept0-", "undone0-" }), "the fixes and what their undo needs belong to the phone that made them");
+            Assert.That(library.Count("SELECT revision FROM owner_edit"), Is.EqualTo(3));
+            Assert.That(library.Count("SELECT cover FROM owner_edit"), Is.EqualTo(1), "the cover is the choice of the owner");
+            Assert.That(library.Count("SELECT count(*) FROM release WHERE mbid = 'edition'"), Is.EqualTo(1));
+            Assert.That(library.Read(c => Core.Library.Health.TidyCovers.Candidates(c)), Is.Empty);
+            Assert.That(library.Count("SELECT count(*) FROM tidy_cover WHERE state = 'undone' AND change_id IS NULL"), Is.EqualTo(1));
+            Assert.That(library.Read(c => c.Query("SELECT g.id || coalesce(g.cohort, '-') || m.edit || coalesce(m.undo, '-') FROM album_change g JOIN album_change_member m ON m.change_id = g.id",
+                r => r.GetString(0))), Is.EqualTo(new[] { "7-{}-" }));
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false, Description = "the picture was gone when the backup was made")]
+    public async Task Restore_AnEditThatWaitsForItsFileIsWrittenAfterIt(bool picture)
+    {
+        await using var fixture = await BackupFixture.CreateAsync(password: false);
+        var library = fixture.Data.Library;
+        await using var metadata = Metadata.MetadataRig.Over(library);
+        var covers = Path.Combine(fixture.Data.Directories.NoBackupDirectory, "owner-covers");
+        var editor = new Core.Metadata.Enrichment.OwnerTagEditor(library.Writer, metadata.Rewriter, library.Tags, metadata.Files, library.Storage, covers,
+            library.Time, library.Log.For<Core.Metadata.Enrichment.OwnerTagEditor>());
+        var release = library.Count("SELECT release_id FROM track WHERE id = 1");
+        var form = (await editor.ReadAsync(1))!.Tags;
+        var cover = Core.Metadata.Enrichment.OwnerTagEditor.PrepareCover(File.ReadAllBytes(Library.AudioFiles.Fixture("cover-blue.png")))!;
+        library.Storage.HasCollectionAccess = false;
+        Assert.That((await editor.SaveAlbumAsync(release, form with { Album = "Названный" }, form, cover)).Result,
+            Is.EqualTo(Core.Metadata.Enrichment.OwnerTagResult.WaitingAccess));
+        library.Storage.HasCollectionAccess = true;
+        List<string?> Sources() => library.Read(c => c.Query("SELECT edit_source FROM owner_edit WHERE edit_tags IS NOT NULL ORDER BY file_id", r => r.GetStringOrNull(0)).ToList());
+        var sources = Sources();
+        Assert.That(sources, Has.Count.EqualTo(3).And.All.Length.EqualTo(64));
+        if (!picture)
+        {
+            Directory.Delete(covers, recursive: true);
+        }
+
+        await fixture.Service.RunNowAsync();
+
+        // The phone loses its own records and pictures.
+        await library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM owner_edit; DELETE FROM enrichment_item;"));
+        if (picture)
+        {
+            Directory.Delete(covers, recursive: true);
+        }
+
+        var rig = RestoreRig.For(fixture);
+        Assert.That(await rig.Service.RestoreAsync(rig.Latest(), password: null, includeHistory: false), Is.EqualTo(RestoreStatus.Ready));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Sources(), Is.EqualTo(sources), "each edit is still for the bytes it was made for");
+            Assert.That(library.Read(c => c.Query("SELECT write_source FROM enrichment_item WHERE write_state = 'pending' ORDER BY file_id", r => r.GetStringOrNull(0))),
+                Is.EqualTo(sources));
+            Assert.That(library.Count("SELECT count(*) FROM sqlite_master WHERE name = 'owner_edit_asset'"), Is.Zero, "the pictures do not stay in the library");
+            Assert.That(Directory.Exists(covers) ? Directory.GetFiles(covers) : [], Has.Length.EqualTo(picture ? 1 : 0));
+        });
+
+        await metadata.Rewriter.RunWaitingAsync(CancellationToken.None);
+
+        var files = library.Read(c => c.Query("SELECT path FROM file ORDER BY id", r => r.GetString(0)));
+        var tags = files.Select(path => library.Tags.Read(path, library.Tags.Sniff(path))).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(tags.Select(t => t.Album), Is.All.EqualTo("Названный"));
+            Assert.That(tags.Select(t => t.Artwork?.Sha256), Is.All.EqualTo(picture ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(cover)) : null));
+            Assert.That(library.Count("SELECT count(*) FROM owner_edit WHERE edit_tags IS NOT NULL"), Is.Zero);
+        });
+    }
+
+    [Test]
     public async Task Restore_OpenV10SnapshotMigratesBeforeTheSwitchAndKeepsTheLibrary()
     {
         await using var fixture = await BackupFixture.CreateAsync(tracks: 0, password: false);

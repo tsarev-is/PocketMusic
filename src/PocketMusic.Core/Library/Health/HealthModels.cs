@@ -16,6 +16,17 @@ public enum HealthCategory
     LegacyTags,
 
     /// <summary>
+    /// «Неаккуратные названия»: tracks whose names carry a number, the artist, the name of the file, the junk of a download or a site, and
+    /// that were not tidied by themselves.
+    /// </summary>
+    UntidyNames,
+
+    /// <summary>
+    /// «Несобранные альбомы»: scattered tracks that fit several editions of an album equally well.
+    /// </summary>
+    ScatteredAlbums,
+
+    /// <summary>
     /// «Без обложки»: albums and singles without an embedded or found cover.
     /// </summary>
     NoCover,
@@ -49,6 +60,11 @@ public enum HealthCategory
     /// «Нет текста»: tracks with no lyrics in the tags or in LRCLIB.
     /// </summary>
     NoLyrics,
+
+    /// <summary>
+    /// «Исправлено автоматически»: the names, covers and albums the app tidied by itself, each with «Вернуть как было».
+    /// </summary>
+    AutoFixed,
 }
 
 /// <summary>
@@ -225,6 +241,60 @@ public sealed record HealthItem(HealthCategory Category, string Title, string Su
     /// The state of a fix.
     /// </summary>
     public HealthNote Note { get; init; }
+
+    /// <summary>
+    /// The names a fix gives (an untidy track) or gave (a track fixed automatically): «Пачка сигарет».
+    /// </summary>
+    public string? FixedTitle { get; init; }
+
+    /// <summary>
+    /// The artist a fix gives or gave, when it changes the artist.
+    /// </summary>
+    public string? FixedArtist { get; init; }
+
+    /// <summary>
+    /// The title the track had before an automatic fix.
+    /// </summary>
+    public string? BeforeTitle { get; init; }
+
+    /// <summary>
+    /// Why the names of a track are untidy.
+    /// </summary>
+    public Tags.TidyReason TidyReasons { get; init; }
+
+    /// <summary>
+    /// Why the cover of an album was replaced, when the row is a cover fixed automatically.
+    /// </summary>
+    public TidyCoverReason? CoverReason { get; init; }
+
+    /// <summary>
+    /// The change of an album, when the row is an album gathered from scattered tracks, or an offer to gather it.
+    /// </summary>
+    public long? ChangeId { get; init; }
+
+    /// <summary>
+    /// The tracks of the edition the library has.
+    /// </summary>
+    public int Matched { get; init; }
+
+    /// <summary>
+    /// The tracks of the edition.
+    /// </summary>
+    public int Total { get; init; }
+
+    /// <summary>
+    /// The editions the owner can choose, as they are stored: a text, so that rows are compared by what they show.
+    /// </summary>
+    public string? Candidates { get; init; }
+
+    /// <summary>
+    /// Reads the editions the owner can choose.
+    /// </summary>
+    /// <returns>
+    /// The editions, the likeliest first.
+    /// </returns>
+    public IReadOnlyList<AlbumEdition> Editions() =>
+        Candidates is null ? [] : System.Text.Json.JsonSerializer.Deserialize(Candidates, AlbumEditionJson.Default.ListAlbumEdition) ?? [];
 }
 
 /// <summary>

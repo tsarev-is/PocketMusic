@@ -13,6 +13,7 @@ public sealed class BackgroundSwitches(IAppSettings settings)
     internal const string EditionsKey = "background.editions";
     internal const string AnalysisKey = "background.analysis";
     internal const string BatteryKey = "background.battery";
+    internal const string TidyKey = "background.tidy";
 
     /// <summary>
     /// Raised when a switch has changed.
@@ -44,6 +45,16 @@ public sealed class BackgroundSwitches(IAppSettings settings)
     {
         get => Read(BatteryKey);
         set => Write(BatteryKey, value);
+    }
+
+    /// <summary>
+    /// Whether untidy names and poor covers are fixed by themselves (by the fingerprint when it can, by the safe rules otherwise). Without it the
+    /// report still offers them.
+    /// </summary>
+    public bool Tidy
+    {
+        get => Read(TidyKey);
+        set => Write(TidyKey, value);
     }
 
     /// <summary>

@@ -222,7 +222,8 @@ public sealed class AlbumCoverPublisher
     }
 
     internal async Task<bool> PublishManagedAsync(long releaseId, CoverSource source, string? expectedSha256,
-        CancellationToken token, bool confirmedReplacement = false, OutboundIntent? grant = null, bool repairDownload = false)
+        CancellationToken token, bool confirmedReplacement = false, OutboundIntent? grant = null, bool repairDownload = false,
+        Action<SqliteConnection>? record = null)
     {
         await _publication.WaitAsync(token).ConfigureAwait(false);
         try
@@ -258,6 +259,7 @@ public sealed class AlbumCoverPublisher
                     return null;
                 SetManagedArtwork(c, releaseId, source, asset, target,
                     confirmedReplacement ? album.ArtworkId : album.ReplacedArtworkId);
+                record?.Invoke(c);
                 return album.Tracks.Select(t => t.Id).ToArray();
             }, token).ConfigureAwait(false);
             if (tracks is null)

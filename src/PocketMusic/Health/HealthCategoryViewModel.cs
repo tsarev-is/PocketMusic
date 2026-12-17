@@ -33,8 +33,18 @@ namespace PocketMusic.Health;
 /// <param name="LegacyTags">
 /// «Исправить теги» of «Теги в старой кодировке».
 /// </param>
+/// <param name="Tidy">
+/// «Исправить», «Оставить как есть» and «Вернуть как было» of untidy names.
+/// </param>
+/// <param name="TidyCovers">
+/// «Вернуть как было» of a replaced cover.
+/// </param>
+/// <param name="Albums">
+/// The choice of an edition for scattered tracks and «Вернуть как было» of a gathered album.
+/// </param>
 public sealed record HealthServices(HealthDismissals Dismissals, DuplicateMerger Merger, HealthFixes? Fixes = null, HealthBatch? Batch = null,
-    PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment? Enrichment = null, LegacyTagsFix? LegacyTags = null);
+    PocketMusic.Core.Metadata.Enrichment.ITrackEnrichment? Enrichment = null, LegacyTagsFix? LegacyTags = null, TidyFixes? Tidy = null,
+    TidyCovers? TidyCovers = null, AlbumRegroups? Albums = null);
 
 /// <summary>
 /// The list of one category with its actions. Every destructive action is undone from the snackbar.
@@ -90,6 +100,16 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     /// How far «Исправить теги» is, while it runs.
     /// </summary>
     public (int Done, int Total)? TagsFix { get; private set; }
+
+    /// <summary>
+    /// How far «Исправить все» of «Неаккуратные названия» is, while it runs.
+    /// </summary>
+    public (int Done, int Total)? NamesFix { get; private set; }
+
+    /// <summary>
+    /// Whether an album is being gathered from its scattered tracks.
+    /// </summary>
+    public bool Gathering { get; private set; }
 
     /// <summary>
     /// «Нет текста»: tracks whose lyrics were never looked for; with no row yet the list says so instead of «В порядке».
@@ -513,6 +533,183 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     });
 
     /// <summary>
+    /// «Исправить» and «Исправить все» of «Неаккуратные названия»: the names the rows offer, «Отменить» puts back the tags of before.
+    /// </summary>
+    /// <param name="items">
+    /// The rows; the whole list when <see langword="null"/>.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the names are fixed.
+    /// </returns>
+    public Task FixNamesAsync(IReadOnlyList<HealthItem>? items = null) => RunAsync(async () =>
+    {
+        if (services.Tidy is not { } tidy)
+        {
+            return;
+        }
+
+        var files = (items ?? Items).Where(item => item.FileId is not null).Select(item => item.FileId!.Value).Distinct().ToList();
+        if (files.Count == 0 || NamesFix is not null)
+        {
+            return;
+        }
+
+        SetNamesFix((0, files.Count));
+        TidyFixResult result;
+        try
+        {
+            result = await tidy.FixAsync(files, progress: new Progress<int>(done => SetNamesFix(NamesFix is null ? null : (done, files.Count))));
+        }
+        finally
+        {
+            SetNamesFix(null);
+        }
+
+        messages.Show(result.Fixed > 0
+            ? new SnackbarMessage(HealthTexts.NamesFixed(result.Fixed, result.Failed), new UndoAction(result.Undo, this))
+            : new SnackbarMessage(HealthTexts.NamesFixed(0, result.Failed)));
+        await LoadAsync();
+    });
+
+    /// <summary>
+    /// «Оставить как есть» of an untidy track: it is not offered again, «Отменить» offers it again.
+    /// </summary>
+    /// <param name="item">
+    /// The track.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the choice is stored.
+    /// </returns>
+    public Task KeepNamesAsync(HealthItem item) => RunAsync(async () =>
+    {
+        if (item.FileId is not { } file || services.Tidy is not { } tidy)
+        {
+            return;
+        }
+
+        var undo = await tidy.KeepAsync(file);
+        messages.Show(new SnackbarMessage(HealthTexts.KeptAsIs, new UndoAction(undo, this)));
+        await LoadAsync();
+    });
+
+    /// <summary>
+    /// «Собрать альбом»: the scattered tracks become the edition the owner chose.
+    /// </summary>
+    /// <param name="item">
+    /// The offer.
+    /// </param>
+    /// <param name="edition">
+    /// The edition.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the album is gathered or waits for its files.
+    /// </returns>
+    public Task GatherAsync(HealthItem item, AlbumEdition edition) => RunAsync(async () =>
+    {
+        if (item.ChangeId is not { } offer || services.Albums is not { } albums || Gathering)
+        {
+            return;
+        }
+
+        SetGathering(true);
+        AlbumGatherResult result;
+        try
+        {
+            result = await Task.Run(() => albums.ChooseAsync(offer, edition));
+        }
+        finally
+        {
+            SetGathering(false);
+        }
+
+        messages.Show(new SnackbarMessage(result switch
+        {
+            AlbumGatherResult.Gathered => HealthTexts.AlbumGathered,
+            AlbumGatherResult.Waiting => HealthTexts.AlbumWaits,
+            _ => HealthTexts.Failed,
+        }));
+        await LoadAsync();
+    });
+
+    /// <summary>
+    /// «Оставить как есть» of scattered tracks: they stay where they are, «Отменить» offers the editions again.
+    /// </summary>
+    /// <param name="item">
+    /// The offer.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the choice is stored.
+    /// </returns>
+    public Task KeepScatteredAsync(HealthItem item) => RunAsync(async () =>
+    {
+        if (item.ChangeId is not { } offer || services.Albums is not { } albums)
+        {
+            return;
+        }
+
+        var undo = await albums.KeepAsync(offer);
+        messages.Show(new SnackbarMessage(HealthTexts.KeptAsIs, new UndoAction(undo, this)));
+        await LoadAsync();
+    });
+
+    /// <summary>
+    /// «Вернуть как было» of a track or an album fixed automatically.
+    /// </summary>
+    /// <param name="item">
+    /// The row.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the names or the cover of before are back.
+    /// </returns>
+    public Task RevertAsync(HealthItem item) => RunAsync(async () =>
+    {
+        TidyUndoResult result;
+        if (item.ChangeId is { } change && services.Albums is { } albums)
+        {
+            result = await Task.Run(() => albums.UndoAsync(change));
+        }
+        else if (item.CoverReason is not null && item.ReleaseId is { } release && services.TidyCovers is { } covers)
+        {
+            result = await covers.UndoAsync(release);
+        }
+        else if (item.FileId is { } file && services.Tidy is { } tidy)
+        {
+            result = await tidy.UndoAsync(file);
+        }
+        else
+        {
+            return;
+        }
+
+        messages.Show(new SnackbarMessage(result switch
+        {
+            TidyUndoResult.Restored => HealthTexts.Reverted,
+            TidyUndoResult.Changed => HealthTexts.RevertChanged,
+            TidyUndoResult.Busy => HealthTexts.RevertBusy,
+            _ => HealthTexts.Failed,
+        }));
+        await LoadAsync();
+    });
+
+    /// <summary>
+    /// «Принять все» of «Исправлено автоматически»: the fixes stay and leave the list.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the fixes are accepted.
+    /// </returns>
+    public Task AcceptAllAsync() => RunAsync(async () =>
+    {
+        if (services.Tidy is not { } tidy)
+        {
+            return;
+        }
+
+        await tidy.AcceptAllAsync();
+        messages.Show(new SnackbarMessage(HealthTexts.AcceptedAll));
+        await LoadAsync();
+    });
+
+    /// <summary>
     /// «Найти копию» of an unsupported file: the search «Найти и скачать» with the query from the file name.
     /// </summary>
     /// <param name="item">
@@ -701,6 +898,18 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
                 Interlocked.Decrement(ref _busy);
             }
         });
+    }
+
+    private void SetNamesFix((int Done, int Total)? value)
+    {
+        NamesFix = value;
+        OnPropertyChanged(nameof(NamesFix));
+    }
+
+    private void SetGathering(bool value)
+    {
+        Gathering = value;
+        OnPropertyChanged(nameof(Gathering));
     }
 
     private void SetTagsFix((int Done, int Total)? value)

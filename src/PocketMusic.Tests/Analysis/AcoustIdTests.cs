@@ -42,10 +42,14 @@ public sealed class AcoustIdTests
         internal readonly List<string?> Keys = [];
         internal Queue<LookupResult> Responses { get; } = new();
         internal LookupResult Answer = new("confirmed", Recording);
-        public Task<LookupResult> LookupAsync(string fingerprint, long durationMs, string? userKey, CancellationToken token)
+        internal readonly List<OutboundIntent?> Intents = [];
+        internal Func<Task>? Asked { get; set; }
+        public async Task<LookupResult> LookupAsync(string fingerprint, long durationMs, string? userKey, CancellationToken token, OutboundIntent? intent = null)
         {
             Keys.Add(userKey);
-            return Task.FromResult(Responses.TryDequeue(out var result) ? result : Answer);
+            Intents.Add(intent);
+            if (Asked is not null) await Asked();
+            return Responses.TryDequeue(out var result) ? result : Answer;
         }
     }
 
@@ -61,6 +65,8 @@ public sealed class AcoustIdTests
         _work = new(_library.Writer, _lookup, _account, _services, _playing, _library.Time, _library.Events);
         _analysis = new(_library.Writer, _library.Time, _library.Events);
         _lookup.Keys.Clear();
+        _lookup.Intents.Clear();
+        _lookup.Asked = null;
         _lookup.Responses.Clear();
         _lookup.Answer = new("confirmed", Recording);
     }
@@ -108,6 +114,161 @@ public sealed class AcoustIdTests
         Assert.That(_lookup.Keys, Has.Count.EqualTo(1));
         Assert.That(decoder.Calls, Is.Empty);
         Assert.That(await jobs.NextDueAsync(AnalysisJobQueue.Lookup), Is.Null);
+    }
+
+    [Test]
+    public async Task AFileTheTidyPassWaitsForLeavesTheNamesToIt()
+    {
+        var waiting = await Add(1);
+        var other = await Add(2);
+        await _library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("DELETE FROM enrichment_item");
+            c.Execute("INSERT INTO tidy_name (file_id, state, created_at, updated_at) VALUES (@id, 'waiting', 0, 0)", ("@id", waiting));
+        });
+
+        await _work.RunAsync(default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(State(waiting), Is.EqualTo(VerificationState.Confirmed));
+            Assert.That(State(other), Is.EqualTo(VerificationState.Confirmed));
+            Assert.That(_library.Read(c => c.Query("SELECT file_id FROM enrichment_item", r => r.GetInt64(0))), Is.EqualTo(new[] { other }));
+        });
+    }
+
+    private async Task<long> AddForTidyAsync(int index)
+    {
+        var id = await Add(index);
+        await _library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("DELETE FROM enrichment_item");
+            c.Execute("INSERT INTO tidy_name (file_id, state, created_at, updated_at) VALUES (@id, 'waiting', 0, 0)", ("@id", id));
+            AnalysisStore.Authorize(c, id, tidy: true);
+        });
+        return id;
+    }
+
+    [Test]
+    public async Task AFingerprintTheTidyPassAsksAboutGoesOnlyWhileThatPassMayWork()
+    {
+        var id = await AddForTidyAsync(1);
+
+        Assert.That(await _work.NextDueAsync(), Is.Null, "the job of the lookups runs on any network");
+        await _work.RunAsync(default);
+        Assert.That(await _work.RunTidyAsync(() => false, default), Is.Zero);
+        Assert.That(_lookup.Keys, Is.Empty);
+
+        _services.SetEnabled(OutboundProvider.AcoustID, false);
+        Assert.That(await _work.RunTidyAsync(() => true, default), Is.Zero);
+        _services.SetEnabled(OutboundProvider.AcoustID, true);
+        Assert.That(_lookup.Keys, Is.Empty);
+
+        Assert.That(await _work.RunTidyAsync(() => true, default), Is.EqualTo(1));
+        Assert.That(State(id), Is.EqualTo(VerificationState.Confirmed));
+        Assert.That(_lookup.Intents.Single(), Is.Not.Null.And.Property(nameof(OutboundIntent.WifiOnly)).True.And.Property(nameof(OutboundIntent.Automatic)).True);
+    }
+
+    [Test]
+    public async Task ATidyLookupStopsAtTheNextFileWhenItsMomentIsOver()
+    {
+        await AddForTidyAsync(1);
+        await AddForTidyAsync(2);
+
+        Assert.That(await _work.RunTidyAsync(() => _lookup.Keys.Count == 0, default), Is.EqualTo(1));
+        Assert.That(_lookup.Keys, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task WhatTheOwnerAsksAboutDoesNotWaitForTheTidyPass()
+    {
+        var id = await AddForTidyAsync(1);
+        await _analysis.RecognizeAsync(id);
+
+        await _work.RunAsync(default);
+
+        Assert.That(State(id), Is.EqualTo(VerificationState.Confirmed));
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public async Task ATidyFingerprintLeavesOnlyOverWifi(bool wifi, bool sent)
+    {
+        var id = await AddForTidyAsync(1);
+        var journal = new OutboundJournal(_library.Writer, _library.Time);
+        var requests = 0;
+        var factory = new OutboundHttpClientFactory(new OutboundBoundary(journal, _services, () => wifi, _library.Log.For<OutboundBoundary>()));
+        using var client = new AcoustIdClient(factory.CreateClient(new CountingTransport(() => requests++)), new("app"));
+        var work = new AcoustIdWork(_library.Writer, client, _account, _services, _playing, _library.Time, _library.Events);
+
+        await work.RunTidyAsync(() => true, default);
+
+        Assert.That(requests, Is.EqualTo(sent ? 1 : 0));
+        Assert.That(_library.Read(c => c.Scalar<long>("SELECT attempts FROM file_analysis WHERE file_id = @id", ("@id", id))), Is.EqualTo(sent ? 1 : 0), "no try is lost");
+    }
+
+    private sealed class CountingTransport(Action sent) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            sent();
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{\"status\":\"ok\",\"results\":[]}") });
+        }
+    }
+
+    [TestCase("keep")]
+    [TestCase("edit")]
+    public async Task AnAnswerAfterTheOwnerDecidedBringsNoOtherNames(string decision)
+    {
+        var id = await AddForTidyAsync(1);
+        _lookup.Asked = () => _library.Writer.ExecuteAsync(c => c.Execute(decision == "keep"
+            ? "UPDATE tidy_name SET state = 'kept' WHERE file_id = @id"
+            : "DELETE FROM tidy_name; INSERT INTO owner_edit (file_id, revision, updated_at) VALUES (@id, 1, 0)", ("@id", id)));
+
+        await _work.RunTidyAsync(() => true, default);
+
+        Assert.That(State(id), Is.EqualTo(VerificationState.Confirmed));
+        Assert.That(_library.Count("SELECT count(*) FROM enrichment_item"), Is.Zero);
+    }
+
+    private const string SwitchedOff = """
+        UPDATE file_analysis SET lookup_requested = 0, lookup_tidy = 0 WHERE lookup_tidy = 1;
+        DELETE FROM tidy_name WHERE state = 'waiting';
+        """;
+
+    [Test]
+    public async Task AnAnswerAfterTheTidyPassWasSwitchedOffChangesNothing()
+    {
+        var id = await AddForTidyAsync(1);
+        _lookup.Asked = () => _library.Writer.ExecuteAsync(c => c.Execute(SwitchedOff));
+
+        await _work.RunTidyAsync(() => true, default);
+
+        Assert.That(State(id), Is.EqualTo(VerificationState.None));
+        Assert.That(_library.Count("SELECT count(*) FROM enrichment_item"), Is.Zero, "the ordinary enrichment did not ask for it");
+        Assert.That(_library.Count("SELECT count(*) FROM recording WHERE mbid IS NOT NULL"), Is.Zero);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnAnswerBelongsToWhoeverAskedLast(bool owner)
+    {
+        var id = await AddForTidyAsync(1);
+        _lookup.Asked = () => _library.Writer.ExecuteAsync(c =>
+        {
+            // The record of the pass is gone; either the owner asked for the file meanwhile, or it is still the question of the pass.
+            c.Execute("DELETE FROM tidy_name");
+            if (owner)
+            {
+                c.Execute(SwitchedOff);
+                c.Execute("UPDATE file_analysis SET lookup_requested = 1 WHERE file_id = @id", ("@id", id));
+            }
+        });
+
+        await _work.RunTidyAsync(() => true, default);
+
+        Assert.That(State(id), Is.EqualTo(VerificationState.Confirmed));
+        Assert.That(_library.Count("SELECT count(*) FROM enrichment_item WHERE outcome = 'pending'"), Is.EqualTo(owner ? 1 : 0));
     }
 
     [TestCase(AnalysisJobQueue.Imports)]

@@ -97,6 +97,10 @@ public sealed class OwnerTagEditorTests
 
         _rig.Library.Storage.HasCollectionAccess = true;
         await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.That(_rig.TagsOf(PathOf(fileId)).Genres, Is.Empty, "the library never took the hash of the file, so it reads it first");
+
+        await _rig.Library.ScanAsync();
+        await _rig.Rewriter.RunWaitingAsync(default);
         Assert.That(_rig.TagsOf(PathOf(fileId)).Genres, Is.EqualTo(new[] { "Rock" }));
 
         File.Delete(PathOf(fileId));
@@ -244,6 +248,54 @@ public sealed class OwnerTagEditorTests
             Assert.That(artwork!.Mime, Is.EqualTo("image/jpeg"));
             Assert.That(Math.Max(artwork.Width ?? 0, artwork.Height ?? 0), Is.LessThanOrEqualTo(OwnerTagEditor.CoverSide));
         });
+    }
+
+    [Test]
+    public async Task AChosenCoverLeavesTheBookletAndComesBackWithItsDescription()
+    {
+        var first = await _rig.ImportAsync("One", "Artist", album: "Album", trackNo: 1);
+        TagWriterTests.AddPictures(first.Path);
+        await _rig.Library.ScanAsync();
+        var before = TagWriterTests.PicturesOf(first.Path);
+        var release = _rig.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", first.TrackId)));
+        var editor = Editor();
+        var form = (await editor.ReadAsync(first.TrackId))!;
+
+        var cover = await editor.SaveAlbumAsync(release, form.Tags, form.Tags, OwnerTagEditor.PrepareCover(File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png"))));
+
+        var after = TagWriterTests.PicturesOf(PathOf(first.FileId));
+        var old = TagWriterTests.Sha(CoverFixtures.Image(300));
+        Assert.That(after, Has.Count.EqualTo(4));
+        Assert.That(after.Select(p => p.Sha), Has.No.Member(old));
+        Assert.That(before.Where(p => p.Sha != old), Is.SubsetOf(after));
+        await cover.Undo.UndoAsync();
+        Assert.That(TagWriterTests.PicturesOf(PathOf(first.FileId)), Is.EqualTo(before));
+    }
+
+    [Test]
+    public async Task TheCoverIsAmongTheDecisionsOfTheOwner()
+    {
+        var first = await _rig.ImportAsync("One", "Artist", album: "Album", trackNo: 1);
+        var release = _rig.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", first.TrackId)));
+        var prepared = OwnerTagEditor.PrepareCover(File.ReadAllBytes(AudioFiles.Fixture("cover-blue.png")));
+        long? Chosen() => _rig.Library.Read(c => c.Scalar<long?>("SELECT cover FROM owner_edit"));
+        var editor = Editor();
+        var form = (await editor.ReadAsync(first.TrackId))!;
+        await editor.SaveTrackAsync(first.TrackId, form.Tags with { Title = "Two" }, form.Tags);
+        Assert.That(Chosen(), Is.Zero);
+        form = (await editor.ReadAsync(first.TrackId))!;
+
+        _rig.Library.Storage.HasCollectionAccess = false;
+        var waiting = await editor.SaveAlbumAsync(release, form.Tags, form.Tags, prepared);
+        Assert.That(Chosen(), Is.EqualTo(1));
+        await waiting.Undo.UndoAsync();
+        Assert.That(Chosen(), Is.Zero, "the choice was taken back before it reached the file");
+
+        _rig.Library.Storage.HasCollectionAccess = true;
+        await editor.SaveAlbumAsync(release, form.Tags, form.Tags, prepared);
+        form = (await editor.ReadAsync(first.TrackId))!;
+        await editor.SaveTrackAsync(first.TrackId, form.Tags with { Genre = "Rock" }, form.Tags);
+        Assert.That(Chosen(), Is.EqualTo(1), "a later edit of the tags does not forget it");
     }
 
     [Test]

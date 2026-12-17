@@ -181,6 +181,25 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
         return writer.ExecuteAsync(c => SetOutcome(c, fileId, outcome, summary, coverPending, now));
     }
 
+    /// <summary>
+    /// «Оставить как есть» of a file whose edition was to be chosen: the tags are the owner's from now on, for every automatic change.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// A task that completes when it is stored.
+    /// </returns>
+    public Task KeepAsync(long fileId)
+    {
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        return writer.ExecuteAsync(c =>
+        {
+            SetOutcome(c, fileId, EnrichmentOutcome.Kept, null, false, now);
+            OwnerEdits.Record(c, fileId, now);
+        });
+    }
+
     internal static void SetOutcome(SqliteConnection c, long fileId, EnrichmentOutcome outcome, string? summary, bool coverPending, long now)
     {
         c.Execute(
@@ -248,6 +267,10 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
             if (changed)
             {
                 c.Execute("UPDATE file SET enrichment_state = 'pending' WHERE id = @f", ("@f", fileId));
+
+                // The owner asks for the names of MusicBrainz now: what the owner decided about the former names does not stand against them.
+                c.Execute("DELETE FROM owner_edit WHERE file_id = @f", ("@f", fileId));
+                c.Execute("DELETE FROM tidy_name WHERE file_id = @f AND state IN ('kept', 'undone')", ("@f", fileId));
             }
 
             return changed;

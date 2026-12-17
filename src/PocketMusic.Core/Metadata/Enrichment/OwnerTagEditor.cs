@@ -360,7 +360,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
             return (OwnerTagResult.FileMissing, null);
         }
 
-        var pictures = storage.HasCollectionAccess && storage.IsMounted && edit.CoverPath is not null ? SavePictures(path) : null;
+        var (known, cover) = storage.HasCollectionAccess && storage.IsMounted && edit.CoverPath is not null ? SaveCover(path) : (false, null);
         FileRewriter.OwnerPlan plan;
         try
         {
@@ -378,7 +378,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
             return (OwnerTagResult.FileMissing, null);
         }
 
-        var previous = Previous(edit, plan.Before, path, pictures);
+        var previous = Previous(edit, plan.Before, path, known, cover);
         async Task Restore()
         {
             if (!await rewriter.WithdrawOwnerEditAsync(fileId, plan).ConfigureAwait(false))
@@ -454,35 +454,33 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         c.Scalar<long>("SELECT coalesce(max(write_failures), 0) FROM enrichment_item WHERE file_id = @f", ("@f", fileId)) > 0);
 
     /// <summary>
-    /// The embedded pictures of a file, saved for the undo of a new cover; an empty list when it has none, <see langword="null"/> when the
-    /// file cannot be read.
+    /// The front cover of a file, saved for the undo of a new one. Not known when the file cannot be read.
     /// </summary>
-    private IReadOnlyList<string>? SavePictures(string path)
+    private (bool Known, SavedCover? Cover) SaveCover(string path)
     {
         try
         {
             var sniff = reader.Sniff(path);
             if (!TagWriter.CanWrite(sniff.Container))
             {
-                return null;
+                return (false, null);
             }
 
             using var stream = files.OpenRead(path);
-            return new ATL.Track(stream, sniff.MimeType).EmbeddedPictures.Where(p => p.PictureData is { Length: > 0 })
-                .Select(p => SaveFile(p.PictureData, p.PicType + ".pic")).ToList();
+            return (true, FrontCover.Keep(stream, sniff, (picture, type) => SaveFile(picture, type + ".pic")));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            logger.LogInformation("The previous pictures of a file could not be kept for undo ({ErrorType}).", exception.GetType().Name);
-            return null;
+            logger.LogInformation("The previous cover of a file could not be kept for undo ({ErrorType}).", exception.GetType().Name);
+            return (false, null);
         }
     }
 
     /// <summary>
-    /// The edit that puts back what the library had before <paramref name="edit"/>: every changed field with all its values, the pictures
+    /// The edit that puts back what the library had before <paramref name="edit"/>: every changed field with all its values, the cover
     /// and the place of the file.
     /// </summary>
-    private static TagEdit Previous(TagEdit edit, TagSnapshot before, string path, IReadOnlyList<string>? pictures)
+    internal static TagEdit Previous(TagEdit edit, TagSnapshot before, string path, bool coverKnown = false, SavedCover? formerCover = null)
     {
         var clear = new List<string>();
         void ClearIf(bool changed, bool empty, string field)
@@ -504,7 +502,8 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         ClearIf(edit.TrackNumber is not null || Changes("track"), before.TrackNumber is null, "track");
         ClearIf(edit.DiscNumber is not null || Changes("disc"), before.DiscNumber is null, "disc");
         ClearIf(genre, before.Genres.Count == 0, "genre");
-        var cover = edit.CoverPath is not null && pictures is not null;
+        ClearIf(edit.Comment is not null || Changes("comment"), before.Comment is null, "comment");
+        var cover = edit.CoverPath is not null && coverKnown;
         var forgotten = Changes(TagEdit.ArtistIdentity);
         var albumForgotten = Changes(TagEdit.AlbumArtistIdentity);
         return new TagEdit
@@ -522,8 +521,9 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
             TrackNumber = edit.TrackNumber is not null || Changes("track") ? before.TrackNumber : null,
             DiscNumber = edit.DiscNumber is not null || Changes("disc") ? before.DiscNumber : null,
             Genres = genre && before.Genres.Count > 0 ? before.Genres : null,
-            Pictures = cover && pictures!.Count > 0 ? pictures : null,
-            RemoveCover = cover && pictures!.Count == 0,
+            Comment = edit.Comment is not null || Changes("comment") ? before.Comment : null,
+            FormerCover = cover ? formerCover : null,
+            RemoveCover = cover && formerCover is null,
             CoverSha256 = cover ? before.Artwork?.Sha256 : null,
             TargetPath = path,
         };
@@ -554,7 +554,8 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
 
         try
         {
-            var waiting = writer.Database.Read(c => c.Query("SELECT write_tags FROM enrichment_item WHERE write_tags IS NOT NULL", r => r.GetString(0)));
+            var waiting = writer.Database.Read(c => c.Query(
+                "SELECT write_tags FROM enrichment_item WHERE write_tags IS NOT NULL UNION ALL SELECT edit_tags FROM owner_edit WHERE edit_tags IS NOT NULL", r => r.GetString(0)));
             var limit = time.GetUtcNow() - CoverKeep;
             foreach (var path in Directory.EnumerateFiles(coverDirectory))
             {

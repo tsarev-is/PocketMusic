@@ -53,6 +53,7 @@ internal sealed class BackgroundSettingsView : UserControl
         if (model.Podcasts is { } podcasts)
             collection.Children.Add(Startable(BackgroundProcess.Podcasts, podcasts.NightSwitch()));
         collection.Children.Add(Toggle(BackgroundProcess.Analysis, BackgroundTexts.AnalysisHint, () => switches.Analysis, on => switches.Analysis = on));
+        collection.Children.Add(Toggle(BackgroundProcess.Tidy, BackgroundTexts.TidyHint, () => switches.Tidy, on => switches.Tidy = on));
         if (model.Marks is not null)
             collection.Children.Add(_marks = new SettingsRow(UpgradeTexts.Marks, Strings.SettingsOpen, model.OpenMarks)
             {

@@ -27,6 +27,9 @@ public sealed class HealthCategoryView : UserControl
         CoversDisabled,
         FindLyrics,
         FixTags,
+        FixAllNames,
+        AcceptAll,
+        Gathering,
     }
 
     /// <summary>
@@ -38,6 +41,11 @@ public sealed class HealthCategoryView : UserControl
     /// «Исправляем теги: N из M» in place of the button while the files are written.
     /// </summary>
     private sealed record TagsFixRow(int Done, int Total);
+
+    /// <summary>
+    /// «Исправляем названия: N из M» in place of the button while the names are fixed.
+    /// </summary>
+    private sealed record NamesFixRow(int Done, int Total);
 
     /// <summary>
     /// Creates the list.
@@ -96,6 +104,22 @@ public sealed class HealthCategoryView : UserControl
         else if (_model.Category == HealthCategory.LegacyTags && _model.Items.Count > 0)
         {
             next.Add(Header.FixTags);
+        }
+        else if (_model.Category == HealthCategory.UntidyNames && _model.NamesFix is { } names)
+        {
+            next.Add(new NamesFixRow(names.Done, names.Total));
+        }
+        else if (_model.Category == HealthCategory.UntidyNames && _model.Items.Count > 0)
+        {
+            next.Add(Header.FixAllNames);
+        }
+        else if (_model.Category == HealthCategory.ScatteredAlbums && _model.Gathering)
+        {
+            next.Add(Header.Gathering);
+        }
+        else if (_model.Category == HealthCategory.AutoFixed && _model.Items.Count > 0)
+        {
+            next.Add(Header.AcceptAll);
         }
 
         next.AddRange(_model.Items);
@@ -165,8 +189,12 @@ public sealed class HealthCategoryView : UserControl
         Header.CoversDisabled => CoversDisabled(),
         Header.FindLyrics => SettingsLayout.Button(HealthTexts.FindLyrics, () => _ = _model.FindLyricsAsync(), "secondary"),
         Header.FixTags => SettingsLayout.Button(HealthTexts.FixTags, () => _ = _model.FixTagsAsync(), "secondary"),
+        Header.FixAllNames => SettingsLayout.Button(HealthTexts.FixAllNames, () => _ = _model.FixNamesAsync(), "secondary"),
+        Header.AcceptAll => SettingsLayout.Button(HealthTexts.AcceptAll, () => _ = _model.AcceptAllAsync(), "secondary"),
+        Header.Gathering => ProgressLine(HealthTexts.AlbumGathering),
         HealthBatchProgress progress => Progress(progress),
         TagsFixRow fix => ProgressLine(HealthTexts.TagsFixing(fix.Done, fix.Total)),
+        NamesFixRow names => ProgressLine(HealthTexts.NamesFixing(names.Done, names.Total)),
         UncheckedRow waiting => new EmptyState(Icons.Lyrics, HealthTexts.Unchecked(waiting.Count), HealthTexts.LyricsUnchecked),
         _ => new EmptyState(Icons.CheckCircle, HealthTexts.Ok, HealthTexts.CategoryClean),
     };
@@ -259,6 +287,18 @@ public sealed class HealthCategoryView : UserControl
                 parts.Add(item.Subtitle);
                 parts.Add(HealthTexts.Reason(item));
                 break;
+            case HealthCategory.UntidyNames:
+                parts.Add(item.Subtitle);
+                parts.Add(HealthTexts.WillBe(item));
+                break;
+            case HealthCategory.ScatteredAlbums:
+                parts.Add(item.Subtitle);
+                parts.Add(HealthTexts.EditionsFit);
+                break;
+            case HealthCategory.AutoFixed:
+                parts.Add(item.Subtitle);
+                parts.Add(item.ChangeId is null ? HealthTexts.Was(item) : HealthTexts.Gathered(item.Matched, item.Total));
+                break;
             case HealthCategory.Broken:
                 parts.Add(item.TrackId is null && item.Path is { } unreadable ? Folder(unreadable) : item.Subtitle);
                 parts.Add(item.Note == HealthNote.Rechecking ? null : HealthTexts.NotDecodable);
@@ -287,6 +327,12 @@ public sealed class HealthCategoryView : UserControl
         if (item.Note == HealthNote.NeedsReview)
         {
             _model.OpenDetails(item);
+            return;
+        }
+
+        if (item.Category == HealthCategory.ScatteredAlbums)
+        {
+            OpenEditions(item);
             return;
         }
 
@@ -365,12 +411,35 @@ public sealed class HealthCategoryView : UserControl
                 Run(HealthTexts.FixTags, Icons.Refresh, () => _ = _model.FixTagsAsync([item])),
                 Run(HealthTexts.EditTags, Icons.Info, () => _model.EditTags(item)),
             ],
+            HealthCategory.UntidyNames =>
+            [
+                Run(HealthTexts.FixNames, Icons.Check, () => _ = _model.FixNamesAsync([item])),
+                Run(HealthTexts.KeepNames, Icons.Block, () => _ = _model.KeepNamesAsync(item)),
+                Run(HealthTexts.EditTags, Icons.Edit, () => _model.EditTags(item)),
+            ],
+            HealthCategory.ScatteredAlbums =>
+            [
+                Run(HealthTexts.ChooseEdition, Icons.Album, () => OpenEditions(item)),
+                Run(HealthTexts.KeepNames, Icons.Block, () => _ = _model.KeepScatteredAsync(item)),
+            ],
+            HealthCategory.AutoFixed =>
+            [
+                Run(HealthTexts.Revert, Icons.Undo, () => _ = _model.RevertAsync(item)),
+            ],
             HealthCategory.NoLyrics =>
             [
                 Run(HealthTexts.FindLyrics, Icons.Lyrics, () => _ = _model.FindLyricsAsync(item.TrackId is { } track ? [track] : [])),
             ],
             _ => [],
         };
+    }
+
+    private void OpenEditions(HealthItem item)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is { } host && item.Editions() is { Count: > 0 } editions)
+        {
+            host.Show(AlbumEditionSheet.Create(item, editions, _model, host));
+        }
     }
 
     private void OpenGroup(DuplicateGroup group)

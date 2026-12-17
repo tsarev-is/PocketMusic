@@ -66,7 +66,15 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
             if (!CanWrite(sniff.Container))
                 throw new TagsNotWritableException("The container cannot be written.");
             stream.Position = 0;
+            var yearOnly = sniff.Container == ContainerKind.Mp3 && Id3Probe.Probe(stream).DateHasDay != true;
+            stream.Position = 0;
             var track = new Track(stream, sniff.MimeType);
+            if (yearOnly && track.Year is > 0 and var known)
+            {
+                // ATL fills a year in as January 1 and would save the MP3 with that day.
+                track.Year = known;
+            }
+
             if (edit.Title is { Length: > 0 } title)
             {
                 track.Title = title;
@@ -114,6 +122,11 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
                 track.DiscTotal = total;
             }
 
+            if (edit.TrackTotal is { } tracks)
+            {
+                track.TrackTotal = tracks;
+            }
+
             if (edit.Artists is { Count: > 0 } artists)
             {
                 track.Artist = string.Join(global::ATL.Settings.DisplayValueSeparator, artists);
@@ -128,24 +141,34 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
                 track.Genre = genre;
             }
 
-            if (edit.RemoveCover || edit.Pictures is not null || edit.CoverPath is not null)
+            if (edit.Comment is { Length: > 0 } comment)
+            {
+                track.Comment = comment;
+            }
+
+            if (edit.Pictures is { } pictures)
             {
                 for (var i = track.EmbeddedPictures.Count - 1; i >= 0; i--)
                 {
                     track.EmbeddedPictures.RemoveAt(i);
                 }
 
-                if (edit.Pictures is { } pictures)
+                foreach (var saved in pictures)
                 {
-                    foreach (var saved in pictures)
-                    {
-                        track.EmbeddedPictures.Add(PictureInfo.fromBinaryData(files.ReadBytes(saved), PictureTypeOf(saved)));
-                    }
+                    track.EmbeddedPictures.Add(PictureInfo.fromBinaryData(files.ReadBytes(saved), PictureTypeOf(saved)));
                 }
-                else if (edit.CoverPath is { } coverPath && !edit.RemoveCover)
-                {
-                    track.EmbeddedPictures.Add(PictureInfo.fromBinaryData(files.ReadBytes(coverPath), PictureInfo.PIC_TYPE.Front));
-                }
+            }
+            else if (edit.RemoveCover)
+            {
+                FrontCover.Put(track.EmbeddedPictures, sniff.Container, null);
+            }
+            else if (edit.FormerCover is { } former)
+            {
+                FrontCover.Put(track.EmbeddedPictures, sniff.Container, FrontCover.Restore(former, files.ReadBytes(former.Path)));
+            }
+            else if (edit.CoverPath is { } coverPath)
+            {
+                FrontCover.Put(track.EmbeddedPictures, sniff.Container, PictureInfo.fromBinaryData(files.ReadBytes(coverPath), PictureInfo.PIC_TYPE.Front));
             }
 
             foreach (var field in edit.Clear ?? [])
@@ -158,12 +181,38 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
                     case "albumArtist": track.AlbumArtist = string.Empty; break;
                     case "genre": track.Genre = string.Empty; break;
                     case "date": track.Date = null; track.Year = null; break;
-                    case "track": track.TrackNumber = null; break;
-                    case "disc": track.DiscNumber = null; break;
+                    // ATL keeps the number of the file when it is given null.
+                    case "track": track.TrackNumber = 0; break;
+                    case "disc": track.DiscNumber = 0; break;
+                    case "discTotal": track.DiscTotal = 0; break;
+                    case "trackTotal": track.TrackTotal = 0; break;
+                    case "comment": track.Comment = string.Empty; break;
                 }
             }
 
             var keys = Keys.For(Path.GetExtension(name ?? path));
+            if (edit.Clears(TagEdit.RecordingIdentity))
+            {
+                Remove(track, keys.Recording);
+            }
+
+            if (edit.Clears(TagEdit.ReleaseIdentity))
+            {
+                Remove(track, keys.Release);
+                Remove(track, keys.ReleaseGroup);
+                Remove(track, keys.ReleaseType);
+            }
+
+            if (edit.Compilation is { } compilation)
+            {
+                foreach (var key in CompilationKeys)
+                {
+                    Remove(track, key);
+                }
+
+                Set(track, keys.Compilation, compilation ? "1" : null);
+            }
+
             Set(track, keys.Recording, edit.RecordingMbid);
             Set(track, keys.Release, edit.ReleaseMbid);
             Set(track, keys.ReleaseGroup, edit.ReleaseGroupMbid);
@@ -263,6 +312,8 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
         return parts.Length >= 3 && Enum.TryParse<PictureInfo.PIC_TYPE>(parts[^2], out var type) ? type : PictureInfo.PIC_TYPE.Front;
     }
 
+    private static readonly string[] CompilationKeys = ["TCMP", "cpil", "COMPILATION", "ITUNESCOMPILATION"];
+
     private static void Set(Track track, string? key, string? value)
     {
         if (key is not null && !string.IsNullOrWhiteSpace(value))
@@ -307,17 +358,17 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
         }
     }
 
-    private sealed record Keys(string Recording, string Release, string ReleaseGroup, string Artist, string AlbumArtist, string ReleaseType)
+    private sealed record Keys(string Recording, string Release, string ReleaseGroup, string Artist, string AlbumArtist, string ReleaseType, string Compilation)
     {
         private static readonly Keys Id3 = new("MusicBrainz Track Id", "MusicBrainz Album Id", "MusicBrainz Release Group Id", "MusicBrainz Artist Id",
-            "MusicBrainz Album Artist Id", "MusicBrainz Album Type");
+            "MusicBrainz Album Artist Id", "MusicBrainz Album Type", "TCMP");
 
         private static readonly Keys Vorbis = new("MUSICBRAINZ_TRACKID", "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ_ARTISTID",
-            "MUSICBRAINZ_ALBUMARTISTID", "MUSICBRAINZ_ALBUMTYPE");
+            "MUSICBRAINZ_ALBUMARTISTID", "MUSICBRAINZ_ALBUMTYPE", "COMPILATION");
 
         private static readonly Keys Mp4 = new("----:com.apple.iTunes:MusicBrainz Track Id", "----:com.apple.iTunes:MusicBrainz Album Id",
             "----:com.apple.iTunes:MusicBrainz Release Group Id", "----:com.apple.iTunes:MusicBrainz Artist Id",
-            "----:com.apple.iTunes:MusicBrainz Album Artist Id", "----:com.apple.iTunes:MusicBrainz Album Type");
+            "----:com.apple.iTunes:MusicBrainz Album Artist Id", "----:com.apple.iTunes:MusicBrainz Album Type", "cpil");
 
         public static Keys For(string extension) => extension.ToLowerInvariant() switch
         {

@@ -26,6 +26,8 @@ internal static class BackgroundTexts
     internal static string Analysis => Strings.Background_Analysis;
     internal static string AnalysisHint => Strings.Background_AnalysisHint;
     internal static string ExtractorHint => Strings.Background_ExtractorHint;
+    internal static string Tidy => Strings.Background_Tidy;
+    internal static string TidyHint => Strings.Background_TidyHint;
 
     /// <summary>
     /// What came of the wish to run a process now.

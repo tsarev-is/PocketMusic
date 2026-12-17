@@ -41,6 +41,9 @@ namespace PocketMusic.Core.Library.Indexing;
 /// <param name="LegacyTags">
 /// Whether the reader decoded cp1251 text out of single-byte fields («Теги в старой кодировке»).
 /// </param>
+/// <param name="Watermark">
+/// Whether the comment of the tags carries the name of a site («Скачано с zaycev.net»): the library keeps no comment.
+/// </param>
 public sealed record TagFacts(
     string? Album,
     int? Year,
@@ -52,7 +55,8 @@ public sealed record TagFacts(
     bool IsCompilation,
     bool HasReleaseMbid,
     bool HasTitle = true,
-    bool LegacyTags = false)
+    bool LegacyTags = false,
+    bool Watermark = false)
 {
     /// <summary>
     /// Facts of a file without readable tags: never part of the rule.
@@ -95,7 +99,8 @@ public sealed record TagFacts(
             tags.IsCompilation,
             !string.IsNullOrWhiteSpace(tags.ReleaseMbid),
             !string.IsNullOrWhiteSpace(tags.Title),
-            tags.LegacyEncoding);
+            tags.LegacyEncoding,
+            TagNoise.HasWatermark(tags.Comment));
     }
 
     /// <summary>
@@ -140,7 +145,8 @@ public sealed record TagFacts(
     /// Unix milliseconds: <c>facts_read_at</c>.
     /// </param>
     /// <returns>
-    /// <c>@fa</c>, <c>@fan</c>, <c>@fy</c>, <c>@fd</c>, <c>@ft</c>, <c>@far</c>, <c>@faa</c>, <c>@fc</c>, <c>@fm</c>, <c>@fat</c>, <c>@fti</c>, <c>@flt</c>.
+    /// <c>@fa</c>, <c>@fan</c>, <c>@fy</c>, <c>@fd</c>, <c>@ft</c>, <c>@far</c>, <c>@faa</c>, <c>@fc</c>, <c>@fm</c>, <c>@fat</c>, <c>@fti</c>, <c>@flt</c>,
+    /// <c>@fwm</c>.
     /// </returns>
     internal (string, object?)[] Parameters(long now)
     {
@@ -148,7 +154,7 @@ public sealed record TagFacts(
         [
             ("@fa", Album), ("@fan", Album is null ? null : AlbumNorm), ("@fy", Year), ("@fd", DiscNo), ("@ft", TrackNo), ("@far", Artist),
             ("@faa", HasAlbumArtist ? 1 : 0), ("@fc", IsCompilation ? 1 : 0), ("@fm", HasReleaseMbid ? 1 : 0), ("@fat", now),
-            ("@fti", HasTitle ? 1 : 0), ("@flt", LegacyTags ? 1 : 0),
+            ("@fti", HasTitle ? 1 : 0), ("@flt", LegacyTags ? 1 : 0), ("@fwm", Watermark ? 1 : 0),
         ];
     }
 
@@ -158,5 +164,5 @@ public sealed record TagFacts(
     internal const string SetColumns =
         "fact_album = @fa, fact_album_norm = @fan, fact_year = @fy, fact_disc = @fd, fact_track = @ft, fact_artist = @far, "
         + "fact_album_artist = @faa, fact_compilation = @fc, fact_release_mbid = @fm, facts_read_at = @fat, fact_title = @fti, "
-        + "fact_legacy_tags = @flt";
+        + "fact_legacy_tags = @flt, fact_watermark = @fwm";
 }

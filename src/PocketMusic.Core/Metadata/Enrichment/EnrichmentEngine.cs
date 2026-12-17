@@ -328,9 +328,15 @@ public sealed class EnrichmentEngine
         }
 
         TagSnapshot tags;
+        string source;
         try
         {
-            tags = _reader.Read(subject.Path, _reader.Sniff(subject.Path));
+            if (await _rewriter.ReadSourceAsync(fileId, cancellationToken).ConfigureAwait(false) is not { } read)
+            {
+                throw new IOException("The file is not the one the library knows.");
+            }
+
+            (tags, source) = read;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -352,7 +358,7 @@ public sealed class EnrichmentEngine
             switch (result)
             {
                 case IdentifyResult.Found found:
-                    await ApplyAsync(subject, found.Identification, intent, cancellationToken, automatic: true, holdOnCoverFailure: true).ConfigureAwait(false);
+                    await ApplyAsync(subject, tags, source, found.Identification, intent, cancellationToken, automatic: true, holdOnCoverFailure: true).ConfigureAwait(false);
                     break;
                 case IdentifyResult.NeedsReview review:
                     await _store.SaveCandidatesAsync(fileId, review.Candidates).ConfigureAwait(false);
@@ -461,13 +467,17 @@ public sealed class EnrichmentEngine
         var intent = OutboundIntent.AfterImport;
         try
         {
-            var tags = _reader.Read(subject.Path, _reader.Sniff(subject.Path));
+            if (await _rewriter.ReadSourceAsync(fileId, cancellationToken).ConfigureAwait(false) is not var (tags, source))
+            {
+                return false;
+            }
+
             if (await _identifier.IdentifyCandidateAsync(candidate, tags, intent, cancellationToken).ConfigureAwait(false) is not { } identification)
             {
                 return false;
             }
 
-            await ApplyAsync(subject, identification, intent, cancellationToken, automatic: false, holdOnCoverFailure: false).ConfigureAwait(false);
+            await ApplyAsync(subject, tags, source, identification, intent, cancellationToken, automatic: false, holdOnCoverFailure: false).ConfigureAwait(false);
 
             // The recording has its MBID now: a file whose credits are loaded on their own gets them in the next portion.
             if (subject.CreditsStep != EnrichmentStep.Off)
@@ -485,9 +495,23 @@ public sealed class EnrichmentEngine
         }
     }
 
-    private async Task ApplyAsync(EnrichmentSubject subject, Identification identification, OutboundIntent intent, CancellationToken cancellationToken, bool automatic, bool holdOnCoverFailure)
+    // MusicBrainz names the song; which version of it the file is, its own title says: «(Live)» and «(Remastered 2011)» stay, and a title whose version the
+    // service does not know, or has another one for, stays whole.
+    private static TagEdit KeepVersion(TagEdit edit, string path, TagSnapshot tags)
     {
-        var edit = identification.ToTagEdit();
+        if (edit.Title is not { } provided)
+        {
+            return edit;
+        }
+
+        var (title, sure) = TitleQualifiers.Merge(TitleQualifiers.LocalTitle(path, tags), provided);
+        return edit with { Title = sure ? title : string.IsNullOrWhiteSpace(tags.Title) ? provided : null };
+    }
+
+    private async Task ApplyAsync(EnrichmentSubject subject, TagSnapshot tags, string source, Identification identification, OutboundIntent intent,
+        CancellationToken cancellationToken, bool automatic, bool holdOnCoverFailure)
+    {
+        var edit = KeepVersion(identification.ToTagEdit(), subject.Path, tags);
         var summary = EnrichmentStore.Summary(identification.Release?.Title, identification.Release?.Date);
 
         // The cover is fetched before the tags change: when Cover Art Archive does not answer, the file and the library stay as they were
@@ -515,7 +539,7 @@ public sealed class EnrichmentEngine
             }
         }
 
-        var result = await _rewriter.PlanAsync(subject.FileId, edit, summary, cancellationToken, automatic).ConfigureAwait(false);
+        var result = await _rewriter.PlanAsync(subject.FileId, edit, summary, cancellationToken, automatic, source).ConfigureAwait(false);
         if (result == FileRewriter.ApplyResult.Superseded) return;
         if (result == FileRewriter.ApplyResult.Write)
         {

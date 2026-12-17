@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Metadata.CoverArt;
+using PocketMusic.Core.Metadata.Enrichment;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
@@ -221,6 +222,14 @@ public sealed class RestoreBuilder
                     CoverRestore.Bind(connection, _files, Path.GetDirectoryName(_directories.DatabaseDirectory)!, cancellationToken);
                     connection.Execute("INSERT OR IGNORE INTO operation_grant VALUES ('CoverFromSources', 0, 1), ('QualityUpgrade', 0, 0), ('SoulseekWishlist', 0, 0), ('WishlistRecheck', 0, 0)");
                 }
+
+                var lost = OwnerEditBackup.Restore(connection, Path.Combine(_directories.NoBackupDirectory, OwnerEditBackup.CoverFolder),
+                    CollectionPaths.Library(_storage.CollectionRoot), _time.GetUtcNow().ToUnixTimeMilliseconds());
+                if (lost != 0)
+                {
+                    _logger.LogWarning($"{lost} edits of the owner wait without their picture: the backup does not have it.");
+                }
+
                 // The backup omits both refresh queues, even when it includes a copy of the caches.
                 if (connection.Scalar<long>("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'affinity_dirty'") != 0)
                 {
@@ -246,7 +255,7 @@ public sealed class RestoreBuilder
             _logger.LogWarning(exception, "The snapshot is damaged.");
             return new RestoreBuildResult(RestoreStatus.Corrupt);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException or InvalidOperationException or System.Text.Json.JsonException)
         {
             _logger.LogWarning(exception, "The restored database could not be built.");
             return new RestoreBuildResult(RestoreStatus.Failed);

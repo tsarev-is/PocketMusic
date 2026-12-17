@@ -263,9 +263,13 @@ public sealed class TelegramUpgradeTests
     {
         var replacement = scenario is "replacement" or "review";
         await _library.Writer.MigrateAsync(new MigrationRunner(MigrationRunner.LoadEmbedded().Where(m => m.Version <= 36)));
-        // The file swap of today records the evidence of its copies in the old database too.
-        await _library.Writer.ExecuteAsync(c => c.Execute(
-            "ALTER TABLE file_swap ADD COLUMN copy_evidence TEXT; ALTER TABLE file_swap ADD COLUMN unattended INTEGER NOT NULL DEFAULT 0"));
+        // The indexer and the replacement of today work on the old database too.
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            ALTER TABLE file ADD COLUMN fact_watermark INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE file_swap ADD COLUMN displaced INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE file_swap ADD COLUMN copy_evidence TEXT;
+            ALTER TABLE file_swap ADD COLUMN unattended INTEGER NOT NULL DEFAULT 0;
+            """));
         var data = DataSafetyFixture.Over(_library);
         var folder = DownloadStaging.Of(_directories.StagingDirectory, 1);
         var staged = AudioFiles.Tagged(Path.Combine(folder, "new.mp3"), "Песня", "Исполнитель");
@@ -299,7 +303,8 @@ public sealed class TelegramUpgradeTests
         // The 0.4.0 switch wrote the source ID and URL before the download could add its message metadata.
         if (step == "file-swap-switched")
             await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE provenance SET verification_json=NULL WHERE source='download'"));
-        await _library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE file_swap DROP COLUMN copy_evidence; ALTER TABLE file_swap DROP COLUMN unattended"));
+        await _library.Writer.ExecuteAsync(c => c.Execute(
+            "ALTER TABLE file DROP COLUMN fact_watermark; ALTER TABLE file_swap DROP COLUMN displaced; ALTER TABLE file_swap DROP COLUMN copy_evidence; ALTER TABLE file_swap DROP COLUMN unattended;"));
         Assert.That(_library.Count("PRAGMA user_version"), Is.EqualTo(36));
         await _library.Writer.RunDetachedAsync(() => Task.CompletedTask);
         data.Restart();

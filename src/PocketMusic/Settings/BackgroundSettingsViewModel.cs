@@ -94,6 +94,7 @@ public sealed class BackgroundSettingsViewModel
         BackgroundProcess.Podcasts => Strings.Podcasts_Night,
         BackgroundProcess.Analysis => BackgroundTexts.Analysis,
         BackgroundProcess.AppUpdate => Strings.Updates_Automatic,
+        BackgroundProcess.Tidy => BackgroundTexts.Tidy,
         _ => Strings.PrivacyAutomatic,
     };
 

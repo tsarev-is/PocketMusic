@@ -151,10 +151,12 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
         throw new IOException("The document name is already in use.");
     }
 
-    public override bool FileExists(string path) => InTree(path) ? Find(path) is { Directory: false } : base.FileExists(path);
+    // A row whose file is nowhere has a path no storage can have.
+    public override bool FileExists(string path) => !path.Contains('\0') && (InTree(path) ? Find(path) is { Directory: false } : base.FileExists(path));
     public override bool DirectoryExists(string path) => InTree(path) ? Find(path) is { Directory: true } : base.DirectoryExists(path);
     public override FileStamp? GetStamp(string path)
     {
+        if (path.Contains('\0')) return null;
         if (!InTree(path)) return base.GetStamp(path);
         return Find(path) is { Directory: false } file ? new FileStamp(file.Size, file.Modified) : null;
     }
@@ -214,6 +216,73 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
         var uri = Find(path) is { } file ? Document(file.Id)
             : truncate ? Create(path, "application/octet-stream") : throw new FileNotFoundException(null, path);
         return Open(uri, truncate ? "rwt" : "rw", FileAccess.ReadWrite);
+    }
+
+    public override FileStream OpenNew(string path)
+    {
+        if (!InTree(path)) return base.OpenNew(PrivatePath(path));
+        renames.BeforeMutation(this, path);
+        replacements.BeforeMutation(this, path);
+        if (FileExists(path)) throw new IOException("The document already exists.");
+
+        // When it cannot be opened, the empty document stays: nothing but its name would tell that it is ours.
+        return Open(Create(path, "application/octet-stream"), "rw", FileAccess.ReadWrite);
+    }
+
+    public override void CopyNew(string source, string destination, Action created, CancellationToken cancellationToken)
+    {
+        if (!InTree(destination))
+        {
+            base.CopyNew(source, destination, created, cancellationToken);
+            return;
+        }
+
+        using var input = OpenRead(source);
+        using var output = OpenNew(destination);
+
+        // Before the first byte goes into it. The document stays open until it is removed, so no other one can get its number.
+        var own = IdentityOf(output);
+        try
+        {
+            created();
+            Pump(input, output, null, cancellationToken);
+        }
+        catch (Exception exception) when (own is not null && exception is IOException or UnauthorizedAccessException or System.OperationCanceledException)
+        {
+            RemoveOwn(destination, own!.Value);
+            throw;
+        }
+    }
+
+    private static DocumentIdentity? IdentityOf(FileStream created)
+    {
+        try
+        {
+            using var parcel = ParcelFileDescriptor.FromFd((int)created.SafeFileHandle.DangerousGetHandle());
+            using var stat = global::Android.Systems.Os.Fstat(parcel!.FileDescriptor!)!;
+            return new DocumentIdentity(stat.StDev, stat.StIno, stat.StSize);
+        }
+        catch (Exception exception) when (exception is global::Android.Systems.ErrnoException or Java.IO.IOException)
+        {
+            // Without its identity an unfinished copy stays.
+            return null;
+        }
+    }
+
+    // The document at this path goes only when it is the very one this process created there: a document ID is made of the path, so it does not tell.
+    private void RemoveOwn(string path, DocumentIdentity own)
+    {
+        try
+        {
+            if (((IDocumentRenames)this).Identify(path) is { } now && now.Device == own.Device && now.Inode == own.Inode)
+            {
+                Delete(path);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // It stays: nothing tells whose it is now.
+        }
     }
 
     /// <summary>
@@ -302,12 +371,12 @@ internal sealed class AndroidPublishFileSystem(Context context, AndroidStorageAc
         base.Replace(PrivatePath(from), PrivatePath(to));
     }
 
-    public override void Replace(string from, string to, string verifiedHash, string originalHash)
+    public override void Replace(string from, string to, string verifiedHash, string originalHash, Func<Action, bool>? exclusively = null)
     {
         if (InTree(from) && InTree(to))
-            replacements.Replace(this, from, to, verifiedHash, originalHash);
+            replacements.Replace(this, from, to, verifiedHash, originalHash, exclusively);
         else
-            Replace(from, to);
+            base.Replace(from, to, verifiedHash, originalHash, exclusively);
     }
 
     public override long GetFreeSpace(string path)

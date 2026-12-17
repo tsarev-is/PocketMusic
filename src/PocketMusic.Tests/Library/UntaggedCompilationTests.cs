@@ -62,14 +62,15 @@ public sealed class UntaggedCompilationTests
     }
 
     /// <summary>
-    /// What the phone held before the update: every file in the album of its own artist, and no tag facts (the columns are new).
+    /// What the phone held before the update: every file in the album of its own artist, with its hash, and no tag facts (the columns
+    /// are new).
     /// </summary>
     private async Task IndexAsBeforeTheUpdateAsync(IEnumerable<string> paths)
     {
         foreach (var path in paths)
         {
             var tags = _library.Tags.Read(path, ContainerSniffer.Sniff(path));
-            await _library.IndexAsync(path, tags with { AlbumArtist = tags.Artists[0] });
+            await _library.IndexAsync(path, tags with { AlbumArtist = tags.Artists[0] }, new Core.Platform.LocalFileSystem().ComputeSha256(path));
         }
 
         await _library.Writer.ExecuteAsync(c => c.Execute(ForgetFacts));

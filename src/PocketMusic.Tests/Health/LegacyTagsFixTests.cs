@@ -251,14 +251,14 @@ public sealed class LegacyTagsFixTests
 
         public Exception? After { get; init; }
 
-        public override void Replace(string from, string to, string verifiedHash, string originalHash)
+        public override void Replace(string from, string to, string verifiedHash, string originalHash, Func<Action, bool>? exclusively = null)
         {
             if (Before is not null)
             {
                 throw Before;
             }
 
-            base.Replace(from, to, verifiedHash, originalHash);
+            base.Replace(from, to, verifiedHash, originalHash, exclusively);
             if (After is not null)
             {
                 throw After;

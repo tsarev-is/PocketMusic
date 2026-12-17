@@ -99,6 +99,11 @@ public sealed record TagSnapshot
     public int? DiscTotal { get; init; }
 
     /// <summary>
+    /// Number of tracks on the disc, if the tag has it. The library does not keep it, so the digest leaves it out.
+    /// </summary>
+    public int? TrackTotal { get; init; }
+
+    /// <summary>
     /// Release date: <c>yyyy</c> or <c>yyyy-MM-dd</c>.
     /// </summary>
     public string? Date { get; init; }

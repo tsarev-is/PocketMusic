@@ -58,7 +58,7 @@ public sealed class HealthViewTests
         var report = shell.View.GetVisualDescendants().OfType<HealthReportView>().Single();
         var header = report.GetVisualDescendants().OfType<RootHeader>().Single();
         var rows = Places(report);
-        Assert.That(rows, Has.Count.EqualTo(9));
+        Assert.That(rows, Has.Count.EqualTo(12));
         Assert.That(header.StatusSlot.Bounds.Height, Is.Zero);
         shell.Shell.ScanStatus.Text = "Сканирование: 10 из ~100";
         shell.Shell.ScanStatus.IsVisible = true;
@@ -90,7 +90,7 @@ public sealed class HealthViewTests
             var header = view.GetVisualDescendants().OfType<RootHeader>().Single();
             var gap = Places(view).First().Top - header.TranslatePoint(new Point(0, header.Bounds.Height), view)!.Value.Y;
             Assert.That(gap, Is.InRange(0, 12), "only the page margin separates the report from its header");
-            Assert.That(view.GetVisualDescendants().OfType<SettingsCard>().Single().Children, Has.Count.EqualTo(9));
+            Assert.That(view.GetVisualDescendants().OfType<SettingsCard>().Single().Children, Has.Count.EqualTo(12));
             var first = Row(view, "Без обложки");
             var description = VisibleText(first).Single(t => t.Text == first.Description);
             var count = VisibleText(first).Single(t => t.Text == first.Value);
@@ -101,7 +101,7 @@ public sealed class HealthViewTests
             {
                 Assert.That(names.Take(2), Is.EqualTo(new[] { "Без обложки, 1 альбом", "Битые файлы, 1 файл" }), "one phrase for TalkBack");
                 Assert.That(names.Skip(2), Has.All.Contains(", В порядке"));
-                Assert.That(names, Has.Count.EqualTo(9));
+                Assert.That(names, Has.Count.EqualTo(12));
                 Assert.That(VisibleText(view).Any(t => t.Text?.StartsWith("Анализ библиотеки", StringComparison.Ordinal) == true), Is.False,
                     "the analysis is complete");
                 Assert.That(AnalysisLine(view).Text, Is.Empty, "the place of the line has no text: TalkBack would stop on it and say «Space»");
@@ -141,7 +141,7 @@ public sealed class HealthViewTests
             fixture.Clock.Advance(TimeSpan.FromMilliseconds(150));
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(9));
+            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(12));
             Assert.That(AnalysisLine(view).Text, Is.Empty, "the kept place of the line is silent");
             var skeletons = Places(view);
 
@@ -241,7 +241,7 @@ public sealed class HealthViewTests
             Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.Zero, "nothing flashes before 150 ms");
             fixture.Clock.Advance(TimeSpan.FromMilliseconds(1));
             Dispatcher.UIThread.RunJobs();
-            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(9), "the skeletons at 150 ms");
+            Assert.That(view.GetVisualDescendants().OfType<Skeleton>().Count(s => s.IsEffectivelyVisible), Is.EqualTo(12), "the skeletons at 150 ms");
             window.UpdateLayout();
             var skeletons = Places(view);
 
@@ -267,7 +267,7 @@ public sealed class HealthViewTests
             failing.ReadOverride = null;
             error.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Повторить").Command!.Execute(null);
             await fixture.SettleAsync();
-            Assert.That(Names(error).ToList(), Has.Count.EqualTo(9));
+            Assert.That(Names(error).ToList(), Has.Count.EqualTo(12));
         }
         finally { window.Close(); }
     }
@@ -294,7 +294,7 @@ public sealed class HealthViewTests
             window.UpdateLayout();
             Assert.That(model.ShowSkeleton, Is.True);
             var skeletons = Places(view);
-            Assert.That(skeletons, Has.Count.EqualTo(9));
+            Assert.That(skeletons, Has.Count.EqualTo(12));
             pending.SetResult(await new HealthQueries(library.Database).ReadReportAsync());
             await fixture.SettleAsync();
             window.UpdateLayout();
@@ -394,6 +394,71 @@ public sealed class HealthViewTests
             await fixture.SettleAsync();
 
             Assert.That(Row(view, "Неподдерживаемые форматы").Value, Is.EqualTo("В порядке"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task TheOwnerChoosesAnEditionForScatteredTracksAndTakesTheAlbumBack()
+    {
+        await using var rig = await AlbumRig.CreateAsync();
+        rig.Knows("twice", "Twice", AlbumRig.Artist, ("short", "2001", [AlbumRig.Songs(3, "two")]), ("long", "2005", [AlbumRig.Songs(5, "two")]));
+        var songs = AlbumRig.Songs(5, "two");
+        var first = await rig.AddAsync("Mess/a.mp3", songs[0]);
+        await rig.AddAsync("Mess/b.mp3", songs[1]);
+        await rig.PassAsync();
+        using var fixture = new Fixture(rig.Library);
+        var view = new HealthCategoryView(fixture.Category(HealthCategory.ScatteredAlbums, albums: rig.Albums));
+        var sheets = new SheetHost { Page = view };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Twice").Description, Is.EqualTo("Brad Sucks · Подходит несколько изданий"));
+
+            // «Оставить как есть» is undone from the message.
+            Click(ButtonNamed(view, "Действия, Twice"));
+            Click(ButtonNamed(sheets, "Оставить как есть"));
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
+            fixture.Messages.Activate(fixture.Messages.Current!);
+            await fixture.SettleAsync();
+
+            Click((Button)Row(view, "Twice").FocusTarget);
+            var rows = sheets.GetVisualDescendants().OfType<SettingsRow>().Where(row => row.Name?.StartsWith("AlbumEdition", StringComparison.Ordinal) == true).ToList();
+            Assert.That(rows.Select(row => (row.Description, row.IsOn)), Is.EqualTo(new[] { ("2001 · US · есть 2 из 3", (bool?)true), ("2005 · US · есть 2 из 5", false) }));
+            Click((Button)rows[1].FocusTarget);
+            Assert.That(rows.Select(row => row.IsOn), Is.EqualTo(new bool?[] { false, true }));
+            Click(ButtonNamed(sheets, "Собрать альбом"));
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(rig.Relative(first), Is.EqualTo("Brad Sucks/2005 - Twice/01 - two song A.mp3"));
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
+            });
+        }
+        finally { window.Close(); }
+
+        view = new HealthCategoryView(fixture.Category(HealthCategory.AutoFixed, albums: rig.Albums));
+        sheets = new SheetHost { Page = view };
+        window = DesignTestApp.Show(sheets);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Twice").Description, Is.EqualTo("Brad Sucks · Собран из разбросанных треков: 2 из 5"));
+
+            rig.Rig.Playing.Play(first.Track);
+            Click(ButtonNamed(view, "Действия, Twice"));
+            Click(ButtonNamed(sheets, "Вернуть как было"));
+            await fixture.SettleAsync();
+            Assert.That(rig.PathOf(first), Is.Not.EqualTo(first.Path));
+
+            rig.Rig.Playing.Release();
+            Click(ButtonNamed(view, "Действия, Twice"));
+            Click(ButtonNamed(sheets, "Вернуть как было"));
+            await fixture.SettleAsync();
+            Assert.That(rig.PathOf(first), Is.EqualTo(first.Path));
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
         }
         finally { window.Close(); }
     }
@@ -802,7 +867,7 @@ public sealed class HealthViewTests
 
         public ManualResetEventSlim Release { get; } = new();
 
-        public override void Replace(string from, string to, string verifiedHash, string originalHash)
+        public override void Replace(string from, string to, string verifiedHash, string originalHash, Func<Action, bool>? exclusively = null)
         {
             if (Interlocked.Increment(ref _count) == held)
             {
@@ -810,7 +875,7 @@ public sealed class HealthViewTests
                 Release.Wait(TimeSpan.FromSeconds(30));
             }
 
-            base.Replace(from, to, verifiedHash, originalHash);
+            base.Replace(from, to, verifiedHash, originalHash, exclusively);
         }
     }
 
@@ -1369,10 +1434,10 @@ public sealed class HealthViewTests
             Navigation, Messages, Clock, NullLogger<HealthReportViewModel>.Instance, this);
 
         public HealthCategoryViewModel Category(HealthCategory category, HealthBatch? batch = null, ITrackEnrichment? enrichment = null,
-            LegacyTagsFix? legacyTags = null, HealthFixes? fixes = null)
+            LegacyTagsFix? legacyTags = null, HealthFixes? fixes = null, AlbumRegroups? albums = null)
         {
             var services = new HealthServices(new HealthDismissals(library.Writer, library.Time, Signals),
-                new DuplicateMerger(library.Writer, library.Events, Signals, library.Time), fixes, batch, enrichment, legacyTags);
+                new DuplicateMerger(library.Writer, library.Events, Signals, library.Time), fixes, batch, enrichment, legacyTags, Albums: albums);
             return _category = new HealthCategoryViewModel(new HealthQueries(library.Database), services, library.Events, Signals, Navigation, Messages,
                 Clock, NullLogger<HealthCategoryViewModel>.Instance) { Category = category };
         }

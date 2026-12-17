@@ -41,6 +41,39 @@ internal sealed class ThrowingCrashPoint : ICrashPoint
 }
 
 /// <summary>
+/// Lets another program act right at a step of a protocol.
+/// </summary>
+internal sealed class ActingCrashPoint(string step, Action act) : ICrashPoint
+{
+    public void Reach(string reached)
+    {
+        if (reached == step)
+        {
+            act();
+        }
+    }
+}
+
+/// <summary>
+/// The journal of a replacement as version 0.20.0 wrote it: that version removed the original before the copy took its name.
+/// </summary>
+internal static class EarlierReplacement
+{
+    public const string Ready = "replace-ready";
+    public const string Removed = "original-removed";
+
+    public static void Write(string folder, string step, string temporary, string target, string hash, string original)
+    {
+        Directory.CreateDirectory(folder);
+        using var writer = new BinaryWriter(File.Create(Path.Combine(folder, "collection-replace-" + Guid.NewGuid().ToString("N"))));
+        foreach (var text in new[] { step, temporary, target, hash, original })
+        {
+            writer.Write(text);
+        }
+    }
+}
+
+/// <summary>
 /// The real file system of a temporary folder with injectable failures.
 /// </summary>
 internal sealed class FaultyFileSystem : IPublishFileSystem
@@ -70,6 +103,11 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
 
     public bool CrashMidCopy { get; set; }
 
+    /// <summary>
+    /// The process dies when half of a copy to such a path is written.
+    /// </summary>
+    public Func<string, bool>? CrashCopyTo { get; set; }
+
     public HashSet<string> Undeletable { get; } = new(StringComparer.Ordinal);
 
     public ReplacementJournal? Replacements { get; set; }
@@ -81,10 +119,15 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
     public Action<string, string>? AfterMove { get; set; }
     public Action<string>? BeforeFileExists { get; set; }
 
+    /// <summary>
+    /// Files the document provider of the collection shows and a plain path does not reach.
+    /// </summary>
+    public HashSet<string> ProviderOnly { get; } = new(StringComparer.Ordinal);
+
     public bool FileExists(string path)
     {
         BeforeFileExists?.Invoke(path);
-        return _inner.FileExists(path);
+        return ProviderOnly.Contains(path) || _inner.FileExists(path);
     }
 
     public FileStamp? GetStamp(string path)
@@ -116,7 +159,7 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
     public void Copy(string source, string destination, Action<long>? onChunk, CancellationToken cancellationToken)
     {
         Copies++;
-        if (CopyFailure is not null || CrashMidCopy)
+        if (CopyFailure is not null || CrashMidCopy || CrashCopyTo?.Invoke(destination) == true)
         {
             var bytes = File.ReadAllBytes(source);
             File.WriteAllBytes(destination, bytes.AsSpan(0, bytes.Length / 2).ToArray());
@@ -131,6 +174,29 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
             var bytes = File.ReadAllBytes(destination);
             bytes[bytes.Length / 2] ^= 0xFF;
             File.WriteAllBytes(destination, bytes);
+        }
+    }
+
+    /// <summary>
+    /// Runs before a verified replacement is checked: another writer may come right then.
+    /// </summary>
+    public Action<string, string>? BeforeReplace { get; set; }
+
+    public FileStream OpenNew(string path) => _inner.OpenNew(path);
+
+    public void CopyNew(string source, string destination, Action created, CancellationToken cancellationToken)
+    {
+        _inner.OpenNew(destination).Dispose();
+        created();
+        try
+        {
+            Copy(source, destination, null, cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            // What this very call wrote, as the storage knows its own document.
+            _inner.Delete(destination);
+            throw;
         }
     }
 
@@ -158,11 +224,17 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
         AfterMove?.Invoke(from, to);
     }
 
-    public void Replace(string from, string to, string verifiedHash, string originalHash)
+    public void Replace(string from, string to, string verifiedHash, string originalHash, Func<Action, bool>? exclusively = null)
     {
-        if (Replacements is null) { Replace(from, to); return; }
+        BeforeReplace?.Invoke(from, to);
+        if (Replacements is null)
+        {
+            this.Exchange(from, to, verifiedHash, originalHash, exclusively);
+            return;
+        }
+
         BeforeMove?.Invoke(from, to);
-        Replacements.Replace(this, from, to, verifiedHash, originalHash);
+        Replacements.Replace(this, from, to, verifiedHash, originalHash, exclusively);
         AfterMove?.Invoke(from, to);
     }
 
