@@ -9,7 +9,7 @@ Music player for Android
 
 Pocket Music plays your collection, finds and downloads the songs you are missing, and makes mixes and radio to your taste by itself. No subscription, no ads and no cloud: your listening history never leaves the phone.
 
-Download APKHow to installVersion 0.19.3 · 16 December 2026 · Android 14 or newer, arm64
+Download APKHow to installVersion 0.20.0 · 17 December 2026 · Android 14 or newer, arm64
 
 - Free
 
@@ -142,6 +142,11 @@ Quality | Whatever the service decides | You choose the copy, up to FLAC
 
 The app is updated often and offers a new version by itself. See all changes
 
+### Version 0.20.0
+
+17 December 2026
+- “Quick setup”: Soulseek (a free name and a password are enough for a new account), better quality, Wi-Fi and battery on one page, and all of it can be skipped.
+- “Library health” shows whether names, covers and album folders are in order: green when they are, yellow with “Tidy now” when something can be done, or “Turn on” when “Tidy names and covers” is off.
 ### Version 0.19.3
 
 16 December 2026
@@ -150,10 +155,6 @@ The app is updated often and offers a new version by itself. See all changes
 
 16 December 2026
 - The library no longer empties itself when Android lists the music folders as empty while the files are still there: before a file is marked missing, the app looks it up by its path and keeps it when it opens.
-### Version 0.19.1
-
-16 December 2026
-- “Volume leveling” brings the music to −14 LUFS, the level of the streaming services, instead of −18 LUFS: loud recordings are turned down by about 5 dB instead of 9, and Pocket Music plays as loud as other apps.
 
 ### Frequent questions
 
@@ -179,7 +180,7 @@ All questions and answers
 
 Download Pocket Music, bring your history from Spotify or YouTube Music, and the app starts building mixes to your taste.
 
-Download APKHow to installVersion 0.19.3 · 16 December 2026 · Android 14 or newer, arm64
+Download APKHow to installVersion 0.20.0 · 17 December 2026 · Android 14 or newer, arm64
 
 ## Pocket Music questions and answers
 
@@ -259,7 +260,7 @@ From your listening: the app counts plays, skips, hearts and reactions, and lear
 
 Why are there no mixes on Home yet?
 
-Mixes need some listening history and a few dozen tracks by similar artists. They are built at night while the phone charges. Importing your Spotify history or YouTube Music history speeds things up.
+Mixes need some listening history and a few dozen tracks by similar artists. They are built at night, if the phone is charging, or has more than 30% battery with battery saver off and Work on battery on. Importing your Spotify history or YouTube Music history speeds things up.
 
 How do I remove an artist from recommendations?
 
@@ -387,7 +388,7 @@ Press Follow, and the artist's new releases appear in New Releases. You can choo
 
 The downloads button sits at the top of Library. It shows active downloads, the queue and errors, with Pause all and Resume all.
 
-If a track can't be found right now, add it to the Wishlist. From there you can find copies for every track at once. The background check Look for the wishlist at night searches again by itself from 01:00 to 06:00, while the phone charges on unmetered Wi-Fi and no music plays.
+If a track can't be found right now, add it to the Wishlist. From there you can find copies for every track at once. The background check Look for the wishlist at night searches again by itself from 01:00 to 06:00 on unmetered Wi-Fi while no music plays, if the phone is charging, or has more than 30% battery with battery saver off and Work on battery on.
 
 The Wi-Fi only switch on the main settings page keeps downloads off mobile data. When it is on and there is no Wi-Fi, the app asks whether to download now or wait.
 
@@ -415,7 +416,7 @@ Pocket Music is distributed through GitHub, not Google Play: the store does not 
 
 ### Install
 
-- Download the APK. Open this site on your phone and press Download APK. You get a file like PocketMusic-0.19.3.apk.
+- Download the APK. Open this site on your phone and press Download APK. You get a file like PocketMusic-0.20.0.apk.
 
 - Open the file. Tap the download notification, or find the file in the Files app, in Downloads.
 
@@ -483,7 +484,7 @@ Liked mix | Wednesdays | Your liked songs in a fresh order
 
 Forgotten favorites | Sundays | What you loved but have not played for a while
 
-Lists are built at night, after 3 am, while the phone is charging or idle. A mix needs a few dozen tracks by similar artists, or tracks that sound alike.
+Lists are built at night, after 3 am, if the phone is charging, or has more than 30% battery with battery saver off and Work on battery on. A mix needs a few dozen tracks by similar artists, or tracks that sound alike.
 
 ### How the app learns your taste
 
@@ -493,7 +494,7 @@ Coming from another service? Import your Spotify history or YouTube Music histor
 
 ### New music from the network
 
-Radio and mixes include tracks that are not in your collection yet. They play from YouTube Music, and only the track ID leaves the phone. To cut the waiting, the app downloads a stock of new tracks in advance over Wi-Fi, while the phone is charging or idle.
+Radio and mixes include tracks that are not in your collection yet. They play from YouTube Music, and only the track ID leaves the phone. To cut the waiting, the app downloads a stock of new tracks in advance over Wi-Fi while you are not using the phone, if it is charging, or has more than 30% battery with battery saver off and Work on battery on.
 
 - New from the network: Wi-Fi and mobile, Wi-Fi only, or off.
 
@@ -623,7 +624,7 @@ Library has Radio and Podcasts sections.
 
 - Podcasts. Search in the Apple Podcasts catalogue, subscribe by feed link, import and export OPML. Episodes can be downloaded, and played ones are deleted with one button.
 
-- Night podcast refresh. From 02:00 to 05:00, on unmetered Wi-Fi and while charging, the app checks the feeds and, with Download new episodes on, downloads up to three new episodes of each podcast.
+- Night podcast refresh. From 02:00 to 05:00, on unmetered Wi-Fi, if the phone is charging, or has more than 30% battery with battery saver off and Work on battery on, the app checks the feeds and, with Download new episodes on, downloads up to three new episodes of each podcast.
 
 ## How to move history and playlists from YouTube Music with Google Takeout
 
