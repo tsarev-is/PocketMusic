@@ -7,6 +7,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Core.Extractor;
@@ -260,6 +261,8 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
             if (line.Stream == ExtractorStream.Stdout)
             {
                 var output = line.Text;
+                if (RouteCounters.Extractor.TryTake(output))
+                    return;
                 if (output.StartsWith(ExtractorResultHosts.Redirect, StringComparison.Ordinal))
                 {
                     if (!resultHosts.AllowsRedirect(output[ExtractorResultHosts.Redirect.Length..]))

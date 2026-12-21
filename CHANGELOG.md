@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
+## [Unreleased]
+
+### Changed
+
+- While there are no mixes, “Mixes” says exactly what a mix needs.
+- Connections to YouTube and SoundCloud now work on more networks.
+
 ## [0.20.0] - 2026-12-17
 
 ### Added

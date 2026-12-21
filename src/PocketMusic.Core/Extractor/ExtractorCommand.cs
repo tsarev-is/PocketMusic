@@ -1,15 +1,135 @@
+using PocketMusic.Core.Networking;
+
 namespace PocketMusic.Core.Extractor;
 
 internal sealed record ExtractorCommand(IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string> Environment)
 {
-    // Put the trusted modules on sys.path explicitly. Staging may contain arbitrary user data.
-    private const string Run = """
-        import email.utils, json, os, sys, time
+    // What both forms of the extractor begin with: the connection routes, yt-dlp and the observation of its requests.
+    //
+    // PM_ROUTES holds the table of the connection routes. A connection to one of its hosts goes to the address of its rule and shows the
+    // cover name in TLS, and the certificate has to be of the host or of the cover name. A route that does not connect within ten seconds is
+    // followed by the ordinary connection in its place, before anything of the request is sent, and the host then keeps the ordinary way for
+    // ten minutes, or until that way fails too. A server that refuses the host (421) sends it the same way from the next request on.
+    // «PMCONN<tab>family<tab>Routed|Failed|Ordinary» tells the app of each such connection. The bundle carries only the handler of yt-dlp
+    // over urllib, which connects through the method replaced here; one over curl would not, so it stays off.
+    private const string Start = """
+        import email.utils, http.client, json, os, shutil, socket, ssl, sys, tempfile, threading, time
         from urllib.parse import urlsplit
+        from urllib.request import getproxies
 
         if os.getpgrp() != os.getpid():
             os.setsid()
         sys.path.insert(0, sys.argv.pop(1))
+
+        routes = json.loads(os.environ.pop('PM_ROUTES', '[]'))
+        connect = http.client.HTTPSConnection.connect
+        # The hosts whose route failed, and when. An ordinary failure forgets only the failure that led to it, not a later one.
+        failures, failures_lock = {}, threading.Lock()
+        # The host and the route of the last connection of a thread, when it was made by the route.
+        connection = threading.local()
+
+        def find_route(host):
+            name = host.lower().removesuffix('.')
+            for route in routes:
+                if any(name.endswith(h[1:]) if h.startswith('*.') else name == h for h in route['hosts']):
+                    return name, route
+            return name, None
+
+        def report_route(route, outcome):
+            sys.__stdout__.write('PMCONN\t%s\t%s\n' % (route['family'], outcome))
+            sys.__stdout__.flush()
+
+        def last_failure(name):
+            with failures_lock:
+                failed = failures.get(name)
+                return failed if failed is not None and time.monotonic() - failed < 600 else None
+
+        def route_failed(name, route):
+            failed = time.monotonic()
+            with failures_lock:
+                failures[name] = failed
+            report_route(route, 'Failed')
+            return failed
+
+        def forget_failure(name, failed):
+            with failures_lock:
+                if failures.get(name) == failed:
+                    del failures[name]
+
+        # The roots are those of SSL_CERT_FILE, which the handlers of yt-dlp load too: the bundle has no certifi.
+        routed_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        routed_context.check_hostname = False
+        routed_context.set_alpn_protocols(['http/1.1'])
+
+        def issued_for(certificate, host):
+            names = [value.lower() for kind, value in certificate.get('subjectAltName', ()) if kind == 'DNS']
+            return host in names or '*.' + host.partition('.')[2] in names
+
+        def make_routed(self, name, route):
+            timeout = socket.getdefaulttimeout() if self.timeout is socket._GLOBAL_DEFAULT_TIMEOUT else self.timeout
+            deadline = time.monotonic() + (10 if timeout is None else min(timeout, 10))
+
+            def left():
+                seconds = deadline - time.monotonic()
+                if seconds <= 0:
+                    raise TimeoutError('timed out')
+                return seconds
+
+            sock, refused = None, OSError('no address')
+            for family, kind, protocol, _, address in socket.getaddrinfo(
+                    route['cover'] if route['atCover'] else self.host, self.port, 0, socket.SOCK_STREAM):
+                sock = socket.socket(family, kind, protocol)
+                try:
+                    sock.settimeout(left())
+                    if self.source_address:
+                        sock.bind(self.source_address)
+                    sock.connect(address)
+                    break
+                except OSError as error:
+                    sock.close()
+                    sock, refused = None, error
+            if sock is None:
+                raise refused
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                if not routed_context.cert_store_stats()['x509_ca']:
+                    routed_context.load_default_certs()
+                sock.settimeout(left())
+                sock = routed_context.wrap_socket(sock, server_hostname=route['cover'])
+                if not any(issued_for(sock.getpeercert(), host) for host in (name, route['cover'])):
+                    raise ssl.SSLCertVerificationError('certificate verify failed: issued neither for the host nor for the cover name')
+                sock.settimeout(timeout)
+            except BaseException:
+                sock.close()
+                raise
+            return sock
+
+        def connect_routed(self):
+            connection.routed = None
+            name, route = find_route(self.host)
+            if route is None or self._tunnel_host:
+                return connect(self)
+            failed = last_failure(name)
+            if failed is None:
+                try:
+                    self.sock = make_routed(self, name, route)
+                except OSError:
+                    failed = route_failed(name, route)
+                else:
+                    connection.routed = name, route
+                    report_route(route, 'Routed')
+                    return
+            report_route(route, 'Ordinary')
+            try:
+                connect(self)
+            except OSError:
+                forget_failure(name, failed)
+                raise
+
+        if routes and not getproxies():
+            http.client.HTTPSConnection.connect = connect_routed
+            sys.modules['curl_cffi'] = None
+
         import yt_dlp
         from yt_dlp.networking.exceptions import HTTPError
 
@@ -36,9 +156,12 @@ internal sealed record ExtractorCommand(IReadOnlyList<string> Arguments, IReadOn
 
         def observe_url(self, request):
             start = request if isinstance(request, str) else getattr(request, 'url', None) or request.full_url
+            connection.routed = None
             try:
                 response = open_url(self, request)
             except HTTPError as error:
+                if error.status == 421 and connection.routed:
+                    route_failed(*connection.routed)
                 report_redirect(start, error.response)
                 report_retry(error.response)
                 raise
@@ -46,8 +169,11 @@ internal sealed record ExtractorCommand(IReadOnlyList<string> Arguments, IReadOn
             return response
 
         yt_dlp.YoutubeDL.urlopen = observe_url
-        yt_dlp.main()
+
         """;
+
+    // Put the trusted modules on sys.path explicitly. Staging may contain arbitrary user data.
+    private const string Run = Start + "yt_dlp.main()";
 
     // The resident extractor: the same yt-dlp with the same observation of its requests, imported once. It reads one command per line on its
     // standard input ({"args": [...], "cwd": "...", "tmp": "..."}) and answers on its standard output: «O<tab>line» for a line of yt-dlp's
@@ -57,49 +183,7 @@ internal sealed record ExtractorCommand(IReadOnlyList<string> Arguments, IReadOn
     // {"error": "..."}, after which QuickJS solves them. «S<tab>engine<tab>ms<tab>ok|partial|rejected|failed» tells how long the runtime
     // took for a batch and whether yt-dlp took every result, some of them or none. A command with "afresh": true first drops what yt-dlp
     // worked out for the challenges and kept in its cache.
-    private const string Serve = """
-        import email.utils, json, os, shutil, sys, tempfile, time
-        from urllib.parse import urlsplit
-
-        if os.getpgrp() != os.getpid():
-            os.setsid()
-        sys.path.insert(0, sys.argv.pop(1))
-        import yt_dlp
-        from yt_dlp.networking.exceptions import HTTPError
-
-        open_url = yt_dlp.YoutubeDL.urlopen
-
-        def report_redirect(start, response):
-            origin = urlsplit(start)
-            target = urlsplit(response.url)
-            if (origin.scheme, origin.netloc) != (target.scheme, target.netloc):
-                print('PMREDIRECT\t' + json.dumps(response.url), flush=True)
-
-        def report_retry(response):
-            value = response.headers.get('Retry-After')
-            if not value:
-                return
-            try:
-                seconds = int(value)
-            except ValueError:
-                try:
-                    seconds = int(email.utils.parsedate_to_datetime(value).timestamp() - time.time())
-                except (TypeError, ValueError):
-                    return
-            print('PMRETRY\t' + str(max(0, seconds)), flush=True)
-
-        def observe_url(self, request):
-            start = request if isinstance(request, str) else getattr(request, 'url', None) or request.full_url
-            try:
-                response = open_url(self, request)
-            except HTTPError as error:
-                report_redirect(start, error.response)
-                report_retry(error.response)
-                raise
-            report_redirect(start, response)
-            return response
-
-        yt_dlp.YoutubeDL.urlopen = observe_url
+    private const string Serve = Start + """
         channel = sys.stdout
         fixed = sys.argv[1:]
         host_scripts = False
@@ -361,5 +445,6 @@ internal sealed record ExtractorCommand(IReadOnlyList<string> Arguments, IReadOn
             ["XDG_CACHE_HOME"] = Path.Combine(home, "cache"),
             ["SSL_CERT_FILE"] = Path.Combine(prefix, "etc", "tls", "cert.pem"),
             ["TMPDIR"] = staging,
+            ["PM_ROUTES"] = ConnectionRoutes.Json,
         };
 }

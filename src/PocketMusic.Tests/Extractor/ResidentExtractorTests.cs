@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Extractor;
+using PocketMusic.Core.Networking;
 using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.Extractor;
@@ -182,6 +183,23 @@ public sealed class ResidentExtractorTests
         _processes[0].Exit();
 
         Assert.That(await running, Is.Null);
+    }
+
+    [Test]
+    public async Task AReportOfAConnectionIsCountedAndIsNoOutput()
+    {
+        Hold = true;
+        var lines = new List<ExtractorLine>();
+        var made = RouteCounters.Extractor.Read(RouteFamily.SoundCloud)[(int)RouteOutcome.Routed];
+        var running = _resident.TryRunAsync(Version, ["x"], Staging("one"), lines.Add, CancellationToken.None);
+        await WaitUntil(() => _processes.Count == 1 && _processes[0].Commands.Count == 1);
+
+        _processes[0].Say("PMCONN\tSoundCloud\tRouted");
+        _processes[0].Exit();
+
+        Assert.That(await running, Is.Null, "a process of its own runs a command that has said nothing");
+        Assert.That(lines, Is.Empty);
+        Assert.That(RouteCounters.Extractor.Read(RouteFamily.SoundCloud)[(int)RouteOutcome.Routed], Is.EqualTo(made + 1));
     }
 
     [Test]

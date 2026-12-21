@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Networking;
 
 namespace PocketMusic.Core.Extractor;
 
@@ -351,6 +352,9 @@ internal sealed class ResidentExtractor : IDisposable
 
     private void OnLine(Process process, string line)
     {
+        // A report of a connection is no output of the command: one that has said nothing else can still run in a process of its own.
+        if (RouteCounters.Extractor.TryTake(line))
+            return;
         Command? command;
         lock (_lock)
         {

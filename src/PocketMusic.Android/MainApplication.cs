@@ -102,6 +102,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         Shell.AndroidLanguage.Changed += (_, _) => OnLanguageChanged(this, Services);
         // First, so that a crash anywhere below still reaches the diagnostic log.
         CrashHooks.Install(Services.GetRequiredService<CrashReporter>());
+        // The player asks for nothing before this: its services start after the application.
+        Com.Pocketmusic.Playback.ConnectionRoutes.Use(PocketMusic.Core.Networking.ConnectionRoutes.Json);
         try
         {
             // Retire the persisted feed job even if the database cannot be opened.
@@ -631,6 +633,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(_ => AndroidSettingsDiagnostics.ReadVersion(context));
         services.AddSingleton(sp => new DiagnosticsArchive(sp.GetRequiredService<FileLoggerProvider>(),
             Path.Combine(context.CacheDir!.AbsolutePath, "export")));
+        services.AddSingleton(sp => new PocketMusic.Core.Networking.ConnectionRouteLog(
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Networking.ConnectionRouteLog>>(),
+            family => Com.Pocketmusic.Playback.ConnectionRoutes.Counts(family.ToString())!));
         services.AddSingleton<AndroidSettingsDiagnostics>();
         services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<AndroidSettingsDiagnostics>());
         services.AddSingleton<ISettingsRestore>(sp => sp.GetRequiredService<RestoreViewModel>());

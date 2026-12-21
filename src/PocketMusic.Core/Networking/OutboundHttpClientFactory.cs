@@ -13,7 +13,7 @@ namespace PocketMusic.Core.Networking;
 /// <param name="soundModel">
 /// The sound models this app pins: the addresses «Скачать модель» may ask. Without it no model can be downloaded.
 /// </param>
-public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysis.Sound.IEmbeddingModel? soundModel = null)
+public sealed partial class OutboundHttpClientFactory(OutboundBoundary boundary, Analysis.Sound.IEmbeddingModel? soundModel = null)
 {
     /// <summary>
     /// The queue of the sources, for work the owner waits for that makes more than one request.
@@ -87,7 +87,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
     /// <summary>
     /// Creates a client that audits requests and validates redirect destinations before dispatch.
     /// </summary>
-    public HttpClient CreateClient() => CreateClient(Transport());
+    public HttpClient CreateClient() => CreateClient(new RoutedTransport(Transport(), RouteCounters.Http, RouteMemory.Http));
 
     /// <summary>
     /// Creates a client whose transport is wrapped by a handler of the caller (a pacing handler, for example). The handler sits below
@@ -100,7 +100,7 @@ public sealed class OutboundHttpClientFactory(OutboundBoundary boundary, Analysi
     /// The client.
     /// </returns>
     public HttpClient CreateClient(Func<HttpMessageHandler, HttpMessageHandler> decorate) =>
-        CreateClient(Transport(), decorate);
+        CreateClient(new RoutedTransport(Transport(), RouteCounters.Http, RouteMemory.Http), decorate);
 
     internal static readonly HttpRequestOptionsKey<Uri> PermanentFeed = new("PocketMusic.PermanentFeed");
 

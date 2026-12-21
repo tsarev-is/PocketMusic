@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.Diagnostics;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Networking;
 using PocketMusic.Settings;
 
 namespace PocketMusic.Android.Diagnostics;
@@ -15,7 +16,7 @@ namespace PocketMusic.Android.Diagnostics;
 /// </summary>
 internal sealed class AndroidSettingsDiagnostics(Context context, LibraryDbWriter writer, IBackupService backups,
     DiagnosticsArchive archive, InstalledVersion version, TimeProvider clock, ILogger<AndroidSettingsDiagnostics> logger,
-    ProcessExitLog exits) : ISettingsDiagnostics
+    ProcessExitLog exits, ConnectionRouteLog routes) : ISettingsDiagnostics
 {
     /// <inheritdoc />
     public IReadOnlyList<ProcessExit> RecentExits() => exits.Recent();
@@ -44,6 +45,7 @@ internal sealed class AndroidSettingsDiagnostics(Context context, LibraryDbWrite
                 (int)Build.VERSION.SdkInt, Build.Manufacturer ?? "", Build.Model ?? "", Build.SupportedAbis?.ToArray() ?? [],
                 status.FirstOrDefault(part => part.Part == SnapshotPart.Open)?.ErrorCode,
                 status.FirstOrDefault(part => part.Part == SnapshotPart.Private)?.ErrorCode, databaseReport, version.Commit);
+            routes.Write();
             var path = await archive.BuildAsync(info, scrub).ConfigureAwait(false);
             try
             {

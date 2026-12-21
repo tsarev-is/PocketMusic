@@ -1,5 +1,6 @@
 using System.Text.Json;
 using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.Networking;
 
 namespace PocketMusic.Core.Extractor;
 
@@ -40,6 +41,8 @@ internal sealed class ExtractorSelfTest(
                 ["--simulate", "--dump-single-json", "--no-playlist", "--socket-timeout", "15", "-f", "bestaudio/best", "--", url],
                 staging, line =>
                 {
+                    if (line.Stream == ExtractorStream.Stdout && RouteCounters.Extractor.TryTake(line.Text))
+                        return;
                     if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith(ExtractorResultHosts.Redirect, StringComparison.Ordinal))
                     {
                         if (!resultHosts.AllowsRedirect(line.Text[ExtractorResultHosts.Redirect.Length..]))

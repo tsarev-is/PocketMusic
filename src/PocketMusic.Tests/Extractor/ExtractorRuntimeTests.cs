@@ -346,6 +346,25 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task AReportOfAConnectionIsCountedAndDoesNotReachTheCaller()
+    {
+        var runtime = CreateRuntime();
+        var ordinary = RouteCounters.Extractor.Read(RouteFamily.SoundCloud)[(int)RouteOutcome.Ordinary];
+        _host.OutputLines =
+        [
+            new(ExtractorStream.Stdout, "PMCONN\tSoundCloud\tOrdinary"),
+            new(ExtractorStream.Stdout, "PMRETRY\t5"),
+        ];
+        var result = new List<string>();
+        await foreach (var line in runtime.RunAsync(new OutboundIntent(OutboundOperation.SourceSearch), OutboundProvider.YouTubeMusic,
+            ["--simulate"], _root, BundledId))
+            result.Add(line.Text);
+
+        Assert.That(result, Is.EqualTo(new[] { "PMRETRY\t5" }));
+        Assert.That(RouteCounters.Extractor.Read(RouteFamily.SoundCloud)[(int)RouteOutcome.Ordinary], Is.EqualTo(ordinary + 1));
+    }
+
+    [Test]
     public async Task TurningOffTheSharedYouTubeSwitchStopsAnAlreadyRunningSelectedProcess()
     {
         var runtime = CreateRuntime();

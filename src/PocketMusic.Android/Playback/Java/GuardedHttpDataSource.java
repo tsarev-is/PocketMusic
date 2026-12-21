@@ -15,6 +15,10 @@ import java.net.URL;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Reads a preview stream (an HLS playlist, its child playlists and segments, or a progressive file) over HTTPS, or the stream of a radio
@@ -24,6 +28,7 @@ import java.util.Map;
 final class GuardedHttpDataSource extends BaseDataSource {
     private static final int MAX_REDIRECTS = 5;
     private static final int TIMEOUT_MS = 8000;
+    private static final ScheduledThreadPoolExecutor LIMITS = limits();
 
     private final StreamPolicy policy;
     private final Map<String, String> headers;
@@ -124,6 +129,116 @@ final class GuardedHttpDataSource extends BaseDataSource {
                 HttpDataSource.HttpDataSourceException.TYPE_OPEN);
     }
 
+    // Connects by the route of the host, if it has one. A route that does not connect, or whose server refuses the host, is followed by one
+    // ordinary attempt, and the host keeps the ordinary way for a while; a connection that was made and then broke is not tried again.
+    private HttpURLConnection connect(URL url, DataSpec dataSpec) throws IOException {
+        ConnectionRoutes.Route route = ConnectionRoutes.find(url);
+        if (route != null && ConnectionRoutes.lastFailure(url) == null) {
+            HttpURLConnection routed = connectByRoute(route, url, dataSpec);
+            if (routed != null) {
+                return routed;
+            }
+            route.failed(url);
+        }
+        HttpURLConnection ordinary = prepare((HttpURLConnection) url.openConnection(), dataSpec);
+        if (route == null) {
+            ordinary.connect();
+            return ordinary;
+        }
+        Long failed = ConnectionRoutes.lastFailure(url);
+        route.ordinary();
+        try {
+            ordinary.connect();
+        } catch (IOException e) {
+            if (!isCancelled()) {
+                ConnectionRoutes.forget(url, failed);
+            }
+            throw e;
+        }
+        return ordinary;
+    }
+
+    // Null when the route did not connect in time or its server refused the host; an ended request throws instead.
+    private HttpURLConnection connectByRoute(ConnectionRoutes.Route route, URL url, DataSpec dataSpec) throws IOException {
+        HttpURLConnection routed;
+        try {
+            routed = route.open(url);
+        } catch (IOException e) {
+            return null;
+        }
+        prepare(routed, dataSpec);
+        // The timeouts of the connection are for each address and each read, so the time of the whole is watched from outside.
+        AtomicBoolean settled = new AtomicBoolean();
+        ScheduledFuture<?> limit = LIMITS.schedule(() -> {
+            if (settled.compareAndSet(false, true)) {
+                routed.disconnect();
+            }
+        }, ConnectionRoutes.connectionMs, TimeUnit.MILLISECONDS);
+        boolean made = false;
+        try {
+            routed.connect();
+            made = settled.compareAndSet(false, true);
+        } catch (IOException e) {
+            settled.set(true);
+        } finally {
+            limit.cancel(false);
+        }
+        if (made && !isCancelled() && routed.getResponseCode() != ConnectionRoutes.MISDIRECTED) {
+            return routed;
+        }
+        routed.disconnect();
+        if (isCancelled()) {
+            throw new IOException("The request was ended.");
+        }
+        return null;
+    }
+
+    private boolean isCancelled() {
+        synchronized (connecting) {
+            return cancelled;
+        }
+    }
+
+    private HttpURLConnection prepare(HttpURLConnection current, DataSpec dataSpec) throws IOException {
+        register(current);
+        current.setInstanceFollowRedirects(false);
+        int timeout = timeout();
+        current.setConnectTimeout(timeout);
+        current.setReadTimeout(timeout);
+        setHeaders(current, headers);
+        if (radio) {
+            // «Icy-MetaData: 1» from the progressive source: the station sends the title of its song between the audio blocks.
+            setHeaders(current, dataSpec.httpRequestHeaders);
+        }
+        current.setRequestProperty("Accept-Encoding", "identity");
+        String range = range(dataSpec.position, dataSpec.length);
+        if (range != null) {
+            current.setRequestProperty("Range", range);
+        }
+        return current;
+    }
+
+    // The host is always the one of the address the policy allowed.
+    private static void setHeaders(HttpURLConnection current, Map<String, String> headers) {
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            if (!"Host".equalsIgnoreCase(header.getKey())) {
+                current.setRequestProperty(header.getKey(), header.getValue());
+            }
+        }
+    }
+
+    private static ScheduledThreadPoolExecutor limits() {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
+            Thread thread = new Thread(task, "route-limits");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.setRemoveOnCancelPolicy(true);
+        executor.setKeepAliveTime(30, TimeUnit.SECONDS);
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
+
     // attempt: the opening a radio policy already allowed for its first request, or -1 when every request is asked of the policy.
     private long openGuarded(DataSpec dataSpec, long attempt) throws HttpDataSource.HttpDataSourceException {
         this.dataSpec = dataSpec;
@@ -141,27 +256,7 @@ final class GuardedHttpDataSource extends BaseDataSource {
                 throw refused(dataSpec);
             }
             try {
-                current = (HttpURLConnection) url.openConnection();
-                register(current);
-                current.setInstanceFollowRedirects(false);
-                int timeout = timeout();
-                current.setConnectTimeout(timeout);
-                current.setReadTimeout(timeout);
-                for (Map.Entry<String, String> header : headers.entrySet()) {
-                    current.setRequestProperty(header.getKey(), header.getValue());
-                }
-                if (radio) {
-                    // «Icy-MetaData: 1» from the progressive source: the station sends the title of its song between the audio blocks.
-                    for (Map.Entry<String, String> header : dataSpec.httpRequestHeaders.entrySet()) {
-                        current.setRequestProperty(header.getKey(), header.getValue());
-                    }
-                }
-                current.setRequestProperty("Accept-Encoding", "identity");
-                String range = range(dataSpec.position, dataSpec.length);
-                if (range != null) {
-                    current.setRequestProperty("Range", range);
-                }
-                current.connect();
+                current = connect(url, dataSpec);
                 code = current.getResponseCode();
             } catch (IOException e) {
                 throw HttpDataSource.HttpDataSourceException.createForIOException(e, dataSpec, HttpDataSource.HttpDataSourceException.TYPE_OPEN);
