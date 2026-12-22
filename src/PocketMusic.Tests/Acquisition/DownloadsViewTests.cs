@@ -1350,6 +1350,34 @@ public sealed partial class DownloadsViewTests
     }
 
     [AvaloniaTest]
+    public async Task ACopyThatWaitsForItsAlbumIsNotDone_AndClearIsThereOnlyForWhatGoes()
+    {
+        await using var s = Screen.Create();
+        var id = (await s.Store.EnqueueAsync(Track("v1", "Ultimate Flex"))).Id;
+        var review = (await s.Store.EnqueueAsync(Track("v2", "Detonate"))).Id;
+        async Task Now(long job, string reason)
+        {
+            await s.Shell.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE download_job SET state = 'imported', reason = @r, finished_at = @now WHERE id = @id",
+                ("@r", reason), ("@now", s.Shell.Library.Time.GetUtcNow().ToUnixTimeMilliseconds()), ("@id", job)));
+            await s.RefreshAsync();
+        }
+
+        s.Open();
+        await Now(id, "album_waiting");
+        await Now(review, "awaiting_review");
+        Assert.That(s.Model.Items.OfType<DownloadSectionHeader>(), Is.EqualTo(new[] { new DownloadSectionHeader(DownloadSection.Waiting, false), new DownloadSectionHeader(DownloadSection.Done, false) }));
+        Assert.That(s.Shell.Find<Button>("ClearDoneButton"), Is.Null, "nothing here goes by it");
+
+        // The album is replaced.
+        await Now(id, "review_replaced");
+        Assert.That(s.Model.Items.OfType<DownloadSectionHeader>(), Is.EqualTo(new[] { new DownloadSectionHeader(DownloadSection.Done, true) }));
+        s.Shell.Click("ClearDoneButton");
+        ShellHarness.PumpUntil(() => s.Model.Items.OfType<DownloadRowModel>().Count() == 1);
+        Assert.That((await s.Store.GetAllAsync()).Select(job => job.Id), Is.EqualTo(new[] { review }));
+        Assert.That(s.Shell.Find<Button>("ClearDoneButton"), Is.Null);
+    }
+
+    [AvaloniaTest]
     public async Task DoneRowShowsTheAcoustIdMismatchAndOpensTrackDetails()
     {
         await using var s = Screen.Create();

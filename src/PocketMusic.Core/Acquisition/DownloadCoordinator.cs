@@ -969,11 +969,7 @@ public sealed class DownloadCoordinator
     public async Task ClearDoneAsync()
     {
         var jobs = await _store.GetAllAsync().ConfigureAwait(false);
-        // Everything «Готово» shows, also a replacement candidate that stopped because its track changed. A candidate that waits
-        // for review stays: its row leads to «Нужна проверка» and shows the owner's decision.
-        await _store.RemoveAsync(jobs.Where(j => j.ParentId is null && DownloadActions.SectionOf(j) == DownloadSection.Done
-                && j.Reason is not (DownloadReason.AwaitingReview or DownloadReason.AlbumWaiting)).Select(j => j.Id).ToList())
-            .ConfigureAwait(false);
+        await _store.RemoveAsync(jobs.Where(DownloadActions.CanClear).Select(j => j.Id).ToList()).ConfigureAwait(false);
     }
 
     /// <summary>

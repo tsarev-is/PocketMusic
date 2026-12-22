@@ -372,6 +372,8 @@ public static class DownloadActions
     {
         return job.State switch
         {
+            // The copy is here, but nothing is replaced until the other tracks of its album are: that can take minutes, or a night.
+            DownloadState.Imported when job.Reason == DownloadReason.AlbumWaiting => DownloadSection.Waiting,
             DownloadState.Imported => DownloadSection.Done,
             DownloadState.Cancelled => IsLostCopy(job) ? DownloadSection.Errors : IsListedCancel(job) ? DownloadSection.Done : null,
             DownloadState.Failed => DownloadSection.Errors,
@@ -400,6 +402,19 @@ public static class DownloadActions
     public static bool IsLostCopy(DownloadJob job) =>
         job is { IsReplacement: true, State: DownloadState.Cancelled, Reason: DownloadReason.PeerUnavailable or DownloadReason.VerificationFailed };
 
+    /// <summary>
+    /// Whether «Очистить» takes a job off the list: everything «Готово» shows, also a replacement candidate that stopped because its track
+    /// changed. A candidate that waits for review stays: its row leads to «Нужна проверка» and shows the owner's decision.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// Whether the job goes.
+    /// </returns>
+    public static bool CanClear(DownloadJob job) =>
+        job is { ParentId: null, Reason: not DownloadReason.AwaitingReview } && SectionOf(job) == DownloadSection.Done;
+
     // The owner did not cancel these: the replacement candidate stopped because its track changed or left the library, and the
     // row says so under «Готово».
     private static bool IsListedCancel(DownloadJob job) =>
@@ -427,7 +442,7 @@ public static class DownloadActions
             .Select(j => (Job: j, Section: SectionOf(j)))
             .Where(x => x.Section is not null)
             // A candidate that waits for review stays listed until the owner decides, however long that takes.
-            .Where(x => x.Section != DownloadSection.Done || x.Job.Reason is DownloadReason.AwaitingReview or DownloadReason.AlbumWaiting
+            .Where(x => x.Section != DownloadSection.Done || x.Job.Reason == DownloadReason.AwaitingReview
                 || now - (x.Job.FinishedAt ?? x.Job.UpdatedAt) <= DoneWindow)
             .Where(x => !IsLostCopy(x.Job) || now - (x.Job.FinishedAt ?? x.Job.UpdatedAt) <= DoneWindow)
             .GroupBy(x => x.Section!.Value)

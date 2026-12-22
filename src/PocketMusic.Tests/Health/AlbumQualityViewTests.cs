@@ -66,7 +66,7 @@ public sealed class AlbumQualityViewTests
     [AvaloniaTest]
     [TestCase(1.0)]
     [TestCase(2.0)]
-    public async Task ACopyWhosePeerIsOfflineSaysSo_AndOffersToSearchAgain_ATrackWaitsBesideTheAlbums(double scale)
+    public async Task ACopyWhosePeerIsOfflineSaysSo_AndReplaceLooksForAnother_ATrackWaitsBesideTheAlbums(double scale)
     {
         await using var scene = await Scene.CreateAsync(on: true, scale: scale, reachable: false);
         var album = await scene.Rig.AlbumAsync("Группа крови");
@@ -85,12 +85,15 @@ public sealed class AlbumQualityViewTests
         Assert.Multiple(() =>
         {
             Assert.That(scene.Texts, Does.Contain(AlbumQualityTexts.Unavailable));
-            Assert.That(scene.Files.Found, Is.Empty, "nothing is searched by itself");
-            var bounds = scene.Shell.BoundsInWindow(scene.Shell.Get<Button>("OfferSearchAgain." + album));
+            Assert.That(scene.Files.Found, Is.EqualTo(new[] { album }), "the sheet «Найти копию лучше» of the album looks for another copy");
+            var replace = scene.Shell.Get<Button>("OfferReplace." + album);
+            var bounds = scene.Shell.BoundsInWindow(replace);
             Assert.That((bounds.Height >= 48, bounds.Left >= 0, bounds.Right <= scene.Shell.Window.Width), Is.EqualTo((true, true, true)));
+            Assert.That((replace.IsEnabled, replace.Content), Is.EqualTo((true, (object)FileSwapTexts.Replace)));
         });
-        scene.Shell.Click("OfferSearchAgain." + album);
-        Assert.That(scene.Files.Found, Is.EqualTo(new[] { album }), "the sheet «Найти копию лучше» of the album");
+        scene.Shell.Click("OfferReplace." + album);
+        ShellHarness.PumpUntil(() => scene.Files.Found.Count == 2);
+        Assert.That(scene.Files.Found, Is.EqualTo(new[] { album, album }), "a copy known to be out of reach leads on too");
     }
 
     [AvaloniaTest]

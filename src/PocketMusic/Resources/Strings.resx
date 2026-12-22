@@ -2984,6 +2984,7 @@
   <data name="AlbumQuality.GoalLosslessChoice" xml:space="preserve"><value>Lossless: FLAC and other lossless only</value></data>
   <data name="AlbumQuality.GoalStandard" xml:space="preserve"><value>Standard</value></data>
   <data name="AlbumQuality.GoalStandardChoice" xml:space="preserve"><value>Standard: Opus 128, MP3 and AAC 256</value></data>
+  <data name="AlbumQuality.LooksForAnother" xml:space="preserve"><value>The owner of this copy is offline. Looking for another one</value></data>
   <data name="AlbumQuality.Never" xml:space="preserve"><value>Plays, ♥ marks and search history are never sent.</value></data>
   <data name="AlbumQuality.Offer" xml:space="preserve"><value>{0} · {1} instead of {2}</value></data>
   <data name="AlbumQuality.Operation" xml:space="preserve"><value>Album and track quality check</value></data>
@@ -2997,12 +2998,11 @@
   <data name="AlbumQuality.ReplacementOperation" xml:space="preserve"><value>Automatic replacement of copies</value></data>
   <data name="AlbumQuality.Restore" xml:space="preserve"><value>Restore previous</value></data>
   <data name="AlbumQuality.Result" xml:space="preserve"><value>The check downloads nothing. What it finds waits for your decision in “Downloads”, unless you choose “Replace automatically”.</value></data>
-  <data name="AlbumQuality.SearchAgain" xml:space="preserve"><value>Search again</value></data>
   <data name="AlbumQuality.Sends" xml:space="preserve"><value>The artist and title of albums and tracks that could sound better. MusicBrainz gets only the ID of an album, to learn its track list.</value></data>
   <data name="AlbumQuality.ServiceConnects" xml:space="preserve"><value>used, the app connects to it by itself for the search</value></data>
   <data name="AlbumQuality.Switch" xml:space="preserve"><value>Find music in better quality</value></data>
   <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Once a month for albums and tracks below the chosen quality</value></data>
-  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>This copy is not available now: its owner is offline or no longer shares it. Try later.</value></data>
+  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>The owner of this copy is offline or no longer shares it. “Replace” looks for another one.</value></data>
   <data name="AlbumQuality.When" xml:space="preserve"><value>Each album and track about once a month, at most {0} albums and {0} tracks a day: on unmetered Wi-Fi, while the app is not on the screen and no music is playing.</value></data>
   <data name="AlbumQuality.WhenFound" xml:space="preserve"><value>When a better copy is found</value></data>
   <data name="AlbumQuality.WhenFoundHint" xml:space="preserve"><value>Offers wait in “Downloads”; a sure copy can also replace the files by itself</value></data>

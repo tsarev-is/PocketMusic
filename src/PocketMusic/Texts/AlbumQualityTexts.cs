@@ -22,7 +22,8 @@ internal static class AlbumQualityTexts
     internal static string Found => Strings.AlbumQuality_Found;
     internal static string Refuse => Strings.AlbumQuality_Refuse;
     internal static string Unavailable => Strings.AlbumQuality_Unavailable;
-    internal static string SearchAgain => Strings.AlbumQuality_SearchAgain;
+    internal static string LooksForAnother => Strings.AlbumQuality_LooksForAnother;
+    internal static string Checking => Strings.ExtractorChecking;
     internal static string Goal => Strings.AlbumQuality_Goal;
     internal static string GoalHint => Strings.AlbumQuality_GoalHint;
     internal static string ReplacementOperation => Strings.AlbumQuality_ReplacementOperation;

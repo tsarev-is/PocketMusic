@@ -437,8 +437,8 @@ public sealed class DownloadsView : Grid
         return layout;
     }
 
-    // A better copy of an album or a track: «Заменить» downloads the copy the check found, and an offer without one opens the sheet that searches
-    // again. A copy whose peer was offline says so, with «Найти заново».
+    // A better copy of an album or a track: «Заменить» downloads the copy the check found. Without one, or when its peer is offline, it opens the
+    // sheet that looks for another copy, so the press always leads on; the row says that the copy it names could not be had.
     private ItemRow OfferRow(QualityOffer offer)
     {
         // The names of the album offers are as before; a track carries its kind.
@@ -476,14 +476,6 @@ public sealed class DownloadsView : Grid
         refuse.Name = "OfferRefuse." + id;
         AutomationProperties.SetName(refuse, AlbumQualityTexts.Refuse + ": " + offer.Title);
         var actions = new WrapPanel { ItemSpacing = 8, Margin = new Thickness(76, 4, 16, 8), Children = { replace } };
-        if (offer.Unavailable)
-        {
-            var again = Ui.Button(AlbumQualityTexts.SearchAgain, () => _model.SearchOfferAgain(offer));
-            again.Name = "OfferSearchAgain." + id;
-            AutomationProperties.SetName(again, AlbumQualityTexts.SearchAgain + ": " + offer.Title);
-            actions.Children.Add(again);
-        }
-
         actions.Children.Add(refuse);
         var spoken = offer.Unavailable ? string.Join(", ", offer.Title, offer.Artist, detail, AlbumQualityTexts.Unavailable)
             : string.Join(", ", offer.Title, offer.Artist, detail);
@@ -495,10 +487,13 @@ public sealed class DownloadsView : Grid
         return row;
     }
 
-    // While the copy is looked at and queued the button waits; what came of it is told in a snackbar.
+    // While the copy is looked at, which takes seconds with a peer that does not answer, the button says so and waits; what came of it is told in
+    // a snackbar.
     private async Task ReplaceOfferAsync(QualityOffer offer, Button button)
     {
+        var label = button.Content;
         button.IsEnabled = false;
+        button.Content = AlbumQualityTexts.Checking;
         try
         {
             var start = await _model.ReplaceOfferAsync(offer);
@@ -510,14 +505,14 @@ public sealed class DownloadsView : Grid
                 BetterCopyStart.Queued => new(HealthTexts.ReplaceQueued),
                 BetterCopyStart.AlreadyQueued => new(HealthTexts.ReplaceAlreadyQueued),
                 BetterCopyStart.NoAccess => new(HealthTexts.ReplaceNoAccess),
-                BetterCopyStart.Unavailable => new(AlbumQualityTexts.Unavailable, ActionLabel: AlbumQualityTexts.SearchAgain,
-                    Action: () => _model.SearchOfferAgain(offer)),
+                BetterCopyStart.Unavailable => new(AlbumQualityTexts.LooksForAnother),
                 BetterCopyStart.NoNetwork => new(HealthTexts.NoNetwork),
                 _ => new(HealthTexts.ReplaceChanged),
             });
         }
         finally
         {
+            button.Content = label;
             button.IsEnabled = true;
         }
     }

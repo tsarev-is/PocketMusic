@@ -48,7 +48,7 @@ public enum DownloadSegment
 /// The section.
 /// </param>
 /// <param name="CanClear">
-/// Whether the header has «Очистить» (the section «Готово»).
+/// Whether the header has «Очистить»: the section «Готово», when it has a row that goes.
 /// </param>
 public sealed record DownloadSectionHeader(DownloadSection Section, bool CanClear)
 {
@@ -1040,16 +1040,24 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// «Заменить» of an offer: the copy it keeps is downloaded; without one, or when Soulseek cannot give it, the sheet searches again.
+    /// «Заменить» of an offer: the copy it keeps is downloaded; without one, or when it cannot be had, the sheet searches again.
     /// </summary>
     /// <param name="offer">
     /// The offer.
     /// </param>
     /// <returns>
-    /// What happened, or <see langword="null"/> when the sheet was opened instead.
+    /// What happened, or <see langword="null"/> when the offer had no copy and the sheet was opened. The sheet is open also after
+    /// <see cref="BetterCopyStart.Unavailable"/>.
     /// </returns>
     internal async Task<BetterCopyStart?> ReplaceOfferAsync(QualityOffer offer)
     {
+        // The row says that its copy could not be had: the same one is not asked for again.
+        if (offer.Unavailable)
+        {
+            SearchOfferAgain(offer);
+            return null;
+        }
+
         BetterCopyStart? start;
         try
         {
@@ -1061,17 +1069,25 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
             return BetterCopyStart.Changed;
         }
 
-        if (start is null)
-            SearchOfferAgain(offer);
-        else
+        if (start is not null)
             await RefreshAsync().ConfigureAwait(true);
+        // The owner may have answered «Не предлагать» while the peer was asked.
+        if (start is null || start is BetterCopyStart.Unavailable && _offers.Any(known => IsSame(known, offer)))
+            SearchOfferAgain(offer);
         return start;
     }
 
+    private static bool IsSame(QualityOffer one, QualityOffer other) => (one, other) switch
+    {
+        (AlbumQualityOffer a, AlbumQualityOffer b) => a.ReleaseId == b.ReleaseId,
+        (TrackQualityOffer a, TrackQualityOffer b) => a.TrackId == b.TrackId,
+        _ => false,
+    };
+
     /// <summary>
-    /// «Найти заново»: the sheet «Найти копию лучше» of the album or the track searches the sources again.
+    /// The sheet «Найти копию лучше» of the album or the track searches the sources again.
     /// </summary>
-    internal void SearchOfferAgain(QualityOffer offer)
+    private void SearchOfferAgain(QualityOffer offer)
     {
         switch (offer)
         {
@@ -1283,7 +1299,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         var now = _time.GetUtcNow();
         foreach (var (section, sectionJobs) in DownloadActions.Group(jobs, now))
         {
-            items.Add(new DownloadSectionHeader(section, section == DownloadSection.Done));
+            items.Add(new DownloadSectionHeader(section, sectionJobs.Any(DownloadActions.CanClear)));
             foreach (var job in sectionJobs)
             {
                 AddRow(items, seen, job, children, 0);

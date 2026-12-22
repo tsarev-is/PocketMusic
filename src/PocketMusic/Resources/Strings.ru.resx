@@ -3016,6 +3016,7 @@
   <data name="AlbumQuality.GoalLosslessChoice" xml:space="preserve"><value>Без потерь: только FLAC и другие форматы без потерь</value></data>
   <data name="AlbumQuality.GoalStandard" xml:space="preserve"><value>Обычное</value></data>
   <data name="AlbumQuality.GoalStandardChoice" xml:space="preserve"><value>Обычное: Opus 128, MP3 и AAC 256</value></data>
+  <data name="AlbumQuality.LooksForAnother" xml:space="preserve"><value>Владелец этой копии не в сети. Ищем другую</value></data>
   <data name="AlbumQuality.Never" xml:space="preserve"><value>Прослушивания, отметки ♥ и история поиска не отправляются никогда.</value></data>
   <data name="AlbumQuality.Offer" xml:space="preserve"><value>{0} · {1} вместо {2}</value></data>
   <data name="AlbumQuality.Operation" xml:space="preserve"><value>Проверка качества альбомов и треков</value></data>
@@ -3029,12 +3030,11 @@
   <data name="AlbumQuality.ReplacementOperation" xml:space="preserve"><value>Автоматическая замена копий</value></data>
   <data name="AlbumQuality.Restore" xml:space="preserve"><value>Вернуть прежнюю</value></data>
   <data name="AlbumQuality.Result" xml:space="preserve"><value>Сама проверка ничего не скачивает. Найденное ждёт вашего решения в «Загрузках», если не выбрано «Заменять автоматически».</value></data>
-  <data name="AlbumQuality.SearchAgain" xml:space="preserve"><value>Найти заново</value></data>
   <data name="AlbumQuality.Sends" xml:space="preserve"><value>Исполнитель и название альбомов и треков, которые могут звучать лучше. В MusicBrainz уходит только ID альбома, чтобы узнать его список треков.</value></data>
   <data name="AlbumQuality.ServiceConnects" xml:space="preserve"><value>используется, приложение само подключается к нему на время поиска</value></data>
   <data name="AlbumQuality.Switch" xml:space="preserve"><value>Искать музыку в лучшем качестве</value></data>
   <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Раз в месяц для альбомов и треков ниже выбранного качества</value></data>
-  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>Эта копия сейчас недоступна: её владелец не в сети или больше ею не делится. Попробуйте позже.</value></data>
+  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>Владелец этой копии не в сети или больше ею не делится. «Заменить» поищет другую.</value></data>
   <data name="AlbumQuality.When" xml:space="preserve"><value>Каждый альбом и трек примерно раз в месяц, не больше {0} альбомов и {0} треков в день: на Wi-Fi без тарификации, пока приложение не на экране и не играет музыка.</value></data>
   <data name="AlbumQuality.WhenFound" xml:space="preserve"><value>Когда найдена копия лучше</value></data>
   <data name="AlbumQuality.WhenFoundHint" xml:space="preserve"><value>Предложения ждут в «Загрузках»; надёжная копия может и сама заменить файлы</value></data>
