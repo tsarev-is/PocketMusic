@@ -105,11 +105,12 @@ public sealed record ScannerOptions
 /// <inheritdoc cref="ILibraryScanner" />
 public sealed class LibraryScanner : ILibraryScanner, IDisposable
 {
-    private static readonly string[] CoverNames = ["cover", "folder", "front"];
-    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
     // Each portion is one transaction: what the user does meanwhile must not wait long for it.
     private const int CreditsPortion = 50;
     private const long MaxCoverBytes = 20 * 1024 * 1024;
+
+    // Raised when the scan takes files it left out before.
+    private const string RejectionRules = "1";
 
     private readonly IPublishFileSystem _files;
     private readonly LibraryDbWriter _writer;
@@ -461,6 +462,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         if (_covers is not null)
             await _covers.ReconcileFolderCoversAsync(roots, cancellationToken).ConfigureAwait(false);
         var database = _writer.Database;
+        await ForgetEarlierRejectionsAsync().ConfigureAwait(false);
         var unsupportedBefore = await database.ReadAsync(UnsupportedStamp, cancellationToken).ConfigureAwait(false);
         var (snapshot, skips, missing, totalFiles, excluded) = await database.ReadAsync(c => LoadSnapshot(c, roots), cancellationToken).ConfigureAwait(false);
         var isFirstScan = scope.IsFull && totalFiles == 0;
@@ -476,7 +478,9 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.LogWarning(exception, "Library folder cannot be listed; scan skipped.");
-            return new ScanResult(ScanSkipReason.LibraryUnavailable);
+            var unavailable = new ScanResult(ScanSkipReason.LibraryUnavailable);
+            _progress.Complete(unavailable);
+            return unavailable;
         }
 
         lock (_lock)
@@ -603,8 +607,10 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                             rejected++;
                         }
 
-                        skipRows.Add((item.Path, item.Entry, code, item.Sniff.Codec));
-                        if (!item.IoError && snapshot.TryGetValue(item.Path, out var replaced) && replaced.State == "published")
+                        // A read error says nothing about the bytes: the row keeps the file in the report of broken files, and its stamp
+                        // never matches, so the next scan reads the file again.
+                        skipRows.Add((item.Path, item.Sniff.IoError ? item.Entry with { Mtime = -1 } : item.Entry, code, item.Sniff.Codec));
+                        if (!item.Sniff.IoError && snapshot.TryGetValue(item.Path, out var replaced) && replaced.State == "published")
                         {
                             // The indexed audio was replaced in place by a file the library does not accept: that copy is gone.
                             retired.Add(replaced.Id);
@@ -729,6 +735,21 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             _progress.Complete(result);
             return result;
         }
+    }
+
+    // Files left out by the rules of an earlier version are read once more. The rows stay until then: they name the files in the reports.
+    private async Task ForgetEarlierRejectionsAsync()
+    {
+        if (await _appState.GetAsync(AppStateStore.RejectionRules).ConfigureAwait(false) == RejectionRules)
+        {
+            return;
+        }
+
+        await _writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE scan_skip SET mtime = -1");
+            c.Execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (@k, @v)", ("@k", AppStateStore.RejectionRules), ("@v", RejectionRules));
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1034,7 +1055,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             var sniff = _tags.Sniff(path);
             if (sniff.Status != SniffStatus.Supported)
             {
-                return true;
+                return !sniff.IoError;
             }
 
             var tags = _tags.Read(path, sniff, withArtwork: false);
@@ -1068,10 +1089,17 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             var sniff = _tags.Sniff(path);
             if (sniff.Status != SniffStatus.Supported)
             {
-                return new ReadItem(path, entry, sniff, null, null);
+                // Gone since the listing: nothing to record.
+                return sniff.IoError && !StillResolves(path) ? null : new ReadItem(path, entry, sniff, null, null);
             }
 
             var tags = _tags.Read(path, sniff);
+            if (tags.ReadInterrupted)
+            {
+                // The tags are only a part of what is written there: the names and marks of the track are not taken from them.
+                return StillResolves(path) ? new ReadItem(path, entry, SniffResult.Damaged("The tags could not be read.") with { IoError = true }, null, null) : null;
+            }
+
             var folder = Path.GetDirectoryName(path)!;
             var cover = folderCovers.GetOrAdd(folder, FindFolderArtwork);
             return new ReadItem(path, entry, sniff, tags, cover);
@@ -1082,7 +1110,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return new ReadItem(path, entry, new SniffResult(SniffStatus.Unreadable, null, "", Resources.CoreText.Format(Resources.CoreStrings.Sniff_Unreadable, exception.Message)), null, null, IoError: true);
+            return new ReadItem(path, entry, SniffResult.Damaged(exception.Message) with { IoError = true }, null, null);
         }
     }
 
@@ -1108,7 +1136,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     private async Task AttachNewFolderCoversAsync(string libraryRoot, IReadOnlyList<string> toRead,
         ConcurrentDictionary<string, FolderArtwork?> folderCovers, CancellationToken cancellationToken)
     {
-        var folders = toRead.Where(IsCoverName).Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        var folders = toRead.Where(FolderCoverFile.IsCover).Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         foreach (var folder in folders)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1133,20 +1161,13 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
     }
 
-    private static bool IsCoverName(string path) =>
-        CoverNames.Contains(Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase)
-        && CoverExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
-
     private FolderArtwork? FindFolderArtwork(string folder)
     {
         try
         {
-            var files = _files.List(folder).Where(e => !e.IsDirectory).Select(e => e.Path)
-                .Select(p => (Path: p, Name: Path.GetFileNameWithoutExtension(p), Extension: Path.GetExtension(p)))
-                .Where(f => CoverNames.Contains(f.Name, StringComparer.OrdinalIgnoreCase)
-                    && CoverExtensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase))
-                .OrderBy(f => Array.FindIndex(CoverNames, n => n.Equals(f.Name, StringComparison.OrdinalIgnoreCase)))
-                .ThenBy(f => f.Path, StringComparer.Ordinal)
+            var files = _files.List(folder).Where(e => !e.IsDirectory && FolderCoverFile.IsCover(e.Path))
+                .OrderBy(e => FolderCoverFile.Rank(e.Path))
+                .ThenBy(e => e.Path, StringComparer.Ordinal)
                 .ToList();
             foreach (var file in files)
             {
@@ -1372,6 +1393,11 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             }
 
             var sniff = _tags.Sniff(path);
+            if (sniff.IoError)
+            {
+                continue;
+            }
+
             if (sniff.Status == SniffStatus.Unsupported || known.ContainsKey(path))
             {
                 found.Add((path, entry, sniff.Status == SniffStatus.Unsupported ? sniff.Codec : null));
@@ -1421,5 +1447,5 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
     private sealed record FileSnapshot(long Id, string Path, long Size, long Mtime, string? Sha256, string? TagDigest, string State, bool WaitingForAnalysis = false, bool TechRecheck = false);
 
-    private sealed record ReadItem(string Path, DiskEntry Entry, SniffResult Sniff, TagSnapshot? Tags, FolderArtwork? FolderArtwork, bool IoError = false);
+    private sealed record ReadItem(string Path, DiskEntry Entry, SniffResult Sniff, TagSnapshot? Tags, FolderArtwork? FolderArtwork);
 }

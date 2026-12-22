@@ -92,6 +92,11 @@ public sealed record SniffResult(
     int? Channels = null)
 {
     /// <summary>
+    /// The file could not be read: nothing is known about its bytes, and the next attempt may succeed.
+    /// </summary>
+    public bool IoError { get; init; }
+
+    /// <summary>
     /// Value of <c>file.container</c>.
     /// </summary>
     public string ContainerName => Container switch
@@ -156,7 +161,7 @@ public static class ContainerSniffer
     /// Absolute path of the file.
     /// </param>
     /// <returns>
-    /// The result; I/O errors give <see cref="SniffStatus.Unreadable"/>.
+    /// The result; I/O errors give <see cref="SniffStatus.Unreadable"/> with <see cref="SniffResult.IoError"/>.
     /// </returns>
     public static SniffResult Sniff(string path, Func<string, Stream>? open = null)
     {
@@ -165,13 +170,13 @@ public static class ContainerSniffer
             using var stream = open?.Invoke(path) ?? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096);
             return Sniff(stream);
         }
-        catch (IOException exception)
+        catch (EndOfStreamException exception)
         {
             return SniffResult.Damaged(exception.Message);
         }
-        catch (UnauthorizedAccessException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return SniffResult.Damaged(exception.Message);
+            return SniffResult.Damaged(exception.Message) with { IoError = true };
         }
     }
 
@@ -252,22 +257,29 @@ public static class ContainerSniffer
 
     private static SniffResult SniffAfterId3(Stream stream, ReadOnlySpan<byte> head)
     {
-        if (head.Length < 10)
+        // Some taggers put a second tag in front of the first one.
+        long offset = 0;
+        while (head.StartsWith("ID3"u8))
         {
-            return SniffResult.Damaged(CoreStrings.Sniff_Id3HeaderCut);
+            if (head.Length < 10)
+            {
+                return SniffResult.Damaged(CoreStrings.Sniff_Id3HeaderCut);
+            }
+
+            var size = (head[6] & 0x7F) << 21 | (head[7] & 0x7F) << 14 | (head[8] & 0x7F) << 7 | (head[9] & 0x7F);
+            var footer = (head[5] & 0x10) != 0 ? 10 : 0;
+            offset += 10 + size + footer;
+            if (offset >= stream.Length)
+            {
+                return SniffResult.Damaged(CoreStrings.Sniff_CutInsideTags);
+            }
+
+            stream.Position = offset;
+            var next = new byte[10];
+            head = next.AsSpan(0, ReadAtMost(stream, next));
         }
 
-        var size = (head[6] & 0x7F) << 21 | (head[7] & 0x7F) << 14 | (head[8] & 0x7F) << 7 | (head[9] & 0x7F);
-        var footer = (head[5] & 0x10) != 0 ? 10 : 0;
-        long offset = 10 + size + footer;
-        if (offset >= stream.Length)
-        {
-            return SniffResult.Damaged(CoreStrings.Sniff_CutInsideTags);
-        }
-
-        stream.Position = offset;
-        var marker = new byte[4];
-        if (ReadAtMost(stream, marker) == 4 && marker.AsSpan().SequenceEqual("fLaC"u8))
+        if (head.StartsWith("fLaC"u8))
         {
             return SniffResult.Ok(ContainerKind.Flac, "flac");
         }
@@ -415,7 +427,11 @@ public static class ContainerSniffer
     private static SniffResult SniffMp4(Stream stream)
     {
         var formats = new List<string>();
-        CollectMp4SampleFormats(stream, 0, stream.Length, 0, formats);
+        if (!CollectMp4SampleFormats(stream, 0, stream.Length, 0, formats))
+        {
+            return SniffResult.Damaged(CoreStrings.Sniff_Mp4NoAudio);
+        }
+
         var codec = formats.FirstOrDefault(Mp4AudioFormats.Contains);
         return codec switch
         {
@@ -531,11 +547,13 @@ public static class ContainerSniffer
         return oti is null ? null : $"esds:{oti.Value.ToString(CultureInfo.InvariantCulture)}:{aot.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    private static void CollectMp4SampleFormats(Stream stream, long start, long end, int depth, List<string> formats)
+    // False for a box with a length no file can have. A box that only runs past the end belongs to a file cut short, or is a tag
+    // some programs append: what was found before it counts.
+    private static bool CollectMp4SampleFormats(Stream stream, long start, long end, int depth, List<string> formats)
     {
         if (depth > 8)
         {
-            return;
+            return true;
         }
 
         var header = new byte[16];
@@ -545,7 +563,7 @@ public static class ContainerSniffer
             stream.Position = position;
             if (ReadAtMost(stream, header.AsSpan(0, 8)) < 8)
             {
-                return;
+                return true;
             }
 
             long size = BinaryPrimitives.ReadUInt32BigEndian(header);
@@ -555,7 +573,7 @@ public static class ContainerSniffer
             {
                 if (ReadAtMost(stream, header.AsSpan(8, 8)) < 8)
                 {
-                    return;
+                    return true;
                 }
 
                 size = (long)BinaryPrimitives.ReadUInt64BigEndian(header.AsSpan(8));
@@ -566,14 +584,22 @@ public static class ContainerSniffer
                 size = end - position;
             }
 
-            if (size < headerSize || position + size > end)
+            if (size < headerSize || size > long.MaxValue - position)
             {
-                return;
+                return false;
+            }
+
+            if (size > end - position)
+            {
+                return true;
             }
 
             if (type is "moov" or "trak" or "mdia" or "minf" or "stbl")
             {
-                CollectMp4SampleFormats(stream, position + headerSize, position + size, depth + 1, formats);
+                if (!CollectMp4SampleFormats(stream, position + headerSize, position + size, depth + 1, formats))
+                {
+                    return false;
+                }
             }
             else if (type == "stsd")
             {
@@ -599,6 +625,8 @@ public static class ContainerSniffer
 
             position += size;
         }
+
+        return true;
     }
 
     private static SniffResult SniffEbml(Stream stream)

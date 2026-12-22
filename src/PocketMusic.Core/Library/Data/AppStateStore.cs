@@ -25,6 +25,16 @@ public sealed class AppStateStore
     /// </summary>
     public const string FoldersStepDone = "first_run.folders_done";
 
+    /// <summary>
+    /// The version of the rules by which the scan left files out; those of an earlier version are looked at once more.
+    /// </summary>
+    public const string RejectionRules = "scan.rejection_rules";
+
+    /// <summary>
+    /// Prefix of the key set for a cover, by its SHA-256, that does not decode: a file read again does not bring it back.
+    /// </summary>
+    public const string RejectedCover = "cover_rejected:";
+
     private readonly LibraryDbWriter _writer;
 
     public AppStateStore(LibraryDbWriter writer)

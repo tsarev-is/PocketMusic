@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Layout;
 using PocketMusic.Core.Platform;
@@ -26,13 +27,15 @@ public sealed class DeferredShares(IAppDirectories directories, IImportStreams s
     public event EventHandler? Changed;
 
     /// <summary>
-    /// Copies each shared stream into private storage before the sending activity returns.
+    /// Copies each shared stream into private storage before the sending activity returns. A source that cannot be read does not stop the
+    /// others: they are only readable now. Its error is thrown at the end.
     /// </summary>
     public async Task SaveAsync(IReadOnlyList<ImportSource> sources, CancellationToken token)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            Exception? failure = null;
             foreach (var source in sources)
             {
                 var ready = Path.Combine(_root, Guid.NewGuid().ToString("N"));
@@ -45,17 +48,20 @@ public sealed class DeferredShares(IAppDirectories directories, IImportStreams s
                     writer.Write(input, Path.Combine(pending, safe), _ => { }, token);
                     Directory.Move(pending, ready);
                 }
-                catch
+                catch (Exception exception)
                 {
                     try { if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                     {
                         logger?.LogWarning(e, "Could not remove partial share {Folder}.", pending);
                     }
-                    throw;
+                    if (exception is OperationCanceledException or OutOfMemoryException) throw;
+                    failure ??= exception;
+                    continue;
                 }
                 Changed?.Invoke(this, EventArgs.Empty);
             }
+            if (failure is not null) ExceptionDispatchInfo.Throw(failure);
         }
         finally { _gate.Release(); }
     }

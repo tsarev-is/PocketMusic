@@ -153,6 +153,16 @@ public static class HistoryImportTexts
     public static string ColumnsApply => Strings.HistoryImport_ColumnsApply;
 
     /// <summary>
+    /// Shown while the import is written.
+    /// </summary>
+    public static string Applying => Strings.HistoryImport_Applying;
+
+    /// <summary>
+    /// Shown while a file is read and nothing is counted yet.
+    /// </summary>
+    public static string Reading => Strings.HistoryImport_Reading;
+
+    /// <summary>
     /// Progress while a history is read. The numbers use a non-breaking thousands separator.
     /// </summary>
     /// <param name="done">
@@ -162,11 +172,11 @@ public static class HistoryImportTexts
     /// A guess of the total.
     /// </param>
     /// <returns>
-    /// «Разбираем: 42 000 из ~120 000 записей».
+    /// «Разбираем: 42 000 из ~120 000 записей», or <see cref="Reading"/> before the first record.
     /// </returns>
     public static string Progress(long done, long estimated)
     {
-        return Loc.Format(Strings.HistoryImport_Progress, TextFormat.Number(done), TextFormat.Number(Math.Max(done, estimated)));
+        return done <= 0 && estimated <= 0 ? Reading : Loc.Format(Strings.HistoryImport_Progress, TextFormat.Number(done), TextFormat.Number(Math.Max(done, estimated)));
     }
 
     /// <summary>

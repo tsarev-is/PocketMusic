@@ -154,6 +154,13 @@ public sealed class ImportService : IDisposable
 
     // Items of unknown kind whose first bytes were looked at in this pass of the queue.
     private readonly HashSet<long> _archiveChecked = [];
+
+    // Items whose step failed unexpectedly in this pass of the queue; the next pass tries them again.
+    private readonly HashSet<long> _stuck = [];
+
+    // Batches with an archive that could not be told from a file: the rest of the batch may be one compilation with its tracks, so it
+    // waits for the next pass as well.
+    private readonly HashSet<long> _waitingBatches = [];
     private Task? _loop;
     private bool _running;
     private bool _kicked;
@@ -240,16 +247,25 @@ public sealed class ImportService : IDisposable
         try
         {
             var sources = new List<ImportSource>();
+            var known = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (path, stamp) in entries)
             {
-                if (await _store.AlreadyReceivedInboxAsync(path, stamp).ConfigureAwait(false)) continue;
+                if (await _store.AlreadyReceivedInboxAsync(path, stamp).ConfigureAwait(false))
+                {
+                    known.Add(path);
+                    continue;
+                }
                 var type = _detector.Detect(path);
                 if (!type.IsUsable) continue;
                 sources.Add(new ImportSource(path, Path.GetFileName(path), stamp.Size) { InboxModified = stamp.MtimeMs });
             }
-            if (sources.Count == 0) return;
-            await _intake.ReceiveAsync(ImportOrigin.Picker, sources).ConfigureAwait(false);
-            Kick();
+            if (sources.Count > 0)
+            {
+                await _intake.ReceiveAsync(ImportOrigin.Picker, sources).ConfigureAwait(false);
+                Kick();
+            }
+
+            if (known.Count > 0) await CleanKeptOriginalsAsync(known).ConfigureAwait(false);
         }
         finally { LeaveReceive(); }
     }
@@ -637,6 +653,8 @@ public sealed class ImportService : IDisposable
             await ResolveInWorkAsync().ConfigureAwait(false);
         }
 
+        _stuck.Clear();
+        _waitingBatches.Clear();
         while (!token.IsCancellationRequested && !IsPaused())
         {
             if (!_storage.HasCollectionAccess || !_storage.IsMounted)
@@ -677,16 +695,29 @@ public sealed class ImportService : IDisposable
 
     private async Task<ImportItem?> NextItemAsync()
     {
-        var queued = (await _store.GetQueuedAsync().ConfigureAwait(false)).ToList();
+        var queued = (await _store.GetQueuedAsync().ConfigureAwait(false)).Where(item => !_stuck.Contains(item.Id)).ToList();
         for (var i = 0; i < queued.Count; i++)
         {
             var item = queued[i];
             if (item.Kind == ImportKind.Other && _archiveChecked.Add(item.Id) && ImportTypeDetector.IsArchive(item.SourcePath))
             {
-                await _store.SetKindAsync(item.Id, ImportKind.Zip).ConfigureAwait(false);
+                try
+                {
+                    await _store.SetKindAsync(item.Id, ImportKind.Zip).ConfigureAwait(false);
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException exception)
+                {
+                    // The other batches go on without it.
+                    _logger.LogError(exception, $"Import item {item.Id} could not be written.");
+                    _waitingBatches.Add(item.BatchId);
+                    continue;
+                }
+
                 queued[i] = item with { Kind = ImportKind.Zip };
             }
         }
+
+        queued.RemoveAll(item => _waitingBatches.Contains(item.BatchId));
 
         // Archives are opened first: their tracks are part of the batch the rule «Сборник без признака» judges before any file of it
         // gets its folder.
@@ -713,7 +744,7 @@ public sealed class ImportService : IDisposable
 
     private async Task ProcessAsync(ImportItem item, CancellationToken cancellationToken)
     {
-        var batch = (await _store.GetBatchesAsync().ConfigureAwait(false)).FirstOrDefault(b => b.Id == item.BatchId);
+        var batch = await _store.GetBatchAsync(item.BatchId).ConfigureAwait(false);
         if (batch is null)
         {
             return;
@@ -799,7 +830,9 @@ public sealed class ImportService : IDisposable
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // The item stays where it was (usually «publishing»): the next start looks into the journal and finishes it.
+            // The item stays where it was (usually «publishing»): the next start looks into the journal and finishes it. One that is still
+            // queued would come back at once, so this run of the queue leaves it alone.
+            _stuck.Add(item.Id);
             _logger.LogError(exception, "Import of {Name} failed unexpectedly.", item.DisplayName);
         }
     }
@@ -1175,6 +1208,7 @@ public sealed class ImportService : IDisposable
 
     private async Task CleanInboxAsync(IReadOnlyList<ImportItem> items)
     {
+        var kept = new List<ImportItem>();
         foreach (var item in items.Where(i => i.ParentId is null && InInbox(i.SourceRef) &&
                      i.State is ImportItemState.Done or ImportItemState.AlreadyInLibrary))
         {
@@ -1184,9 +1218,69 @@ public sealed class ImportService : IDisposable
                 if (!entries.Any(child => child.TrackId.HasValue) ||
                     entries.Any(child => child.State is not (ImportItemState.Done or ImportItemState.AlreadyInLibrary))) continue;
             }
-            if (item.Sha256 is not null && _files.FileExists(item.SourceRef) && _files.ComputeSha256(item.SourceRef) == item.Sha256)
-                _files.Delete(item.SourceRef);
+            try
+            {
+                if (item.Sha256 is not null && _files.FileExists(item.SourceRef) && _files.ComputeSha256(item.SourceRef) == item.Sha256)
+                    _files.Delete(item.SourceRef);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // The music is in the library; an original left behind must not hold back the result of the import, which names it.
+                _logger.LogWarning(exception, $"The imported original stays in Inbox: {item.SourceRef}");
+                kept.Add(item);
+            }
         }
+
+        if (kept.Count > 0) await _store.MarkOriginalsKeptAsync(kept).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Deletes originals an earlier import had to leave in Inbox. Much may have happened to the library since: an original goes only
+    /// while the library holds the same bytes, for an archive those of everything taken out of it; else it stays.
+    /// </summary>
+    private async Task CleanKeptOriginalsAsync(HashSet<string> paths)
+    {
+        var removed = new List<ImportItem>();
+        var originals = (await _store.KeptOriginalsAsync().ConfigureAwait(false)).Where(item => paths.Contains(item.SourceRef) && InInbox(item.SourceRef));
+        foreach (var batch in originals.GroupBy(item => item.BatchId))
+        {
+            var published = await _store.PublishedHashesAsync(batch.Key).ConfigureAwait(false);
+            var children = batch.Any(item => item.Kind == ImportKind.Zip)
+                ? (await _store.GetItemsAsync(batch.Key).ConfigureAwait(false)).ToLookup(item => item.ParentId) : null;
+            foreach (var item in batch)
+            {
+                IReadOnlyList<ImportItem> taken = item.Kind == ImportKind.Zip ? children![item.Id].ToList() : [item];
+                try
+                {
+                    if (item.Sha256 is not null && await AreInLibraryAsync(taken, published).ConfigureAwait(false)
+                        && _files.FileExists(item.SourceRef) && _files.ComputeSha256(item.SourceRef) == item.Sha256)
+                    {
+                        _files.Delete(item.SourceRef);
+                        removed.Add(item);
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning(exception, $"The imported original still stays in Inbox: {item.SourceRef}");
+                }
+            }
+        }
+
+        if (removed.Count > 0) await _store.MarkOriginalsRemovedAsync(removed).ConfigureAwait(false);
+    }
+
+    private async Task<bool> AreInLibraryAsync(IReadOnlyList<ImportItem> items, Dictionary<long, string> published)
+    {
+        foreach (var item in items)
+        {
+            if (!published.TryGetValue(item.Id, out var hash) || !(await _store.LibraryCopiesAsync(hash).ConfigureAwait(false))
+                .Any(path => _files.FileExists(path) && _files.ComputeSha256(path) == hash))
+            {
+                return false;
+            }
+        }
+
+        return items.Count > 0;
     }
 
     private async Task<bool> FinishMoveAsync(long batchId, IReadOnlyList<ImportItem> items)
@@ -1249,7 +1343,13 @@ public sealed class ImportService : IDisposable
             }
 
             var items = await _store.GetItemsAsync(batch.Id).ConfigureAwait(false);
-            if (batch.Origin == ImportOrigin.Picker) await CleanInboxAsync(items).ConfigureAwait(false);
+            if (batch.Origin == ImportOrigin.Picker)
+            {
+                await CleanInboxAsync(items).ConfigureAwait(false);
+                // An original that stays is written with its file.
+                items = await _store.GetItemsAsync(batch.Id).ConfigureAwait(false);
+            }
+
             if (_phone is not null && batch.Origin == ImportOrigin.FirstRunMove)
             {
                 if (!await FinishMoveAsync(batch.Id, items).ConfigureAwait(false)) continue;
@@ -1274,7 +1374,7 @@ public sealed class ImportService : IDisposable
             };
             await _store.MarkSummarizedAsync(batch.Id).ConfigureAwait(false);
             TrimEmptyFolders(_intake.BatchFolder(batch.Id));
-            if (summary.Added + summary.AlreadyInLibrary + summary.Failed + summary.Skipped + summary.Held > 0)
+            if (summary.OriginalsKept || summary.Added + summary.AlreadyInLibrary + summary.Failed + summary.Skipped + summary.Held > 0)
             {
                 BatchFinished?.Invoke(this, summary);
             }

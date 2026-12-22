@@ -469,11 +469,19 @@ public sealed class ImportStore
     public async Task<IReadOnlyList<ImportBatch>> GetBatchesAsync()
     {
         await _writer.Ready.ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c =>
-            (IReadOnlyList<ImportBatch>)c.Query(
-                "SELECT id, origin, created_at, total, published, failed, errors_seen, summarized FROM import_batch ORDER BY id",
-                r => new ImportBatch(r.GetInt64(0), ParseOrigin(r.GetString(1)), r.GetInt64(2), r.GetInt32(3), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7) == 1))).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => (IReadOnlyList<ImportBatch>)ReadBatches(c, "ORDER BY id")).ConfigureAwait(false);
     }
+
+    internal async Task<ImportBatch?> GetBatchAsync(long batchId)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => ReadBatches(c, "WHERE id = @b", ("@b", batchId)).FirstOrDefault()).ConfigureAwait(false);
+    }
+
+    private static List<ImportBatch> ReadBatches(SqliteConnection c, string which, params (string Name, object? Value)[] parameters) => c.Query(
+        "SELECT id, origin, created_at, total, published, failed, errors_seen, summarized FROM import_batch " + which,
+        r => new ImportBatch(r.GetInt64(0), ParseOrigin(r.GetString(1)), r.GetInt64(2), r.GetInt32(3), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7) == 1),
+        parameters);
 
     /// <summary>
     /// The items that wait for the queue: staged or waiting for access, oldest first.
@@ -774,6 +782,34 @@ public sealed class ImportStore
         }).ConfigureAwait(false);
         RaiseChanged();
     }
+
+    /// <summary>
+    /// Takes back <see cref="MarkOriginalsKeptAsync"/> for published items: their originals are gone now.
+    /// </summary>
+    internal async Task MarkOriginalsRemovedAsync(IEnumerable<ImportItem> items)
+    {
+        await _writer.ExecuteAsync(c =>
+        {
+            foreach (var item in items)
+                c.Execute("UPDATE import_item SET reason = CASE state WHEN 'already_in_library' THEN @a END WHERE id = @id AND reason = @r",
+                    ("@a", ImportReasons.AlreadyInLibrary), ("@id", item.Id), ("@r", ImportReasons.SourceNotRemoved));
+        }).ConfigureAwait(false);
+        RaiseChanged();
+    }
+
+    // The published items of finished batches whose original stayed because it could not be deleted.
+    internal Task<List<ImportItem>> KeptOriginalsAsync() => _writer.Database.ReadAsync(c => c.Query(
+        $"""
+        SELECT {ItemColumns} FROM import_item WHERE reason = @r AND parent_id IS NULL AND state IN ('done', 'already_in_library')
+            AND batch_id IN (SELECT id FROM import_batch WHERE origin = 'picker' AND summarized = 1)
+        """, MapItem, ("@r", ImportReasons.SourceNotRemoved)));
+
+    // Where the library holds these very bytes for a track that is not in the trash.
+    internal Task<List<string>> LibraryCopiesAsync(string sha256) => _writer.Database.ReadAsync(c => c.Query(
+        """
+        SELECT path FROM file WHERE sha256 = @h AND publish_state = 'published'
+            AND EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = file.id AND t.state = 'active')
+        """, r => r.GetString(0), ("@h", sha256)));
 
     private static JournalFact? FindJournalFact(SqliteConnection c, string where, params (string Name, object? Value)[] parameters)
     {

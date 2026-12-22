@@ -945,7 +945,7 @@ public sealed class UntaggedCompilationTests
     /// A file whose reads fail once the tag reader went back to its start for the parser: the ID3 probe reads (it rewinds once
     /// itself), the parser does not.
     /// </summary>
-    private sealed class FailingAfterRewind(Stream inner) : Stream
+    internal sealed class FailingAfterRewind(Stream inner) : Stream
     {
         private int _rewinds;
         private bool _read;

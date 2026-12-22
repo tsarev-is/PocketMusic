@@ -29,9 +29,7 @@ public sealed record CoverCandidate(string Name, string Path, long Size);
 /// </summary>
 public sealed class AlbumCoverPublisher
 {
-    private static readonly string[] CoverNames = ["cover", "folder", "front"];
     private static readonly TimeSpan AssetGracePeriod = TimeSpan.FromMinutes(10);
-    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
 
     /// <summary>
     /// The largest cover file that is taken.
@@ -98,8 +96,8 @@ public sealed class AlbumCoverPublisher
     public static CoverCandidate? Choose(IReadOnlyList<CoverCandidate> candidates)
     {
         var named = candidates
-            .Where(c => CoverNames.Contains(Path.GetFileNameWithoutExtension(c.Name), StringComparer.OrdinalIgnoreCase))
-            .OrderBy(c => Array.FindIndex(CoverNames, n => n.Equals(Path.GetFileNameWithoutExtension(c.Name), StringComparison.OrdinalIgnoreCase)))
+            .Where(c => FolderCoverFile.Rank(c.Name) >= 0)
+            .OrderBy(c => FolderCoverFile.Rank(c.Name))
             .ThenByDescending(c => c.Size)
             .FirstOrDefault();
         return named ?? candidates.OrderByDescending(c => c.Size).FirstOrDefault();
@@ -573,7 +571,7 @@ public sealed class AlbumCoverPublisher
                     WHERE cover_json IS NOT NULL AND state IN ('copying','copied','renamed')
                 """, r => r.GetString(0)).ToHashSet(StringComparer.Ordinal), token).ConfigureAwait(false);
             foreach (var asset in _files.List(_coverDirectory).Where(e => !e.IsDirectory &&
-                CoverExtensions.Contains(Path.GetExtension(e.Path), StringComparer.OrdinalIgnoreCase) &&
+                FolderCoverFile.IsImage(e.Path) &&
                 !retained.Contains(Path.GetFileNameWithoutExtension(e.Path))))
                 await DeleteUnusedAssetAsync(asset.Path, token).ConfigureAwait(false);
         }
@@ -635,7 +633,7 @@ public sealed class AlbumCoverPublisher
         hash is not null && _files.FileExists(path) && _files.GetStamp(path) is { Size: <= MaxCoverBytes } && _files.ComputeSha256(path) == hash;
 
     private IReadOnlyList<string> FolderCovers(string folder) =>
-        _files.List(folder).Where(e => !e.IsDirectory && IsCoverName(e.Path)).Select(e => e.Path).ToList();
+        _files.List(folder).Where(e => !e.IsDirectory && FolderCoverFile.IsCover(e.Path)).Select(e => e.Path).ToList();
 
     private void CopyToFolder(string source, string target, string hash, string? originalHash, CancellationToken token)
     {
@@ -665,11 +663,5 @@ public sealed class AlbumCoverPublisher
     {
         // The same hidden name as the audio files get: the reconciliation deletes an abandoned one.
         return Path.Combine(Path.GetDirectoryName(target) ?? string.Empty, "." + Path.GetFileName(target) + ".pocketmusic.part");
-    }
-
-    private static bool IsCoverName(string path)
-    {
-        return CoverNames.Contains(Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase)
-            && CoverExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
     }
 }

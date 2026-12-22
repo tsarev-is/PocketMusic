@@ -1,5 +1,6 @@
 using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.DataSafety.Publishing;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Tests.Library;
 
@@ -19,6 +20,50 @@ public sealed class ImportServiceTests
     public async Task Dispose()
     {
         await _fx.DisposeAsync();
+    }
+
+    [Test]
+    public async Task ItemThatCannotBeWritten_IsLeftForTheNextRunOfTheQueue()
+    {
+        await _fx.Library.Writer.ExecuteAsync(c => c.Execute("""
+            CREATE TRIGGER refuse BEFORE UPDATE OF state ON import_item WHEN new.state='publishing' AND old.display_name='a.mp3'
+            BEGIN SELECT RAISE(ABORT,'disk full'); END
+            """));
+
+        await _fx.Service.ReceiveAsync(ImportOrigin.Share, [_fx.Source("a.mp3", _fx.Mp3("Первая")), _fx.Source("b.mp3", _fx.Mp3("Вторая"))]);
+        await _fx.Service.WaitIdleAsync().WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.That(_fx.Tracks(), Is.EqualTo(1), "The file after it is imported.");
+
+        await _fx.Library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER refuse"));
+        await _fx.ShareAsync(_fx.Source("c.mp3", _fx.Mp3("Третья")));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_fx.Tracks(), Is.EqualTo(3));
+            Assert.That(_fx.Summaries, Has.Count.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task ArchiveThatCannotBeMarked_WaitsWithItsBatchAndHoldsBackNoOther()
+    {
+        await _fx.Library.Writer.ExecuteAsync(c => c.Execute("""
+            CREATE TRIGGER refuse BEFORE UPDATE OF kind ON import_item WHEN new.kind='zip'
+            BEGIN SELECT RAISE(ABORT,'disk full'); END
+            """));
+
+        await _fx.Service.ReceiveAsync(ImportOrigin.Share,
+            [_fx.Source("album.zip", ZipBuilder.Create(("a.mp3", _fx.Mp3("Первая")))), _fx.Source("b.mp3", _fx.Mp3("Вторая"))]);
+        await _fx.Service.WaitIdleAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.That(_fx.Tracks(), Is.Zero, "The files beside the archive may belong to an album with its tracks.");
+        await _fx.ShareAsync(_fx.Source("c.mp3", _fx.Mp3("Третья")));
+        Assert.That(_fx.Tracks(), Is.EqualTo(1));
+
+        await _fx.Library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER refuse"));
+        await _fx.ShareAsync(_fx.Source("d.mp3", _fx.Mp3("Четвёртая")));
+
+        Assert.That(_fx.Tracks(), Is.EqualTo(4), "The archive is opened by the next run of the queue.");
     }
 
     [Test]

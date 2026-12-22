@@ -595,4 +595,67 @@ public sealed class TrackStateTests
             return newTrack;
         });
     }
+
+    [Test]
+    public async Task PurgeCancelledHalfway_AnnouncesWhatIsAlreadyDeleted()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 3);
+        await _library.Commands.TrashTracksAsync(ids);
+        _library.Changes.Clear();
+        _library.MediaIndex.Paths.Clear();
+        using var stop = new CancellationTokenSource();
+        var files = new DataSafety.FaultyFileSystem { BeforeDelete = _ => stop.Cancel() };
+        var purger = new TrashPurger(_library.Writer, _library.Storage, _library.MediaIndex, _library.Events, _library.Time, _library.Log.For<TrashPurger>(), files);
+
+        Assert.CatchAsync<OperationCanceledException>(() => purger.PurgeNowAsync(ids, stop.Token));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(paths.Count(File.Exists), Is.EqualTo(2));
+            Assert.That(_library.MediaIndex.Paths, Is.EqualTo(new[] { paths.Single(path => !File.Exists(path)) }));
+            Assert.That(_library.Changes.Where(change => change.Kind == LibraryChangeKind.Deleted).SelectMany(change => change.TrackIds), Has.Exactly(1).Items);
+        });
+    }
+
+    [Test]
+    public async Task PurgeCancelledWhileItWaitsForTheDatabase_DeletesNothing()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Commands.TrashTracksAsync(ids);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var busy = _library.Writer.ExecuteAsync(_ => { entered.Set(); release.Wait(TimeSpan.FromSeconds(10)); });
+        Assert.That(entered.Wait(TimeSpan.FromSeconds(10)), Is.True);
+        using var stop = new CancellationTokenSource();
+
+        var purge = _library.Purger.PurgeNowAsync(ids, stop.Token);
+        stop.Cancel();
+        release.Set();
+        await busy;
+
+        Assert.CatchAsync<OperationCanceledException>(() => purge);
+        Assert.That(File.Exists(paths[0]), Is.True);
+        Assert.That((await _library.Queries.GetTrackAsync(ids[0]))!.State, Is.EqualTo("trashed"));
+    }
+
+    [Test]
+    public async Task DatabaseFailureAfterTheFileIsDeleted_StillTellsTheMediaIndex()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Commands.TrashTracksAsync(ids);
+        _library.MediaIndex.Paths.Clear();
+        await _library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c,
+            "CREATE TRIGGER refuse BEFORE UPDATE OF state ON track WHEN new.state='deleted' BEGIN SELECT RAISE(ABORT,'disk full'); END"));
+
+        Assert.CatchAsync(() => _library.Commands.PurgeNowAsync(ids));
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(paths[0]), Is.False);
+            Assert.That(_library.MediaIndex.Paths, Is.EqualTo(paths));
+        });
+
+        await _library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c, "DROP TRIGGER refuse"));
+        await _library.Commands.PurgeNowAsync(ids);
+        Assert.That((await _library.Queries.GetTrackAsync(ids[0]))!.State, Is.EqualTo("deleted"), "The next purge finds the file gone and settles the track.");
+    }
 }

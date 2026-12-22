@@ -15,6 +15,8 @@ internal static class Sql
     // Home uses the same artwork for a track on a list, in artist radio and in «Продолжить».
     internal const string HomeCover = "coalesce(r.artwork_id, f.artwork_id, f.folder_artwork_id)";
 
+    private const int MaxBoundValues = 500;
+
     public static int Execute(this SqliteConnection connection, string sql, params (string Name, object? Value)[] parameters)
     {
         using var command = Create(connection, sql, parameters);
@@ -74,10 +76,25 @@ internal static class Sql
     }
 
     /// <summary>
-    /// <c>(@p0, @p1, ...)</c> for an <c>IN</c> list, with the matching parameters.
+    /// <c>(@p0, @p1, ...)</c> for an <c>IN</c> list, with the matching parameters. A long list goes as one JSON parameter: a statement takes a
+    /// limited number of parameters, and binding them by name costs the square of their number.
     /// </summary>
     public static (string List, (string Name, object? Value)[] Parameters) InList<T>(IReadOnlyList<T> values, string prefix = "p")
     {
+        if (values.Count > MaxBoundValues)
+        {
+            var json = values switch
+            {
+                IEnumerable<long> ids => IdArray(ids),
+                IEnumerable<string> texts => JsonSerializer.Serialize(texts.ToArray(), SqlJson.Default.StringArray),
+                _ => null,
+            };
+            if (json is not null)
+            {
+                return ($"(SELECT value FROM json_each(@{prefix}0))", [($"@{prefix}0", json)]);
+            }
+        }
+
         var names = new string[values.Count];
         var parameters = new (string, object?)[values.Count];
         for (var i = 0; i < values.Count; i++)
@@ -103,4 +120,5 @@ internal static class Sql
 }
 
 [JsonSerializable(typeof(long[]))]
+[JsonSerializable(typeof(string[]))]
 internal partial class SqlJson : JsonSerializerContext;

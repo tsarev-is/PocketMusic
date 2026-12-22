@@ -136,6 +136,18 @@ public sealed class UntaggedCompilationImportTests
     }
 
     [Test]
+    public async Task LooseFilesWaitForAnArchiveThatCouldNotBeMarked_AndGoToOneFolderWithIt()
+    {
+        await _fx.Library.Writer.ExecuteAsync(c => c.Execute("CREATE TRIGGER refuse BEFORE UPDATE OF kind ON import_item WHEN new.kind='zip' BEGIN SELECT RAISE(ABORT,'disk full'); END"));
+        await _fx.ShareAsync(Track(1), Track(2), _fx.Source("rest.zip", ZipBuilder.Create(("3.mp3", _fx.Mp3("Track 3", "Artist 3", Chapter, 3, year: 2016)))));
+
+        await _fx.Library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER refuse"));
+        await _fx.ShareAsync(_fx.Source("other.mp3", _fx.Mp3("Other", "Somebody", "Elsewhere")));
+
+        Assert.That(LibraryFiles().Count(f => f.StartsWith(Under("Various Artists", "2016 - " + Chapter), StringComparison.Ordinal)), Is.EqualTo(3), string.Join("\n", LibraryFiles()));
+    }
+
+    [Test]
     public async Task ANewFileOfAnAlbumWhoseFactsAreNotReadYet_IsJudgedTogetherWithIt()
     {
         // Two tracks indexed before the update: no facts yet, and the background pass of the scanner has not run.

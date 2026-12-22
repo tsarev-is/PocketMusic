@@ -39,7 +39,8 @@ internal sealed class AndroidThumbnailRenderer : IThumbnailRenderer
         try
         {
             using var stream = File.Create(targetPath);
-            return scaled.Compress(Bitmap.CompressFormat.Jpeg!, JpegQuality, stream);
+            // The image decoded: a failure here is one of the storage, and false would mean a broken cover.
+            return scaled.Compress(Bitmap.CompressFormat.Jpeg!, JpegQuality, stream) ? true : throw new IOException("The thumbnail could not be written.");
         }
         finally
         {

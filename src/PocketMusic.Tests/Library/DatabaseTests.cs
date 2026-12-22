@@ -302,4 +302,27 @@ public sealed class DatabaseTests
     {
         return new LibraryDatabase(Path.Combine(_directory, "library.db")).OpenConnection();
     }
+
+    [Test]
+    public async Task InList_TakesMoreValuesThanAStatementHasParameters()
+    {
+        var database = new LibraryDatabase(Path.Combine(_directory, "library.db"));
+        await using var writer = new LibraryDbWriter(database, NullLogger<LibraryDbWriter>.Instance);
+        await writer.ExecuteAsync(c =>
+        {
+            c.Execute("CREATE TABLE numbers(id INTEGER PRIMARY KEY, name TEXT)");
+            c.Execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40000) INSERT INTO numbers SELECT i, 'имя ' || i FROM n");
+        });
+
+        foreach (var count in new[] { 1, 500, 40_000 })
+        {
+            var ids = Enumerable.Range(1, count).Select(i => (long)i).ToList();
+            var (byId, idParameters) = Sql.InList(ids);
+            var (byName, nameParameters) = Sql.InList(ids.Select(i => "имя " + i).ToList(), "n");
+            var found = await database.ReadAsync(c => (
+                Ids: c.Scalar<long>($"SELECT count(*) FROM numbers WHERE id IN {byId}", idParameters),
+                Names: c.Scalar<long>($"SELECT count(*) FROM numbers WHERE name IN {byName}", nameParameters)));
+            Assert.That(found, Is.EqualTo(((long)count, (long)count)));
+        }
+    }
 }

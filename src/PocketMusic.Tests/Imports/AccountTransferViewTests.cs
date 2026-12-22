@@ -543,6 +543,66 @@ public sealed class AccountTransferViewTests
         }
     }
 
+    [AvaloniaTest]
+    public async Task AnAnswerKeepsTheOpenListAndItsLength()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        var model = Model(service);
+        var window = DesignTestApp.Show(new AccountTransferView(model, new("spotify"), new Navigator()));
+        try
+        {
+            var plan = await service.PlanAsync(Export(saved: Enumerable.Range(1, 60).Select(i => Track("Song " + i)).ToArray()));
+            model.ShowPlan(plan);
+            Dispatcher.UIThread.RunJobs();
+            Click(FindRow(window, "Сохранённые треки")!);
+            Click(ShellHarness.Find<Button>(window, "TransferMore")!);
+            Assert.That(FindRow(window, "Song 60"), Is.Not.Null);
+
+            model.AnswerTrack(plan.Items.First(item => item.Match is not null).Match!, true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(FindRow(window, "Song 60"), Is.Not.Null);
+
+            model.ShowPlan(await service.PlanAsync(plan.Export));
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(FindRow(window, "Song 1"), Is.Null, "Another plan starts with closed lists.");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AnAnswerKeepsAClosedShortListClosed_AndThePlanIsLetGo()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var service = Service(library);
+        var model = Model(service);
+        var view = new AccountTransferView(model, new("spotify"), new Navigator());
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            var plan = await service.PlanAsync(Export(saved: Enumerable.Range(1, 3).Select(i => Track("Song " + i)).ToArray()));
+            model.ShowPlan(plan);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(FindRow(window, "Song 1"), Is.Not.Null, "A short list starts open.");
+            Click(FindRow(window, "Сохранённые треки")!);
+
+            model.AnswerTrack(plan.Items.First(item => item.Match is not null).Match!, true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(FindRow(window, "Song 1"), Is.Null);
+
+            model.Reset();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(view.ShownPlan, Is.Null, "The page does not keep a plan nobody looks at.");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static bool TextPresent(Visual? root, string text) =>
         root?.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsEffectivelyVisible && label.Text == text) == true;
 

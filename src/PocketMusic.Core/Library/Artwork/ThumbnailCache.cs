@@ -73,9 +73,6 @@ public interface IThumbnailQueue
 /// </summary>
 public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
 {
-    private static readonly string[] CoverNames = ["cover", "folder", "front"];
-    private static readonly string[] CoverExtensions = [".jpg", ".jpeg", ".png", ".webp"];
-
     private readonly IPublishFileSystem _files;
     private readonly LibraryDbWriter _writer;
     private readonly LibraryDatabase _database;
@@ -257,7 +254,8 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
 
             try
             {
-                var artwork = _database.Read(c => LoadArtwork(c, "sha256 = @v", sha));
+                // One that does not decode is no cover any more; its row stays for the files that still carry it.
+                var artwork = _database.Read(c => LoadArtwork(c, $"sha256 = @v AND NOT EXISTS (SELECT 1 FROM app_state WHERE key = '{AppStateStore.RejectedCover}' || @v)", sha));
                 if (artwork is null)
                 {
                     continue;
@@ -265,7 +263,10 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
 
                 foreach (var size in ThumbnailSizes.All)
                 {
-                    await RenderAsync(artwork, size, CancellationToken.None).ConfigureAwait(false);
+                    if (await RenderAsync(artwork, size, CancellationToken.None).ConfigureAwait(false) is null)
+                    {
+                        break;
+                    }
                 }
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -381,10 +382,7 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
 
         try
         {
-            return _files.List(folder).Where(e => !e.IsDirectory).Select(e => e.Path)
-                .Where(p => CoverNames.Contains(Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
-                    && CoverExtensions.Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase))
-                .ToList();
+            return _files.List(folder).Where(e => !e.IsDirectory && FolderCoverFile.IsCover(e.Path)).Select(e => e.Path).ToList();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -409,6 +407,7 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
                 {
                     c.Execute("UPDATE file SET artwork_id = NULL WHERE artwork_id = @id", ("@id", artwork.Id));
                     c.Execute("UPDATE file SET folder_artwork_id = NULL WHERE folder_artwork_id = @id", ("@id", artwork.Id));
+                    c.Execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (@k, '1')", ("@k", AppStateStore.RejectedCover + artwork.Sha256));
                 }
                 c.Execute("UPDATE release SET edition_artwork_id = NULL WHERE edition_artwork_id = @id", ("@id", artwork.Id));
                 foreach (var releaseId in releases)

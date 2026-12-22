@@ -281,8 +281,8 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
     /// </returns>
     public async Task OpenFileAsync(string path, bool deleteAfterRead = false, string? displayName = null)
     {
-        ReleaseCachedExport();
         _parse?.Cancel();
+        ReleaseCachedExport();
         _parse = new CancellationTokenSource();
         var token = _parse.Token;
         var operation = ++_operation;
@@ -295,14 +295,14 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
         try
         {
             parseId = await _service.BeginParseAsync(token).ConfigureAwait(false);
-            UiThread.Run(() =>
+            Show(operation, () =>
             {
                 Phase = HistoryImportPhase.Parsing;
-                ProgressText = HistoryImportTexts.Progress(0, 0);
+                ProgressText = HistoryImportTexts.Reading;
                 Message = "";
                 OnPropertyChanged(nameof(CanImport));
             });
-            var progress = new Progress<ParseProgress>(update => UiThread.Run(() => ProgressText = HistoryImportTexts.Progress(update.Done, update.EstimatedTotal)));
+            var progress = new Progress<ParseProgress>(update => Show(operation, () => ProgressText = HistoryImportTexts.Progress(update.Done, update.EstimatedTotal)));
             var export = await Task.Run(async () =>
             {
                 Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
@@ -322,15 +322,14 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
             _logger.LogInformation("History import parse was cancelled.");
             if (parseId != 0)
                 await _service.AbandonParseAsync(parseId).ConfigureAwait(false);
-            if (operation == _operation || _parse?.IsCancellationRequested == true)
-                UiThread.Run(() => Phase = HistoryImportPhase.Intro);
+            Show(operation, () => Phase = HistoryImportPhase.Intro);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning(exception, "History import could not be read.");
             if (parseId != 0)
                 await _service.AbandonParseAsync(parseId).ConfigureAwait(false);
-            UiThread.Run(() =>
+            Show(operation, () =>
             {
                 Phase = HistoryImportPhase.Error;
                 Message = HistoryImportTexts.ReadFailed;
@@ -360,10 +359,18 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
             return;
         }
 
+        // The reading that runs deletes the copy of the file itself, once it has let go of it; what it still has to say no longer counts.
         _operation++;
-        ReleaseCachedExport();
         _parse?.Cancel();
+        Phase = HistoryImportPhase.Intro;
     }
+
+    // Changes the page for a reading, unless it was cancelled or another one began since.
+    private void Show(int operation, Action change) => UiThread.Run(() =>
+    {
+        if (operation == _operation)
+            change();
+    });
 
     /// <summary>
     /// Leaves the preview without writing.
@@ -398,13 +405,35 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
         }
 
         var choice = new CsvColumnChoice(ArtistColumn, TitleColumn, null, WhenColumn < 0 ? null : WhenColumn);
-        var operation = _operation;
+        _parse?.Cancel();
+        _parse = new CancellationTokenSource();
+        var token = _parse.Token;
+        var operation = ++_operation;
         var path = _path;
+        var displayName = _displayName;
+        Show(operation, () =>
+        {
+            Phase = HistoryImportPhase.Parsing;
+            ProgressText = HistoryImportTexts.Reading;
+        });
         try
         {
-            var export = await _service.ReadAsync(path, choice, null, CancellationToken.None, _displayName).ConfigureAwait(false);
-            if (operation == _operation)
-                await ShowAsync(export, CancellationToken.None, operation).ConfigureAwait(false);
+            var export = await Task.Run(() => _service.ReadAsync(path, choice, null, token, displayName), token).ConfigureAwait(false);
+            await ShowAsync(export, token, operation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Show(operation, () => Phase = HistoryImportPhase.Intro);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The history export could not be read with the chosen columns.");
+            Show(operation, () =>
+            {
+                Phase = HistoryImportPhase.Error;
+                Message = HistoryImportTexts.ReadFailed;
+                OnPropertyChanged(nameof(CanImport));
+            });
         }
         finally
         {
@@ -449,7 +478,17 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
             Phase = HistoryImportPhase.Applying;
             OnPropertyChanged(nameof(CanImport));
         });
-        var result = await Task.Run(() => _service.ApplyAsync(frozen, new ImportSwitches(Hearts, ToWishlist))).ConfigureAwait(false);
+        ApplyResult result;
+        try
+        {
+            result = await Task.Run(() => _service.ApplyAsync(frozen, new ImportSwitches(Hearts, ToWishlist))).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Not even the record of the import could be written, for example on a full disk.
+            _logger.LogError(exception, "The history import could not be written.");
+            result = new ApplyResult(0, false, true);
+        }
         _applying = false;
         if (result.Interrupted)
         {
@@ -555,7 +594,17 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
             return;
         }
 
-        await _service.DeleteAsync(id).ConfigureAwait(false);
+        try
+        {
+            await _service.DeleteAsync(id).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, $"History import {id} could not be deleted.");
+            ShowActionFailed();
+            return;
+        }
+
         if (_appliedId == id)
         {
             _appliedId = 0;
@@ -573,7 +622,17 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
     [RelayCommand]
     public async Task DismissInterruptedAsync()
     {
-        await _service.DismissInterruptedAsync().ConfigureAwait(false);
+        try
+        {
+            await _service.DismissInterruptedAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The interrupted history import could not be dismissed.");
+            ShowActionFailed();
+            return;
+        }
+
         UiThread.Run(() =>
         {
             ShowInterrupted = false;
@@ -581,6 +640,13 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
             Phase = HistoryImportPhase.Intro;
         });
     }
+
+    private void ShowActionFailed() => UiThread.Run(() =>
+    {
+        Message = Resources.Strings.LibActionFailed;
+        Phase = HistoryImportPhase.Intro;
+        OnPropertyChanged(nameof(CanImport));
+    });
 
     private async Task ShowAsync(ParsedExport export, CancellationToken cancellationToken, int operation)
     {
@@ -592,7 +658,7 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
         _export = export;
         if (export.Problem is ExportProblem.Unrecognized or ExportProblem.VkNoHistory)
         {
-            UiThread.Run(() =>
+            Show(operation, () =>
             {
                 Phase = HistoryImportPhase.Error;
                 Message = IsVkArchive ? AccountTransferTexts.VkNoHistory : HistoryImportTexts.Unrecognized;
@@ -603,7 +669,7 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
 
         if (export.Problem is ExportProblem.Unsafe or ExportProblem.Corrupt)
         {
-            UiThread.Run(() =>
+            Show(operation, () =>
             {
                 Phase = HistoryImportPhase.Error;
                 Message = HistoryImportTexts.UnsafeArchive;
@@ -614,7 +680,7 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
 
         if (export.NeedsColumnChoice)
         {
-            UiThread.Run(() =>
+            Show(operation, () =>
             {
                 Headers = export.Headers;
                 Sample = string.Join("\n", export.SampleRows.Select(row => string.Join(" · ", row)));
@@ -624,13 +690,14 @@ public sealed partial class HistoryImportViewModel : ObservableObject, IDismissO
             return;
         }
 
-        _plan = await _service.PlanAsync(export, cancellationToken).ConfigureAwait(false);
+        var plan = await _service.PlanAsync(export, cancellationToken).ConfigureAwait(false);
         if (cancellationToken.IsCancellationRequested || operation != _operation)
         {
             throw new OperationCanceledException(cancellationToken);
         }
 
-        UiThread.Run(PublishPlan);
+        _plan = plan;
+        Show(operation, PublishPlan);
     }
 
     private void PublishPlan()

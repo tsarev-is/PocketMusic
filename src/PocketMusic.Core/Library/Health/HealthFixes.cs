@@ -36,6 +36,11 @@ public enum RecognizeResult
 /// </summary>
 public sealed class HealthFixes : IDisposable
 {
+    /// <summary>
+    /// Selects the file of the library at the path that follows, in whatever state: also a missing one may be back there.
+    /// </summary>
+    internal const string TrackFileSql = "SELECT 1 FROM file WHERE file.path = ";
+
     private readonly LibraryDbWriter _writer;
     private readonly ILibraryCommands _commands;
     private readonly ITrackEnrichment? _enrichment;
@@ -321,7 +326,17 @@ public sealed class HealthFixes : IDisposable
                 throw new IOException("The copy differs from the file.");
             }
 
-            _files.Delete(path);
+            // The list may be older than a scan that made a track of the file, and one may end during the copying. A scan and a
+            // publication write in this same queue, so nothing comes between the question and the deletion.
+            await _writer.ExecuteAsync(c =>
+            {
+                if (c.Scalar<long>($"SELECT EXISTS ({TrackFileSql}@p)", ("@p", path)) != 0)
+                {
+                    throw new IOException("The file belongs to a track.");
+                }
+
+                _files.Delete(path);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

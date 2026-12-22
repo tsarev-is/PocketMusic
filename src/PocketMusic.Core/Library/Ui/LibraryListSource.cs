@@ -142,19 +142,23 @@ public sealed class LibraryListSource(LibraryDatabase database, ListSpec spec, T
     public Task<IReadOnlyDictionary<string, int>> BucketsAsync() => ReadAsync<IReadOnlyDictionary<string, int>>((c, sql) =>
     {
         // The sort key starts with the script class. Its next character determines the actual position,
-        // even when punctuation precedes a letter. Several runs can share the catch-all bucket.
+        // even when punctuation precedes a letter. Several runs can share the catch-all bucket: it leads to the digits and signs (class 2),
+        // which no letter leads to, and to another run only without them.
         var from = plainNames ? " FROM (SELECT t.sort_key,t.id" + VisibleNames + ")" : sql.From;
         var starts = c.Query($"""
-            SELECT initial,min(idx) FROM (
-                SELECT substr(sort_key,2,1) initial,row_number() OVER ({sql.Order})-1 idx {from}
-            ) GROUP BY initial ORDER BY min(idx)
+            SELECT script,initial,min(idx) FROM (
+                SELECT substr(sort_key,1,1) script,substr(sort_key,2,1) initial,row_number() OVER ({sql.Order})-1 idx {from}
+            ) GROUP BY script,initial ORDER BY min(idx)
             """,
-            r => (Letter: r.GetStringOrNull(0)?.ToUpperInvariant(), Index: r.GetInt32(1)), sql.Parameters);
+            r => (Script: r.GetStringOrNull(0), Letter: r.GetStringOrNull(1)?.ToUpperInvariant(), Index: r.GetInt32(2)), sql.Parameters);
+        var signs = starts.FindIndex(group => group.Script == "2");
         var buckets = new Dictionary<string, int>();
-        foreach (var group in starts)
+        for (var i = 0; i < starts.Count; i++)
         {
-            var letter = group.Letter is [>= 'А' and <= 'Я' or >= 'A' and <= 'Z'] ? group.Letter : "#";
-            buckets.TryAdd(letter, group.Index);
+            if (starts[i].Letter is [>= 'А' and <= 'Я' or >= 'A' and <= 'Z'] letter)
+                buckets.TryAdd(letter, starts[i].Index);
+            else if (signs < 0 || i == signs)
+                buckets.TryAdd("#", starts[i].Index);
         }
         return buckets;
     });

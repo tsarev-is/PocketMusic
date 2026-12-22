@@ -30,6 +30,12 @@ public sealed class AccountTransferView : UserControl
     private bool _initialized;
     private bool _sharedChoiceMade;
 
+    // How many rows of each opened group the preview shows, 0 for a group the owner closed. An answer builds the page again and must not close what the owner is going through.
+    private readonly Dictionary<string, int> _openRows = [];
+
+    // The plan these rows belong to.
+    internal AccountTransferPlan? ShownPlan { get; private set; }
+
     public AccountTransferView(AccountTransferViewModel model, AccountTransferRef target, INavigator navigator, SnackbarQueue? messages = null)
     {
         _model = model;
@@ -126,6 +132,12 @@ public sealed class AccountTransferView : UserControl
     {
         _body.Children.Clear();
         _footer.Children.Clear();
+        if (!ReferenceEquals(ShownPlan, _model.Plan))
+        {
+            ShownPlan = _model.Plan;
+            _openRows.Clear();
+        }
+
         switch (_model.Phase)
         {
             case AccountTransferPhase.Intro:
@@ -240,7 +252,7 @@ public sealed class AccountTransferView : UserControl
         var activeLists = plan.Playlists.Select(list => (List: list, Rows: list.Rows())).ToArray();
         var playlistOptions = activeLists.Where(item => item.List.RequiresAnswer || item.List.HasBindingChange || item.Rows.Any(row => row.State == TransferRowState.New)
             || AccountTransferViewModel.IsEmptyCandidate(item.List) && !item.List.WasRemoved).ToArray();
-        AddGroup(Strings.Transfer_Playlists, playlistOptions.Select(item => (Func<Control>)(() => PlaylistRow(item.List, item.Rows))).ToArray());
+        AddGroup("playlists", Strings.Transfer_Playlists, playlistOptions.Select(item => (Func<Control>)(() => PlaylistRow(item.List, item.Rows))).ToArray());
         ItemGroup("saved_track", plan.Export.Kind switch
         {
             ExportArchiveKind.Takeout => Strings.Transfer_SavedSongsGroup,
@@ -253,7 +265,7 @@ public sealed class AccountTransferView : UserControl
         PreviousGroup(TransferRowState.Removed, AccountTransferTexts.PreviouslyRemoved);
         _footer.Children.AddRange([_hint, _apply, Action("TransferCancel", Strings.Cancel, Cancel)]);
 
-        void ItemGroup(string kind, string title) => AddGroup(title, plan.Items.Where(item => item.Kind == kind && item.State == TransferRowState.New)
+        void ItemGroup(string kind, string title) => AddGroup(kind, title, plan.Items.Where(item => item.Kind == kind && item.State == TransferRowState.New)
             .Select(item => (Func<Control>)(() => ItemRow(item))).ToArray());
 
         void PreviousGroup(TransferRowState state, string title)
@@ -266,25 +278,32 @@ public sealed class AccountTransferView : UserControl
                 rows.AddRange(item.Rows.Where(row => row.State == state)
                     .Select(row => (Func<Control>)(() => TrackRow(row, item.List.Title))));
             }
-            AddGroup(title, rows);
+            AddGroup(state.ToString(), title, rows);
         }
     }
 
-    private void AddGroup(string title, IReadOnlyList<Func<Control>> rows)
+    private void AddGroup(string key, string title, IReadOnlyList<Func<Control>> rows)
     {
         if (rows.Count == 0)
             return;
         var section = new StackPanel();
         _body.Children.Add(section);
-        var visible = new StackPanel { IsVisible = rows.Count <= 5 };
+        const int pageSize = 40;
+        var shown = _openRows.TryGetValue(key, out var rowsBefore) ? rowsBefore : rows.Count <= 5 ? pageSize : 0;
+        var added = 0;
+        var visible = new StackPanel { IsVisible = shown > 0 };
         var count = rows.Count;
         SettingsRow header = null!;
         header = new SettingsRow(title, activate: () =>
         {
             visible.IsVisible = !visible.IsVisible;
             AnnounceExpansion();
-            if (visible.IsVisible && visible.Children.Count == 0)
-                AddPage(0);
+            if (!visible.IsVisible)
+                _openRows[key] = 0;
+            else if (visible.Children.Count == 0)
+                AddPage(0, pageSize);
+            else
+                _openRows[key] = added;
         }) { Value = TextFormat.Number(count) };
         AnnounceExpansion();
         section.Children.Add(header);
@@ -296,12 +315,12 @@ public sealed class AccountTransferView : UserControl
         }
         section.Children.Add(visible);
         if (visible.IsVisible)
-            AddPage(0);
+            AddPage(0, Math.Max(shown, pageSize));
 
-        void AddPage(int start)
+        void AddPage(int start, int size)
         {
-            const int pageSize = 40;
-            var end = Math.Min(start + pageSize, rows.Count);
+            var end = Math.Min(start + size, rows.Count);
+            _openRows[key] = added = end;
             for (var index = start; index < end; index++)
                 visible.Children.Add(rows[index]());
             if (end < rows.Count)
@@ -310,7 +329,7 @@ public sealed class AccountTransferView : UserControl
                 more = Action("TransferMore", Strings.Transfer_ShowMore, () =>
                 {
                     visible.Children.Remove(more!);
-                    AddPage(end);
+                    AddPage(end, pageSize);
                 });
                 visible.Children.Add(more);
             }

@@ -321,6 +321,47 @@ public sealed class HealthDataTests
         });
     }
 
+    [TestCase("published")]
+    [TestCase("missing")]
+    public async Task AFileOfATrackThatCouldNotBeReadForAMomentIsNoBrokenFileToThrowAway(string state)
+    {
+        var path = AudioFiles.Copy("plain.mp3", _library.Lib("Folder", "song.mp3"));
+        await _library.ScanAsync();
+        await _library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO scan_skip (path, size, mtime, code) VALUES (@p, 1, -1, 'LIB-UNREADABLE')", ("@p", path)));
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state = @s", ("@s", state)));
+        var fixes = new HealthFixes(_library.Writer, _library.Commands, null, null, null, new FakeNetwork(), _library.Time, scanner: _library.Scanner,
+            files: new LocalFileSystem(), directories: new AppDirectories(_library.Root, Path.Combine(_library.Root, "nobackup")));
+
+        var listed = await BrokenAsync();
+        var undo = await fixes.TrashFileAsync(path);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(listed, Is.Empty);
+            Assert.That(_library.Read(c => HealthQueries.Count(c, HealthCategory.Broken)), Is.Zero);
+            Assert.That(undo, Is.Null);
+            Assert.That(File.Exists(path), Is.True, "A page opened before keeps its row; the action looks again.");
+        });
+    }
+
+    [Test]
+    public async Task AFileThatBecomesATrackWhileItIsCopiedToTheTrashStays()
+    {
+        var path = AudioFiles.Copy("plain.mp3", _library.Lib("Folder", "song.mp3"));
+        var files = new DataSafety.FaultyFileSystem { CopyHook = () => _library.ScanAsync().GetAwaiter().GetResult() };
+        var fixes = new HealthFixes(_library.Writer, _library.Commands, null, null, null, new FakeNetwork(), _library.Time, scanner: _library.Scanner,
+            files: files, directories: new AppDirectories(_library.Root, Path.Combine(_library.Root, "nobackup")));
+
+        var undo = await fixes.TrashFileAsync(path);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_library.Count("SELECT count(*) FROM track"), Is.EqualTo(1));
+            Assert.That(undo, Is.Null);
+            Assert.That(File.Exists(path), Is.True);
+        });
+    }
+
     private Task<IReadOnlyList<HealthItem>> BrokenAsync() => _library.Queries().ReadItemsAsync(HealthCategory.Broken);
 
     [Test]

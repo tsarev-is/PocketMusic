@@ -329,7 +329,34 @@ public sealed class LibraryListTests
             .GroupBy(row => row.Initial is >= 'а' and <= 'я' or >= 'a' and <= 'z'
                 ? char.ToUpperInvariant(row.Initial).ToString() : "#")
             .ToDictionary(group => group.Key, group => group.First().Index);
+        expected["#"] = ids.ToList().FindIndex(id => names[id - 1] == "5");
         Assert.That(await list.BucketsAsync(), Is.EqualTo(expected));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TheSignOfTheLettersLeadsToTheNamesWithoutALetter(bool descending)
+    {
+        // A sign in front of a Latin letter puts a name before the "A"; digits and signs alone stand at the end.
+        string[] names = ["эхо", "$ave", "(wrong)", "alpha", "zeta", "7 days", "99", "???"];
+        await UiCollection.Seed(lib, names.Length);
+        await lib.Writer.ExecuteAsync(c =>
+        {
+            for (var i = 0; i < names.Length; i++)
+                c.Execute("UPDATE track SET title_norm=@name WHERE id=@id", ("@name", names[i]), ("@id", i + 1));
+        });
+        var list = catalog.List(new(Section.Tracks, new(ListSort.Name, descending)));
+
+        var order = (await list.IdsAsync()).Select(id => names[id - 1]).ToList();
+        var buckets = await list.BucketsAsync();
+
+        string[] others = ["7 days", "99", "???"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(buckets["#"], Is.EqualTo(order.FindIndex(others.Contains)), string.Join(", ", order));
+            Assert.That(buckets.Values, Is.Ordered, "The strip follows the list.");
+            Assert.That(buckets.Keys.First(), Is.EqualTo(descending ? "#" : "Э"));
+        });
     }
 
     [TestCase(false)]

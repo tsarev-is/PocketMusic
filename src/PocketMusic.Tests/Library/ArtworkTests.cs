@@ -313,9 +313,28 @@ public sealed class ArtworkTests
         var red = Fixture("cover-red.jpg");
         AudioFiles.Tagged(_library.Lib("Album", "01.mp3"), title: "Song", artist: "A", album: "Album", trackNo: 1, picture: red);
         AudioFiles.Copy("cover-blue.png", _library.Lib("Album", "folder.png"));
-        _library.Renderer.Reject = bytes => bytes.AsSpan().SequenceEqual(red);
+        var looks = 0;
+        _library.Renderer.Reject = bytes => bytes.AsSpan().SequenceEqual(red) && Interlocked.Increment(ref looks) > 0;
+        bool? retired = null;
+        _library.Progress.Changed += (_, state) =>
+        {
+            if (state.Phase == Core.Library.Scanning.ScanPhase.Hashing && retired is null)
+            {
+                // The cover is found broken before the pass that names the bytes reads the tags again.
+                retired = _library.Thumbnails.Idle.Wait(TimeSpan.FromSeconds(10)) && _library.Count("SELECT count(*) FROM file WHERE artwork_id IS NULL") == 1;
+            }
+        };
+        await _library.ScanAsync();
+        Assert.That(retired, Is.True, "The cover was put aside before the hashes were read.");
+        await _library.Thumbnails.Idle;
+
+        // Nor does it come back with a change of the tags: the finding is kept, not made anew.
+        _library.Renderer.Reject = bytes => bytes.AsSpan().SequenceEqual(red) && Interlocked.Increment(ref looks) < 0;
+        AudioFiles.Tagged(_library.Lib("Album", "01.mp3"), title: "Song again", artist: "A", album: "Album", trackNo: 1, picture: red);
+        File.SetLastWriteTimeUtc(_library.Lib("Album", "01.mp3"), DateTime.UtcNow.AddMinutes(-5));
         await _library.ScanAsync();
         await _library.Thumbnails.Idle;
+        Assert.That((await _library.Queries.GetAllTracksAsync()).Single().Title, Is.EqualTo("Song again"));
 
         var release = (await _library.Queries.GetReleasesAsync()).Single();
         var kind = _library.Read(c => PocketMusic.Core.Library.Data.Sql.Scalar<string>(c, "SELECT source_kind FROM artwork WHERE id = @a", ("@a", release.ArtworkId!.Value)));
@@ -323,7 +342,28 @@ public sealed class ArtworkTests
         {
             Assert.That(kind, Is.EqualTo("folder"), "The embedded cover that does not decode is no longer the album's cover.");
             Assert.That(_library.Log.WithCode(LibraryCodes.ArtworkBad), Is.Not.Empty);
+            Assert.That(looks, Is.EqualTo(1), "One look is enough: no other size, no other scan.");
         });
+    }
+
+    [Test]
+    public async Task FolderCoverAddedLater_GoesOnlyToTheFilesOfThatFolder()
+    {
+        foreach (var folder in new[] { "Album", "Album 2", "Album0", "album" })
+        {
+            AudioFiles.Tagged(_library.Lib(folder, "01.mp3"), title: folder, artist: "A", album: folder);
+        }
+
+        AudioFiles.Tagged(_library.Lib("Album", "CD1", "01.mp3"), title: "Inner", artist: "A", album: "Inner");
+        await _library.ScanAsync();
+        AudioFiles.Copy("cover-blue.png", _library.Lib("Album", "cover.png"));
+        await _library.ScanAsync();
+
+        var covered = _library.Read(c => PocketMusic.Core.Library.Data.Sql.Query(c, "SELECT path FROM file WHERE folder_artwork_id IS NOT NULL", r => r.GetString(0)));
+        Assert.That(covered, Is.EqualTo(new[] { _library.Lib("Album", "01.mp3") }));
+        var plan = _library.Read(c => PocketMusic.Core.Library.Data.Sql.Query(c, "EXPLAIN QUERY PLAN " + PocketMusic.Core.Library.Indexing.LibraryIndexer.FilesOfFolderSql,
+            r => r.GetString(3), ("@p", "/a/"), ("@end", "/a0"), ("@sep", "/"), ("@a", null)));
+        Assert.That(plan, Has.One.Contains("path>? AND path<?"), "Only the files below the folder are looked at.");
     }
 
     private static byte[] Fixture(string name)

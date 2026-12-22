@@ -178,4 +178,53 @@ public sealed class ContainerSnifferTests
             Assert.That(ContainerSniffer.Sniff(empty).Status, Is.EqualTo(SniffStatus.Unreadable));
         });
     }
+
+    [Test]
+    public void Mp4BoxWithAnImpossibleLength_IsRejectedWithoutAnException()
+    {
+        byte[] bytes =
+        [
+            0, 0, 0, 16, .. "ftypM4A "u8, 0, 0, 0, 0,
+            0, 0, 0, 1, .. "moov"u8, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0,
+            .. new byte[64],
+        ];
+
+        Assert.That(ContainerSniffer.Sniff(new MemoryStream(bytes)).Status, Is.Not.EqualTo(SniffStatus.Supported));
+    }
+
+    [TestCase(true, new byte[] { 0, 0, 0, 1, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0 })]
+    [TestCase(false, new byte[] { 0, 0, 0, 1, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0 })]
+    [TestCase(false, new byte[] { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 8 }, Description = "Shorter than its own long header.")]
+    [TestCase(false, new byte[] { 0, 0, 0, 4 }, Description = "Shorter than its own header.")]
+    public void Mp4BoxWithAnImpossibleLength_RejectsTheFileWhereverItStands(bool before, byte[] length)
+    {
+        byte[] song = File.ReadAllBytes(AudioFiles.Fixture("aac.m4a"));
+        byte[] box = [.. length[..4], .. "free"u8, .. length[4..]];
+        var first = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(song);
+        byte[] bytes = before ? [.. song[..first], .. box, .. song[first..]] : [.. song, .. box];
+
+        Assert.That(ContainerSniffer.Sniff(new MemoryStream(bytes)).Status, Is.EqualTo(SniffStatus.Unreadable));
+    }
+
+    [Test]
+    public void Mp4FollowedByATagOfAnotherFormat_IsStillTaken()
+    {
+        byte[] bytes = [.. File.ReadAllBytes(AudioFiles.Fixture("aac.m4a")), .. "TAG"u8, .. new byte[125]];
+
+        Assert.That(ContainerSniffer.Sniff(new MemoryStream(bytes)).Status, Is.EqualTo(SniffStatus.Supported));
+    }
+
+    [TestCase("plain.mp3", ContainerKind.Mp3)]
+    [TestCase("plain.flac", ContainerKind.Flac)]
+    public void SeveralTagsInFrontOfTheAudio_AreSkipped(string fixture, ContainerKind container)
+    {
+        // Two taggers one after the other; the second tag is larger than the window searched for the first frame.
+        byte[] small = [.. "ID3"u8, 3, 0, 0, 0, 0, 0, 20, .. new byte[20]];
+        byte[] large = [.. "ID3"u8, 3, 0, 0, 0, 8, 0, 0, .. new byte[8 << 14]];
+        byte[] bytes = [.. small, .. large, .. File.ReadAllBytes(AudioFiles.Fixture(fixture))];
+
+        var result = ContainerSniffer.Sniff(new MemoryStream(bytes));
+
+        Assert.That((result.Status, result.Container), Is.EqualTo((SniffStatus.Supported, (ContainerKind?)container)));
+    }
 }

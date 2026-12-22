@@ -27,6 +27,7 @@ public sealed class HistoryImportViewTests
         {
             Assert.That(summary, Is.EqualTo("12 плейлистов · 1\u00A0840 треков найдено · 37 проверьте · 410 нет в коллекции · 960 любимых"));
             Assert.That(HistoryImportTexts.Progress(42_000, 120_000), Is.EqualTo("Разбираем: 42\u00A0000 из ~120\u00A0000 записей"));
+            Assert.That(HistoryImportTexts.Progress(0, 0), Is.EqualTo("Читаем файл"), "An empty file in front of the history has nothing to count.");
             Assert.That(HistoryImportTexts.UnrecognizedLines(3), Is.EqualTo("3 строки не распознаны"));
             Assert.That(HistoryImportTexts.FindMissing(410), Is.EqualTo("Найти и скачать недостающее (410)"));
             Assert.That(HistoryImportTexts.Unrecognized, Does.StartWith("Не похоже на выгрузку Spotify, Google Takeout или список треков"));
@@ -108,7 +109,6 @@ public sealed class HistoryImportViewTests
             await model.ImportAsync();
             Dispatcher.UIThread.RunJobs();
             Assert.That(ShellHarness.Find<TextBlock>(window, "ImportSummary")!.Text, Does.Contain("Добавлено"));
-            Assert.That(ShellHarness.Find<TextBlock>(window, "FindLabel")!.IsVisible, Is.False);
             Assert.That(ShellHarness.Find<Button>(window, "FindMissing")!.IsVisible, Is.True);
             Assert.That(ShellHarness.Find<Button>(window, "FindMissing")!.Content as string, Does.StartWith("Найти и скачать недостающее"));
             Assert.Multiple(() =>
@@ -314,6 +314,130 @@ public sealed class HistoryImportViewTests
         finally
         {
             UiThread.MarkReady();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ImportThatCannotStart_ShowsTheInterruptedBannerInsteadOfWaitingForEver()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.SeedAsync(1, "Kept", "Song", duration: 180_000);
+        var model = new HistoryImportViewModel(library.Service);
+        var window = DesignTestApp.Show(new HistoryImportView(model));
+        try
+        {
+            await model.OpenFileAsync(library.File("once.json", """[{"endTime":"2024-01-02 03:04","artistName":"Kept","trackName":"Song","msPlayed":180000}]"""));
+            Dispatcher.UIThread.RunJobs();
+            await library.Writer.ExecuteAsync(connection => connection.Execute(
+                "CREATE TRIGGER refuse BEFORE INSERT ON history_import BEGIN SELECT RAISE(ABORT,'disk full'); END"));
+
+            await model.ImportAsync();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(model.Phase, Is.EqualTo(HistoryImportPhase.Intro));
+                Assert.That(ShellHarness.Find<Button>(window, "InterruptedBanner")!.IsVisible, Is.True);
+                Assert.That(ShellHarness.Find<Button>(window, "PickFile")!.IsVisible, Is.True);
+            });
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ColumnStep_NamesItsListsAndReportsAFileThatIsGone()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var model = new HistoryImportViewModel(library.Service);
+        var window = DesignTestApp.Show(new HistoryImportView(model));
+        try
+        {
+            var path = library.File("odd.csv", "col_a,col_b\nKept,Song\n");
+            await model.OpenFileAsync(path);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Multiple(() =>
+            {
+                Assert.That(AutomationProperties.GetName(ShellHarness.Find<ComboBox>(window, "ArtistColumn")!), Is.EqualTo("Исполнитель"));
+                Assert.That(AutomationProperties.GetName(ShellHarness.Find<ComboBox>(window, "TitleColumn")!), Is.EqualTo("Название"));
+                Assert.That(window.GetVisualDescendants().OfType<TextBlock>().Where(label => label.IsEffectivelyVisible).Select(label => label.Text),
+                    Does.Contain("Исполнитель").And.Contain("Название"));
+            });
+
+            File.Delete(path);
+            await model.ApplyColumnsAsync();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.That(model.Phase, Is.EqualTo(HistoryImportPhase.Error));
+            Assert.That(ShellHarness.Find<TextBlock>(window, "ImportError")!.Text, Is.EqualTo(HistoryImportTexts.ReadFailed));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task CancelInTheColumnStep_LeavesThePageAtOnceAndTheReadingDeletesItsCopy()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var model = new HistoryImportViewModel(library.Service);
+        var path = library.File("odd.csv", "col_a,col_b\nKept,Song\n");
+        await model.OpenFileAsync(path, deleteAfterRead: true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(model.Phase, Is.EqualTo(HistoryImportPhase.Columns));
+
+        var reading = model.ApplyColumnsAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.Phase, Is.EqualTo(HistoryImportPhase.Parsing));
+            Assert.That(model.ProgressText, Is.EqualTo("Читаем файл"), "Nothing is counted yet.");
+        });
+        model.CancelParse();
+        Assert.That(model.Phase, Is.EqualTo(HistoryImportPhase.Intro));
+
+        await reading;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.Phase, Is.EqualTo(HistoryImportPhase.Intro));
+            Assert.That(File.Exists(path), Is.False);
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task WritingAndAFailedRemoval_AreShown()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.SeedAsync(1, "Kept", "Song", duration: 180_000);
+        var model = new HistoryImportViewModel(library.Service);
+        var window = DesignTestApp.Show(new HistoryImportView(model));
+        try
+        {
+            model.Phase = HistoryImportPhase.Applying;
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(window.GetVisualDescendants().OfType<ProgressBar>().Any(bar => bar.IsEffectivelyVisible), Is.True);
+
+            model.Phase = HistoryImportPhase.Intro;
+            await model.OpenFileAsync(library.File("once.json", """[{"endTime":"2024-01-02 03:04","artistName":"Kept","trackName":"Song","msPlayed":180000}]"""));
+            Dispatcher.UIThread.RunJobs();
+            await model.ImportAsync();
+            Dispatcher.UIThread.RunJobs();
+            await library.Writer.ExecuteAsync(connection => connection.Execute(
+                "CREATE TRIGGER refuse BEFORE DELETE ON play_event BEGIN SELECT RAISE(ABORT,'disk full'); END"));
+            model.AskDelete(model.AppliedId);
+            await model.ConfirmDeleteAsync();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.That(model.Past, Has.Count.EqualTo(1));
+            Assert.That(ShellHarness.Find<TextBlock>(window, "ImportError")!.IsVisible, Is.True);
+            Assert.That(model.Message, Is.EqualTo(Resources.Strings.LibActionFailed));
+        }
+        finally
+        {
+            window.Close();
         }
     }
 

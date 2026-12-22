@@ -213,9 +213,11 @@ public sealed class ImportProgressService : IDisposable
         var rows = new List<ImportRow>();
         foreach (var item in items)
         {
-            if (item.Kind == ImportKind.Image && item.State == ImportItemState.Done)
+            // A cover or an archive that is dealt with is no row of its own, unless its original stayed behind.
+            var originalKept = item.Reason == ImportReasons.SourceNotRemoved;
+            if (item.Kind == ImportKind.Image && item.State == ImportItemState.Done && !originalKept)
                 continue;
-            if (item.Kind == ImportKind.Zip && item.State == ImportItemState.Done)
+            if (item.Kind == ImportKind.Zip && item.State == ImportItemState.Done && !originalKept)
             {
                 if (shares.Contains(item.BatchId) && NeedsArchiveFormatHint(children[item.Id]))
                     rows.Add(new(item.Id, item.DisplayName, ImportItemState.Skipped, ImportReasons.UnsupportedFormat, null, null)

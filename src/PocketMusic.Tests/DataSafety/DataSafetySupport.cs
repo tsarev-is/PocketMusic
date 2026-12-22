@@ -124,6 +124,8 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
 
     public HashSet<string> Undeletable { get; } = new(StringComparer.Ordinal);
 
+    public Action<string>? BeforeDelete { get; set; }
+
     public ReplacementJournal? Replacements { get; set; }
 
     public Action<string, string>? BeforeMove { get; set; }
@@ -256,6 +258,7 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
 
     public void Delete(string path)
     {
+        BeforeDelete?.Invoke(path);
         if (Undeletable.Contains(path))
         {
             throw new IOException("Cannot delete " + path);

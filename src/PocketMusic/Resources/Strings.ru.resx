@@ -2081,6 +2081,7 @@
   <data name="HistoryImport.AlreadyThere" xml:space="preserve"><value>{0} уже есть</value></data>
   <data name="HistoryImport.Cancel" xml:space="preserve"><value>Отмена</value></data>
   <data name="HistoryImport.CancelParse" xml:space="preserve"><value>Отменить</value></data>
+  <data name="HistoryImport.Applying" xml:space="preserve"><value>Добавляем в коллекцию</value></data>
   <data name="HistoryImport.ColumnsApply" xml:space="preserve"><value>Дальше</value></data>
   <data name="HistoryImport.ColumnsTitle" xml:space="preserve"><value>Столбцы</value></data>
   <data name="HistoryImport.Delete" xml:space="preserve"><value>Удалить импортированное</value></data>
@@ -2116,6 +2117,7 @@
   <data name="HistoryImport.PickFile" xml:space="preserve"><value>Выбрать файл</value></data>
   <data name="HistoryImport.PickerType" xml:space="preserve"><value>Выгрузки</value></data>
   <data name="HistoryImport.Progress" xml:space="preserve"><value>Разбираем: {0} из ~{1} записей</value></data>
+  <data name="HistoryImport.Reading" xml:space="preserve"><value>Читаем файл</value></data>
   <data name="HistoryImport.ReadFailed" xml:space="preserve"><value>Не удалось прочитать файл. Выберите его ещё раз.</value></data>
   <data name="HistoryImport.Review" xml:space="preserve"><value>Проверьте</value></data>
   <data name="HistoryImport.SearchFailed" xml:space="preserve"><value>Не удалось найти копии</value></data>

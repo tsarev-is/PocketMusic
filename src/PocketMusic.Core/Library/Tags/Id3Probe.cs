@@ -186,7 +186,7 @@ public static class Id3Probe
             }
             else
             {
-                frameSize = major == 4 ? Syncsafe(body.AsSpan(position + 4)) : BigEndian(body.AsSpan(position + 4));
+                frameSize = major == 4 ? Version4Size(body, position) : BigEndian(body.AsSpan(position + 4));
                 formatFlags = body[position + 9];
             }
 
@@ -310,6 +310,46 @@ public static class Id3Probe
         var text = encoding.GetString(frame[1..]).TrimStart('\uFEFF');
         var end = text.IndexOfAny(['\0', 'T', ' ', '/']);
         return new string((end >= 0 ? text[..end] : text).Where(char.IsAsciiDigit).ToArray());
+    }
+
+    /// <summary>
+    /// The size of a version 2.4 frame. The standard packs it into 7 bits per byte; old iTunes wrote a plain number. The plain one is taken
+    /// only when it leads to the next frame and the standard one does not.
+    /// </summary>
+    private static int Version4Size(ReadOnlySpan<byte> body, int position)
+    {
+        var standard = Syncsafe(body[(position + 4)..]);
+        var plain = BigEndian(body[(position + 4)..]);
+        return standard != plain && Landing(body, position, plain) > Landing(body, position, standard) ? plain : standard;
+    }
+
+    /// <summary>
+    /// How well a frame size fits: 2 when the next frame or the end of the tag follows, 1 for what may be padding, 0 for anything else.
+    /// </summary>
+    private static int Landing(ReadOnlySpan<byte> body, int position, int size)
+    {
+        var next = position + 10L + size;
+        if (size < 0 || next > body.Length)
+        {
+            return 0;
+        }
+
+        var rest = body[(int)next..];
+        if (rest.IsEmpty)
+        {
+            return 2;
+        }
+
+        if (rest[0] == 0)
+        {
+            return 1;
+        }
+
+        // Capital letters of a text look like the name of a frame: the size behind the name has to fit as well.
+        return rest.Length >= 10 && !rest[..4].ContainsAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"u8)
+            && (Fits(Syncsafe(rest[4..]), rest) || Fits(BigEndian(rest[4..]), rest)) ? 2 : 0;
+
+        static bool Fits(int size, ReadOnlySpan<byte> rest) => size >= 0 && size <= rest.Length - 10;
     }
 
     private static int Syncsafe(ReadOnlySpan<byte> bytes)

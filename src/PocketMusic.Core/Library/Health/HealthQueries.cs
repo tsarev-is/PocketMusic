@@ -273,7 +273,9 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         WHERE f.publish_state = 'published' AND a.state = 'failed'
         """;
 
-    private const string UnreadableSql = "SELECT path FROM scan_skip WHERE code = '" + LibraryCodes.Unreadable + "'";
+    // A file of a track that could not be read for a moment stays with its track: it is no broken file to throw away.
+    private const string UnreadableSql = "SELECT path FROM scan_skip WHERE code = '" + LibraryCodes.Unreadable + "' AND NOT EXISTS ("
+        + HealthFixes.TrackFileSql + "scan_skip.path)";
 
     // The files the analyzer could not decode, then the files of the collection the scanner could not read (they have no track).
     private static List<HealthItem> Broken(SqliteConnection c) =>

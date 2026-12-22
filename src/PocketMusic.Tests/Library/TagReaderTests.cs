@@ -295,4 +295,36 @@ public sealed class TagReaderTests
     {
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(AudioFiles.Fixture(fixture))));
     }
+
+    // 255 letters and the byte of the encoding make 256: read the standard way that is 128, where more letters look like a frame.
+    [TestCase(199, "")]
+    [TestCase(5, "TCOM")]
+    public void Id3v24WithPlainFrameSizes_KeepsItsTags(int length, string longFrame)
+    {
+        // Old iTunes wrote the sizes of version 2.4 frames as plain numbers: they differ from the standard ones above 127 bytes.
+        var title = new string('T', length);
+        byte[] body = [.. Frame("TIT2", title), .. Frame("TPE1", "Artist"), .. Frame("TALB", "Album"),
+            .. longFrame == "" ? [] : Frame(longFrame, new string('T', 255)), .. new byte[32]];
+        byte[] header = [.. "ID3"u8, 4, 0, 0, 0, 0, (byte)(body.Length >> 7), (byte)(body.Length & 0x7F)];
+        var path = Path.Combine(Path.GetTempPath(), "pocketmusic-itunes-" + Guid.NewGuid().ToString("N") + ".mp3");
+        File.WriteAllBytes(path, [.. header, .. body, .. File.ReadAllBytes(AudioFiles.Fixture("plain.mp3"))]);
+        try
+        {
+            var tags = new TagReader(_log.For<TagReader>(), new Core.Platform.LocalFileSystem()).Read(path, ContainerSniffer.Sniff(path));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tags.ProblemCode, Is.Null);
+                Assert.That(tags.Title, Is.EqualTo(title));
+                Assert.That(tags.Album, Is.EqualTo("Album"));
+            });
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        static byte[] Frame(string id, string text) =>
+            [.. System.Text.Encoding.ASCII.GetBytes(id), 0, 0, (byte)((text.Length + 1) >> 8), (byte)(text.Length + 1), 0, 0, 0, .. System.Text.Encoding.ASCII.GetBytes(text)];
+    }
 }

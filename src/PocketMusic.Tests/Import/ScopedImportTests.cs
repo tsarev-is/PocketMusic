@@ -332,4 +332,139 @@ public sealed class ScopedImportTests
         Assert.That(Directory.GetFiles(inbox), Is.Empty);
         Assert.That(Directory.GetFiles(fx.Library.LibraryRoot, "cover.jpg", SearchOption.AllDirectories), Has.Length.EqualTo(1));
     }
+
+    [Test]
+    public async Task InboxOriginalThatCannotBeDeleted_DoesNotHoldBackTheResult()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var inbox = Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName;
+        var song = Path.Combine(inbox, "song.mp3");
+        File.WriteAllBytes(song, fx.Mp3("Song", album: "Album"));
+        fx.Data.Files.Undeletable.Add(song);
+        tracker.OnInboxFile(song);
+        fx.Library.Time.Advance(InboxStabilityTracker.QuietPeriod);
+        await WaitForIntakeAsync(tracker, fx);
+
+        await fx.ShareAsync(fx.Source("next.mp3", fx.Mp3("Next")));
+
+        Assert.That(fx.Tracks(), Is.EqualTo(2));
+        Assert.That(fx.Summaries.Select(summary => summary.OriginalsKept), Is.EqualTo(new[] { true, false }), "The result says that an original stays.");
+
+        // The next look at the folder deletes it, without another import.
+        fx.Data.Files.Undeletable.Clear();
+        tracker.OnInboxFile(song);
+        fx.Library.Time.Advance(InboxStabilityTracker.QuietPeriod);
+        await WaitForIntakeAsync(tracker, fx);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(song), Is.False);
+            Assert.That(fx.Library.Count("SELECT COUNT(*) FROM import_item WHERE reason='source_not_removed'"), Is.Zero);
+            Assert.That(fx.Summaries, Has.Count.EqualTo(2));
+        });
+    }
+
+    [TestCase("gone")]
+    [TestCase("changed")]
+    [TestCase("trashed")]
+    public async Task InboxOriginalLeftBehind_StaysWhenTheLibraryNoLongerHoldsItsMusic(string copy)
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var song = Path.Combine(Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName, "song.mp3");
+        File.WriteAllBytes(song, fx.Mp3("Song", album: "Album"));
+        await LeaveInInboxAsync(tracker, fx, song);
+
+        var published = fx.Data.LibraryFiles().Single();
+        if (copy == "gone")
+            File.Delete(published);
+        else if (copy == "changed")
+            File.WriteAllBytes(published, fx.Mp3("Another song"));
+        else
+            await fx.Library.Commands.TrashTracksAsync([fx.Library.Count("SELECT id FROM track")]);
+        await LookAgainAsync(tracker, fx, song);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(song), Is.True, "It may be the last copy.");
+            Assert.That(fx.Library.Count("SELECT COUNT(*) FROM import_item WHERE reason='source_not_removed'"), Is.EqualTo(1));
+            Assert.That(fx.Summaries, Has.Count.EqualTo(1), "Nothing is asked or told again.");
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task InboxArchiveLeftBehind_GoesOnlyWhileTheLibraryHoldsAllItsTracks(bool complete)
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var archive = Path.Combine(Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName, "album.zip");
+        File.WriteAllBytes(archive, ZipBuilder.Create(("1.mp3", fx.Mp3("One", album: "Album")), ("2.mp3", fx.Mp3("Two", album: "Album"))));
+        await LeaveInInboxAsync(tracker, fx, archive);
+        Assert.That(fx.Tracks(), Is.EqualTo(2));
+        var rows = ImportProgressService.Build(await fx.ItemsAsync(), await fx.Store.GetBatchesAsync()).Rows;
+        Assert.That(rows.Count(row => row.Name == "album.zip" && row.Reason == ImportReasons.SourceNotRemoved), Is.EqualTo(1), "The details name the archive that stays.");
+
+        if (!complete)
+            File.Delete(fx.Data.LibraryFiles().Last());
+        await LookAgainAsync(tracker, fx, archive);
+
+        Assert.That(File.Exists(archive), Is.EqualTo(!complete));
+    }
+
+    [Test]
+    public async Task InboxCoverLeftBehind_IsToldAndNamed()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var inbox = Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName;
+        var song = Path.Combine(inbox, "song.mp3");
+        File.WriteAllBytes(song, fx.Mp3("Song", album: "Album"));
+        await LookAgainAsync(tracker, fx, song);
+        var cover = Path.Combine(inbox, "cover.jpg");
+        File.WriteAllBytes(cover, Metadata.CoverFixtures.Image(400));
+
+        await LeaveInInboxAsync(tracker, fx, cover);
+
+        var rows = ImportProgressService.Build(await fx.ItemsAsync(), await fx.Store.GetBatchesAsync()).Rows;
+        Assert.Multiple(() =>
+        {
+            Assert.That(fx.Summaries.Select(summary => summary.OriginalsKept), Is.EqualTo(new[] { false, true }));
+            Assert.That(rows.Where(row => row.Reason == ImportReasons.SourceNotRemoved).Select(row => row.Name), Is.EqualTo(new[] { "cover.jpg" }));
+        });
+    }
+
+    // Imports a file of Inbox that cannot be deleted, and gives the right to delete it back.
+    private static async Task LeaveInInboxAsync(InboxStabilityTracker tracker, ImportFixture fx, string path)
+    {
+        fx.Data.Files.Undeletable.Add(path);
+        await LookAgainAsync(tracker, fx, path);
+        fx.Data.Files.Undeletable.Clear();
+        Assert.That(File.Exists(path), Is.True);
+    }
+
+    private static async Task LookAgainAsync(InboxStabilityTracker tracker, ImportFixture fx, string path)
+    {
+        tracker.OnInboxFile(path);
+        fx.Library.Time.Advance(InboxStabilityTracker.QuietPeriod);
+        await WaitForIntakeAsync(tracker, fx);
+    }
+
+    [Test]
+    public async Task DeferredShareWithOneUnreadableFileKeepsTheOthers()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        var pending = new DeferredShares(fx.Data.Directories, fx.Streams, new Core.Platform.LocalStagingWriter());
+        var sources = new[] { "a.mp3", "bad.mp3", "c.mp3" }.Select(name => fx.Source(name, fx.Mp3(name))).ToList();
+        fx.Streams.Failing.Add(sources[1].Reference);
+
+        Assert.ThrowsAsync<IOException>(() => pending.SaveAsync(sources, default));
+
+        Assert.That(pending.WaitingCount, Is.EqualTo(2));
+    }
 }

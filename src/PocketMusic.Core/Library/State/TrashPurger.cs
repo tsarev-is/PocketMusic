@@ -212,34 +212,48 @@ public sealed class TrashPurger : ITrashPurger
             var purged = new List<long>();
             var deletedPaths = new List<string>();
             var failed = 0;
-            foreach (var trackId in trackIds.Distinct())
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                // Claim, delete and tombstone in one writer transaction: a restore or a new link to the file is queued
-                // behind it, so it either happens before (and the track is no longer trashed) or after the deletion.
-                var outcome = await _writer.ExecuteAsync(c => PurgeTrack(c, trackId, libraryRoot), cancellationToken).ConfigureAwait(false);
-                deletedPaths.AddRange(outcome.DeletedPaths);
-                switch (outcome.Kind)
+                foreach (var trackId in trackIds.Distinct())
                 {
-                    case TrackOutcome.Deleted:
-                        purged.Add(trackId);
-                        break;
-                    case TrackOutcome.Failed:
-                        failed++;
-                        break;
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    // Claim, delete and tombstone in one writer transaction: a restore or a new link to the file is queued
+                    // behind it, so it either happens before (and the track is no longer trashed) or after the deletion. A started
+                    // deletion is always waited for, its outcome must not be lost; one still queued at the stop deletes nothing.
+                    var outcome = await _writer.ExecuteAsync(c =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return PurgeTrack(c, trackId, libraryRoot, deletedPaths);
+                    }, CancellationToken.None).ConfigureAwait(false);
+                    switch (outcome)
+                    {
+                        case TrackOutcome.Deleted:
+                            purged.Add(trackId);
+                            break;
+                        case TrackOutcome.Failed:
+                            failed++;
+                            break;
+                    }
+                }
+            }
+            finally
+            {
+                // Also after a stop halfway: these tracks and files are gone already.
+                if (deletedPaths.Count > 0)
+                {
+                    _mediaIndex.NotifyChanged(deletedPaths);
+                }
+
+                if (purged.Count > 0)
+                {
+                    _events.Raise(new LibraryChange(purged, LibraryChangeKind.Deleted));
                 }
             }
 
-            if (deletedPaths.Count > 0)
+            if (purged.Count > 0 && _swaps is not null)
             {
-                _mediaIndex.NotifyChanged(deletedPaths);
-            }
-
-            if (purged.Count > 0)
-            {
-                _events.Raise(new LibraryChange(purged, LibraryChangeKind.Deleted));
-                if (_swaps is not null) await _swaps.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+                await _swaps.ReconcileAsync(cancellationToken).ConfigureAwait(false);
             }
 
             return new PurgeResult(purged.Count, deletedPaths.Count, failed, false);
@@ -250,11 +264,12 @@ public sealed class TrashPurger : ITrashPurger
         }
     }
 
-    private PurgeOutcome PurgeTrack(SqliteConnection c, long trackId, string libraryRoot)
+    // Files are gone for good even when the transaction fails after them: each goes to the list of the caller at once.
+    private TrackOutcome PurgeTrack(SqliteConnection c, long trackId, string libraryRoot, List<string> deletedPaths)
     {
         if (c.Scalar<string>("SELECT state FROM track WHERE id = @t", ("@t", trackId)) != "trashed")
         {
-            return new PurgeOutcome(TrackOutcome.Skipped, []);
+            return TrackOutcome.Skipped;
         }
 
         var files = c.Query(
@@ -270,7 +285,6 @@ public sealed class TrashPurger : ITrashPurger
             r => new PlannedFile(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4) == 1),
             ("@t", trackId));
 
-        var deleted = new List<string>();
         var gone = new List<long>();
         var ok = true;
         foreach (var file in files.Where(f => !f.Shared))
@@ -300,7 +314,7 @@ public sealed class TrashPurger : ITrashPurger
                 }
 
                 _files.Delete(file.Path);
-                deleted.Add(file.Path);
+                deletedPaths.Add(file.Path);
                 gone.Add(file.Id);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -314,7 +328,7 @@ public sealed class TrashPurger : ITrashPurger
         {
             // The track stays in the trash, linked only to files that still exist; the next purge retries the rest.
             DropFiles(c, gone);
-            return new PurgeOutcome(TrackOutcome.Failed, deleted);
+            return TrackOutcome.Failed;
         }
 
         c.Execute("UPDATE track SET state = 'deleted' WHERE id = @t AND state = 'trashed'", ("@t", trackId));
@@ -331,7 +345,7 @@ public sealed class TrashPurger : ITrashPurger
                 """, parameters);
         }
 
-        return new PurgeOutcome(TrackOutcome.Deleted, deleted);
+        return TrackOutcome.Deleted;
     }
 
     private static void DropFiles(SqliteConnection c, IReadOnlyList<long> fileIds)
@@ -352,8 +366,6 @@ public sealed class TrashPurger : ITrashPurger
         Failed,
         Skipped,
     }
-
-    private sealed record PurgeOutcome(TrackOutcome Kind, IReadOnlyList<string> DeletedPaths);
 
     private sealed record PlannedFile(long Id, string Path, long Size, long MtimeMs, bool Shared);
 }

@@ -403,8 +403,12 @@ public sealed class JointCreditTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task AFileThatIsBackAfterTheUpgradeStillNamesItsArtists(bool ofAlbum)
+    [TestCase(false, true)]
+    public async Task AFileThatIsBackAfterTheUpgradeStillNamesItsArtists(bool ofAlbum, bool unreadable = false)
     {
+        if (unreadable && OperatingSystem.IsWindows())
+            Assert.Ignore("The test takes the right to read from the file.");
+
         var path = AudioFiles.Tagged(_lib.Lib("1.mp3"), title: "Song", artist: ofAlbum ? "Solo" : "A & B", album: "Album");
         new TagWriter(NullLogger<TagWriter>.Instance, new LocalFileSystem()).Write(path, ofAlbum
             ? new TagEdit { AlbumArtist = "A & B", CreditedAlbumArtists = [new("A", "A-ID"), new("B", "B-ID")] }
@@ -426,13 +430,19 @@ public sealed class JointCreditTests
                 """, ("@id", id), ("@album", ofAlbum));
         });
         var away = Path.Combine(_lib.Root, "away.mp3");
-        File.Move(path, away);
+        if (unreadable && !OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.None);
+        else
+            File.Move(path, away);
         await _lib.ScanAsync();
         await _lib.ScanAsync();
         Assert.That(_lib.Count("SELECT count(*) FROM credit_part"), Is.Zero);
         Assert.That(_lib.Count("SELECT count(*) FROM credit_pending"), Is.EqualTo(1), "only the credit waits");
 
-        File.Move(away, path);
+        if (unreadable && !OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        else
+            File.Move(away, path);
         await _lib.ScanAsync();
 
         Assert.Multiple(() =>

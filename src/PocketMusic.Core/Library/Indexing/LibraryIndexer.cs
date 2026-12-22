@@ -195,9 +195,9 @@ public sealed class LibraryIndexer : ILibraryIndexer
             displaced = left;
         }
 
-        var artworkId = tags.Artwork is { } artwork ? EnsureArtwork(c, artwork, "embedded", facts.Path) : (long?)null;
+        var artworkId = tags.Artwork is { } artwork ? TakeArtwork(c, artwork, "embedded", facts.Path) : null;
         var folderArtworkId = facts.FolderArtwork is { } folder && !IsManagedFolderCopy(c, folder.Path, folder.Artwork.Sha256)
-            ? EnsureArtwork(c, folder.Artwork, "folder", folder.Path) : (long?)null;
+            ? TakeArtwork(c, folder.Artwork, "folder", folder.Path) : null;
         if (existing is null)
         {
             var fileId = c.Insert(
@@ -643,6 +643,9 @@ public sealed class LibraryIndexer : ILibraryIndexer
             ("@k", artist.KindName));
     }
 
+    internal const string FilesOfFolderSql =
+        "SELECT id FROM file WHERE publish_state = 'published' AND path > @p AND path < @end AND instr(substr(path, length(@p) + 1), @sep) = 0 AND folder_artwork_id IS NOT @a";
+
     /// <summary>
     /// Gives the files already indexed in <paramref name="folder"/> the cover image that was put into the folder, and refreshes
     /// the cover of their editions (an import adds the cover of an archive after its tracks).
@@ -662,11 +665,11 @@ public sealed class LibraryIndexer : ILibraryIndexer
     internal static IReadOnlyList<long> AttachFolderArtwork(SqliteConnection c, string folder, FolderArtwork cover)
     {
         var artworkId = IsManagedFolderCopy(c, cover.Path, cover.Artwork.Sha256)
-            ? (long?)null : EnsureArtwork(c, cover.Artwork, "folder", cover.Path);
+            ? null : TakeArtwork(c, cover.Artwork, "folder", cover.Path);
         var prefix = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var files = c.Query(
-            "SELECT id FROM file WHERE publish_state = 'published' AND substr(path, 1, length(@p)) = @p AND instr(substr(path, length(@p) + 1), @sep) = 0 AND folder_artwork_id IS NOT @a",
-            r => r.GetInt64(0), ("@p", prefix), ("@sep", Path.DirectorySeparatorChar.ToString()), ("@a", artworkId));
+        // The range over the unique path replaces a pass over every file: the first scan asks this for each folder with a cover.
+        var end = prefix[..^1] + (char)(prefix[^1] + 1);
+        var files = c.Query(FilesOfFolderSql, r => r.GetInt64(0), ("@p", prefix), ("@end", end), ("@sep", Path.DirectorySeparatorChar.ToString()), ("@a", artworkId));
         var tracks = new List<long>();
         var releases = new HashSet<long>();
         foreach (var fileId in files)
@@ -1221,6 +1224,13 @@ public sealed class LibraryIndexer : ILibraryIndexer
         {
             c.Execute("INSERT OR IGNORE INTO track_genre (track_id, genre) VALUES (@t, @g)", ("@t", trackId), ("@g", genre));
         }
+    }
+
+    // The cover a file brings, unless it is known not to decode.
+    private static long? TakeArtwork(SqliteConnection c, ArtworkFacts artwork, string kind, string sourcePath)
+    {
+        return c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM app_state WHERE key = @k)", ("@k", AppStateStore.RejectedCover + artwork.Sha256)) != 0
+            ? null : EnsureArtwork(c, artwork, kind, sourcePath);
     }
 
     internal static long EnsureArtwork(SqliteConnection c, ArtworkFacts artwork, string kind, string sourcePath)

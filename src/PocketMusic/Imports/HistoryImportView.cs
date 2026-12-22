@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.DesignSystem.Controls;
@@ -29,11 +30,12 @@ public sealed class HistoryImportView : UserControl
     private readonly TextBlock _unrecognized;
     private readonly TextBlock _html;
     private readonly TextBlock _sample;
-    private readonly TextBlock _find;
     private readonly TextBlock _searchNote;
     private readonly ItemsControl _reviews;
     private readonly ItemsControl _past;
     private readonly TextBlock _deleteQuestion;
+    private readonly StackPanel _columnChoice = new() { Spacing = 8 };
+    private readonly StackPanel _writing = new() { Spacing = 12 };
     private readonly ComboBox _artistColumn;
     private readonly ComboBox _titleColumn;
     private readonly StackPanel _confirm = new() { Spacing = 8 };
@@ -65,10 +67,18 @@ public sealed class HistoryImportView : UserControl
         _unrecognized = Text("UnrecognizedLines", "");
         _html = Text("HtmlNotice", HistoryImportTexts.HtmlHistory);
         _sample = Text("ColumnSample", "");
-        _find = Text("FindLabel", "");
         _searchNote = Text("SearchNote", "");
         _artistColumn = new ComboBox { Name = "ArtistColumn", HorizontalAlignment = HorizontalAlignment.Stretch };
         _titleColumn = new ComboBox { Name = "TitleColumn", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var columnsTitle = Text("ColumnsTitle", HistoryImportTexts.ColumnsTitle);
+        columnsTitle.Classes.Add("TextHeadline");
+        AutomationProperties.SetHeadingLevel(columnsTitle, 2);
+        _columnChoice.Children.AddRange([
+            columnsTitle, _sample, Text(null, Strings.LibSortArtist), _artistColumn, Text(null, Strings.LibSortName), _titleColumn,
+        ]);
+        AutomationProperties.SetName(_artistColumn, Strings.LibSortArtist);
+        AutomationProperties.SetName(_titleColumn, Strings.LibSortName);
+        _writing.Children.AddRange([Text("ImportWriting", HistoryImportTexts.Applying), new ProgressBar { IsIndeterminate = true }]);
         _artistColumn.SelectionChanged += (_, _) =>
         {
             if (_artistColumn.SelectedIndex >= 0)
@@ -149,10 +159,10 @@ public sealed class HistoryImportView : UserControl
         _confirm.Children.Add(confirm);
         _confirm.Children.Add(keep);
         _root.Children.AddRange([
-            _interrupted, _supported, _howTo, _pick, _past, _progress, _cancelParse, _message, _html, _sample,
-            _artistColumn, _titleColumn, _columns,
+            _interrupted, _supported, _howTo, _pick, _past, _progress, _cancelParse, _writing, _message, _html,
+            _columnChoice, _columns,
             _summary, _unrecognized, SwitchRow(HistoryImportTexts.Hearts, _hearts), SwitchRow(HistoryImportTexts.ToWishlist, _wishlist),
-            _reviews, _import, _cancel, _find, _findButton, _searchNote, _confirm,
+            _reviews, _import, _cancel, _findButton, _searchNote, _confirm,
         ]);
         if (openTransfer is not null)
         {
@@ -180,11 +190,10 @@ public sealed class HistoryImportView : UserControl
         _message.IsVisible = phase is HistoryImportPhase.Error || (_model.Message.Length > 0 && phase == HistoryImportPhase.Intro);
         _message.Text = _model.Message;
         _html.IsVisible = _model.ShowHtmlNotice && phase == HistoryImportPhase.Preview;
-        _sample.IsVisible = phase == HistoryImportPhase.Columns;
         _sample.Text = _model.Sample;
         var columns = phase == HistoryImportPhase.Columns;
-        _artistColumn.IsVisible = columns;
-        _titleColumn.IsVisible = columns;
+        _columnChoice.IsVisible = columns;
+        _writing.IsVisible = phase == HistoryImportPhase.Applying;
         if (columns && !ReferenceEquals(_artistColumn.Tag, _model.Headers))
         {
             _artistColumn.Tag = _model.Headers;
@@ -210,13 +219,18 @@ public sealed class HistoryImportView : UserControl
         _reviews.IsVisible = phase == HistoryImportPhase.Preview && _model.Reviews.Count > 0;
         _import.IsVisible = _model.CanImport;
         _cancel.IsVisible = phase is HistoryImportPhase.Preview or HistoryImportPhase.Columns;
-        _find.IsVisible = false;
         _findButton.IsVisible = phase == HistoryImportPhase.Result && _model.FindLabel.Length > 0;
         _findButton.Content = _model.FindLabel;
         _searchNote.IsVisible = phase == HistoryImportPhase.Result && _model.SearchNote.Length > 0;
         _searchNote.Text = _model.SearchNote;
         _confirm.IsVisible = _model.ConfirmingDelete;
         _deleteQuestion.Text = _model.DeleteDetail;
+        if (property == nameof(HistoryImportViewModel.ConfirmingDelete) && _model.ConfirmingDelete)
+        {
+            // The question stands under everything else, often below the edge of the screen.
+            Dispatcher.UIThread.Post(() => _confirm.BringIntoView(), DispatcherPriority.Loaded);
+        }
+
         if (property is null or nameof(HistoryImportViewModel.Reviews))
         {
             if (!ReferenceEquals(_reviews.ItemsSource, _model.Reviews))
@@ -244,16 +258,6 @@ public sealed class HistoryImportView : UserControl
 
         box.SelectedIndex = _model.Headers.Count == 0 ? -1 : Math.Clamp(selected, 0, _model.Headers.Count - 1);
     }
-
-    private static ExportKind Kind(string source) => source switch
-    {
-        "youtube_music" => ExportKind.YouTubeMusic,
-        "spotify_extended" => ExportKind.SpotifyExtended,
-        "m3u" => ExportKind.M3u,
-        "csv" => ExportKind.Csv,
-        "text" => ExportKind.Text,
-        _ => ExportKind.Spotify,
-    };
 
     private static TextBlock Text(string? name, string value)
     {

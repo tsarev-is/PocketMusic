@@ -296,4 +296,118 @@ public sealed class ScannerRobustnessTests
 
         Assert.That(completed.Select(r => r.SkipReason), Is.EqualTo(new[] { ScanSkipReason.Interrupted }));
     }
+
+    [Test]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task FileThatCannotBeReadForAWhile_KeepsItsTrackAndIsReadByTheNextScan()
+    {
+        var known = AudioFiles.Tagged(_library.Lib("A", "01.mp3"), title: "Before");
+        await _library.ScanAsync();
+        AudioFiles.Tagged(known, title: "After a change");
+        File.SetLastWriteTimeUtc(known, DateTime.UtcNow.AddMinutes(-5));
+        var added = AudioFiles.Tagged(_library.Lib("A", "02.mp3"), title: "New");
+        File.SetUnixFileMode(known, UnixFileMode.None);
+        File.SetUnixFileMode(added, UnixFileMode.None);
+
+        await _library.ScanAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_library.Count("SELECT count(*) FROM file WHERE publish_state='published'"), Is.EqualTo(1), "A read error does not make a track missing.");
+            Assert.That(_library.Count("SELECT count(*) FROM scan_skip WHERE code='LIB-UNREADABLE'"), Is.EqualTo(2), "The report of broken files names them meanwhile.");
+        });
+
+        File.SetUnixFileMode(known, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.SetUnixFileMode(added, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        await _library.ScanAsync();
+
+        var tracks = await _library.Queries.GetAllTracksAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(tracks.Select(t => t.Title), Is.EquivalentTo(new[] { "After a change", "New" }), "The files did not change, only their access came back.");
+            Assert.That(_library.Count("SELECT count(*) FROM scan_skip"), Is.Zero);
+        });
+    }
+
+    [Test]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task UnlistableLibrary_EndsTheScanForItsListeners()
+    {
+        AudioFiles.Tagged(_library.Lib("A", "01.mp3"), title: "Kept");
+        await _library.ScanAsync();
+        var completed = new List<ScanSkipReason>();
+        _library.Progress.Completed += (_, result) => completed.Add(result.SkipReason);
+        File.SetUnixFileMode(_library.LibraryRoot, UnixFileMode.None);
+        try
+        {
+            await _library.ScanAsync();
+        }
+        finally
+        {
+            File.SetUnixFileMode(_library.LibraryRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Assert.That(completed, Is.EqualTo(new[] { ScanSkipReason.LibraryUnavailable }));
+        Assert.That((await _library.Queries.GetAllTracksAsync()).Single().Status, Is.EqualTo("visible"));
+    }
+
+    [Test]
+    public async Task EmptyFile_IsReadOnceAndNotAgain()
+    {
+        Directory.CreateDirectory(_library.Lib("A"));
+        File.WriteAllBytes(_library.Lib("A", "empty.mp3"), []);
+        var first = await _library.ScanAsync();
+        var kept = _library.Count("SELECT count(*) FROM scan_skip WHERE path LIKE '%/empty.mp3' AND code='LIB-UNREADABLE' AND size=0 AND mtime>0");
+
+        var again = await _library.ScanAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first.RejectedFiles, Is.EqualTo(1));
+            Assert.That(kept, Is.EqualTo(1));
+            Assert.That(again.RejectedFiles, Is.Zero, "A damaged file is a fact about its bytes: it waits for a change.");
+        });
+    }
+
+    [Test]
+    public async Task TagsCutOffByAReadError_DoNotReplaceWhatTheLibraryKnows()
+    {
+        var path = AudioFiles.Tagged(_library.Lib("A", "01.mp3"), title: "Before", artist: "Artist", album: "Album");
+        await _library.ScanAsync();
+        AudioFiles.Tagged(path, title: "After a change", artist: "Artist", album: "Album");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+        var open = _library.Tags.OpenFile;
+        _library.Tags.OpenFile = file => new UntaggedCompilationTests.FailingAfterRewind(open(file));
+
+        await _library.ScanAsync();
+
+        var known = (await _library.Queries.GetAllTracksAsync()).Single();
+        Assert.That((known.Title, known.Status), Is.EqualTo(("Before", "visible")));
+
+        _library.Tags.OpenFile = open;
+        await _library.ScanAsync();
+
+        Assert.That((await _library.Queries.GetAllTracksAsync()).Single().Title, Is.EqualTo("After a change"), "The file did not change since the failed read.");
+    }
+
+    [Test]
+    public async Task FilesLeftOutByAnEarlierVersion_AreReadOnceMore()
+    {
+        async Task<string> LeaveOutAsync(string name)
+        {
+            var path = AudioFiles.Tagged(_library.Lib("A", name), title: name);
+            var stamp = new Core.Platform.LocalFileSystem().GetStamp(path)!.Value;
+            await _library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO scan_skip (path, size, mtime, code) VALUES (@p, @s, @m, 'not-audio')",
+                ("@p", path), ("@s", stamp.Size), ("@m", stamp.MtimeMs)));
+            return path;
+        }
+
+        await LeaveOutAsync("01.mp3");
+        await _library.ScanAsync();
+        Assert.That((await _library.Queries.GetAllTracksAsync()).Select(t => t.Title), Is.EqualTo(new[] { "01.mp3" }));
+
+        await LeaveOutAsync("02.mp3");
+        await _library.ScanAsync();
+        Assert.That(_library.Count("SELECT count(*) FROM track"), Is.EqualTo(1), "Only once: what this version leaves out stays out.");
+    }
 }
