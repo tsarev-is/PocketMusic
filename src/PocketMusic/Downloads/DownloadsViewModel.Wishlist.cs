@@ -332,13 +332,13 @@ public sealed partial class DownloadsViewModel
     /// The item.
     /// </param>
     /// <returns>
-    /// A task that completes when the item is removed.
+    /// The item as it was when it was removed, for <see cref="UndoRemoveWishlistAsync"/>; <see langword="null"/> when nothing was removed.
     /// </returns>
-    public async Task RemoveWishlistAsync(WishlistItem item)
+    public async Task<WishlistItem?> RemoveWishlistAsync(WishlistItem item)
     {
+        WishlistItem? removed = null;
         if (_wishlistStore is { } store)
-        {
-            await store.RemoveAsync(item.Id).ConfigureAwait(true);
-        }
+            await ActAsync(async () => removed = await store.RemoveAsync(item.Id).ConfigureAwait(true)).ConfigureAwait(true);
+        return removed;
     }
 }

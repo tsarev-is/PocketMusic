@@ -88,6 +88,97 @@ public sealed class NetworkTrackKeepTests
     }
 
     [Test]
+    public async Task ACachedStreamThatCannotBeTakenWaitsForTheNetworkLikeAnyDownload()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Harness.Network.IsConnected = false;
+        // Whole for the cache, but no container the app knows.
+        rig.Cache.Tracks[Id] = (new byte[100], 100);
+        var id = (await rig.Keeper.KeepAsync(rig.Track))!.Value;
+
+        await rig.Harness.RunAsync();
+        Assert.That((await rig.Harness.JobAsync(id)).State, Is.EqualTo(DownloadState.WaitingForNetwork));
+        Assert.That(rig.Harness.Engine.Units, Is.Empty);
+
+        rig.Harness.Network.IsConnected = true;
+        await rig.Harness.Coordinator.RecheckAsync();
+        await rig.Harness.RunAsync();
+        Assert.That((await rig.Harness.JobAsync(id)).State, Is.EqualTo(DownloadState.Imported));
+        Assert.That(rig.Harness.Engine.Units, Has.Count.EqualTo(1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ACopyThatCannotBeTakenIsPlannedForTheNetworkWhileTheAppIsOnTheScreen(bool wish)
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Tracks[Id] = (new byte[100], 100);
+
+        if (wish)
+        {
+            var wishes = new WishlistStore(rig.Harness.Library.Writer, rig.Harness.Library.Time);
+            await wishes.AddAsync(new WishlistItem(0, "YouTubeMusic", "abc", null, "Кукушка", "Кино", null, 200_000, default));
+            await rig.Harness.Coordinator.EnqueueWishlistAsync(new DownloadRequest(DownloadKind.Track, DownloadHarness.Item("abc", "Кукушка")),
+                (await wishes.ListAsync()).Single().Id);
+        }
+        else
+            await rig.Keeper.KeepAsync(rig.Track);
+
+        Assert.That((rig.Harness.Work.LocalScheduled, rig.Harness.Work.Scheduled.Count), Is.EqualTo((0, 1)),
+            "the system takes the job for the network only from the screen");
+    }
+
+    [Test]
+    public async Task TheJobWithoutANetworkLeavesACopyItCannotTakeToTheOrdinaryOne()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Tracks[Id] = (new byte[100], 100);
+        var id = (await rig.Keeper.KeepAsync(rig.Track))!.Value;
+        // The next process does not know yet that the copy is no use.
+        rig.Rebuild();
+        rig.Harness.Work.Scheduled.Clear();
+        await rig.Harness.Coordinator.ScheduleAsync();
+        Assert.That((rig.Harness.Work.LocalScheduled, rig.Harness.Work.Scheduled.Count), Is.EqualTo((1, 0)));
+
+        await rig.Harness.Runner.RunAsync(scope: DownloadScope.Local).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.That(rig.Harness.Engine.Units, Is.Empty, "nothing is received without the job for the network");
+        Assert.That((await rig.Harness.JobAsync(id)).State, Is.EqualTo(DownloadState.Queued));
+        Assert.That(rig.Harness.Work.Scheduled, Has.Count.EqualTo(1));
+
+        rig.Harness.Engine.Scripts.Enqueue((_, _, _) => Failing());
+        await rig.Harness.RunAsync();
+        Assert.That((await rig.Harness.JobAsync(id)).State, Is.EqualTo(DownloadState.Imported));
+        Assert.That(rig.Harness.Engine.Units, Has.Count.EqualTo(2));
+
+        static async IAsyncEnumerable<EngineEvent> Failing()
+        {
+            await Task.Yield();
+            yield return new ItemFailed(EngineError.Transient, "timeout");
+        }
+    }
+
+    [Test]
+    public async Task ACopyThatCouldNotBeTakenCountsForItsJobOnly()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Harness.Network.IsConnected = false;
+        rig.Cache.Tracks[Id] = (new byte[100], 100);
+        var first = (await rig.Keeper.KeepAsync(rig.Track))!.Value;
+        await rig.Harness.RunAsync();
+        Assert.That((await rig.Harness.JobAsync(first)).State, Is.EqualTo(DownloadState.WaitingForNetwork));
+        await rig.Harness.Coordinator.CancelAsync(first);
+
+        // Heard again to the end: the cache has a good copy now.
+        rig.Cache.Tracks[Id] = rig.Whole();
+        var second = (await rig.Keeper.KeepAsync(rig.Track))!.Value;
+        await rig.Harness.RunAsync();
+
+        Assert.That(second, Is.Not.EqualTo(first));
+        Assert.That((await rig.Harness.JobAsync(second)).State, Is.EqualTo(DownloadState.Imported));
+    }
+
+    [Test]
     public async Task AnAdoptionThatDidNotCommitIsToldToNobody()
     {
         await using var rig = await Rig.CreateAsync();
@@ -279,13 +370,15 @@ public sealed class NetworkTrackKeepTests
         {
             (Harness, Track) = (harness, track);
             Plays = new PlayEventRepository(harness.Library.Writer);
-            harness.BuildRunner(cached: new NetworkTrackFiles(Cache, NullLogger<NetworkTrackFiles>.Instance));
+            Rebuild();
             Favorites = new FavoritesService(harness.Library.Writer, new ReactionSignalService(new FeedbackRepository(harness.Library.Writer), harness.Library.Time), harness.Library.Events);
             Keeper = new NetworkTrackKeeper(new NetworkTrackStore(harness.Library.Writer, harness.Library.Time), harness.Coordinator, harness.Library.Writer,
                 NullLogger<NetworkTrackKeeper>.Instance, Favorites, harness.Store, Plays, Settings, Cache);
         }
 
         internal DownloadHarness Harness { get; }
+
+        internal void Rebuild() => Harness.BuildRunner(cached: new NetworkTrackFiles(Cache, NullLogger<NetworkTrackFiles>.Instance));
 
         internal long Track { get; }
 

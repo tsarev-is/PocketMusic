@@ -67,6 +67,8 @@ public sealed partial class DownloadRunner
     private readonly Sources.YouTube.YouTubeMusicSearch? _trackSearch;
     private readonly DiscographyCovers? _covers;
     private readonly NetworkTracks.NetworkTrackFiles? _cached;
+    // The jobs whose file could not be taken from the cache of the streams: they are downloaded, and wait for the network as any other.
+    private readonly ConcurrentDictionary<long, bool> _untaken = new();
     private readonly DownloadCoverService? _downloadCovers;
     private readonly TagWriter? _tags;
     private readonly DownloadFileReplacement? _replacement;
@@ -329,6 +331,11 @@ public sealed partial class DownloadRunner
     public bool HoldsSubscriptions => _holds;
 
     /// <summary>
+    /// Asks the system for the job with a network: a track whose cached copy could not be taken goes the way of any download.
+    /// </summary>
+    internal Func<Task>? LeftToNetwork { get; set; }
+
+    /// <summary>
     /// Stops the running executor (from <c>onStopJob</c>): the processes end and the jobs get the stop kind of the cause.
     /// </summary>
     /// <param name="cause">
@@ -550,6 +557,8 @@ public sealed partial class DownloadRunner
         using var registration = token.Register(() => cancelled.TrySetResult());
         using var changes = _calm?.FollowChanges(Wake);
         _holds = false;
+        // The failed albums without another copy to try, until something is done with them: each look is a transaction.
+        var exhausted = new HashSet<long>();
         try
         {
             if (_startupGate is not null)
@@ -569,7 +578,7 @@ public sealed partial class DownloadRunner
             await _recovery.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                var jobs = await _store.GetAllAsync(token).ConfigureAwait(false);
+                var jobs = await _store.GetQueueAsync(token: token).ConfigureAwait(false);
                 foreach (var orphan in jobs.Where(j => j is { IsWorkItem: true, RunsAtNight: false } && DownloadStateMachine.IsActive(j.State)))
                 {
                     await RecoverOneAsync(orphan, DownloadTrigger.Recover, token).ConfigureAwait(false);
@@ -585,7 +594,14 @@ public sealed partial class DownloadRunner
             while (!token.IsCancellationRequested)
             {
                 var wake = Volatile.Read(ref _wake);
-                var jobs = await _store.GetAllAsync(token).ConfigureAwait(false);
+                var busy = _running.Keys.SelectMany(u => u.Tracks).Select(t => t.Id).ToHashSet();
+                var jobs = await _store.GetQueueAsync(busy, token).ConfigureAwait(false);
+                if (!_untaken.IsEmpty)
+                {
+                    foreach (var ended in _untaken.Keys.Except(jobs.Where(j => !j.IsFinished).Select(j => j.Id)))
+                        _untaken.TryRemove(ended, out _);
+                }
+
                 if (await FollowNetworkAsync(jobs).ConfigureAwait(false))
                 {
                     continue;
@@ -599,11 +615,18 @@ public sealed partial class DownloadRunner
                         held.Replan();
                 }
 
-                var busy = _running.Keys.SelectMany(u => u.Tracks).Select(t => t.Id).ToHashSet();
                 var advanced = false;
-                foreach (var album in jobs.Where(j => j is { Kind: DownloadKind.Album, State: DownloadState.Failed, RunsAtNight: false, Discography.Candidates.Count: > 1 }
-                    && !jobs.Any(t => t.ParentId == j.Id && busy.Contains(t.Id))))
-                    advanced |= await _store.AdvanceDiscographyCandidateAsync(album.Id).ConfigureAwait(false);
+                var failed = jobs.Where(j => j is { Kind: DownloadKind.Album, State: DownloadState.Failed, RunsAtNight: false,
+                    Discography: { Handled: false, Candidates.Count: > 1 } }).ToList();
+                exhausted.IntersectWith(failed.Select(j => j.Id));
+                foreach (var album in failed.Where(j => !exhausted.Contains(j.Id) && !jobs.Any(t => t.ParentId == j.Id && busy.Contains(t.Id))))
+                {
+                    if (await _store.AdvanceDiscographyCandidateAsync(album.Id).ConfigureAwait(false))
+                        advanced = true;
+                    else
+                        exhausted.Add(album.Id);
+                }
+
                 if (advanced)
                     continue;
 
@@ -789,16 +812,31 @@ public sealed partial class DownloadRunner
             }
 
             var toDownload = unit.Tracks.Where(t => t.StagedFile is null).ToList();
+            var left = false;
             foreach (var track in toDownload.Where(IsCached).ToList())
             {
                 if (await TakeCachedAsync(unit, track, run.Token).ConfigureAwait(false))
+                {
                     toDownload.Remove(track);
+                }
+                else if (BlockerOf(track) is var blocker && (blocker != DownloadReason.None || !Takes(run.Executor.Scope & ~DownloadScope.Local, unit)))
+                {
+                    // It was let through as a file that is here. Its download waits for the network, or for an executor that may use it; none
+                    // of its attempts is spent.
+                    await _store.ApplyAsync(track.Id, blocker == DownloadReason.None ? DownloadTrigger.Recover : DownloadTrigger.WaitForNetwork, blocker,
+                        j => j with { Attempt = Math.Max(0, j.Attempt - 1) }).ConfigureAwait(false);
+                    toDownload.Remove(track);
+                    left = true;
+                }
             }
 
             if (toDownload.Count > 0)
             {
                 await DownloadAsync(unit with { Tracks = toDownload }, run).ConfigureAwait(false);
             }
+
+            if (left && LeftToNetwork is { } schedule)
+                await schedule().ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is OperationCanceledException or Metadata.PlaybackDeferredException
             && !run.Token.IsCancellationRequested && (IsSubscription(plan) || !ScheduledRun.MayGoOn))
@@ -942,7 +980,8 @@ public sealed partial class DownloadRunner
     }
 
     // A track of the radio or of a mix that was heard to the end is here already: the same bytes the download would bring.
-    internal bool IsCached(DownloadJob track) => _cached is not null && track is { IsReplacement: false, Discography: null, RunsAtNight: false } && _cached.Has(track.ProvenanceId);
+    internal bool IsCached(DownloadJob track) => _cached is not null && track is { IsReplacement: false, Discography: null, RunsAtNight: false }
+        && track.ProvenanceId is { } id && !_untaken.ContainsKey(track.Id) && _cached.Has(id);
 
     // The rest of a job whose file came from the cache of the streams needs no network: not now, and not after a restart.
     internal bool IsLocal(DownloadJob track) => NetworkTracks.NetworkTrackFiles.IsFromCache(track.StagedFile) || track.StagedFile is null && IsCached(track);
@@ -964,7 +1003,12 @@ public sealed partial class DownloadRunner
             var folder = YtDlpProtocol.TrackFolder(unit, root, job);
             _files.EnsureFolder(folder);
             if (await _cached!.TakeAsync(job.ProvenanceId!, folder, token).ConfigureAwait(false) is not { } file)
+            {
+                // Known while the app is still on the screen: the system takes the job for the network only then.
+                _untaken[id] = true;
                 return;
+            }
+
             var size = _files.FileSize(file);
             await _store.UpdateAsync(id, j => j.StagedFile is null && j.State is DownloadState.Queued or DownloadState.WaitingForNetwork
                 ? j with { StagedFile = file, StagingPath = folder, BytesDone = size, BytesTotal = size } : j).ConfigureAwait(false);
@@ -1000,7 +1044,10 @@ public sealed partial class DownloadRunner
         }
 
         if (file is null)
+        {
+            _untaken[track.Id] = true;
             return false;
+        }
 
         var size = _files.FileSize(file);
         await _store.ApplyAsync(track.Id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = file, BytesDone = size, BytesTotal = size, Speed = null }).ConfigureAwait(false);
@@ -1200,8 +1247,12 @@ public sealed partial class DownloadRunner
         {
             processError = exception;
         }
-        catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
+        catch (Exception exception)
         {
+            // The files that have come are checked and published while the process runs. However it ended, that work ends first: what this
+            // process leaves behind is judged by the state of its tracks.
+            if (exception is not OperationCanceledException && postProcessing.Any(work => !work.IsCompleted))
+                _logger.LogWarning(exception, "A download process broke; the files it brought are finished first.");
             try
             {
                 await Task.WhenAll(postProcessing).ConfigureAwait(false);
@@ -1210,6 +1261,10 @@ public sealed partial class DownloadRunner
             {
                 // A check that was stopped is done again from the staged file.
             }
+            catch (Exception other) when (exception is not OperationCanceledException && other is not OutOfMemoryException)
+            {
+                _logger.LogError(other, "A downloaded file could not be finished.");
+            }
 
             throw;
         }
@@ -1217,6 +1272,7 @@ public sealed partial class DownloadRunner
         await Task.WhenAll(postProcessing).ConfigureAwait(false);
         if (unit.Upgrade is { } limited)
             limited.RetryAfter = processError?.RetryAfter;
+        var failures = new List<(DownloadJob Track, EngineError Error, string Code)>();
         foreach (var track in unit.Tracks)
         {
             if (results.TryGetValue(track.Id, out var result) && result is null)
@@ -1233,8 +1289,11 @@ public sealed partial class DownloadRunner
             }
 
             var error = result ?? (processError is not null ? (processError.Error, processError.Code) : (EngineError.Other, "no_output"));
-            await HandleFailureAsync(track, error.Error, error.Code, run.Token).ConfigureAwait(false);
+            failures.Add((track, error.Error, error.Code));
         }
+
+        if (failures.Count > 0)
+            await HandleFailuresAsync(failures, run.Token).ConfigureAwait(false);
     }
 
     private static string LaneOf(string? source) => source is SourceIds.Soulseek ? source : "";
@@ -1297,83 +1356,104 @@ public sealed partial class DownloadRunner
         }
     }
 
-    private async Task HandleFailureAsync(DownloadJob planned, EngineError error, string code, CancellationToken token)
+    // What a track does after its failure, how long it waits before that and what its row says meanwhile.
+    private readonly record struct FailureStep(DownloadTrigger Trigger, DownloadReason Reason = DownloadReason.None, TimeSpan Delay = default,
+        DownloadReason Meanwhile = DownloadReason.None);
+
+    // The failures of one process are read and written together: a process that died may leave a thousand tracks. The pauses before a retry
+    // run at the same time, one album does not hold its slot for the sum of them.
+    private async Task HandleFailuresAsync(IReadOnlyList<(DownloadJob Track, EngineError Error, string Code)> failures, CancellationToken token)
     {
-        if (await _store.GetAsync(planned.Id).ConfigureAwait(false) is not { } track || !DownloadStateMachine.IsActive(track.State))
+        var current = await _store.GetByIdsAsync(failures.Select(f => f.Track.Id).ToList()).ConfigureAwait(false);
+        var peers = failures.Where(f => f.Error == EngineError.PeerUnavailable).Select(f => f.Track.Id).ToList();
+        var ofAlbums = peers.Count > 0 ? await _store.OfAlbumReplacementsAsync(peers).ConfigureAwait(false) : new HashSet<long>();
+        var updates = new Dictionary<long, Func<DownloadJob, DownloadJob>>();
+        var steps = new List<(DownloadJob Track, FailureStep Step)>();
+        foreach (var (planned, error, code) in failures)
         {
-            return;
+            if (current.GetValueOrDefault(planned.Id) is not { } track || !DownloadStateMachine.IsActive(track.State))
+                continue;
+
+            _logger.LogInformation("Track {Job} failed: {Error} ({Code}).", track.Id, error, code.Split('\n')[0]);
+            Func<DownloadJob, DownloadJob> update = j => j with { ErrorDetail = code, Speed = null };
+            FailureStep step;
+            if (error == EngineError.PeerUnavailable)
+                (step, update) = NextSoulseekCopy(track, DownloadReason.PeerUnavailable, code, ofAlbums.Contains(track.Id));
+            else if (error == EngineError.SoulseekConnectionLost)
+                step = StepAfterLostConnection(track);
+            else if (error == EngineError.Blocked && code == "outbound_blocked")
+            {
+                // A retry must fetch fresh bytes after the extractor reported an unapproved host.
+                DeleteQuietly(TrackFolderOf(track));
+                step = new(DownloadTrigger.Fail, DownloadReason.Blocked);
+                update = j => j with { ErrorDetail = code, Speed = null, StagedFile = null, BytesDone = 0 };
+            }
+            else
+                step = StepAfter(track, error, code);
+
+            steps.Add((track, step));
+            updates[track.Id] = update;
         }
 
-        _logger.LogInformation("Track {Job} failed: {Error} ({Code}).", track.Id, error, code.Split('\n')[0]);
-        Func<DownloadJob, DownloadJob> detail = j => j with { ErrorDetail = code, Speed = null };
+        await Task.WhenAll(steps.GroupBy(s => s.Step, s => s.Track).Select(group => ApplyStepAsync(group.Key, group.ToList(), updates, token)))
+            .ConfigureAwait(false);
+    }
+
+    private async Task ApplyStepAsync(FailureStep step, IReadOnlyList<DownloadJob> tracks, IReadOnlyDictionary<long, Func<DownloadJob, DownloadJob>> updates,
+        CancellationToken token)
+    {
+        if (step.Meanwhile != DownloadReason.None)
+        {
+            await _store.ApplyManyAsync(tracks.Select(t => t.Id), DownloadTrigger.TransferCondition, step.Meanwhile, j => updates[j.Id](j))
+                .ConfigureAwait(false);
+        }
+
+        if (step.Delay > TimeSpan.Zero)
+            await Task.Delay(step.Delay, _store.Time, token).ConfigureAwait(false);
+        await _store.ApplyManyAsync(tracks.Select(t => t.Id), step.Trigger, step.Reason, j => updates[j.Id](j)).ConfigureAwait(false);
+        if (step.Reason == DownloadReason.Protected)
+        {
+            foreach (var track in tracks)
+                DeleteQuietly(TrackFolderOf(track));
+        }
+    }
+
+    private FailureStep StepAfterLostConnection(DownloadJob track) =>
+        NetworkPolicy.Blocker(track, _network) is var blocker and not DownloadReason.None ? new(DownloadTrigger.WaitForNetwork, blocker)
+        : track.Attempt < _tuning.MaxAttempts
+            ? new(DownloadTrigger.Recover, Delay: _tuning.RetryDelay * track.Attempt, Meanwhile: DownloadReason.ConnectionLost)
+        : new(DownloadTrigger.Fail, DownloadReason.ConnectionLost);
+
+    private FailureStep StepAfter(DownloadJob track, EngineError error, string code)
+    {
         if ((track.IsUpgrade || track.RunsAtNight) && error == EngineError.Transient && NetworkPolicy.Blocker(track, _network) == DownloadReason.None)
         {
             // The upgrades and the nightly recheck wait hours between their attempts, and stop asking at once when the source limits the rate; a condition of the
             // network that came back meanwhile is no attempt.
-            if (code == "wifi_required")
-                await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: detail).ConfigureAwait(false);
-            else
-                await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, YtDlpProtocol.IsRateLimit(code) ? DownloadReason.Blocked : DownloadReason.Other,
-                    detail).ConfigureAwait(false);
-            return;
+            return code == "wifi_required" ? new(DownloadTrigger.Recover)
+                : new(DownloadTrigger.Fail, YtDlpProtocol.IsRateLimit(code) ? DownloadReason.Blocked : DownloadReason.Other);
         }
 
         switch (error)
         {
-            case EngineError.PeerUnavailable:
-                await NextSoulseekCopyAsync(track, DownloadReason.PeerUnavailable, code, token).ConfigureAwait(false);
-                break;
-            case EngineError.SoulseekConnectionLost:
-                if (NetworkPolicy.Blocker(track, _network) is var networkBlocker and not DownloadReason.None)
-                    await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, networkBlocker, detail).ConfigureAwait(false);
-                else if (track.Attempt < _tuning.MaxAttempts)
-                {
-                    await _store.ApplyAsync(track.Id, DownloadTrigger.TransferCondition, DownloadReason.ConnectionLost, detail).ConfigureAwait(false);
-                    await Task.Delay(_tuning.RetryDelay * track.Attempt, _store.Time, token).ConfigureAwait(false);
-                    await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: detail).ConfigureAwait(false);
-                }
-                else
-                    await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, DownloadReason.ConnectionLost, detail).ConfigureAwait(false);
-                break;
             case EngineError.Transient or EngineError.ExpiredLink or EngineError.Other:
                 if (error == EngineError.Transient && NetworkPolicy.Blocker(track, _network) is var blocker and not DownloadReason.None)
-                {
-                    await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, blocker, detail).ConfigureAwait(false);
-                }
-                else if (track.Attempt < _tuning.MaxAttempts)
-                {
-                    // A new process resolves the item again and gets a fresh link; the partial file continues when the format is the same.
-                    if (error != EngineError.ExpiredLink)
-                    {
-                        await Task.Delay(_tuning.RetryDelay * track.Attempt, token).ConfigureAwait(false);
-                    }
-
-                    await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: detail).ConfigureAwait(false);
-                }
-                else
-                {
-                    if (error == EngineError.Transient && !_network.IsConnected)
-                    {
-                        await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForNetwork, DownloadReason.NoNetwork, detail).ConfigureAwait(false);
-                        break;
-                    }
-                    var reason = code == "connection" && track.Link is not null && track.Source is "YouTube" or "YouTubeMusic"
-                        ? DownloadReason.Blocked : DownloadReason.Other;
-                    await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, reason, detail).ConfigureAwait(false);
-                }
-
-                break;
+                    return new(DownloadTrigger.WaitForNetwork, blocker);
+                // A new process resolves the item again and gets a fresh link; the partial file continues when the format is the same.
+                if (track.Attempt < _tuning.MaxAttempts)
+                    return new(DownloadTrigger.Recover, Delay: error == EngineError.ExpiredLink ? default : _tuning.RetryDelay * track.Attempt);
+                if (error == EngineError.Transient && !_network.IsConnected)
+                    return new(DownloadTrigger.WaitForNetwork, DownloadReason.NoNetwork);
+                return new(DownloadTrigger.Fail, code == "connection" && track.Link is not null && track.Source is "YouTube" or "YouTubeMusic"
+                    ? DownloadReason.Blocked : DownloadReason.Other);
             case EngineError.SourceDisabled:
-                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.SourceDisabled, detail).ConfigureAwait(false);
-                break;
+                return new(DownloadTrigger.WaitForUser, DownloadReason.SourceDisabled);
             case EngineError.InsufficientStorage:
-                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.LowSpace, detail).ConfigureAwait(false);
-                break;
+                return new(DownloadTrigger.WaitForUser, DownloadReason.LowSpace);
             case EngineError.SignInRequired:
-                await _store.ApplyAsync(track.Id, DownloadTrigger.WaitForUser, DownloadReason.SignInRequired, detail).ConfigureAwait(false);
-                break;
+                return new(DownloadTrigger.WaitForUser, DownloadReason.SignInRequired);
             default:
-                var final = error switch
+                return new(DownloadTrigger.Fail, error switch
                 {
                     EngineError.Blocked => DownloadReason.Blocked,
                     EngineError.Unavailable => track.Link is not null && code == "unavailable" ? DownloadReason.Private : DownloadReason.Unavailable,
@@ -1390,38 +1470,19 @@ public sealed partial class DownloadRunner
                     EngineError.PurchaseRequired => DownloadReason.PurchaseRequired,
                     EngineError.ResponseBroken => DownloadReason.ResponseBroken,
                     _ => DownloadReason.ExtractorBroken,
-                };
-                if (error == EngineError.Blocked && code == "outbound_blocked")
-                {
-                    // A retry must fetch fresh bytes after the extractor reported an unapproved host.
-                    DeleteQuietly(TrackFolderOf(track));
-                    await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, final,
-                        job => detail(job) with { StagedFile = null, BytesDone = 0 }).ConfigureAwait(false);
-                    break;
-                }
-                await _store.ApplyAsync(track.Id, DownloadTrigger.Fail, final, detail).ConfigureAwait(false);
-                if (final == DownloadReason.Protected)
-                {
-                    DeleteQuietly(TrackFolderOf(track));
-                }
-
-                break;
+                });
         }
     }
 
-    private async Task NextSoulseekCopyAsync(DownloadJob track, DownloadReason reason, string? code, CancellationToken token)
+    private (FailureStep Step, Func<DownloadJob, DownloadJob> Update) NextSoulseekCopy(DownloadJob track, DownloadReason reason, string? code, bool ofAlbum)
     {
         var options = Candidates(track);
         var next = options.SkipWhile(candidate => candidate.Url != track.Url).Skip(1).FirstOrDefault();
-        var ofAlbum = next is null && await _store.IsOfAlbumReplacementAsync(track.Id).ConfigureAwait(false);
+        ofAlbum &= next is null;
         if (ofAlbum && reason == DownloadReason.PeerUnavailable && code != SoulseekDownload.QueueTooLong && track.Attempt < _tuning.MaxAttempts)
         {
             // The peer who has the whole album may be back in a moment.
-            await _store.ApplyAsync(track.Id, DownloadTrigger.TransferCondition, reason, j => j with { ErrorDetail = code, Speed = null })
-                .ConfigureAwait(false);
-            await Task.Delay(_tuning.RetryDelay * track.Attempt, _store.Time, token).ConfigureAwait(false);
-            await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: j => j with { ErrorDetail = code, Speed = null }).ConfigureAwait(false);
-            return;
+            return (new(DownloadTrigger.Recover, Delay: _tuning.RetryDelay * track.Attempt, Meanwhile: reason), j => j with { ErrorDetail = code, Speed = null });
         }
 
         DeleteQuietly(TrackFolderOf(track));
@@ -1429,23 +1490,16 @@ public sealed partial class DownloadRunner
             job with { ErrorDetail = code, StagedFile = null, FormatId = null, BytesDone = 0, BytesTotal = null, Speed = null };
         if (next is { Url: { } url })
         {
-            await _store.ApplyAsync(track.Id, DownloadTrigger.Recover, update: j => Reset(j) with
+            return (new(DownloadTrigger.Recover), j => Reset(j) with
             {
                 Url = url, CandidateRef = url, SourceId = DownloadCandidates.SourceIdOf(next), Attempt = 0,
-            }).ConfigureAwait(false);
+            });
         }
-        else if (ofAlbum)
-        {
-            // The owner chose the copy of the album, not of each track: the track keeps its file and nothing is asked about it.
-            await _store.ApplyAsync(track.Id, DownloadTrigger.Cancel, reason, Reset).ConfigureAwait(false);
-        }
-        else
-        {
-            var singleton = track.Discography is null;
-            await _store.ApplyAsync(track.Id, singleton ? DownloadTrigger.WaitForUser : DownloadTrigger.Fail,
-                singleton ? DownloadReason.ChoiceRequired : reason,
-                Reset).ConfigureAwait(false);
-        }
+
+        // The owner chose the copy of the album, not of each track: the track keeps its file and nothing is asked about it.
+        if (ofAlbum)
+            return (new(DownloadTrigger.Cancel, reason), Reset);
+        return (track.Discography is null ? new(DownloadTrigger.WaitForUser, DownloadReason.ChoiceRequired) : new(DownloadTrigger.Fail, reason), Reset);
     }
 
     private async Task<DownloadJob> CompleteMoveAsync(DownloadJob job)
@@ -1545,7 +1599,9 @@ public sealed partial class DownloadRunner
                 _logger.LogInformation("Track {Job} did not pass the check ({Code}).", id, snippet ? "snippet" : verdict.Code);
                 if (job.Source == SourceIds.Soulseek)
                 {
-                    await NextSoulseekCopyAsync(job, DownloadReason.VerificationFailed, verdict.Code, token).ConfigureAwait(false);
+                    var (step, update) = NextSoulseekCopy(job, DownloadReason.VerificationFailed, verdict.Code,
+                        (await _store.OfAlbumReplacementsAsync([id]).ConfigureAwait(false)).Contains(id));
+                    await _store.ApplyAsync(id, step.Trigger, step.Reason, update).ConfigureAwait(false);
                     return;
                 }
                 DeleteQuietly(TrackFolderOf(job));

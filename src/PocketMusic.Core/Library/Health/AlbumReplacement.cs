@@ -285,28 +285,29 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
     }
 
     /// <summary>
-    /// The downloads of another copy of the album that a copy chosen now takes the place of: those of its tracks that are not here yet.
+    /// The downloads of another copy of the album that a copy chosen now takes the place of at one track, while they are not here yet; asked in
+    /// the transaction that queues the track.
     /// </summary>
+    /// <param name="c">
+    /// The connection of the transaction.
+    /// </param>
     /// <param name="releaseId">
     /// The album.
     /// </param>
     /// <param name="candidateKey">
     /// The copy chosen now.
     /// </param>
-    /// <param name="tracks">
-    /// The tracks it replaces.
+    /// <param name="track">
+    /// The track it replaces.
     /// </param>
     /// <returns>
     /// The jobs to stop; the rest of the other copy goes on.
     /// </returns>
-    internal Task<IReadOnlyList<long>> OvertakenAsync(long releaseId, string candidateKey, IReadOnlyCollection<long> tracks) =>
-        writer.Database.ReadAsync<IReadOnlyList<long>>(c => [.. c.Query(
-            """
-            SELECT b.job_id, b.track_id FROM better_copy_job b JOIN album_replacement a ON a.id = b.album_id
-            WHERE a.release_id = @r AND a.state = 'downloading' AND a.candidate_key <> @k AND b.staged_path IS NULL ORDER BY b.job_id
-            """,
-            r => (Job: r.GetInt64(0), Track: r.GetInt64(1)), ("@r", releaseId), ("@k", candidateKey))
-            .Where(row => tracks.Contains(row.Track)).Select(row => row.Job)]);
+    internal static IReadOnlyList<long> Overtaken(SqliteConnection c, long releaseId, string candidateKey, long track) => c.Query(
+        """
+        SELECT b.job_id FROM better_copy_job b JOIN album_replacement a ON a.id = b.album_id
+        WHERE a.release_id = @r AND a.state = 'downloading' AND a.candidate_key <> @k AND b.track_id = @t AND b.staged_path IS NULL ORDER BY b.job_id
+        """, r => r.GetInt64(0), ("@r", releaseId), ("@k", candidateKey), ("@t", track));
 
     /// <summary>
     /// Whether a copy of an album is on its way.
@@ -694,8 +695,23 @@ public sealed class AlbumReplacement(LibraryDbWriter writer, FileSwapService swa
                 return;
             }
 
-            await writer.ExecuteAsync(c => c.Execute("UPDATE album_replacement SET state = 'submitted' WHERE id = @id", ("@id", albumId)), token)
-                .ConfigureAwait(false);
+            // The owner may have chosen another copy of a track since its state was read, or while the journal deferred this album: that choice
+            // comes first.
+            if (await writer.ExecuteAsync(c => c.Execute(
+                """
+                UPDATE album_replacement SET state = 'submitted' WHERE id = @id AND (grant_epoch IS NULL OR NOT EXISTS (
+                    SELECT 1 FROM better_copy_job b JOIN download_job d ON d.id = b.job_id WHERE b.album_id = @id AND d.reason = 'target_revoked')
+                AND NOT EXISTS (
+                    SELECT 1 FROM better_copy_job b JOIN download_job d ON d.target_kind = 'replacement' AND d.target_track_id = b.track_id
+                    WHERE b.album_id = @id AND d.swap_kind = 'manual' AND d.auto_replace = 0 AND d.grant_epoch IS NULL AND d.superseded = 0
+                        AND (d.state NOT IN ('imported', 'failed', 'cancelled') OR d.state = 'imported' AND d.reason = 'awaiting_review')))
+                """, ("@id", albumId)), token).ConfigureAwait(false) == 0)
+            {
+                await FinishAsync(albumId, AlbumReplacementState.Cancelled, FileSwapService.Revoked, null, null, members.Select(member => member.Job).ToList(),
+                    DownloadReason.TargetRevoked).ConfigureAwait(false);
+                return;
+            }
+
             // Each file goes to the check with what its source showed.
             var described = await writer.Database.ReadAsync(c => members.Select(member => BetterCopySearch.WithSource(c, member.Job,
                 new FileSwapCandidate(member.TrackId, member.Expected, member.Staged!))).ToList(), token).ConfigureAwait(false);

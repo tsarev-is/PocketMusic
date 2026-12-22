@@ -186,6 +186,37 @@ public sealed class WishlistTests
     }
 
     [Test]
+    public async Task UndoKeepsTheDownloadOfTheWish()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        await rig.Wishlist.AddAsync(Track("wish"));
+        using var model = new PocketMusic.Downloads.DownloadsViewModel(rig.Work.Coordinator, new PocketMusic.Shell.ShellNavigator(new PocketMusic.Shell.PageRegistry()), rig.Work.Settings,
+            time: rig.Work.Library.Time, wishlistStore: rig.Wishlist);
+        var shown = (await rig.Wishlist.ListAsync()).Single();
+        // The page is not told of the download: it still shows the wish as it was read.
+        var job = await rig.Work.Coordinator.EnqueueWishlistAsync(
+            new DownloadRequest(DownloadKind.Track, Acquisition.DownloadHarness.Item("picked", "Creep")), shown.Id);
+        Assert.That(shown.ActiveDownloadId, Is.Null);
+
+        var removed = await model.RemoveWishlistAsync(shown);
+        Assert.That(await rig.Wishlist.ListAsync(), Is.Empty);
+        await model.UndoRemoveWishlistAsync(removed!);
+
+        Assert.That((await rig.Wishlist.ListAsync()).Single().ActiveDownloadId, Is.EqualTo(job));
+    }
+
+    [Test]
+    public async Task AFailedDownloadKeepsItsLengthInTheWishlist()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var job = await rig.Work.JobAsync(await rig.Work.EnqueueTrackAsync("v1", "Creep", durationMs: 239_000));
+
+        await new PocketMusic.Downloads.WishlistSink(rig.Wishlist, rig.Work.Library.Time).AddAsync(job);
+
+        Assert.That((await rig.Wishlist.ListAsync()).Single().DurationMs, Is.EqualTo(239_000));
+    }
+
+    [Test]
     public async Task PublishedTracksAndCompleteEditionsDisappearWhilePartialEditionsStay()
     {
         await using var rig = await DiscographyRig.CreateAsync();

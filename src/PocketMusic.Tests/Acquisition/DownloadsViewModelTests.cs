@@ -7,6 +7,7 @@ using Avalonia.Platform;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Playback;
 using PocketMusic.Downloads;
 using PocketMusic.Player;
@@ -75,6 +76,72 @@ public sealed class DownloadsViewModelTests
         Assert.That(target is AlbumRef album ? album.FocusTrackId : ((RecentlyAddedRef)target).TrackIds.Single(), Is.EqualTo(track));
         Assert.That(h.Engine.Units, Has.Count.EqualTo(1));
     }
+
+    [AvaloniaTest]
+    public async Task ASharedLinkThatFailsDoesNotTakeTheOthersWithIt()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        await FailAsync(h, "INSERT ON download_job WHEN new.url LIKE '%bad%'");
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+        var intake = new Downloads.LinkIntake(h.Coordinator, messages, services);
+
+        await intake.ReceiveAsync("https://youtu.be/bad https://youtu.be/good");
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        Assert.That(messages.Current!.Text, Is.EqualTo("Ссылка добавлена в загрузки · не удалось: 1"));
+        Assert.That((await h.Store.GetAllAsync()).Single().Url, Does.Contain("good"));
+
+        messages.Dismiss(messages.Current);
+        await intake.ReceiveAsync("https://youtu.be/bad");
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        Assert.That(messages.Current!.Text, Is.EqualTo("Не удалось выполнить действие. Повторите."));
+    }
+
+    [AvaloniaTest]
+    public async Task AnActionThatFailsIsToldAndTheListShowsWhatIsThere()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        using var messages = new DesignSystem.SnackbarQueue(h.Library.Time, new DesignBehaviorTests.Timeout());
+        using var services = new ServiceCollection().AddSingleton(messages).BuildServiceProvider();
+        using var model = Model(h, new Navigator());
+        await model.RefreshAsync();
+        var host = App.Services;
+        try
+        {
+            App.Services = services;
+            await FailAsync(h, "UPDATE ON download_job");
+            foreach (var action in new Func<Task>[] { model.PauseAllAsync, () => model.ConfirmCancelAsync(model.Rows[id]), model.ToggleWifiOnlyAsync })
+            {
+                await action();
+                Assert.That(messages.Current?.Text, Is.EqualTo("Не удалось выполнить действие. Повторите."));
+                messages.Dismiss(messages.Current!);
+            }
+        }
+        finally { App.Services = host; }
+
+        Assert.That((model.WifiOnly, h.Coordinator.WifiOnly, model.Rows[id].Job.WifiOnly), Is.EqualTo((false, false, false)), "the switch says what holds");
+        Assert.That(model.Rows[id].Job.State, Is.EqualTo(DownloadState.Queued));
+    }
+
+    [AvaloniaTest]
+    public async Task AnActionOfARowThatFailsWithItsListLeavesTheRows()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        using var model = Model(h, new Navigator());
+        await model.RefreshAsync();
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE download_job RENAME TO away"));
+
+        await model.ExecuteAsync(model.Rows[id], DownloadAction.Pause);
+
+        Assert.That(model.Rows.ContainsKey(id), Is.True);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE away RENAME TO download_job"));
+    }
+
+    // Every such write fails, as on a full disk.
+    private static Task FailAsync(DownloadHarness h, string write) => h.Library.Writer.ExecuteAsync(c =>
+        c.Execute($"CREATE TEMP TRIGGER full BEFORE {write} BEGIN SELECT RAISE(ABORT, 'full'); END"));
 
     [AvaloniaTest]
     public async Task SharingBandcampTextOffersFindAndDownloadWithoutCreatingAJob()

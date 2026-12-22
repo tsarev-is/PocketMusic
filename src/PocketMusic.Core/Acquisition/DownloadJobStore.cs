@@ -259,6 +259,84 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             .ConfigureAwait(false);
     }
 
+    private static readonly string Unfinished = string.Join(", ", Enum.GetValues<DownloadState>().Where(DownloadStateMachine.IsUnfinished)
+        .Select(state => "'" + StateName(state) + "'"));
+
+    /// <summary>
+    /// Reads what the executor plans with: the unfinished jobs, the failed albums (another copy may go on with them), the given jobs, and
+    /// the parents of all of these. The finished downloads stay in the table for good, so this is read instead of every job.
+    /// </summary>
+    /// <param name="also">
+    /// Jobs to read in any state.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the read.
+    /// </param>
+    /// <returns>
+    /// The jobs, oldest first.
+    /// </returns>
+    internal async Task<IReadOnlyList<DownloadJob>> GetQueueAsync(IReadOnlyCollection<long>? also = null, CancellationToken token = default)
+    {
+        await _writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"""
+            WITH picked AS MATERIALIZED (SELECT id, parent_id FROM download_job
+                WHERE state IN ({Unfinished}) OR state = 'failed' AND kind = 'album' OR id IN (SELECT value FROM json_each(@also)))
+            SELECT {Columns} FROM download_job
+            WHERE id IN (SELECT id FROM picked UNION SELECT parent_id FROM picked) AND superseded = 0 AND {NotUpgrade} ORDER BY id
+            """, Map, ("@also", Sql.IdArray(also ?? []))), token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads the jobs a run works on: the unfinished ones and those that finished since the run began, each with everything below it.
+    /// </summary>
+    /// <param name="since">
+    /// The start of the run.
+    /// </param>
+    /// <returns>
+    /// The jobs, oldest first.
+    /// </returns>
+    internal Task<IReadOnlyList<DownloadJob>> GetRunAsync(DateTimeOffset? since) =>
+        ReadTreesAsync($"state IN ({Unfinished}) OR state = 'imported' AND finished_at >= @since", since);
+
+    /// <summary>
+    /// Reads what «Загрузки» lists: every job but the downloads that ended before the section «Готово» begins, and the cancelled ones without a
+    /// row; both stay in the table for good. One that waits for the owner is listed however old it is.
+    /// </summary>
+    /// <param name="since">
+    /// The begin of «Готово».
+    /// </param>
+    /// <returns>
+    /// The jobs with everything below them, oldest first.
+    /// </returns>
+    public Task<IReadOnlyList<DownloadJob>> GetListedAsync(DateTimeOffset since) =>
+        ReadTreesAsync($"""
+            state NOT IN ('imported', 'cancelled')
+                OR state = 'imported' AND reason IN ('{Snake(nameof(DownloadReason.AwaitingReview))}', '{Snake(nameof(DownloadReason.AlbumWaiting))}')
+                OR coalesce(finished_at, updated_at) >= @since AND (state = 'imported' OR target_kind = 'replacement' AND reason IN ({CancelsTold}))
+                -- A track or an album that still asks for the owner below an ended parent.
+                OR id IN (SELECT coalesce(p.parent_id, p.id) FROM download_job o JOIN download_job p ON p.id = o.parent_id
+                    WHERE o.superseded = 0 AND o.state IN ({Unfinished}))
+            """, since);
+
+    // The reasons a cancelled replacement candidate keeps its row for (DownloadActions.SectionOf).
+    private static readonly string CancelsTold = string.Join(", ", new[]
+    {
+        nameof(DownloadReason.TargetChanged), nameof(DownloadReason.TargetRemoved), nameof(DownloadReason.PeerUnavailable), nameof(DownloadReason.VerificationFailed),
+    }.Select(reason => "'" + Snake(reason) + "'"));
+
+    private async Task<IReadOnlyList<DownloadJob>> ReadTreesAsync(string roots, DateTimeOffset? since)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"""
+            WITH RECURSIVE picked(id) AS (
+                SELECT id FROM download_job WHERE parent_id IS NULL AND ({roots})
+                UNION SELECT d.id FROM download_job d JOIN picked ON d.parent_id = picked.id)
+            SELECT {OverviewColumns} FROM download_job WHERE id IN (SELECT id FROM picked) AND superseded = 0 AND {NotUpgrade} ORDER BY id
+            """, Map, ("@since", since?.ToUnixTimeMilliseconds()))).ConfigureAwait(false);
+    }
+
     // Progress readers need identities and counts; full track lists and candidate maps are loaded for actions.
     private const string OverviewColumns = BaseColumns + """
         , CASE WHEN discography_json IS NULL THEN NULL ELSE
@@ -410,13 +488,20 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         var changed = await _writer.ExecuteAsync(c =>
         {
             var done = new List<DownloadTransition>();
+            var parents = new HashSet<long>();
             foreach (var id in list)
             {
-                if (ApplyCore(c, id, trigger, reason, update, quiet: true) is { Accepted: true } transition)
+                if (ApplyCore(c, id, trigger, reason, update, quiet: true, parents) is { Accepted: true } transition)
                 {
                     done.Add(transition);
                 }
             }
+
+            foreach (var parent in parents)
+            {
+                RefreshAncestors(c, parent);
+            }
+
             return done;
         }).ConfigureAwait(false);
         if (changed.Count > 0)
@@ -473,6 +558,64 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Sets the Wi-Fi rule of several jobs in one step.
+    /// </summary>
+    /// <param name="ids">
+    /// The jobs.
+    /// </param>
+    /// <param name="on">
+    /// Whether they wait for Wi-Fi.
+    /// </param>
+    internal Task SetWifiOnlyAsync(IEnumerable<long> ids, bool on) => _writer.ExecuteAsync(c => SetWifiOnly(c, ids, on));
+
+    private void SetWifiOnly(SqliteConnection c, IEnumerable<long> ids, bool on) => c.Execute(
+        "UPDATE download_job SET wifi_only = @on, updated_at = @now WHERE wifi_only <> @on AND id IN (SELECT value FROM json_each(@ids))",
+        ("@on", on), ("@now", Now), ("@ids", Sql.IdArray(ids)));
+
+    /// <summary>
+    /// Makes the unfinished downloads follow «Только по Wi-Fi» in one step: the rule of each, the wait of those it stops now and the end of the
+    /// wait it lifts. A download of a subscription keeps to Wi-Fi whatever the switch says.
+    /// </summary>
+    /// <param name="on">
+    /// The new value.
+    /// </param>
+    /// <param name="blocker">
+    /// What keeps a download that needs Wi-Fi waiting now, or <see cref="DownloadReason.None"/>.
+    /// </param>
+    /// <returns>
+    /// The jobs that wait from now on.
+    /// </returns>
+    internal async Task<IReadOnlyCollection<long>> FollowWifiRuleAsync(bool on, DownloadReason blocker)
+    {
+        await _writer.Ready.ConfigureAwait(false);
+        var waiting = await _writer.ExecuteAsync(c =>
+        {
+            var stopped = new List<long>();
+            var parents = new HashSet<long>();
+            var jobs = c.Query($"SELECT {Columns} FROM download_job WHERE state IN ({Unfinished}) AND superseded = 0 AND {NotUpgrade} ORDER BY id", Map);
+            foreach (var rule in jobs.GroupBy(job => on || job.Discography?.Subscription == true))
+            {
+                SetWifiOnly(c, rule.Select(job => job.Id), rule.Key);
+                foreach (var job in rule)
+                {
+                    if (!rule.Key && job.Reason == DownloadReason.WifiRequired)
+                        ApplyCore(c, job.Id, DownloadTrigger.NetworkBack, DownloadReason.None, null, quiet: true, parents);
+                    else if (rule.Key && blocker != DownloadReason.None && job is { IsWorkItem: true, StagedFile: null,
+                        State: DownloadState.Queued or DownloadState.Resolving or DownloadState.Downloading }
+                        && ApplyCore(c, job.Id, DownloadTrigger.WaitForNetwork, blocker, null, quiet: true, parents) is { Accepted: true })
+                        stopped.Add(job.Id);
+                }
+            }
+
+            foreach (var parent in parents)
+                RefreshAncestors(c, parent);
+            return stopped;
+        }).ConfigureAwait(false);
+        RaiseChanged();
+        return waiting;
     }
 
     /// <summary>
@@ -604,11 +747,12 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             }
 
             var retried = 0;
+            var parents = new HashSet<long>();
             foreach (var track in DownloadAggregation.MissingOf(tree.Where(j => j.Kind == DownloadKind.Track)))
             {
                 if (track.State == DownloadState.Failed)
                 {
-                    retried += ApplyCore(c, track.Id, DownloadTrigger.RetryChild, DownloadReason.None, null, quiet: true) is { Accepted: true } ? 1 : 0;
+                    retried += ApplyCore(c, track.Id, DownloadTrigger.RetryChild, DownloadReason.None, null, quiet: true, parents) is { Accepted: true } ? 1 : 0;
                 }
                 else
                 {
@@ -852,11 +996,11 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
             INSERT INTO download_job (parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, state, wifi_only,
                 candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, stage_times, created_at, updated_at,
                 link_json, discography_json, track_id, target_recording_mbid, target_kind, target_track_id, expected_file_id,
-                expected_sha256, swap_kind, exposure_id, source_count, origin)
+                expected_sha256, swap_kind, exposure_id, source_count, origin, artwork_json)
             SELECT parent_id, kind, target_ref, source, source_id, url, item_index, title, artist, album, 'queued', wifi_only,
                 candidate_ref, candidates_json, expected_duration_ms, expected_size, quality, @stages, @now, @now,
                 link_json, discography_json, @track, target_recording_mbid, target_kind, target_track_id, expected_file_id,
-                expected_sha256, swap_kind, exposure_id, source_count, origin
+                expected_sha256, swap_kind, exposure_id, source_count, origin, artwork_json
             FROM download_job WHERE id = @id
             """,
             ("@stages", JsonSerializer.Serialize(new Dictionary<string, long> { [StateName(DownloadState.Queued)] = now }, DownloadJson.Default.DictionaryStringInt64)),
@@ -864,7 +1008,7 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
     }
 
     private DownloadTransition? ApplyCore(SqliteConnection c, long id, DownloadTrigger trigger, DownloadReason reason,
-        Func<DownloadJob, DownloadJob>? update, bool quiet = false)
+        Func<DownloadJob, DownloadJob>? update, bool quiet = false, HashSet<long>? parents = null)
     {
         if (Load(c, id) is not { } job)
         {
@@ -929,7 +1073,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
                 Recommendations.Evaluation.ExposureLog.Downloaded(c, next.Id, track, _time.GetUtcNow().ToUnixTimeMilliseconds());
             }
         }
-        if (next.ParentId is { } parent)
+        // A change of many tracks reads their album once, after the last of them.
+        if (next.ParentId is { } parent && parents?.Add(parent) is null)
         {
             RefreshAncestors(c, parent);
         }
@@ -1017,7 +1162,19 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         long? current = id;
         while (current is { } parentId && Load(c, parentId) is { } parent)
         {
-            var children = c.Query($"SELECT {Columns} FROM download_job WHERE parent_id = @p AND superseded = 0 ORDER BY id", Map, ("@p", parentId));
+            // Only what a parent is told by: a playlist of a thousand tracks is read here after each step of each of them.
+            var children = c.Query("""
+                SELECT kind, state, reason, stop_kind, bytes_done, coalesce(json_extract(discography_json, '$.handled'), 0)
+                FROM download_job WHERE parent_id = @p AND superseded = 0 ORDER BY id
+                """, r => new DownloadJob
+            {
+                Kind = Parse<DownloadKind>(r.GetString(0)),
+                State = Parse<DownloadState>(r.GetString(1)),
+                Reason = r.GetStringOrNull(2) is { } childReason ? Parse<DownloadReason>(childReason) : DownloadReason.None,
+                StopKind = r.GetStringOrNull(3) is { } childStop ? Parse<StopKind>(childStop) : StopKind.None,
+                BytesDone = r.GetInt64(4),
+                Discography = r.GetBoolean(5) ? new Discography.DiscographyJob(Handled: true) : null,
+            }, ("@p", parentId));
             var (state, reason, stop) = DownloadAggregation.StateOf(parent, children);
             // A parent the owner cancelled stays cancelled, also while its tracks are being cancelled one by one and when some of
             // them are in the library; only «Повторить» (RetryChild on the parent itself) brings it back.

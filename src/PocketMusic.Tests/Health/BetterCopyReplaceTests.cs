@@ -1255,6 +1255,23 @@ public sealed class BetterCopyReplaceTests
         Assert.That(tracks.Select(rig.PrimaryFile), Is.EqualTo(files));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AnAutomaticAlbumIsNotTakenOverACopyTheOwnerChoseMeanwhile(bool chosen)
+    {
+        await using var rig = await Rig.CreateAsync(verify: true, confirms: true);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var files = tracks.Select(rig.PrimaryFile).ToList();
+        var version = await rig.VersionAsync(tracks[0]);
+
+        // The store alone, as when the choice comes after the album has read its downloads.
+        var album = await rig.DownloadAutomaticAlbumAsync(tracks, beforeSubmit: () => chosen
+            ? rig.H.Store.EnqueueReplacementAsync(tracks[0], version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("chosen")) : Task.CompletedTask);
+
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(chosen ? AlbumReplacementState.Cancelled : AlbumReplacementState.Replaced));
+        Assert.That(tracks.Select(rig.PrimaryFile).Zip(files).Select(pair => pair.First == pair.Second), Is.All.EqualTo(chosen));
+    }
+
     // Fails the step of the protocol as a full folder of the collection would, while it is told to.
     private sealed class FailingAt(string step) : ICrashPoint
     {
@@ -1415,7 +1432,7 @@ public sealed class BetterCopyReplaceTests
         /// <summary>
         /// Downloads the copy of an album as «Заменять автоматически» does, each track in its work, and puts it in place of the files there.
         /// </summary>
-        public async Task<long> DownloadAutomaticAlbumAsync(IReadOnlyList<long> tracks)
+        public async Task<long> DownloadAutomaticAlbumAsync(IReadOnlyList<long> tracks, Func<Task>? beforeSubmit = null)
         {
             var epoch = await GrantAsync();
             var release = H.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", tracks[0])));
@@ -1435,6 +1452,8 @@ public sealed class BetterCopyReplaceTests
                     await H.Runner.RunRecheckAsync(job.Id, transfer, CancellationToken.None);
                 }
 
+                if (beforeSubmit is not null)
+                    await beforeSubmit();
                 await Albums.SubmitAsync(album, QualityReplacements.CommitGuard, CancellationToken.None);
             }
 

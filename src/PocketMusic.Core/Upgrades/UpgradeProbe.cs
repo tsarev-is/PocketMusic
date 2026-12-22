@@ -123,7 +123,8 @@ public sealed class UpgradeProbe(IExtractorRuntime runtime, IAppDirectories dire
         }
         catch (ExtractorProcessException exception)
         {
-            failed ??= new ItemFailed(EngineError.Unavailable, "exit_" + exception.ExitCode);
+            // A process that ended without saying why tells nothing about the candidate: it is looked at again later.
+            failed ??= new ItemFailed(EngineError.Other, "exit_" + exception.ExitCode);
         }
         catch (JsonException exception)
         {
@@ -136,8 +137,8 @@ public sealed class UpgradeProbe(IExtractorRuntime runtime, IAppDirectories dire
         return failed switch
         {
             null or { Error: EngineError.FormatUnsupported or EngineError.Unavailable or EngineError.Protected or EngineError.AgeRestricted
-                or EngineError.Live or EngineError.SignInRequired } => null,
-            // Not played in this country, or an address the app does not talk to: this element has nothing for it.
+                or EngineError.Live or EngineError.SignInRequired or EngineError.RegionRestricted } => null,
+            // An address the app does not talk to: this element has nothing for it.
             { Error: EngineError.Blocked } when !YtDlpProtocol.IsRateLimit(failed.Code) => null,
             _ => throw new UpgradeProbeException(failed.Error, failed.Code) { RetryAfter = retryAfter },
         };

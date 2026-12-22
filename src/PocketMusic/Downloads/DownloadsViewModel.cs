@@ -16,6 +16,7 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Discography;
 using PocketMusic.Library;
 using PocketMusic.Player;
+using PocketMusic.Resources;
 using PocketMusic.Search;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
@@ -380,7 +381,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     public async Task RefreshAsync()
     {
         var version = Interlocked.Increment(ref _readVersion);
-        var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(true);
+        var jobs = await ReadJobsAsync().ConfigureAwait(true);
         var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(true);
         var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(true);
         var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAllAsync().ConfigureAwait(true);
@@ -423,11 +424,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <returns>
     /// A task that completes when the jobs are paused.
     /// </returns>
-    public async Task PauseAllAsync()
-    {
-        await _coordinator.PauseAllAsync().ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
-    }
+    public Task PauseAllAsync() => ActAsync(_coordinator.PauseAllAsync);
 
     /// <summary>
     /// «Продолжить все»: every download the owner paused or stopped goes on, also while others still run.
@@ -435,11 +432,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <returns>
     /// A task that completes when the jobs are queued.
     /// </returns>
-    public async Task ResumeAllAsync()
-    {
-        await _coordinator.ResumeAllAsync().ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
-    }
+    public Task ResumeAllAsync() => ActAsync(_coordinator.ResumeAllAsync);
 
     /// <summary>
     /// Switches «Только по Wi-Fi».
@@ -450,8 +443,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     public async Task ToggleWifiOnlyAsync()
     {
         WifiOnly = !_coordinator.WifiOnly;
-        await _coordinator.SetWifiOnlyAsync(WifiOnly).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
+        if (!await ActAsync(() => _coordinator.SetWifiOnlyAsync(WifiOnly)).ConfigureAwait(true))
+            WifiOnly = _coordinator.WifiOnly;
     }
 
     /// <summary>
@@ -460,11 +453,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <returns>
     /// A task that completes when the section is empty.
     /// </returns>
-    public async Task ClearDoneAsync()
-    {
-        await _coordinator.ClearDoneAsync().ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
-    }
+    public Task ClearDoneAsync() => ActAsync(_coordinator.ClearDoneAsync);
 
     /// <summary>
     /// «Найти музыку»: opens «Поиск» in the mode «Найти и скачать».
@@ -691,9 +680,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning(exception, "Download action {Action} failed.", action);
+            TellFailure();
         }
 
-        await RefreshAsync().ConfigureAwait(true);
+        await RefreshAfterActionAsync().ConfigureAwait(true);
     }
 
     /// <summary>
@@ -705,11 +695,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <returns>
     /// A task that completes when the jobs are cancelled.
     /// </returns>
-    public async Task ConfirmCancelAsync(DownloadRowModel row)
-    {
-        await _coordinator.CancelAsync(row.Id).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
-    }
+    public Task ConfirmCancelAsync(DownloadRowModel row) => ActAsync(() => _coordinator.CancelAsync(row.Id));
 
     /// <summary>
     /// The owner chose a copy.
@@ -723,11 +709,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <returns>
     /// A task that completes when the job is queued.
     /// </returns>
-    public async Task ChooseAsync(DownloadRowModel row, DownloadCandidate candidate)
-    {
-        await _coordinator.ChooseAsync(row.Id, candidate).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
-    }
+    public Task ChooseAsync(DownloadRowModel row, DownloadCandidate candidate) => ActAsync(() => _coordinator.ChooseAsync(row.Id, candidate));
 
     /// <summary>
     /// «Ни один не подходит».
@@ -738,11 +720,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     /// <returns>
     /// A task that completes when the job failed.
     /// </returns>
-    public async Task RejectCandidatesAsync(DownloadRowModel row)
-    {
-        await _coordinator.RejectCandidatesAsync(row.Id).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
-    }
+    public Task RejectCandidatesAsync(DownloadRowModel row) => ActAsync(() => _coordinator.RejectCandidatesAsync(row.Id));
 
     /// <inheritdoc />
     public void Dispose()
@@ -894,6 +872,54 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         });
     }
 
+    // The downloads that left «Готово» stay in the database for good: the list does not read them after every step of a transfer.
+    private Task<IReadOnlyList<DownloadJob>> ReadJobsAsync() => _coordinator.Store.GetListedAsync(_time.GetUtcNow() - DownloadActions.DoneWindow);
+
+    /// <summary>
+    /// Runs an action of the page. One that fails is logged and told; the list then shows what the jobs are now.
+    /// </summary>
+    /// <param name="action">
+    /// The action.
+    /// </param>
+    /// <param name="name">
+    /// Its name in the log.
+    /// </param>
+    /// <returns>
+    /// Whether it succeeded.
+    /// </returns>
+    private async Task<bool> ActAsync(Func<Task> action, [System.Runtime.CompilerServices.CallerMemberName] string name = "")
+    {
+        var done = false;
+        try
+        {
+            await action().ConfigureAwait(true);
+            done = true;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, $"The action {name} of the downloads failed.");
+            TellFailure();
+        }
+
+        await RefreshAfterActionAsync().ConfigureAwait(true);
+        return done;
+    }
+
+    // Nobody waits for a button: a list that cannot be read now keeps what it shows.
+    private async Task RefreshAfterActionAsync()
+    {
+        try
+        {
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The downloads could not be read.");
+        }
+    }
+
+    private static void TellFailure() => Ui.Service<SnackbarQueue>()?.Show(new SnackbarMessage(Strings.LibActionFailed));
+
     private void OnWifiOnlyChanged() => UiThread.Run(() => WifiOnly = _coordinator.WifiOnly);
 
     private async Task RefreshSafeAsync()
@@ -901,7 +927,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         try
         {
             var version = Interlocked.Increment(ref _readVersion);
-            var jobs = await _coordinator.Store.GetOverviewAsync().ConfigureAwait(false);
+            var jobs = await ReadJobsAsync().ConfigureAwait(false);
             var reviews = _swaps is null ? [] : await _swaps.GetReviewsAsync().ConfigureAwait(false);
             var finds = _marks is null ? [] : await _marks.FindsAsync().ConfigureAwait(false);
             var offers = AlbumQuality is null ? [] : await AlbumQuality.Offers.ListAllAsync().ConfigureAwait(false);

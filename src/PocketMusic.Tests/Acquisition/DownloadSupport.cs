@@ -125,7 +125,23 @@ internal sealed class FakeNetwork : INetworkStatus
 
 internal sealed class FakeBackgroundWork : IBackgroundWork
 {
-    public bool IsDownloadJobPending { get; set; }
+    private bool _pending;
+
+    /// <summary>
+    /// Runs when the coordinator asks for the job of the system, the first thing it does at the start of the app.
+    /// </summary>
+    public Action? Asked { get; set; }
+
+    public bool IsDownloadJobPending
+    {
+        get
+        {
+            Asked?.Invoke();
+            return _pending;
+        }
+        set => _pending = value;
+    }
+
     public DownloadProcessExit PreviousDownloadProcessExit { get; set; }
 
     public ScheduleResult Result { get; set; } = ScheduleResult.Accepted;

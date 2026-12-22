@@ -74,7 +74,7 @@ public class LinkDownloadTests
         var expected = new Dictionary<string, EngineError>
         {
             ["e01"] = EngineError.Unavailable, ["e02"] = EngineError.Protected, ["e03"] = EngineError.AgeRestricted,
-            ["e04"] = EngineError.Blocked, ["bc01"] = EngineError.Unsupported, ["e05"] = EngineError.Unavailable,
+            ["e04"] = EngineError.RegionRestricted, ["bc01"] = EngineError.Unsupported, ["e05"] = EngineError.Unavailable,
             ["bot-check"] = EngineError.Blocked, ["fmt-missing"] = EngineError.FormatUnsupported, ["unsupported2"] = EngineError.Unsupported,
         };
         foreach (var line in File.ReadLines(Fixture("errors.tsv")))

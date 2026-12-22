@@ -18,6 +18,7 @@ public sealed class WishlistSink(WishlistStore store, TimeProvider time) : IWish
     {
         var source = job.Source ?? "YouTubeMusic";
         var id = job.SourceId ?? job.Url ?? job.Title;
-        await store.AddAsync(new WishlistItem(0, source, id, job.Url, job.Title, job.Artist, job.Album, null, time.GetUtcNow())).ConfigureAwait(false);
+        await store.AddAsync(new WishlistItem(0, source, id, job.Url, job.Title, job.Artist, job.Album, job.ExpectedDurationMs, time.GetUtcNow()))
+            .ConfigureAwait(false);
     }
 }

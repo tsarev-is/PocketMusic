@@ -83,24 +83,20 @@ public sealed partial class DownloadJobStore
     }
 
     /// <summary>
-    /// The unfinished upgrades whose permission is no longer the stored one, or every unfinished upgrade of a track.
+    /// The unfinished upgrades whose permission is no longer the stored one.
     /// </summary>
-    /// <param name="trackId">
-    /// The track, or <see langword="null"/> for the upgrades without a valid permission.
-    /// </param>
     /// <returns>
     /// The jobs.
     /// </returns>
-    internal async Task<IReadOnlyList<long>> UpgradesToWithdrawAsync(long? trackId)
+    internal async Task<IReadOnlyList<long>> UpgradesToWithdrawAsync()
     {
         await _writer.Ready.ConfigureAwait(false);
         return await _writer.Database.ReadAsync(c => c.Query(
             """
             SELECT id FROM download_job WHERE swap_kind='upgrade' AND state NOT IN ('imported','failed','cancelled')
-                AND (target_track_id=@track OR @track IS NULL AND NOT EXISTS (
-                    SELECT 1 FROM operation_grant g WHERE g.operation=@op AND g.enabled=1 AND g.grant_epoch=download_job.grant_epoch))
+                AND NOT EXISTS (SELECT 1 FROM operation_grant g WHERE g.operation=@op AND g.enabled=1 AND g.grant_epoch=download_job.grant_epoch)
             ORDER BY id
-            """, r => r.GetInt64(0), ("@track", trackId), ("@op", UpgradeOperation))).ConfigureAwait(false);
+            """, r => r.GetInt64(0), ("@op", UpgradeOperation))).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -169,23 +169,41 @@ public sealed class LinkIntake(DownloadCoordinator downloads, SnackbarQueue mess
             return;
 
         var collected = new List<long>();
+        var failed = 0;
         foreach (var link in supported)
         {
-            if (await downloads.ReceiveLinkAsync(link).ConfigureAwait(false) is { } existing)
-                collected.Add(existing);
+            try
+            {
+                if (await downloads.ReceiveLinkAsync(link).ConfigureAwait(false) is { } existing)
+                    collected.Add(existing);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // One link does not take the others with it.
+                failed++;
+                logger?.LogWarning(ex, "A shared link could not be added to the downloads.");
+            }
         }
+
+        if (failed == supported.Length)
+        {
+            Dispatcher.UIThread.Post(() => messages.Show(new(Strings.LibActionFailed)));
+            return;
+        }
+
+        var missed = failed > 0 ? " · " + Loc.Format(Strings.Wishlist_FailedCount, failed) : "";
         if (collected.Count == 0 && supported.All(link => link.Soulseek is not null) && !downloads.SourceEnabled(Core.Sources.SourceIds.Soulseek))
         {
-            Dispatcher.UIThread.Post(() => messages.Show(new(Strings.Downloads_SoulseekLinkWaits, ActionLabel: Strings.Shell_Settings,
+            Dispatcher.UIThread.Post(() => messages.Show(new(Strings.Downloads_SoulseekLinkWaits + missed, ActionLabel: Strings.Shell_Settings,
                 Action: () => services.GetRequiredService<INavigator>().Open(new Settings.SettingsSoulseekRef()))));
             return;
         }
 
-        var alreadyCollected = collected.Count == supported.Length;
+        var alreadyCollected = collected.Count == supported.Length - failed;
         var tracks = collected.Distinct().ToArray();
         var release = alreadyCollected && tracks.Length == 1
             ? await downloads.Store.ReleaseOfAsync(tracks[0]).ConfigureAwait(false) : null;
-        Dispatcher.UIThread.Post(() => messages.Show(new(alreadyCollected ? DownloadTexts.AlreadyCollected : DownloadTexts.LinkAdded,
+        Dispatcher.UIThread.Post(() => messages.Show(new((alreadyCollected ? DownloadTexts.AlreadyCollected : DownloadTexts.LinkAdded) + missed,
             ActionLabel: DownloadTexts.Open, Action: () =>
             {
                 if (alreadyCollected)

@@ -437,16 +437,15 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
             return BetterCopyStart.Changed;
         }
 
-        // The owner chose this copy over the one still waiting for its peer; an automatic replacement never takes the place of another one.
-        if (automatic is null)
-            await downloads.WithdrawAsync(await albums.OvertakenAsync(album.ReleaseId, choice.Candidate.Ref.Key,
-                copies.Select(copy => copy.TrackId).ToHashSet()).ConfigureAwait(false)).ConfigureAwait(false);
-        else if (await albums.IsOnItsWayAsync(album.ReleaseId).ConfigureAwait(false))
+        // An automatic replacement never takes the place of another one.
+        if (automatic is not null && await albums.IsOnItsWayAsync(album.ReleaseId).ConfigureAwait(false))
             return BetterCopyStart.AlreadyQueued;
         var now = tracks.Now;
         var id = await albums.StartAsync(album.ReleaseId, choice.Candidate.Ref.Key, copies,
             (track, version, request, created, guard) => downloads.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, request, created: created,
-                automatic: automatic?.Grant, guard: guard),
+                automatic: automatic?.Grant, guard: guard,
+                // The owner chose this copy over the one still waiting for its peer.
+                overtaken: automatic is null ? c => AlbumReplacement.Overtaken(c, album.ReleaseId, choice.Candidate.Ref.Key, track) : null),
             (c, job, copy, albumId) =>
             {
                 BetterCopySearch.Remember(c, job, copy.TrackId, copy.Candidate, albumId, now);

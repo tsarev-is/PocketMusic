@@ -62,6 +62,32 @@ public sealed class DiscographyDownloadsTests
         Assert.That((await rig.Work.ChildrenAsync(album.Id)).Select(j => j.State), Has.All.EqualTo(DownloadState.Imported));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RetryingAnAlbumOfTheNightTakesTheWifiRuleSetNow(bool night)
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        var edition = Edition(2);
+        var root = (await rig.Downloads.StartAsync(new(edition.Artist), null, [Prepare(edition, Copy(edition, "first"))], false, false))!.Value;
+        var album = (await rig.Work.ChildrenAsync(root)).Single();
+        await rig.Work.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE download_job SET state='failed', reason='unavailable'");
+            if (night)
+                c.Execute("UPDATE download_job SET origin='recheck', grant_epoch=1");
+        });
+        await rig.Work.Coordinator.SetWifiOnlyAsync(true);
+        rig.RecordingSearch();
+        rig.ChannelPlaylists(Copy(edition, "OLAK5uy_ok"));
+
+        await rig.Downloads.RetryAsync(await rig.Work.JobAsync(album.Id));
+
+        var jobs = (await rig.Work.ChildrenAsync(album.Id)).Append(await rig.Work.JobAsync(album.Id)).ToList();
+        Assert.That(jobs, Has.Count.EqualTo(3));
+        Assert.That(jobs.Select(j => (j.State, j.RunsAtNight, j.WifiOnly)), Is.All.EqualTo((DownloadState.Queued, false, night)),
+            "an album the owner started keeps the rule of its sheet");
+    }
+
     [Test]
     public async Task MissingTrackLookupDoesNotAutomaticallySelectALiveVersion()
     {

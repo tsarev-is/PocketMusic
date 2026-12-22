@@ -116,6 +116,177 @@ public sealed class QualityReplacementTests
     }
 
     [Test]
+    public async Task TheCopyTheOwnerChoseComesBeforeTheAutomaticOne()
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync();
+        var track = await rig.LooseTrackAsync("Сингл");
+        rig.TrackAnswer = (facts, _) => Task.FromResult(AlbumQualityRig.ForTrack(facts, copies: [("YouTubeMusic", "opus", 160)]));
+        await rig.RunAsync();
+        await rig.HashAsync();
+        await rig.Services.QualityReplacement.SetAsync(true);
+        var ran = new List<long>();
+        await Replacements(rig, ran).RunAsync(default);
+        var automatic = ran.Single();
+
+        var chosen = await rig.H.Coordinator.EnqueueReplacementAsync(track, await ReplacementTargetTests.Version(rig.H, track), FileSwapKind.Manual,
+            ReplacementTargetTests.Candidate("chosen"));
+
+        var job = await rig.H.JobAsync(chosen!.Value);
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await rig.H.JobAsync(automatic)).State, Is.EqualTo(DownloadState.Cancelled));
+            Assert.That((job.SourceId, job.AutoReplace, job.RunsAtNight), Is.EqualTo(("chosen", false, false)), "it downloads now");
+        });
+    }
+
+    [Test]
+    public async Task TheCopyTheOwnerChoseComesBeforeAFindOfTheNight()
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync();
+        var track = await rig.LooseTrackAsync("Сингл");
+        await rig.HashAsync();
+        var version = await ReplacementTargetTests.Version(rig.H, track);
+        var find = (await rig.H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("night")))!.Value;
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE download_job SET origin='recheck', grant_epoch=1 WHERE id=@id", ("@id", find)));
+        var remembered = 0L;
+
+        var chosen = await rig.H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("chosen"),
+            created: (_, job) => remembered = job);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await rig.H.JobAsync(find)).State, Is.EqualTo(DownloadState.Cancelled));
+            Assert.That((chosen, (await rig.H.JobAsync(chosen!.Value)).SourceId), Is.EqualTo((remembered, "chosen")));
+        });
+    }
+
+    [Test]
+    public async Task AFindOfTheNightThatWaitsForTheReviewStays()
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync();
+        var track = await rig.LooseTrackAsync("Сингл");
+        await rig.HashAsync();
+        var version = await ReplacementTargetTests.Version(rig.H, track);
+        var find = (await rig.H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("night")))!.Value;
+        await rig.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE download_job SET origin='recheck', grant_epoch=1, state='publishing' WHERE id=@id", ("@id", find));
+            c.Execute("""
+                INSERT INTO file_swap (track_id, kind, state, created_at, expected_file_id, expected_sha256, download_job_id)
+                VALUES (@track, 'manual', 'review', 1, @file, @sha, @job)
+                """, ("@track", track), ("@file", version.FileId), ("@sha", version.Sha256), ("@job", find));
+        });
+
+        Assert.That(await rig.H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("chosen")),
+            Is.EqualTo(find), "the owner decides about it first");
+        Assert.That((await rig.H.JobAsync(find)).State, Is.EqualTo(DownloadState.Publishing));
+    }
+
+    [TestCase("guard")]
+    [TestCase("version")]
+    [TestCase("cancelled")]
+    public async Task ARefusedChoiceOfTheOwnerLeavesTheAutomaticCopy(string refusal)
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync();
+        var track = await rig.LooseTrackAsync("Сингл");
+        rig.TrackAnswer = (facts, _) => Task.FromResult(AlbumQualityRig.ForTrack(facts, copies: [("YouTubeMusic", "opus", 160)]));
+        await rig.RunAsync();
+        await rig.HashAsync();
+        await rig.Services.QualityReplacement.SetAsync(true);
+        var ran = new List<long>();
+        await Replacements(rig, ran).RunAsync(default);
+        var automatic = ran.Single();
+        Directory.CreateDirectory(rig.H.StagingOf(automatic));
+        var version = await ReplacementTargetTests.Version(rig.H, track);
+        if (refusal == "version")
+            version = version with { Sha256 = new string('0', 64) };
+
+        try
+        {
+            Assert.That(await rig.H.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("chosen"),
+                new CancellationToken(refusal == "cancelled"), guard: _ => refusal != "guard"), Is.Null);
+        }
+        catch (OperationCanceledException) when (refusal == "cancelled")
+        {
+        }
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await rig.H.JobAsync(automatic)).RunsAtNight, Is.True);
+            Assert.That((await rig.H.JobAsync(automatic)).IsFinished, Is.False);
+            Assert.That(Directory.Exists(rig.H.StagingOf(automatic)), Is.True, "its bytes stay too");
+        });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AnotherCopyOfAnAlbumTakesThePlaceOfTheFirstOnlyWhenItIsQueued(bool holds)
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync();
+        var release = await rig.AlbumAsync("Группа крови");
+        await rig.HashAsync();
+        var album = (await rig.Copies.ReadAlbumAsync(release))!;
+        var first = AlbumQualityRig.FoundCopy(album, "mp3", 320);
+        Assert.That(await rig.Copies.ReplaceAsync(album, first, first.Choices.Offered.Concat(first.Choices.Others).First()), Is.EqualTo(BetterCopyStart.Queued));
+        var waiting = (await rig.H.Store.GetAllAsync()).Select(job => job.Id).ToList();
+        var second = AlbumQualityRig.FoundCopy(album, "opus", 160, "YouTubeMusic");
+
+        var start = await rig.Copies.ReplaceAsync(album, second, second.Choices.Offered.Concat(second.Choices.Others).First(), holds: _ => holds);
+
+        var states = (await Task.WhenAll(waiting.Select(rig.H.JobAsync))).Select(job => job.State);
+        Assert.That(waiting, Has.Count.EqualTo(3));
+        Assert.That(start == BetterCopyStart.Queued, Is.EqualTo(holds));
+        Assert.That(states, Is.All.EqualTo(holds ? DownloadState.Cancelled : DownloadState.Queued));
+    }
+
+    [Test]
+    public async Task TheCopyTheOwnerChoseComesBeforeATrackOfAnAutomaticAlbumThatIsHereAlready()
+    {
+        await using var rig = await AlbumQualityRig.CreateAsync();
+        var (album, folder, members) = await StagedAlbumAsync(rig);
+        var track = rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM better_copy_job WHERE job_id = @j", ("@j", members[0])));
+
+        var chosen = (await rig.H.Coordinator.EnqueueReplacementAsync(track, await ReplacementTargetTests.Version(rig.H, track), FileSwapKind.Manual,
+            ReplacementTargetTests.Candidate("chosen")))!.Value;
+        await rig.H.Coordinator.PauseAsync(chosen);
+        await rig.Albums.SubmitAsync(album);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(rig.Library.Read(c => c.Query("SELECT state, reason FROM album_replacement", r => (r.GetString(0), r.GetStringOrNull(1)))),
+                Is.EqualTo(new[] { ("cancelled", (string?)FileSwapService.Revoked) }), "whole or not at all");
+            Assert.That((await Task.WhenAll(members.Select(rig.H.JobAsync))).Select(job => (job.IsFinished, job.Reason)),
+                Is.All.EqualTo((true, DownloadReason.TargetRevoked)));
+            Assert.That(Directory.Exists(folder), Is.False);
+            Assert.That((await rig.H.JobAsync(chosen)).State, Is.EqualTo(DownloadState.Paused), "the copy of the owner waits for them");
+            Assert.That((await rig.Offers.ListAsync()).Select(offer => offer.Unavailable), Is.EqualTo(new[] { false }), "the offer stays");
+        });
+    }
+
+    // An album «Заменять автоматически» queued, with the file of its first track in its folder already.
+    private static async Task<(long Album, string Folder, IReadOnlyList<long> Members)> StagedAlbumAsync(AlbumQualityRig rig)
+    {
+        await rig.AlbumAsync("Группа крови");
+        rig.Answer = (album, _) => Task.FromResult(AlbumQualityRig.FoundCopy(album, "mp3", 320));
+        await rig.RunAsync();
+        await rig.HashAsync();
+        await rig.Services.QualityReplacement.SetAsync(true);
+        await rig.Automatic().RunAsync(default);
+        var id = rig.Library.Read(c => c.Scalar<long>("SELECT id FROM album_replacement"));
+        var members = rig.Library.Read(c => c.Query("SELECT job_id FROM better_copy_job WHERE album_id = @a ORDER BY job_id", r => r.GetInt64(0), ("@a", id)));
+        var folder = Path.Combine(rig.H.Safety.Directories.StagingDirectory, "better-copy", "album-" + id);
+        Directory.CreateDirectory(folder);
+        await rig.Library.Writer.ExecuteAsync(c =>
+        {
+            var path = Path.Combine(folder, members[0] + ".mp3");
+            File.WriteAllBytes(path, [1, 2, 3]);
+            c.Execute("UPDATE better_copy_job SET staged_path = @p WHERE job_id = @j", ("@p", path), ("@j", members[0]));
+            c.Execute("UPDATE download_job SET state = 'imported', reason = 'album_waiting' WHERE id = @j", ("@j", members[0]));
+        });
+        return (id, folder, members);
+    }
+
+    [Test]
     public async Task OnlyASureCopyIsReplacedByItself()
     {
         await using var rig = await AlbumQualityRig.CreateAsync();

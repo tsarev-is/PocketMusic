@@ -89,6 +89,14 @@ public sealed partial class DownloadJobStore
             JOIN track_file tf ON tf.track_id=t.id JOIN file f ON f.id=tf.file_id
             WHERE t.state='active' AND (f.publish_state='published'
                 OR f.publish_state='missing' AND (t.hidden_at IS NOT NULL OR al.hidden_at IS NOT NULL))
+            -- What can match at all, found by the indexes: this is asked for every track of an album in the queue.
+            AND t.id IN (
+                SELECT x.id FROM track x WHERE x.release_id IN (
+                    SELECT y.id FROM release y LEFT JOIN release_group z ON z.id=y.release_group_id
+                    WHERE y.source_edition IN (@sourceEdition,@previousEdition) OR y.mbid=@edition OR z.mbid=@group
+                        OR y.mbid IN (SELECT value FROM json_each(@related)) OR y.title_norm=@album)
+                UNION ALL SELECT x.id FROM track x JOIN recording y ON y.id=x.recording_id WHERE y.mbid=@recording
+                UNION ALL SELECT y.track_id FROM provenance x JOIN track_file y ON y.file_id=x.file_id WHERE x.source='download' AND x.source_id=@source)
             AND (al.source_edition IN (@sourceEdition,@previousEdition) AND coalesce(t.disc_no,1)=@disc AND t.track_no=@number AND t.title_norm=@title
                 OR (al.source_edition IS NULL OR @group IS NOT NULL) AND ((@recording IS NOT NULL AND r.mbid=@recording)
                 OR (r.mbid IS NULL AND abs(coalesce(f.duration_ms,r.duration_ms)-@length)<=3000 AND t.title_norm=@title
@@ -173,17 +181,24 @@ public sealed partial class DownloadJobStore
         return changed;
     }
 
-    internal async Task ReplaceDiscographyAlbumAsync(long id, DownloadRequest request, long budget, bool ownerChoseCandidate)
+    internal async Task ReplaceDiscographyAlbumAsync(long id, DownloadRequest request, long budget, bool ownerChoseCandidate, bool wifiOnly)
     {
         var changed = await _writer.ExecuteAsync(c =>
         {
-            // «Повторить» and another copy are presses of the owner: an album of the nightly recheck goes on in the ordinary queue.
-            TakeOver(c, id);
             if (Load(c, id) is not { Kind: DownloadKind.Album, Discography: not null } album ||
                 album.State is not (DownloadState.Failed or DownloadState.WaitingForUser or DownloadState.Cancelled) ||
                 Children(c, id).Any(c => DownloadStateMachine.IsActive(c.State)))
                 return false;
-            var old = album.Discography.EstimatedBytes;
+            // «Повторить» and another copy are presses of the owner: an album of the nightly recheck goes on in the ordinary queue, with the
+            // Wi-Fi rule set now. An album the owner started keeps the rule of its sheet.
+            if (TakeOver(c, id).Count > 0)
+            {
+                SetWifiOnly(c, Tree(c, id).Select(job => job.Id), wifiOnly);
+                album = Load(c, id)!;
+                request = request with { WifiOnly = wifiOnly, Children = request.Children?.Select(child => child with { WifiOnly = wifiOnly }).ToList() };
+            }
+
+            var old = album.Discography!.EstimatedBytes;
             var retained = Children(c, id).Where(c => c.State == DownloadState.Imported && c.Reason != DownloadReason.AlreadyInCollection)
                 .Sum(c => Math.Max(c.BytesDone, c.ExpectedSize ?? 0));
             var expected = retained + (request.Item.Discography?.EstimatedBytes ?? 0);

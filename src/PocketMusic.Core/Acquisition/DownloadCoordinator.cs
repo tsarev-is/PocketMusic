@@ -34,6 +34,8 @@ public sealed class DownloadCoordinator
     private readonly ILogger<DownloadCoordinator> _logger;
     private readonly Lock _gate = new();
     private Task? _reconciled;
+    // The jobs the owner stopped with the last process, kept until every one of them is written: the first write takes the evidence away.
+    private List<long>? _stoppedByOwner;
     private Task? _wifiRule;
 
     /// <summary>
@@ -87,6 +89,8 @@ public sealed class DownloadCoordinator
         _sources = services ?? new(settings);
         _soulseek = soulseek;
         _logger = logger;
+        // The job without a network leaves a track to the ordinary one when its cached copy could not be taken.
+        runner.LeftToNetwork = () => ScheduleAsync();
         foreach (var key in OldWifiOnlyKeys.Where(k => settings.Get(k) == "on"))
         {
             settings.Set(WifiOnlyKey, "on");
@@ -140,7 +144,7 @@ public sealed class DownloadCoordinator
     private async Task SetSourceAsync(Metadata.Outbound.OutboundProvider provider, bool enabled)
     {
         _sources.SetEnabled(provider, enabled);
-        var jobs = (await _store.GetAllAsync().ConfigureAwait(false))
+        var jobs = (await _store.GetQueueAsync().ConfigureAwait(false))
             .Where(j => j.IsWorkItem && provider switch
             {
                 Metadata.Outbound.OutboundProvider.Bandcamp => j.Source == SourceIds.Bandcamp,
@@ -173,7 +177,11 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task<long> EnqueueAsync(DownloadRequest request, bool automatic = false)
     {
-        var (id, _) = await _store.EnqueueAsync(await WithPreferencesAsync(request).ConfigureAwait(false)).ConfigureAwait(false);
+        var prepared = await WithPreferencesAsync(request).ConfigureAwait(false);
+        var (id, created) = await _store.EnqueueAsync(prepared).ConfigureAwait(false);
+        // The nightly check may have found this copy already: the press of the owner does not wait for the night.
+        if (!created && !automatic)
+            await TakeOverAsync(id, prepared.WifiOnly).ConfigureAwait(false);
         await _runner.StageCachedAsync(id).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
         // An album or a discography was confirmed on a sheet that has its own switch of the Wi-Fi rule.
@@ -233,7 +241,10 @@ public sealed class DownloadCoordinator
 
     internal async Task<long> EnqueueWishlistAsync(DownloadRequest request, long wishlistId)
     {
-        var id = await _store.EnqueueWishlistAsync(await WithPreferencesAsync(request).ConfigureAwait(false), wishlistId).ConfigureAwait(false);
+        var prepared = await WithPreferencesAsync(request).ConfigureAwait(false);
+        var id = await _store.EnqueueWishlistAsync(prepared, wishlistId).ConfigureAwait(false);
+        await TakeOverAsync(id, prepared.WifiOnly).ConfigureAwait(false);
+        await _runner.StageCachedAsync(id).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
         return id;
     }
@@ -280,24 +291,30 @@ public sealed class DownloadCoordinator
     /// <param name="guard">
     /// What the decision still needs, asked in the transaction that would create the job: nothing is queued when it fails.
     /// </param>
+    /// <param name="overtaken">
+    /// Names further jobs the copy takes the place of, asked in that transaction after every check: they stop with it.
+    /// </param>
     /// <returns>
     /// The job, or <see langword="null"/> when the track or its primary file changed since the decision, or the guard failed: nothing is
     /// downloaded.
     /// </returns>
     public async Task<long?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind, DownloadRequest request,
         CancellationToken token = default, Action<Microsoft.Data.Sqlite.SqliteConnection, long>? created = null, long? automatic = null,
-        Func<Microsoft.Data.Sqlite.SqliteConnection, bool>? guard = null)
+        Func<Microsoft.Data.Sqlite.SqliteConnection, bool>? guard = null,
+        Func<Microsoft.Data.Sqlite.SqliteConnection, IReadOnlyList<long>>? overtaken = null)
     {
-        // The copy the owner chose comes first: an upgrade of the same track that is still on its way stops.
-        await WithdrawAsync(await _store.UpgradesToWithdrawAsync(trackId).ConfigureAwait(false)).ConfigureAwait(false);
         // A copy of «Заменять автоматически» carries its permission and waits for the background work, which runs it.
         var mark = automatic is null ? created : (c, job) =>
         {
             DownloadJobStore.MarkAutoReplace(c, job);
             created?.Invoke(c, job);
         };
+        // The copy the owner chose comes first: an upgrade of the same track that is still on its way stops, and so does a copy that would
+        // wait for the night in its place («Заменять автоматически», a find of the nightly recheck).
+        var retired = new List<DownloadJob>();
         var queued = await _store.EnqueueReplacementAsync(trackId, expected, kind, await WithPreferencesAsync(request).ConfigureAwait(false), mark, token,
-            automatic, DownloadJobStore.AutoReplaceOperation, guard).ConfigureAwait(false);
+            automatic, DownloadJobStore.AutoReplaceOperation, guard, retired, overtaken).ConfigureAwait(false);
+        await LetGoAsync(retired).ConfigureAwait(false);
         if (queued is { Created: true } && automatic is null)
             await ScheduleAsync().ConfigureAwait(false);
         return queued?.Id;
@@ -338,7 +355,7 @@ public sealed class DownloadCoordinator
     /// How many stopped.
     /// </returns>
     internal async Task<int> WithdrawUpgradesAsync() =>
-        await WithdrawAsync(await _store.UpgradesToWithdrawAsync(null).ConfigureAwait(false)).ConfigureAwait(false);
+        await WithdrawAsync(await _store.UpgradesToWithdrawAsync().ConfigureAwait(false)).ConfigureAwait(false);
 
     /// <summary>
     /// Stops one upgrade and deletes its staged bytes.
@@ -440,14 +457,35 @@ public sealed class DownloadCoordinator
         await ScheduleAsync().ConfigureAwait(false);
     }
 
-    // A press of the owner on a nightly find makes it an ordinary download, with the network rule of the owner's downloads.
-    private async Task TakeOverAsync(long id)
+    // A press of the owner on a nightly find makes it an ordinary download, with the network rule of the press or of the owner's downloads.
+    private async Task TakeOverAsync(long id, bool? wifiOnly = null)
     {
         // The check of the start judges the queue of the owner as the last process left it: what is taken over now is not a part of it.
         await ReconcileAtStartAsync().ConfigureAwait(false);
-        foreach (var job in await _store.TakeOverAsync(id).ConfigureAwait(false))
-            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = WifiOnly }, notify: false).ConfigureAwait(false);
+        // A file a killed process left may be in the collection already: its journal is asked first.
+        await _runner.RecoverRecheckAsync(id).ConfigureAwait(false);
+        var taken = await _store.TakeOverAsync(id, wifiOnly ?? WifiOnly, GoesOn).ConfigureAwait(false);
+        // The nightly pass lets go of what it downloads for the work of the owner; only then the job is in the queue and can be scheduled.
+        await _runner.GiveWayAsync(taken.Select(j => j.Id).ToList()).ConfigureAwait(false);
     }
+
+    // How a job taken over from the nightly pass goes on: one its process works on is left to it.
+    private DownloadTrigger? GoesOn(DownloadJob job) => job.State switch
+    {
+        DownloadState.WaitingForNetwork => DownloadTrigger.NetworkBack,
+        DownloadState.WaitingForUser when IsCauseGone(job) => DownloadTrigger.Unblock,
+        _ when DownloadStateMachine.IsActive(job.State) && job.StagedFile is null && !_runner.IsBusy(job.Id) => DownloadTrigger.Recover,
+        _ => null,
+    };
+
+    // Whether what a job waits for the owner with is over without them.
+    private bool IsCauseGone(DownloadJob job) => job.Reason switch
+    {
+        DownloadReason.FileAccessRequired => _storage.HasCollectionAccess,
+        DownloadReason.LowSpace => HasSpaceFor(job),
+        DownloadReason.SourceDisabled => SourceEnabled(job.Source),
+        _ => false,
+    };
 
     // Stops replacement candidates; the reason they end with is «Замена отозвана» unless the caller names why (its source was switched off).
     internal async Task<int> WithdrawAsync(IReadOnlyList<long> ids, DownloadReason reason = DownloadReason.TargetRevoked)
@@ -458,10 +496,18 @@ public sealed class DownloadCoordinator
             if (await _store.CancelReplacementAsync(id, reason, check: false).ConfigureAwait(false) is { } job)
                 cancelled.Add(job);
         }
+        await LetGoAsync(cancelled).ConfigureAwait(false);
+        return cancelled.Count;
+    }
+
+    // The processes of the cancelled candidates end, then their staged bytes go.
+    private async Task LetGoAsync(IReadOnlyList<DownloadJob> cancelled)
+    {
+        if (cancelled.Count == 0)
+            return;
         await _runner.ReleaseAsync(cancelled.Select(j => j.Id).ToList()).ConfigureAwait(false);
         foreach (var job in cancelled)
             DeleteQuietly(job.StagingPath ?? DownloadStaging.Of(_directories.StagingDirectory, job.Id));
-        return cancelled.Count;
     }
 
     private async Task<DownloadRequest> WithPreferencesAsync(DownloadRequest request)
@@ -498,6 +544,13 @@ public sealed class DownloadCoordinator
             return own;
         await WifiRuleAsync().ConfigureAwait(false);
         var (id, track) = await _store.ReceiveLinkAsync(link.Request(YouTubeEnabled, SoundCloudEnabled) with { WifiOnly = WifiOnly }).ConfigureAwait(false);
+        // As in EnqueueAsync: the copy may wait for the night.
+        if (id is { } found)
+        {
+            await TakeOverAsync(found).ConfigureAwait(false);
+            await _runner.StageCachedAsync(found).ConfigureAwait(false);
+        }
+
         if (track is null && link.Soulseek is not null && _soulseek?.CanUse == false)
             // The job says what it waits for and goes on after «Soulseek» is on and signed in.
             await RefreshSoulseekJobsAsync().ConfigureAwait(false);
@@ -550,7 +603,7 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task PauseAllAsync()
     {
-        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        var jobs = await _store.GetQueueAsync().ConfigureAwait(false);
         var changed = await _store.ApplyManyAsync(
             jobs.Where(j => j.IsWorkItem && DownloadStateMachine.IsUnfinished(j.State) && j.State != DownloadState.Paused).Select(j => j.Id),
             DownloadTrigger.Pause).ConfigureAwait(false);
@@ -651,11 +704,11 @@ public sealed class DownloadCoordinator
             return;
         }
 
+        await TakeOverAsync(id).ConfigureAwait(false);
         if (job.IsWorkItem)
         {
             // «Повторить» after «Проверка прервалась» is the owner's consent to decode the kept file again.
             if (job is { Reason: DownloadReason.CheckInterrupted, StagedFile: { } staged }) _decodes?.Release(staged);
-            await TakeOverAsync(id).ConfigureAwait(false);
             await _store.ApplyAsync(id, DownloadTrigger.Retry).ConfigureAwait(false);
         }
         else
@@ -718,7 +771,7 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task SignedInAsync(string source)
     {
-        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        var jobs = await _store.GetQueueAsync().ConfigureAwait(false);
         await _store.ApplyManyAsync(
             jobs.Where(j => j.IsWorkItem && j.State == DownloadState.WaitingForUser && j.Reason == DownloadReason.SignInRequired
                 && string.Equals(j.Source, source, StringComparison.Ordinal)).Select(j => j.Id),
@@ -748,13 +801,10 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task AllowMobileAsync(long id)
     {
-        await TakeOverAsync(id).ConfigureAwait(false);
+        await TakeOverAsync(id, wifiOnly: false).ConfigureAwait(false);
         // A download of a subscription runs on Wi-Fi only: no tap moves it to the mobile network.
         var tree = (await TreeAsync(id).ConfigureAwait(false)).Where(j => j.Discography?.Subscription != true).ToList();
-        foreach (var job in tree)
-        {
-            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = false }, notify: false).ConfigureAwait(false);
-        }
+        await _store.SetWifiOnlyAsync(tree.Select(j => j.Id), false).ConfigureAwait(false);
 
         await _store.ApplyManyAsync(tree.Where(j => j.State == DownloadState.WaitingForNetwork).Select(j => j.Id), DownloadTrigger.NetworkBack)
             .ConfigureAwait(false);
@@ -762,7 +812,8 @@ public sealed class DownloadCoordinator
     }
 
     /// <summary>
-    /// Switches «Только по Wi-Fi»: on a mobile network the running downloads stop and wait with «Ждёт Wi-Fi».
+    /// Switches «Только по Wi-Fi»: on a mobile network the running downloads stop and wait with «Ждёт Wi-Fi». When the rule cannot be written
+    /// for the downloads, the switch goes back: it says what holds.
     /// </summary>
     /// <param name="on">
     /// The new value.
@@ -773,9 +824,25 @@ public sealed class DownloadCoordinator
     public async Task SetWifiOnlyAsync(bool on)
     {
         await WifiRuleAsync().ConfigureAwait(false);
-        _settings.Set(WifiOnlyKey, on ? "on" : "off");
-        WifiOnlyChanged?.Invoke();
-        await RefreshWifiAsync().ConfigureAwait(false);
+        var before = WifiOnly;
+        SetRule(on);
+        try
+        {
+            await RefreshWifiAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            SetRule(before);
+            throw;
+        }
+
+        await ScheduleAsync().ConfigureAwait(false);
+
+        void SetRule(bool value)
+        {
+            _settings.Set(WifiOnlyKey, value ? "on" : "off");
+            WifiOnlyChanged?.Invoke();
+        }
     }
 
     private const string SoundCloudSource = "SoundCloud";
@@ -817,7 +884,7 @@ public sealed class DownloadCoordinator
     {
         if (_soulseek is null)
             return;
-        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j.IsWorkItem && j.Source == SourceIds.Soulseek
+        var jobs = (await _store.GetQueueAsync().ConfigureAwait(false)).Where(j => j.IsWorkItem && j.Source == SourceIds.Soulseek
             && j.StagedFile is null).ToList();
         var waiting = !_soulseek.Preferences.Enabled ? DownloadReason.SourceDisabled :
             !_soulseek.SignedIn ? DownloadReason.SignInRequired : DownloadReason.None;
@@ -846,25 +913,8 @@ public sealed class DownloadCoordinator
 
     private async Task RefreshWifiAsync()
     {
-        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => DownloadStateMachine.IsUnfinished(j.State)).ToList();
-        bool RequiresWifi(DownloadJob job) => job.Discography?.Subscription == true || WifiOnly;
-        foreach (var job in jobs)
-        {
-            await _store.UpdateAsync(job.Id, j => j with { WifiOnly = RequiresWifi(j) }, notify: false).ConfigureAwait(false);
-        }
-
-        if (!_network.IsUnmetered)
-        {
-            var waiting = await _store.ApplyManyAsync(
-                jobs.Where(j => RequiresWifi(j) && j.IsWorkItem && j.StagedFile is null
-                    && j.State is DownloadState.Queued or DownloadState.Resolving or DownloadState.Downloading).Select(j => j.Id),
-                DownloadTrigger.WaitForNetwork, _network.IsConnected ? DownloadReason.WifiRequired : DownloadReason.NoNetwork).ConfigureAwait(false);
-            _runner.Replan(waiting.Select(j => j.Id).ToList());
-        }
-        await _store.ApplyManyAsync(jobs.Where(j => !RequiresWifi(j) && j.Reason == DownloadReason.WifiRequired).Select(j => j.Id),
-            DownloadTrigger.NetworkBack).ConfigureAwait(false);
-
-        await ScheduleAsync().ConfigureAwait(false);
+        var blocker = _network.IsUnmetered ? DownloadReason.None : _network.IsConnected ? DownloadReason.WifiRequired : DownloadReason.NoNetwork;
+        _runner.Replan(await _store.FollowWifiRuleAsync(WifiOnly, blocker).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -875,7 +925,7 @@ public sealed class DownloadCoordinator
     /// </returns>
     public async Task StartAgainAsync()
     {
-        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        var jobs = await _store.GetQueueAsync().ConfigureAwait(false);
         await _store.ApplyManyAsync(jobs.Where(j => j.Reason == DownloadReason.ScheduleRefused).Select(j => j.Id), DownloadTrigger.Unblock)
             .ConfigureAwait(false);
         await ScheduleAsync(force: true).ConfigureAwait(false);
@@ -946,22 +996,16 @@ public sealed class DownloadCoordinator
     {
         await ReconcileAtStartAsync().ConfigureAwait(false);
         await SettleReviewsAsync().ConfigureAwait(false);
-        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        var jobs = await _store.GetQueueAsync().ConfigureAwait(false);
         var unblock = new List<long>();
         var albums = jobs.Where(j => j.Kind == DownloadKind.Album).ToDictionary(j => j.Id);
         var unfinished = jobs.Where(j => j.IsWorkItem && j.ParentId is not null && !j.IsFinished).ToLookup(j => j.ParentId!.Value);
         foreach (var job in jobs.Where(j => j.IsWorkItem && j.State == DownloadState.WaitingForUser))
         {
-            var free = job.Reason switch
-            {
-                DownloadReason.FileAccessRequired => _storage.HasCollectionAccess,
-                // The tracks of an album of a subscription go on together, when the space of the whole album is there.
-                DownloadReason.LowSpace when job.ParentId is { } parent && albums.GetValueOrDefault(parent) is { Discography.Subscription: true } =>
-                    HasSpaceFor(unfinished[parent].Sum(SpacePolicy.ExpectedSize)),
-                DownloadReason.LowSpace => HasSpaceFor(job),
-                DownloadReason.SourceDisabled => SourceEnabled(job.Source),
-                _ => false,
-            };
+            // The tracks of an album of a subscription go on together, when the space of the whole album is there.
+            var free = job is { Reason: DownloadReason.LowSpace, ParentId: { } parent } && albums.GetValueOrDefault(parent) is { Discography.Subscription: true }
+                ? HasSpaceFor(unfinished[parent].Sum(SpacePolicy.ExpectedSize))
+                : IsCauseGone(job);
             if (free)
             {
                 unblock.Add(job.Id);
@@ -989,7 +1033,8 @@ public sealed class DownloadCoordinator
         // for the queue and make an interrupted download look like one the system restarts (no banner, no consent).
         lock (_gate)
         {
-            return _reconciled ??= ReconcileOnceAsync();
+            // One that failed (the database was busy, the disk full) is made again: with it kept, nothing would start until the app is closed.
+            return _reconciled = _reconciled is null or { IsFaulted: true } or { IsCanceled: true } ? ReconcileOnceAsync() : _reconciled;
         }
     }
 
@@ -999,7 +1044,7 @@ public sealed class DownloadCoordinator
     private async Task CancelStaleReplacementsAsync()
     {
         var cancelled = new List<DownloadJob>();
-        foreach (var job in (await _store.GetAllAsync().ConfigureAwait(false))
+        foreach (var job in (await _store.GetQueueAsync().ConfigureAwait(false))
             .Where(j => j.IsReplacement && !j.IsFinished && !DownloadStateMachine.IsActive(j.State)))
         {
             var reason = DownloadJobStore.ReasonOf(await _store.GetTargetStateAsync(job).ConfigureAwait(false));
@@ -1045,10 +1090,16 @@ public sealed class DownloadCoordinator
             return;
         }
 
-        await CancelStaleReplacementsAsync().ConfigureAwait(false);
         var pending = _work.IsDownloadJobPending;
+        if (_stoppedByOwner is not null)
+        {
+            await PauseStoppedAsync(pending).ConfigureAwait(false);
+            return;
+        }
+
+        await CancelStaleReplacementsAsync().ConfigureAwait(false);
         // A find of the nightly recheck is brought back by its next pass.
-        var jobs = (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => j is { IsWorkItem: true, RunsAtNight: false }).ToList();
+        var jobs = (await _store.GetQueueAsync().ConfigureAwait(false)).Where(j => j is { IsWorkItem: true, RunsAtNight: false }).ToList();
         var working = jobs.Where(j => DownloadStateMachine.IsActive(j.State)).ToList();
         var exit = _work.PreviousDownloadProcessExit;
         if (exit == DownloadProcessExit.Interrupted || pending && exit != DownloadProcessExit.OwnerStopped)
@@ -1062,16 +1113,23 @@ public sealed class DownloadCoordinator
         if (stoppedByOwner)
         {
             _logger.LogInformation("The download job was stopped by the owner: {Count} active jobs wait for Continue.", working.Count);
-            if (!await _runner.RecoverIfIdleAsync(working, DownloadTrigger.UserStop).ConfigureAwait(false))
-            {
-                return;
-            }
+            _stoppedByOwner = [.. working.Concat(jobs.Where(j => j.State is DownloadState.Queued or DownloadState.WaitingForNetwork)).Select(j => j.Id)];
+            await PauseStoppedAsync(pending).ConfigureAwait(false);
+        }
+    }
 
-            await _store.ApplyManyAsync(jobs.Where(j => j.State is DownloadState.Queued or DownloadState.WaitingForNetwork).Select(j => j.Id),
-                DownloadTrigger.UserStop).ConfigureAwait(false);
+    // Writes the stop of the owner for the jobs it was read from; made again from the start when a write failed.
+    private async Task PauseStoppedAsync(bool pending)
+    {
+        var jobs = await _store.GetByIdsAsync(_stoppedByOwner!).ConfigureAwait(false);
+        if (await _runner.RecoverIfIdleAsync([.. jobs.Values.Where(j => DownloadStateMachine.IsActive(j.State))], DownloadTrigger.UserStop).ConfigureAwait(false))
+        {
+            await _store.ApplyManyAsync(_stoppedByOwner!, DownloadTrigger.UserStop).ConfigureAwait(false);
             if (pending)
                 _work.CancelDownloads();
         }
+
+        _stoppedByOwner = null;
     }
 
     /// <summary>
@@ -1156,7 +1214,7 @@ public sealed class DownloadCoordinator
 
     // The jobs the executor of the downloads runs: the finds of the nightly recheck have a job of the system of their own.
     private async Task<IReadOnlyList<DownloadJob>> QueueAsync() =>
-        (await _store.GetAllAsync().ConfigureAwait(false)).Where(j => !j.RunsAtNight).ToList();
+        (await _store.GetQueueAsync().ConfigureAwait(false)).Where(j => !j.RunsAtNight).ToList();
 
     private static bool IsSubscription(DownloadJob job) => job.Discography?.Subscription == true;
 
@@ -1185,24 +1243,15 @@ public sealed class DownloadCoordinator
 
     private async Task ResumeWhereAsync(Func<DownloadJob, bool> filter)
     {
-        var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+        var jobs = await _store.GetQueueAsync().ConfigureAwait(false);
         await _store.ApplyManyAsync(jobs.Where(j => j.IsWorkItem && j.State == DownloadState.Paused && filter(j)).Select(j => j.Id),
             DownloadTrigger.Resume).ConfigureAwait(false);
         await ScheduleAsync().ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<DownloadJob>> TreeAsync(long id)
-    {
-        var all = await _store.GetAllAsync().ConfigureAwait(false);
-        var children = all.Where(j => j.ParentId is not null).ToLookup(j => j.ParentId!.Value);
-        var result = all.Where(j => j.Id == id).ToList();
-        for (var i = 0; i < result.Count; i++)
-        {
-            result.AddRange(children[result[i].Id]);
-        }
-
-        return result;
-    }
+    // A job with everything below it, as the owner sees it: the upgrades and the automatic replacements have no buttons.
+    private async Task<IReadOnlyList<DownloadJob>> TreeAsync(long id) =>
+        (await _store.GetTreeAsync(id).ConfigureAwait(false)).Where(j => j is { IsUpgrade: false, AutoReplace: false, Superseded: false }).ToList();
 
     private void DeleteQuietly(string folder)
     {

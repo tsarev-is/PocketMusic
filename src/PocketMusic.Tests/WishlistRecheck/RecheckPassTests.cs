@@ -306,6 +306,188 @@ public sealed class RecheckPassTests
         Assert.That((job.State, job.FromRecheck, job.RunsAtNight), Is.EqualTo((DownloadState.Imported, true, false)));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task DownloadingTheSameCopyByHandDoesNotWaitForTheNight(bool automatic)
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        await rig.WishAsync("One");
+        rig.Answers(titles: "One");
+        rig.H.Files.Free = _ => 1000;
+        await rig.RunAsync();
+        var find = (await rig.JobAsync("One"))!;
+        Assert.That(find.RunsAtNight, Is.True);
+        rig.H.Files.Free = _ => 2_000_000_000;
+
+        // «Скачать» on the same copy in the search; what the app queues by itself takes nothing over.
+        var request = new DownloadRequest(find.Kind, new DownloadItem(find.Source!, find.SourceId, find.Url, find.Title, find.Artist, find.Album));
+        Assert.That(await rig.H.Coordinator.EnqueueAsync(request, automatic: automatic), Is.EqualTo(find.Id), "the same copy has one job");
+
+        Assert.That((await rig.H.JobAsync(find.Id)).RunsAtNight, Is.EqualTo(automatic));
+        if (automatic)
+            return;
+        // The space is there again: the press alone is enough.
+        Assert.That(rig.H.Work.Scheduled, Is.Not.Empty);
+        await rig.H.RunAsync();
+        Assert.That((await rig.H.JobAsync(find.Id)).State, Is.EqualTo(DownloadState.Imported));
+    }
+
+    [Test]
+    public async Task ThePressOnANightlyAlbumKeepsTheWifiRuleOfItsSheet()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        var album = DownloadHarness.Album("list", "Album", "One", "Two");
+        var (root, _) = await rig.H.Store.EnqueueAsync(album);
+        await NightlyAsync(rig, root);
+        rig.H.Network.IsUnmetered = false;
+
+        await rig.H.Coordinator.EnqueueAsync(album with { WifiOnly = true });
+
+        Assert.That((await rig.H.Store.GetAllAsync()).Select(j => (j.RunsAtNight, j.WifiOnly)), Is.All.EqualTo((false, true)));
+        await rig.H.RunAsync();
+        Assert.That(rig.H.Engine.Units, Is.Empty, "the phone is on a mobile network");
+    }
+
+    [Test]
+    public async Task ATakeoverThatCannotBeWrittenChangesNothing()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        var id = await rig.H.EnqueueTrackAsync("one", "One");
+        await NightlyAsync(rig, id);
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute(
+            "CREATE TEMP TRIGGER full BEFORE UPDATE OF wifi_only ON download_job BEGIN SELECT RAISE(ABORT, 'full'); END"));
+        var request = new DownloadRequest(DownloadKind.Track, DownloadHarness.Item("one", "One"), WifiOnly: true);
+
+        Assert.That(() => rig.H.Coordinator.EnqueueAsync(request), Throws.InstanceOf<Microsoft.Data.Sqlite.SqliteException>());
+
+        var job = await rig.H.JobAsync(id);
+        Assert.That((job.RunsAtNight, job.WifiOnly), Is.EqualTo((true, false)), "no executor may take it without its Wi-Fi rule");
+    }
+
+    [Test]
+    public async Task ThePressOnANightlyDownloadAKilledProcessLeftStartsItAgain()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        var id = await rig.H.EnqueueTrackAsync("one", "One");
+        await NightlyAsync(rig, id);
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE download_job SET state='downloading' WHERE id=@id", ("@id", id)));
+
+        await rig.H.Coordinator.EnqueueAsync(new DownloadRequest(DownloadKind.Track, DownloadHarness.Item("one", "One")));
+
+        Assert.That((await rig.H.JobAsync(id)).State, Is.EqualTo(DownloadState.Queued));
+        Assert.That(rig.H.Work.Scheduled, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ThePressOnANightlyFileAKilledProcessLeftKeepsTheFile()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        var id = await rig.H.EnqueueTrackAsync("one", "One");
+        rig.H.Verifier.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = rig.H.Runner.RunAsync();
+        await DownloadHarness.WaitUntilAsync(() => rig.H.Verifier.Entered, "the check");
+        rig.H.Runner.RequestStop(StopCause.System);
+        rig.H.Verifier.Gate.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+        await NightlyAsync(rig, id);
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE download_job SET state='verifying' WHERE id=@id AND staged_file IS NOT NULL", ("@id", id)));
+        Assert.That((await rig.H.JobAsync(id)).State, Is.EqualTo(DownloadState.Verifying));
+
+        await rig.H.Coordinator.EnqueueAsync(new DownloadRequest(DownloadKind.Track, DownloadHarness.Item("one", "One")));
+
+        Assert.That(rig.H.Work.Scheduled, Has.Count.EqualTo(1));
+        await rig.H.RunAsync();
+        Assert.That((await rig.H.JobAsync(id)).State, Is.EqualTo(DownloadState.Imported));
+        Assert.That(rig.H.Engine.Units, Has.Count.EqualTo(1), "nothing is downloaded again");
+    }
+
+    [Test]
+    public async Task ThePressDuringTheNightlyDownloadOfTheTrackTakesItToTheQueue()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        await rig.WishAsync("One");
+        rig.Answers(titles: "One");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.H.Engine.Scripts.Enqueue(DownloadHarness.Endless("251", () => started.TrySetResult()));
+        var pass = rig.RunAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        var id = (await rig.JobAsync("One"))!.Id;
+
+        await rig.H.Coordinator.ContinueNowAsync(id);
+
+        var job = await rig.H.JobAsync(id);
+        Assert.That((job.State, job.RunsAtNight), Is.EqualTo((DownloadState.Queued, false)));
+        Assert.That(rig.H.Work.Scheduled, Has.Count.EqualTo(1), "the pass let it go before the system was asked");
+        await rig.H.RunAsync();
+        Assert.That((await rig.H.JobAsync(id)).State, Is.EqualTo(DownloadState.Imported));
+        rig.Playing.Play(1);
+        rig.Time.Advance(UpgradeSteps.Tick);
+        await pass;
+    }
+
+    [Test]
+    public async Task AnExecutorThatWaitsForTheNetworkOfAnotherTrackTakesThePressedOne()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        var find = await rig.H.EnqueueTrackAsync("one", "One");
+        await NightlyAsync(rig, find);
+        await rig.H.EnqueueTrackAsync("wifi", "Waits for Wi-Fi", wifiOnly: true);
+        rig.H.Network.IsUnmetered = false;
+        var run = rig.H.Runner.RunAsync();
+        await DownloadHarness.WaitUntilAsync(() => rig.H.Runner.IsIdle, "the executor to wait");
+        await Task.Delay(100);
+
+        await rig.H.Coordinator.ContinueNowAsync(find);
+
+        await rig.H.WaitForStateAsync(find, DownloadState.Imported);
+        rig.H.Runner.RequestStop(StopCause.System);
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Test]
+    public async Task ARecordingBlockedInTheCountryDoesNotStopItsSource()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        await rig.WishAsync("One");
+        await rig.WishAsync("Two");
+        rig.Answers(titles: ["One", "Two"]);
+        rig.H.Engine.Scripts.Enqueue((unit, _, _) => Refused(unit));
+
+        await rig.RunAsync();
+
+        var jobs = await rig.H.Store.GetAllAsync();
+        Assert.That(jobs.Select(j => (j.State, j.Reason)), Is.EquivalentTo(new[]
+        {
+            (DownloadState.Failed, DownloadReason.RegionRestricted), (DownloadState.Imported, DownloadReason.None),
+        }));
+
+        static async IAsyncEnumerable<EngineEvent> Refused(DownloadUnit unit)
+        {
+            await Task.Yield();
+            yield return YtDlpProtocol.Parse($"ERROR: [youtube] {unit.Tracks[0].SourceId}: Video unavailable. The uploader has blocked it in your country on copyright grounds",
+                stderr: true)!;
+        }
+    }
+
+    // The job as the nightly pass would have queued it.
+    private static Task NightlyAsync(RecheckRig rig, long root) => rig.Library.Writer.ExecuteAsync(c => c.Execute(
+        "UPDATE download_job SET origin='recheck', grant_epoch=1 WHERE id=@id OR parent_id=@id", ("@id", root)));
+
+    [Test]
+    public async Task ALinkToACopyThatWaitsForTheNightIsDownloadedNow()
+    {
+        await using var rig = await RecheckRig.CreateAsync();
+        var link = DownloadLinks.Parse("https://artist.bandcamp.com/track/one#pocketmusic=12.101.103")!;
+        await rig.H.Coordinator.ReceiveLinkAsync(link);
+        var find = (await rig.H.Store.GetAllAsync()).Single().Id;
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE download_job SET origin='recheck', grant_epoch=1 WHERE id=@id", ("@id", find)));
+        Assert.That((await rig.H.JobAsync(find)).RunsAtNight, Is.True);
+
+        await rig.H.Coordinator.ReceiveLinkAsync(link);
+
+        Assert.That((await rig.H.Store.GetAllAsync()).Single().RunsAtNight, Is.False);
+    }
+
     [Test]
     public async Task ThePassWaitsForTheDownloadsOfTheOwner()
     {

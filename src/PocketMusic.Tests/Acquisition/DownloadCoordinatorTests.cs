@@ -1,4 +1,5 @@
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 
 namespace PocketMusic.Tests.Acquisition;
@@ -395,6 +396,29 @@ public sealed class DownloadCoordinatorTests
             Assert.That(resumed.Where(j => j.Kind == DownloadKind.Track).Select(j => j.State), Is.All.EqualTo(DownloadState.Queued));
             Assert.That(resumed.Single(j => j.Id == single).StopKind, Is.EqualTo(StopKind.None));
         });
+    }
+
+    [Test]
+    public async Task WifiOnlyThatCouldNotBeWrittenForTheDownloadsGoesBack()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var first = await h.EnqueueTrackAsync("v1", "Кукушка");
+        var second = await h.EnqueueTrackAsync("v2", "Звезда");
+        h.Network.IsUnmetered = false;
+        // The rule can be written, the wait of the second download cannot.
+        await h.Library.Writer.ExecuteAsync(c => c.Execute(
+            $"CREATE TEMP TRIGGER full BEFORE UPDATE OF state ON download_job WHEN new.id={second} BEGIN SELECT RAISE(ABORT, 'full'); END"));
+        var told = new List<bool>();
+        h.Coordinator.WifiOnlyChanged += () => told.Add(h.Coordinator.WifiOnly);
+
+        Assert.That(() => h.Coordinator.SetWifiOnlyAsync(true), Throws.InstanceOf<Microsoft.Data.Sqlite.SqliteException>());
+
+        Assert.That((h.Coordinator.WifiOnly, told.Last()), Is.EqualTo((false, false)));
+        foreach (var id in new[] { first, second })
+        {
+            var job = await h.JobAsync(id);
+            Assert.That((job.State, job.WifiOnly), Is.EqualTo((DownloadState.Queued, false)), "all follow the rule or none");
+        }
     }
 
     [Test]

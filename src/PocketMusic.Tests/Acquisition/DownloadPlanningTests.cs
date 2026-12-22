@@ -254,9 +254,19 @@ public sealed class DownloadPlanningTests
     [TestCase("ERROR: unable to download video data: HTTP Error 403: Forbidden", EngineError.ExpiredLink)]
     [TestCase("ERROR: [youtube] abc: This video is DRM protected", EngineError.Protected)]
     [TestCase("ERROR: [Errno 28] No space left on device", EngineError.InsufficientStorage)]
+    [TestCase("ERROR: [youtube] abc: Video unavailable. The uploader has blocked it in your country on copyright grounds", EngineError.RegionRestricted)]
+    [TestCase("ERROR: [youtube] abc: The uploader has not made this video available in your country", EngineError.RegionRestricted)]
     public void Errors_AreClassified(string line, EngineError error)
     {
         Assert.That(YtDlpProtocol.Classify(line).Error, Is.EqualTo(error));
+    }
+
+    [Test]
+    public void TheIdOfARecordingIsNoPartOfItsError()
+    {
+        var failed = (ItemFailed)YtDlpProtocol.Parse("ERROR: [youtube] aDRMb-12345: Unable to download webpage: timed out", stderr: true)!;
+
+        Assert.That((failed.SourceId, failed.Error), Is.EqualTo(("aDRMb-12345", EngineError.Transient)));
     }
 
     [Test]

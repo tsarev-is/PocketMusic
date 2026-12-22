@@ -521,7 +521,8 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         var selected = await PrepareAsync(edition, missingTracks, token).ConfigureAwait(false);
         if (ReserveShortfall(selected.Estimate, FreeSpace) is > 0 and var missing)
             return missing;
-        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(selected, album.WifiOnly, coverSource), BudgetFor(selected.Estimate), ownerChoseCandidate: missingTracks)
+        await downloads.WifiRuleAsync().ConfigureAwait(false);
+        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(selected, album.WifiOnly, coverSource), BudgetFor(selected.Estimate), ownerChoseCandidate: missingTracks, downloads.WifiOnly)
             .ConfigureAwait(false);
         await downloads.ScheduleAsync().ConfigureAwait(false);
         return 0;
@@ -536,7 +537,8 @@ public sealed class DiscographyDownloads(DiscographyStore store, DiscographyCata
         var prepared = new PreparedAlbum(edition, await PresenceAsync(edition).ConfigureAwait(false), candidates, Selected: index);
         if (ReserveShortfall(prepared.Estimate, FreeSpace) is > 0 and var missing)
             return missing;
-        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(prepared, album.WifiOnly, coverSource), BudgetFor(prepared.Estimate), ownerChoseCandidate: true)
+        await downloads.WifiRuleAsync().ConfigureAwait(false);
+        await downloads.Store.ReplaceDiscographyAlbumAsync(album.Id, Request(prepared, album.WifiOnly, coverSource), BudgetFor(prepared.Estimate), ownerChoseCandidate: true, downloads.WifiOnly)
             .ConfigureAwait(false);
         await downloads.ScheduleAsync().ConfigureAwait(false);
         return 0;

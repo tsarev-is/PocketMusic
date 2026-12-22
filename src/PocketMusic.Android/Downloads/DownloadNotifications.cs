@@ -158,7 +158,7 @@ internal sealed class DownloadNotifications
                     _last = _time.GetUtcNow();
                 }
 
-                var jobs = await _store.GetAllAsync().ConfigureAwait(false);
+                var jobs = await _store.GetRunAsync(RunStarted).ConfigureAwait(false);
                 if (!always && _podcasts.ActiveTitle is null && DownloadTexts.Notification(jobs, RunStarted) is null)
                 {
                     return;

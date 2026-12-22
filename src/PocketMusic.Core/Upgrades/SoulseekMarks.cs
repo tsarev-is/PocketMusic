@@ -431,17 +431,16 @@ public sealed class SoulseekMarks : IDisposable
     {
         if (!_started || _dispose.IsCancellationRequested || !_grant.Enabled || _session.OpenWire is null)
             return;
+        // What changed while a round runs is looked at once more at its end; written first, so that a round about to end sees it.
+        Interlocked.Exchange(ref _again, 1);
         if (Interlocked.Exchange(ref _pumping, 1) == 1)
-        {
-            // What changed while a round runs is looked at once more at its end.
-            Volatile.Write(ref _again, 1);
             return;
-        }
 
         _ = Task.Run(async () =>
         {
             try
             {
+                Interlocked.Exchange(ref _again, 0);
                 await SearchMarksAsync(_dispose.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (_dispose.IsCancellationRequested)

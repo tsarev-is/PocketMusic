@@ -53,6 +53,57 @@ public sealed partial class DownloadRunner
         }
     }
 
+    /// <summary>
+    /// Settles the files a killed nightly pass left in the middle of their check or publication: one the journal published ends its job, any
+    /// other goes back to the queue. What a live process works on is left to it.
+    /// </summary>
+    /// <param name="root">
+    /// The job, with everything below it.
+    /// </param>
+    /// <returns>
+    /// A task that completes when no such file is left.
+    /// </returns>
+    internal async Task RecoverRecheckAsync(long root)
+    {
+        await _recovery.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            foreach (var job in (await _store.GetTreeAsync(root).ConfigureAwait(false)).Where(j => j is { IsWorkItem: true, RunsAtNight: true, StagedFile: not null }
+                && DownloadStateMachine.IsActive(j.State)))
+            {
+                if (!IsBusy(job.Id))
+                    await RecoverAsync(job, DownloadTrigger.Recover).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _recovery.Release();
+        }
+    }
+
+    /// <summary>
+    /// Whether a process of this app works on the job now.
+    /// </summary>
+    internal bool IsBusy(long id) => RunsOf([id]).Count > 0;
+
+    /// <summary>
+    /// Stops the nightly processes that hold the jobs the owner took over and waits for their end: the jobs are in the queue then, with their
+    /// bytes.
+    /// </summary>
+    /// <param name="jobIds">
+    /// The jobs.
+    /// </param>
+    /// <returns>
+    /// A task that completes when those processes are gone.
+    /// </returns>
+    internal Task GiveWayAsync(IReadOnlyCollection<long> jobIds)
+    {
+        var runs = RunsOf(jobIds);
+        foreach (var run in runs)
+            run.Preempt();
+        return Task.WhenAll(runs.Select(run => run.Completion));
+    }
+
     // Brings a track back to the queue: one a stopped process left, one that waited for the network, the space or the access.
     private async Task ReadyRecheckAsync(DownloadJob job, CancellationToken token)
     {

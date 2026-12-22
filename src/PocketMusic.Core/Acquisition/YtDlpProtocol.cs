@@ -382,7 +382,11 @@ public static class YtDlpProtocol
     {
         if (stderr || line.StartsWith("ERROR:", StringComparison.Ordinal))
         {
-            return line.StartsWith("ERROR:", StringComparison.Ordinal) ? ParseError(line) : null;
+            // The error of a broken transfer has a carriage return after «ERROR: », and the reader of the output splits it there: the first
+            // half says nothing, the second begins with the words of every attempt. Only the last one is an error.
+            if (line.StartsWith(BrokenTransfer, StringComparison.Ordinal))
+                return line.Contains("Retrying", StringComparison.Ordinal) ? null : ParseError("ERROR: " + line);
+            return line.StartsWith("ERROR:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(line["ERROR:".Length..]) ? ParseError(line) : null;
         }
 
         if (line.StartsWith("PMMETA\t", StringComparison.Ordinal))
@@ -427,6 +431,9 @@ public static class YtDlpProtocol
         && long.TryParse(line[ExtractorResultHosts.RetryAfter.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
             ? TimeSpan.FromSeconds(Math.Min(seconds, (long)LongestRetry.TotalSeconds)) : null;
 
+    // How yt-dlp begins the line about a transfer that broke.
+    private const string BrokenTransfer = "[download] Got error:";
+
     // A broken header must not hold the requests back for ever.
     private static readonly TimeSpan LongestRetry = TimeSpan.FromDays(30);
 
@@ -453,8 +460,9 @@ public static class YtDlpProtocol
             return (EngineError.AgeRestricted, "age");
         if (Has(message, "Join this channel") || Has(message, "channel's members") || Has(message, "members-only"))
             return (EngineError.Protected, "members");
-        if (Has(message, "HTTP Error 451") || Has(message, "available in your country") || Has(message, "geo restrict"))
-            return (EngineError.Blocked, "region");
+        if (Has(message, "HTTP Error 451") || Has(message, "available in your country") || Has(message, "geo restrict")
+            || Has(message, "blocked it in your country"))
+            return (EngineError.RegionRestricted, "region");
         if (Has(message, "JS challenge") || Has(message, "challenge solving failed"))
             return (EngineError.ExtractorBroken, "js");
         if (Has(message, "DRM"))
@@ -482,11 +490,6 @@ public static class YtDlpProtocol
             return (EngineError.Unavailable, "unavailable");
         }
 
-        if (Has(message, "not available in your country") || Has(message, "geo restrict") || Has(message, "blocked it in your country"))
-        {
-            return (EngineError.Blocked, "blocked");
-        }
-
         if (Has(message, "HTTP Error 403"))
         {
             return (EngineError.ExpiredLink, "http_403");
@@ -508,7 +511,9 @@ public static class YtDlpProtocol
         {
             return (EngineError.Transient, "connection");
         }
-        if (Has(message, "Unable to download")) return (EngineError.Transient, "network");
+        // «Got error» is how a transfer ends once its own retries are spent, whatever broke the connection.
+        if (Has(message, "Unable to download") || Has(message, BrokenTransfer) || Has(message, "more expected"))
+            return (EngineError.Transient, "network");
 
         return (EngineError.Unavailable, "unknown");
     }
@@ -547,7 +552,6 @@ public static class YtDlpProtocol
 
     private static ItemFailed ParseError(string line)
     {
-        var (error, code) = Classify(line);
         // «ERROR: [youtube] <id>: message»: the ID ties the error of one item of an album to its track.
         string? id = null;
         var close = line.IndexOf("] ", StringComparison.Ordinal);
@@ -561,9 +565,11 @@ public static class YtDlpProtocol
             }
         }
 
+        // The ID is no part of the message: its letters may spell «DRM».
+        var message = id is null ? line["ERROR:".Length..].Trim() : line[(close + 2 + id.Length + 2)..];
+        var (error, code) = Classify(id is null ? line : line[..(close + 2)] + message);
         if (code == "unknown")
         {
-            var message = id is null ? line["ERROR:".Length..].Trim() : line[(close + 2 + id.Length + 2)..];
             var safe = Diagnostics.LogRedactor.PathsAndNames(Diagnostics.LogRedactor.Secrets(message));
             code += "\n" + safe[..Math.Min(safe.Length, 400)];
         }

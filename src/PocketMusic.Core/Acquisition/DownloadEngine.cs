@@ -114,6 +114,13 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
         var lines = runtime.RunAsync(intent, provider, args, stagingRoot, version, cancellationToken);
         await using var enumerator = lines.GetAsyncEnumerator(cancellationToken);
         ItemFailed? lastError = null;
+        // The last error that names no item and came while none ran: what the process itself failed with.
+        ItemFailed? ownError = null;
+        // The item of a list the process works on; an error without an ID is about it.
+        ItemStarted? running = null;
+        var reached = false;
+        // The process of one track has no other its error could belong to.
+        var single = arguments is not null || unit.Tracks.Count == 1;
         TimeSpan? retryAfter = null;
         var problems = new Dictionary<string, EngineError>();
         // stdout and stderr are read independently (Android): a format error may come before the format list that explains it.
@@ -162,6 +169,19 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
                     {
                         if (lastError?.Code == "impersonation") failed = failed with { Error = EngineError.Unsupported, Code = "impersonation" };
                         failed = Settle(failed);
+                        if (!single && failed is { SourceId: null, Index: null })
+                        {
+                            // Only an error that may pass (the connection broke) is one of the tracks behind it too.
+                            ownError = !reached || failed.Error == EngineError.Transient ? failed : null;
+                            if (running is not null)
+                                failed = failed with { SourceId = running.SourceId, Index = running.Index };
+                        }
+                        else
+                        {
+                            ownError = null;
+                            reached = true;
+                        }
+
                         lastError = failed;
                         item = failed;
                         if (failed.Error == EngineError.FormatUnsupported)
@@ -170,6 +190,14 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
                             item = null;
                         }
                     }
+                    if (item is ItemStarted started)
+                    {
+                        ownError = null;
+                        running = started;
+                        reached = true;
+                    }
+                    else if (item is ItemFinished)
+                        running = null;
                     completed |= item is ItemFinished or LinkCollection;
                 }
             }
@@ -202,11 +230,13 @@ public sealed class YtDlpDownloadEngine(IExtractorRuntime runtime, ILogger<YtDlp
 
                 if (processFailure is not null)
                 {
-                    var error = lastError?.Error ?? EngineError.Unavailable;
-                    var code = lastError?.Code ?? "exit_" + processFailure.ExitCode;
-                    await RecordAsync(error, code).ConfigureAwait(false);
-                    logger.LogInformation("Download process ended with {ExitCode} ({Code}).", processFailure.ExitCode, code.Split('\n')[0]);
-                    throw new EngineFailedException(error, code) { RetryAfter = retryAfter };
+                    // A process that ended without saying why (the system took its memory) tells nothing about the tracks it left: they are
+                    // tried again. The error of one item of a list is that item's alone, also when only the item that ran tells whose it is.
+                    var exit = "exit_" + processFailure.ExitCode;
+                    await RecordAsync(lastError?.Error ?? EngineError.Unavailable, lastError?.Code ?? exit).ConfigureAwait(false);
+                    var error = (single ? lastError : ownError) ?? new(EngineError.Other, exit);
+                    logger.LogInformation("Download process ended with {ExitCode} ({Code}).", processFailure.ExitCode, error.Code.Split('\n')[0]);
+                    throw new EngineFailedException(error.Error, error.Code) { RetryAfter = retryAfter };
                 }
 
                 if (!completed && lastError is null)

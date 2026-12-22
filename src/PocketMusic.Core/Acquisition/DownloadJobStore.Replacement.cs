@@ -35,13 +35,21 @@ public sealed partial class DownloadJobStore
     /// <param name="operation">
     /// The operation of that permission: «Улучшение копий» unless it is told otherwise.
     /// </param>
+    /// <param name="retired">
+    /// Takes the candidates of the track this one replaces, once every check has passed: its upgrades, and for the press of the owner what
+    /// waits for the night too. They end in the same transaction. <see langword="null"/> leaves them.
+    /// </param>
+    /// <param name="overtaken">
+    /// Names further jobs this one takes the place of, asked where <paramref name="retired"/> is filled.
+    /// </param>
     /// <returns>
     /// The job and whether it was created now; <see langword="null"/> when the track is gone or its primary file is no longer
     /// the expected version.
     /// </returns>
     public async Task<(long Id, bool Created)?> EnqueueReplacementAsync(long trackId, FileSwapVersion expected, FileSwapKind kind,
         DownloadRequest request, Action<SqliteConnection, long>? created = null, CancellationToken token = default, long? grant = null,
-        string operation = UpgradeOperation, Func<SqliteConnection, bool>? guard = null)
+        string operation = UpgradeOperation, Func<SqliteConnection, bool>? guard = null, List<DownloadJob>? retired = null,
+        Func<SqliteConnection, IReadOnlyList<long>>? overtaken = null)
     {
         // Repairs are queued by the damaged-file check. An upgrade is queued together with the privacy grant the journal verifies at
         // the switch.
@@ -61,9 +69,11 @@ public sealed partial class DownloadJobStore
             if (grant is not null && c.Scalar<long>(
                 "SELECT count(*) FROM operation_grant WHERE operation=@op AND enabled=1 AND grant_epoch=@epoch",
                 ("@op", operation), ("@epoch", grant)) == 0) return null;
+            if (retired is not null)
+                retired.AddRange(Retire(c, trackId, night: grant is null, overtaken?.Invoke(c) ?? []));
             // One candidate at a time per track and version (file ID and bytes): a repeated request finds the unfinished job.
             // A candidate that waits for review in «Нужна проверка» is unfinished for this purpose too. An upgrade still on its way
-            // never stands in for the copy the owner chose: the coordinator withdraws it.
+            // never stands in for the copy the owner chose.
             if (c.Scalar<long?>("""
                 SELECT id FROM download_job WHERE target_kind='replacement' AND target_track_id=@track AND expected_file_id=@file
                     AND expected_sha256=@sha AND superseded=0 AND (@upgrade OR swap_kind<>'upgrade' OR state='imported')
@@ -88,8 +98,37 @@ public sealed partial class DownloadJobStore
             created?.Invoke(c, id);
             return (id, true);
         }, token).ConfigureAwait(false);
-        if (result is { Created: true }) RaiseChanged();
+        if (result is { Created: true } || retired is { Count: > 0 }) RaiseChanged();
         return result;
+    }
+
+    // Ends the candidates of a track nobody pressed for; one the replacement journal holds for the owner's review stays.
+    private List<DownloadJob> Retire(SqliteConnection c, long trackId, bool night, IReadOnlyList<long> overtaken)
+    {
+        var open = c.Query(
+            $"""
+            SELECT id FROM download_job WHERE target_kind='replacement' AND target_track_id=@track AND state NOT IN ('imported','failed','cancelled')
+                AND (swap_kind='upgrade' OR @night AND ({OpenAutoReplace} OR {OpenRecheck}))
+                AND NOT EXISTS (SELECT 1 FROM file_swap s WHERE s.download_job_id=download_job.id AND s.state='review')
+            ORDER BY id
+            """, r => r.GetInt64(0), ("@track", trackId), ("@night", night));
+        var ended = open.Union(overtaken).Select(id => CancelReplacement(c, id, DownloadReason.TargetRevoked, check: false)).OfType<DownloadJob>().ToList();
+        if (!night)
+            return ended;
+        // An automatic album waits for its last track with this one downloaded already: without it the album, whole or not at all, ends too.
+        var staged = c.Query(
+            """
+            SELECT d.id FROM better_copy_job b JOIN album_replacement a ON a.id=b.album_id JOIN download_job d ON d.id=b.job_id
+            WHERE b.track_id=@track AND a.state='downloading' AND a.grant_epoch IS NOT NULL AND d.state='imported' AND d.reason=@waiting
+            """, r => r.GetInt64(0), ("@track", trackId), ("@waiting", Snake(nameof(DownloadReason.AlbumWaiting))));
+        foreach (var id in staged)
+        {
+            if (ApplyCore(c, id, DownloadTrigger.Reviewed, DownloadReason.TargetRevoked, j => j with { StagedFile = null, ErrorDetail = null })
+                is { Accepted: true } transition)
+                ended.Add(transition.Job);
+        }
+
+        return ended;
     }
 
     /// <summary>
@@ -130,25 +169,27 @@ public sealed partial class DownloadJobStore
     /// </returns>
     internal async Task<DownloadJob?> CancelReplacementAsync(long id, DownloadReason reason, bool check = true)
     {
-        var cancelled = await _writer.ExecuteAsync(c =>
-        {
-            // The journal decides once it has switched the file; a row that has not switched yet is cancelled with the job
-            // (ApplyCore), and a row the journal itself cancelled for a stale version only ends the job.
-            if (Load(c, id) is not { Replacement: { } target, IsFinished: false } job
-                || c.Scalar<long>("""
-                    SELECT EXISTS(SELECT 1 FROM file_swap WHERE download_job_id=@id AND state NOT IN ('review','pending','cancelled','expired'))
-                    """, ("@id", id)) != 0)
-                return null;
-            if (check && ReasonOf(TargetState(c, target)) != reason) return null;
-            // A verified candidate past the commit point of a new track is still in staging: it goes back to the queue, then stops.
-            if (job.State is DownloadState.Publishing
-                && ApplyCore(c, id, DownloadTrigger.Recover, DownloadReason.None, null, quiet: true) is not { Accepted: true })
-                return null;
-            return ApplyCore(c, id, DownloadTrigger.Cancel, reason, j => j with { StagedFile = null, StagedFrom = null, Speed = null })
-                is { Accepted: true } transition ? transition.Job : null;
-        }).ConfigureAwait(false);
+        var cancelled = await _writer.ExecuteAsync(c => CancelReplacement(c, id, reason, check)).ConfigureAwait(false);
         if (cancelled is not null) RaiseChanged();
         return cancelled;
+    }
+
+    private DownloadJob? CancelReplacement(SqliteConnection c, long id, DownloadReason reason, bool check)
+    {
+        // The journal decides once it has switched the file; a row that has not switched yet is cancelled with the job
+        // (ApplyCore), and a row the journal itself cancelled for a stale version only ends the job.
+        if (Load(c, id) is not { Replacement: { } target, IsFinished: false } job
+            || c.Scalar<long>("""
+                SELECT EXISTS(SELECT 1 FROM file_swap WHERE download_job_id=@id AND state NOT IN ('review','pending','cancelled','expired'))
+                """, ("@id", id)) != 0)
+            return null;
+        if (check && ReasonOf(TargetState(c, target)) != reason) return null;
+        // A verified candidate past the commit point of a new track is still in staging: it goes back to the queue, then stops.
+        if (job.State is DownloadState.Publishing
+            && ApplyCore(c, id, DownloadTrigger.Recover, DownloadReason.None, null, quiet: true) is not { Accepted: true })
+            return null;
+        return ApplyCore(c, id, DownloadTrigger.Cancel, reason, j => j with { StagedFile = null, StagedFrom = null, Speed = null })
+            is { Accepted: true } transition ? transition.Job : null;
     }
 
     /// <summary>
@@ -255,23 +296,25 @@ public sealed partial class DownloadJobStore
     }
 
     /// <summary>
-    /// Whether a job downloads one track of an album that is replaced whole.
+    /// Tells which of the jobs download a track of an album that is replaced whole and still waits for it.
     /// </summary>
-    /// <param name="id">
-    /// The job.
+    /// <param name="ids">
+    /// The jobs.
     /// </param>
     /// <returns>
-    /// <see langword="true"/> while the album waits for the track.
+    /// Those of an album.
     /// </returns>
-    internal async Task<bool> IsOfAlbumReplacementAsync(long id)
+    internal async Task<IReadOnlySet<long>> OfAlbumReplacementsAsync(IReadOnlyCollection<long> ids)
     {
         await _writer.Ready.ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c => c.Scalar<long>(
-            "SELECT EXISTS(SELECT 1 FROM better_copy_job WHERE job_id=@id AND album_id IS NOT NULL)", ("@id", id)) != 0).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query(
+            "SELECT job_id FROM better_copy_job WHERE album_id IS NOT NULL AND job_id IN (SELECT value FROM json_each(@ids))",
+            r => r.GetInt64(0), ("@ids", Sql.IdArray(ids))).ToHashSet()).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// The albums still downloading that have a track which will not come on its own: it failed, was stopped or asks for another copy.
+    /// The albums still downloading that have a track which will not come on its own: it failed, was stopped, asks for another copy or gave way
+    /// to one the owner chose.
     /// </summary>
     /// <returns>
     /// The album replacements.

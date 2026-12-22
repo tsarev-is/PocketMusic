@@ -150,6 +150,12 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
                     SourcePage: BandcampAddresses.HomePage(release.Url ?? track.Url)),
             });
         }
+        catch (EngineFailedException ex) when (ex.Error == EngineError.RegionRestricted)
+        {
+            // A fact about this recording: the source works, and the others go on.
+            updates.TryWrite(new ItemFailed(ex.Error, ex.Code) { SourceId = track.Id, Index = job.ItemIndex });
+            updates.TryComplete();
+        }
         catch (Exception ex)
         {
             updates.TryComplete(ex);
@@ -203,7 +209,7 @@ public sealed class BandcampSource(BandcampClient client, IDownloadFiles files) 
             {
                 HttpStatusCode.Forbidden or HttpStatusCode.Gone => EngineError.ExpiredLink,
                 HttpStatusCode.NotFound => EngineError.Unavailable,
-                HttpStatusCode.UnavailableForLegalReasons => EngineError.Blocked,
+                HttpStatusCode.UnavailableForLegalReasons => EngineError.RegionRestricted,
                 _ => EngineError.Transient,
             }, "bandcamp_http_" + (int)status);
         }

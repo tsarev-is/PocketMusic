@@ -165,6 +165,204 @@ public sealed class DownloadRecoveryTests
     }
 
     [Test]
+    public async Task FailedTracksOfOneAlbum_WaitForTheirRetryTogether()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var pause = TimeSpan.FromMinutes(1);
+        var time = new PauseClock(h.Library.Time, pause);
+        var store = new DownloadJobStore(h.Library.Writer, time, h.Library.Log.For<DownloadJobStore>());
+        var runner = new DownloadRunner(store, h.Engine, h.Verifier, h.Publishing, h.Library.Storage, h.Network, h.Files, h.Safety.Directories,
+            h.Library.Log.For<DownloadRunner>(), DownloadHarness.Fast with { RetryDelay = pause });
+        h.Engine.Scripts.Enqueue((unit, _, _) => FailingAll(unit));
+        var (root, _) = await h.Store.EnqueueAsync(DownloadHarness.Album("list", "Группа крови", "Кукушка", "Звезда", "Война"));
+        var run = runner.RunAsync();
+        await time.Started.WaitAsync(TimeSpan.FromSeconds(20));
+
+        // One pause is enough for all of them.
+        h.Library.Time.Advance(pause);
+
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.That((await h.ChildrenAsync(root)).Select(c => (c.State, c.Attempt)), Is.All.EqualTo((DownloadState.Imported, 2)));
+        Assert.That(h.Engine.Units.Select(u => u.Tracks.Count), Is.EqualTo(new[] { 3, 3 }));
+        Assert.That(time.Pauses, Is.EqualTo(1));
+
+        static async IAsyncEnumerable<EngineEvent> FailingAll(DownloadUnit unit)
+        {
+            await Task.Yield();
+            foreach (var track in unit.Tracks)
+                yield return new ItemFailed(EngineError.Transient, "timeout") { Index = track.ItemIndex, SourceId = track.SourceId };
+        }
+    }
+
+    // Tells when a pause of the given length was put on the clock.
+    private sealed class PauseClock(TimeProvider inner, TimeSpan pause) : TimeProvider
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _pauses;
+
+        public Task Started => _started.Task;
+
+        public int Pauses => _pauses;
+
+        public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+        public override long GetTimestamp() => inner.GetTimestamp();
+
+        public override long TimestampFrequency => inner.TimestampFrequency;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = inner.CreateTimer(callback, state, dueTime, period);
+            if (dueTime == pause)
+            {
+                Interlocked.Increment(ref _pauses);
+                _started.TrySetResult();
+            }
+
+            return timer;
+        }
+    }
+
+    [Test]
+    public async Task AProcessThatDiedLeavesTheTracksOfItsAlbumInFewSteps()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var (root, _) = await h.Store.EnqueueAsync(DownloadHarness.Album("list", "Сборник", [.. Enumerable.Range(1, 40).Select(i => "Песня " + i)]));
+        for (var attempt = 0; attempt < DownloadHarness.Fast.MaxAttempts; attempt++)
+            h.Engine.Scripts.Enqueue((_, _, _) => Dying());
+        var changes = 0;
+        h.Store.Changed += () => Interlocked.Increment(ref changes);
+
+        await h.RunAsync();
+
+        Assert.That((await h.ChildrenAsync(root)).Select(c => (c.State, c.ErrorDetail)), Is.All.EqualTo((DownloadState.Failed, "exit_137")));
+        Assert.That(changes, Is.LessThan(20), "one write for the start of a process and one for its end");
+
+        static async IAsyncEnumerable<EngineEvent> Dying()
+        {
+            await Task.Yield();
+            if (DateTime.UtcNow.Year > 0)
+                throw new EngineFailedException(EngineError.Other, "exit_137");
+            yield break;
+        }
+    }
+
+    [TestCase(EngineError.Blocked, "outbound_blocked", DownloadReason.Blocked)]
+    [TestCase(EngineError.PeerUnavailable, "peer_unavailable", DownloadReason.ChoiceRequired)]
+    [TestCase(EngineError.SoulseekConnectionLost, "connection_lost", DownloadReason.ConnectionLost)]
+    public async Task TheTracksOneProcessFailedAreWrittenInFewSteps(EngineError error, string code, DownloadReason reason)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var (root, _) = await h.Store.EnqueueAsync(DownloadHarness.Album("list", "Сборник", [.. Enumerable.Range(1, 40).Select(i => "Песня " + i)]));
+        for (var attempt = 0; attempt < DownloadHarness.Fast.MaxAttempts; attempt++)
+            h.Engine.Scripts.Enqueue((unit, _, _) => Dying(unit));
+        var changes = 0;
+        h.Store.Changed += () => Interlocked.Increment(ref changes);
+
+        await h.RunAsync();
+
+        var tracks = await h.ChildrenAsync(root);
+        Assert.That(tracks.Select(c => (c.Reason, c.ErrorDetail, c.Speed)), Is.All.EqualTo((reason, code, (long?)null)));
+        if (error != EngineError.SoulseekConnectionLost)
+            Assert.That(tracks.Select(c => (c.StagedFile, c.BytesDone)), Is.All.EqualTo(((string?)null, 0L)), "nothing of the refused bytes is used again");
+        Assert.That(changes, Is.LessThan(30), "the tracks are written together");
+
+        async IAsyncEnumerable<EngineEvent> Dying(DownloadUnit unit)
+        {
+            await Task.Yield();
+            yield return new ItemStarted("251", "webm", 4_000_000, null, "Opus 160") { Index = 1, SourceId = unit.Tracks[0].SourceId };
+            yield return new ItemProgress(1000, 4_000_000, 1000, null) { Index = 1, SourceId = unit.Tracks[0].SourceId };
+            if (DateTime.UtcNow.Year > 0)
+                throw new EngineFailedException(error, code);
+            yield break;
+        }
+    }
+
+    [Test]
+    public async Task AStopOfTheOwnerThatWasWrittenInPartIsWrittenForTheRestAtTheNextLook()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var active = await h.EnqueueTrackAsync("v1", "Кукушка");
+        var queued = await h.EnqueueTrackAsync("v2", "Звезда");
+        await h.Store.ApplyAsync(active, DownloadTrigger.Start);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute(
+            $"CREATE TEMP TRIGGER full BEFORE UPDATE OF state ON download_job WHEN new.id={queued} BEGIN SELECT RAISE(ABORT, 'full'); END"));
+        Assert.That(h.Coordinator.ReconcileAtStartAsync, Throws.InstanceOf<Microsoft.Data.Sqlite.SqliteException>());
+        Assert.That((await h.JobAsync(active)).State, Is.EqualTo(DownloadState.Paused));
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER full"));
+        // What the owner asks for in between is no part of what they stopped.
+        var asked = await h.EnqueueTrackAsync("v3", "Война");
+
+        await h.Coordinator.RecheckAsync();
+
+        var job = await h.JobAsync(queued);
+        Assert.That((job.State, job.StopKind), Is.EqualTo((DownloadState.Paused, StopKind.UserStop)));
+        Assert.That((await h.JobAsync(asked)).State, Is.EqualTo(DownloadState.Queued));
+    }
+
+    [Test]
+    public async Task ProcessThatBreaksWhileAFileIsChecked_KeepsTheFile()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        h.Verifier.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Engine.Scripts.Enqueue((unit, root, _) => Breaking(unit, root));
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        var run = h.Runner.RunAsync();
+        await DownloadHarness.WaitUntilAsync(() => h.Verifier.Entered, "the check of the file");
+        // The error of the process has reached the executor, which waits for the check before it judges the track.
+        await DownloadHarness.WaitUntilAsync(() => h.Library.Log.Entries.Any(e => e.Message.StartsWith("A download process broke", StringComparison.Ordinal)),
+            "the executor to hear of the broken process");
+        h.Verifier.Gate.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var job = await h.JobAsync(id);
+        Assert.Multiple(() =>
+        {
+            Assert.That((job.State, job.Attempt), Is.EqualTo((DownloadState.Imported, 1)));
+            Assert.That(h.Safety.TrackCount(), Is.EqualTo(1));
+        });
+
+        static async IAsyncEnumerable<EngineEvent> Breaking(DownloadUnit unit, string root)
+        {
+            await Task.Yield();
+            foreach (var item in FakeEngine.Track(unit, root, unit.Tracks[0], "251"))
+                yield return item;
+            throw new IOException("The pipe is broken.");
+        }
+    }
+
+    [Test]
+    public async Task StartThatFailed_IsMadeAgain()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var id = await h.EnqueueTrackAsync("v1", "Кукушка");
+        h.Work.Asked = () => throw new IOException("The disk is full.");
+        Assert.That(h.Coordinator.ReconcileAtStartAsync, Throws.InstanceOf<IOException>());
+        h.Work.Asked = null;
+
+        await h.Coordinator.RecheckAsync();
+
+        Assert.That(h.Work.Scheduled, Has.Count.EqualTo(1));
+        await h.RunAsync();
+        Assert.That((await h.JobAsync(id)).State, Is.EqualTo(DownloadState.Imported));
+    }
+
+    [Test]
+    public async Task RetryOfACancelledTrack_KeepsItsCover()
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        var (root, _) = await h.Store.EnqueueAsync(DownloadHarness.Album("list", "Группа крови", "Кукушка", "Звезда"));
+        var track = (await h.ChildrenAsync(root))[0];
+        await h.Store.UpdateAsync(track.Id, j => j with { Artwork = new DownloadArtwork("YouTubeMusic", "album") });
+        await h.Coordinator.CancelAsync(root);
+
+        await h.Coordinator.RetryAsync(root);
+
+        var again = (await h.ChildrenAsync(root))[0];
+        Assert.That((again.State, again.Artwork?.AlbumId), Is.EqualTo((DownloadState.Queued, "album")));
+    }
+
+    [Test]
     public async Task RunRequestedRightAfterAStop_DownloadsTheQueue()
     {
         await using var h = await DownloadHarness.CreateAsync();

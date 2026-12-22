@@ -215,6 +215,34 @@ public sealed class BandcampDownloadTests
         });
     }
 
+    [Test]
+    public async Task ATrackTheRegionDoesNotGetIsSkippedAndTheAlbumGoesOn()
+    {
+        await using var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Json(Release("101"), Read("release-paid"));
+        var client = fixture.Client();
+        UseBandcamp(work, client);
+        var edition = (await new BandcampDiscography(client).EditionAsync(new("Bandcamp:a:101", "Signal Atlas", ReleaseTypes.None)
+        {
+            Source = "Bandcamp", SourceId = "101", SourcePageId = "11", SourceType = "a",
+        }, CancellationToken.None))!;
+        var audio = Mp3(work, "Stream two");
+        fixture.Web.Route(FakeWeb.Path("/stream_redirect"), request => request.RequestUri!.Query.Contains("track_id=10101", StringComparison.Ordinal)
+            ? new(HttpStatusCode.UnavailableForLegalReasons) : new(HttpStatusCode.OK) { Content = new ByteArrayContent(audio) });
+        var durations = edition.Tracks.ToDictionary(t => t.VideoId!, t => t.DurationMs);
+        work.Verifier.Probe = path => new(true, durations[Path.GetFileName(path).Split('.')[0]]);
+        var album = await work.Coordinator.EnqueueAsync(DiscographyDownloads.Request(
+            new(edition, new(new Dictionary<int, OwnedTrack>(), 2), BandcampDiscography.Candidates(edition)), false));
+
+        await work.RunAsync();
+
+        Assert.That((await work.ChildrenAsync(album)).Select(t => (t.State, t.Reason)), Is.EqualTo(new[]
+        {
+            (DownloadState.Failed, DownloadReason.RegionRestricted), (DownloadState.Imported, DownloadReason.None),
+        }));
+    }
+
     [TestCase(false, true)]
     [TestCase(true, true)]
     [TestCase(false, false)]

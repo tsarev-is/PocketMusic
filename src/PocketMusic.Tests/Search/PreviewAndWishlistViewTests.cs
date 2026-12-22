@@ -391,6 +391,9 @@ public sealed class PreviewAndWishlistViewTests
         Assert.That(WishIsListed(), Is.True, "undo restores the wish to the list");
         var restored = (await scene.Store.ListAsync(model.AppliedId)).Single();
         Assert.That((restored.ImportLabels, restored.SearchState), Is.EqualTo((item.ImportLabels, item.SearchState)));
+        Assert.That(restored.ActiveDownloadId, Is.EqualTo(item.ActiveDownloadId).And.Not.Null, "undo keeps the download of the wish");
+        // A wish whose download is not finished outlives its import, so the download ends first.
+        await scene.Rig.Work.Coordinator.CancelAsync(restored.ActiveDownloadId!.Value);
         await imports.DeleteAsync(model.AppliedId);
         Assert.That((await scene.Store.ListAsync()).Single().SourceId, Is.EqualTo("unrelated"));
     }

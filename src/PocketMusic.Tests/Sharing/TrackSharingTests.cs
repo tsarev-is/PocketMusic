@@ -198,6 +198,14 @@ public sealed class TrackSharingTests
         var job = (await fixture.Downloads.Store.GetAllAsync()).Single();
         Assert.That((job.State, job.Reason), Is.EqualTo((DownloadState.WaitingForUser, DownloadReason.SignInRequired)));
 
+        // One of two links fails: the message tells it too.
+        await fixture.Library.Writer.ExecuteAsync(c => c.Execute(
+            "CREATE TEMP TRIGGER full BEFORE INSERT ON download_job WHEN new.title = 'Bad' BEGIN SELECT RAISE(ABORT, 'full'); END"));
+        await intake.ReceiveAsync(new SoulseekLink("friend", @"Library\bad.mp3", 1000, "Bad", "Artist").Address + " "
+            + new SoulseekLink("friend", @"Library\good.mp3", 1000, "Good", "Artist").Address);
+        ShellHarness.PumpUntil(() => messages.Current is not null);
+        Assert.That(messages.Current!.Text, Is.EqualTo("Загрузка начнётся, когда вы включите Soulseek и войдёте в него · не удалось: 1"));
+
         await fixture.SignInAsync();
         await fixture.Coordinator.RefreshSoulseekJobsAsync();
         Assert.That((await fixture.Downloads.JobAsync(job.Id)).State, Is.EqualTo(DownloadState.Queued));

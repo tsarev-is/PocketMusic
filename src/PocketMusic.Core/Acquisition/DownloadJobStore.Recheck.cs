@@ -113,23 +113,47 @@ public sealed partial class DownloadJobStore
 
     /// <summary>
     /// The owner pressed a button of the download: from now on it, with everything below it, is an ordinary download of the owner. The other
-    /// tracks of its album stay with the pass.
+    /// tracks of its album stay with the pass. The owner, the Wi-Fi rule and the way the job goes on change together: no executor finds it
+    /// with one and without the others.
     /// </summary>
     /// <param name="id">
     /// The job, or a track of an album.
     /// </param>
+    /// <param name="wifiOnly">
+    /// The Wi-Fi rule of the press.
+    /// </param>
+    /// <param name="goesOn">
+    /// How an unfinished job goes on now, or <see langword="null"/> when it stays as it is.
+    /// </param>
     /// <returns>
     /// The jobs that belonged to the nightly recheck.
     /// </returns>
-    internal async Task<IReadOnlyList<DownloadJob>> TakeOverAsync(long id)
+    internal async Task<IReadOnlyList<DownloadJob>> TakeOverAsync(long id, bool wifiOnly, Func<DownloadJob, DownloadTrigger?> goesOn)
     {
         await _writer.Ready.ConfigureAwait(false);
-        return await _writer.ExecuteAsync(c => TakeOver(c, id)).ConfigureAwait(false);
+        var taken = await _writer.ExecuteAsync(c =>
+        {
+            var found = TakeOver(c, id);
+            SetWifiOnly(c, found.Select(job => job.Id), wifiOnly);
+            var parents = new HashSet<long>();
+            foreach (var job in found.Where(job => job is { IsWorkItem: true, IsFinished: false }))
+            {
+                if (goesOn(job) is { } trigger)
+                    ApplyCore(c, job.Id, trigger, DownloadReason.None, null, quiet: true, parents);
+            }
+
+            foreach (var parent in parents)
+                RefreshAncestors(c, parent);
+            return found;
+        }).ConfigureAwait(false);
+        if (taken.Count > 0)
+            RaiseChanged();
+        return taken;
     }
 
     private static IReadOnlyList<DownloadJob> TakeOver(SqliteConnection c, long id)
     {
-        var taken = Tree(c, id).Where(job => job.RunsAtNight).ToList();
+        var taken = Tree(c, id).Where(job => job is { FromRecheck: true, RunsAtNight: true }).ToList();
         foreach (var job in taken)
             Release(c, job.Id);
         return taken;

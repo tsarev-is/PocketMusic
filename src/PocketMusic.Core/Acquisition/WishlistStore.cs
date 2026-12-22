@@ -260,6 +260,12 @@ public sealed partial class WishlistStore(LibraryDbWriter writer, TimeProvider t
                     SELECT @id, json_extract(value,'$[0]'), json_extract(value,'$[1]') FROM json_each(@rejections)
                     """, ("@id", id), ("@rejections", item.Rejections));
                 RestoreContributions(c, item, id);
+                // The download of the wish went on while it was away: without the link the nightly check would queue the recording again.
+                c.Execute("""
+                    UPDATE external_item SET active_download_id=j.id,
+                        owned_track_id=CASE WHEN external_item.kind='recording' THEN coalesce(external_item.owned_track_id,j.track_id) END
+                    FROM download_job j WHERE external_item.id=@id AND j.id=@job
+                    """, ("@id", id), ("@job", item.ActiveDownloadId));
             }
             return true;
         }).ConfigureAwait(false);
@@ -518,9 +524,10 @@ public sealed partial class WishlistStore(LibraryDbWriter writer, TimeProvider t
     /// The row ID.
     /// </param>
     /// <returns>
-    /// A task that completes when it is removed.
+    /// The item as it was when it was removed, for «Вернуть»: a list on the screen may be older, without the download it has got since.
+    /// <see langword="null"/> when it was not there.
     /// </returns>
-    public Task RemoveAsync(long id) => RemoveCoreAsync(id, owner: true);
+    public Task<WishlistItem?> RemoveAsync(long id) => RemoveCoreAsync(id, owner: true);
 
     internal Task RemoveAcquiredAsync(long id) => RemoveCoreAsync(id, owner: false);
 
@@ -536,13 +543,13 @@ public sealed partial class WishlistStore(LibraryDbWriter writer, TimeProvider t
     internal Task RemovePublishedAsync(long id, long job) => RemoveCoreAsync(id, owner: false,
         c => c.Scalar<long>("SELECT count(*) FROM external_item WHERE id=@id AND recheck_mode='any' AND active_download_id=@job", ("@id", id), ("@job", job)) != 0);
 
-    private async Task RemoveCoreAsync(long id, bool owner, Func<SqliteConnection, bool>? still = null)
+    private async Task<WishlistItem?> RemoveCoreAsync(long id, bool owner, Func<SqliteConnection, bool>? still = null)
     {
         await writer.Ready.ConfigureAwait(false);
-        if (await writer.ExecuteAsync(c =>
+        var removed = await writer.ExecuteAsync(c =>
         {
-            if (still?.Invoke(c) == false)
-                return 0;
+            if (still?.Invoke(c) == false || c.Query($"SELECT {Columns} FROM external_item WHERE id=@id", Read, ("@id", id)) is not [var item])
+                return null;
             if (owner)
                 c.Execute("""
                     UPDATE transfer_item SET state='removed_by_owner'
@@ -551,8 +558,11 @@ public sealed partial class WishlistStore(LibraryDbWriter writer, TimeProvider t
                     """, ("@id", id));
             else
                 c.Execute("UPDATE transfer_item SET wishlist_id=NULL WHERE wishlist_id=@id AND state IN ('applied','observed')", ("@id", id));
-            return c.Execute("DELETE FROM external_item WHERE id=@id", ("@id", id));
-        }).ConfigureAwait(false) > 0)
+            c.Execute("DELETE FROM external_item WHERE id=@id", ("@id", id));
+            return item;
+        }).ConfigureAwait(false);
+        if (removed is not null)
             Changed?.Invoke();
+        return removed;
     }
 }

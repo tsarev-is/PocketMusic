@@ -318,8 +318,8 @@ public sealed class DownloadsView : Grid
 
     private async Task RemoveWishedAsync(WishlistItem item, SnackbarQueue messages)
     {
-        await _model.RemoveWishlistAsync(item);
-        messages.Show(new SnackbarMessage(Strings.Wishlist_Removed, new WishlistUndo(() => _ = _model.UndoRemoveWishlistAsync(item))));
+        if (await _model.RemoveWishlistAsync(item) is { } removed)
+            messages.Show(new SnackbarMessage(Strings.Wishlist_Removed, new WishlistUndo(() => _ = _model.UndoRemoveWishlistAsync(removed))));
     }
 
     private sealed class WishlistUndo(Action undo) : IUndoableOperation
