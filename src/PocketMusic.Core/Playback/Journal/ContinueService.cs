@@ -1,10 +1,10 @@
 using System.Globalization;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Platform;
-using PocketMusic.Core.Text;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
@@ -265,6 +265,20 @@ public interface IContinueProvider
     Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = JournalTuning.MaxContinueItems, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Reads the saved place of one object for its page; neither the feed nor the storage is asked.
+    /// </summary>
+    /// <param name="target">
+    /// The object.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The track it stopped at, or <see langword="null"/> when it has no saved place or has played to its end.
+    /// </returns>
+    Task<long?> GetPlaceAsync(ContinueObjectRef target, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Resumes playback of <paramref name="target"/> from its saved track and position via <see cref="IPlaybackService.PlayContext"/>,
     /// preserving the manual upcoming queue and the player's current shuffle setting.
     /// </summary>
@@ -304,6 +318,11 @@ public sealed class ContinueService : IContinueProvider, IDisposable
 
     private IReadOnlyList<ContinueItem> _items = [];
     private volatile bool _pausedForRestore;
+    private int _refreshWaits;
+    private readonly PlaybackChoices? _choices;
+
+    // The saved place that put the first item on the shelf. For a list of the app the item may be another edition than the one that plays.
+    private ResumePointRecord? _firstPlace;
 
     /// <summary>
     /// Creates the «Продолжить» feed and resumption service.
@@ -317,8 +336,10 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         IPlaybackCatalogue catalogue,
         IPlaybackService playback,
         ILogger<ContinueService> logger,
-        IStorageAccess? storageAccess = null, EditionStore? editions = null, EndlessQueue? radio = null, ExposureLog? exposures = null)
+        IStorageAccess? storageAccess = null, EditionStore? editions = null, EndlessQueue? radio = null, ExposureLog? exposures = null,
+        PlaybackChoices? choices = null)
     {
+        _choices = choices;
         _database = database;
         _editions = editions;
         _radio = radio;
@@ -332,7 +353,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         _logger = logger;
         _storageAccess = storageAccess;
 
-        _store.Changed += OnSourceChanged;
+        _store.Changed += OnPointSaved;
         _libraryEvents.Changed += OnLibraryChanged;
         _playlists.Changed += OnSourceChanged;
         if (_storageAccess is not null)
@@ -365,30 +386,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var points = await _repository.ListRecentAsync(cancellationToken).ConfigureAwait(false);
-            var results = new List<ContinueItem>(Math.Max(0, limit));
-
-            foreach (var point in points)
-            {
-                if (results.Count >= limit)
-                {
-                    break;
-                }
-
-                var item = await TryMaterializeItemAsync(point, cancellationToken).ConfigureAwait(false);
-                if (item is not null)
-                {
-                    results.Add(item);
-                }
-            }
-
-            if (!_items.SequenceEqual(results))
-            {
-                _items = results;
-                Changed?.Invoke(this, results);
-            }
-
-            return results;
+            return await ReadAsync(limit, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -397,18 +395,148 @@ public sealed class ContinueService : IContinueProvider, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<long?> GetPlaceAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) =>
+        _catalogue.CanReadFiles && await _repository.GetAsync(target.ObjectType, target.ObjectId, cancellationToken).ConfigureAwait(false)
+            is { Finished: false } point ? point.TrackId : null;
+
+    /// <summary>
+    /// Loads the recent objects with the queues that resume them, for a place that shows only a part of the library.
+    /// </summary>
+    /// <param name="allowed">
+    /// Narrows the tracks as in <see cref="ContextAsync" />.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the reading.
+    /// </param>
+    /// <returns>
+    /// The objects that can be resumed there, most recent first.
+    /// </returns>
+    public async Task<IReadOnlyList<(ContinueItem Item, QueueContext Queue)>> GetQueuesAsync(
+        Func<IReadOnlyList<long>, CancellationToken, Task<IReadOnlyList<long>>> allowed, CancellationToken cancellationToken = default)
+    {
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return (await CollectAsync(JournalTuning.MaxContinueItems, allowed, cancellationToken).ConfigureAwait(false))
+                .Select(found => (found.Item, found.Queue!)).ToArray();
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<ContinueItem>> ReadAsync(int limit, CancellationToken cancellationToken)
+    {
+        var found = await CollectAsync(limit, null, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ContinueItem> results = [.. found.Select(f => f.Item)];
+
+        // Whoever asks for fewer does not change the shelf.
+        if (limit < JournalTuning.MaxContinueItems)
+        {
+            return results;
+        }
+
+        // The position inside a track is not shown.
+        var visible = !_items.Select(Shown).SequenceEqual(results.Select(Shown));
+        _items = results;
+        _firstPlace = found.FirstOrDefault().Place;
+        if (visible)
+        {
+            Changed?.Invoke(this, results);
+        }
+
+        return results;
+
+        static ContinueItem Shown(ContinueItem item) => item with { PositionMs = 0, UpdatedAtUtc = 0 };
+    }
+
+    private async Task<List<(ContinueItem Item, ResumePointRecord Place, QueueContext? Queue)>> CollectAsync(int limit,
+        Func<IReadOnlyList<long>, CancellationToken, Task<IReadOnlyList<long>>>? allowed, CancellationToken cancellationToken)
+    {
+        var points = await _repository.ListRecentAsync(cancellationToken).ConfigureAwait(false);
+        var editions = await EditionsAsync(cancellationToken).ConfigureAwait(false);
+        var results = new List<(ContinueItem Item, ResumePointRecord Place, QueueContext? Queue)>(Math.Max(0, limit));
+        var lists = new HashSet<(string, int)>();
+
+        foreach (var point in points)
+        {
+            if (results.Count >= limit)
+            {
+                break;
+            }
+
+            // The editions of one list look the same: only the newest one that can play is shown, where the list was last heard. The
+            // places in the others stay saved.
+            IEnumerable<ResumePointRecord> candidates = [point];
+            var isEdition = editions.TryGetValue(TargetOf(point), out var edition);
+            if (isEdition)
+            {
+                if (!lists.Add(edition.List))
+                {
+                    continue;
+                }
+
+                candidates = points.Where(p => editions.TryGetValue(TargetOf(p), out var other) && other.List == edition.List)
+                    .OrderByDescending(p => editions[TargetOf(p)].Day, StringComparer.Ordinal);
+            }
+
+            foreach (var candidate in candidates)
+            {
+                if (await TryMaterializeItemAsync(candidate, cancellationToken).ConfigureAwait(false) is not { } item)
+                {
+                    continue;
+                }
+
+                // An edition may have files and still nothing the player begins with: it does not stand in the way of an older one.
+                QueueContext? queue = null;
+                if ((isEdition || allowed is not null) &&
+                    (queue = await QueueAsync(item.Target, allowed, toPlay: false, cancellationToken).ConfigureAwait(false)) is null)
+                {
+                    continue;
+                }
+
+                results.Add((item, point, queue));
+                break;
+            }
+        }
+
+        return results;
+    }
+
+    private static ContinueObjectRef TargetOf(ResumePointRecord point) => new(point.ObjectType, point.ObjectId);
+
+    // The saved places that belong to an edition, by the list with its slot and the day; the playlist of an edition is the edition too.
+    private Task<Dictionary<ContinueObjectRef, ((string, int) List, string Day)>> EditionsAsync(CancellationToken cancellationToken) =>
+        _database.ReadAsync(connection => connection.Query(
+            """
+            SELECT r.object_type, r.object_id, g.generator, g.slot, g.issue_date
+            FROM resume_point r JOIN generated_issue g ON g.id = r.object_id WHERE r.object_type = @edition
+            UNION ALL
+            SELECT r.object_type, r.object_id, g.generator, g.slot, g.issue_date
+            FROM resume_point r JOIN playlist p ON p.id = r.object_id AND p.kind = 'generated'
+            JOIN generated_issue g ON g.playlist_id = p.id AND g.created_at = p.created_at WHERE r.object_type = @playlist
+            """,
+            r => (Target: new ContinueObjectRef(JournalCodes.ParseResumeObjectType(r.GetString(0)), r.GetInt64(1)),
+                List: (r.GetString(2), r.GetInt32(3)), Day: r.GetString(4)),
+            ("@edition", ResumeObjectType.Edition.ToCode()), ("@playlist", ResumeObjectType.Playlist.ToCode()))
+            .GroupBy(row => row.Target).ToDictionary(rows => rows.Key, rows => (rows.First().List, rows.First().Day)), cancellationToken);
+
+    /// <inheritdoc />
     public async Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default)
     {
+        // The list is read first: what the owner starts meanwhile is newer than this press.
+        var choice = _choices?.Take();
         if (_catalogue.CanReadFiles &&
             await _repository.GetAsync(target.ObjectType, target.ObjectId, cancellationToken).ConfigureAwait(false) is { Radio: { } seed, RadioTitle: { } title })
-            return _radio is not null && await _radio.PlayAsync(seed, seed.TitleFor(title), goesOn: true, cancellationToken).ConfigureAwait(false) == RecommendationOutcome.Ready;
+            return _radio is not null && await _radio.PlayAsync(seed, seed.TitleFor(title), goesOn: true, cancellationToken, choice).ConfigureAwait(false) == RecommendationOutcome.Ready;
 
         if (await ContextAsync(target, cancellationToken: cancellationToken).ConfigureAwait(false) is not { } context)
         {
             return false;
         }
 
-        await _playback.PlayContext(context).ConfigureAwait(false);
+        await _playback.PlayContext(context with { Choice = choice }).ConfigureAwait(false);
         return true;
     }
 
@@ -429,8 +557,12 @@ public sealed class ContinueService : IContinueProvider, IDisposable
     /// The queue, or <see langword="null"/> if the object is no longer playable or is a radio: a radio is composed anew only by
     /// <see cref="ResumeAsync"/>.
     /// </returns>
-    public async Task<QueueContext?> ContextAsync(ContinueObjectRef target,
-        Func<IReadOnlyList<long>, CancellationToken, Task<IReadOnlyList<long>>>? allowed = null, CancellationToken cancellationToken = default)
+    public Task<QueueContext?> ContextAsync(ContinueObjectRef target,
+        Func<IReadOnlyList<long>, CancellationToken, Task<IReadOnlyList<long>>>? allowed = null, CancellationToken cancellationToken = default) =>
+        QueueAsync(target, allowed, toPlay: true, cancellationToken);
+
+    private async Task<QueueContext?> QueueAsync(ContinueObjectRef target,
+        Func<IReadOnlyList<long>, CancellationToken, Task<IReadOnlyList<long>>>? allowed, bool toPlay, CancellationToken cancellationToken)
     {
         if (!_catalogue.CanReadFiles)
         {
@@ -510,56 +642,60 @@ public sealed class ContinueService : IContinueProvider, IDisposable
 
         if (allowed is not null)
         {
-            var kept = (await allowed(allCandidates.Where(c => c.IsPlayable).Select(c => c.TrackId).ToArray(), cancellationToken).ConfigureAwait(false)).ToHashSet();
-            allCandidates = allCandidates.Select(c => c with { IsPlayable = c.IsPlayable && kept.Contains(c.TrackId) }).ToArray();
+            var kept = (await allowed(allCandidates.Where(c => c.Path is not null).Select(c => c.TrackId).ToArray(), cancellationToken).ConfigureAwait(false)).ToHashSet();
+            allCandidates = allCandidates.Select(c => kept.Contains(c.TrackId) ? c : c with { Path = null }).ToArray();
         }
 
-        var playableIds = new List<long>(allCandidates.Count);
-        var playableSourceIndices = new List<int>(allCandidates.Count);
-        var rawToPlayableIndex = new int[allCandidates.Count];
-        for (var i = 0; i < allCandidates.Count; i++)
-        {
-            if (allCandidates[i].IsPlayable)
-            {
-                rawToPlayableIndex[i] = playableIds.Count;
-                playableIds.Add(allCandidates[i].TrackId);
-                playableSourceIndices.Add(i);
-            }
-            else
-            {
-                rawToPlayableIndex[i] = -1;
-            }
-        }
-
+        // The database tells what can play. The storage is asked only about the tracks the player gets at once: it finds out about the others
+        // when it comes near them, and asking about every track of a long list takes seconds.
+        var listed = Listed();
         var places = generatedPlaylist is { } playlistId && _exposures is not null
-            ? await _exposures.EditionAsync(playlistId, playableIds, cancellationToken).ConfigureAwait(false) : null;
+            ? await _exposures.EditionAsync(playlistId, listed.TrackIds, cancellationToken).ConfigureAwait(false) : null;
 
-        // A list the app made does not go on with a track the owner disliked.
-        if (playableIds.Count == 0 || (places is not null || RecommendationSurfaces.IsAutomatic(source.Type)) && _catalogue.DislikedTracks() is { Count: > 0 } disliked && playableIds.All(disliked.Contains))
+        // A list the app made does not begin with a track the owner disliked.
+        var disliked = places is not null || RecommendationSurfaces.IsAutomatic(source.Type) ? _catalogue.DislikedTracks() : null;
+        var gone = new HashSet<int>();
+        if (FindStart(point, allCandidates, disliked, gone) is not { } start)
         {
             return null;
         }
 
-        var (startIndex, startPositionMs) = SelectStartTarget(point, allCandidates, rawToPlayableIndex);
+        if (toPlay)
+        {
+            LookAround(allCandidates, start.Index, disliked, gone);
+            if (gone.Count > 0)
+            {
+                allCandidates = allCandidates.Select((c, i) => gone.Contains(i) ? c with { Path = null } : c).ToArray();
+                listed = Listed();
+                places = places is null ? null : await _exposures!.EditionAsync(generatedPlaylist!.Value, listed.TrackIds, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         var context = new QueueContext(
             Source: source,
-            TrackIds: playableIds,
-            StartIndex: startIndex,
+            TrackIds: listed.TrackIds,
+            StartIndex: Array.IndexOf(listed.Indices, start.Index),
             Shuffle: false,
-            StartPositionMs: startPositionMs,
+            StartPositionMs: start.PositionMs,
             OriginSurface: PlaybackSurfaces.Continue,
-            SourceIndices: playableSourceIndices) { AsWhole = true };
+            SourceIndices: listed.Indices) { AsWhole = true };
 
-        if (places is { } listed)
-            context = context with { ListId = listed.ListId, ListRows = listed.Rows };
+        if (places is { } origin)
+            context = context with { ListId = origin.ListId, ListRows = origin.Rows };
 
         return context;
+
+        (int[] Indices, long[] TrackIds) Listed()
+        {
+            var indices = Enumerable.Range(0, allCandidates.Count).Where(i => allCandidates[i].Path is not null).ToArray();
+            return (indices, indices.Select(i => allCandidates[i].TrackId).ToArray());
+        }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        _store.Changed -= OnSourceChanged;
+        _store.Changed -= OnPointSaved;
         _libraryEvents.Changed -= OnLibraryChanged;
         _playlists.Changed -= OnSourceChanged;
         if (_storageAccess is not null)
@@ -573,63 +709,60 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         }
     }
 
-    private static (int StartIndex, long StartPositionMs) SelectStartTarget(
-        ResumePointRecord point,
-        IReadOnlyList<CandidateTrack> allCandidates,
-        int[] rawToPlayableIndex)
+    // The saved track at its place; when it cannot play, the next one that can from its beginning, then the first of the list. A saved track
+    // that is no longer in the list gives its place to the one that stands there now.
+    private (int Index, long PositionMs)? FindStart(ResumePointRecord point, IReadOnlyList<CandidateTrack> tracks, IReadOnlySet<long>? disliked,
+        HashSet<int>? gone = null)
     {
-        if (point.Finished)
+        var saved = point.Finished ? -1
+            : point.SourceIndex >= 0 && point.SourceIndex < tracks.Count && tracks[point.SourceIndex].TrackId == point.TrackId ? point.SourceIndex
+            : Enumerable.Range(0, tracks.Count).FirstOrDefault(i => tracks[i].TrackId == point.TrackId, -1);
+        var from = saved >= 0 ? saved : point.Finished ? 0 : Math.Clamp(point.SourceIndex, 0, tracks.Count);
+        foreach (var index in Enumerable.Range(from, tracks.Count - from).Concat(Enumerable.Range(0, from)))
         {
-            return (0, 0);
+            if (tracks[index].Path is null || disliked?.Contains(tracks[index].TrackId) == true)
+            {
+                continue;
+            }
+
+            if (HasFile(tracks[index]))
+            {
+                return (index, index == saved ? Math.Max(0, point.PositionMs) : 0);
+            }
+
+            gone?.Add(index);
         }
 
-        var rawIndex = -1;
-        if (point.SourceIndex >= 0 && point.SourceIndex < allCandidates.Count && allCandidates[point.SourceIndex].TrackId == point.TrackId)
+        return null;
+    }
+
+    // Asks about the tracks the window of the player will hold, here on a worker: the ones that have gone are not in the queue then.
+    private void LookAround(IReadOnlyList<CandidateTrack> tracks, int start, IReadOnlySet<long>? disliked, HashSet<int> gone)
+    {
+        Look(Enumerable.Range(0, start).Reverse(), PlaybackTuning.WindowBehind);
+        Look(Enumerable.Range(start + 1, tracks.Count - start - 1), PlaybackTuning.WindowAhead);
+
+        void Look(IEnumerable<int> indices, int wanted)
         {
-            rawIndex = point.SourceIndex;
-        }
-        else
-        {
-            for (var i = 0; i < allCandidates.Count; i++)
+            var missing = 0;
+            foreach (var index in indices.Where(i => tracks[i].Path is not null && !gone.Contains(i) && disliked?.Contains(tracks[i].TrackId) != true))
             {
-                if (allCandidates[i].TrackId == point.TrackId)
+                if (HasFile(tracks[index]))
                 {
-                    rawIndex = i;
-                    break;
+                    wanted--;
+                }
+                else
+                {
+                    gone.Add(index);
+                    missing++;
+                }
+
+                if (wanted == 0 || missing == PlaybackTuning.WindowGap)
+                {
+                    return;
                 }
             }
         }
-
-        if (rawIndex >= 0)
-        {
-            if (rawToPlayableIndex[rawIndex] >= 0)
-            {
-                return (rawToPlayableIndex[rawIndex], Math.Max(0, point.PositionMs));
-            }
-
-            // Saved track is present in the object but unavailable: advance to the next available track after it.
-            for (var next = rawIndex + 1; next < allCandidates.Count; next++)
-            {
-                if (rawToPlayableIndex[next] >= 0)
-                {
-                    return (rawToPlayableIndex[next], 0);
-                }
-            }
-
-            return (0, 0);
-        }
-
-        // Saved track was removed (for example deleted from a playlist): start from the track now occupying its index or later.
-        var searchFrom = Math.Clamp(point.SourceIndex, 0, allCandidates.Count);
-        for (var next = searchFrom; next < allCandidates.Count; next++)
-        {
-            if (rawToPlayableIndex[next] >= 0)
-            {
-                return (rawToPlayableIndex[next], 0);
-            }
-        }
-
-        return (0, 0);
     }
 
     private async Task<ContinueItem?> TryMaterializeItemAsync(ResumePointRecord point, CancellationToken cancellationToken)
@@ -653,7 +786,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                     WHERE g.id = @id ORDER BY i.pos
                     """, r => (List: EditionCatalog.Find(r.GetString(0)), Slot: r.GetInt32(1),
                         Art: r.GetInt64OrNull(2), Path: r.GetString(3), Subtitle: r.GetStringOrNull(4)), ("@id", point.ObjectId)), cancellationToken).ConfigureAwait(false);
-                var row = head.FirstOrDefault(r => IsPlayable("visible", r.Path));
+                var row = head.FirstOrDefault(r => HasFile(new(point.TrackId, r.Path)));
                 if (row.List is null)
                     return null;
 
@@ -667,7 +800,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             case ResumeObjectType.Album:
             {
                 var album = await LoadAlbumCandidatesAsync(point.ObjectId, cancellationToken).ConfigureAwait(false);
-                if (album is null || !album.Value.Tracks.Any(t => t.IsPlayable))
+                if (album is null || FindStart(point, album.Value.Tracks, disliked: null) is null)
                 {
                     return null;
                 }
@@ -692,8 +825,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                     return null;
                 }
 
-                var tracks = await LoadTrackListCandidatesAsync(playlist.TrackIds, cancellationToken).ConfigureAwait(false);
-                if (!tracks.Any(t => t.IsPlayable))
+                if (await FirstPlayableAsync(point.TrackId, playlist.TrackIds, cancellationToken).ConfigureAwait(false) is null)
                 {
                     return null;
                 }
@@ -717,16 +849,12 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                     return null;
                 }
 
-                var tracks = await LoadTrackListCandidatesAsync(queueIds, cancellationToken).ConfigureAwait(false);
-                var firstPlayable = tracks.FirstOrDefault(t => t.IsPlayable);
-                if (firstPlayable == default)
+                // The cover is the one of the saved track while it can play.
+                if (await FirstPlayableAsync(point.TrackId, queueIds, cancellationToken).ConfigureAwait(false) is not { } artworkTrackId)
                 {
                     return null;
                 }
 
-                var artworkTrackId = tracks.Any(t => t.TrackId == point.TrackId && t.IsPlayable)
-                    ? point.TrackId
-                    : firstPlayable.TrackId;
                 var artworkId = await _database.ReadAsync(c => c.Scalar<long?>(
                     """
                     SELECT coalesce(rel.artwork_id, f.folder_artwork_id, f.artwork_id)
@@ -775,47 +903,24 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                 return null;
             }
 
-            var rawTracks = connection.Query(
+            var tracks = connection.Query(
                 """
-                SELECT t.id, t.disc_no, t.track_no, s.status,
-                    (SELECT p.path FROM v_track_playable_file p WHERE p.track_id = t.id)
+                SELECT t.id, s.status, (SELECT p.path FROM v_track_playable_file p WHERE p.track_id = t.id)
                 FROM track t
                 JOIN v_track_status s ON s.track_id = t.id
                 WHERE t.release_id = @r AND t.state <> 'deleted'
                 """,
-                r => (
-                    Id: r.GetInt64(0),
-                    DiscNo: r.GetInt32OrNull(1),
-                    TrackNo: r.GetInt32OrNull(2),
-                    Status: r.GetString(3),
-                    PlayablePath: r.GetStringOrNull(4)),
-                ("@r", releaseId));
+                r => (Id: r.GetInt64(0), Status: r.GetString(1), Path: r.GetStringOrNull(2)),
+                ("@r", releaseId)).ToDictionary(t => t.Id);
 
-            if (rawTracks.Count == 0)
+            if (tracks.Count == 0)
             {
                 return null;
             }
 
-            var fileNames = connection.Query(
-                """
-                SELECT tf.track_id, f.path
-                FROM track_file tf
-                JOIN file f ON f.id = tf.file_id
-                JOIN track t ON t.id = tf.track_id
-                WHERE t.release_id = @r
-                ORDER BY tf.is_primary DESC, f.id
-                """,
-                r => (TrackId: r.GetInt64(0), Path: r.GetString(1)),
-                ("@r", releaseId))
-                .GroupBy(x => x.TrackId)
-                .ToDictionary(g => g.Key, g => Path.GetFileName(g.First().Path));
-
-            var ordered = rawTracks
-                .OrderBy(t => t.DiscNo ?? 1)
-                .ThenBy(t => t.TrackNo ?? int.MaxValue)
-                .ThenBy(t => fileNames.GetValueOrDefault(t.Id), NaturalComparer.Instance)
-                .ThenBy(t => t.Id)
-                .Select(t => new CandidateTrack(t.Id, IsPlayable(t.Status, t.PlayablePath)))
+            var ordered = ResumePointStore.ReadOrderedAlbumTrackIds(connection, releaseId)
+                .Where(tracks.ContainsKey)
+                .Select(id => Candidate(id, tracks[id].Status, tracks[id].Path))
                 .ToList();
 
             return (header.Title, header.Artist, header.ArtworkId, ordered);
@@ -834,46 +939,108 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                 return [];
             }
 
-            var playability = new Dictionary<long, bool>(distinct.Length);
+            var known = new Dictionary<long, CandidateTrack>(distinct.Length);
             foreach (var chunk in distinct.Chunk(500))
             {
-                var (list, parameters) = Sql.InList(chunk);
-                var rows = connection.Query(
-                    $"""
-                    SELECT t.id, s.status, (SELECT p.path FROM v_track_playable_file p WHERE p.track_id = t.id)
-                    FROM track t
-                    JOIN v_track_status s ON s.track_id = t.id
-                    WHERE t.id IN {list}
-                    """,
-                    r => (Id: r.GetInt64(0), Status: r.GetString(1), Path: r.GetStringOrNull(2)),
-                    parameters);
-                foreach (var row in rows)
+                foreach (var row in ReadStatus(connection, chunk))
                 {
-                    playability[row.Id] = IsPlayable(row.Status, row.Path);
+                    known[row.Id] = Candidate(row.Id, row.Status, row.Path);
                 }
             }
 
             var result = new List<CandidateTrack>(orderedTrackIds.Count);
             foreach (var id in orderedTrackIds)
             {
-                result.Add(new CandidateTrack(id, playability.GetValueOrDefault(id, false)));
+                result.Add(known.GetValueOrDefault(id, new CandidateTrack(id, null)));
             }
 
             return result;
         }, cancellationToken);
     }
 
-    private bool IsPlayable(string status, string? path)
+    // The saved track, or the first one of the list that can play: a tile does not look for the file of every track of a long list.
+    private Task<long?> FirstPlayableAsync(long saved, IReadOnlyList<long> trackIds, CancellationToken cancellationToken)
     {
-        if (status != "visible" || string.IsNullOrEmpty(path))
+        return _database.ReadAsync<long?>(connection =>
+        {
+            foreach (var chunk in (trackIds.Contains(saved) ? trackIds.Prepend(saved) : trackIds).Distinct().Chunk(500))
+            {
+                var tracks = ReadStatus(connection, chunk).ToDictionary(t => t.Id);
+                foreach (var id in chunk)
+                {
+                    if (tracks.TryGetValue(id, out var track) && HasFile(Candidate(id, track.Status, track.Path)))
+                    {
+                        return id;
+                    }
+                }
+            }
+
+            return null;
+        }, cancellationToken);
+    }
+
+    private static IReadOnlyList<(long Id, string Status, string? Path)> ReadStatus(SqliteConnection connection, long[] trackIds)
+    {
+        var (list, parameters) = Sql.InList(trackIds);
+        return connection.Query(
+            $"""
+            SELECT t.id, s.status, (SELECT p.path FROM v_track_playable_file p WHERE p.track_id = t.id)
+            FROM track t
+            JOIN v_track_status s ON s.track_id = t.id
+            WHERE t.id IN {list}
+            """,
+            r => (Id: r.GetInt64(0), Status: r.GetString(1), Path: r.GetStringOrNull(2)),
+            parameters);
+    }
+
+    private static CandidateTrack Candidate(long id, string status, string? path) =>
+        new(id, status == "visible" && !string.IsNullOrEmpty(path) ? path : null);
+
+    // On the phone each question is a request to the storage, some milliseconds long.
+    private bool HasFile(CandidateTrack track) => track.Path is { } path && _catalogue.CanReadFiles && _catalogue.FileExists(path);
+
+    private void OnLibraryChanged(object? sender, LibraryChange e) => TriggerBackgroundRefresh();
+
+    // A place is saved every few seconds of playback. While the same track of the first item plays on, only its position is new: the lists
+    // and the files behind the tiles are not read again for it.
+    private void OnPointSaved(object? sender, ResumePointRecord? saved)
+    {
+        if (saved is null || !TryMoveFirst(saved))
+        {
+            TriggerBackgroundRefresh();
+        }
+    }
+
+    private bool TryMoveFirst(ResumePointRecord saved)
+    {
+        if (!_refreshLock.Wait(0))
         {
             return false;
         }
 
-        return _catalogue.CanReadFiles && _catalogue.FileExists(path);
-    }
+        try
+        {
+            if (_items is not [var first, ..] || _firstPlace is not { } place || TargetOf(place) != TargetOf(saved) || place.TrackId != saved.TrackId ||
+                place.Finished != saved.Finished)
+            {
+                return false;
+            }
 
-    private void OnLibraryChanged(object? sender, LibraryChange e) => TriggerBackgroundRefresh();
+            // An older edition plays on: it keeps its list first, and the item stays at its own place.
+            if (first.Target != TargetOf(saved))
+            {
+                return true;
+            }
+
+            // A radio is composed anew and has no place to go on from.
+            _items = [first with { PositionMs = saved.RadioTitle is null ? saved.PositionMs : 0, UpdatedAtUtc = saved.UpdatedAtUtc }, .. _items.Skip(1)];
+            return true;
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+    }
 
     private void OnSourceChanged(object? sender, EventArgs e) => TriggerBackgroundRefresh();
 
@@ -895,7 +1062,8 @@ public sealed class ContinueService : IContinueProvider, IDisposable
 
     private void TriggerBackgroundRefresh()
     {
-        if (!_pausedForRestore)
+        // One refresh that waits reads everything that changed before it begins: a scan does not line up a refresh for every file.
+        if (!_pausedForRestore && Interlocked.Exchange(ref _refreshWaits, 1) == 0)
         {
             _ = RefreshSafelyAsync();
         }
@@ -903,15 +1071,22 @@ public sealed class ContinueService : IContinueProvider, IDisposable
 
     private async Task RefreshSafelyAsync()
     {
+        await _refreshLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            await GetRecentAsync().ConfigureAwait(false);
+            Interlocked.Exchange(ref _refreshWaits, 0);
+            await ReadAsync(JournalTuning.MaxContinueItems, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             _logger.LogError(exception, "Continue feed refresh failed (code {Code}).", "JRN-CONTINUE-REFRESH");
         }
+        finally
+        {
+            _refreshLock.Release();
+        }
     }
 
-    private readonly record struct CandidateTrack(long TrackId, bool IsPlayable);
+    // The path is there when the database counts the track as playable.
+    private readonly record struct CandidateTrack(long TrackId, string? Path);
 }

@@ -343,6 +343,7 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     {
         if (!await _source.ResumeAsync(item.Target))
         {
+            _library?.Notice(Resources.Strings.LibActionFailed);
             await RefreshAsync();
         }
     }

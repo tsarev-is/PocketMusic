@@ -353,7 +353,6 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
                 _ = _session.Playback.SetAutoplay(!_session.Queue.Autoplay);
                 break;
             case QueueRowKind.History or QueueRowKind.Manual or QueueRowKind.Source or QueueRowKind.Autoplay:
-                _session.ManualChangePending = true;
                 _ = _session.Playback.JumpTo(row.EntryId);
                 break;
         }

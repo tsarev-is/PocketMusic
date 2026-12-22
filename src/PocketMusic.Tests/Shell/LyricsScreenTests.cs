@@ -525,6 +525,57 @@ public sealed class LyricsScreenTests
         Assert.That(playback.Calls.Where(c => c.StartsWith("SeekTo")), Is.Empty, "the track that plays now is not seeked by the lyrics of another");
     }
 
+    [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public void DuringAnEpisodeOrAStation_TheLyricsOfTheTrackInTheQueueAreNotFollowed_AndALineDoesNotSeekThem(bool episode)
+    {
+        var playback = new CoordinatorPlayback(3);
+        playback.StartAlbum();
+        using var session = new PlaybackSession(playback, new MemoryTrackInfo(playback.Catalogue), playback.Clock);
+        var started = new List<long>();
+        using var lyrics = new LyricsViewModel(session, new LyricsState(LyricsOutcome.Synced, new LyricsText(null, "[00:00.00]Первая\n[02:05.00]Вторая")), playback.Clock, null,
+            trackId: 1, playFrom: position =>
+            {
+                started.Add(position);
+                return Task.CompletedTask;
+            });
+        Assert.That((lyrics.IsCurrentTrack, lyrics.CurrentIndex), Is.EqualTo((true, 0)));
+
+        if (episode)
+        {
+            playback.Engine.StartEpisode(new("e1", 1, "Подкаст", "Выпуск", 0, 1_800_000, new("https://example.com/e.mp3"), "audio/mpeg", 0, 0, false, 10, null, false));
+        }
+        else
+        {
+            playback.Engine.StartRadio(new(PocketMusic.Core.InternetRadio.RadioSource.RadioBrowser, "uuid", "Станция", "http://s.example/live"));
+        }
+
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.That((lyrics.IsCurrentTrack, lyrics.IsPlaying, lyrics.CurrentIndex), Is.EqualTo((false, false, -1)));
+        lyrics.Tap(1);
+        Assert.That(playback.Calls.Where(c => c.StartsWith("SeekTo")), Is.Empty);
+        Assert.That(started, Is.EqualTo(new long[] { 125_000 }));
+    }
+
+    [AvaloniaTest]
+    public async Task ASeekOrAChangeOfTheQueueDoesNotReadTheCoverOfTheScreenAgain()
+    {
+        await using var shell = Playing(new LyricsText(null, Synced));
+        OpenFromButton(shell);
+        List<string?> changed = [];
+        shell.NowPlaying.Lyrics!.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        shell.Playback.Engine.SeekTo(3_000);
+        shell.Playback.Engine.Insert([3], next: false);
+        shell.Pump();
+        Assert.That(changed, Has.None.EqualTo(nameof(LyricsViewModel.Title)).And.None.EqualTo(nameof(LyricsViewModel.IsCurrentTrack)));
+
+        shell.Playback.Engine.Pause();
+        shell.Pump();
+        Assert.That(changed.Count(name => name == nameof(LyricsViewModel.IsPlaying)), Is.EqualTo(1));
+    }
+
     // A change of track under the open screen
 
     [AvaloniaTest]

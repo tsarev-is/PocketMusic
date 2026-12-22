@@ -126,18 +126,20 @@ public sealed class EditionView : UserControl
         var resume = Ui.Button(Strings.LibContinue, Resume, "link");
         resume.Name = "EditionContinue";
         resume.IsVisible = _canResume;
-        if (_model.Edition is { } edition) _actions.Run(async () => resume.IsVisible = _canResume = await CanResumeAsync(edition.Id));
+        if (_model.Edition is { } edition) _actions.Run(async () => resume.IsVisible = _canResume = await CanResumeAsync(edition));
         header.Children.Add(new WrapPanel { ItemSpacing = 16, Children = { resume, save, previous } });
         return header;
     }
 
     // As on the page of an album: «Играть» starts from the first track, «Продолжить» from where this issue stopped.
-    private async Task<bool> CanResumeAsync(long issue) =>
-        (await _actions.Resume.GetRecentAsync()).Any(item => item.ObjectType == ResumeObjectType.Edition && item.ObjectId == issue && !item.Finished);
+    // Without a track of the collection that may begin there is nothing to continue.
+    private async Task<bool> CanResumeAsync(Edition edition) =>
+        edition.Rows.Any(row => row is { TrackId: > 0, Playable: true, Disliked: false }) &&
+        await _actions.Resume.GetPlaceAsync(new(ResumeObjectType.Edition, edition.Id)) is not null;
 
     private void Resume()
     {
-        if (_model.Edition is { } edition) _actions.Run(() => _actions.Resume.ResumeAsync(new(ResumeObjectType.Edition, edition.Id)));
+        if (_model.Edition is { } edition) _actions.Run(() => _actions.ResumeAsync(new(ResumeObjectType.Edition, edition.Id)));
     }
 
     private TrackRow Track(EditionRow row)
@@ -299,9 +301,10 @@ public sealed class EditionView : UserControl
 
     private void Play(int? position, bool shuffle) => _actions.Run(async () =>
     {
+        var choice = _actions.Choose();
         if (await EditionViewModel.QueueAsync(_model.Edition, position, shuffle, _actions.Recommendations?.Exposures, _model.Refusal, _model.Network) is { } queue)
         {
-            await _actions.PlayQueueAsync(queue);
+            await _actions.PlayQueueAsync(queue with { Choice = choice });
         }
     });
 

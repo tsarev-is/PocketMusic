@@ -12,6 +12,7 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Presentation;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.NetworkTracks;
+using PocketMusic.Resources;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -332,13 +333,30 @@ public sealed class QueueSheetView : ItemsControl
             case QueueRowKind.HistoryHeader:
             {
                 var button = PlayerSheets.Row(ShellTexts.History, () => _model.Tap(row), "HistoryHeader");
+                var arrow = new PmIcon();
                 button.Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 8,
-                    Children = { Ui.Text(ShellTexts.History, "Headline"), new PmIcon { Text = _model.IsHistoryExpanded ? Icons.ExpandLess : Icons.ExpandMore } },
+                    Children = { Ui.Text(ShellTexts.History, "Headline"), arrow },
                 };
                 AutomationProperties.SetHeadingLevel(button, 2);
+
+                // The row stays in the list when the history opens: it turns its arrow by itself.
+                void ShowOpen()
+                {
+                    arrow.Text = _model.IsHistoryExpanded ? Icons.ExpandLess : Icons.ExpandMore;
+                    AutomationProperties.SetItemStatus(button, _model.IsHistoryExpanded ? Strings.Downloads_Expanded : Strings.Downloads_Collapsed);
+                }
+
+                ShowOpen();
+                ViewLifetime.Observe(button, _model, property =>
+                {
+                    if (property is null or nameof(QueueSheetViewModel.IsHistoryExpanded))
+                    {
+                        ShowOpen();
+                    }
+                });
                 return button;
             }
 

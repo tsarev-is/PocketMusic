@@ -196,10 +196,10 @@ internal sealed class MusicBrainzRow : StackPanel
     private static Grid Line(string name, string label, string value)
     {
         var row = new Grid { ColumnDefinitions = new("2*,3*"), ColumnSpacing = 12, MinHeight = 32 };
-        var labelText = Ui.Text(label, "Body", 3);
+        var labelText = PlayerSheets.Whole(Ui.Text(label, "Body", 3));
         labelText.Role(TextBlock.ForegroundProperty, "Text.Secondary");
         labelText.VerticalAlignment = VerticalAlignment.Top;
-        var valueText = Ui.Text(value, "Body", 4);
+        var valueText = PlayerSheets.Whole(Ui.Text(value, "Body", 4));
         valueText.Name = name;
         valueText.VerticalAlignment = VerticalAlignment.Top;
         row.Place(labelText, 0);

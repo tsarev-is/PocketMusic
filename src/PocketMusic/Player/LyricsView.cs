@@ -79,6 +79,7 @@ public sealed class LyricsView : Grid
     private readonly SolidColorBrush _backdrop = new(Page);
     private readonly List<(GradientStop Stop, bool Opaque)> _fadeStops = [];
     private Bitmap? _loadedCover;
+    private string? _coverHash;
     private ThemeService.AccentScope? _accent;
     private int _coverVersion;
     private int _shownCurrent = -1;
@@ -684,11 +685,19 @@ public sealed class LyricsView : Grid
     /// </summary>
     private async void LoadCover()
     {
-        var version = ++_coverVersion;
         _cover.Fallback = _model.Placeholder;
+        if (_coverHash is not null && _coverHash == _model.ArtworkHash)
+        {
+            // Only the title changed: the cover is shown, or on its way.
+            return;
+        }
+
+        var version = ++_coverVersion;
+        _coverHash = _model.ArtworkHash;
         if (_model.ArtworkHash is null && _model.Placeholder is { } placeholder)
         {
             // An album without a cover colours the page from its placeholder picture, as «Сейчас играет» does.
+            ShowCover(null);
             var colors = ArtworkPlaceholders.Palette(placeholder);
             _accent?.Set(colors);
             Tint(TintOf(colors.Vibrant!.Color));
@@ -709,14 +718,31 @@ public sealed class LyricsView : Grid
                 return;
             }
 
-            _loadedCover = bitmap;
-            _cover.Source = bitmap;
+            ShowCover(bitmap);
+            if (bitmap is null)
+            {
+                // It can be there the next time.
+                _coverHash = null;
+            }
+
             await LoadPaletteAsync(hash, version);
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException)
         {
             // The placeholder stays.
+            if (version == _coverVersion)
+            {
+                _coverHash = null;
+            }
         }
+    }
+
+    private void ShowCover(Bitmap? bitmap)
+    {
+        var previous = _loadedCover;
+        _loadedCover = bitmap;
+        _cover.Source = bitmap;
+        previous?.Dispose();
     }
 
     /// <summary>
@@ -768,10 +794,9 @@ public sealed class LyricsView : Grid
     private void ReleaseCover()
     {
         _coverVersion++;
+        _coverHash = null;
         Tint(Page);
-        _cover.Source = null;
-        _loadedCover?.Dispose();
-        _loadedCover = null;
+        ShowCover(null);
     }
 
     /// <summary>

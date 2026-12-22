@@ -137,9 +137,7 @@ internal sealed class CreditsSection : StackPanel
                 var rows = new List<(MbRecordingCredit Credit, string Line, ContentControl Host)>();
                 foreach (var (group, title, people) in Groups(credits))
                 {
-                    var caption = Ui.Text(title, "Subhead", 2);
-                    caption.MaxLines = 0;
-                    caption.TextTrimming = Avalonia.Media.TextTrimming.None;
+                    var caption = PlayerSheets.Whole(Ui.Text(title, "Subhead", 2));
                     caption.Name = "CreditsGroup" + group;
                     caption.Margin = new Thickness(0, 8, 0, 0);
                     caption.Role(TextBlock.ForegroundProperty, "Text.Secondary");
@@ -191,9 +189,7 @@ internal sealed class CreditsSection : StackPanel
 
     private static ContentControl Person(string line)
     {
-        var text = Ui.Text(line, "Body", 4);
-        text.MaxLines = 0;
-        text.TextTrimming = Avalonia.Media.TextTrimming.None;
+        var text = PlayerSheets.Whole(Ui.Text(line, "Body", 4));
         var host = new ContentControl { Content = text, MinHeight = PersonHeight, VerticalContentAlignment = VerticalAlignment.Center, ClipToBounds = false };
         AutomationProperties.SetName(host, line);
         return host;
@@ -235,10 +231,8 @@ internal sealed class CreditsSection : StackPanel
 
     private void Message(string name, string text)
     {
-        var label = Ui.Text(text, "Body", 4);
+        var label = PlayerSheets.Whole(Ui.Text(text, "Body", 4));
         label.Name = name;
-        label.MaxLines = 0;
-        label.TextTrimming = Avalonia.Media.TextTrimming.None;
         label.MinHeight = 32;
         Children.Add(label);
     }

@@ -180,8 +180,10 @@ public sealed class PlayerRoutesTests
         Assert.That(await RunAsync(Address(Page), Address(Page)), Is.EqualTo(new[] { "UnknownHostException", "UnknownHostException", "Google 0 2 2" }));
     }
 
-    [Test]
-    public async Task ARouteThatTakesTooLongIsEnded()
+    // The time may also be over before the platform has begun to connect.
+    [TestCase("limit")]
+    [TestCase("no-time")]
+    public async Task ARouteThatTakesTooLongIsEnded(string limit)
     {
         var own = _certificates.Issue(Page);
         _server.Certificate = (address, _) =>
@@ -191,9 +193,70 @@ public sealed class PlayerRoutesTests
             return own;
         };
 
-        Assert.That(await RunAsync("limit", Address(Page)), Is.EqualTo(new[] { "200 " + Page, "Google 0 1 1" }));
+        Assert.That(await RunAsync(limit, Address(Page)), Is.EqualTo(new[] { "200 " + Page, "Google 0 1 1" }));
 
         Assert.That(_server.Requests.Select(r => r.Address), Is.EqualTo(new[] { RouteServer.Own }));
+    }
+
+    [Test]
+    public async Task ARouteThatConnectsAndGivesNoAnswerIsLeftForTheNextRequest()
+    {
+        using var end = new ManualResetEventSlim();
+        _server.Answer = request =>
+        {
+            if (request.Address == RouteServer.Cover)
+                end.Wait();
+            return (200, request.Host);
+        };
+
+        try
+        {
+            Assert.That(await RunAsync("stall", "quick", Address(Page), Address(Page)), Is.EqualTo(new[] { "SocketTimeoutException", "200 " + Page, "Google 1 1 1" }));
+        }
+        finally
+        {
+            end.Set();
+        }
+    }
+
+    [Test]
+    public async Task ARouteThatIsSilentUntilThePlayerGivesUpIsLeftForTheNextRequest()
+    {
+        var own = _certificates.Issue(Page);
+        _server.Certificate = (address, _) =>
+        {
+            if (address != RouteServer.Cover)
+                return own;
+            File.WriteAllText(Path.Combine(_root, "silent"), string.Empty);
+            return null;
+        };
+
+        Assert.That(await RunAsync("stall", "give-up", Address(Page), Address(Page)), Is.EqualTo(new[] { "IOException", "200 " + Page, "Google 0 1 1" }));
+
+        Assert.That(_server.Handshakes.Select(h => h.Address), Is.EqualTo(new[] { RouteServer.Cover, RouteServer.Own }));
+    }
+
+    [Test]
+    public async Task AnOrdinaryWayThatGivesNoAnswerIsLeftForTheRoute()
+    {
+        using var end = new ManualResetEventSlim();
+        var covers = 0;
+        _server.Answer = request =>
+        {
+            if (request.Address == RouteServer.Cover)
+                return (Interlocked.Increment(ref covers) == 1 ? 421 : 200, request.Host);
+            end.Wait();
+            return (200, request.Host);
+        };
+
+        try
+        {
+            Assert.That(await RunAsync("stall", "quick", Address(Page), Address(Page)), Is.EqualTo(new[] { "SocketTimeoutException", "200 " + Page, "Google 2 1 1" }));
+        }
+        finally
+        {
+            end.Set();
+        }
     }
 
     [Test]
@@ -547,12 +610,13 @@ public sealed class PlayerRoutesTests
             // Opens addresses with the source of the player and prints the status and the body of each, or the kind of the error, and then the
             // counters of the family Google. "range" asks from the hundredth byte, "quick" gives a request a second, "cancel" ends the source
             // before it opens, "end-refused" and "end-taken" end it while the certificate is checked, which then fails or passes, "end-late" ends
-            // it when the failure of the route is remembered, "later" lets ten minutes pass, "limit" leaves a route 300 ms, "host" adds a header
-            // of another host, "proxy" sets a proxy of the system, "socket" makes only TLS, as the client of Android does.
+            // it when the failure of the route is remembered, "later" lets ten minutes pass, "limit" leaves a route 300 ms and "no-time" none, "host" adds a header
+            // of another host, "stall" calls a way silent after 300 ms, "give-up" ends the request 400 ms after the server began to be silent,
+            // "proxy" sets a proxy of the system, "socket" makes only TLS, as the client of Android does.
             final class Main {
                 private static final Map<String, String> headers = new HashMap<>();
                 private static String ending;
-                private static GuardedHttpDataSource current;
+                private static volatile GuardedHttpDataSource current;
 
                 public static void main(String[] args) throws Exception {
                     trust(args[0]);
@@ -572,6 +636,9 @@ public sealed class PlayerRoutesTests
                             case "end-late": ConnectionRoutes.clock = () -> { current.cancel(); return System.nanoTime(); }; break;
                             case "later": ConnectionRoutes.clock = () -> System.nanoTime() + TimeUnit.MINUTES.toNanos(10); break;
                             case "limit": ConnectionRoutes.connectionMs = 300; break;
+                            case "no-time": ConnectionRoutes.connectionMs = 0; break;
+                            case "stall": ConnectionRoutes.stallMs = 300; break;
+                            case "give-up": giveUp(new java.io.File(args[0], "silent")); break;
                             case "host": headers.put("hOsT", "example.org"); break;
                             case "proxy": ProxySelector.setDefault(new Behind()); break;
                             case "socket": socket = true; break;
@@ -613,6 +680,22 @@ public sealed class PlayerRoutesTests
                     } catch (IOException e) {
                         return (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName();
                     }
+                }
+
+                private static void giveUp(java.io.File silent) {
+                    Thread owner = new Thread(() -> {
+                        try {
+                            while (!silent.exists()) {
+                                Thread.sleep(5);
+                            }
+                            Thread.sleep(400);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                        current.cancel();
+                    });
+                    owner.setDaemon(true);
+                    owner.start();
                 }
 
                 private static void shake(URL url) throws IOException {

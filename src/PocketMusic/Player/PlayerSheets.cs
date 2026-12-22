@@ -467,7 +467,7 @@ internal static class PlayerSheets
     }
 
     // A text of the sheet wraps as far as it needs: at a system font of 200 % nothing is trimmed.
-    private static TextBlock Whole(TextBlock text)
+    internal static TextBlock Whole(TextBlock text)
     {
         text.TextWrapping = TextWrapping.Wrap;
         text.TextTrimming = TextTrimming.None;

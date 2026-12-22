@@ -6,6 +6,7 @@ using PocketMusic.Core.Playback.Car;
 using PocketMusic.Core.Recommendations;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Signals;
 
 namespace PocketMusic.Tests.Car;
@@ -99,6 +100,59 @@ public sealed class CarPlaybackTests
         Assert.That(request.Queue!.StartPositionMs, Is.EqualTo(61_000));
         Assert.That(rig.Queue.Current!.TrackId, Is.EqualTo(tracks[2]));
         Assert.That((await rig.TouchAsync("continue:playlist:77")).Error, Is.EqualTo("Музыка сейчас недоступна"));
+    }
+
+    [Test]
+    public async Task ContinueGoesOnInAnEditionFromItsPlace()
+    {
+        await using var rig = await CarRig.CreateAsync();
+        foreach (var artist in new[] { "Первая", "Вторая", "Третья" })
+        {
+            await rig.Editions.ArtistAsync(artist, 1, listens: 3);
+        }
+
+        var edition = (await rig.Editions.MakeAsync(EditionCatalog.OnRepeat))!;
+        var tracks = Recommendations.EditionRig.Tracks(edition);
+        await rig.Points.UpsertAsync(new(ResumeObjectType.Edition, edition.Id, tracks[1], 1, 61_000, false, null, rig.Taste.Now.ToUnixTimeMilliseconds()));
+
+        var request = await rig.TouchAsync($"continue:edition:{edition.Id}");
+
+        Assert.That(request.Error, Is.Null);
+        Assert.That((rig.Queue.Current?.TrackId, request.Queue?.StartPositionMs), Is.EqualTo(((long?)tracks[1], (long?)61_000)));
+
+        // It stopped at its last track, which the owner disliked since: an earlier one still plays.
+        await rig.Points.UpsertAsync(new(ResumeObjectType.Edition, edition.Id, tracks[^1], tracks.Length - 1, 61_000, false, null, rig.Taste.Now.ToUnixTimeMilliseconds()));
+        await rig.Taste.Reactions.ReactAsync(tracks[^1], TasteReaction.LessLike, "test");
+
+        request = await rig.TouchAsync($"continue:edition:{edition.Id}");
+
+        Assert.That(request.Error, Is.Null);
+        Assert.That((rig.Queue.Current?.TrackId, request.Queue?.StartPositionMs), Is.EqualTo(((long?)tracks[0], (long?)0)));
+    }
+
+    [Test]
+    public async Task ContinueShowsTheOlderEditionWhenTheOwnerExcludedTheNewerOne()
+    {
+        await using var rig = await CarRig.CreateAsync();
+        var (_, old) = await rig.AlbumAsync("Первый", "Первая", 15);
+        var (_, @new) = await rig.AlbumAsync("Второй", "Вторая", 15);
+        var places = new List<ContinueObjectRef>();
+        foreach (var tracks in new[] { old, @new })
+        {
+            var rows = tracks.Select(id => new DraftRow(new ExposureEntry("library", 1, null, null, id), id)).ToArray();
+            await rig.Editions.Store.PublishAsync([new EditionDraft(EditionCatalog.Mix, 1, DateOnly.FromDateTime(rig.Taste.Now.LocalDateTime).AddDays(places.Count - 1), rows)]);
+            var edition = (await rig.Editions.Store.OpenAsync((await rig.Editions.Store.StateAsync(EditionCatalog.Mix, 1)).IssueId!.Value))!;
+            // The newer one was heard from its playlist in the library, which keeps what the owner excluded.
+            places.Add(places.Count == 0 ? new(ResumeObjectType.Edition, edition.Id) : new(ResumeObjectType.Playlist, edition.PlaylistId!.Value));
+            await rig.Points.UpsertAsync(new(places[^1].ObjectType, places[^1].ObjectId, tracks[1], 1, 61_000, false, null, places.Count));
+            Assert.That(edition.Rows[1].TrackId, Is.EqualTo(tracks[1]));
+        }
+
+        Assert.That((await rig.Tree.ChildrenAsync("home/continue"))!.Select(n => n.Id.Target), Is.EqualTo(new[] { places[1] }));
+
+        await rig.NeverAsync(FeedbackTargetType.Artist, await rig.Taste.ArtistAsync("Вторая"), "Вторая");
+
+        Assert.That((await rig.Tree.ChildrenAsync("home/continue"))!.Select(n => n.Id.Target), Is.EqualTo(new[] { places[0] }));
     }
 
     [Test]
@@ -322,6 +376,42 @@ public sealed class CarPlaybackTests
         Assert.That(loading.IsCancellationRequested, Is.False, "a controller connecting makes no selection");
         PlaybackSessionCommand.PlayContext.BeginSelection(requests);
         Assert.That(loading.IsCancellationRequested, Is.True, "a late episode cannot replace the album");
+    }
+
+    [Test]
+    public void APreviewThatComesLateIsDroppedBeforeItEndsANewerSelection()
+    {
+        var choices = new PlaybackChoices();
+        var preview = choices.Take();
+        Assert.That(choices.IsLate(preview), Is.False);
+
+        foreach (var command in new[] { PlaybackSessionCommand.PlayContext, PlaybackSessionCommand.ReplaceQueue, PlaybackSessionCommand.JumpTo,
+                     PlaybackSessionCommand.StartRadio, PlaybackSessionCommand.StartEpisode, PlaybackSessionCommand.Reset })
+        {
+            preview = choices.Take();
+            command.Choose(choices);
+            Assert.That(choices.IsLate(preview), Is.True, command.ToString());
+        }
+
+        preview = choices.Take();
+        foreach (var command in new[] { PlaybackSessionCommand.PlayNext, PlaybackSessionCommand.Refill, PlaybackSessionCommand.RadioNext,
+                     PlaybackSessionCommand.EpisodeSpeed, PlaybackSessionCommand.StartPreview })
+            command.Choose(choices);
+        Assert.That(choices.IsLate(preview), Is.False, "none of these starts something else");
+        Assert.That(choices.IsLate(null), Is.False, "what is sent at the press comes in time");
+    }
+
+    [Test]
+    public void AQueueWhoseListWasReadFirstIsAsOldAsItsPress()
+    {
+        var choices = new PlaybackChoices();
+        var album = choices.Take();
+        PlaybackSessionCommand.PlayContext.Choose(choices, album);
+        Assert.That(choices.IsLate(album), Is.False, "it does not take a second number when it is sent");
+
+        PlaybackSessionCommand.StartRadio.Choose(choices);
+        PlaybackSessionCommand.PlayContext.Choose(choices, album);
+        Assert.That(choices.IsLate(album), Is.True, "the station was chosen after it");
     }
 
     [Test]

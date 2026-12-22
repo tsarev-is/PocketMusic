@@ -831,9 +831,13 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         var generation = Interlocked.Increment(ref _factsGeneration);
         if (trackId != _boundTrack)
         {
-            // The button «Текст» belongs to the track: the one of the previous track goes at once, not when the new facts arrive.
+            // The format, the button «Текст» and the link of the artist belong to the track: those of the previous one go at once, not when
+            // the new facts arrive.
             _boundTrack = trackId;
+            FormatText = string.Empty;
             HasLyrics = false;
+            ArtistId = null;
+            OnPropertyChanged(nameof(CanOpenArtist));
         }
 
         if (trackId is not { } id || _facts is null)

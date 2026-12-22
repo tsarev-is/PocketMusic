@@ -30,7 +30,7 @@ public sealed class PreviewControllerTests
         _playback = new CoordinatorPlayback(3);
         _preview = new FakePreviewPlayback(_playback.Engine);
         _resolver = new FakeResolver();
-        _controller = new PreviewController(_playback, _preview, _resolver, NullLogger<PreviewController>.Instance);
+        _controller = new PreviewController(_playback, _preview, _resolver, NullLogger<PreviewController>.Instance, choices: _playback.Choices);
         _controller.Unavailable += () => _unavailable++;
     }
 
@@ -126,6 +126,88 @@ public sealed class PreviewControllerTests
 
         Assert.That(_controller.PendingRef, Is.Null);
         Assert.That(_preview.Calls, Has.Count.EqualTo(1));
+    }
+
+    [TestCase("album")]
+    [TestCase("entry")]
+    [TestCase("station")]
+    [TestCase("episode")]
+    public async Task WhatTheOwnerStartsMeanwhileEndsTheWaitForThePreview(string other)
+    {
+        _playback.StartAlbum();
+        // Neither sounds nor loads yet when the stream of the preview is found.
+        _playback.Player.SoundsLater = true;
+        _resolver.Gate = new();
+        _resolver.IgnoreCancellation = true;
+        var start = _controller.StartAsync(Copy());
+        var shown = new List<string?>();
+        _controller.PendingChanged += () => shown.Add(_controller.PendingRef);
+
+        await (other switch
+        {
+            "album" => _playback.PlayContext(new(new("album", "8"), [3, 2, 1])),
+            "entry" => _playback.JumpTo(_playback.State.Queue.Entries[2].EntryId),
+            "station" => _playback.StartRadio(new(Core.InternetRadio.RadioSource.RadioBrowser, "uuid", "Station", "http://s.example/live")),
+            _ => _playback.StartEpisode("e1", PodcastSegment.New),
+        });
+
+        Assert.That((_controller.PendingRef, start.IsCompleted), Is.EqualTo(((string?)null, false)), "the screen does not wait for the answer of the source");
+        _resolver.Gate.SetResult();
+        await start;
+
+        Assert.That(_preview.Calls, Is.Empty, "what the owner started goes on");
+        Assert.That((_controller.PendingRef, _unavailable), Is.EqualTo(((string?)null, 0)));
+        Assert.That(shown, Is.EqualTo(new string?[] { null }), "the end of the wait is told once");
+    }
+
+    [Test]
+    public async Task TheEndOfTheWaitIsToldWhileAnotherThreadMayChooseToo()
+    {
+        _resolver.Gate = new();
+        _resolver.IgnoreCancellation = true;
+        var start = _controller.StartAsync(Copy());
+        var free = new List<bool>();
+        _controller.PendingChanged += () => free.Add(Task.Run(() => _playback.Choices.Take()).Wait(TimeSpan.FromSeconds(10)));
+
+        _playback.Choices.Take();
+        _resolver.Gate.SetResult();
+        await start;
+
+        Assert.That(free, Is.EqualTo(new[] { true }));
+    }
+
+    [Test]
+    public async Task ThePlayerGoingOnByItselfKeepsTheWaitForThePreview()
+    {
+        _playback.StartAlbum();
+        _resolver.Gate = new();
+        var start = _controller.StartAsync(Copy());
+
+        // The next track, and then an episode that follows another one.
+        _playback.Player.Seek(1, 0);
+        _playback.Engine.OnMediaTransition(_playback.State.Queue.Entries[1].EntryId);
+        Assert.That(_playback.State.Queue.Current!.TrackId, Is.EqualTo(2));
+        foreach (var id in new[] { "e1", "e2" })
+            _playback.Engine.StartEpisode(new(id, 1, "Подкаст", "Выпуск", 0, 1_800_000, new("https://example.com/e.mp3"), "audio/mpeg", 0, 0, false, 10, null, false));
+        _resolver.Gate.SetResult();
+        await start;
+
+        Assert.That(_preview.Calls, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task APreviewWhoseCopyWasLookedForIsAsOldAsItsPress()
+    {
+        var pressed = _controller.Choose();
+        await _playback.StartEpisode("e1", PodcastSegment.New);
+
+        await _controller.StartAsync(Copy(), null, choice: pressed);
+
+        Assert.That((_resolver.Resolved, _preview.Calls.Count, _unavailable), Is.EqualTo((0, 0, 0)));
+
+        pressed = _controller.Choose();
+        await _controller.StartAsync(Copy(), null, choice: pressed);
+        Assert.That(_playback.Choices.IsLast(_preview.Last!.Choice!.Value), Is.True, "the service sees that nothing newer was chosen");
     }
 
     [Test]
@@ -449,8 +531,11 @@ public sealed class PreviewControllerTests
 
         public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public PreviewItem? Last { get; private set; }
+
         public Task StartPreview(PreviewItem item)
         {
+            Last = item;
             Calls.Add("Start:" + item.Ref);
             engine.StartPreview(item);
             return Task.CompletedTask;

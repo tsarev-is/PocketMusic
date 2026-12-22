@@ -141,6 +141,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _access = services.GetRequiredService<IStorageAccess>();
         _readable = _access.HasCollectionAccess && _access.IsMounted;
         _stream = services.GetRequiredService<PlaybackSessionState>();
+        Choices = services.GetRequiredService<PlaybackChoices>();
         _widget = services.GetRequiredService<Widget.WidgetRenderer>();
         _journal = services.GetRequiredService<ListeningJournal>();
         _resumePoints = services.GetRequiredService<ResumePointStore>();
@@ -604,6 +605,9 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     internal Task<bool> HandleCommandAsync(PlaybackSessionCommand command, Bundle args)
     {
+        // Before the command begins a selection: one that comes late must not end the search for what was chosen after it.
+        if (Choices.IsLate(args.ContainsKey("choice") ? args.GetLong("choice") : null))
+            return Task.FromResult(true);
         // A cold start can await several reads. Order choices by the press, before any of them can finish.
         var selection = command.BeginSelection(_requests);
         return WithSnapshot(() =>
@@ -857,6 +861,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     /// </summary>
     internal CarPlayback Car => _car;
 
+    internal PlaybackChoices Choices { get; private set; } = null!;
+
     /// <summary>
     /// Starts an item of the tree or a voice query of the car. The queue changes only when there is something to play and nothing newer was
     /// asked for; <paramref name="deliver"/> gets the window in the same turn of the main thread.
@@ -884,8 +890,8 @@ public sealed class PlaybackService : PlaybackLibraryService
             }
             else
             {
-                _engine.EndPreview();
-                window = _engine.Window.Items.IsEmpty ? _engine.PrepareResumption() : _engine.Window;
+                // «Включи музыку» means the queue, also over a station or an episode.
+                window = _engine.ResumeQueue();
             }
 
             if (window.Items.IsEmpty)

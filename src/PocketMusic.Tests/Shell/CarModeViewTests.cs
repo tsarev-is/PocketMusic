@@ -44,6 +44,7 @@ public sealed class CarModeViewTests
         public event EventHandler<IReadOnlyList<ContinueItem>>? Changed { add { } remove { } }
         public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default)
             => fail ? Task.FromException<IReadOnlyList<ContinueItem>>(new IOException("Resume read failed.")) : Task.FromResult(Items);
+        public Task<long?> GetPlaceAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult<long?>(null);
         public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => source.ResumeAsync(target);
     }
 

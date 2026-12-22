@@ -35,6 +35,9 @@ public final class ConnectionRoutes {
     /** The time for the address, the TCP connection and the TLS handshake of a route together. */
     static volatile long connectionMs = 10_000;
 
+    /** A way that has given nothing for this long has failed when its request is given up; one ended sooner tells nothing about it. */
+    static volatile long stallMs = 2_500;
+
     /** Measures the time that has passed, in nanoseconds. */
     static volatile LongSupplier clock = System::nanoTime;
 

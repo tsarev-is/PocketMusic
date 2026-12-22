@@ -827,6 +827,8 @@ public sealed class FavoritesTests
 
         public Task<IReadOnlyList<PocketMusic.Core.Playback.Journal.ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default) => Task.FromResult(Items);
 
+        public Task<long?> GetPlaceAsync(PocketMusic.Core.Playback.Journal.ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult<long?>(null);
+
         public Task<bool> ResumeAsync(PocketMusic.Core.Playback.Journal.ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 }

@@ -353,10 +353,17 @@ public sealed class NetworkSearchActions : IDisposable
     /// <param name="token">
     /// Cancels stream resolution before preview playback starts.
     /// </param>
+    /// <param name="choice">
+    /// The number <see cref="ChoosePreview" /> gave at the press, or <see langword="null"/> when this is the press.
+    /// </param>
     /// <returns>
     /// A task that completes when the preview started or gave up.
     /// </returns>
-    public Task PreviewAsync(NormalizedCopy copy, CancellationToken token = default) => CanPreview(copy) ? _preview.StartAsync(copy, token) : Task.CompletedTask;
+    public Task PreviewAsync(NormalizedCopy copy, CancellationToken token = default, long? choice = null) =>
+        CanPreview(copy) ? _preview.StartAsync(copy, null, token, choice) : Task.CompletedTask;
+
+    /// <inheritdoc cref="PreviewController.Choose" />
+    internal long ChoosePreview() => _preview.Choose();
 
     /// <summary>
     /// Gets the copy whose fragment «Послушать фрагмент» of a card plays: the copy the card shows, or the best other copy of the card with a

@@ -7,6 +7,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.InternetRadio;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Playback;
 
@@ -70,6 +71,64 @@ public sealed class RadioPlaybackTests
         Assert.That(rig.Engine.State.Radio?.Station, Is.EqualTo(Station(1)));
         Assert.That(rig.Engine.State.Queue, Is.SameAs(saved));
         Assert.That(rig.Engine.Window.Items, Is.Empty);
+    }
+
+    private static void StartOther(CoordinatorPlayback playback, string other)
+    {
+        if (other == "station")
+            playback.Engine.StartRadio(Station(1));
+        else if (other == "episode")
+            playback.Engine.StartEpisode(new("e1", 1, "Подкаст", "Выпуск", 0, 1_800_000, new("https://example.com/e.mp3"), "audio/mpeg", 0, 0, false, 10, null, false));
+        else
+            playback.Engine.StartPreview(new("YouTubeMusic:1", "https://stream.example/1", new Dictionary<string, string>(), "Creep", null, 239_000));
+    }
+
+    [Test]
+    public void ARequestForTheMusicGivesTheQueueBackAtItsPlace([Values("station", "episode", "preview")] string other, [Values] bool currentIsMissing)
+    {
+        var playback = new CoordinatorPlayback(3);
+        playback.StartAlbum(1);
+        playback.Player.PositionMs = 50_000;
+        StartOther(playback, other);
+        if (currentIsMissing)
+        {
+            playback.Catalogue.Missing.Add(2);
+            playback.Engine.RecheckFiles();
+        }
+
+        var reads = playback.Catalogue.FileReads;
+        var window = playback.Engine.ResumeQueue();
+
+        Assert.That(playback.Catalogue.FileReads - reads, Is.EqualTo(currentIsMissing ? 3 : 1), "only the file to begin with is asked for anew");
+        Assert.That((playback.State.Radio, playback.State.Episode, playback.State.Preview), Is.EqualTo(((RadioInfo?)null, (PocketMusic.Core.Podcasts.Episode?)null, (PreviewInfo?)null)));
+        Assert.That((window.Items[window.CurrentIndex].Entry.TrackId, playback.Engine.PositionMs), Is.EqualTo(currentIsMissing ? (3, 0) : (2, 50_000L)));
+    }
+
+    [Test]
+    public void ARequestForTheMusicThatCannotBeMetLeavesWhatPlays([Values("station", "episode")] string other, [Values("missing", "gone", "repair", "empty")] string queue)
+    {
+        var playback = new CoordinatorPlayback(3);
+        if (queue == "repair")
+            playback.Catalogue.DownloadedWebm.Add(2);
+        if (queue != "empty")
+            playback.StartAlbum(1);
+        if (queue == "repair")
+            playback.Engine.OnPlayerError(PlaybackIssue.DecodeFailed, play: false);
+        StartOther(playback, other);
+        if (queue is "missing" or "gone")
+            playback.Catalogue.Missing.UnionWith([1, 2, 3]);
+        // The files of the other case went after the player had found them, and nobody has told it.
+        if (queue == "missing")
+            playback.Engine.RecheckFiles();
+
+        var saved = playback.State.Queue;
+        var plays = (playback.State.Radio?.Station, playback.State.Episode?.Id);
+
+        Assert.That(playback.Engine.ResumeQueue().Items, Is.Empty);
+
+        Assert.That((playback.State.Radio?.Station, playback.State.Episode?.Id), Is.EqualTo(plays));
+        Assert.That(playback.Player.WantsPlayback, Is.True);
+        Assert.That(playback.State.Queue, Is.EqualTo(saved));
     }
 
     [Test]

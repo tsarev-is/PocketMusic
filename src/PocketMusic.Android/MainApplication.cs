@@ -328,6 +328,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ICarMonitor>(sp => sp.GetRequiredService<AudioOutputMonitor>());
         services.AddSingleton<CarModeController>();
         services.AddSingleton<CarModeViewModel>();
+        services.AddSingleton<PlaybackChoices>();
         services.AddSingleton<MediaControllerPlaybackService>();
         services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
         services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IPlaybackReset>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());

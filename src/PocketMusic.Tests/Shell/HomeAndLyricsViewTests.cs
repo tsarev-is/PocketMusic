@@ -78,6 +78,7 @@ public sealed class HomeAndLyricsViewTests
         public event EventHandler<IReadOnlyList<ContinueItem>>? Changed { add { } remove { } }
         public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default)
             => Read.Task.WaitAsync(cancellationToken);
+        public Task<long?> GetPlaceAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult<long?>(null);
         public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 
@@ -503,6 +504,7 @@ public sealed class HomeAndLyricsViewTests
         public IReadOnlyList<ContinueItem> Items { get; private set; } = [];
         public event EventHandler<IReadOnlyList<ContinueItem>>? Changed;
         public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default) => Task.FromResult(Items);
+        public Task<long?> GetPlaceAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult<long?>(null);
         public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public void Report(IReadOnlyList<ContinueItem> items) => Changed?.Invoke(this, Items = items);
     }

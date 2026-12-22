@@ -61,6 +61,12 @@ public sealed record QueueContext(
     /// the first track is the one the owner pressed, and it plays whatever was said about it.
     /// </summary>
     public bool AsWhole { get; init; }
+
+    /// <summary>
+    /// The number <see cref="PlaybackChoices.Take" /> gave at the press, when the list had to be read first; <see langword="null" /> takes
+    /// one when the queue is sent.
+    /// </summary>
+    public long? Choice { get; init; }
 }
 
 /// <summary>

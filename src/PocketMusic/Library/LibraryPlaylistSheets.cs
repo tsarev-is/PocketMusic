@@ -130,9 +130,10 @@ internal sealed class LibraryPlaylistSheets(LibraryActions actions, SnackbarQueu
         var subtitle = Nouns.Playlist.Count(folder.Count);
         async Task Play(bool shuffle)
         {
+            var choice = actions.Choose();
             var ids = await actions.Playlists.FolderTracksAsync(folder.Id);
             if (ids.Count == 0) { actions.Notice(Strings.LibEmptyPlaylist); return; }
-            await actions.PlayQueueAsync(new(new(PlaybackSurfaces.Folder, Title: folder.Name), ids, Shuffle: shuffle));
+            await actions.PlayQueueAsync(new(new(PlaybackSurfaces.Folder, Title: folder.Name), ids, Shuffle: shuffle) { Choice = choice });
         }
 
         void Menu() => actions.Menu(folder.Name, subtitle, [

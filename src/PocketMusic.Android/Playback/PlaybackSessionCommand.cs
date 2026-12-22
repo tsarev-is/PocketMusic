@@ -1,3 +1,4 @@
+using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Car;
 
 namespace PocketMusic.Android.Playback;
@@ -16,11 +17,20 @@ internal static class PlaybackSelections
 {
     internal static CancellationToken BeginSelection(this PlaybackSessionCommand command, CarRequests requests)
     {
-        if (command is PlaybackSessionCommand.PlayContext or PlaybackSessionCommand.ReplaceQueue or PlaybackSessionCommand.JumpTo
-            or PlaybackSessionCommand.StartPreview or PlaybackSessionCommand.StartRadio or PlaybackSessionCommand.StartEpisode)
+        if (command == PlaybackSessionCommand.StartPreview || IsStart(command))
             return requests.Begin().Token;
         if (command == PlaybackSessionCommand.Reset)
             requests.Supersede();
         return default;
     }
+
+    // Called at the press, before the command is on its way. A preview takes its number itself, and so does a queue whose list is read first.
+    internal static void Choose(this PlaybackSessionCommand command, PlaybackChoices choices, long? choice = null)
+    {
+        if (choice is null && (IsStart(command) || command == PlaybackSessionCommand.Reset))
+            choices.Take();
+    }
+
+    private static bool IsStart(PlaybackSessionCommand command) => command is PlaybackSessionCommand.PlayContext or PlaybackSessionCommand.ReplaceQueue
+        or PlaybackSessionCommand.JumpTo or PlaybackSessionCommand.StartRadio or PlaybackSessionCommand.StartEpisode;
 }

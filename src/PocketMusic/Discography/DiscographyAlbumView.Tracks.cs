@@ -118,6 +118,8 @@ internal sealed partial class DiscographyAlbumView
             return;
         }
 
+        // The copy may have to be found first: what the owner starts meanwhile is newer than this press.
+        var choice = network.ChoosePreview();
         Run(async () =>
         {
             using var pending = _preview = new CancellationTokenSource();
@@ -132,7 +134,7 @@ internal sealed partial class DiscographyAlbumView
                     return;
                 }
                 _pages.Session?.SetPreviewCover(copy.Ref, _model.Cover);
-                await network.PreviewAsync(copy, pending.Token);
+                await network.PreviewAsync(copy, pending.Token, choice);
             }
             finally { if (_preview == pending) _preview = null; }
         });

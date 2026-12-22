@@ -100,6 +100,82 @@ public sealed class PodcastPlaybackTests
     }
 
     [Test]
+    public async Task APausedEpisodeMovedToItsEndPutsTheNextOneOnHold()
+    {
+        await using var rig = await CreateAsync();
+        rig.Http.Items = 2;
+        await rig.Refresh.SubscribeAsync(Link);
+        var episodes = await rig.Store.EpisodesAsync();
+        var player = new Player();
+        var engine = Engine(rig, player);
+        engine.StartEpisode(episodes[0], episodes.Skip(1));
+        engine.Pause();
+        engine.SeekTo(episodes[0].Duration);
+
+        engine.OnEnded();
+
+        Assert.That((engine.State.Episode?.Id, player.IsPlaying, player.MediaId), Is.EqualTo((episodes[1].Id, false, (string?)null)));
+        await engine.WaitForPendingWritesAsync();
+        Assert.That((await rig.Store.SessionAsync())?.Id, Is.EqualTo(episodes[1].Id), "a restart comes back to the episode on hold");
+        engine.Play();
+        Assert.That((player.IsPlaying, player.MediaId), Is.EqualTo((true, episodes[1].MediaId)));
+    }
+
+    [Test]
+    public async Task TheEndOfAnEpisodeAndTheOneOnHoldAreSavedTogetherOrNotAtAll()
+    {
+        await using var rig = await CreateAsync();
+        rig.Http.Items = 2;
+        await rig.Refresh.SubscribeAsync(Link);
+        var episodes = await rig.Store.EpisodesAsync();
+        var engine = Engine(rig, new Player());
+        engine.StartEpisode(episodes[0], episodes.Skip(1));
+        engine.Pause();
+        await engine.WaitForPendingWritesAsync();
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            CREATE TRIGGER reject_session BEFORE INSERT ON podcast_session
+            BEGIN SELECT RAISE(ABORT, 'Cannot save the session'); END
+            """));
+
+        engine.SeekTo(episodes[0].Duration);
+        engine.OnEnded();
+
+        Assert.That(engine.State.Episode?.Id, Is.EqualTo(episodes[1].Id));
+        Assert.That(await engine.WaitForPendingWritesAsync(), Is.False, "whoever waits hears that the next episode is not saved");
+        Assert.That((await rig.Store.SessionAsync())?.Id, Is.EqualTo(episodes[0].Id));
+        Assert.That((await rig.Store.EpisodesAsync()).Any(e => e.Played), Is.False);
+    }
+
+    [Test]
+    public async Task ADownloadedEpisodeOnHoldAfterAStreamStaysWhenPodcastsAreSwitchedOff()
+    {
+        await using var rig = await CreateAsync();
+        rig.Http.Items = 2;
+        await rig.Refresh.SubscribeAsync(Link);
+        var streamed = await rig.Store.EpisodesAsync();
+        Directory.CreateDirectory(rig.Store.DirectoryPath);
+        var file = Path.Combine(rig.Store.DirectoryPath, "next.mp3");
+        await File.WriteAllTextAsync(file, "audio");
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO podcast_download(episode_id,path,size,state,downloaded_at,grant_epoch) VALUES(@id,@path,5,'done',1,0)",
+            ("@id", streamed[1].Id), ("@path", file)));
+        var episodes = await rig.Store.EpisodesAsync();
+        Assert.That(episodes.Select(e => e.Downloaded), Is.EqualTo(new[] { false, true }));
+        var player = new Player();
+        var engine = Engine(rig, player);
+        engine.StartEpisode(episodes[0], episodes.Skip(1));
+        engine.Pause();
+        engine.OnEnded();
+
+        engine.RevokePodcasts();
+
+        Assert.That(engine.State.Episode?.Id, Is.EqualTo(episodes[1].Id));
+        await engine.WaitForPendingWritesAsync();
+        Assert.That((await rig.Store.SessionAsync())?.Id, Is.EqualTo(episodes[1].Id));
+        engine.Play();
+        Assert.That((player.IsPlaying, player.Local), Is.EqualTo((true, true)));
+    }
+
+    [Test]
     public async Task AFailedPodcastCheckpointIsReportedToTheCaller()
     {
         await using var rig = await CreateAsync();

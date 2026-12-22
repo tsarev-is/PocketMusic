@@ -72,14 +72,20 @@ public sealed class PreviewController : IDisposable
     private readonly ILogger<PreviewController> _logger;
     private readonly ExternalServices? _services;
     private readonly NetworkTracks.NetworkStartTimeline? _timeline;
-    private CancellationTokenSource? _resolving;
-    private NormalizedCopy? _resolvingCopy;
+    private readonly PlaybackChoices _choices;
+
+    // A preview may be asked for on any thread, and ended on another one.
+    private readonly Lock _gate = new();
+    private Wait? _wait;
     private readonly Dictionary<string, NormalizedCopy> _copies = [];
     private readonly Dictionary<string, NormalizedCopy> _targets = [];
     private readonly Queue<string> _order = new();
     private int _session;
     private int _retriedSession = -1;
     private int? _renewingSession;
+
+    // The preview whose stream is being found. The screen shows exactly this one, so both change together.
+    private sealed record Wait(NormalizedCopy Copy, long Number, CancellationTokenSource Source);
 
     /// <summary>
     /// Creates the controller and listens to the notices of the playback.
@@ -105,8 +111,12 @@ public sealed class PreviewController : IDisposable
     /// <param name="timeline">
     /// Measures the start of a preview, or <see langword="null"/>.
     /// </param>
+    /// <param name="choices">
+    /// The order of what the owner starts, shared with the player, or <see langword="null"/> when only previews are started.
+    /// </param>
     public PreviewController(IPlaybackService playback, IPreviewPlayback preview, IPreviewStreamResolver resolver, ILogger<PreviewController> logger,
-        IEnumerable<ISourcePreviewResolver>? sources = null, ExternalServices? services = null, NetworkTracks.NetworkStartTimeline? timeline = null)
+        IEnumerable<ISourcePreviewResolver>? sources = null, ExternalServices? services = null, NetworkTracks.NetworkStartTimeline? timeline = null,
+        PlaybackChoices? choices = null)
     {
         _timeline = timeline;
         _playback = playback;
@@ -116,6 +126,8 @@ public sealed class PreviewController : IDisposable
         _logger = logger;
         _services = services;
         _playback.Message += OnMessage;
+        _choices = choices ?? new PlaybackChoices();
+        _choices.Taken += OnChoice;
         if (_services is not null)
             _services.Toggled += OnToggled;
     }
@@ -123,12 +135,12 @@ public sealed class PreviewController : IDisposable
     /// <summary>
     /// The reference of the copy whose stream is being resolved, or <see langword="null"/>: the card shows the wait.
     /// </summary>
-    public string? PendingRef { get; private set; }
+    public string? PendingRef => PendingCopy?.Ref;
 
     /// <summary>
     /// Gets the copy whose stream is being found, or <see langword="null"/>.
     /// </summary>
-    public NormalizedCopy? PendingCopy => PendingRef is null ? null : _resolvingCopy;
+    public NormalizedCopy? PendingCopy => Volatile.Read(ref _wait)?.Copy;
 
     /// <summary>
     /// The copy that «Скачать» of the mini player downloads while a preview plays: the copy the card shows, even when the fragment is of
@@ -164,6 +176,14 @@ public sealed class PreviewController : IDisposable
     public event Action<string?>? BandcampRestricted;
 
     /// <summary>
+    /// Takes the place of a preview among what the owner starts, at the press, when its copy has to be found before <see cref="StartAsync(NormalizedCopy, NormalizedCopy?, CancellationToken, long?)" />.
+    /// </summary>
+    /// <returns>
+    /// The number of the choice.
+    /// </returns>
+    public long Choose() => _choices.Take();
+
+    /// <summary>
     /// Resolves the stream of a copy and starts the preview. The music that plays goes on until the stream is ready.
     /// </summary>
     /// <param name="copy">
@@ -189,27 +209,39 @@ public sealed class PreviewController : IDisposable
     /// <param name="token">
     /// Cancels stream resolution before preview playback starts.
     /// </param>
+    /// <param name="choice">
+    /// The number <see cref="Choose" /> gave at the press, or <see langword="null"/> when this is the press.
+    /// </param>
     /// <returns>
     /// A task that completes when the preview was started or gave up.
     /// </returns>
-    public async Task StartAsync(NormalizedCopy copy, NormalizedCopy? shown, CancellationToken token = default)
+    public async Task StartAsync(NormalizedCopy copy, NormalizedCopy? shown, CancellationToken token = default, long? choice = null)
     {
-        _resolving?.Cancel();
+        var number = choice ?? Choose();
         if (!CanPreview(copy.Raw.Source))
         {
             Unavailable?.Invoke();
             return;
         }
 
-        using var source = _resolving = CancellationTokenSource.CreateLinkedTokenSource(token);
-        _resolvingCopy = copy;
-        SetPending(copy.Ref);
+        // It is not disposed, as whoever ends the wait may hold it; without a timer it has nothing to release.
+        var source = new CancellationTokenSource();
+        using var outer = token.UnsafeRegister(static s => ((CancellationTokenSource)s!).Cancel(), source);
+        var wait = new Wait(copy, number, source);
+        lock (_gate)
+        {
+            if (!_choices.IsLast(number))
+                return;
+            _wait = wait;
+        }
+
+        PendingChanged?.Invoke();
         _timeline?.Press(copy.Ref);
         _timeline?.Mark(copy.Ref, NetworkTracks.NetworkStartStage.Ask);
         try
         {
             var item = await ResolverOf(copy).ResolveAsync(copy, source.Token).ConfigureAwait(true);
-            if (source.IsCancellationRequested)
+            if (IsLeft())
             {
                 Leave();
                 return;
@@ -220,7 +252,7 @@ public sealed class PreviewController : IDisposable
             Remember(copy);
             _targets[copy.Ref] = shown ?? copy;
             _session++;
-            await _preview.StartPreview(item).ConfigureAwait(true);
+            await _preview.StartPreview(item with { Choice = number }).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested)
         {
@@ -228,7 +260,7 @@ public sealed class PreviewController : IDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (source.IsCancellationRequested)
+            if (IsLeft())
             {
                 Leave();
                 return;
@@ -243,18 +275,15 @@ public sealed class PreviewController : IDisposable
         }
         finally
         {
-            if (ReferenceEquals(_resolving, source))
-            {
-                _resolving = null;
-                _resolvingCopy = null;
-                SetPending(null);
-            }
+            End(current => ReferenceEquals(current, wait));
         }
+
+        bool IsLeft() => source.IsCancellationRequested || !_choices.IsLast(number);
 
         // A cancelled start ends its measurement, unless a newer press of the preview took its place already.
         void Leave()
         {
-            if (ReferenceEquals(_resolving, source))
+            if (Volatile.Read(ref _wait) is not { } current || ReferenceEquals(current, wait) || current.Copy.Ref != copy.Ref)
                 _timeline?.Abandon(copy.Ref);
         }
     }
@@ -267,7 +296,7 @@ public sealed class PreviewController : IDisposable
     /// </returns>
     public Task CloseAsync()
     {
-        _resolving?.Cancel();
+        EndWait();
         _session++;
         return _preview.EndPreview(restore: true);
     }
@@ -276,9 +305,31 @@ public sealed class PreviewController : IDisposable
     public void Dispose()
     {
         _playback.Message -= OnMessage;
+        _choices.Taken -= OnChoice;
         if (_services is not null)
             _services.Toggled -= OnToggled;
-        _resolving?.Cancel();
+        EndWait();
+    }
+
+    private void EndWait() => End(_ => true);
+
+    // The owner started something else while the stream was being found: the preview they no longer wait for must not take its place, and the
+    // screen shows it no longer, however long its source takes to answer.
+    private void OnChoice() => End(wait => !_choices.IsLast(wait.Number));
+
+    private void End(Func<Wait, bool> which)
+    {
+        Wait ended;
+        lock (_gate)
+        {
+            if (_wait is not { } wait || !which(wait))
+                return;
+            (ended, _wait) = (wait, null);
+        }
+
+        // Whoever listens may ask the controller again.
+        ended.Source.Cancel();
+        PendingChanged?.Invoke();
     }
 
     // A source the owner switched off plays nothing more: its preview stops, and a stream of it that is being resolved is dropped.
@@ -286,8 +337,7 @@ public sealed class PreviewController : IDisposable
     {
         if (e.Enabled)
             return;
-        if (_resolvingCopy is { } waiting && ProviderOf(waiting) == e.Provider)
-            _resolving?.Cancel();
+        End(wait => ProviderOf(wait.Copy) == e.Provider);
         if (Playing is { } playing && ProviderOf(playing) == e.Provider)
         {
             _logger.LogInformation("PREVIEW-OFF The source of the preview was switched off; the preview stops.");
@@ -315,14 +365,6 @@ public sealed class PreviewController : IDisposable
     };
 
     private IPreviewStreamResolver ResolverOf(NormalizedCopy copy) => _sources.FirstOrDefault(s => s.Handles(copy)) ?? _resolver;
-
-    private void SetPending(string? reference)
-    {
-        if (PendingRef == reference)
-            return;
-        PendingRef = reference;
-        PendingChanged?.Invoke();
-    }
 
     private void OnMessage(object? sender, PlaybackMessage message)
     {

@@ -124,12 +124,6 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Raised when the current track changes; the argument tells whether the player moved on by itself (crossfade the cover)
-    /// rather than on a swipe or a button.
-    /// </summary>
-    public event Action<bool>? TrackChanged;
-
-    /// <summary>
     /// Raised when another track of the queue sounds, or the same one starts or pauses: the rows of the lists ask <see cref="StateOf"/> again.
     /// </summary>
     public event Action? PlayingChanged;
@@ -243,11 +237,6 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     public double Progress => DurationMs > 0 ? Math.Clamp((double)PositionMs / DurationMs, 0, 1) : 0;
 
     /// <summary>
-    /// Set before a switch by a swipe or a button, so the next track change is not taken for an automatic one.
-    /// </summary>
-    internal bool ManualChangePending { get; set; }
-
-    /// <summary>
     /// Gets whether a track is the one the queue plays now. During a preview, a station or an episode no track of the queue is.
     /// </summary>
     /// <param name="trackId">
@@ -284,7 +273,6 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             return Task.CompletedTask;
         }
 
-        ManualChangePending = true;
         return next ? Playback.Next() : Playback.Previous();
     }
 
@@ -473,12 +461,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
             return;
         }
 
-        var manual = ManualChangePending;
-        ManualChangePending = false;
         Current = _known.GetValueOrDefault(id);
-        if (!wasWithoutCover && !wasPreview && previous is not null && previous != id)
-            TrackChanged?.Invoke(!initial && !manual);
-
         ReadCurrent(id);
     }
 

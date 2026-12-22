@@ -666,6 +666,49 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
+    public void AWindowAsksTheStorageAboutAFewEntriesHoweverManyHaveNoFile()
+    {
+        var setup = new Setup(2000);
+        setup.Catalogue.Missing.UnionWith(Enumerable.Range(1, 999).Concat(Enumerable.Range(1001, 599)).Select(i => (long)i));
+
+        setup.Start(999);
+        Assert.That(setup.Catalogue.FileReads, Is.EqualTo(1 + 2 * PlaybackTuning.WindowGap));
+        Assert.That(setup.Player.Items.Select(i => i.Entry.TrackId), Is.EqualTo(new long[] { 1000 }));
+
+        var most = 0;
+        for (var second = 0; second < 60; second++)
+        {
+            var before = setup.Catalogue.FileReads;
+            setup.Clock.Advance(TimeSpan.FromSeconds(1));
+            setup.Engine.Tick();
+            most = Math.Max(most, setup.Catalogue.FileReads - before);
+        }
+
+        Assert.That(most, Is.LessThanOrEqualTo(PlaybackTuning.WindowAhead + 2 * PlaybackTuning.WindowGap));
+        Assert.That(setup.Player.Items.Select(i => i.Entry.TrackId).Skip(setup.Player.CurrentIndex), Is.EqualTo(Enumerable.Range(1600, 50).Prepend(1000)));
+        Assert.That(setup.Player.Resets, Is.EqualTo(1), "the track that plays is not touched");
+        var found = setup.Catalogue.FileReads;
+        setup.Clock.Advance(TimeSpan.FromSeconds(1));
+        setup.Engine.Tick();
+        Assert.That(setup.Catalogue.FileReads, Is.EqualTo(found), "the search is over");
+    }
+
+    [Test]
+    public void AfterTheTimerOfTheTrackAnEntryWithoutAFileIsNotTheNextOne()
+    {
+        var setup = new Setup(2);
+        setup.Catalogue.Missing.Add(2);
+        setup.Start();
+        setup.Engine.SetTimer(SleepChoice.EndOfTrack);
+        setup.Player.PositionMs = 120_000;
+        setup.Player.Pause();
+        setup.Engine.OnPauseAtEnd();
+        setup.Engine.Play();
+        Assert.That((setup.Engine.State.Queue.Current!.TrackId, setup.Player.PositionMs, setup.Player.IsPlaying), Is.EqualTo((1L, 0L, true)));
+        Assert.That(setup.Messages, Is.Empty);
+    }
+
+    [Test]
     public void QueueEditsReuseFileAndVisibilityReadsUntilTheLibraryChanges()
     {
         var setup = new Setup(4);
@@ -920,6 +963,41 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
+    public void ACheckpointThatFailsForGoodIsTriedLessAndLessOften()
+    {
+        var store = new SnapshotStore();
+        var setup = new Setup(4, store);
+        setup.Start();
+        setup.Engine.Pause();
+        List<int> TriesOf(int seconds)
+        {
+            var tries = new List<int>();
+            for (var second = 1; second <= seconds; second++)
+            {
+                var before = store.Saves;
+                setup.Clock.Advance(TimeSpan.FromSeconds(1));
+                setup.Engine.Tick();
+                if (store.Saves > before)
+                    tries.Add(second);
+            }
+
+            return tries;
+        }
+
+        store.Fails = true;
+        setup.Engine.Insert([2], next: true);
+        Assert.That(TriesOf(200), Is.EqualTo(new[] { 5, 15, 35, 75, 135, 195 }));
+
+        store.Fails = false;
+        Assert.That(TriesOf(120), Is.EqualTo(new[] { 55 }), "once a minute at least, and no more after it is saved");
+        Assert.That(store.Last.Queue.Upcoming.First().TrackId, Is.EqualTo(2));
+
+        store.Fails = true;
+        setup.Engine.Insert([3], next: true);
+        Assert.That(TriesOf(20), Is.EqualTo(new[] { 5, 15 }), "another failure begins anew");
+    }
+
+    [Test]
     public void ACoverTheAlbumGetsWhilePlaying_ReachesTheLockScreenWithoutReplacingTheStream()
     {
         var setup = new Setup(3);
@@ -1093,8 +1171,13 @@ public sealed class PlaybackCoordinatorTests
         public bool FailNextQueueWrite { get; set; }
         public Task DelayCheckpoint { get; set; } = Task.CompletedTask;
         public Task<PlaybackSnapshot> ReadAsync() => Task.FromResult(Last);
+        public int Saves { get; private set; }
+        public bool Fails { get; set; }
         public Task SaveAsync(PlaybackSnapshot snapshot, bool writeQueue)
         {
+            Saves++;
+            if (Fails)
+                return Task.FromException(new IOException("The disk is full."));
             if (writeQueue)
             {
                 QueueWrites++;

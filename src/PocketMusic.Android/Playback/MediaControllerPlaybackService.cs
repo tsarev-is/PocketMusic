@@ -15,6 +15,7 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     internal const string CommandAction = "com.pocketmusic.playback.QUEUE_COMMAND";
     private readonly Context _context;
     private readonly PlaybackSessionState _stream;
+    private readonly PlaybackChoices _choices;
     private readonly ILogger<MediaControllerPlaybackService> _log;
     private readonly Looper _looper;
     private readonly Handler _handler;
@@ -24,10 +25,12 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     public MediaControllerPlaybackService(
         Context context,
         PlaybackSessionState stream,
+        PlaybackChoices choices,
         ILogger<MediaControllerPlaybackService> log)
     {
         _context = context;
         _stream = stream;
+        _choices = choices;
         _log = log;
         _looper = Looper.MainLooper ?? throw new InvalidOperationException("Main looper is unavailable.");
         _handler = new Handler(_looper);
@@ -136,7 +139,11 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     public Task Undo(Guid token) => Send(PlaybackSessionCommand.Undo, args => args.PutString("token", token.ToString()));
     public Task SaveQueueAsPlaylist(string name) => Send(PlaybackSessionCommand.SavePlaylist, args => args.PutString("title", name));
     public Task Rescan() => Send(PlaybackSessionCommand.Rescan);
-    public Task StartPreview(PreviewItem item) => Send(PlaybackSessionCommand.StartPreview, args => PutPreview(args, item));
+    public Task StartPreview(PreviewItem item)
+    {
+        var choice = item.Choice ?? _choices.Take();
+        return Send(PlaybackSessionCommand.StartPreview, args => { PutPreview(args, item); args.PutLong("choice", choice); });
+    }
     public Task ReplacePreviewStream(PreviewItem item) => Send(PlaybackSessionCommand.ReplacePreview, args => PutPreview(args, item));
     public Task EndPreview(bool restore = true) => Send(PlaybackSessionCommand.EndPreview, args => args.PutBoolean("restore", restore));
 
@@ -212,13 +219,18 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
             args.PutInt("order", (int)state.Order);
             if (state.Inserts is { } inserts)
                 args.PutIntArray("inserts", inserts.ToArray());
-        });
+            if (state.Choice is { } choice)
+                args.PutLong("choice", choice);
+        }, state.Choice);
     }
 
     private Task Entry(PlaybackSessionCommand type, long entry) => Send(type, args => args.PutLong("entry", entry));
 
-    private Task Send(PlaybackSessionCommand type, Action<Bundle>? arguments = null)
-        => _host.SubmitAsync(controller => SendOnLooperAsync(controller, type, arguments));
+    private Task Send(PlaybackSessionCommand type, Action<Bundle>? arguments = null, long? choice = null)
+    {
+        type.Choose(_choices, choice);
+        return _host.SubmitAsync(controller => SendOnLooperAsync(controller, type, arguments));
+    }
 
     private async Task<bool> SendOnLooperAsync(MediaController controller, PlaybackSessionCommand type, Action<Bundle>? arguments = null)
     {

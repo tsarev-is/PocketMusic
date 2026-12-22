@@ -64,6 +64,7 @@ public sealed partial class PlaybackCoordinator
     private float _volume = 1;
     private Task<bool>? _queueWrite;
     private Task<bool> _queueCheckpoint = Task.FromResult(true);
+    private int _failedCheckpoints;
     private readonly Func<bool>? _autoplay;
     private long _skips;
     private int _crossfadeSeconds;
@@ -130,6 +131,8 @@ public sealed partial class PlaybackCoordinator
         IsQueueActive && (!_queueCheckpoint.IsCompleted || RetryCheckpoint);
 
     private bool RetryCheckpoint => _queueCheckpoint is { IsCompletedSuccessfully: true, Result: false };
+    // A write that fails for good (a full disk) is tried less and less often, at least once a minute.
+    private TimeSpan CheckpointPause => PlaybackTuning.PositionCheckpoint * Math.Min(1 << _failedCheckpoints, 12);
     private bool RetryQueueWrite => _queueWrite is { IsCompletedSuccessfully: true, Result: false };
     private bool NativeRepeatOne => !_queue.StopAfterCurrent && (_queue.Repeat == RepeatMode.One || _queue.RepeatsSingleEntry) && !LeavesRepeat;
 
@@ -169,7 +172,7 @@ public sealed partial class PlaybackCoordinator
         _queueHasSounded = false;
         _reportedSeeks.Clear();
         PrimeWindow();
-        var window = _catalogue.CanReadFiles ? PlaybackWindow.Create(_queue, Resolve, PassesOver) : PlaybackWindow.Empty;
+        var window = _catalogue.CanReadFiles ? PlaybackWindow.Create(_queue, Resolve, PassesOver, IsKnown) : PlaybackWindow.Empty;
         if (installWindow)
         {
             _player.Pause();
@@ -232,13 +235,60 @@ public sealed partial class PlaybackCoordinator
             _position = 0;
         _ended = false;
         PrimeWindow();
-        _window = PlaybackWindow.Create(_queue, Resolve, PassesOver);
+        _window = PlaybackWindow.Create(_queue, Resolve, PassesOver, IsKnown);
         PlanGains(_window);
         _player.SetRepeatOne(NativeRepeatOne);
         if (!_window.Items.IsEmpty)
             Save();
         Publish();
         return _window;
+    }
+
+    /// <summary>
+    /// Gives the queue back for a request to play music, also over a preview, a station or an episode. These end only when the queue has
+    /// something to play: a request that fails must not stop what sounds.
+    /// </summary>
+    /// <returns>
+    /// The window to play, or an empty one.
+    /// </returns>
+    public PlaybackWindow ResumeQueue()
+    {
+        if (!IsQueueActive)
+        {
+            if (!CanGoOn())
+                return PlaybackWindow.Empty;
+            LeavePreview();
+        }
+
+        return _window.Items.IsEmpty ? PrepareResumption() : _window;
+    }
+
+    // What PrepareResumption would find, without a change of the queue.
+    private bool CanGoOn()
+    {
+        if (_queue.Current is not { } current || !_catalogue.CanReadFiles || _repairBlocked?.EntryId == current.EntryId)
+            return false;
+        if ((_ended && PassesOver(current) ? PastDisliked(_queue, chosen: false) : _queue) is not { Current: { } first } queue)
+            return false;
+
+        // What was found a while ago may have gone since, so the file to begin with is asked for again. The search is as long as a window.
+        var asked = 0;
+        foreach (var entry in queue.NextIndices(automatic: false).Select(index => queue.Entries[index]).Where(entry => !PassesOver(entry)).Prepend(first))
+        {
+            if (!IsKnown(entry) && ++asked > PlaybackTuning.WindowAhead)
+                return false;
+            var isOld = _fileAvailability.ContainsKey(entry.TrackId);
+            if (Resolve(entry) is not { } track)
+                continue;
+            if (track.NetworkId is not null || !isOld || _catalogue.FileExists(track.Path!))
+                return true;
+            _fileAvailability[entry.TrackId] = false;
+            Mark(entry, PlaybackIssue.FileMissing);
+            if (++asked > PlaybackTuning.WindowAhead)
+                return false;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -647,7 +697,9 @@ public sealed partial class PlaybackCoordinator
             _episodePosition = Math.Clamp(positionMs, 0, _player.DurationMs ?? (item.Duration > 0 ? item.Duration : long.MaxValue));
             if (_episodeOpen)
                 _player.Seek(0, _episodePosition);
-            CheckpointEpisode(true);
+            // At the end the player tells that the episode is over, and its end is saved together with the one that waits after it.
+            if (!(_episodeOpen && _player.DurationMs is > 0 and { } end && _episodePosition >= end && _upcoming.Count > 0))
+                CheckpointEpisode(true);
             Publish();
             return;
         }
@@ -1017,7 +1069,7 @@ public sealed partial class PlaybackCoordinator
             {
                 _journal?.Transition(item.Entry, JournalTransitionIntent.Completed, MediaTransitionReason.Repeat,
                     finalPositionMs: outgoingPositionMs ?? item.Track.DurationMs);
-                _resumePoints?.OnEntryCompleted(_queue, item.Entry, PassedOver());
+                _resumePoints?.OnEntryCompleted(_queue, item.Entry, NotNext());
                 _queue = _queue with { UserSelectedEntryId = null };
                 _reportedSeeks.Clear();
                 // The player has begun the previous copy again: the new file takes its place from the start.
@@ -1039,7 +1091,7 @@ public sealed partial class PlaybackCoordinator
             finalPositionMs: outgoingPositionMs ?? (effectiveMediaReason == MediaTransitionReason.Auto ? oldDuration : null));
 
         if (oldEntry is not null && effectiveMediaReason == MediaTransitionReason.Auto)
-            _resumePoints?.OnEntryCompleted(_queue, oldEntry, PassedOver());
+            _resumePoints?.OnEntryCompleted(_queue, oldEntry, NotNext());
 
         ReportSkippedUntil(index);
         _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false, UserSelectedEntryId = null };
@@ -1108,7 +1160,7 @@ public sealed partial class PlaybackCoordinator
 
         if (_preview is not null)
         {
-            EndPreview(restore: true);
+            FinishPreview();
             return;
         }
 
@@ -1140,9 +1192,15 @@ public sealed partial class PlaybackCoordinator
         OnMediaTransition();
         if (_timer.Choice != SleepChoice.EndOfTrack)
             return;
+        if (_preview is not null)
+        {
+            FinishPreview();
+            return;
+        }
+
         if (_queueHasSounded && _queue.Current is { } completed)
-            _resumePoints?.OnEntryCompleted(_queue, completed, PassedOver());
-        _advanceOnPlay = _queue.NextIndices(automatic: false).Any(index => !PassesOver(_queue.Entries[index]));
+            _resumePoints?.OnEntryCompleted(_queue, completed, NotNext());
+        _advanceOnPlay = _queue.NextIndices(automatic: false).Any(index => !PassesOver(_queue.Entries[index]) && !HasGone(_queue.Entries[index]));
         _ended = !_advanceOnPlay;
         UpdateTimer(trackEnded: true);
         Save(skipResumePoint: true);
@@ -1400,7 +1458,7 @@ public sealed partial class PlaybackCoordinator
         else if (IsQueueActive && !_player.IsPlaying && _window.Items.IsEmpty)
         {
             PrimeWindow();
-            Install(PlaybackWindow.Create(_queue, Resolve, PassesOver), _position, reset: true);
+            Install(PlaybackWindow.Create(_queue, Resolve, PassesOver, IsKnown), _position, reset: true);
         }
         else
         {
@@ -1421,6 +1479,9 @@ public sealed partial class PlaybackCoordinator
         TickRadio();
         TickNetwork();
         TickRefill();
+        // The rest of the way to the next file, a part at a time, while the track before it plays.
+        if (_player.IsPlaying && _window.HasMoreAhead)
+            RefreshWindow();
         if (_player.IsPlaying) CheckpointEpisode(false);
         if (_player.IsPlaying && IsQueueActive)
         {
@@ -1435,7 +1496,7 @@ public sealed partial class PlaybackCoordinator
             _journal?.CheckPauseTimeout();
         }
 
-        if (IsQueueActive && (_player.IsPlaying || RetryCheckpoint) && _clock.GetElapsedTime(_lastWrite) >= PlaybackTuning.PositionCheckpoint)
+        if (IsQueueActive && (_player.IsPlaying || RetryCheckpoint) && _clock.GetElapsedTime(_lastWrite) >= CheckpointPause)
             Save();
 
         UpdateTimer();
@@ -1503,7 +1564,7 @@ public sealed partial class PlaybackCoordinator
                 _journal?.Transition(entry, JournalTransitionIntent.Completed, MediaTransitionReason.Auto,
                     finalPositionMs: oldDuration ?? oldPos);
                 if (oldEntry is not null)
-                    _resumePoints?.OnEntryCompleted(_queue, oldEntry, PassedOver());
+                    _resumePoints?.OnEntryCompleted(_queue, oldEntry, NotNext());
             }
             else
             {
@@ -1545,7 +1606,7 @@ public sealed partial class PlaybackCoordinator
                 var oldDuration = _tracks.GetValueOrDefault(oldEntry.TrackId)?.DurationMs;
                 _journal?.Transition(null, JournalTransitionIntent.Completed, MediaTransitionReason.Auto,
                     finalPositionMs: oldDuration ?? oldPos);
-                _resumePoints?.OnEntryCompleted(_queue, oldEntry, PassedOver());
+                _resumePoints?.OnEntryCompleted(_queue, oldEntry, NotNext());
             }
 
             _ended = true;
@@ -1617,7 +1678,7 @@ public sealed partial class PlaybackCoordinator
             }
         }
 
-        var window = PlaybackWindow.Create(_queue, Resolve, PassesOver);
+        var window = PlaybackWindow.Create(_queue, Resolve, PassesOver, IsKnown);
         Install(window, _position, reset: true);
         if (play)
             _player.Play();
@@ -1724,7 +1785,7 @@ public sealed partial class PlaybackCoordinator
 
             if (kept?.Entry.EntryId == entry.EntryId) return kept.Track;
             return Resolve(entry);
-        }, PassesOver);
+        }, PassesOver, IsKnown);
     }
 
     /// <summary>
@@ -1889,6 +1950,19 @@ public sealed partial class PlaybackCoordinator
         return _passed;
     }
 
+    // Whether the file of an entry was looked for and is not there. A stream that has no network now may have one by then.
+    private bool HasGone(QueueEntry entry) => _issues.TryGetValue(entry.EntryId, out var issue) && issue == PlaybackIssue.FileMissing;
+
+    // What the queue does not go on from: an entry it passes over, and one whose file has gone.
+    private IReadOnlySet<long> NotNext()
+    {
+        var gone = _issues.Where(issue => issue.Value == PlaybackIssue.FileMissing).Select(issue => issue.Key).ToArray();
+        return gone.Length == 0 ? PassedOver() : PassedOver().Union(gone);
+    }
+
+    // Whether to resolve an entry needs no request to the storage.
+    private bool IsKnown(QueueEntry entry) => entry.IsNetwork || _issues.ContainsKey(entry.EntryId) || _fileAvailability.ContainsKey(entry.TrackId);
+
     private void PrimeWindow()
     {
         var start = Math.Max(0, _queue.CurrentIndex - PlaybackTuning.WindowBehind - 1);
@@ -1914,7 +1988,8 @@ public sealed partial class PlaybackCoordinator
 
         if (!_tracks.TryGetValue(entry.TrackId, out var track))
         {
-            LoadTracks(_queue.Entries.Skip(_queue.IndexOf(entry.EntryId)).Take(128));
+            // The window looks back as well as ahead.
+            LoadTracks(_queue.Entries.Skip(Math.Max(0, _queue.IndexOf(entry.EntryId) - 64)).Take(192));
             track = _tracks.GetValueOrDefault(entry.TrackId);
         }
 
@@ -2016,6 +2091,8 @@ public sealed partial class PlaybackCoordinator
         if (_queueHasSounded && !skipResumePoint && !_ended)
             _resumePoints?.OnSnapshotSaved(snapshot, PassedOver());
         var updateQueue = writeQueue || RetryQueueWrite;
+        if (_queueCheckpoint.IsCompleted)
+            _failedCheckpoints = RetryCheckpoint ? Math.Min(_failedCheckpoints + 1, 4) : 0;
         // A saved index is useful only if the queue it refers to was also written.
         var write = SaveCore(() => _store.SaveAsync(snapshot, updateQueue), updateQueue ? null : _queueWrite);
         _episodeCheckpoint = null;

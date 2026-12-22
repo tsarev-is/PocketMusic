@@ -268,6 +268,30 @@ public sealed class ShellViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheFactsOfThePreviousTrackGoAtOnceAndDoNotComeBackWhenTheNewOnesCannotBeRead()
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Facts.Artists[1] = 42;
+        shell.Facts.Details[1] = new(1, "/music/A/01.flac", 1024, 1, "share", "flac", "FLAC", 900, 44100, 16, 2, null, null);
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.CanOpenArtist);
+
+        Assert.That(shell.NowPlaying.FormatText, Is.Not.Empty);
+
+        var gate = shell.Facts.DetailsGate = new TaskCompletionSource();
+        shell.Playback.Engine.Next();
+        ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 2);
+        shell.Pump();
+        Assert.That((shell.NowPlaying.CanOpenArtist, shell.NowPlaying.ArtistId, shell.NowPlaying.FormatText), Is.EqualTo((false, (long?)null, string.Empty)), "while they are read");
+
+        shell.Facts.LyricsFail = true;
+        gate.SetResult();
+        shell.Pump();
+        Assert.That((shell.NowPlaying.CanOpenArtist, shell.NowPlaying.ArtistId, shell.NowPlaying.FormatText), Is.EqualTo((false, (long?)null, string.Empty)));
+    }
+
+    [AvaloniaTest]
     public async Task TabContentCannotPaintIntoTheStatusBar()
     {
         await using var shell = ShellHarness.Create(theme: Avalonia.Styling.ThemeVariant.Light);

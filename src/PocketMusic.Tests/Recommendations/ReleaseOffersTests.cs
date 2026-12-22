@@ -178,6 +178,22 @@ public sealed class ReleaseOffersTests
     }
 
     [Test]
+    public async Task AStationStartedWhileTheFragmentIsLookedForIsNotReplacedByIt()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var offer = await rig.OfferAsync(Radar("g1", "Creep", "Radiohead"));
+        rig.Discography.Metadata.Network.Route(u => u.AbsolutePath == "/youtubei/v1/search", _ =>
+        {
+            rig.Playback.StartRadio(new(PocketMusic.Core.InternetRadio.RadioSource.RadioBrowser, "uuid", "Station", "http://s.example/live")).GetAwaiter().GetResult();
+            return FakeWeb.JsonAnswer(DiscographyRig.SearchPage("radiohead-songs.json"));
+        });
+
+        Assert.That(await rig.Offers.PreviewAsync(offer), Is.True);
+
+        Assert.That((rig.Playback.State.Radio?.Station.Name, rig.Playback.State.Preview), Is.EqualTo(("Station", (PreviewInfo?)null)));
+    }
+
+    [Test]
     public async Task TheWishlistTakesAReleaseAndTheFoundSongOfAnArtist()
     {
         await using var rig = await Rig.CreateAsync();
@@ -208,7 +224,7 @@ public sealed class ReleaseOffersTests
             var library = discography.Work.Library;
             Store = new EditionStore(library.Writer, library.Time);
             _session = new ExcludedSession(library.Time);
-            _preview = new PreviewController(Playback, Playback, new Resolver(), NullLogger<PreviewController>.Instance);
+            _preview = new PreviewController(Playback, Playback, new Resolver(), NullLogger<PreviewController>.Instance, choices: Playback.Choices);
             Offers = new ReleaseOffers(library.Writer, Store, new ExposureLog(library.Writer, library.Time, _session), discography.Catalog, discography.Downloads,
                 discography.Work.Coordinator, discography.Search, _preview, discography.Wishlist, library.Time);
             discography.Runtime.Reply = args => args[^1].Contains("/results?", StringComparison.Ordinal) ? [DiscographyRig.Read("yt-channel.json")]

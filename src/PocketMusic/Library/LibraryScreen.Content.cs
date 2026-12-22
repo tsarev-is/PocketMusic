@@ -443,7 +443,7 @@ public sealed partial class LibraryScreen
 
         var date = new RelativeDate(actions.Time, TimeZoneInfo.Local).Format(DateTimeOffset.FromUnixTimeMilliseconds(info.Timestamp));
         var metadata = string.Format(Strings.LibPlaylistMetadata, total.Format(Section.Tracks), date);
-        var saved = await SavedPlaceAsync(ResumeObjectType.Playlist, info.Id);
+        var saved = await SavedPlaceAsync(ResumeObjectType.Playlist, info.Id, generated: info.Status == "generated");
         var excluded = actions.Recommendations is not null && await actions.Playlists.IsExcludedAsync(info.Id);
         var state = (ShownPart(info) with { Tracks = 0, Duration = 0 }, await CoversOfAsync(info), saved, excluded, CompactPlayback);
         var playlist = (LibraryHeader)Keep("playlist", state, () =>

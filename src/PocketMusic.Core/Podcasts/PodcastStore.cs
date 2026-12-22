@@ -137,7 +137,7 @@ public sealed class PodcastStore(LibraryDbWriter writer, TimeProvider time, stri
 
     public event Action<Episode>? ProgressChanged;
 
-    public async Task ProgressAsync(Episode item, long position, bool played, bool reset = false, long? measured = null)
+    public async Task ProgressAsync(Episode item, long position, bool played, bool reset = false, long? measured = null, string? next = null)
     {
         var savedPlayed = false;
         await writer.SavePlaybackCheckpointAsync(c =>
@@ -152,6 +152,9 @@ public sealed class PodcastStore(LibraryDbWriter writer, TimeProvider time, stri
                     updated_at=CASE WHEN played AND NOT @reset THEN updated_at ELSE @now END,
                     played=CASE WHEN @reset THEN 0 ELSE max(played,@played) END RETURNING played
                 """, ("@position", position), ("@played", played), ("@reset", reset), ("@now", Now), ("@id", item.Id));
+            // The episode that takes its place; one that has gone from its feed meanwhile does not fail the write.
+            if (next is not null)
+                c.Execute("INSERT OR REPLACE INTO podcast_session SELECT 1,id FROM podcast_episode WHERE id=@id", ("@id", next));
         }).ConfigureAwait(false);
         ProgressChanged?.Invoke(item with { Position = position, Played = savedPlayed, Duration = measured ?? item.Duration });
     }

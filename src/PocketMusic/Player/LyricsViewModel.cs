@@ -90,6 +90,8 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
     private bool _selecting;
     private bool _disposed;
     private long _generation;
+    private (string Title, string Artist, string? Cover, PlaceholderArt? Placeholder) _header;
+    private (bool Current, bool Playing) _shown;
 
     [ObservableProperty]
     private int _currentIndex = -1;
@@ -188,6 +190,8 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
         ScrollToLine = scrollToLine;
         Follow = new LyricsFollowState(clock);
         Follow.Changed += OnFollowChanged;
+        _header = (Title, Artist, ArtworkHash, Placeholder);
+        _shown = (IsCurrentTrack, IsPlaying);
         session.PropertyChanged += OnSessionChanged;
         if (_facts is not null)
         {
@@ -262,9 +266,10 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
     public int? ScrollToLine { get; }
 
     /// <summary>
-    /// Gets whether the track of the page is the one the player holds: only then the lines are highlighted and followed.
+    /// Gets whether the track of the page is the one the player holds: only then the lines are highlighted and followed. During a preview,
+    /// a station or an episode the position of the player is not a position in the track.
     /// </summary>
-    public bool IsCurrentTrack => _session.State.Preview is null && TrackId is { } id && _session.Queue.Current?.TrackId == id;
+    public bool IsCurrentTrack => _session.State.IsQueueActive && TrackId is { } id && _session.Queue.Current?.TrackId == id;
 
     /// <summary>
     /// Gets whether the track of the page sounds right now; on pause the motion of the page stops.
@@ -686,10 +691,27 @@ public sealed partial class LyricsViewModel : ObservableObject, IDisposable
 
         if (e.PropertyName is nameof(PlaybackSession.State) or nameof(PlaybackSession.Current))
         {
-            OnPropertyChanged(nameof(IsCurrentTrack));
-            OnPropertyChanged(nameof(ShowReturn));
-            OnPropertyChanged(nameof(Title));
-            OnPropertyChanged(nameof(IsPlaying));
+            // The player tells its state on every seek, buffering and change of the queue: only what the page shows differently is told on,
+            // as the view restyles all the lines and reads the cover for it.
+            var shown = _shown;
+            _shown = (IsCurrentTrack, IsPlaying);
+            if (_shown.Current != shown.Current)
+            {
+                OnPropertyChanged(nameof(IsCurrentTrack));
+                OnPropertyChanged(nameof(ShowReturn));
+            }
+
+            var header = (Title, Artist, ArtworkHash, Placeholder);
+            if (_header != header)
+            {
+                _header = header;
+                OnPropertyChanged(nameof(Title));
+            }
+
+            if (_shown.Playing != shown.Playing)
+            {
+                OnPropertyChanged(nameof(IsPlaying));
+            }
         }
     }
 

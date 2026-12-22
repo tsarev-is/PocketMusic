@@ -36,7 +36,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     IPublishFileSystem? files = null, LibraryScrollProbe? scrollProbe = null, Core.Metadata.CoverArt.CoverPolicy? covers = null,
     IAlbumFileActions? albumFiles = null, Recommendations.RecommendationActions? recommendations = null,
     Editions.RadioActions? radio = null, NetworkTracks.NetworkTrackActions? network = null,
-    Sharing.TrackShareActions? share = null) : ITrackMenuPresenter
+    Sharing.TrackShareActions? share = null, PlaybackChoices? choices = null) : ITrackMenuPresenter
 {
     /// <summary>
     /// The actions of the tracks outside the collection.
@@ -327,6 +327,20 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
 
     internal Task PlayQueueAsync(QueueContext queue) => playback.PlayContext(queue);
 
+    /// <summary>
+    /// Takes the place of a queue among what the owner starts, at the press, when its tracks are read before it is sent.
+    /// </summary>
+    internal long? Choose() => choices?.Take();
+
+    /// <summary>
+    /// «Продолжить» on the page of a list; says so when nothing of it can play any more.
+    /// </summary>
+    internal async Task ResumeAsync(ContinueObjectRef target)
+    {
+        if (!await resume.ResumeAsync(target))
+            Notice(Strings.LibActionFailed);
+    }
+
     private (long Track, ListSpec Spec, string Title, long? Entry)? lyricsOrigin;
 
     /// <summary>
@@ -335,18 +349,20 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     /// </summary>
     internal async Task PlayFromLineAsync(long trackId, long positionMs)
     {
+        var choice = Choose();
         // The position goes with the queue: a seek sent after it is lost when the previous queue had played to its end.
-        var started = lyricsOrigin is { } origin && origin.Track == trackId && await PlayAsync(origin.Spec, origin.Title, trackId, startPositionMs: positionMs, startEntry: origin.Entry);
+        var started = lyricsOrigin is { } origin && origin.Track == trackId && await PlayAsync(origin.Spec, origin.Title, trackId, startPositionMs: positionMs, startEntry: origin.Entry, choice: choice);
         if (!started)
         {
             var row = (await catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: trackId)).GetPageAsync(0)).FirstOrDefault();
-            if (row != null) await PlayAsync(new(Section.Tracks, new(ListSort.Name), Track: trackId), row.Title, trackId, startPositionMs: positionMs);
+            if (row != null) await PlayAsync(new(Section.Tracks, new(ListSort.Name), Track: trackId), row.Title, trackId, startPositionMs: positionMs, choice: choice);
         }
     }
 
     internal async Task<bool> PlayAsync(ListSpec spec, string title, long? start = null, bool shuffle = false, bool replace = false,
-        long startPositionMs = 0, QueueOrder order = QueueOrder.Owner, long? startEntry = null)
+        long startPositionMs = 0, QueueOrder order = QueueOrder.Owner, long? startEntry = null, long? choice = null)
     {
+        choice ??= Choose();
         var source = catalogue.List(spec);
         List<long> ids;
         int index;
@@ -364,7 +380,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             index = start == null ? 0 : ids.IndexOf(start.Value);
         }
         if (ids.Count == 0 || index < 0) return false;
-        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs), Order: order) { AsWhole = start is null && startEntry is null };
+        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs), Order: order) { AsWhole = start is null && startEntry is null, Choice = choice };
         if (spec.Playlist is { } list && recommendations is not null && await recommendations.Exposures.EditionAsync(list, ids) is { } edition)
             context = context with { ListId = edition.ListId, ListRows = edition.Rows };
         if (replace) await playback.ReplaceQueue(context);

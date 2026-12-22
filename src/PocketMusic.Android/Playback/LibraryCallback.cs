@@ -205,6 +205,7 @@ internal sealed class LibraryCallback(PlaybackService service, CarBrowseTree tre
         if (granted.HasFlag(ControllerCommands.EditQueue) && long.TryParse(mediaId, out _))
         {
             requests.Supersede();
+            service.Choices.Take();
             var tracks = ParseTrackIds(mediaItems);
             return Run(async () => await service.SetMediaItemsAsync(tracks, startIndex, startPositionMs));
         }
@@ -214,6 +215,7 @@ internal sealed class LibraryCallback(PlaybackService service, CarBrowseTree tre
 
         // The order of the touches is the order of these calls; what is found later than a newer touch is dropped.
         var turn = requests.Begin();
+        service.Choices.Take();
         return CallbackToFutureAdapter.GetFuture(new FutureResolver(completer => _ = StartAsync(completer, turn, session!, controller, mediaId, searchQuery)));
     }
 

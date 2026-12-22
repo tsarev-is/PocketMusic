@@ -368,6 +368,7 @@ public sealed class FindElsewhereViewTests
         public event EventHandler<IReadOnlyList<ContinueItem>>? Changed { add { } remove { } }
         public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ContinueItem>>([]);
+        public Task<long?> GetPlaceAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult<long?>(null);
         public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 }

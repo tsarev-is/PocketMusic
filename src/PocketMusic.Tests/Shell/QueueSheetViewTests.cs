@@ -355,6 +355,55 @@ public sealed class QueueSheetViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheArrowOfTheHistoryTurnsWithIt()
+    {
+        await using var shell = ShellHarness.Create();
+        ManualAndAlbum(shell);
+        OpenQueue(shell);
+        (string? Arrow, string? Status) Shown()
+        {
+            var header = shell.Get<Button>("HistoryHeader");
+            return (header.GetVisualDescendants().OfType<PmIcon>().Single().Text, AutomationProperties.GetItemStatus(header));
+        }
+
+        Assert.That(Shown(), Is.EqualTo((Icons.ExpandMore, "свёрнуто")));
+        shell.Click("HistoryHeader");
+        shell.Pump();
+        Assert.That(Shown(), Is.EqualTo((Icons.ExpandLess, "развёрнуто")));
+        shell.Click("HistoryHeader");
+        shell.Pump();
+        Assert.That(Shown(), Is.EqualTo((Icons.ExpandMore, "свёрнуто")));
+    }
+
+    [AvaloniaTest]
+    public async Task AQueueThatCouldNotBeSavedSaysSo()
+    {
+        await using var shell = ShellHarness.Create(tracks: 3);
+        shell.StartAlbum();
+        shell.Playback.Playlists.Fails = true;
+        shell.Queue.Save!.Name = "Дорога";
+
+        await shell.Queue.Save.SaveAsync();
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+
+        Assert.That(shell.Snackbars.Current?.Text, Is.EqualTo("Не удалось сохранить. Попробуйте ещё раз"));
+    }
+
+    [AvaloniaTest]
+    public async Task ASavedQueueThatCannotBeFoundAgainIsStillSaved()
+    {
+        await using var shell = ShellHarness.Create(tracks: 3);
+        shell.StartAlbum();
+        var save = new SaveQueueViewModel(shell.Session, new MemoryPlaylists(shell.Playback) { Fails = true }, shell.Navigator, shell.Snackbars) { Name = "Дорога" };
+
+        await save.SaveAsync();
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+
+        Assert.That((shell.Snackbars.Current?.Text, shell.Snackbars.Current?.ActionLabel), Is.EqualTo(("Сохранено в „Дорога“", (string?)null)));
+        Assert.That(shell.Playback.Playlists.Saved.Select(saved => saved.Name), Is.EqualTo(new[] { "Дорога" }));
+    }
+
+    [AvaloniaTest]
     public async Task SaveAsPlaylist_NeedsAName_SavesTheQueue_AndOpenOpensThePlaylist()
     {
         await using var shell = ShellHarness.Create(tracks: 3);

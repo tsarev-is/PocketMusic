@@ -38,13 +38,21 @@ public sealed partial class LibraryScreenTests
     {
         public IReadOnlyList<ContinueItem> Items { get; set; } = [];
         public List<ContinueObjectRef> Resumed { get; } = [];
+        public bool Fails { get; set; }
         public event EventHandler<IReadOnlyList<ContinueItem>>? Changed { add { } remove { } }
+        public int FeedReads { get; private set; }
         public Task<IReadOnlyList<ContinueItem>> GetRecentAsync(int limit = 6, CancellationToken cancellationToken = default)
-            => Task.FromResult(Items);
+        {
+            FeedReads++;
+            return Task.FromResult(Items);
+        }
+
+        public Task<long?> GetPlaceAsync(ContinueObjectRef target, CancellationToken cancellationToken = default)
+            => Task.FromResult(Items.Where(item => item.Target == target && !item.Finished).Select(item => (long?)item.TrackId).FirstOrDefault());
         public Task<bool> ResumeAsync(ContinueObjectRef target, CancellationToken cancellationToken = default)
         {
             Resumed.Add(target);
-            return Task.FromResult(true);
+            return Task.FromResult(!Fails);
         }
     }
     private sealed class Picker : IImagePicker
@@ -75,7 +83,7 @@ public sealed partial class LibraryScreenTests
             actions = new(new(lib.Database, lib.Time), new(lib.Writer), new(lib.Writer), playlists,
                 new(lib.Writer, lib.Time, playlists, lib.Events, h.Favorites), h.Navigator, lib.Commands, journal ? new PocketMusic.Core.Library.Favorites.FavoritesService(lib.Writer, new(new(lib.Writer), lib.Time), lib.Events) : h.Favorites,
                 h.Playback, resume = new Continue(), artwork ?? h.TrackInfo, h.Snackbars, lib.Events, lib.Storage, new AppDirectories(lib.Root, lib.Root),
-                new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, h.Announcer, readiness, files: files, scrollProbe: scrollProbe, recommendations: h.Recommendations, radio: radio?.Invoke(h), network: h.Network?.Actions, share: h.Sharing);
+                new Picker(), h.Playback.Clock, lib.Log.For<LibraryActions>(), h.Haptics, h.Announcer, readiness, files: files, scrollProbe: scrollProbe, recommendations: h.Recommendations, radio: radio?.Invoke(h), network: h.Network?.Actions, share: h.Sharing, choices: h.Playback.Choices);
             arrange?.Invoke(h);
             var collection = new ServiceCollection().AddSingleton(actions);
             if (player)
@@ -1619,6 +1627,80 @@ public sealed partial class LibraryScreenTests
         Assert.That(h.BoundsInWindow(next).Top, Is.GreaterThanOrEqualTo(h.BoundsInWindow(play).Bottom));
         h.Click(next);
         Assert.That(resume.Resumed, Is.EqualTo(new[] { new ContinueObjectRef(ResumeObjectType.Album, 1) }));
+        Assert.That(resume.FeedReads, Is.Zero, "the page does not wait for the whole shelf");
+
+        resume.Fails = true;
+        h.Click(Button(page, "Продолжить: Song 000004"));
+        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
+        Assert.That(h.Snackbars.Current?.Text, Is.EqualTo(Resources.Strings.LibActionFailed));
+    }
+
+    [AvaloniaTest]
+    public async Task AListWithNothingLeftToPlayOffersNoContinue()
+    {
+        await using var h = Start(recommendations: true);
+        const string label = "Продолжить: Song 000001";
+        var id = await actions.Playlists.CreateAsync("Night", [1]);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO playlist(id,name,name_norm,kind,source,created_at,modified_at) VALUES(50,'Микс 1','микс 1','generated',@mix,1,7);
+            INSERT INTO playlist_item(playlist_id,pos,track_id) VALUES(50,0,1),(50,1,2);
+            """, ("@mix", Core.Recommendations.RecommendationSurfaces.Mix)));
+        resume.Items = [new(ResumeObjectType.Playlist, id, "Night", null, null, 1, 1500, false, 1), new(ResumeObjectType.Playlist, 50, "Микс 1", null, null, 1, 1500, false, 1)];
+
+        bool Offers(long playlist)
+        {
+            h.Navigator.Open(new PlaylistRef(playlist));
+            h.View.FinishTransitions();
+            Button(Screen(h), "Играть");
+            var offers = Find<Button>(Screen(h), b => Label(b) == label) is not null;
+            h.Shell.SelectedTab.Stack.PopToRoot();
+            h.View.FinishTransitions();
+            return offers;
+        }
+
+        Assert.That((Offers(id), Offers(50)), Is.EqualTo((true, true)));
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM playlist_item WHERE playlist_id = @id", ("@id", id)));
+        await h.Recommendations!.Reactions.ReactAsync(1, Core.Recommendations.Control.TasteReaction.LessLike, "mix");
+        Assert.That(Offers(50), Is.True, "another track is left to begin with");
+        await h.Recommendations.Reactions.ReactAsync(2, Core.Recommendations.Control.TasteReaction.LessLike, "mix");
+        Assert.That((Offers(id), Offers(50)), Is.EqualTo((false, false)));
+    }
+
+    [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnAlbumIsAsOldAsItsPress(bool pressedFirst)
+    {
+        await using var h = Start();
+        var station = new Core.InternetRadio.RadioStation(Core.InternetRadio.RadioSource.RadioBrowser, "uuid", "Station", "http://s.example/live");
+        if (!pressedFirst)
+            await h.Playback.StartRadio(station);
+
+        // Its tracks are being read, and the answer needs this thread.
+        var play = actions.PlayAsync(new(Section.Tracks, new(ListSort.Name), Album: 1), "Album 1");
+        if (pressedFirst)
+            await h.Playback.StartRadio(station);
+        await play;
+
+        Assert.That(h.Playback.State.Radio is not null, Is.EqualTo(pressedFirst));
+    }
+
+    [AvaloniaTest]
+    public async Task ATileOfHomeThatCannotGoOnSaysSo()
+    {
+        await using var h = Start();
+        var gone = FakeHomeSource.Item(2, "Очередь") with { ObjectType = ResumeObjectType.Queue };
+        h.HomeSource.Snapshot = new PocketMusic.Home.HomeSnapshot(10, [gone], [], 0);
+        h.HomeSource.Missing.Add(gone.Target);
+        await h.Home.RefreshAsync();
+        h.Shell.SelectTab(TabId.Home);
+        h.View.FinishTransitions();
+        h.Pump();
+
+        h.Click("ContinueTile2");
+        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
+
+        Assert.That(h.Snackbars.Current?.Text, Is.EqualTo(Resources.Strings.LibActionFailed));
     }
 
     [AvaloniaTest]

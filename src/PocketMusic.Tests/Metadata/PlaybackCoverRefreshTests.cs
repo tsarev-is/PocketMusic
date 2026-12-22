@@ -46,7 +46,7 @@ public sealed class PlaybackCoverRefreshTests
         ShellHarness.PumpUntil(() => session.Cover is not null && session.Title == "Old title");
         var first = session.Cover;
         var changes = 0;
-        session.TrackChanged += _ => changes++;
+        session.PlayingChanged += () => changes++;
 
         // Identification gave the track its tags and the album a cover.
         info.Title = "New title";

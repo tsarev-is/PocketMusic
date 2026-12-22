@@ -222,6 +222,9 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
             .SetMediaMetadata(metadata)!
             .Build()!;
         Lead.RepeatMode = BasePlayer.InterfaceConsts.RepeatModeOff;
+
+        // A stream keeps the Wi-Fi awake while the screen is off; the queue sets its own mode when it comes back.
+        Lead.SetWakeMode(item.StreamUrl.StartsWith("file:", StringComparison.Ordinal) ? C.WakeModeLocal : C.WakeModeNetwork);
         if (PreviewStreamPolicy.IsBandcamp(item.StreamUrl) || item.StreamUrl.StartsWith("file:", StringComparison.Ordinal))
         {
             // A copy in staging («Послушать новую» of «Нужна проверка») is a local file the default source reads.

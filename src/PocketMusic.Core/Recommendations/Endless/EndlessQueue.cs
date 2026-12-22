@@ -189,16 +189,19 @@ public sealed class EndlessQueue : IDisposable
     /// <param name="cancellationToken">
     /// Gives up before the queue is changed.
     /// </param>
+    /// <param name="choice">
+    /// The number of the press (<see cref="QueueContext.Choice" />).
+    /// </param>
     /// <returns>
     /// <see cref="RecommendationOutcome.Ready"/> when it plays, otherwise why it does not: the queue stays as it was.
     /// </returns>
-    public async Task<RecommendationOutcome> PlayAsync(RadioSeed seed, string title, bool goesOn, CancellationToken cancellationToken = default)
+    public async Task<RecommendationOutcome> PlayAsync(RadioSeed seed, string title, bool goesOn, CancellationToken cancellationToken = default, long? choice = null)
     {
         var withSeed = !(goesOn && seed.Kind == RadioSeedKind.Track && await _reactions.GivenAsync(seed.Id, cancellationToken).ConfigureAwait(false) is { Reaction: TasteReaction.LessLike });
         var (outcome, queue) = await ComposeAsync(seed, title, withSeed, cancellationToken).ConfigureAwait(false);
         if (queue is not null)
         {
-            await _playback.PlayContext(queue).ConfigureAwait(false);
+            await _playback.PlayContext(queue with { Choice = choice }).ConfigureAwait(false);
         }
 
         return outcome;

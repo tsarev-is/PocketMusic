@@ -136,7 +136,7 @@ public sealed partial class PlaybackCoordinator
         Publish();
     }
 
-    private void CheckpointEpisode(bool force, bool ended = false)
+    private void CheckpointEpisode(bool force, bool ended = false, string? next = null)
     {
         if (_episode is not { } item || !_episodeOpen)
             return;
@@ -150,14 +150,15 @@ public sealed partial class PlaybackCoordinator
         _episode = item with { Played = played || item.Played, Position = position, Duration = duration };
         if (Podcasts is { } store)
         {
-            _episodeCheckpoint = SaveCore(() => store.ProgressAsync(item, position, played, measured: _player.DurationMs is > 0 ? duration : null));
+            _episodeCheckpoint = SaveCore(() => store.ProgressAsync(item, position, played, measured: _player.DurationMs is > 0 ? duration : null, next: next));
         }
     }
 
-    private void CloseEpisode(bool ended = false)
+    private void CloseEpisode(bool ended = false, string? next = null)
     {
-        CheckpointEpisode(true, ended);
-        _episodeOpen = false;
+        CheckpointEpisode(true, ended, next);
+        // What waits after it is not a stream yet, and may be a file.
+        _episodeOpen = _streaming = false;
         ((IEpisodePlayer)_player).CloseEpisode();
     }
 
@@ -165,12 +166,18 @@ public sealed partial class PlaybackCoordinator
     {
         if (!_episodeOpen)
             return;
-        CloseEpisode(true);
-        var sleep = _timer.Choice == SleepChoice.EndOfTrack;
+
+        // The end is told also when the owner moved a paused episode to it: the next one then waits too.
+        var goesOn = _player.WantsPlayback;
+        Episode? next = null;
+        if (_timer.Choice != SleepChoice.EndOfTrack)
+            _upcoming.TryDequeue(out next);
+        // One write: a restart finds either the end of this episode with the next one, or neither.
+        CloseEpisode(true, next?.Id);
         _player.Pause();
         UpdateTimer(trackEnded: true);
-        if (!sleep && _upcoming.TryDequeue(out var next))
-            StartEpisode(next, _upcoming);
+        if (next is not null)
+            StartEpisode(next, _upcoming, restore: !goesOn);
         else
         {
             _episodePosition = 0;

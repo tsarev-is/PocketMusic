@@ -130,7 +130,8 @@ final class GuardedHttpDataSource extends BaseDataSource {
     }
 
     // Connects by the route of the host, if it has one. A route that does not connect, or whose server refuses the host, is followed by one
-    // ordinary attempt, and the host keeps the ordinary way for a while; a connection that was made and then broke is not tried again.
+    // ordinary attempt, and the host keeps the ordinary way for a while; a connection that was made and then broke is not tried again. A way
+    // that stays silent until the player gives the request up counts as failed too: the next request goes the other way at once.
     private HttpURLConnection connect(URL url, DataSpec dataSpec) throws IOException {
         ConnectionRoutes.Route route = ConnectionRoutes.find(url);
         if (route != null && ConnectionRoutes.lastFailure(url) == null) {
@@ -147,10 +148,12 @@ final class GuardedHttpDataSource extends BaseDataSource {
         }
         Long failed = ConnectionRoutes.lastFailure(url);
         route.ordinary();
+        long began = System.nanoTime();
         try {
             ordinary.connect();
+            ordinary.getResponseCode();
         } catch (IOException e) {
-            if (!isCancelled()) {
+            if (!isCancelled() || isStalled(began)) {
                 ConnectionRoutes.forget(url, failed);
             }
             throw e;
@@ -167,13 +170,19 @@ final class GuardedHttpDataSource extends BaseDataSource {
             return null;
         }
         prepare(routed, dataSpec);
+        long began = System.nanoTime();
         // The timeouts of the connection are for each address and each read, so the time of the whole is watched from outside.
+        // Until the platform has begun to connect there is nothing to end, so a connection out of time is ended again until it is.
         AtomicBoolean settled = new AtomicBoolean();
-        ScheduledFuture<?> limit = LIMITS.schedule(() -> {
+        AtomicBoolean late = new AtomicBoolean();
+        ScheduledFuture<?> limit = LIMITS.scheduleWithFixedDelay(() -> {
             if (settled.compareAndSet(false, true)) {
+                late.set(true);
+            }
+            if (late.get()) {
                 routed.disconnect();
             }
-        }, ConnectionRoutes.connectionMs, TimeUnit.MILLISECONDS);
+        }, ConnectionRoutes.connectionMs, 100, TimeUnit.MILLISECONDS);
         boolean made = false;
         try {
             routed.connect();
@@ -183,14 +192,29 @@ final class GuardedHttpDataSource extends BaseDataSource {
         } finally {
             limit.cancel(false);
         }
-        if (made && !isCancelled() && routed.getResponseCode() != ConnectionRoutes.MISDIRECTED) {
-            return routed;
+        try {
+            if (made && !isCancelled() && routed.getResponseCode() != ConnectionRoutes.MISDIRECTED) {
+                return routed;
+            }
+        } catch (IOException e) {
+            // The request has been sent and is not repeated.
+            if ((e instanceof SocketTimeoutException || isCancelled()) && isStalled(began)) {
+                route.failed(url);
+            }
+            throw e;
         }
         routed.disconnect();
         if (isCancelled()) {
+            if (isStalled(began)) {
+                route.failed(url);
+            }
             throw new IOException("The request was ended.");
         }
         return null;
+    }
+
+    private static boolean isStalled(long began) {
+        return System.nanoTime() - began >= TimeUnit.MILLISECONDS.toNanos(ConnectionRoutes.stallMs);
     }
 
     private boolean isCancelled() {

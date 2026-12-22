@@ -116,6 +116,7 @@ public sealed partial class PlaybackCoordinator
         else
         {
             _position = session.PositionMs;
+            _ended |= session.Ended && _queue.Current is not null;
             _player.Pause();
         }
 
@@ -123,8 +124,23 @@ public sealed partial class PlaybackCoordinator
         Publish();
     }
 
-    // A command for the queue of tracks ends a preview or a station first.
-    private void LeavePreview()
+    // The preview has played to its end. The timer «до конца трека» ends with it: the queue comes back paused at its own place, and the track
+    // that waited in it did not play to its end.
+    private void FinishPreview()
+    {
+        if (_timer.Choice == SleepChoice.EndOfTrack)
+        {
+            _player.Pause();
+            UpdateTimer(trackEnded: true);
+        }
+
+        EndPreview(restore: true);
+    }
+
+    /// <summary>
+    /// Ends a preview, an episode or a station and gives the queue of tracks back: a command for the queue does it first.
+    /// </summary>
+    internal void LeavePreview()
     {
         EndPreview(restore: true);
         LeaveEpisode(restore: true);

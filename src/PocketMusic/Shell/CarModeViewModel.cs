@@ -44,7 +44,7 @@ public sealed class CarModeViewModel(CarModeController controller, NowPlayingVie
     {
         var load = ++_tileTrackLoad;
         var radioBeforeRead = _lastRadioTrack;
-        var recent = ReadTileArtworkAsync(async () => (await library.Resume.GetRecentAsync()).FirstOrDefault(), "Continue resume point");
+        var recent = ReadTileArtworkAsync(async () => (await library.Resume.GetRecentAsync(1)).FirstOrDefault(), "Continue resume point");
         var radio = ReadTileArtworkAsync(() => resumePoints.GetAsync(ResumeObjectType.MyRadio, RadioSeed.MyRadio.Id), "My Radio resume point");
         await Task.WhenAll(recent, radio);
         if (load != _tileTrackLoad) return;
@@ -105,7 +105,7 @@ public sealed class CarModeViewModel(CarModeController controller, NowPlayingVie
     {
         if (player.Session.HasCurrent)
             await player.Session.Playback.Play();
-        else if ((await library.Resume.GetRecentAsync()).FirstOrDefault() is not { } item || !await library.Resume.ResumeAsync(item.Target))
+        else if ((await library.Resume.GetRecentAsync(1)).FirstOrDefault() is not { } item || !await library.Resume.ResumeAsync(item.Target))
             library.Notice(CarTexts.Unavailable);
     });
 

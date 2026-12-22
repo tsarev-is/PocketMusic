@@ -112,7 +112,7 @@ public sealed partial class SaveQueueViewModel : ObservableObject
         try
         {
             await _session.Playback.SaveQueueAsPlaylist(name);
-            var id = await _lookup.FindByNameAsync(name);
+            var id = await FindAsync(name);
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 var target = id is { } playlist ? new PlaylistRef(playlist) : null;
@@ -124,6 +124,21 @@ public sealed partial class SaveQueueViewModel : ObservableObject
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogError(exception, "The queue could not be saved as a playlist.");
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => _snackbars?.Show(new SnackbarMessage(RecommendationTexts.Failed)));
+        }
+    }
+
+    // The playlist is saved by now: without its address only «Открыть» is missing.
+    private async Task<long?> FindAsync(string name)
+    {
+        try
+        {
+            return await _lookup.FindByNameAsync(name);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, "The saved playlist could not be found by its name.");
+            return null;
         }
     }
 }

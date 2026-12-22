@@ -235,6 +235,7 @@ public sealed partial class HomeViewModel
 
     internal void ActOnEdition(long issue, bool shuffle = false, bool save = false) => _library?.Run(async () =>
     {
+        var choice = save ? null : _library.Choose();
         var edition = await _editions!.OpenAsync(issue);
         if (save && await EditionViewModel.SaveAsync(edition, _library.Playlists) is { } playlist)
         {
@@ -242,7 +243,7 @@ public sealed partial class HomeViewModel
         }
         else if (!save && await EditionViewModel.QueueAsync(edition, null, shuffle, Recommendations?.Exposures, _library.Network?.Refusal ?? Core.NetworkTracks.NetworkTrackRefusal.Off, _library.Network) is { } queue)
         {
-            await _library.PlayQueueAsync(queue);
+            await _library.PlayQueueAsync(queue with { Choice = choice });
             await _editions.MarkSeenAsync(issue);
         }
         else _library.Messages.Show(new(EditionTexts.NothingToPlay));

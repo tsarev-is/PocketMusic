@@ -267,13 +267,15 @@ public sealed class ReleaseOffers(LibraryDbWriter writer, EditionStore store, Ex
     /// <inheritdoc />
     public async Task<bool> PreviewAsync(ReleaseOffer offer, CancellationToken cancellationToken = default)
     {
+        // The search for a copy takes seconds: what the owner starts meanwhile is newer than this press.
+        var choice = preview.Choose();
         var copy = offer.Copy ?? await FindAsync(offer, cancellationToken).ConfigureAwait(false);
         if (copy is null)
         {
             return false;
         }
 
-        await preview.StartAsync(ResultNormalizer.Normalize(copy), cancellationToken).ConfigureAwait(false);
+        await preview.StartAsync(ResultNormalizer.Normalize(copy), null, cancellationToken, choice).ConfigureAwait(false);
         return true;
     }
 

@@ -363,13 +363,8 @@ public sealed class CarBrowseTree(CarCatalogue catalogue, ContinueService resume
     private async Task<IReadOnlyList<CarNode>> ResumeAsync(CancellationToken cancellationToken)
     {
         var nodes = new List<CarNode>();
-        foreach (var item in await resume.GetRecentAsync(cancellationToken: cancellationToken).ConfigureAwait(false))
+        foreach (var (item, queue) in await resume.GetQueuesAsync(catalogue.ShownAsync, cancellationToken).ConfigureAwait(false))
         {
-            if (await resume.ContextAsync(item.Target, catalogue.ShownAsync, cancellationToken).ConfigureAwait(false) is not { } queue)
-            {
-                continue;
-            }
-
             nodes.Add(new CarNode(new CarMediaId(CarAction.Resume, new CarFolder(CarPlace.Continue)) { Target = item.Target }, item.Title, item.Subtitle)
             {
                 Artwork = item.ObjectType switch

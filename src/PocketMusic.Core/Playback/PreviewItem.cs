@@ -33,6 +33,12 @@ public sealed record PreviewItem(string Ref, string StreamUrl, IReadOnlyDictiona
     /// when the source does not tell.
     /// </summary>
     public string? Origin { get; init; }
+
+    /// <summary>
+    /// The number of the press in <see cref="PlaybackChoices" />, or <see langword="null"/> for a stream that is played as soon as it is
+    /// pressed.
+    /// </summary>
+    public long? Choice { get; init; }
 }
 
 /// <summary>

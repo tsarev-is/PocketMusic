@@ -26,7 +26,8 @@ internal sealed class CarRig : IAsyncDisposable
         var library = editions.Taste.Library;
         Files = new LibraryFiles(new LibraryPlaybackCatalogue(library.Database, library.Storage, library.Scanner, new Core.Platform.LocalFileSystem()));
         _resume = new ContinueService(library.Database, Points, new ResumePointStore(Points, library.Time, NullLogger<ResumePointStore>.Instance), library.Events,
-            new DatabaseContinuePlaylistSource(library.Database), Files, Playback, NullLogger<ContinueService>.Instance);
+            new DatabaseContinuePlaylistSource(library.Database), Files, Playback, NullLogger<ContinueService>.Instance,
+            editions: editions.Store);
         Radio = new EndlessQueue(Playback, Taste.Recommender, Taste.Exposures, Taste.Reactions, Taste.Settings, NullLogger<EndlessQueue>.Instance);
         Catalogue = new CarCatalogue(library.Writer, new LibraryCatalogue(library.Database), editions.Store, library.SearchIndex, NullLogger<SearchService>.Instance, library.Time,
             network: Taste.Network);

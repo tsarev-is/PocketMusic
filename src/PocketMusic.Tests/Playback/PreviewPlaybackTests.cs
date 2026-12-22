@@ -90,6 +90,47 @@ public sealed class PreviewPlaybackTests
         Assert.That(rig.Engine.State.Queue, Is.EqualTo(rig.Store.SavedQueue));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TheTimerOfTheEndOfTheTrackEndsWithThePreview_AndTheQueueWaitsAtItsPlace(bool pausedByThePlayer)
+    {
+        var rig = new Rig();
+        rig.StartAlbum(1);
+        rig.Player.PositionMs = 72_000;
+        rig.Engine.StartPreview(Stream);
+        rig.Engine.SetTimer(SleepChoice.EndOfTrack);
+
+        if (pausedByThePlayer)
+        {
+            rig.Player.Pause();
+            rig.Engine.OnPauseAtEnd();
+        }
+        else
+        {
+            rig.Engine.OnEnded();
+        }
+
+        Assert.That((rig.Engine.State.Preview, rig.Engine.State.Sleep.Choice), Is.EqualTo(((PreviewInfo?)null, SleepChoice.Off)));
+        Assert.That((rig.Player.WantsPlayback, rig.Engine.State.Queue.Current!.TrackId, rig.Engine.PositionMs), Is.EqualTo((false, 2L, 72_000L)));
+        rig.Engine.Play();
+        Assert.That((rig.Player.WantsPlayback, rig.Engine.State.Queue.Current!.TrackId, rig.Engine.PositionMs), Is.EqualTo((true, 2L, 72_000L)),
+            "the track under the preview has not played to its end");
+    }
+
+    [Test]
+    public void AQueueThatEndedUnderAPreviewStaysEndedWhenThePreviewIsLeftWithoutIt()
+    {
+        var rig = new Rig();
+        rig.StartAlbum(2);
+        rig.Engine.StartPreview(Stream);
+        rig.Engine.OnLibraryChange(new([3], LibraryChangeKind.Hidden));
+
+        rig.Engine.EndPreview(restore: false);
+        rig.Engine.SetShuffle(true);
+
+        Assert.That((rig.Store.Last.Ended, rig.Player.WantsPlayback), Is.EqualTo((true, false)));
+    }
+
     [Test]
     public void RepeatOne_DoesNotLoopTheFragmentAndComesBackWithTheQueue()
     {

@@ -40,6 +40,11 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
     public List<string> Calls { get; } = [];
 
+    /// <summary>
+    /// The order of what the owner starts, numbered by the commands as in the app.
+    /// </summary>
+    public PlaybackChoices Choices { get; } = new();
+
     public List<(LoudnessMode Mode, double Preamp)> LoudnessCalls { get; } = [];
 
     public bool OutputSwitcherFails { get; set; }
@@ -76,12 +81,20 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
     public Task PlayContext(QueueContext context)
     {
         LastContext = context;
+        if (Choices.IsLate(context.Choice))
+            return Task.CompletedTask;
+        if (context.Choice is null)
+            Choices.Take();
         return Do($"PlayContext({context.Source.Type})", () => Engine.PlayContext(context));
     }
 
     public Task ReplaceQueue(QueueContext context)
     {
         LastContext = context;
+        if (Choices.IsLate(context.Choice))
+            return Task.CompletedTask;
+        if (context.Choice is null)
+            Choices.Take();
         return Do("ReplaceQueue", () => Engine.PlayContext(context, replace: true));
     }
 
@@ -112,7 +125,11 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
     public Task Clear() => Do("Clear", Engine.Clear);
 
-    public Task JumpTo(long entryId) => Do($"JumpTo({entryId})", () => Engine.JumpTo(entryId));
+    public Task JumpTo(long entryId)
+    {
+        Choices.Take();
+        return Do($"JumpTo({entryId})", () => Engine.JumpTo(entryId));
+    }
 
     public Task Next() => Do("Next", Engine.Next);
 
@@ -130,9 +147,17 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
     public Task EndPreview(bool restore = true) => Do("EndPreview", () => Engine.EndPreview(restore));
 
-    public Task StartRadio(PocketMusic.Core.InternetRadio.RadioStation station) => Do("StartRadio(" + station.Name + ")", () => Engine.StartRadio(station));
+    public Task StartRadio(PocketMusic.Core.InternetRadio.RadioStation station)
+    {
+        Choices.Take();
+        return Do("StartRadio(" + station.Name + ")", () => Engine.StartRadio(station));
+    }
 
-    public Task StartEpisode(string id, PodcastSegment segment) => Do("StartEpisode", () => { });
+    public Task StartEpisode(string id, PodcastSegment segment)
+    {
+        Choices.Take();
+        return Do("StartEpisode", () => { });
+    }
 
     public Task ResetEpisode(string id) => Do("ResetEpisode", () => Engine.ResetEpisode(id));
 
@@ -225,7 +250,13 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
         public static string NetworkId(long id) => "YouTubeMusic:" + -id;
 
-        public bool FileExists(string path) => !Missing.Contains(long.Parse(path));
+        public int FileReads { get; private set; }
+
+        public bool FileExists(string path)
+        {
+            FileReads++;
+            return !Missing.Contains(long.Parse(path));
+        }
 
         public Task RescanAsync() => Task.CompletedTask;
     }
@@ -358,8 +389,13 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
     internal sealed class PlaylistStore : IPlaylistRepository
     {
         public List<(string Name, long[] Tracks)> Saved { get; } = [];
+
+        public bool Fails { get; set; }
+
         public Task CreateAsync(string name, IReadOnlyList<long> trackIds)
         {
+            if (Fails)
+                throw new IOException("No space left on the device.");
             Saved.Add((name, trackIds.ToArray()));
             return Task.CompletedTask;
         }
@@ -678,8 +714,15 @@ internal sealed class RecordingShare : IShareText
 
 internal sealed class MemoryPlaylists(CoordinatorPlayback playback) : IPlaylistLookup
 {
+    public bool Fails { get; set; }
+
     public Task<long?> FindByNameAsync(string name)
     {
+        if (Fails)
+        {
+            return Task.FromException<long?>(new IOException("The library cannot be read."));
+        }
+
         var index = playback.Playlists.Saved.FindLastIndex(saved => saved.Name == name);
         return Task.FromResult(index < 0 ? null : (long?)(100 + index));
     }

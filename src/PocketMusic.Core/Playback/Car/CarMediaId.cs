@@ -302,7 +302,7 @@ public sealed record CarMediaId(CarAction Action, CarFolder Folder)
 
         if (id.StartsWith(ResumePrefix, StringComparison.Ordinal))
         {
-            return id[ResumePrefix.Length..].Split(':') is ["album" or "playlist" or "queue", _] parts && Number(parts[1]) is { } target
+            return id[ResumePrefix.Length..].Split(':') is ["album" or "playlist" or "edition" or "queue", _] parts && Number(parts[1]) is { } target
                 ? new CarMediaId(CarAction.Resume, new CarFolder(CarPlace.Continue)) { Target = new(JournalCodes.ParseResumeObjectType(parts[0]), target) } : null;
         }
 

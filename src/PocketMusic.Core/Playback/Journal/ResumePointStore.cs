@@ -63,9 +63,9 @@ public sealed class ResumePointStore
     }
 
     /// <summary>
-    /// Raised after a resume point update commits to the database.
+    /// Raised after a resume point update commits to the database, with that point; without one when all of them changed (a restored backup).
     /// </summary>
-    public event EventHandler? Changed;
+    public event EventHandler<ResumePointRecord?>? Changed;
 
     /// <summary>
     /// Number of times the <c>queue</c> source track payload was rebuilt (for diagnostic and performance verification).
@@ -98,7 +98,7 @@ public sealed class ResumePointStore
         _pausedForRestore = false;
         if (switched)
         {
-            Changed?.Invoke(this, EventArgs.Empty);
+            Changed?.Invoke(this, null);
         }
     }
 
@@ -225,6 +225,7 @@ public sealed class ResumePointStore
         {
             var playedSourceIndices = new HashSet<int>();
             var playedTrackIds = new HashSet<long>();
+            var skippedTrackIds = passedOver is null ? [] : queue.Entries.Where(e => passedOver.Contains(e.EntryId)).Select(e => e.TrackId).ToHashSet();
             for (var i = 0; i <= completedIndex && i < queue.Entries.Length; i++)
             {
                 var entry = queue.Entries[i];
@@ -244,7 +245,8 @@ public sealed class ResumePointStore
                 completedEntry.SourceIndex,
                 queue.Shuffle,
                 playedSourceIndices,
-                playedTrackIds);
+                playedTrackIds,
+                skippedTrackIds);
         }
 
         EnqueuePersist(
@@ -408,7 +410,7 @@ public sealed class ResumePointStore
                 _persistedEntriesArray = backingArray;
             }
 
-            Changed?.Invoke(this, EventArgs.Empty);
+            Changed?.Invoke(this, record);
         }
         catch (Exception exception)
         {
@@ -458,10 +460,12 @@ public sealed class ResumePointStore
                 }
             }
 
-            if (completedObjIndex >= 0 && completedObjIndex + 1 < objectTracks.Count)
+            for (var i = completedObjIndex + 1; completedObjIndex >= 0 && i < objectTracks.Count; i++)
             {
-                var nextIdx = completedObjIndex + 1;
-                return (objectTracks[nextIdx], nextIdx);
+                if (!check.SkippedTrackIds.Contains(objectTracks[i]))
+                {
+                    return (objectTracks[i], i);
+                }
             }
 
             return null;
@@ -472,7 +476,7 @@ public sealed class ResumePointStore
             var alreadyPlayed = check.PlayedSourceIndices.Count > 0
                 ? check.PlayedSourceIndices.Contains(i)
                 : check.PlayedTrackIds.Contains(objectTracks[i]);
-            if (!alreadyPlayed)
+            if (!alreadyPlayed && !check.SkippedTrackIds.Contains(objectTracks[i]))
             {
                 return (objectTracks[i], i);
             }
@@ -560,5 +564,6 @@ public sealed class ResumePointStore
         int CompletedSourceIndex,
         bool Shuffle,
         HashSet<int> PlayedSourceIndices,
-        HashSet<long> PlayedTrackIds);
+        HashSet<long> PlayedTrackIds,
+        HashSet<long> SkippedTrackIds);
 }

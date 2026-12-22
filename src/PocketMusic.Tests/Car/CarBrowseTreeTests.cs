@@ -439,6 +439,7 @@ public sealed class CarBrowseTreeTests
     [TestCase("track:12@mix:3")]
     [TestCase("track:12@search:a@b#7")]
     [TestCase("continue:playlist:4")]
+    [TestCase("continue:edition:4")]
     public void MediaIdsSurviveTheWayThereAndBack(string id) => Assert.That(CarMediaId.Parse(id)?.ToString(), Is.EqualTo(id));
 
     [TestCase(null)]
@@ -479,24 +480,32 @@ public sealed class CarBrowseTreeTests
         Assert.That(CarArtwork.Parse(null), Is.Null);
     }
 
+    // Each statement compiles the triggers of its table, so the tracks are written with a few statements: the test is about the answers of the
+    // tree, and the time to fill the library must not count.
     private static Task ArtistsAsync(CarRig rig, int count, int tracks = 1) => rig.Taste.Library.Writer.ExecuteAsync(c =>
     {
         const string letters = "АБВГДЕЖЗИКЛМНОПРСТУABCDEFGHIJ";
+        var (artists, releases) = (Next("artist"), Next("release"));
         for (var i = 0; i < count; i++)
         {
             var name = $"{letters[i % letters.Length]} группа {i}";
-            var artist = c.Insert("INSERT INTO artist (name, name_norm, sort_name) VALUES (@name, @name, @sort)", ("@name", name), ("@sort", SortName.Compute(name)));
-            var release = c.Insert("INSERT INTO release (title, title_norm, album_artist_id, created_at) VALUES (@name, @name, @artist, 1)", ("@name", "Альбом " + i), ("@artist", artist));
-            for (var j = 0; j < tracks; j++)
-            {
-                var recording = c.Insert("INSERT INTO recording (title, duration_ms) VALUES ('Песня', 1000)");
-                c.Execute("INSERT INTO recording_artist (recording_id, artist_id) VALUES (@r, @a)", ("@r", recording), ("@a", artist));
-                var track = c.Insert("INSERT INTO track (recording_id, release_id, title_norm, added_at) VALUES (@r, @release, 'песня', 1)", ("@r", recording), ("@release", release));
-                var file = c.Insert("INSERT INTO file (path, size, mtime, container, codec, duration_ms, tags_read_at) VALUES (@path, 1, 1, 'mp3', 'mp3', 1000, 1)",
-                    ("@path", $"/many/{i}-{j}.mp3"));
-                c.Execute("INSERT INTO track_file (track_id, file_id, is_primary) VALUES (@t, @f, 1)", ("@t", track), ("@f", file));
-                c.Execute("INSERT INTO track_genre (track_id, genre) VALUES (@t, 'Рок')", ("@t", track));
-            }
+            c.Execute("INSERT INTO artist (id, name, name_norm, sort_name) VALUES (@id, @name, @name, @sort)", ("@id", artists + i), ("@name", name), ("@sort", SortName.Compute(name)));
+            c.Execute("INSERT INTO release (id, title, title_norm, album_artist_id, created_at) VALUES (@id, @name, @name, @artist, 1)",
+                ("@id", releases + i), ("@name", "Альбом " + i), ("@artist", artists + i));
         }
+
+        var (recordings, ids, files) = (Next("recording"), Next("track"), Next("file"));
+        Fill("recording (id, title, duration_ms)", $"{recordings} + n, 'Песня', 1000");
+        Fill("recording_artist (recording_id, artist_id)", $"{recordings} + n, {artists} + n / {tracks}");
+        Fill("track (id, recording_id, release_id, title_norm, added_at)", $"{ids} + n, {recordings} + n, {releases} + n / {tracks}, 'песня', 1");
+        Fill("file (id, path, size, mtime, container, codec, duration_ms, tags_read_at)",
+            $"{files} + n, '/many/' || (n / {tracks}) || '-' || (n % {tracks}) || '.mp3', 1, 1, 'mp3', 'mp3', 1000, 1");
+        Fill("track_file (track_id, file_id, is_primary)", $"{ids} + n, {files} + n, 1");
+        Fill("track_genre (track_id, genre)", $"{ids} + n, 'Рок'");
+
+        long Next(string table) => c.Scalar<long>($"SELECT coalesce(max(id), 0) + 1 FROM {table}");
+
+        void Fill(string into, string values) => c.Execute(
+            $"INSERT INTO {into} WITH RECURSIVE row(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM row WHERE n + 1 < {count * tracks}) SELECT {values} FROM row");
     });
 }

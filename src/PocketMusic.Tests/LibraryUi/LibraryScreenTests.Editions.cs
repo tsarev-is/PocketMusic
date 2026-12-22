@@ -374,6 +374,16 @@ public sealed partial class LibraryScreenTests
         ShellHarness.PumpUntil(() => Offered(page));
         h.Click(Named(page, "EditionContinue"));
         Assert.That(resume.Resumed, Is.EqualTo(new[] { new ContinueObjectRef(ResumeObjectType.Edition, issue) }));
+        Assert.That(resume.FeedReads, Is.Zero, "the page does not wait for the whole shelf");
+        h.Shell.SelectedTab.Stack.PopToRoot();
+
+        await h.Recommendations!.Reactions.ReactAsync(5, TasteReaction.LessLike, "mix");
+        await h.Recommendations.Reactions.ReactAsync(6, TasteReaction.LessLike, "mix");
+        page = Open(h, target);
+        Named(page, "EditionSave");
+        await actions.Resume.GetPlaceAsync(new(ResumeObjectType.Edition, issue));
+        h.Pump();
+        Assert.That(Offered(page), Is.False, "it does not begin with a track the owner disliked");
     }
 
     [AvaloniaTest]

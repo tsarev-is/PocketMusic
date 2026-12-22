@@ -8,6 +8,7 @@ using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.LibraryUi;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 
@@ -675,19 +676,349 @@ public sealed class ContinueTests
     }
 
     [Test]
+    public async Task OnlyTheNewestEditionOfAListIsShown_WhereTheListWasLastHeard()
+    {
+        using var rig = await CreateRigAsync();
+        var (album, tracks) = await CreateAlbumAsync("Рок", 18);
+        var mixes = await PublishMixesAsync([1, 2], tracks, 0);
+        var (today, other) = (mixes[0], mixes[1]);
+        _library.Time.Advance(TimeSpan.FromDays(1));
+        var tomorrow = (await PublishMixesAsync([1], tracks, 1))[0];
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, tomorrow.Id, tracks[2], 1_000, 1);
+        await SavePlaceAsync(rig, ResumeObjectType.Album, album, tracks[4], 2_000, 2);
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, other.Id, tracks[5], 3_000, 3);
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, today.Id, tracks[1], 4_000, 4);
+
+        var items = await rig.Continue.GetRecentAsync();
+
+        Assert.That(items.Select(i => (i.ObjectType, i.ObjectId, i.TrackId)), Is.EqualTo(new[]
+        {
+            (ResumeObjectType.Edition, tomorrow.Id, tracks[2]),
+            (ResumeObjectType.Edition, other.Id, tracks[5]),
+            (ResumeObjectType.Album, album, tracks[4]),
+        }));
+        Assert.That(await rig.Continue.GetPlaceAsync(new(ResumeObjectType.Edition, today.Id)), Is.EqualTo(tracks[1]), "the page of the older edition has its place");
+        Assert.That(await rig.Continue.GetPlaceAsync(new(ResumeObjectType.Edition, tomorrow.Id)), Is.EqualTo(tracks[2]));
+        Assert.That((await rig.Continue.GetRecentAsync(1)).Single().ObjectId, Is.EqualTo(tomorrow.Id));
+        Assert.That(rig.Continue.Items, Has.Count.EqualTo(3), "whoever asks for one does not shorten the shelf");
+        Assert.That(await rig.Continue.ResumeAsync(new(ResumeObjectType.Edition, today.Id)), Is.True);
+        await rig.FlushAsync();
+    }
+
+    [Test]
+    public async Task AnOlderEditionTakesThePlaceOfANewerOneThatCannotPlay()
+    {
+        using var rig = await CreateRigAsync();
+        var (_, tracks) = await CreateAlbumAsync("Рок", 40);
+        var today = (await PublishMixesAsync([1], tracks, 0))[0];
+        _library.Time.Advance(TimeSpan.FromDays(1));
+        var tomorrow = (await PublishMixesAsync([1], tracks, 20))[0];
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, today.Id, tracks[1], 1_000, 1);
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, tomorrow.Id, tracks[21], 2_000, 2);
+        Assert.That((await rig.Continue.GetRecentAsync()).Single().ObjectId, Is.EqualTo(tomorrow.Id));
+
+        await _library.Writer.ExecuteAsync(c =>
+        {
+            foreach (var id in tracks.Skip(20))
+            {
+                c.Execute("UPDATE track SET state = 'deleted' WHERE id = @id", ("@id", id));
+            }
+        });
+
+        Assert.That((await rig.Continue.GetRecentAsync()).Single().ObjectId, Is.EqualTo(today.Id));
+    }
+
+    [Test]
+    public async Task AnOlderEditionTakesThePlaceOfANewerOneWithNothingToBeginWith()
+    {
+        using var rig = await CreateRigAsync();
+        var (_, tracks) = await CreateAlbumAsync("Рок", 40);
+        var today = (await PublishMixesAsync([1], tracks, 0))[0];
+        _library.Time.Advance(TimeSpan.FromDays(1));
+        var tomorrow = (await PublishMixesAsync([1], tracks, 20))[0];
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, today.Id, tracks[1], 1_000, 1);
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, tomorrow.Id, tracks[21], 2_000, 2);
+        await DislikeAsync(tracks.Skip(21));
+
+        Assert.That((await rig.Continue.GetRecentAsync()).Single().ObjectId, Is.EqualTo(tomorrow.Id));
+        Assert.That(await rig.Continue.ResumeAsync(new(ResumeObjectType.Edition, tomorrow.Id)), Is.True);
+        Assert.That(rig.Coordinator.State.Queue.Current!.TrackId, Is.EqualTo(tracks[20]), "the only one it may begin with");
+
+        await DislikeAsync([tracks[20]]);
+        var item = (await rig.Continue.GetRecentAsync()).Single(i => i.ObjectType == ResumeObjectType.Edition);
+        Assert.That(item.ObjectId, Is.EqualTo(today.Id));
+        Assert.That(await rig.Continue.ResumeAsync(item.Target), Is.True);
+        Assert.That(rig.Coordinator.State.Queue.Current!.TrackId, Is.EqualTo(tracks[1]));
+        await rig.FlushAsync();
+    }
+
+    [Test]
+    public async Task ALongQueueAsksTheStorageAboutAFewFilesOnly()
+    {
+        using var rig = await CreateRigAsync();
+        await UiCollection.Seed(_library, tracks: 1000);
+        var tracks = Enumerable.Range(1, 1000).Select(i => (long)i).ToArray();
+        rig.Files.Exists = _ => true;
+        rig.Playlists.Set(5, "Большой", tracks);
+        await rig.ResumeRepo.UpsertAsync(new(ResumeObjectType.Queue, 0, 700, 699, 5_000, false, tracks, 3));
+        await SavePlaceAsync(rig, ResumeObjectType.Playlist, 5, 800, 5_000, 2);
+        await SavePlaceAsync(rig, ResumeObjectType.Album, 1, 601, 5_000, 1);
+        await rig.Continue.GetRecentAsync(0);
+
+        rig.Files.Asked.Clear();
+        Assert.That((await rig.Continue.GetRecentAsync()).Select(i => i.ObjectType), Is.EqualTo(new[] { ResumeObjectType.Queue, ResumeObjectType.Playlist, ResumeObjectType.Album }));
+        Assert.That(rig.Files.Asked, Has.Count.EqualTo(3), "one file for a tile");
+
+        rig.Files.Asked.Clear();
+        Assert.That(await rig.Continue.GetPlaceAsync(new(ResumeObjectType.Album, 1)), Is.EqualTo(601));
+        Assert.That(await rig.Continue.GetPlaceAsync(new(ResumeObjectType.Album, 2)), Is.Null);
+        Assert.That(rig.Files.Asked, Is.Empty, "the page of an album asks about none");
+
+        rig.Files.Exists = path => !path.EndsWith("song 000700.mp3", StringComparison.Ordinal);
+        foreach (var (target, count, start, position) in new[]
+                 {
+                     (new ContinueObjectRef(ResumeObjectType.Queue, 0), 999, 701L, 0L),
+                     (new ContinueObjectRef(ResumeObjectType.Playlist, 5), 1000, 800L, 5_000L),
+                     (new ContinueObjectRef(ResumeObjectType.Album, 1), 334, 601L, 5_000L),
+                 })
+        {
+            rig.Files.Asked.Clear();
+            var queue = (await rig.Continue.ContextAsync(target))!;
+            Assert.That((queue.TrackIds.Count, queue.TrackIds[queue.StartIndex], queue.StartPositionMs), Is.EqualTo((count, start, position)));
+            Assert.That(rig.Files.Asked, Has.Count.LessThanOrEqualTo(PlaybackTuning.WindowBehind + 1 + PlaybackTuning.WindowAhead + 1), "what the player gets at once, and the one that has gone");
+        }
+
+        await rig.FlushAsync();
+    }
+
+    [Test]
+    public async Task AFileThatHasGoneIsLeftOutNearThePlace_AndPassedOverWithAMessageFurtherOn()
+    {
+        using var rig = await CreateRigAsync();
+        await UiCollection.Seed(_library, tracks: 100);
+        rig.Files.Exists = path => !path.EndsWith("song 000002.mp3", StringComparison.Ordinal) && !path.EndsWith("song 000080.mp3", StringComparison.Ordinal);
+        rig.Playlists.Set(5, "Большой", Enumerable.Range(1, 100).Select(i => (long)i).ToArray());
+        await SavePlaceAsync(rig, ResumeObjectType.Playlist, 5, 1, 1_000, 1);
+        var messages = new List<(PlaybackMessageKind, long?)>();
+        rig.Playback.Message += (_, message) => messages.Add((message.Kind, message.TrackId));
+
+        Assert.That(await rig.Continue.ResumeAsync(new(ResumeObjectType.Playlist, 5)), Is.True);
+        Assert.That(rig.Coordinator.State.Queue.Entries.Select(e => e.TrackId), Is.EqualTo(Enumerable.Range(1, 100).Where(i => i != 2)));
+        while (rig.Coordinator.State.Queue.Current!.TrackId < 79)
+            await rig.Playback.Next();
+        Assert.That(messages, Is.Empty);
+        await rig.Playback.Next();
+
+        Assert.That(rig.Coordinator.State.Queue.Current!.TrackId, Is.EqualTo(81));
+        Assert.That(messages, Is.EqualTo(new[] { (PlaybackMessageKind.FileMissing, (long?)80) }));
+        await rig.FlushAsync();
+    }
+
+    [Test]
+    public async Task ALongPieceOfAListWithoutFilesDoesNotHoldTheStart()
+    {
+        using var rig = await CreateRigAsync();
+        await UiCollection.Seed(_library, tracks: 1000);
+        rig.Files.Exists = path => int.Parse(Path.GetFileNameWithoutExtension(path)[^6..], System.Globalization.CultureInfo.InvariantCulture) is 500 or 900;
+        rig.Playlists.Set(5, "Большой", Enumerable.Range(1, 1000).Select(i => (long)i).ToArray());
+        await SavePlaceAsync(rig, ResumeObjectType.Playlist, 5, 500, 1_000, 1);
+        await rig.Continue.GetRecentAsync(0);
+
+        rig.Files.Asked.Clear();
+        var queue = (await rig.Continue.ContextAsync(new(ResumeObjectType.Playlist, 5)))!;
+        Assert.That(queue.TrackIds, Has.Count.EqualTo(1000 - 2 * PlaybackTuning.WindowGap));
+        Assert.That(rig.Files.Asked, Has.Count.EqualTo(1 + 2 * PlaybackTuning.WindowGap));
+
+        rig.Files.Asked.Clear();
+        await rig.Playback.PlayContext(queue);
+        Assert.That((rig.Coordinator.State.Queue.Current!.TrackId, rig.Files.Asked.Count), Is.EqualTo((500L, 1 + 2 * PlaybackTuning.WindowGap)));
+        rig.AdvancePlaybackSeconds(60);
+        Assert.That(rig.Coordinator.Window.Items.Select(i => i.Entry.TrackId), Is.EqualTo(new long[] { 500, 900 }), "it is there long before the track ends");
+        await rig.FlushAsync();
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ContinueIsAsOldAsItsPress(bool pressedFirst)
+    {
+        using var rig = await CreateRigAsync();
+        var (_, tracks) = await CreateAlbumAsync("Рок", 4);
+        rig.Playlists.Set(5, "Вечерний", tracks);
+        await SavePlaceAsync(rig, ResumeObjectType.Playlist, 5, tracks[2], 1_000, 1);
+        await rig.Continue.GetRecentAsync();
+        var album = new QueueContext(new(PlaybackSurfaces.Tracks), [tracks[0]]);
+        if (!pressedFirst)
+            await rig.Playback.PlayContext(album);
+
+        rig.Playlists.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = rig.Continue.ResumeAsync(new(ResumeObjectType.Playlist, 5));
+        if (pressedFirst)
+            await rig.Playback.PlayContext(album);
+        rig.Playlists.Gate.SetResult();
+
+        Assert.That(await resumed, Is.True);
+        Assert.That(rig.Coordinator.State.Queue.Current!.TrackId, Is.EqualTo(pressedFirst ? tracks[0] : tracks[2]));
+        await rig.FlushAsync();
+    }
+
+    [Test]
+    public async Task ATrackWhoseFileHasGoneIsNotThePlaceToGoOnFrom()
+    {
+        using var rig = await CreateRigAsync();
+        var (album, tracks) = await CreateAlbumAsync("Рок", 2);
+        rig.Files.Exists = path => !path.EndsWith("02.mp3", StringComparison.Ordinal);
+        await rig.Playback.PlayContext(new(new(PlaybackSurfaces.Album, album.ToString(System.Globalization.CultureInfo.InvariantCulture), "Рок"), tracks));
+        rig.AdvancePlaybackSeconds(35);
+        rig.Coordinator.SetTimer(SleepChoice.EndOfTrack);
+
+        rig.Player.PositionMs = 180_000;
+        rig.Coordinator.OnPauseAtEnd();
+        await rig.FlushAsync();
+
+        var saved = (await rig.ResumeRepo.GetAsync(ResumeObjectType.Album, album))!;
+        Assert.That((saved.TrackId, saved.Finished), Is.EqualTo((tracks[0], true)));
+        await rig.Playback.Play();
+        Assert.That((rig.Coordinator.State.Queue.Current!.TrackId, rig.Coordinator.State.IsPlaying), Is.EqualTo((tracks[0], true)), "as after the last track");
+        await rig.FlushAsync();
+    }
+
+    [Test]
+    public async Task WhenEveryFileHasGoneThereIsNothingToContinue()
+    {
+        using var rig = await CreateRigAsync();
+        var (album, tracks) = await CreateAlbumAsync("Рок", 4);
+        await SavePlaceAsync(rig, ResumeObjectType.Album, album, tracks[2], 1_000, 1);
+        rig.Files.Exists = _ => false;
+
+        Assert.That(await rig.Continue.GetRecentAsync(), Is.Empty);
+        Assert.That(await rig.Continue.ResumeAsync(new(ResumeObjectType.Album, album)), Is.False);
+    }
+
+    [Test]
+    public async Task ThePlaylistOfAnEditionIsTheEditionToo()
+    {
+        using var rig = await CreateRigAsync();
+        var (_, tracks) = await CreateAlbumAsync("Рок", 18);
+        var today = (await PublishMixesAsync([1], tracks, 0))[0];
+        var playlist = (await new EditionStore(_library.Writer, _library.Time).OpenAsync(today.Id))!.PlaylistId!.Value;
+        rig.Playlists.Set(playlist, "Микс 1", tracks.Take(3).ToArray());
+        rig.Playlists.Set(77_000, "Мой список", tracks.Take(3).ToArray());
+        _library.Time.Advance(TimeSpan.FromDays(1));
+        var tomorrow = (await PublishMixesAsync([1], tracks, 1))[0];
+        await SavePlaceAsync(rig, ResumeObjectType.Playlist, playlist, tracks[1], 1_000, 1);
+        await SavePlaceAsync(rig, ResumeObjectType.Playlist, 77_000, tracks[1], 1_000, 2);
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, tomorrow.Id, tracks[2], 1_000, 3);
+
+        var items = await rig.Continue.GetRecentAsync();
+
+        Assert.That(items.Select(i => (i.ObjectType, i.ObjectId)), Is.EqualTo(new[]
+        {
+            (ResumeObjectType.Edition, tomorrow.Id), (ResumeObjectType.Playlist, 77_000L),
+        }));
+    }
+
+    [Test]
+    public async Task APlaceSavedInsideTheSameTrackReadsNothingAgainAndIsNotAnnounced()
+    {
+        using var rig = await CreateRigAsync();
+        var (_, tracks) = await CreateAlbumAsync("Рок", 4);
+        rig.Playlists.Set(55, "Вечерний", tracks);
+        await rig.Playback.PlayContext(new(new(PlaybackSurfaces.Playlist, "55", "Вечерний"), tracks));
+        rig.AdvancePlaybackSeconds(10);
+        await rig.FlushAsync();
+        await rig.Continue.GetRecentAsync();
+        var changes = 0;
+        rig.Continue.Changed += (_, _) => Interlocked.Increment(ref changes);
+        var reads = rig.Playlists.Reads;
+
+        rig.AdvancePlaybackSeconds(60);
+        await rig.FlushAsync();
+        // A refresh that had begun would be before this one.
+        await rig.Continue.GetRecentAsync(0);
+
+        Assert.That(rig.Continue.Items.Single().PositionMs, Is.EqualTo(70_000));
+        Assert.That((rig.Playlists.Reads, changes), Is.EqualTo((reads, 0)), "the tile looks the same");
+
+        await rig.Playback.Next();
+        rig.AdvancePlaybackSeconds(10);
+        await rig.FlushAsync();
+        await rig.Continue.GetRecentAsync(0);
+        Assert.That(rig.Continue.Items.Single().TrackId, Is.EqualTo(tracks[1]));
+        Assert.That(rig.Playlists.Reads, Is.GreaterThan(reads));
+        Assert.That(changes, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task TheOlderEditionThatPlaysReadsNothingAgainWhileTheNewerOneIsShown()
+    {
+        using var rig = await CreateRigAsync();
+        var (_, tracks) = await CreateAlbumAsync("Рок", 18);
+        rig.Playlists.Set(55, "Вечерний", tracks);
+        var today = (await PublishMixesAsync([1], tracks, 0))[0];
+        _library.Time.Advance(TimeSpan.FromDays(1));
+        var tomorrow = (await PublishMixesAsync([1], tracks, 1))[0];
+        await SavePlaceAsync(rig, ResumeObjectType.Playlist, 55, tracks[1], 1_000, 1);
+        await SavePlaceAsync(rig, ResumeObjectType.Edition, tomorrow.Id, tracks[2], 2_000, 2);
+        await rig.Playback.PlayContext(new(EditionCatalog.Source(today), tracks.Take(3).ToArray()));
+        rig.AdvancePlaybackSeconds(10);
+        await rig.FlushAsync();
+        Assert.That((await rig.Continue.GetRecentAsync()).Select(i => i.ObjectId), Is.EqualTo(new[] { tomorrow.Id, 55 }));
+        var changes = 0;
+        rig.Continue.Changed += (_, _) => Interlocked.Increment(ref changes);
+        var reads = rig.Playlists.Reads;
+
+        rig.AdvancePlaybackSeconds(60);
+        await rig.FlushAsync();
+        await rig.Continue.GetRecentAsync(0);
+
+        Assert.That((rig.Playlists.Reads, changes), Is.EqualTo((reads, 0)));
+        Assert.That((rig.Continue.Items[0].TrackId, rig.Continue.Items[0].PositionMs), Is.EqualTo((tracks[2], 2_000L)), "the newer one keeps its own place");
+    }
+
+    private Task DislikeAsync(IEnumerable<long> tracks) => _library.Writer.ExecuteAsync(c =>
+    {
+        foreach (var id in tracks)
+        {
+            c.Execute("""
+                INSERT INTO taste_signal(action_id,kind,target_type,target_id,created_at_utc,surface,context_track_id)
+                SELECT 'a'||id,'less_like','recording',recording_id,1,'x',id FROM track WHERE id = @id;
+                """, ("@id", id));
+        }
+    });
+
+    private async Task<IReadOnlyList<Edition>> PublishMixesAsync(int[] slots, IReadOnlyList<long> tracks, int from)
+    {
+        var store = new EditionStore(_library.Writer, _library.Time);
+        var rows = tracks.Skip(from).Take(EditionGenerators.MixMinimum).Select(id => new DraftRow(new ExposureEntry("library", 1, null, null, id), id)).ToArray();
+        var day = DateOnly.FromDateTime(_library.Time.GetLocalNow().DateTime);
+        await store.PublishAsync([.. slots.Select(slot => new EditionDraft(EditionCatalog.Mix, slot, day, rows))]);
+        var editions = new List<Edition>();
+        foreach (var slot in slots)
+        {
+            editions.Add((await store.OpenAsync((await store.StateAsync(EditionCatalog.Mix, slot)).IssueId!.Value))!);
+        }
+
+        return editions;
+    }
+
+    private static Task SavePlaceAsync(ContinueRig rig, ResumeObjectType type, long id, long track, long positionMs, long at) =>
+        rig.ResumeRepo.UpsertAsync(new ResumePointRecord(type, id, track, 0, positionMs, false, null, at));
+
+    [Test]
     public async Task AMixWhoseLastRowsAreDislikedIsFinishedWithTheLastTrackBeforeThem()
     {
         using var rig = await CreateRigAsync();
         var (_, tracks) = await CreateAlbumAsync("Рок", 18);
-        await _library.Writer.ExecuteAsync(c => c.Execute("""
-            INSERT INTO taste_signal(action_id,kind,target_type,target_id,created_at_utc,surface,context_track_id)
-            SELECT 'a'||id,'less_like','recording',recording_id,1,'x',id FROM track WHERE id IN (@a,@b);
-            """, ("@a", tracks[1]), ("@b", tracks[2])));
         var store = new EditionStore(_library.Writer, _library.Time);
         var day = DateOnly.FromDateTime(_library.Time.GetLocalNow().DateTime);
         var rows = tracks.Take(EditionGenerators.MixMinimum).Select(id => new DraftRow(new ExposureEntry("library", 1, null, null, id), id)).ToArray();
         await store.PublishAsync([new EditionDraft(EditionCatalog.Mix, 1, day, rows)]);
         var mix = (await store.OpenAsync((await store.StateAsync(EditionCatalog.Mix, 1)).IssueId!.Value))!;
+        // The answers come after the mix: one is not made with tracks the owner disliked.
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO taste_signal(action_id,kind,target_type,target_id,created_at_utc,surface,context_track_id)
+            SELECT 'a'||id,'less_like','recording',recording_id,1,'x',id FROM track WHERE id IN (@a,@b);
+            """, ("@a", tracks[1]), ("@b", tracks[2])));
         await rig.Playback.PlayContext(new(EditionCatalog.Source(mix), tracks.Take(3).ToArray()) { AsWhole = true });
         rig.AdvancePlaybackSeconds(35);
 
@@ -731,7 +1062,7 @@ public sealed class ContinueTests
         var playlists = new InMemoryPlaylistSource();
         var resumeStore = new ResumePointStore(resumeRepo, _library.Time, NullLogger<ResumePointStore>.Instance, _library.Database, playlists);
         var snapshotStore = new PlaybackSnapshotStore(_library.Writer, _library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
-        var catalogue = new LibraryPlaybackCatalogue(_library.Database, _library.Storage, _library.Scanner, new Core.Platform.LocalFileSystem());
+        var catalogue = new CountingFiles(new LibraryPlaybackCatalogue(_library.Database, _library.Storage, _library.Scanner, new Core.Platform.LocalFileSystem()));
         var player = new FakePlayer();
         var coordinator = new PlaybackCoordinator(
             player,
@@ -752,9 +1083,9 @@ public sealed class ContinueTests
             catalogue,
             playback,
             NullLogger<ContinueService>.Instance,
-            _library.Storage, new EditionStore(_library.Writer, _library.Time));
+            _library.Storage, new EditionStore(_library.Writer, _library.Time), choices: playback.Choices);
 
-        return new ContinueRig(_library, eventsRepo, resumeRepo, journal, resumeStore, player, coordinator, playback, playlists, continueService);
+        return new ContinueRig(_library, eventsRepo, resumeRepo, journal, resumeStore, player, coordinator, playback, playlists, continueService, catalogue);
     }
 
     private sealed class ContinueRig(
@@ -767,8 +1098,11 @@ public sealed class ContinueTests
         PlaybackCoordinator coordinator,
         DirectPlaybackService playback,
         InMemoryPlaylistSource playlists,
-        ContinueService continueService) : IDisposable
+        ContinueService continueService,
+        CountingFiles files) : IDisposable
     {
+        public CountingFiles Files => files;
+
         public PlayEventRepository EventsRepo => eventsRepo;
 
         public ResumePointRepository ResumeRepo => resumeRepo;
@@ -811,9 +1145,43 @@ public sealed class ContinueTests
         public void Dispose() => continueService.Dispose();
     }
 
+    /// <summary>
+    /// The library with its storage counted: on the phone each question about a file takes milliseconds.
+    /// </summary>
+    private sealed class CountingFiles(IPlaybackCatalogue library) : IPlaybackCatalogue
+    {
+        public ConcurrentQueue<string> Asked { get; } = new();
+
+        public Func<string, bool>? Exists { get; set; }
+
+        public bool CanReadFiles => library.CanReadFiles;
+
+        public IReadOnlySet<long> ExcludedTracks() => library.ExcludedTracks();
+
+        public IReadOnlySet<long> DislikedTracks() => library.DislikedTracks();
+
+        public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds) => library.GetTracks(trackIds);
+
+        public bool FileExists(string path)
+        {
+            Asked.Enqueue(path);
+            return Exists?.Invoke(path) ?? library.FileExists(path);
+        }
+
+        public Task RescanAsync() => library.RescanAsync();
+    }
+
     private sealed class InMemoryPlaylistSource : IContinuePlaylistSource
     {
         private readonly Dictionary<long, ContinuePlaylistInfo> _playlists = [];
+        private int _reads;
+
+        public int Reads => Volatile.Read(ref _reads);
+
+        /// <summary>
+        /// Holds the reading of a playlist until the test lets it go on.
+        /// </summary>
+        public TaskCompletionSource? Gate { get; set; }
 
         public event EventHandler? Changed;
 
@@ -831,12 +1199,19 @@ public sealed class ContinueTests
             }
         }
 
-        public Task<ContinuePlaylistInfo?> GetPlaylistAsync(long playlistId, CancellationToken cancellationToken = default)
-            => Task.FromResult(_playlists.GetValueOrDefault(playlistId));
+        public async Task<ContinuePlaylistInfo?> GetPlaylistAsync(long playlistId, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _reads);
+            if (Gate is { } gate)
+                await gate.Task;
+            return _playlists.GetValueOrDefault(playlistId);
+        }
     }
 
     private sealed class DirectPlaybackService(PlaybackCoordinator coordinator) : IPlaybackService
     {
+        public PlaybackChoices Choices { get; } = new();
+
         public PlaybackState State => coordinator.State;
 
         public long PositionMs => coordinator.PositionMs;
@@ -855,6 +1230,10 @@ public sealed class ContinueTests
 
         public Task PlayContext(QueueContext context)
         {
+            if (Choices.IsLate(context.Choice))
+                return Task.CompletedTask;
+            if (context.Choice is null)
+                Choices.Take();
             coordinator.PlayContext(context);
             return Task.CompletedTask;
         }
