@@ -7,12 +7,14 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Metadata.Enrichment;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -836,6 +838,47 @@ public sealed class HealthViewTests
         Assert.That(() => Directory.GetFiles(backups), Is.Empty.After(5000, 20));
     }
 
+    // The card is away right after the write: the file may carry the new tags, so the message still offers «Отменить».
+    [AvaloniaTest]
+    public async Task FixTags_OffersUndoForAFileItCouldNotReadAfterTheWrite()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var path = library.Lib("Кино", "Группа крови", "01.mp3");
+        AudioFiles.Copy("cp1251-id3v23.mp3", path);
+        await library.ScanAsync();
+        var original = await File.ReadAllBytesAsync(path);
+        using var fixture = new Fixture(library);
+        var files = new LostAfterReplace(library);
+        var fix = new LegacyTagsFix(library.Writer, files, library.Tags, new TagWriter(NullLogger<TagWriter>.Instance, files),
+            new PocketMusic.Core.Platform.AppDirectories(Path.Combine(library.Root, "files"), Path.Combine(library.Root, "no-backup")), library.Storage,
+            new FakePlaying(), library.MediaIndex, library.Events, library.Time, NullLogger<LegacyTagsFix>.Instance, library.ScanGate);
+        var model = fixture.Category(HealthCategory.LegacyTags, legacyTags: fix);
+        await model.LoadAsync();
+        await model.FixTagsAsync();
+        Assert.That(fixture.Messages.Current?.Operation, Is.Not.Null, "«Отменить»");
+
+        library.Storage.IsMounted = true;
+        fixture.Messages.Activate(fixture.Messages.Current!);
+        await fixture.SettleAsync();
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original));
+    }
+
+    private sealed class LostAfterReplace(TempLibrary library) : PocketMusic.Core.Platform.LocalFileSystem
+    {
+        public override void Replace(string from, string to, string verifiedHash, string originalHash, Func<Action, bool>? exclusively = null)
+        {
+            base.Replace(from, to, verifiedHash, originalHash, exclusively);
+            if (!_lost)
+            {
+                _lost = true;
+                library.Storage.IsMounted = false;
+                throw new IOException("the card was taken out");
+            }
+        }
+
+        private bool _lost;
+    }
+
     [AvaloniaTest]
     public async Task FixTags_ShowsHowFarItIsInPlaceOfTheButton_AndASecondPressWaitsForNothing()
     {
@@ -1128,14 +1171,16 @@ public sealed class HealthViewTests
     [AvaloniaTest]
     public async Task AnAlbumWhoseServiceFailedCanBeRetriedAndTheResultShowsOnTheCategory()
     {
-        await using var library = await TempLibrary.CreateAsync();
+        await using var rig = await MetadataRig.CreateAsync();
+        var library = rig.Library;
+        rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, true);
         var song = await library.TrackAsync("Song", album: "Album");
         var release = library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", song.Track)));
         await library.Writer.ExecuteAsync(c => c.Execute(
             "INSERT INTO health_batch_item (kind, subject_id, state, updated_at) VALUES ('covers', @r, 'failed', 1)", ("@r", release)));
         using var fixture = new Fixture(library);
         var network = new Acquisition.FakeNetwork { IsConnected = false };
-        using var batch = new HealthBatch(library.Writer, null, new NoLyrics(), network, fixture.Signals, library.Time, NullLogger<HealthBatch>.Instance);
+        using var batch = new HealthBatch(library.Writer, rig.CoverPolicy, new NoLyrics(), network, fixture.Signals, library.Time, NullLogger<HealthBatch>.Instance);
         var model = fixture.Category(HealthCategory.NoCover, batch);
         var view = new HealthCategoryView(model);
         var sheets = new SheetHost { Page = view };
@@ -1168,6 +1213,218 @@ public sealed class HealthViewTests
             Assert.That(fixture.Messages.Current?.Text, Is.EqualTo(PocketMusic.Texts.HealthTexts.BatchDone(HealthBatchKind.Lyrics, 0, 1)));
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ASearchForLyricsSwitchedOffSaysSoAndGoesOnWhenTheOwnerComesBack()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await library.TrackAsync("Song");
+        using var fixture = new Fixture(library);
+        var lyrics = new NoLyrics { IsEnabled = false };
+        using var batch = new HealthBatch(library.Writer, null, lyrics, new Acquisition.FakeNetwork(), fixture.Signals, library.Time,
+            NullLogger<HealthBatch>.Instance);
+        var model = fixture.Category(HealthCategory.NoLyrics, batch);
+        var view = new HealthCategoryView(model);
+        var sheets = new SheetHost { Page = view };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            await fixture.SettleAsync();
+            await model.FindLyricsAsync();
+            await batch.WhenIdleAsync();
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Поиск текстов выключен в настройках"));
+                Assert.That(VisibleText(view).Select(t => t.Name), Does.Not.Contain("HealthBatchProgress"), "a progress that stands still says nothing");
+            });
+            Click(ButtonNamed(view, "Включить"));
+            Assert.That(fixture.Navigation.Calls, Is.EqualTo(new[] { "services" }));
+
+            // The settings cover the list; the owner turns the search on there and comes back.
+            sheets.Page = new Border();
+            lyrics.IsEnabled = true;
+            sheets.Page = view;
+            await batch.WhenIdleAsync();
+            await fixture.SettleAsync();
+            Assert.That(library.Read(c => c.Scalar<string>("SELECT state FROM health_batch_item WHERE kind = 'lyrics'")), Is.EqualTo("not_found"),
+                "the batch goes on");
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Not.Contain("Поиск текстов выключен в настройках"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task CoversSwitchedOffDuringTheSearchShowTheSwitchInsteadOfAStandingProgress()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var song = await library.TrackAsync("Song", album: "Album");
+        var release = library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", song.Track)));
+        using var fixture = new Fixture(library);
+        using var batch = new HealthBatch(library.Writer, null, new NoLyrics(), new Acquisition.FakeNetwork(), fixture.Signals, library.Time,
+            NullLogger<HealthBatch>.Instance);
+        await batch.StartAsync(HealthBatchKind.Covers, [release]);
+        await batch.WhenIdleAsync();
+        var view = new HealthCategoryView(fixture.Category(HealthCategory.NoCover, batch));
+        var window = DesignTestApp.Show(new SheetHost { Page = view });
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("Поиск обложек выключен в настройках"));
+                Assert.That(VisibleText(view).Select(t => t.Name), Does.Not.Contain("HealthBatchProgress"));
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task ARowWhoseSearchIsSwitchedOffLeadsToTheSwitchAndQueuesNothing()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var song = await library.TrackAsync("Song", album: "Album");
+        var release = library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", song.Track)));
+        await library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("INSERT INTO health_batch_item (kind, subject_id, state, updated_at, in_batch) VALUES ('covers', @r, 'failed', 1, 0)", ("@r", release));
+            c.Execute("INSERT INTO lyrics (recording_id, source, fetched_at, outcome) SELECT recording_id, 'lrclib', 1, 'none' FROM track");
+        });
+        using var fixture = new Fixture(library);
+        using var batch = new HealthBatch(library.Writer, null, new NoLyrics { IsEnabled = false }, new Acquisition.FakeNetwork(), fixture.Signals, library.Time,
+            NullLogger<HealthBatch>.Instance);
+        foreach (var (category, title, action, text) in new[]
+        {
+            (HealthCategory.NoLyrics, "Song", "Найти тексты", "Поиск текстов выключен в настройках"),
+            (HealthCategory.NoCover, "Album", "Повторить", "Поиск обложек выключен в настройках"),
+        })
+        {
+            var view = new HealthCategoryView(fixture.Category(category, batch));
+            var sheets = new SheetHost { Page = view };
+            var window = DesignTestApp.Show(sheets);
+            try
+            {
+                await fixture.SettleAsync();
+                Click(ButtonNamed(view, "Действия, " + title));
+                Click(ButtonNamed(sheets, action + ", " + text));
+                await fixture.SettleAsync();
+                Assert.That(fixture.Messages.Current?.Text, Is.EqualTo(text));
+                Assert.That(fixture.Messages.Current?.ActionLabel, Is.EqualTo("Включить"));
+                fixture.Messages.Activate(fixture.Messages.Current!);
+            }
+            finally { window.Close(); }
+        }
+
+        Assert.That(fixture.Navigation.Calls, Is.EqualTo(new[] { "services", "services" }));
+        Assert.That(library.Count("SELECT count(*) FROM health_batch_item WHERE state = 'pending'"), Is.Zero);
+    }
+
+    [AvaloniaTest]
+    public async Task TheReportSaysThatASearchIsSwitchedOffAndGoesOnOnceItIsOn()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var song = await library.TrackAsync("Song", album: "Album");
+        var release = library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", song.Track)));
+        using var fixture = new Fixture(library);
+        var lyrics = new NoLyrics { IsEnabled = false };
+        using var batch = new HealthBatch(library.Writer, null, lyrics, new Acquisition.FakeNetwork(), fixture.Signals, library.Time,
+            NullLogger<HealthBatch>.Instance);
+        await batch.StartAsync(HealthBatchKind.Covers, [release]);
+        await batch.StartAsync(HealthBatchKind.Lyrics, [song.Track]);
+        await batch.WhenIdleAsync();
+        var model = fixture.Report(batch: batch);
+        await model.LoadAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Caption(HealthCategory.NoCover), Is.EqualTo("Поиск обложек выключен в настройках"));
+            Assert.That(Caption(HealthCategory.NoLyrics), Is.EqualTo("Поиск текстов выключен в настройках"));
+        });
+
+        lyrics.IsEnabled = true;
+        model.StartObserving();
+        await batch.WhenIdleAsync();
+        await fixture.SettleAsync();
+        Assert.That((await batch.ProgressAsync(HealthBatchKind.Lyrics))!.Done, Is.EqualTo(1), "the batch goes on");
+        model.StopObserving();
+
+        string? Caption(HealthCategory category) => model.Rows.Single(row => row.Count.Category == category).Caption;
+    }
+
+    [AvaloniaTest]
+    public async Task ASecondReadOfTheTagsNeverTakesThePlaceOfWhatTheOwnerTyped()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        await rig.ImportAsync("Song", "Artist", album: "Album");
+        var track = rig.Library.Read(c => c.Scalar<long>("SELECT id FROM track"));
+        using var fixture = new Fixture(rig.Library);
+        var editor = new OwnerTagEditor(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage,
+            Path.Combine(rig.Library.Root, "covers"), rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+        var model = new TagEditorViewModel(editor, fixture.Navigation, fixture.Messages, NullLogger<TagEditorViewModel>.Instance);
+
+        // «Повторить» pressed twice is one read: there is no second answer, late or early.
+        var first = model.OpenTrackAsync(track);
+        Assert.That(model.ReloadAsync(), Is.SameAs(first));
+        await first;
+        model.SetValue(PocketMusic.Health.TagField.Album, "Mine");
+
+        // A press that was still on its way when the values came.
+        await model.ReloadAsync();
+        Assert.That(model.Value(PocketMusic.Health.TagField.Album), Is.EqualTo("Mine"));
+        Assert.That(model.Failed, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task TagsThatCouldNotBeReadSaySoAndAreReadAgain()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        await rig.ImportAsync("Song", "Artist", album: "Album");
+        var release = rig.Library.Read(c => c.Scalar<long>("SELECT id FROM release WHERE title = 'Album'"));
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET state = 'deleted'"));
+        using var fixture = new Fixture(rig.Library);
+        var editor = new OwnerTagEditor(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage,
+            Path.Combine(rig.Library.Root, "covers"), rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+        var model = new TagEditorViewModel(editor, fixture.Navigation, fixture.Messages, NullLogger<TagEditorViewModel>.Instance);
+        await model.OpenAlbumAsync(release);
+        var view = new TagEditorView(model);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var error = view.GetVisualDescendants().OfType<ErrorState>().Single();
+            Assert.That(Visible<Button>(view).Select(b => b.Name), Does.Not.Contain("TagEditorSave"), "there is nothing to save");
+
+            await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET state = 'active'"));
+            error.GetVisualDescendants().OfType<Button>().Single().Command!.Execute(null);
+            await Acquisition.DownloadHarness.WaitUntilAsync(() => model.Loaded, "the tags are read again");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Multiple(() =>
+            {
+                Assert.That(view.GetVisualDescendants().OfType<ErrorState>(), Is.Empty);
+                Assert.That(view.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "TagFieldAlbum").Text, Is.EqualTo("Album"));
+                Assert.That(Visible<Button>(view).Select(b => b.Name), Does.Contain("TagEditorSave"));
+            });
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task AnAlbumThatCannotBeReadForCompletionSaysSo()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        using var fixture = new Fixture(library);
+        await library.Writer.ExecuteAsync(c => c.Execute("DROP TABLE provenance"));
+        await using var services = new ServiceCollection().AddSingleton(new AlbumCompletion(library.Writer)).AddSingleton(fixture.Messages)
+            .BuildServiceProvider();
+
+        new HealthAlbumFileActions(fixture.Navigation, services).Complete(1);
+
+        await Acquisition.DownloadHarness.WaitUntilAsync(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return fixture.Messages.Current is not null;
+        }, "the message");
+        Assert.That(fixture.Messages.Current!.Text, Is.EqualTo("Не получилось. Попробуйте ещё раз"));
     }
 
     [AvaloniaTest]
@@ -1432,7 +1689,7 @@ public sealed class HealthViewTests
 
     private sealed class NoLyrics : PocketMusic.Core.Metadata.Lrclib.ILyricsFinder
     {
-        public bool IsEnabled => true;
+        public bool IsEnabled { get; set; } = true;
 
         public void Enable()
         {
@@ -1493,8 +1750,8 @@ public sealed class HealthViewTests
 
         private HealthCategoryViewModel? _category;
 
-        public HealthReportViewModel Report(BackgroundSettingsViewModel? background = null) => _report = new HealthReportViewModel(new HealthQueries(library.Database), library.Events, Signals,
-            Navigation, Messages, Clock, NullLogger<HealthReportViewModel>.Instance, this, background: background);
+        public HealthReportViewModel Report(BackgroundSettingsViewModel? background = null, HealthBatch? batch = null) => _report = new HealthReportViewModel(new HealthQueries(library.Database), library.Events, Signals,
+            Navigation, Messages, Clock, NullLogger<HealthReportViewModel>.Instance, this, batch, background);
 
         public HealthCategoryViewModel Category(HealthCategory category, HealthBatch? batch = null, ITrackEnrichment? enrichment = null,
             LegacyTagsFix? legacyTags = null, HealthFixes? fixes = null, AlbumRegroups? albums = null)

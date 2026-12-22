@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Text;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
 using PocketMusic.Texts;
@@ -25,6 +26,7 @@ public sealed class HealthCategoryView : UserControl
         Failed,
         FindCovers,
         CoversDisabled,
+        LyricsDisabled,
         FindLyrics,
         FixTags,
         FixAllNames,
@@ -84,14 +86,23 @@ public sealed class HealthCategoryView : UserControl
         }
 
         var next = new List<object>();
-        if (_model.Batch is { } progress)
+        // A search switched off half-way does not go on: its progress would stand still with no word why.
+        if (_model.Category == HealthCategory.NoCover && !_model.CoversEnabled && (_model.Batch is not null || _model.Items.Count > 0))
+        {
+            next.Add(Header.CoversDisabled);
+        }
+        else if (_model.Category == HealthCategory.NoLyrics && !_model.LyricsEnabled)
+        {
+            next.Add(Header.LyricsDisabled);
+        }
+        else if (_model.Batch is { } progress)
         {
             // The progress itself is the row: a new step is a new row, the same step keeps it.
             next.Add(progress);
         }
         else if (_model.Category == HealthCategory.NoCover && _model.Items.Count > 0)
         {
-            next.Add(_model.CoversEnabled ? Header.FindCovers : Header.CoversDisabled);
+            next.Add(Header.FindCovers);
         }
         else if (_model.Category == HealthCategory.NoLyrics)
         {
@@ -186,7 +197,8 @@ public sealed class HealthCategoryView : UserControl
         DuplicateGroup group => GroupRow(group),
         Header.Failed => SettingsLayout.ReadError(_model.LoadAsync),
         Header.FindCovers => SettingsLayout.Button(HealthTexts.FindCovers, () => _ = _model.FindCoversAsync(), "secondary"),
-        Header.CoversDisabled => CoversDisabled(),
+        Header.CoversDisabled => SearchDisabled(HealthTexts.CoversDisabled, "HealthCoversDisabled"),
+        Header.LyricsDisabled => SearchDisabled(ShellTexts.LyricsDisabled, "HealthLyricsDisabled"),
         Header.FindLyrics => SettingsLayout.Button(HealthTexts.FindLyrics, () => _ = _model.FindLyricsAsync(), "secondary"),
         Header.FixTags => SettingsLayout.Button(HealthTexts.FixTags, () => _ = _model.FixTagsAsync(), "secondary"),
         Header.FixAllNames => SettingsLayout.Button(HealthTexts.FixAllNames, () => _ = _model.FixNamesAsync(), "secondary"),
@@ -199,10 +211,10 @@ public sealed class HealthCategoryView : UserControl
         _ => new EmptyState(Icons.CheckCircle, HealthTexts.Ok, HealthTexts.CategoryClean),
     };
 
-    private Control CoversDisabled()
+    private Control SearchDisabled(string text, string name)
     {
-        var row = new SettingsRow(HealthTexts.CoversDisabled) { Name = "HealthCoversDisabled" };
-        row.SetAction(SettingsLayout.TextAction(HealthTexts.Enable, _model.EnableCovers));
+        var row = new SettingsRow(text) { Name = name };
+        row.SetAction(SettingsLayout.TextAction(HealthTexts.Enable, _model.EnableSearch));
         return row;
     }
 
@@ -363,6 +375,10 @@ public sealed class HealthCategoryView : UserControl
             return null;
         }, IsDestructive: destructive);
 
+        // A search that is switched off starts nothing: the row says so and leads to the switch.
+        MenuAction Search(string label, string glyph, bool enabled, string disabled, Action action) => enabled ? Run(label, glyph, action)
+            : new(label, glyph, () => new SnackbarMessage(disabled, ActionLabel: HealthTexts.Enable, Action: _model.EnableSearch), State: disabled, IsMuted: true);
+
         return item.Category switch
         {
             HealthCategory.NoTags =>
@@ -372,7 +388,7 @@ public sealed class HealthCategoryView : UserControl
             ],
             HealthCategory.NoCover when item.Note == HealthNote.ServiceUnavailable =>
             [
-                Run(HealthTexts.Retry, Icons.Refresh, () => _ = _model.RetryCoverAsync(item)),
+                Search(HealthTexts.Retry, Icons.Refresh, _model.CoversEnabled, HealthTexts.CoversDisabled, () => _ = _model.RetryCoverAsync(item)),
                 Run(HealthTexts.ChooseCover, Icons.Album, () => _model.ChooseCover(item)),
             ],
             HealthCategory.NoCover =>
@@ -428,7 +444,8 @@ public sealed class HealthCategoryView : UserControl
             ],
             HealthCategory.NoLyrics =>
             [
-                Run(HealthTexts.FindLyrics, Icons.Lyrics, () => _ = _model.FindLyricsAsync(item.TrackId is { } track ? [track] : [])),
+                Search(HealthTexts.FindLyrics, Icons.Lyrics, _model.LyricsEnabled, ShellTexts.LyricsDisabled,
+                    () => _ = _model.FindLyricsAsync(item.TrackId is { } track ? [track] : [])),
             ],
             _ => [],
         };

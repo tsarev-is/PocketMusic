@@ -122,6 +122,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private readonly ArtistFollows? _follows;
     private readonly INavigator _navigator;
     private readonly FileSwapService? _swaps;
+    private readonly Core.Library.Health.ImportHold? _hold;
     private readonly IAppSettings _settings;
     private readonly IStorageAccess? _storage;
     private readonly ISystemPanels? _panels;
@@ -212,8 +213,10 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         WishlistStore? wishlistStore = null, WishlistDownloads? wishlistDownloads = null, DiscographyPages? discographyPages = null,
         ITrackDetailsPresenter? details = null, LibraryEvents? libraryEvents = null, FileSwapService? swaps = null,
         ArtistFollows? follows = null, PocketMusic.Core.Upgrades.SoulseekMarks? marks = null,
-        WishlistRecheckViewModel? recheck = null, Upgrades.AlbumQualityViewModel? albumQuality = null)
+        WishlistRecheckViewModel? recheck = null, Upgrades.AlbumQualityViewModel? albumQuality = null,
+        Core.Library.Health.ImportHold? hold = null)
     {
+        _hold = hold;
         Recheck = recheck;
         AlbumQuality = albumQuality;
         if (albumQuality is not null)
@@ -1058,6 +1061,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     internal Task<FileSwapResult> ApplySwapReviewAsync(FileSwapReview review, bool asNew) => RunSwapActionAsync(async () =>
     {
         if (asNew) return await _swaps!.AddReviewAsNewAsync(review.Id);
+        // A sent file is weighed against the file the track has now, as everywhere else.
+        if (review.Kind == FileSwapKind.Import && _hold is not null && await _hold.ApproveAsync(review.Id) is { } approved) return approved;
         Dictionary<long, FileSwapVersion>? revised = null;
         if (review.Kind == FileSwapKind.Import && review.Status.Reason == FileSwapService.Changed)
         {

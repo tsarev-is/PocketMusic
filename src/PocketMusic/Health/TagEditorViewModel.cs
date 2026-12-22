@@ -67,6 +67,7 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
     private OwnerTags? _originalTags;
     private byte[]? _cover;
     private bool _saving;
+    private Task? _reading;
 
     /// <summary>
     /// The track of a track editor.
@@ -87,6 +88,11 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
     /// Whether the current values are read.
     /// </summary>
     public bool Loaded { get; private set; }
+
+    /// <summary>
+    /// Whether the values could not be read: the page offers to read again instead of staying empty.
+    /// </summary>
+    public bool Failed { get; private set; }
 
     /// <summary>
     /// «Теги этого формата хранятся только в библиотеке», said before the edit.
@@ -134,18 +140,12 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
     /// <returns>
     /// A task that completes when the values are read.
     /// </returns>
-    public async Task OpenTrackAsync(long trackId)
+    public Task OpenTrackAsync(long trackId)
     {
         TrackId = trackId;
         ReleaseId = null;
-        var form = await editor.ReadAsync(trackId);
-        if (form is null)
-        {
-            return;
-        }
-
-        LibraryOnly = !form.Writable;
-        Fill(form.Tags);
+        Loaded = false;
+        return ReloadAsync();
     }
 
     /// <summary>
@@ -157,16 +157,59 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
     /// <returns>
     /// A task that completes when the values are read.
     /// </returns>
-    public async Task OpenAlbumAsync(long releaseId)
+    public Task OpenAlbumAsync(long releaseId)
     {
         ReleaseId = releaseId;
-        TrackId = await editor.FirstTrackAsync(releaseId);
-        if (TrackId is not { } first || await editor.ReadAsync(first) is not { } form)
+        Loaded = false;
+        return ReloadAsync();
+    }
+
+    /// <summary>
+    /// Reads the values of the opened track or album, also again after a failure. One read runs at a time, and values already shown are not
+    /// read again: a late answer would take the place of what the owner typed.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when the values are read or the page says that they could not be.
+    /// </returns>
+    public Task ReloadAsync()
+    {
+        if (Loaded)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        Fill(form.Tags);
+        if (_reading is not { IsCompleted: false })
+        {
+            _reading = ReadAsync();
+        }
+
+        return _reading;
+    }
+
+    private async Task ReadAsync()
+    {
+        try
+        {
+            if (ReleaseId is { } release)
+            {
+                TrackId = await editor.FirstTrackAsync(release);
+            }
+
+            if (TrackId is { } track && await editor.ReadAsync(track) is { } form)
+            {
+                LibraryOnly = !IsAlbum && !form.Writable;
+                Failed = false;
+                Fill(form.Tags);
+                return;
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "The tags for the editor could not be read.");
+        }
+
+        Failed = true;
+        OnPropertyChanged(string.Empty);
     }
 
     /// <summary>

@@ -107,7 +107,17 @@ public sealed class TagEditorView : UserControl
 
     private void Build()
     {
-        if (_built || !_model.Loaded)
+        if (!_model.Loaded)
+        {
+            if (_model.Failed && _fields.Children.Count == 0)
+            {
+                _fields.Children.Add(SettingsLayout.ReadError(_model.ReloadAsync));
+            }
+
+            return;
+        }
+
+        if (_built)
         {
             return;
         }
@@ -179,6 +189,7 @@ public sealed class TagEditorView : UserControl
 
         _cover.Text = _model.CoverChosen ? HealthTexts.CoverChosen : string.Empty;
         _cover.IsVisible = _model.CoverChosen;
+        _save.IsVisible = !_model.Failed;
         _save.IsEnabled = _model.CanSave || (!_attempted && _model.HasChanges && !_model.Saving);
         var label = _model.Saving ? HealthTexts.Saving : HealthTexts.Save;
         if (_save.Content is TextBlock text)

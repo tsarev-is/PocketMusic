@@ -1,3 +1,5 @@
+using Avalonia.Headless.NUnit;
+using Avalonia.Threading;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.Library;
@@ -360,6 +362,161 @@ public sealed class HealthDataTests
             Assert.That(undo, Is.Null);
             Assert.That(File.Exists(path), Is.True);
         });
+    }
+
+    private HealthFixes TrashOfFiles(LocalFileSystem files) => new(_library.Writer, _library.Commands, null, null, null, new FakeNetwork(), _library.Time,
+        scanner: _library.Scanner, files: files, directories: new AppDirectories(Path.Combine(_library.Root, "files"), Path.Combine(_library.Root, "no-backup")));
+
+    [Test]
+    public async Task UndoOfTheTrashOfAFileKeepsAnotherFileThatTookItsName()
+    {
+        var path = AudioFiles.Copy("truncated.mp3", _library.Lib("Folder", "song.mp3"));
+        var broken = await File.ReadAllBytesAsync(path);
+        var undo = (await TrashOfFiles(new LocalFileSystem()).TrashFileAsync(path))!;
+        Assert.That(File.Exists(path), Is.False);
+
+        // The owner put a good copy there before «Отменить».
+        File.Copy(AudioFiles.Fixture("plain.mp3"), path);
+        var good = await File.ReadAllBytesAsync(path);
+        await undo.UndoAsync();
+
+        var others = Directory.GetFiles(Path.GetDirectoryName(path)!).Where(file => file != path).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(good), "the new file is not overwritten");
+            Assert.That(others, Has.Count.EqualTo(1), "the old one comes back under a free name");
+            Assert.That(File.ReadAllBytes(others.Single()), Is.EqualTo(broken));
+        });
+    }
+
+    [Test]
+    public async Task UndoOfTheTrashOfAFileThatFailsHalfWayLeavesNoHalfFileAndSaysSo()
+    {
+        var path = AudioFiles.Copy("truncated.mp3", _library.Lib("Folder", "song.mp3"));
+        var broken = await File.ReadAllBytesAsync(path);
+        var files = new HalfCopy();
+        var undo = (await TrashOfFiles(files).TrashFileAsync(path))!;
+        files.Fails = true;
+
+        Assert.That(undo.UndoAsync, Throws.InstanceOf<IOException>(), "the screen tells the failure");
+        Assert.Multiple(() =>
+        {
+            Assert.That(Directory.GetFiles(Path.GetDirectoryName(path)!), Is.Empty, "no half of a file in the collection");
+            Assert.That(Kept().Count(file => File.ReadAllBytes(file).SequenceEqual(broken)), Is.EqualTo(1), "the file itself is still kept");
+        });
+    }
+
+    [Test]
+    public async Task AFileWhoseUndoFailedOutlivesTheCleanUpAndGoesBackAtTheNextStart()
+    {
+        var path = AudioFiles.Copy("truncated.mp3", _library.Lib("Folder", "song.mp3"));
+        var other = AudioFiles.Copy("plain.mp3", _library.Lib("Other", "other.mp3"));
+        var broken = await File.ReadAllBytesAsync(path);
+        var files = new HalfCopy();
+        var undo = (await TrashOfFiles(files).TrashFileAsync(path))!;
+        files.Fails = true;
+        Assert.That(undo.UndoAsync, Throws.InstanceOf<IOException>());
+
+        // The next process: the disk is still full at first, and the owner sends another file to the trash.
+        var next = TrashOfFiles(files);
+        await next.RecoverAsync();
+        files.Fails = false;
+        Assert.That(await next.TrashFileAsync(other), Is.Not.Null);
+        Assert.That(Kept().Count(file => File.ReadAllBytes(file).SequenceEqual(broken)), Is.EqualTo(1), "the only copy outlives the clean-up");
+
+        await TrashOfFiles(files).RecoverAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(broken), "the file is back in its place");
+            Assert.That(File.Exists(other), Is.False, "a file whose undo nobody asked for stays in the trash");
+            Assert.That(Kept().Count(file => File.ReadAllBytes(file).SequenceEqual(broken)), Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task AFileThatIsAlreadyBackIsNotPutBackTwice()
+    {
+        var path = AudioFiles.Copy("truncated.mp3", _library.Lib("Folder", "song.mp3"));
+        var broken = await File.ReadAllBytesAsync(path);
+        var files = new HalfCopy();
+        var undo = (await TrashOfFiles(files).TrashFileAsync(path))!;
+        files.Fails = true;
+        Assert.That(undo.UndoAsync, Throws.InstanceOf<IOException>());
+        await File.WriteAllBytesAsync(path, broken);
+        files.Fails = false;
+
+        await TrashOfFiles(files).RecoverAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Directory.GetFiles(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }));
+            Assert.That(Kept(), Is.Empty);
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task TheFilesOfTheTrashAreCopiedOffTheThreadOfTheScreen()
+    {
+        var path = AudioFiles.Copy("truncated.mp3", _library.Lib("Folder", "song.mp3"));
+        var files = new ThreadWatch();
+        var undo = (await TrashOfFiles(files).TrashFileAsync(path))!;
+        await undo.UndoAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(path), Is.True);
+            Assert.That(files.Work, Is.GreaterThan(3));
+            Assert.That(files.OnScreen, Is.Zero);
+        });
+    }
+
+    private string[] Kept() => Directory.GetFiles(Path.Combine(_library.Root, "no-backup", "health-trash"), "*", SearchOption.AllDirectories);
+
+    // Counts the long file work, and how much of it ran on the thread of the screen.
+    private sealed class ThreadWatch : LocalFileSystem, IPublishFileSystem
+    {
+        private int _work;
+        private int _onScreen;
+
+        public int Work => _work;
+
+        public int OnScreen => _onScreen;
+
+        public override void Copy(string source, string destination, Action<long>? onChunk, CancellationToken cancellationToken)
+        {
+            Note();
+            base.Copy(source, destination, onChunk, cancellationToken);
+        }
+
+        string IPublishFileSystem.ComputeSha256(string path)
+        {
+            Note();
+            return ComputeSha256(path);
+        }
+
+        private void Note()
+        {
+            Interlocked.Increment(ref _work);
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                Interlocked.Increment(ref _onScreen);
+            }
+        }
+    }
+
+    // The storage runs out of space in the middle of a copy.
+    private sealed class HalfCopy : LocalFileSystem
+    {
+        public bool Fails { get; set; }
+
+        public override void Copy(string source, string destination, Action<long>? onChunk, CancellationToken cancellationToken)
+        {
+            if (Fails)
+            {
+                File.WriteAllBytes(destination, [1, 2, 3]);
+                throw new IOException("no space");
+            }
+
+            base.Copy(source, destination, onChunk, cancellationToken);
+        }
     }
 
     private Task<IReadOnlyList<HealthItem>> BrokenAsync() => _library.Queries().ReadItemsAsync(HealthCategory.Broken);

@@ -183,8 +183,10 @@ internal static class TidyNames
     internal static List<TidyCandidate> Read(SqliteConnection c, long? fileId = null, CommentRead? comment = null)
     {
         var where = fileId is null ? string.Empty : """
-            AND (t.release_id = (SELECT t2.release_id FROM track_file tf2 JOIN track t2 ON t2.id = tf2.track_id WHERE tf2.file_id = @file LIMIT 1)
-                OR f.id = @file)
+            AND t.id IN (
+                SELECT t3.id FROM track t3
+                WHERE t3.release_id = (SELECT t2.release_id FROM track_file tf2 JOIN track t2 ON t2.id = tf2.track_id WHERE tf2.file_id = @file LIMIT 1)
+                UNION ALL SELECT tf3.track_id FROM track_file tf3 WHERE tf3.file_id = @file AND tf3.is_primary = 1)
             """;
         var rows = c.Query(
             $"""

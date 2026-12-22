@@ -114,6 +114,25 @@ public sealed class DuplicateTests
     }
 
     [Test]
+    public async Task ACopyOfTheSameBytesInAnotherFolderIsAGroup_UntilItIsMarkedAsDifferent()
+    {
+        var one = await _library.TrackAsync("Song", album: "Folder A");
+        var two = await _library.TrackAsync("Song", album: "Folder B");
+        foreach (var track in new[] { one, two })
+        {
+            // The hash first: another one makes the analysis start over.
+            await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET sha256 = @s WHERE id = @f", ("@s", new string('a', 64)), ("@f", track.File)));
+            await _library.AnalysedAsync(track.File, kbps: 320, fingerprint: HealthSupport.Fingerprint(1));
+        }
+
+        var groups = await _library.Queries().ReadDuplicatesAsync();
+        Assert.That(groups.Single().Copies.Select(copy => copy.TrackId), Is.EquivalentTo(new[] { one.Track, two.Track }));
+
+        await new HealthDismissals(_library.Writer, _library.Time, new HealthSignals()).SeparateAsync(groups[0]);
+        Assert.That(await _library.Queries().ReadDuplicatesAsync(), Is.Empty);
+    }
+
+    [Test]
     public async Task DurationsFurtherApartThanTheWindowAreNotCompared()
     {
         var a = await _library.TrackAsync("Song", album: "A");

@@ -160,7 +160,7 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         }
 
         var rows = c.Query(
-            "SELECT id, coalesce(disc_no, 1), track_no FROM track WHERE release_id = @r AND state = 'active' AND hidden_at IS NULL ORDER BY coalesce(disc_no, 1), coalesce(track_no, 1 << 20), id",
+            "SELECT id, coalesce(disc_no, 1), track_no FROM track WHERE release_id = @r AND +state = 'active' AND hidden_at IS NULL ORDER BY coalesce(disc_no, 1), coalesce(track_no, 1 << 20), id",
             r => (Id: r.GetInt64(0), Disc: r.GetInt32(1), Number: r.GetInt32OrNull(2)), ("@r", releaseId));
         var read = rows.Select(row => (Facts: BetterCopySearch.ReadTrack(c, row.Id), row.Disc, row.Number)).Where(row => row.Facts is not null).ToList();
         return read.Count == 0 ? null : new AlbumCopyFacts(releaseId, head.Title, head.Artist, head.ArtistMbid, head.Mbid, read.Select(row => row.Facts!).ToList())

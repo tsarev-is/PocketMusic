@@ -1159,6 +1159,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             services.GetRequiredService<PocketMusic.Core.Library.Health.HealthBatch>().Resume();
             // «Распознать» asked before the unload: the tracks whose AcoustID answered go on to the search by tags.
             await services.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>().FollowUpAsync().ConfigureAwait(false);
+            // «Отменить» of a file in the trash of the report that failed or was cut off: the file goes back to its place.
+            await services.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>().RecoverAsync().ConfigureAwait(false);
             // «Исправить теги» killed in the middle: the file is indexed with its new tags, or left as it was, and the copies go.
             await services.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>().RecoverAsync().ConfigureAwait(false);
             // The tidy pass follows the library, the answers of AcoustID and its switch.

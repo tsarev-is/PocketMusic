@@ -236,6 +236,176 @@ public sealed class LegacyTagsFixTests
         AssertNoCopies(path);
     }
 
+    [Test]
+    public async Task AStorageThatGoesAwayRightAfterTheReplacementKeepsTheCopyForUndo()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        var original = await File.ReadAllBytesAsync(path);
+        await Fix(TakenOut(path)).FixAsync([fileId]);
+        PutIn(path);
+        var fix = Fix();
+        await fix.RecoverAsync();
+
+        Assert.That(Items(), Is.Empty, "the index has the new tags once the card is back");
+        Assert.That(await fix.UndoAsync([fileId]), Is.EqualTo(1));
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original), "the copy before the write was not forgotten");
+    }
+
+    [Test]
+    public async Task TheUndoOfTheMessageCoversAFileNobodyCouldReadAfterTheWrite()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        var original = await File.ReadAllBytesAsync(path);
+        var result = await Fix(TakenOut(path)).FixAsync([fileId]);
+        Assert.That((result.Fixed, result.Failed, result.Unsettled), Is.EqualTo((0, 1, 1)));
+
+        PutIn(path);
+        await result.Undo.UndoAsync();
+
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original));
+        AssertNoCopies(path);
+    }
+
+    [Test]
+    public async Task TheUndoWhileTheStorageIsAwayFailsAndKeepsTheCopy()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        var original = await File.ReadAllBytesAsync(path);
+        var result = await Fix(TakenOut(path)).FixAsync([fileId]);
+
+        Assert.That(result.Undo.UndoAsync, Throws.InstanceOf<IOException>(), "the screen tells that nothing was undone");
+        result.Undo.Dispose();
+
+        // The wish outlives the message, the process and the day copies are kept for.
+        await Fix().RecoverAsync();
+        _library.Time.Advance(TimeSpan.FromDays(3));
+        PutIn(path);
+        await Fix().RecoverAsync();
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original), "the undo is carried out");
+        Assert.That(Items(), Has.Count.EqualTo(1), "and the index knows");
+        AssertNoCopies(path);
+    }
+
+    [Test]
+    public async Task TheUndoOfAPlayingFileIsCarriedOutLater()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        var original = await File.ReadAllBytesAsync(path);
+        var track = Items().Single().TrackId!.Value;
+        var result = await Fix().FixAsync([fileId]);
+        _playing.Play(track);
+        Assert.That(result.Undo.UndoAsync, Throws.InstanceOf<IOException>());
+
+        _playing.Release();
+        await Fix().RecoverAsync();
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original));
+    }
+
+    // The first message is dismissed when the second one takes its place.
+    [Test]
+    public async Task AnEarlierMessageTouchesNothingOfALaterRewrite()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        var original = await File.ReadAllBytesAsync(path);
+        var fix = Fix(new ReplaceFailing
+        {
+            Before = new IOException("the card was taken out"),
+            Once = true,
+            OnRefused = () => _library.Storage.IsMounted = false,
+        });
+        var first = await fix.FixAsync([fileId]);
+        Assert.That(first.Unsettled, Is.EqualTo(1));
+        _library.Storage.IsMounted = true;
+        var second = await fix.FixAsync([fileId]);
+        Assert.That(second.Fixed, Is.EqualTo(1));
+
+        first.Undo.Dispose();
+        // The discard runs behind the gate; an undo of nothing waits for it.
+        await fix.UndoAsync([]);
+        await second.Undo.UndoAsync();
+
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original), "the undo of the second message still works");
+    }
+
+    [Test]
+    public async Task AnEarlierUndoDoesNotTakeBackALaterRewrite()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        var fix = Fix();
+        var first = await fix.FixAsync([fileId]);
+        await fix.UndoAsync([fileId]);
+        await fix.FixAsync([fileId]);
+        var written = await File.ReadAllBytesAsync(path);
+
+        await first.Undo.UndoAsync();
+
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(written));
+    }
+
+    // The card goes away inside the look for the file: the storage still says that it is there.
+    [Test]
+    public async Task AFileThatIsNotFoundIsNotTakenForDeleted()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        var original = await File.ReadAllBytesAsync(path);
+        var hidden = false;
+        var files = new ReplaceFailing
+        {
+            After = new IOException("the card was taken out"),
+            Once = true,
+            OnReplaced = () => hidden = true,
+            Hides = found => hidden && found == path,
+        };
+        var result = await Fix(files).FixAsync([fileId]);
+        Assert.That((result.Fixed, result.Unsettled), Is.EqualTo((0, 1)));
+
+        hidden = false;
+        await result.Undo.UndoAsync();
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(original), "the copy before the write was kept");
+    }
+
+    [Test]
+    public async Task AFileTheScannerMissedTooKeepsItsCopyHoweverOldItIs()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        await Fix(TakenOut(path)).FixAsync([fileId]);
+        _library.Storage.IsMounted = true;
+        await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state = 'missing', missing_since = 0 WHERE id = @f", ("@f", fileId)));
+
+        _library.Time.Advance(TimeSpan.FromDays(40));
+        await Fix().RecoverAsync();
+        Assert.That(_library.Count("SELECT count(*) FROM legacy_tags_fix"), Is.EqualTo(1), "nobody has read the file yet");
+        Assert.That(Directory.GetFiles(Path.Combine(_library.Root, "no-backup", "legacy-tags")), Has.Length.EqualTo(1));
+
+        // Once the library has forgotten the file there is nothing to give back.
+        await _library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("DELETE FROM track_file WHERE file_id = @f", ("@f", fileId));
+            c.Execute("DELETE FROM file WHERE id = @f", ("@f", fileId));
+        });
+        await Fix().RecoverAsync();
+        Assert.That(_library.Count("SELECT count(*) FROM legacy_tags_fix"), Is.Zero);
+        Assert.That(Directory.GetFiles(Path.Combine(_library.Root, "no-backup", "legacy-tags")), Is.Empty);
+    }
+
+    // The card is taken out right after the file got its new tags.
+    private ReplaceFailing TakenOut(string path) => new()
+    {
+        After = new IOException("the card was taken out"),
+        Once = true,
+        OnReplaced = () =>
+        {
+            File.Move(path, path + ".away");
+            _library.Storage.IsMounted = false;
+        },
+    };
+
+    private void PutIn(string path)
+    {
+        File.Move(path + ".away", path);
+        _library.Storage.IsMounted = true;
+    }
+
     private void AssertNoCopies(string path)
     {
         Assert.That(Directory.GetFiles(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }), "no hidden copy is left");
@@ -251,14 +421,36 @@ public sealed class LegacyTagsFixTests
 
         public Exception? After { get; init; }
 
+        public Action? OnReplaced { get; init; }
+
+        public Action? OnRefused { get; init; }
+
+        // Only the first replacement fails: the one of «Отменить» goes through.
+        public bool Once { get; init; }
+
+        private bool _failed;
+
+        public Func<string, bool>? Hides { get; init; }
+
+        public override bool FileExists(string path) => Hides?.Invoke(path) != true && base.FileExists(path);
+
         public override void Replace(string from, string to, string verifiedHash, string originalHash, Func<Action, bool>? exclusively = null)
         {
-            if (Before is not null)
+            if (Before is not null && !(Once && _failed))
             {
+                _failed = true;
+                OnRefused?.Invoke();
                 throw Before;
             }
 
             base.Replace(from, to, verifiedHash, originalHash, exclusively);
+            if (Once && _failed)
+            {
+                return;
+            }
+
+            _failed = true;
+            OnReplaced?.Invoke();
             if (After is not null)
             {
                 throw After;

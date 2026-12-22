@@ -78,6 +78,7 @@ public sealed class CoverPolicy(LibraryDbWriter writer, CoverArtClient archive, 
     /// Whether either artwork source is enabled.
     /// </summary>
     public bool Enabled => ArchiveEnabled || services.CoverFromSourcesEnabled;
+    internal (bool Archive, bool Sources) EnabledSources => (ArchiveEnabled, services.CoverFromSourcesEnabled);
     private bool ArchiveEnabled => services.IsEnabled(OutboundProvider.CoverArtArchive);
 
     /// <summary>

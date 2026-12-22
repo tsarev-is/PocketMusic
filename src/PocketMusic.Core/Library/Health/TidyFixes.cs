@@ -628,7 +628,7 @@ public sealed class TidyFixes
 
             var facts = await _writer.Database.ReadAsync(c => c.Query(
                 """
-                SELECT f.fact_album, (SELECT count(*) FROM track t2 WHERE t2.release_id = t.release_id AND t2.state = 'active')
+                SELECT f.fact_album, (SELECT count(*) FROM track t2 WHERE t2.release_id = t.release_id AND +t2.state = 'active')
                 FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN file f ON f.id = tf.file_id WHERE tf.file_id = @f ORDER BY tf.is_primary DESC LIMIT 1
                 """,
                 r => (Album: r.GetStringOrNull(0), Tracks: r.GetInt64(1)), ("@f", candidate.FileId)).FirstOrDefault(), token)

@@ -22,7 +22,7 @@ public static class TrackBadges
         List<string> badges = [];
         if (!string.IsNullOrWhiteSpace(version)) badges.Add(version);
         var format = codec?.Trim().ToUpperInvariant();
-        if (format is "FLAC" or "ALAC" or "WAV" or "WAVE" or "PCM" or "AIFF" or "APE" or "WAVPACK" or "WV" or "TTA")
+        if (FormatLabel.IsLossless(format))
             badges.Add("FLAC");
         else if (!string.IsNullOrEmpty(format) && bitrateKbps > 0)
         {

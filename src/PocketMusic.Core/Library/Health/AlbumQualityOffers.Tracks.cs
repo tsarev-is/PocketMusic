@@ -18,10 +18,10 @@ public sealed partial class AlbumQualityOffers
 
     private const string SingleTrackWhere = """
         t.state = 'active' AND t.hidden_at IS NULL AND (rel.id IS NULL OR rel.hidden_at IS NULL
-            AND (SELECT count(*) FROM track x WHERE x.release_id = rel.id AND x.state = 'active') <= 1)
+            AND NOT EXISTS (SELECT 1 FROM track x WHERE x.release_id = rel.id AND +x.state = 'active' AND x.id <> t.id))
         """;
 
-    private const string SingleTracks = SingleTrackFrom + " WHERE " + SingleTrackWhere;
+    internal const string SingleTracks = SingleTrackFrom + " WHERE " + SingleTrackWhere;
 
     // A copy of the track on its way or waiting for the owner in «Нужна проверка». A download that asks which file to take is not on its way:
     // its copy is out of reach.

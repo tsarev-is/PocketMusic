@@ -205,7 +205,10 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
                 };
                 if (batchKind is { } kind && _batches.TryGetValue(kind, out var progress) && !progress.Finished)
                 {
-                    caption = progress.WaitingNetwork ? HealthTexts.WaitingNetwork : HealthTexts.BatchProgress(kind, progress.Done, progress.Total);
+                    // A search switched off half-way does not go on: its progress would stand still with no word why.
+                    caption = kind == HealthBatchKind.Covers && batch?.CoversEnabled == false ? HealthTexts.CoversDisabled
+                        : kind == HealthBatchKind.Lyrics && batch?.LyricsEnabled == false ? ShellTexts.LyricsDisabled
+                        : progress.WaitingNetwork ? HealthTexts.WaitingNetwork : HealthTexts.BatchProgress(kind, progress.Done, progress.Total);
                 }
 
                 // «Нет текста» opens also with nothing found yet while tracks were never looked up: «Найти тексты» is there.
@@ -269,6 +272,9 @@ public sealed class HealthReportViewModel(HealthQueries queries, LibraryEvents l
         if (batch is not null)
         {
             batch.Finished += BatchFinished;
+
+            // The owner may come back from the settings, where the search was switched on again: a batch left half-way goes on.
+            batch.Resume();
         }
 
         if (background is not null)

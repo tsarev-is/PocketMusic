@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Layout;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Library.Ui;
@@ -294,19 +295,102 @@ public sealed class HealthFixes : IDisposable
     /// </returns>
     public async Task<LibraryUndo?> TrashFileAsync(string path)
     {
-        if (_files is null || _directories is null || !_files.FileExists(path))
+        // Copying and hashing a large file from a card takes seconds: not on the thread of the screen.
+        if (_files is not { } files || _directories is not { } directories
+            || await Task.Run(() => KeepAsync(files, directories, path)).ConfigureAwait(false) is not { } folder)
         {
             return null;
         }
 
-        var root = Path.Combine(_directories.NoBackupDirectory, "health-trash");
+        await _writer.ExecuteAsync(c => c.Execute("DELETE FROM scan_skip WHERE path = @p", ("@p", path))).ConfigureAwait(false);
+        _signals?.Raise();
+        return new LibraryUndo(async () =>
+        {
+            await Task.Run(() =>
+            {
+                // From here on the copy may be the only one left, so the clean-up leaves it until the file is back in its place.
+                File.Move(Path.Combine(folder, PlaceFile), Path.Combine(folder, ReturnFile));
+                PutBack(files, Path.Combine(folder, KeptFile), path);
+                Forget(folder);
+            }).ConfigureAwait(false);
+            await RescanAsync(path).ConfigureAwait(false);
+        }, () => Forget(folder));
+    }
+
+    /// <summary>
+    /// Puts back the files whose «Отменить» failed or was cut off by the end of the process (at the start of the app). A file that still
+    /// cannot be put back is kept for the next start.
+    /// </summary>
+    /// <returns>
+    /// A task that completes when every such file was tried.
+    /// </returns>
+    public async Task RecoverAsync()
+    {
+        if (_files is not { } files || _directories is not { } directories)
+        {
+            return;
+        }
+
+        foreach (var path in await Task.Run(() => PutBackLeft(files, TrashRoot(directories))).ConfigureAwait(false))
+        {
+            await RescanAsync(path).ConfigureAwait(false);
+        }
+    }
+
+    // The parts of a folder of the trash: the copy, and the place the file had. The place is renamed once «Отменить» is asked for.
+    private const string KeptFile = "file";
+    private const string PlaceFile = "place";
+    private const string ReturnFile = "return-to";
+
+    private static string TrashRoot(IAppDirectories directories) => Path.Combine(directories.NoBackupDirectory, "health-trash");
+
+    private List<string> PutBackLeft(IPublishFileSystem files, string root)
+    {
+        var back = new List<string>();
+        foreach (var folder in Directory.Exists(root) ? Directory.GetDirectories(root) : [])
+        {
+            var place = Path.Combine(folder, ReturnFile);
+            lock (_trashed)
+            {
+                if (_trashed.Contains(folder) || !File.Exists(place))
+                {
+                    continue;
+                }
+            }
+
+            try
+            {
+                var path = File.ReadAllText(place);
+                PutBack(files, Path.Combine(folder, KeptFile), path);
+                DeleteFolder(folder);
+                back.Add(path);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger?.LogWarning(exception, $"A file could not be put back from the trash of the report. Folder: {Path.GetFileName(folder)};");
+            }
+        }
+
+        return back;
+    }
+
+    // Moves a file into a folder of the trash; null when the file is gone or cannot be moved.
+    private async Task<string?> KeepAsync(IPublishFileSystem files, IAppDirectories directories, string path)
+    {
+        if (!files.FileExists(path))
+        {
+            return null;
+        }
+
+        var root = TrashRoot(directories);
         string folder;
         lock (_trashed)
         {
-            // A folder no «Отменить» waits for is left by an earlier process.
+            // A folder no «Отменить» waits for is left by an earlier process; one whose «Отменить» failed holds the only copy of the file.
             if (Directory.Exists(root))
             {
-                foreach (var left in Directory.GetDirectories(root).Where(dir => !_trashed.Contains(dir)))
+                foreach (var left in Directory.GetDirectories(root)
+                    .Where(dir => !_trashed.Contains(dir) && !File.Exists(Path.Combine(dir, ReturnFile))))
                 {
                     DeleteFolder(left);
                 }
@@ -316,15 +400,17 @@ public sealed class HealthFixes : IDisposable
             _trashed.Add(folder);
         }
 
-        var kept = Path.Combine(folder, Path.GetFileName(path));
+        var kept = Path.Combine(folder, KeptFile);
         try
         {
-            _files.CreateDirectory(folder);
-            _files.Copy(path, kept, null, CancellationToken.None);
-            if (_files.ComputeSha256(kept) != _files.ComputeSha256(path))
+            files.CreateDirectory(folder);
+            files.Copy(path, kept, null, CancellationToken.None);
+            if (files.ComputeSha256(kept) != files.ComputeSha256(path))
             {
                 throw new IOException("The copy differs from the file.");
             }
+
+            File.WriteAllText(Path.Combine(folder, PlaceFile), path);
 
             // The list may be older than a scan that made a track of the file, and one may end during the copying. A scan and a
             // publication write in this same queue, so nothing comes between the question and the deletion.
@@ -335,33 +421,44 @@ public sealed class HealthFixes : IDisposable
                     throw new IOException("The file belongs to a track.");
                 }
 
-                _files.Delete(path);
+                files.Delete(path);
             }).ConfigureAwait(false);
+            return folder;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            _logger?.LogInformation("A file the scanner could not read was not moved to the trash ({ErrorType}).", exception.GetType().Name);
+            _logger?.LogInformation($"A file the scanner could not read was not moved to the trash ({exception.GetType().Name}).");
             Forget(folder);
             return null;
         }
+    }
 
-        await _writer.ExecuteAsync(c => c.Execute("DELETE FROM scan_skip WHERE path = @p", ("@p", path))).ConfigureAwait(false);
-        _signals?.Raise();
-        return new LibraryUndo(async () =>
+    // The file gets its name only once it is whole, and never takes the place of another file. A failure is told by the screen; the kept copy stays.
+    private static void PutBack(IPublishFileSystem files, string kept, string path)
+    {
+        var part = HiddenName.Beside(path, ".pocketmusic.part");
+        try
         {
-            try
+            if (files.FileExists(path) && files.ComputeSha256(path) == files.ComputeSha256(kept))
             {
-                _files.Copy(kept, path, null, CancellationToken.None);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                _logger?.LogWarning(exception, "A file could not be put back from the trash.");
+                // The process ended between the return of the file and the end of its copy.
                 return;
             }
 
-            Forget(folder);
-            await RescanAsync(path).ConfigureAwait(false);
-        }, () => Forget(folder));
+            files.CreateDirectory(Path.GetDirectoryName(path)!);
+            files.Copy(kept, part, null, CancellationToken.None);
+            if (files.ComputeSha256(part) != files.ComputeSha256(kept))
+            {
+                throw new IOException("The copy differs from the file.");
+            }
+
+            files.Move(part, files.FileExists(path) ? LibraryLayout.NextFreePath(path, files.FileExists) : path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            files.Delete(part);
+            throw;
+        }
     }
 
     private void Forget(string folder)

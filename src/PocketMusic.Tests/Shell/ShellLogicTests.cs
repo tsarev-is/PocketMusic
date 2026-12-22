@@ -23,6 +23,8 @@ public sealed class ShellLogicTests
     [TestCase("vorbis", 192, "Vorbis 192")]
     [TestCase("flac", 900, "FLAC")]
     [TestCase("alac", null, "FLAC")]
+    [TestCase("AIFF", 1411, "FLAC")]
+    [TestCase("WV", 900, "FLAC")]
     public void FormatLabel_NamesTheCodecAndRoundsTheBitrate(string codec, int? bitrate, string expected)
     {
         Assert.That(FormatLabel.Of(codec, bitrate), Is.EqualTo(expected));

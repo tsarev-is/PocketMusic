@@ -210,15 +210,19 @@ public sealed partial class DownloadJobStore
     /// <see cref="DownloadReason.ReviewReplaced"/>, <see cref="DownloadReason.ReviewKept"/>, <see cref="DownloadReason.DifferentRecording"/>,
     /// <see cref="DownloadReason.TargetChanged"/> or <see cref="DownloadReason.AwaitingReview"/> while the album waits in «Нужна проверка».
     /// </param>
+    /// <param name="also">
+    /// What commits together with the rows (the end of the album itself).
+    /// </param>
     /// <returns>
     /// A task that completes when the rows are updated.
     /// </returns>
-    internal async Task SettleAlbumTracksAsync(IReadOnlyList<long> ids, DownloadReason reason)
+    internal async Task SettleAlbumTracksAsync(IReadOnlyList<long> ids, DownloadReason reason, Action<SqliteConnection>? also = null)
     {
         await _writer.Ready.ConfigureAwait(false);
         var changed = await _writer.ExecuteAsync(c =>
         {
             var any = false;
+            also?.Invoke(c);
             foreach (var id in ids)
             {
                 if (Load(c, id) is not { } job)
@@ -277,9 +281,10 @@ public sealed partial class DownloadJobStore
         await _writer.Ready.ConfigureAwait(false);
         return await _writer.Database.ReadAsync(c => c.Query("""
             SELECT DISTINCT a.id FROM album_replacement a JOIN better_copy_job b ON b.album_id=a.id JOIN download_job d ON d.id=b.job_id
-            WHERE a.state='downloading' AND (d.state IN ('failed','cancelled') OR d.state=@user AND d.reason=@choice) ORDER BY a.id
+            WHERE a.state='downloading' AND (d.state IN ('failed','cancelled') OR d.state=@user AND d.reason=@choice
+                OR d.state='imported' AND d.reason IS NOT @waiting) ORDER BY a.id
             """, r => r.GetInt64(0), ("@user", StateName(DownloadState.WaitingForUser)),
-            ("@choice", Snake(nameof(DownloadReason.ChoiceRequired))))).ConfigureAwait(false);
+            ("@choice", Snake(nameof(DownloadReason.ChoiceRequired))), ("@waiting", Snake(nameof(DownloadReason.AlbumWaiting))))).ConfigureAwait(false);
     }
 
     /// <summary>

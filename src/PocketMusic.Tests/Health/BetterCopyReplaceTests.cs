@@ -538,6 +538,319 @@ public sealed class BetterCopyReplaceTests
         Assert.That(rig.PrimaryFile(tracks[1]), Is.EqualTo(versions[1].FileId));
     }
 
+    // A crash before the journal took the album: one look goes on with it, not two starts of the app.
+    [Test]
+    public async Task AnAlbumCutOffBeforeTheJournalTookIt_IsReplacedByTheNextLook()
+    {
+        var crash = new FailingAt("file-swap-recording") { Failing = true };
+        await using var rig = await Rig.CreateAsync(verify: false, crash: crash);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var files = tracks.Select(rig.PrimaryFile).ToList();
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await rig.FailedAsync(crash);
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Submitted), "the journal has nothing");
+
+        crash.Failing = false;
+        await rig.Albums.ReconcileAsync();
+
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Replaced));
+        Assert.That(tracks.Select(rig.PrimaryFile).Zip(files).All(pair => pair.First != pair.Second), Is.True);
+    }
+
+    [Test]
+    public async Task AnAlbumThatFailsUnexpectedly_DoesNotStopTheNextOne()
+    {
+        var crash = new FailingAt("file-swap-recording") { Failing = true };
+        await using var rig = await Rig.CreateAsync(verify: false, crash: crash);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var first = await rig.DownloadAlbumAsync([tracks[0]]);
+        var second = await rig.DownloadAlbumAsync([tracks[1]]);
+        await rig.FailedAsync(crash, times: 2);
+
+        crash.With = () =>
+        {
+            crash.Failing = false;
+            return new InvalidOperationException("nobody expected this");
+        };
+        await rig.Albums.ReconcileAsync();
+
+        Assert.That((await rig.Albums.StatusAsync(first))!.State, Is.EqualTo(AlbumReplacementState.Submitted), "it is looked at again later");
+        Assert.That((await rig.Albums.StatusAsync(second))!.State, Is.EqualTo(AlbumReplacementState.Replaced));
+    }
+
+    // The group of the journal is found by any of its files: its first track may be the one that was left out.
+    [Test]
+    public async Task AnAlbumCutOffAfterTheJournalTookItWithoutItsFirstTrack_IsFollowed()
+    {
+        var crash = new FailingAt("file-swap-recorded") { Failing = true };
+        var decoder = new CopyVerificationStorageTests.Decoder();
+        var compared = 0;
+        // The first copy is another recording.
+        decoder.OnCompare = () => decoder.Alignment = ++compared == 1
+            ? CopyVerdictTests.Agreement with { StartShift = 0, MiddleShift = 0, EndShift = 900 } : CopyVerdictTests.Agreement;
+        await using var rig = await Rig.CreateAsync(verify: true, decoder, crash);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда"), await rig.PublishAsync("Пачка сигарет") };
+        var files = tracks.Select(rig.PrimaryFile).ToList();
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await rig.FailedAsync(crash);
+
+        crash.Failing = false;
+        await rig.Albums.ReconcileAsync();
+        await rig.Albums.ReconcileAsync();
+
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Replaced));
+        Assert.That(rig.PrimaryFile(tracks[0]), Is.EqualTo(files[0]), "the track of another recording keeps its file");
+        Assert.That(tracks.Skip(1).Select(rig.PrimaryFile), Is.Not.EqualTo(files.Skip(1)).AsCollection);
+    }
+
+    // The doubtful copies of an album become a replacement of their own; cut off while their files move, it does not wait forever.
+    [Test]
+    public async Task ADoubtfulCopyWhoseFileCouldNotBeSetApart_LeavesNoAlbumThatWaitsForever()
+    {
+        var decoder = new CopyVerificationStorageTests.Decoder();
+        var compared = 0;
+        decoder.OnCompare = () => decoder.Current = CopyVerdictTests.Audio(channels: ++compared == 2 ? 1 : 2);
+        await using var rig = await Rig.CreateAsync(verify: true, decoder);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var files = tracks.Select(rig.PrimaryFile).ToList();
+        var album = await rig.StartAlbumAsync(tracks);
+        var staging = Path.Combine(rig.H.Safety.Directories.StagingDirectory, "better-copy", "album-" + (album + 1));
+        foreach (var extension in new[] { ".webm", ".opus", ".ogg" })
+        {
+            Directory.CreateDirectory(Path.Combine(staging, tracks[1] + extension));
+        }
+
+        for (var i = 0; i < tracks.Length; i++)
+            rig.H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        await rig.H.RunAsync();
+        await DownloadHarness.WaitUntilAsync(() => rig.PrimaryFile(tracks[0]) != files[0]
+            && rig.H.Library.Count("SELECT count(*) FROM album_replacement") == 2, "the sure track is replaced, the other could not be set apart");
+
+        // The next start of the app.
+        rig.H.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        var next = rig.NextStart();
+        await next.ReconcileAsync();
+        await next.ReconcileAsync();
+
+        Assert.That(rig.H.Library.Read(c => c.Query("SELECT state FROM album_replacement ORDER BY id", r => r.GetString(0))),
+            Is.EqualTo(new[] { "replaced", "cancelled" }));
+        Assert.That(rig.PrimaryFile(tracks[1]), Is.EqualTo(files[1]));
+        AssertNothingStaged(rig);
+    }
+
+    // The journal is through with the album and its staged files are gone: the album is found by its downloads.
+    [TestCase(true, TestName = "AnAlbumTheJournalFinished_IsFollowed(the process ended at the last step)")]
+    [TestCase(false, TestName = "AnAlbumTheJournalFinished_IsFollowed(the journal recovered first)")]
+    public async Task AnAlbumTheJournalFinished_IsFollowed(bool atTheEnd)
+    {
+        var crash = new FailingAt(atTheEnd ? "file-swap-done" : "file-swap-recorded") { Failing = true };
+        await using var rig = await Rig.CreateAsync(verify: false, crash: crash);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var files = tracks.Select(rig.PrimaryFile).ToList();
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await rig.FailedAsync(crash);
+        crash.Failing = false;
+        await rig.Swaps.ReconcileAsync();
+        // The process ended before the album heard of its group.
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE album_replacement SET state = 'submitted', swap_id = NULL WHERE id = @id",
+            ("@id", album)));
+        Assert.That(rig.H.Library.Count("SELECT count(*) FROM file_swap WHERE staging_path IS NOT NULL"), Is.Zero, "the journal is through");
+
+        await rig.NextStart().ReconcileAsync();
+
+        var status = (await rig.Albums.StatusAsync(album))!;
+        Assert.That(status.State, Is.EqualTo(AlbumReplacementState.Replaced));
+        Assert.That(status.SwapId, Is.Not.Null);
+        Assert.That(tracks.Select(rig.PrimaryFile).Zip(files).All(pair => pair.First != pair.Second), Is.True);
+    }
+
+    // The process ended before the album heard which tracks the group went on without.
+    [Test]
+    public async Task TheFileOfATrackTheGroupWentOnWithout_IsDeletedAfterARestart()
+    {
+        var crash = new FailingAt("file-swap-recorded") { Failing = true };
+        var decoder = new CopyVerificationStorageTests.Decoder();
+        var compared = 0;
+        decoder.OnCompare = () => decoder.Current = CopyVerdictTests.Audio(channels: ++compared == 2 ? 1 : 2);
+        await using var rig = await Rig.CreateAsync(verify: true, decoder, crash);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await rig.FailedAsync(crash);
+
+        crash.Failing = false;
+        await rig.Albums.ReconcileAsync();
+        await rig.Albums.ReconcileAsync();
+
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Replaced));
+        AssertNothingStaged(rig);
+    }
+
+    // The released version moved the file into the folder of the new album before it noted the new place.
+    [TestCase(true, false, "replaced")]
+    [TestCase(false, false, "cancelled")]
+    [TestCase(false, true, "cancelled")]
+    public async Task AnAlbumWhoseFilesMovedWithoutANote_IsReplacedWhereTheyAreFound_AndCancelledOtherwise(bool found, bool putOff, string state)
+    {
+        var crash = new FailingAt("file-swap-recording") { Failing = true };
+        await using var rig = await Rig.CreateAsync(verify: false, crash: crash);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var files = tracks.Select(rig.PrimaryFile).ToList();
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await rig.FailedAsync(crash);
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Submitted), "the journal has nothing");
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute(
+            "UPDATE better_copy_job SET staged_path = replace(staged_path, '/album-', '/album-9') WHERE album_id = @a AND track_id = @t",
+            ("@a", album), ("@t", tracks[1])));
+        if (putOff)
+        {
+            // The journal had the album once and gave it back.
+            await rig.H.Library.Writer.ExecuteAsync(c => c.Execute(
+                """
+                INSERT INTO file_swap (kind, state, error_code, track_id, expected_file_id, expected_sha256, source_job_id, created_at)
+                SELECT 'manual', 'cancelled', @e, b.track_id, d.expected_file_id, d.expected_sha256, b.job_id, 1
+                FROM better_copy_job b JOIN download_job d ON d.id = b.job_id WHERE b.album_id = @a
+                """, ("@e", FileSwapService.Deferred), ("@a", album)));
+        }
+
+        if (!found)
+        {
+            foreach (var file in Directory.GetFiles(Path.Combine(rig.H.Safety.Directories.StagingDirectory, "better-copy", "album-" + album), tracks[1] + ".*"))
+                File.Delete(file);
+        }
+
+        crash.Failing = false;
+        var next = rig.NextStart();
+        await next.ReconcileAsync();
+        if (putOff)
+        {
+            // The first look takes the answer of the journal, the second one asks for the files.
+            await next.ReconcileAsync();
+        }
+
+        Assert.That(rig.H.Library.Read(c => c.Scalar<string>("SELECT state FROM album_replacement WHERE id = @id", ("@id", album))), Is.EqualTo(state));
+        Assert.That(tracks.Select(rig.PrimaryFile).Zip(files).All(pair => pair.First != pair.Second), Is.EqualTo(found));
+        AssertNothingStaged(rig);
+    }
+
+    // The whole folder of the downloads is gone; the private folder it lies in is there.
+    [Test]
+    public async Task AnAlbumWhoseStagingFolderIsGone_IsCancelled()
+    {
+        var crash = new FailingAt("file-swap-recording") { Failing = true };
+        await using var rig = await Rig.CreateAsync(verify: false, crash: crash);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await rig.FailedAsync(crash);
+        crash.Failing = false;
+        Directory.Delete(rig.H.Safety.Directories.StagingDirectory, recursive: true);
+
+        await rig.NextStart().ReconcileAsync();
+
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Cancelled));
+        foreach (var job in await rig.AlbumJobsAsync(album))
+            Assert.That(job.Reason, Is.Not.EqualTo(DownloadReason.AlbumWaiting));
+    }
+
+    // A copy with the bytes the track has already never comes to staging.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ATrackThatHasThisCopyAlready_LeavesTheAlbum(bool all)
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        foreach (var track in all ? tracks : tracks[..1])
+            await rig.DownloadAsync(track, await rig.VersionAsync(track), Opus80);
+        var files = tracks.Select(rig.PrimaryFile).ToList();
+
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State
+            is AlbumReplacementState.Replaced or AlbumReplacementState.Rejected, "the album ends");
+
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(all ? AlbumReplacementState.Rejected : AlbumReplacementState.Replaced));
+        Assert.That(rig.PrimaryFile(tracks[0]), Is.EqualTo(files[0]));
+        Assert.That(rig.PrimaryFile(tracks[1]) == files[1], Is.EqualTo(all));
+        AssertNothingStaged(rig);
+    }
+
+    // The process stops while a track is taken out of its group.
+    [Test]
+    public async Task ATrackTakenOutOfTheGroup_IsNotForgottenBeforeItsDownloadEnds()
+    {
+        var decoder = new CopyVerificationStorageTests.Decoder();
+        var compared = 0;
+        // The first copy is another recording.
+        decoder.OnCompare = () => decoder.Alignment = ++compared == 1
+            ? CopyVerdictTests.Agreement with { StartShift = 0, MiddleShift = 0, EndShift = 900 } : CopyVerdictTests.Agreement;
+        await using var rig = await Rig.CreateAsync(verify: true, decoder);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute(
+            "CREATE TRIGGER stop BEFORE UPDATE ON download_job WHEN new.reason = 'different_recording' BEGIN SELECT RAISE(ABORT, 'the process ended'); END"));
+        var album = await rig.StartAlbumAsync(tracks);
+        var ids = (await rig.AlbumJobsAsync(album)).Select(job => job.Id).ToList();
+        foreach (var _ in tracks)
+            rig.H.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
+        await rig.H.RunAsync();
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.SwapId is not null, "the journal has the group");
+        await rig.Albums.SubmitAsync(-1);
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER stop"));
+
+        var next = rig.NextStart();
+        await next.ReconcileAsync();
+
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Replaced));
+        foreach (var id in ids)
+            Assert.That((await rig.H.JobAsync(id)).Reason, Is.Not.EqualTo(DownloadReason.AlbumWaiting));
+        AssertNothingStaged(rig);
+    }
+
+    // The process stops while the album ends: either both the album and its downloads have ended, or neither.
+    [Test]
+    public async Task AnAlbumEndsTogetherWithItsDownloads()
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute(
+            "CREATE TRIGGER stop BEFORE UPDATE ON download_job WHEN new.reason = 'review_replaced' BEGIN SELECT RAISE(ABORT, 'the process ended'); END"));
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.SwapId is not null, "the journal has the group");
+        await rig.Albums.SubmitAsync(-1);
+        await rig.H.Library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER stop"));
+
+        await rig.NextStart().ReconcileAsync();
+
+        Assert.That((await rig.Albums.StatusAsync(album))!.State, Is.EqualTo(AlbumReplacementState.Replaced));
+        foreach (var job in await rig.AlbumJobsAsync(album))
+            Assert.That(job.Reason, Is.Not.EqualTo(DownloadReason.AlbumWaiting));
+    }
+
+    // Left by a released version that stopped between the end of the album and the end of its downloads.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ADownloadThatStillWaitsForAnEndedAlbum_EndsAtTheNextStart(bool takenOut)
+    {
+        await using var rig = await Rig.CreateAsync(verify: false);
+        var tracks = new[] { await rig.PublishAsync("Кукушка"), await rig.PublishAsync("Звезда") };
+        var album = await rig.DownloadAlbumAsync(tracks);
+        await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State == AlbumReplacementState.Replaced, "the album is replaced");
+        var id = (await rig.AlbumJobsAsync(album))[0].Id;
+        await rig.H.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE download_job SET state = 'imported', reason = 'album_waiting' WHERE id = @j", ("@j", id));
+            if (takenOut)
+                c.Execute("UPDATE better_copy_job SET album_id = NULL WHERE job_id = @j", ("@j", id));
+        });
+
+        await rig.NextStart().ReconcileAsync();
+
+        Assert.That((await rig.H.JobAsync(id)).Reason, Is.EqualTo(takenOut ? DownloadReason.TargetRevoked : DownloadReason.ReviewReplaced));
+    }
+
+    private static void AssertNothingStaged(Rig rig)
+    {
+        var staging = Path.Combine(rig.H.Safety.Directories.StagingDirectory, "better-copy");
+        Assert.That(Directory.Exists(staging) ? Directory.GetFiles(staging, "*", SearchOption.AllDirectories) : [], Is.Empty, "no audio is left behind");
+    }
+
     [Test]
     public async Task ATrackDownloadedWhileTheAlbumIsQueued_WaitsForTheRest_AndNeverReplacesAlone()
     {
@@ -945,12 +1258,25 @@ public sealed class BetterCopyReplaceTests
     // Fails the step of the protocol as a full folder of the collection would, while it is told to.
     private sealed class FailingAt(string step) : ICrashPoint
     {
-        public bool Failing { get; set; }
+        private volatile bool _failing;
+        private int _reached;
+
+        public bool Failing { get => _failing; set => _failing = value; }
+
+        public Func<Exception>? With { get; set; }
+
+        public int Reached => Volatile.Read(ref _reached);
 
         public void Reach(string reached)
         {
-            if (Failing && reached == step)
-                throw new IOException("no space at " + step);
+            if (reached != step)
+                return;
+
+            // Decided before it is counted: a test that sees the count may already change the failure.
+            var (failing, with) = (Failing, With);
+            Interlocked.Increment(ref _reached);
+            if (failing)
+                throw with?.Invoke() ?? new IOException("no space at " + step);
         }
     }
 
@@ -1000,6 +1326,9 @@ public sealed class BetterCopyReplaceTests
         public AlbumReplacement Albums { get; }
 
         public BetterCopyOutcomes Outcomes { get; }
+
+        public AlbumReplacement NextStart() => new(H.Library.Writer, Swaps, H.Store, H.Safety.Directories, Rejections, H.Library.Time,
+            H.Library.Log.For<AlbumReplacement>());
 
         public static async Task<Rig> CreateAsync(bool verify, CopyVerificationStorageTests.Decoder? decoder = null, ICrashPoint? crash = null,
             IAudioAnalyzer? measure = null, bool confirms = false)
@@ -1140,6 +1469,13 @@ public sealed class BetterCopyReplaceTests
                     return job;
                 },
                 (c, job, copy, album) => BetterCopySearch.Remember(c, job, copy.TrackId, copy.Candidate, album, 0));
+        }
+
+        // The injected failure came, and the submissions it ended have let the albums go: the look at an album that is not there waits for them.
+        public async Task FailedAsync(FailingAt crash, int times = 1)
+        {
+            await DownloadHarness.WaitUntilAsync(() => crash.Reached >= times, "the failure");
+            await Albums.SubmitAsync(-1);
         }
 
         public async Task<long> DownloadAlbumAsync(IReadOnlyList<long> tracks)

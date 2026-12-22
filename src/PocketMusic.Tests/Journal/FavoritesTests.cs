@@ -2,12 +2,14 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.DesignSystem;
 using PocketMusic.Resources;
+using PocketMusic.Tests.Health;
 using PocketMusic.Tests.Library;
 using PocketMusic.ViewModels;
 
@@ -103,6 +105,49 @@ public sealed class FavoritesTests
             Assert.That(doubleTap.Changed, Is.False);
             Assert.That(signalAfterDoubleTap!.CreatedAtUtc, Is.EqualTo(likedTime));
         });
+    }
+
+    [Test]
+    public async Task ABurstOfLibraryChangesIsReadOnceMore_NotOnceForEach()
+    {
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        _favorites.BeforeRead = () =>
+        {
+            Interlocked.Increment(ref reads);
+            reading.TrySetResult();
+            return release.Task;
+        };
+        var track = (await _library.TrackAsync("Song")).Track;
+        _library.Events.Raise(new LibraryChange([track], LibraryChangeKind.Updated));
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // An import tells about every file while the first read still runs.
+        for (var i = 0; i < 200; i++)
+        {
+            _library.Events.Raise(new LibraryChange([track], LibraryChangeKind.Updated));
+        }
+
+        release.SetResult();
+        await _favorites.ReloadMapAsync();
+
+        Assert.That(Volatile.Read(ref reads), Is.InRange(2, 4), "the read that ran, one for all the changes after it, and the one of the test");
+    }
+
+    [Test]
+    public async Task HeartsThatCouldNotBeReadAfterARestoreAreReadWhenTheyAreNeeded()
+    {
+        var track = (await _library.TrackAsync("Song")).Track;
+        await _favorites.AddAsync(track, PlaybackSurfaces.NowPlaying);
+        await _favorites.BeforeRestoreSwitchAsync();
+        _favorites.BeforeRead = () => throw new IOException("the database is still busy");
+        Assert.That(() => _favorites.AfterRestoreSwitchAsync(switched: true), Throws.InstanceOf<IOException>());
+        _favorites.BeforeRead = null;
+
+        await _favorites.EnsureLoadedAsync();
+
+        Assert.That(_favorites.IsTrackFavorite(track), Is.True);
     }
 
     [Test]

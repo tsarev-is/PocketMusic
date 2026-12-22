@@ -104,9 +104,9 @@ public sealed class TidyCovers(LibraryDbWriter writer, CoverArtClient archive, A
         $"""
         SELECT r.id, a.width, a.height,
             (SELECT count(DISTINCT f.artwork_id) FROM track t JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
-                WHERE t.release_id = r.id AND t.state = 'active' AND f.publish_state = 'published' AND f.artwork_id IS NOT NULL),
+                WHERE t.release_id = r.id AND +t.state = 'active' AND f.publish_state = 'published' AND f.artwork_id IS NOT NULL),
             (SELECT min(tf.file_id) FROM track t JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
-                WHERE t.release_id = r.id AND t.state = 'active' AND f.publish_state = 'published')
+                WHERE t.release_id = r.id AND +t.state = 'active' AND f.publish_state = 'published')
         FROM release r
         JOIN artwork a ON a.id = r.artwork_id
         LEFT JOIN cover_origin o ON o.release_id = r.id

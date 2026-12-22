@@ -182,28 +182,29 @@ internal sealed record DueTrack(long TrackId, long FileId, QualityFacts? Refused
 /// </param>
 public sealed partial class AlbumQualityOffers(LibraryDbWriter writer, TimeProvider time, QualitySettings? quality = null)
 {
+    // The «+» before a state keeps the tracks of an album on the index of the album; the planner would read every track of the library for each album.
     // The tracks of the album «r» with their files: a replaced, an added or a deleted track makes another text, a hidden one does not.
-    private const string Files = """
+    internal const string Files = """
         (SELECT group_concat(x.track_id || ':' || x.file_id) FROM (
             SELECT tf.track_id, tf.file_id FROM track t JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1
-            WHERE t.release_id = r.id AND t.state = 'active' ORDER BY tf.track_id) x)
+            WHERE t.release_id = r.id AND +t.state = 'active' ORDER BY tf.track_id) x)
         """;
 
     // The files of the album with their sizes and modification times: a file rewritten in place keeps its ID, not these.
-    private const string Versions = """
+    internal const string Versions = """
         (SELECT group_concat(x.v) FROM (
             SELECT tf.track_id || ':' || tf.file_id || ':' || f.size || ':' || f.mtime AS v FROM track t
             JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
-            WHERE t.release_id = r.id AND t.state = 'active' ORDER BY tf.track_id) x)
+            WHERE t.release_id = r.id AND +t.state = 'active' ORDER BY tf.track_id) x)
         """;
 
     // A visible album of several tracks with at least one visible track: downloaded, imported or found in a folder. A single track is no
     // album: it is checked as a track.
-    private const string Checked = """
+    internal const string Checked = """
         r.hidden_at IS NULL
-            AND (SELECT count(*) FROM track t WHERE t.release_id = r.id AND t.state = 'active') > 1
+            AND (SELECT count(*) FROM track t WHERE t.release_id = r.id AND +t.state = 'active') > 1
             AND EXISTS (SELECT 1 FROM track t JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1
-                WHERE t.release_id = r.id AND t.state = 'active' AND t.hidden_at IS NULL)
+                WHERE t.release_id = r.id AND +t.state = 'active' AND t.hidden_at IS NULL)
         """;
 
     private const string Replacing = "a.release_id = r.id AND a.state IN ('downloading', 'submitted', 'waiting')";

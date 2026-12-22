@@ -304,5 +304,11 @@ public sealed class HealthAlbumFileActions(IHealthNavigation navigation, IServic
                 "The album {Release} could not be found in the catalog ({Error}).", releaseId, exception.GetType().Name);
             PocketMusic.ViewModels.UiThread.Post(() => messages?.Show(new(HealthTexts.CatalogUnavailable)));
         }
+        catch (Microsoft.Data.Sqlite.SqliteException exception)
+        {
+            // The library, not the catalog: without this the touch would do nothing at all.
+            services.GetService<Microsoft.Extensions.Logging.ILogger<HealthAlbumFileActions>>()?.LogWarning(exception, $"The album {releaseId} could not be read.");
+            PocketMusic.ViewModels.UiThread.Post(() => messages?.Show(new(HealthTexts.Failed)));
+        }
     }
 }

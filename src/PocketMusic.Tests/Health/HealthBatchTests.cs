@@ -165,6 +165,144 @@ public sealed class HealthBatchTests
         Assert.That(await batch.ProgressAsync(HealthBatchKind.Lyrics), Is.EqualTo(new HealthBatchProgress(HealthBatchKind.Lyrics, 1, 1, 1, false)));
     }
 
+    [Test]
+    public async Task OneItemThatFailsUnexpectedlyDoesNotStopTheOthers()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var bad = (await library.TrackAsync("Bad")).Track;
+        var good = (await library.TrackAsync("Good")).Track;
+        var finder = new FakeLyrics { Throws = bad };
+        using var batch = new HealthBatch(library.Writer, null, finder, new FakeNetwork(), new HealthSignals(), library.Time, NullLogger<HealthBatch>.Instance);
+
+        await batch.StartAsync(HealthBatchKind.Lyrics, [bad, good]);
+        await batch.WhenIdleAsync();
+
+        Assert.That(library.Read(c => c.Query("SELECT subject_id, state FROM health_batch_item ORDER BY subject_id",
+            r => (r.GetInt64(0), r.GetString(1)))), Is.EqualTo(new[] { (bad, "failed"), (good, "found") }));
+    }
+
+    [Test]
+    public async Task ABatchThatEndedIsNotToldAgainWhenTheNetworkComesBack()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var track = (await library.TrackAsync("Song")).Track;
+        var network = new FakeNetwork();
+        using var batch = new HealthBatch(library.Writer, null, new FakeLyrics(), network, new HealthSignals(), library.Time, NullLogger<HealthBatch>.Instance);
+        var told = 0;
+        batch.Finished += _ => told++;
+        await batch.StartAsync(HealthBatchKind.Lyrics, [track]);
+        await batch.WhenIdleAsync();
+        Assert.That(told, Is.EqualTo(1));
+
+        network.Raise();
+        await batch.WhenIdleAsync();
+        batch.Resume();
+        await batch.WhenIdleAsync();
+
+        Assert.That(told, Is.EqualTo(1), "«Найдено» once for a batch");
+    }
+
+    // The answer of the last track is saved, and the network goes before the queue is looked at again.
+    [Test]
+    public async Task ABatchWhoseLastItemCameJustBeforeTheNetworkWentIsTold()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var track = (await library.TrackAsync("Song")).Track;
+        var network = new FakeNetwork();
+        var finder = new FakeLyrics { BeforeAnswer = () => network.IsConnected = false };
+        using var batch = new HealthBatch(library.Writer, null, finder, network, new HealthSignals(), library.Time, NullLogger<HealthBatch>.Instance);
+        var told = new List<HealthBatchProgress>();
+        batch.Finished += told.Add;
+
+        await batch.StartAsync(HealthBatchKind.Lyrics, [track]);
+        await batch.WhenIdleAsync();
+
+        Assert.That(told.Select(progress => (progress.Done, progress.Found)), Is.EqualTo(new[] { (1, 1) }));
+    }
+
+    [Test]
+    public async Task ACoverSearchSwitchedOffDuringTheRequestIsNotAnAnswer()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        await rig.Library.TrackAsync("Song", releaseMbid: "11111111-1111-1111-1111-111111111111");
+        var release = rig.Library.Read(c => c.Scalar<long>("SELECT id FROM release WHERE mbid IS NOT NULL"));
+        await rig.Services.SetCoverFromSourcesAsync(false);
+        rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, true);
+        rig.Network.Route(uri => uri.Host == "coverartarchive.org", _ =>
+        {
+            rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, false);
+            throw new OperationCanceledException();
+        });
+        using var batch = new HealthBatch(rig.Library.Writer, rig.CoverPolicy, null, new FakeNetwork(), new HealthSignals(), rig.Library.Time,
+            NullLogger<HealthBatch>.Instance);
+
+        await batch.StartAsync(HealthBatchKind.Covers, [release]);
+        await batch.WhenIdleAsync();
+
+        Assert.That(rig.Network.CoverArtCalls, Is.GreaterThan(0));
+        Assert.That((await batch.ProgressAsync(HealthBatchKind.Covers))!.Done, Is.Zero, "the album waits until the search is on again");
+    }
+
+    [Test]
+    public async Task ASourceSwitchedOffDuringItsRequestLeavesTheAlbumToTheOther()
+    {
+        await using var rig = await MetadataRig.CreateAsync(withSources: true);
+        var release = await CoverPolicyTests.AlbumAsync(rig);
+        await rig.Services.SetCoverFromSourcesAsync(true);
+        rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, true);
+        rig.Network.Route(uri => uri.Host == "coverartarchive.org", _ =>
+        {
+            rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, false);
+            throw new OperationCanceledException();
+        });
+        rig.Network.Requests.Clear();
+        using var batch = new HealthBatch(rig.Library.Writer, rig.CoverPolicy, null, new FakeNetwork(), new HealthSignals(), rig.Library.Time,
+            NullLogger<HealthBatch>.Instance);
+
+        await batch.StartAsync(HealthBatchKind.Covers, [release]);
+        await batch.WhenIdleAsync();
+
+        Assert.That(rig.Network.CoverArtCalls, Is.EqualTo(1));
+        Assert.That(rig.Network.Requests.Count(request => request.Uri.Host == "music.youtube.com"), Is.GreaterThan(0), "YouTube Music is asked");
+    }
+
+    // The queue is read in pages behind a cursor: an item put in before it is taken by another pass.
+    [Test]
+    public async Task AnItemAddedBeforeTheOneBeingLookedAtIsNotMissed()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var finder = new FakeLyrics();
+        using var batch = new HealthBatch(library.Writer, null, finder, new FakeNetwork(), new HealthSignals(), library.Time, NullLogger<HealthBatch>.Instance);
+        var told = new List<HealthBatchProgress>();
+        batch.Finished += told.Add;
+        finder.BeforeAnswer = () =>
+        {
+            if (finder.Asked.Count == HealthBatch.PageSize + 5)
+                batch.StartAsync(HealthBatchKind.Lyrics, [3]).GetAwaiter().GetResult();
+        };
+        var tracks = Enumerable.Range(10, 2 * HealthBatch.PageSize + 7).Select(id => (long)id).ToList();
+
+        await batch.StartAsync(HealthBatchKind.Lyrics, tracks);
+        await batch.WhenIdleAsync();
+
+        Assert.That(finder.Asked, Is.EqualTo(tracks.Append(3)), "each once");
+        Assert.That(told.Select(progress => progress.Total), Is.EqualTo(new[] { tracks.Count + 1 }));
+    }
+
+    [Test]
+    public async Task AnAlbumThatLeftTheLibraryIsNotCountedAsFound()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        using var batch = new HealthBatch(rig.Library.Writer, rig.CoverPolicy, null, new FakeNetwork(), new HealthSignals(), rig.Library.Time,
+            NullLogger<HealthBatch>.Instance);
+        rig.Services.SetEnabled(OutboundProvider.CoverArtArchive, true);
+
+        await batch.StartAsync(HealthBatchKind.Covers, [987654]);
+        await batch.WhenIdleAsync();
+
+        Assert.That((await batch.ProgressAsync(HealthBatchKind.Covers))!.Found, Is.Zero);
+    }
+
     private sealed class FakeLyrics : Dictionary<long, LyricsFindResult>, ILyricsFinder
     {
         public List<long> Asked { get; } = [];
@@ -172,6 +310,8 @@ public sealed class HealthBatchTests
         public int? StopAfter { get; set; }
 
         public Action? BeforeAnswer { get; set; }
+
+        public long? Throws { get; init; }
 
         public bool IsEnabled => true;
 
@@ -187,6 +327,11 @@ public sealed class HealthBatchTests
             }
 
             Asked.Add(trackId);
+            if (trackId == Throws)
+            {
+                throw new InvalidOperationException("an answer nobody expected");
+            }
+
             BeforeAnswer?.Invoke();
             return Task.FromResult(TryGetValue(trackId, out var result) ? result : LyricsFindResult.Found);
         }

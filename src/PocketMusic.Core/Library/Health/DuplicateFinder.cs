@@ -164,12 +164,13 @@ public static class DuplicateFinder
         for (var j = i + 1; j < rows.Count && rows[j].DurationMs - a.DurationMs <= DurationWindowMs; j++)
         {
             var b = rows[j];
-            if (apart(a, b) || (a.Copy.Sha256 is not null && a.Copy.Sha256 == b.Copy.Sha256))
+            if (apart(a, b))
             {
                 continue;
             }
 
-            if (ChromaprintCodec.Reaches(decoded[i], decoded[j], DuplicateSimilarity)
+            // The same bytes in two folders are the surest copy of all: there is nothing to compare.
+            if ((a.Copy.Sha256 is { } sha && sha == b.Copy.Sha256) || ChromaprintCodec.Reaches(decoded[i], decoded[j], DuplicateSimilarity)
                 && Similarity(a, b, decoded[i], decoded[j]) >= DuplicateSimilarity)
             {
                 (similar ??= []).Add(j);

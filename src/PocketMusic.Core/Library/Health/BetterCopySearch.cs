@@ -201,7 +201,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
             JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1 JOIN file f ON f.id = tf.file_id
             LEFT JOIN file_analysis a ON a.file_id = f.id
             LEFT JOIN release rel ON rel.id = t.release_id
-            WHERE t.id IN ({ids}) AND t.state = 'active' AND f.publish_state = 'published'
+            WHERE t.id IN ({ids}) AND +t.state = 'active' AND f.publish_state = 'published'
             """,
             r =>
             {

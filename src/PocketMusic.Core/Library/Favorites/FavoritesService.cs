@@ -317,6 +317,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
     private volatile bool _pausedForRestore;
     private Task? _initialLoadTask;
     private long _writerSequence;
+    private int _refreshWaits;
     private long _fullSnapshotSequence = -1;
 
     /// <summary>
@@ -357,7 +358,13 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
                 return Task.CompletedTask;
             }
 
-            task = _initialLoadTask ??= InitialLoadCoreAsync();
+            // A load that ended without the hearts (it failed, or a restore changed the database after it) is begun anew.
+            if (_initialLoadTask is null or { IsCompleted: true })
+            {
+                _initialLoadTask = InitialLoadCoreAsync();
+            }
+
+            task = _initialLoadTask;
         }
 
         return cancellationToken.CanBeCanceled ? task.WaitAsync(cancellationToken) : task;
@@ -735,6 +742,11 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
     }
 
     /// <summary>
+    /// Called when the reader has its turn and before it reads (tests that hold or fail a read).
+    /// </summary>
+    internal Func<Task>? BeforeRead { get; set; }
+
+    /// <summary>
     /// Reloads the in-memory hearts after another writer changed <c>feedback</c>.
     /// </summary>
     /// <param name="cancellationToken">
@@ -757,6 +769,13 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
         long seqBeforeRead;
         try
         {
+            if (BeforeRead is { } hook)
+            {
+                await hook().ConfigureAwait(false);
+            }
+
+            // What changes from here on needs a read of its own.
+            Interlocked.Exchange(ref _refreshWaits, 0);
             seqBeforeRead = Volatile.Read(ref _writerSequence);
             loaded = await _writer.Database.ReadAsync(ReadInMemoryState, cancellationToken).ConfigureAwait(false);
         }
@@ -1159,7 +1178,8 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
 
     private void OnLibraryChanged(object? sender, LibraryChange change)
     {
-        if (!_pausedForRestore)
+        // An import tells about every file: a read that has not begun yet covers all the changes before it.
+        if (!_pausedForRestore && Interlocked.Exchange(ref _refreshWaits, 1) == 0)
         {
             _ = RefreshAfterLibraryChangeAsync();
         }
@@ -1178,6 +1198,7 @@ public sealed class FavoritesService : IFavoritesService, IDisposable
         catch
         {
             // Disposed or database shutting down.
+            Interlocked.Exchange(ref _refreshWaits, 0);
         }
     }
 

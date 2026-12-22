@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Metadata.CoverArt;
@@ -61,6 +62,8 @@ public sealed record HealthBatchProgress(HealthBatchKind Kind, int Done, int Tot
 /// </summary>
 public sealed class HealthBatch : IDisposable
 {
+    internal const int PageSize = 100;
+
     private readonly LibraryDbWriter _writer;
     private readonly CoverPolicy? _covers;
     private readonly ILyricsFinder? _lyrics;
@@ -286,25 +289,34 @@ public sealed class HealthBatch : IDisposable
 
     private async Task RunAsync(HealthBatchKind kind)
     {
+        var worked = false;
+        var page = new Queue<long>();
+        var after = long.MinValue;
         try
         {
             while (true)
             {
+                if (page.Count == 0)
+                {
+                    page = new Queue<long>(await _writer.Database.ReadAsync(c => Pending(c, kind, after)).ConfigureAwait(false));
+                }
+
+                if (!page.TryDequeue(out var subject))
+                {
+                    // Also without a network: the last item may have been saved just before it went. Items added behind the cursor asked for
+                    // another run (Kick).
+                    break;
+                }
+
+                after = subject;
+
                 if (!_network.IsConnected)
                 {
                     _signals.Raise();
                     return;
                 }
 
-                var next = await _writer.Database.ReadAsync(c => c.Scalar<long?>(
-                    "SELECT subject_id FROM health_batch_item WHERE kind = @k AND state = 'pending' ORDER BY subject_id LIMIT 1",
-                    ("@k", Name(kind)))).ConfigureAwait(false);
-                if (next is not { } subject)
-                {
-                    break;
-                }
-
-                var state = kind == HealthBatchKind.Covers ? await CoverAsync(subject).ConfigureAwait(false) : await LyricsAsync(subject).ConfigureAwait(false);
+                var state = await LookAsync(kind, subject).ConfigureAwait(false);
                 if (state is null)
                 {
                     // Offline or switched off: the item stays pending for the next run.
@@ -315,10 +327,12 @@ public sealed class HealthBatch : IDisposable
                 await _writer.ExecuteAsync(c => c.Execute(
                     "UPDATE health_batch_item SET state = @s, updated_at = @now WHERE kind = @k AND subject_id = @id",
                     ("@s", state), ("@now", _time.GetUtcNow().ToUnixTimeMilliseconds()), ("@k", Name(kind)), ("@id", subject))).ConfigureAwait(false);
+                worked = true;
                 _signals.Raise();
             }
 
-            if (await ProgressAsync(kind).ConfigureAwait(false) is { Finished: true } progress)
+            // A look that found nothing to do (the network came back, the app started) does not tell the last batch again.
+            if (worked && await ProgressAsync(kind).ConfigureAwait(false) is { Finished: true } progress)
             {
                 Finished?.Invoke(progress);
             }
@@ -329,6 +343,27 @@ public sealed class HealthBatch : IDisposable
         }
     }
 
+    /// <summary>
+    /// The next pending items of a batch, behind the last one looked at: the finished ones before it are not read again for each item.
+    /// </summary>
+    internal static IReadOnlyList<long> Pending(SqliteConnection c, HealthBatchKind kind, long after) => c.Query(
+        "SELECT subject_id FROM health_batch_item WHERE kind = @k AND subject_id > @after AND state = 'pending' ORDER BY subject_id LIMIT @n",
+        r => r.GetInt64(0), ("@k", Name(kind)), ("@after", after), ("@n", PageSize));
+
+    // One item that fails in a way nobody expected must not hold the rest: it would be the first again at every start.
+    private async Task<string?> LookAsync(HealthBatchKind kind, long subject)
+    {
+        try
+        {
+            return kind == HealthBatchKind.Covers ? await CoverAsync(subject).ConfigureAwait(false) : await LyricsAsync(subject).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogWarning(exception, $"Item {subject} of the {Name(kind)} batch failed.");
+            return _network.IsConnected ? "failed" : null;
+        }
+    }
+
     private async Task<string?> CoverAsync(long release)
     {
         if (_covers is null || !_covers.Enabled)
@@ -336,14 +371,30 @@ public sealed class HealthBatch : IDisposable
             return null;
         }
 
-        var result = await _covers.RefreshOneAsync(release, OutboundIntent.TrackDetails, CancellationToken.None).ConfigureAwait(false);
+        (bool, bool) sources;
+        CoverRefreshResult result;
+        do
+        {
+            // A source switched off during its request broke the search off: the album is asked about again with the one that is left.
+            sources = _covers.EnabledSources;
+            result = await _covers.RefreshOneAsync(release, OutboundIntent.TrackDetails, CancellationToken.None).ConfigureAwait(false);
+        }
+        while (result == CoverRefreshResult.Disabled && _covers.Enabled && sources != _covers.EnabledSources);
+
         if (result == CoverRefreshResult.Unavailable)
         {
             return _network.IsConnected ? "failed" : null;
         }
 
-        var missing = await _writer.Database.ReadAsync(c => c.Scalar<long>(
-            $"SELECT count(*) FROM release r LEFT JOIN cover_origin o ON o.release_id = r.id WHERE r.id = @r AND {CoverAlbum.NeedsCover}",
+        if (result == CoverRefreshResult.Disabled && !_covers.Enabled)
+        {
+            // Both switched off during the search: nobody answered about the album.
+            return null;
+        }
+
+        // An album that left the library meanwhile has no cover to tell about.
+        var missing = await _writer.Database.ReadAsync(c => c.Scalar<long?>(
+            $"SELECT CASE WHEN {CoverAlbum.NeedsCover} THEN 1 ELSE 0 END FROM release r LEFT JOIN cover_origin o ON o.release_id = r.id WHERE r.id = @r",
             ("@r", release))).ConfigureAwait(false);
         return missing == 0 ? "found" : "not_found";
     }

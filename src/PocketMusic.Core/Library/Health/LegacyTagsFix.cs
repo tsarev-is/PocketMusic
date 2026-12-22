@@ -23,7 +23,10 @@ namespace PocketMusic.Core.Library.Health;
 /// <param name="Undo">
 /// «Отменить»: the files get their tags back byte for byte.
 /// </param>
-public sealed record LegacyTagsResult(int Fixed, int Failed, LibraryUndo Undo);
+/// <param name="Unsettled">
+/// How many of the failed files could not be read after the write: they may carry the new tags, so «Отменить» covers them too.
+/// </param>
+public sealed record LegacyTagsResult(int Fixed, int Failed, LibraryUndo Undo, int Unsettled = 0);
 
 /// <summary>
 /// «Исправить теги» of «Теги в старой кодировке»: the cp1251 text the index decodes is written into the
@@ -81,7 +84,22 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
 
     private sealed record Backup(long FileId, string Path, string BackupPath, string ShaBefore, string ShaAfter, long? TrackId);
 
-    private sealed record Rewrite(long FileId, string? Path, string PartPath, string BackupPath, string ShaBefore, string? ShaAfter);
+    private sealed record Rewrite(string? Path, string PartPath, string? ShaAfter);
+
+    // The rewrite a message stands for: the file and the moment kept in its row. A later rewrite of the same file has a later moment, so an
+    // earlier message neither undoes nor discards it. A moment below zero says that the owner asked for «Отменить» and it is not done yet.
+    private sealed record Rewritten(long FileId, long Stamp);
+
+    private long _stamp;
+
+    // Unsettled: whether the file carries the new tags could not be read; its row and its copy wait.
+    private enum Outcome
+    {
+        Fixed,
+        Left,
+        Unsettled,
+        Gone,
+    }
 
     private string BackupFolder => Path.Combine(directories.NoBackupDirectory, "legacy-tags");
 
@@ -103,8 +121,8 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
     public async Task<LegacyTagsResult> FixAsync(IReadOnlyList<long> fileIds, CancellationToken token = default, IProgress<int>? progress = null)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
-        var done = new List<long>();
-        var failed = 0;
+        var written = new List<Rewritten>();
+        int done = 0, unsettled = 0, failed = 0;
         try
         {
             await SettleAllAsync(token).ConfigureAwait(false);
@@ -115,10 +133,16 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
                 token.ThrowIfCancellationRequested();
                 switch (await FixOneAsync(fileId, token).ConfigureAwait(false))
                 {
-                    case true:
-                        done.Add(fileId);
+                    case Outcome.Fixed:
+                        done++;
+                        await ClaimAsync(fileId, written).ConfigureAwait(false);
                         break;
-                    case false:
+                    case Outcome.Unsettled:
+                        unsettled++;
+                        failed++;
+                        await ClaimAsync(fileId, written).ConfigureAwait(false);
+                        break;
+                    case Outcome.Left:
                         failed++;
                         break;
                 }
@@ -131,11 +155,56 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             _gate.Release();
         }
 
-        return new LegacyTagsResult(done.Count, failed, new LibraryUndo(() => UndoAsync(done), () => _ = DiscardAsync(done)));
+        return new LegacyTagsResult(done, failed, new LibraryUndo(() => TakeBackAsync(written), () => _ = DiscardAsync(written)), unsettled);
+    }
+
+    // The rewrite of the file belongs to the message of this run from now on.
+    private async Task ClaimAsync(long fileId, List<Rewritten> written)
+    {
+        var stamp = _stamp = Math.Max(Now, _stamp + 1);
+        if (await writer.ExecuteAsync(c => c.Execute("UPDATE legacy_tags_fix SET created_at = @s WHERE file_id = @f", ("@s", stamp), ("@f", fileId)))
+            .ConfigureAwait(false) > 0)
+        {
+            written.Add(new Rewritten(fileId, stamp));
+        }
+    }
+
+    // «Отменить» of the message. The wish is kept with the rows first: files that cannot be read now get their tags back at a next start, and
+    // the screen has to say that they do not have them yet.
+    private async Task TakeBackAsync(IReadOnlyList<Rewritten> written)
+    {
+        await AskBackAsync(written).ConfigureAwait(false);
+        var open = await writer.Database.ReadAsync(c => c.Query("SELECT file_id, -created_at FROM legacy_tags_fix WHERE created_at < 0",
+            r => new Rewritten(r.GetInt64(0), r.GetInt64(1)))).ConfigureAwait(false);
+        if (open.Intersect(written).Any())
+        {
+            throw new IOException("Files with fixed tags cannot be given back now.");
+        }
+    }
+
+    private async Task<int> AskBackAsync(IReadOnlyList<Rewritten> written, CancellationToken token = default)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await writer.ExecuteAsync(c =>
+            {
+                foreach (var (fileId, stamp) in written)
+                {
+                    c.Execute("UPDATE legacy_tags_fix SET created_at = -created_at WHERE file_id = @f AND created_at = @s", ("@f", fileId), ("@s", stamp));
+                }
+            }, token).ConfigureAwait(false);
+            return await SettleAllAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>
-    /// Gives files their tags before «Исправить теги» back, byte for byte. A file that changed since is left alone.
+    /// Gives files their tags before «Исправить теги» back, byte for byte. A file that changed since is left alone; one that cannot be read or
+    /// written now gets them back at a next start (<see cref="RecoverAsync"/>).
     /// </summary>
     /// <param name="fileIds">
     /// The files.
@@ -148,30 +217,15 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
     /// </returns>
     public async Task<int> UndoAsync(IReadOnlyList<long> fileIds, CancellationToken token = default)
     {
-        await _gate.WaitAsync(token).ConfigureAwait(false);
-        try
-        {
-            await SettleAllAsync(token).ConfigureAwait(false);
-            var restored = 0;
-            foreach (var fileId in fileIds)
-            {
-                if (await RestoreAsync(fileId, token).ConfigureAwait(false))
-                {
-                    restored++;
-                }
-            }
-
-            return restored;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        var rows = await writer.Database.ReadAsync(c => c.Query("SELECT file_id, created_at FROM legacy_tags_fix WHERE created_at > 0",
+            r => new Rewritten(r.GetInt64(0), r.GetInt64(1))), token).ConfigureAwait(false);
+        return await AskBackAsync(rows.Where(row => fileIds.Contains(row.FileId)).ToList(), token).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Settles the rewrites a killed process left (at the start of the app): a file that took the new tags is indexed again and keeps
-    /// «Отменить», a file that did not is left as it was, and the hidden copy and the copy before the write of it are deleted.
+    /// «Отменить», a file that did not is left as it was, and the hidden copy and the copy before the write of it are deleted. An «Отменить»
+    /// that could not be carried out before is carried out.
     /// </summary>
     /// <param name="token">
     /// Gives up between files.
@@ -200,10 +254,9 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
     private long Now => time.GetUtcNow().ToUnixTimeMilliseconds();
 
     /// <summary>
-    /// Fixes one file: <see langword="true"/> when its tags are in Unicode now, <see langword="false"/> when it is left as it was,
-    /// <see langword="null"/> when it is gone from the library.
+    /// Fixes one file.
     /// </summary>
-    private async Task<bool?> FixOneAsync(long fileId, CancellationToken token)
+    private async Task<Outcome> FixOneAsync(long fileId, CancellationToken token)
     {
         var row = await writer.Database.ReadAsync(c => c.Query(
             """
@@ -214,12 +267,12 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             r => new FileRow(r.GetInt64(0), r.GetString(1), r.GetStringOrNull(2), r.GetInt64OrNull(3)), ("@f", fileId)).FirstOrDefault(), token).ConfigureAwait(false);
         if (row is null)
         {
-            return null;
+            return Outcome.Gone;
         }
 
         if (!StorageReady || (row.TrackId is { } track && playing.IsInUse(track)))
         {
-            return false;
+            return Outcome.Left;
         }
 
         var backup = Path.Combine(BackupFolder, fileId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".mp3");
@@ -229,7 +282,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         {
             if (!files.FileExists(row.Path))
             {
-                return false;
+                return Outcome.Left;
             }
 
             var fields = reader.ReadLegacyFields(row.Path);
@@ -237,7 +290,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             {
                 // The file was fixed elsewhere: the index catches up.
                 await ReindexAsync(fileId, row.Path, files.ComputeSha256(row.Path), null, token).ConfigureAwait(false);
-                return true;
+                return Outcome.Fixed;
             }
 
             var stamp = files.GetStamp(row.Path) ?? throw new FileNotFoundException(null, row.Path);
@@ -245,7 +298,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             if (row.Sha is not null && row.Sha != before)
             {
                 // The file changed after it was indexed: the scanner reads it again first.
-                return false;
+                return Outcome.Left;
             }
 
             // The row first: whatever is copied after it is found again after a kill.
@@ -291,18 +344,18 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             }, token).ConfigureAwait(false);
             if (!replaced)
             {
-                return await SettleAsync(fileId, token).ConfigureAwait(false);
+                return await SettleAsync(fileId, token).ConfigureAwait(false) ? Outcome.Fixed : Outcome.Left;
             }
 
             media.NotifyChanged([row.Path]);
-            return true;
+            return Outcome.Fixed;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or TagsNotWritableException)
         {
             logger.LogInformation("The tags of a file were not written in Unicode ({ErrorType}).", exception.GetType().Name);
             if (!recorded)
             {
-                return false;
+                return Outcome.Left;
             }
 
             // A failure after the atomic replacement still leaves the file with the new tags: the bytes of the file tell. A file that
@@ -315,7 +368,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             catch (Exception again) when (again is IOException or UnauthorizedAccessException)
             {
                 logger.LogInformation("The rewrite of tags is settled at the next start ({ErrorType}).", again.GetType().Name);
-                return false;
+                return Outcome.Unsettled;
             }
 
             if (settled)
@@ -323,15 +376,16 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
                 media.NotifyChanged([row.Path]);
             }
 
-            return settled;
+            return settled ? Outcome.Fixed : Outcome.Left;
         }
     }
 
-    private async Task SettleAllAsync(CancellationToken token)
+    // Settles the open rewrites, then carries out the «Отменить» that is still owed; tells how many files got their old tags back.
+    private async Task<int> SettleAllAsync(CancellationToken token)
     {
         if (!StorageReady)
         {
-            return;
+            return 0;
         }
 
         var open = await writer.Database.ReadAsync(c => c.Query("SELECT file_id FROM legacy_tags_fix WHERE state = 'writing'", r => r.GetInt64(0)),
@@ -347,6 +401,19 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
                 logger.LogInformation("An interrupted rewrite of tags waits for the next start ({ErrorType}).", exception.GetType().Name);
             }
         }
+
+        var asked = await writer.Database.ReadAsync(c => c.Query("SELECT file_id FROM legacy_tags_fix WHERE state = 'done' AND created_at < 0",
+            r => r.GetInt64(0)), token).ConfigureAwait(false);
+        var restored = 0;
+        foreach (var fileId in asked)
+        {
+            if (await RestoreAsync(fileId, token).ConfigureAwait(false))
+            {
+                restored++;
+            }
+        }
+
+        return restored;
     }
 
     /// <summary>
@@ -357,18 +424,31 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
     {
         var rewrite = await writer.Database.ReadAsync(c => c.Query(
             """
-            SELECT x.file_id, f.path, x.part_path, x.backup_path, x.sha_before, x.sha_after
+            SELECT f.path, x.part_path, x.sha_after
             FROM legacy_tags_fix x LEFT JOIN file f ON f.id = x.file_id WHERE x.file_id = @f AND x.state = 'writing'
             """,
-            r => new Rewrite(r.GetInt64(0), r.GetStringOrNull(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetStringOrNull(5)),
+            r => new Rewrite(r.GetStringOrNull(0), r.GetString(1), r.GetStringOrNull(2)),
             ("@f", fileId)).FirstOrDefault(), token).ConfigureAwait(false);
         if (rewrite is null)
         {
             return false;
         }
 
+        if (!StorageReady)
+        {
+            // On a card that is away every file looks deleted: the row and the copy before the write wait for it.
+            throw new IOException("The collection cannot be read.");
+        }
+
         DeleteQuietly(rewrite.PartPath);
-        var current = rewrite.Path is { } path && files.FileExists(path) ? files.ComputeSha256(path) : null;
+        string? current = null;
+        if (rewrite.Path is { } path)
+        {
+            // Not found is not deleted: a card that goes away looks the same, to the scanner too. The copy waits, however long, until the file
+            // is read or the library forgets it.
+            current = files.FileExists(path) ? files.ComputeSha256(path) : throw new FileNotFoundException("The file is not found.", path);
+        }
+
         if (rewrite.ShaAfter is { } after && current == after)
         {
             // The replacement happened: the copy before the write stays for «Отменить», and the row waits for the next settling until the
@@ -400,7 +480,14 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
             """,
             r => new Backup(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64OrNull(5)), ("@f", fileId)).FirstOrDefault(),
             token).ConfigureAwait(false);
-        if (saved is null || !StorageReady || (saved.TrackId is { } track && playing.IsInUse(track)))
+        if (saved is null)
+        {
+            // The library forgot the file: nothing is owed.
+            await ForgetAsync([fileId]).ConfigureAwait(false);
+            return false;
+        }
+
+        if (!StorageReady || (saved.TrackId is { } track && playing.IsInUse(track)))
         {
             return false;
         }
@@ -408,9 +495,23 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         var part = HiddenName(saved.Path);
         try
         {
-            if (!files.FileExists(saved.Path) || !files.FileExists(saved.BackupPath) || files.ComputeSha256(saved.Path) != saved.ShaAfter)
+            if (!files.FileExists(saved.Path))
             {
-                // The file changed after the fix (or is gone): the old tags would overwrite something else.
+                return false;
+            }
+
+            if (await IsBackAsync().ConfigureAwait(false))
+            {
+                // The process ended right after the file came back.
+                return true;
+            }
+
+            var current = files.ComputeSha256(saved.Path);
+            if (current != saved.ShaAfter || !files.FileExists(saved.BackupPath))
+            {
+                // The file changed after the fix: the old tags would overwrite something else. Nothing is owed any more.
+                await writer.ExecuteAsync(c => c.Execute("UPDATE legacy_tags_fix SET created_at = abs(created_at) WHERE file_id = @f", ("@f", fileId)), token)
+                    .ConfigureAwait(false);
                 return false;
             }
 
@@ -435,7 +536,29 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
         {
             logger.LogInformation("The tags of a file could not be given back ({ErrorType}).", exception.GetType().Name);
             DeleteQuietly(part);
-            return false;
+            try
+            {
+                // A failure after the atomic replacement: the bytes of the file tell.
+                return await IsBackAsync().ConfigureAwait(false);
+            }
+            catch (Exception again) when (again is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        // Whether the file has its old bytes already; the index catches up then, and the copy goes.
+        async Task<bool> IsBackAsync()
+        {
+            if (!files.FileExists(saved.Path) || files.ComputeSha256(saved.Path) != saved.ShaBefore)
+            {
+                return false;
+            }
+
+            await ReindexAsync(fileId, saved.Path, saved.ShaBefore, null, token).ConfigureAwait(false);
+            media.NotifyChanged([saved.Path]);
+            await ForgetAsync([fileId]).ConfigureAwait(false);
+            return true;
         }
     }
 
@@ -464,14 +587,14 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
     /// <summary>
     /// Ends «Отменить» of a fix. A file the index has not caught up with keeps its row and its copy for the next settling.
     /// </summary>
-    private async Task DiscardAsync(IReadOnlyList<long> fileIds)
+    private async Task DiscardAsync(IReadOnlyList<Rewritten> written)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var settled = await writer.Database.ReadAsync(c => c.Query("SELECT file_id FROM legacy_tags_fix WHERE state = 'done'", r => r.GetInt64(0)))
-                .ConfigureAwait(false);
-            await ForgetAsync([.. settled.Intersect(fileIds)]).ConfigureAwait(false);
+            var settled = await writer.Database.ReadAsync(c => c.Query("SELECT file_id, created_at FROM legacy_tags_fix WHERE state = 'done'",
+                r => new Rewritten(r.GetInt64(0), r.GetInt64(1)))).ConfigureAwait(false);
+            await ForgetAsync([.. settled.Intersect(written).Select(row => row.FileId)]).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -507,7 +630,7 @@ public sealed class LegacyTagsFix(LibraryDbWriter writer, IPublishFileSystem fil
     private async Task PruneAsync(CancellationToken token)
     {
         var limit = Now - (long)KeepBackup.TotalMilliseconds;
-        var old = await writer.Database.ReadAsync(c => c.Query("SELECT file_id FROM legacy_tags_fix WHERE state = 'done' AND created_at < @limit", r => r.GetInt64(0),
+        var old = await writer.Database.ReadAsync(c => c.Query("SELECT file_id FROM legacy_tags_fix WHERE state = 'done' AND created_at BETWEEN 0 AND @limit", r => r.GetInt64(0),
             ("@limit", limit)), token).ConfigureAwait(false);
         await ForgetAsync(old).ConfigureAwait(false);
     }

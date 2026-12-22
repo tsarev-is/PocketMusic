@@ -108,13 +108,15 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
         foreach (var release in open.GroupBy(row => row.ReleaseId))
         {
             var rows = release.ToList();
-            var whole = release.Key is { } album && rows.Count > 1 && AlbumReplacement.IsComplete(
-                await writer.Database.ReadAsync(c => c.Query("SELECT id FROM track WHERE release_id = @r AND state = 'active'", r => r.GetInt64(0),
+            // The journal takes a track once: a second file of a track is a decision of its own beside the album.
+            var files = rows.DistinctBy(row => row.TrackId).ToList();
+            var whole = release.Key is { } album && files.Count > 1 && AlbumReplacement.IsComplete(
+                await writer.Database.ReadAsync(c => c.Query("SELECT id FROM track WHERE release_id = @r AND +state = 'active'", r => r.GetInt64(0),
                     ("@r", album)), token).ConfigureAwait(false),
-                rows.Select(row => row.TrackId).ToList());
+                files.Select(row => row.TrackId).ToList());
             if (whole)
             {
-                rows = await SubmitGroupAsync(rows, released, token).ConfigureAwait(false);
+                rows = [.. await SubmitGroupAsync(files, released, token).ConfigureAwait(false), .. rows.Except(files)];
             }
 
             foreach (var row in rows)
@@ -129,7 +131,7 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
     /// <inheritdoc />
     public Task<int> WaitingAsync(long batchId) => writer.Database.ReadAsync(c => (int)c.Scalar<long>(
         """
-        SELECT count(*) FROM import_hold h JOIN file_swap s ON s.id = h.swap_id
+        SELECT count(DISTINCT h.track_id) FROM import_hold h JOIN file_swap s ON s.id = h.swap_id
         WHERE h.batch_id = @b AND h.released = 0 AND s.state = 'review'
         """, ("@b", batchId)));
 
@@ -167,10 +169,23 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
     {
         int replaced = 0, added = 0, failed = 0;
         var switched = new List<long>();
+        var taken = new HashSet<long>();
         foreach (var id in await ReviewsAsync(batchId).ConfigureAwait(false))
         {
-            var members = await writer.Database.ReadAsync(c => (int)c.Scalar<long>("SELECT count(*) FROM import_hold WHERE swap_id = @s", ("@s", id)),
+            var tracks = await writer.Database.ReadAsync(c => c.Query("SELECT track_id FROM import_hold WHERE swap_id = @s", r => r.GetInt64(0), ("@s", id)),
                 token).ConfigureAwait(false);
+            if (replace)
+            {
+                // A second file of a track that is just getting the first one goes on waiting, also when the first one could not be put in
+                // place yet: it would change the track under a replacement that still waits for space or access.
+                if (taken.Overlaps(tracks))
+                {
+                    continue;
+                }
+
+                taken.UnionWith(tracks);
+            }
+
             if (!replace)
             {
                 // The owner refused the files as replacements of their tracks: the same file sent again is published at once.
@@ -188,15 +203,15 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
                 }, token).ConfigureAwait(false);
             }
 
-            var result = replace ? await swaps.ApproveReviewAsync(id, token: token).ConfigureAwait(false)
+            var result = replace ? await ApproveAsync(id, token).ConfigureAwait(false) ?? new FileSwapResult(id, "unavailable")
                 : await swaps.AddReviewAsNewAsync(id, token).ConfigureAwait(false);
             if (result.AddedAsNew)
             {
-                added += members;
+                added += tracks.Count;
             }
             else if (result.Switched)
             {
-                replaced += members;
+                replaced += tracks.Count;
                 switched.Add(result.Id);
             }
             else
@@ -227,6 +242,58 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
         }
 
         return all;
+    }
+
+    /// <summary>
+    /// «Заменить» of one waiting replacement, wherever the owner presses it. When a track has another file by now (its other copy of the same
+    /// import, or a change the owner has already been told about), the sent file is weighed against that file and takes its place only when it
+    /// is better still; otherwise it waits on and can be added as a new track.
+    /// </summary>
+    /// <param name="id">
+    /// The replacement in the journal.
+    /// </param>
+    /// <param name="token">
+    /// Stops the work.
+    /// </param>
+    /// <returns>
+    /// What the journal did, or <see langword="null"/> when the files are not held here.
+    /// </returns>
+    public async Task<FileSwapResult?> ApproveAsync(long id, CancellationToken token = default)
+    {
+        var told = (await swaps.GetStatusAsync(id, token).ConfigureAwait(false))?.Reason == FileSwapService.Changed;
+        var rows = await writer.Database.ReadAsync(c => c.Query(
+            """
+            SELECT h.track_id, h.staging_path, EXISTS (SELECT 1 FROM import_hold o JOIN file_swap s ON s.id = o.swap_id
+                WHERE o.batch_id = h.batch_id AND o.track_id = h.track_id AND o.swap_id <> h.swap_id AND s.state IN ('switched', 'retired', 'done'))
+            FROM import_hold h WHERE h.swap_id = @s
+            """,
+            r => (Track: BetterCopySearch.ReadTrack(c, r.GetInt64(0)), Path: r.GetString(1), Replaced: r.GetBoolean(2)), ("@s", id)), token)
+            .ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        var result = await swaps.ApproveReviewAsync(id, token: token).ConfigureAwait(false);
+        if (result is not { State: "review", Reason: FileSwapService.Changed })
+        {
+            return result;
+        }
+
+        var goal = quality?.Goal ?? QualityGoal.Standard;
+        if (rows.Any(row => !(told || row.Replaced) || row.Track is not { Sha256: not null } track || !files.FileExists(row.Path) || !Better(track, row.Path)))
+        {
+            return result;
+        }
+
+        return await swaps.ApproveReviewAsync(id, rows.ToDictionary(row => row.Track!.TrackId, row => new FileSwapVersion(row.Track!.FileId, row.Track.Sha256!)),
+            token).ConfigureAwait(false);
+
+        bool Better(TrackCopyFacts track, string path)
+        {
+            var sniff = tags.Sniff(path);
+            return Improves(track.Quality, Offered(path, sniff.Codec, tags.Read(path, sniff, withArtwork: false)), goal);
+        }
     }
 
     // Submits one request: a group, or a single track. A group with another recording in it is taken apart: that file is released and
@@ -319,9 +386,6 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
             return null;
         }
 
-        var size = new FileInfo(path).Length;
-        double? kbps = read.Bitrate is > 0 and var bitrate ? bitrate : read.DurationMs is > 0 and var ms ? size * 8.0 / ms : null;
-        var offered = new QualityFacts(sniff.Codec, kbps) { Evidence = QualityEvidence.Measured, SizeBytes = size };
         var found = await writer.Database.ReadAsync(c => Candidates(c, read), token).ConfigureAwait(false);
         if (found.Count != 1)
         {
@@ -337,10 +401,21 @@ public sealed class ImportHold(LibraryDbWriter writer, FileSwapService swaps, Ta
             return null;
         }
 
-        return Improves(track.Quality, offered with { LinkedAlbumTrack = !string.IsNullOrWhiteSpace(read.Album) }, quality?.Goal ?? QualityGoal.Standard)
+        return Improves(track.Quality, Offered(path, sniff.Codec, read), quality?.Goal ?? QualityGoal.Standard)
             && track.Sha256 is { } current
             ? new Target(track.TrackId, track.FileId, current)
             : null;
+    }
+
+    // What a sent file offers, measured.
+    private static QualityFacts Offered(string path, string codec, TagSnapshot read)
+    {
+        var size = new FileInfo(path).Length;
+        double? kbps = read.Bitrate is > 0 and var bitrate ? bitrate : read.DurationMs is > 0 and var ms ? size * 8.0 / ms : null;
+        return new QualityFacts(codec, kbps)
+        {
+            Evidence = QualityEvidence.Measured, SizeBytes = size, LinkedAlbumTrack = !string.IsNullOrWhiteSpace(read.Album),
+        };
     }
 
     /// <summary>

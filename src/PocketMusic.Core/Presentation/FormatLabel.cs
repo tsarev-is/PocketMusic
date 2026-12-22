@@ -61,10 +61,17 @@ public static class FormatLabel
         return Math.Max(32, (int)Math.Round(kbps / 32d, MidpointRounding.AwayFromZero) * 32);
     }
 
-    private static bool IsLossless(string? codec)
-    {
-        return codec?.ToUpperInvariant() is "FLAC" or "ALAC" or "WAV" or "PCM" or "APE" or "WAVPACK";
-    }
+    /// <summary>
+    /// Whether a codec keeps every bit of the sound: the button and the badges call all of them «FLAC».
+    /// </summary>
+    /// <param name="codec">
+    /// Codec name as the catalogue stores it.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for a lossless codec.
+    /// </returns>
+    internal static bool IsLossless(string? codec) =>
+        codec?.Trim().ToUpperInvariant() is "FLAC" or "ALAC" or "WAV" or "WAVE" or "PCM" or "AIFF" or "APE" or "WAVPACK" or "WV" or "TTA";
 
     private static string Name(string? codec)
     {

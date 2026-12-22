@@ -4,7 +4,7 @@ using PocketMusic.Core.Resources;
 namespace PocketMusic.Core.Presentation;
 
 /// <summary>
-/// Builds the Russian accessibility label describing a track and its availability.
+/// Builds the accessibility label describing a track and its availability.
 /// </summary>
 public static class TrackSpeech
 {

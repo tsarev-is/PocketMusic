@@ -47,15 +47,17 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
     /// </returns>
     public Task<HealthReport> ReadReportAsync(CancellationToken token = default) => database.ReadAsync(c =>
     {
+        // The rules over the names of the whole library run once for both the count and the pass.
+        var names = TidyNames.Read(c);
         var counts = Enum.GetValues<HealthCategory>().Select(category =>
         {
-            var count = Count(c, category, Goal);
+            var count = category == HealthCategory.UntidyNames ? names.Count(name => name.Offered) : Count(c, category, Goal);
             return new HealthCount(category, count, AnalysisCategories.Contains(category),
                 category == HealthCategory.NoLyrics ? UncheckedLyrics(c) : 0);
         }).ToList();
         return new HealthReport(counts, Tracks(c), Analysis(c))
         {
-            TidyDue = TidyCovers.Candidates(c).Count > 0 || TidyNames.Read(c).Any(name => name.Due) || AlbumRegroups.HasChanged(c),
+            TidyDue = names.Any(name => name.Due) || TidyCovers.Candidates(c).Count > 0 || AlbumRegroups.HasChanged(c),
         };
     }, token);
 
@@ -245,6 +247,8 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         LegacyTagsSql + " ORDER BY coalesce(t.title_override, rec.title) COLLATE NOCASE, t.id",
         r => Track(r, HealthCategory.LegacyTags));
 
+    // The «+» keeps the lookup of an album's tracks on the index of the album: the planner would take the one of the state and read every track
+    // of the library for each album.
     private static readonly string NoCoverSql = $"""
         SELECT r.id, r.title, coalesce(ar.name, ''), b.state
         FROM release r
@@ -252,7 +256,7 @@ public sealed class HealthQueries(LibraryDatabase database, QualitySettings? qua
         LEFT JOIN artist ar ON ar.id = r.album_artist_id
         LEFT JOIN health_batch_item b ON b.kind = 'covers' AND b.subject_id = r.id
         WHERE r.hidden_at IS NULL AND {CoverAlbum.NeedsCover}
-          AND EXISTS (SELECT 1 FROM track t WHERE t.release_id = r.id AND t.state = 'active' AND t.hidden_at IS NULL)
+          AND EXISTS (SELECT 1 FROM track t WHERE t.release_id = r.id AND +t.state = 'active' AND t.hidden_at IS NULL)
         """;
 
     private static List<HealthItem> NoCover(SqliteConnection c) => c.Query(

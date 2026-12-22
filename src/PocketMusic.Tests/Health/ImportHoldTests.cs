@@ -1,8 +1,12 @@
+using Avalonia.Headless.NUnit;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Search.Matching;
+using PocketMusic.Downloads;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Import;
 
@@ -231,6 +235,142 @@ public sealed class ImportHoldTests
     }
 
     [Test]
+    public async Task AWholeAlbumWithASecondFileOfATrackIsStillOffered_AndTheSecondFileApart()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        var titles = Titles(3);
+        var library = await LibraryAlbumAsync(fx, titles);
+        fx.HoldBetterCopies();
+        var files = fx.Files();
+        var zip = ZipBuilder.Create([
+            .. titles.Select((title, i) => ($"{i + 1:00} {title}.mp3", fx.Mp3(title, album: Album, trackNo: i + 1, comment: "archive"))),
+            ("copy/01 " + titles[0] + ".mp3", fx.Mp3(titles[0], album: Album, trackNo: 1, comment: "another archive")),
+        ]);
+
+        var batch = await fx.ShareAsync(fx.Source("album.zip", zip));
+
+        var reviews = await fx.Hold!.ReviewsAsync(batch);
+        Assert.Multiple(() =>
+        {
+            Assert.That(fx.Files(), Is.EqualTo(files), "nothing is published past the owner");
+            Assert.That(reviews, Has.Count.EqualTo(2), "the album, and the second file of its first track");
+            Assert.That(fx.Library.Count("SELECT count(*) FROM file_swap WHERE parent_id IS NOT NULL"), Is.EqualTo(3), "each track is in the album once");
+        });
+
+        Assert.That(await fx.Hold.WaitingAsync(batch), Is.EqualTo(3), "the owner is asked about tracks, not files");
+        var result = await fx.Hold.ChooseAsync(batch, replace: true);
+
+        var taken = library.Select(t => Primary(fx, t.Track)).ToList();
+        Assert.Multiple(async () =>
+        {
+            Assert.That((result.Replaced, result.Added, result.Failed), Is.EqualTo((3, 0, 0)));
+            Assert.That(library.Zip(taken).All(pair => pair.First.File != pair.Second), Is.True);
+            Assert.That(fx.Tracks(), Is.EqualTo(3));
+            Assert.That(await fx.Hold.ReviewsAsync(batch), Is.EqualTo(reviews.Skip(1)), "the second file waits by itself");
+            Assert.That(await fx.Hold.WaitingAsync(batch), Is.EqualTo(1));
+        });
+
+        // Weighed against the file that took the place: no better, so it does not replace it.
+        result = await fx.Hold.ChooseAsync(batch, replace: true);
+        Assert.Multiple(async () =>
+        {
+            Assert.That((result.Replaced, result.Added, result.Failed), Is.EqualTo((0, 0, 1)));
+            Assert.That(library.Select(t => Primary(fx, t.Track)), Is.EqualTo(taken));
+            Assert.That(await fx.Hold.WaitingAsync(batch), Is.EqualTo(1), "it can still be added as a new track");
+        });
+
+        files = fx.Files();
+        Assert.That((await fx.Hold.ChooseAsync(batch, replace: false)).Added, Is.EqualTo(1));
+        Assert.That(fx.Files(), Is.EqualTo(files + 1), "the file is in the library");
+    }
+
+    [Test]
+    public async Task ASecondFileOfATrackThatIsBetterThanTheFirstReplacesItAtTheNextPress()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        var track = (await LibraryAlbumAsync(fx, Titles(1))).Single();
+        fx.HoldBetterCopies();
+        var batch = await fx.ShareAsync(fx.Source("a.mp3", fx.Mp3(Titles(1)[0], album: Album, trackNo: 1, comment: "archive")),
+            fx.Source("b.mp3", fx.Mp3(Titles(1)[0], album: Album, trackNo: 1, comment: "another archive")));
+        var first = await fx.Hold!.ChooseAsync(batch, replace: true);
+        Assert.That((first.Replaced, first.Failed), Is.EqualTo((1, 0)));
+        var taken = Primary(fx, track.Track);
+
+        // The analysis finds that the first one has the sound of a clip as well.
+        await fx.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE file SET codec = 'opus', bitrate = 160 WHERE id = @f", ("@f", taken));
+            c.Execute("INSERT INTO clip_counterpart (file_id, file_sha256, album_video_id, found_at) SELECT id, sha256, 'album', 0 FROM file WHERE id = @f",
+                ("@f", taken));
+        });
+        var second = await fx.Hold.ChooseAsync(batch, replace: true);
+
+        Assert.That((second.Replaced, second.Failed), Is.EqualTo((1, 0)));
+        Assert.That(Primary(fx, track.Track), Is.Not.EqualTo(taken).And.Not.EqualTo(track.File));
+        Assert.That(await fx.Hold.WaitingAsync(batch), Is.Zero);
+    }
+
+    // The album has no room and stays with the journal; the second copy of its first track must not change that track meanwhile.
+    [Test]
+    public async Task ASecondFileIsNotPutUnderAnAlbumThatWaitsForSpace()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        var titles = Titles(3);
+        var library = await LibraryAlbumAsync(fx, titles);
+        fx.HoldBetterCopies();
+        var batch = await fx.ShareAsync(fx.Source("album.zip", ZipBuilder.Create([
+            .. titles.Select((title, i) => ($"{i + 1:00} {title}.mp3", fx.Mp3(title, album: Album, trackNo: i + 1, comment: "archive"))),
+            ("copy/01 " + titles[0] + ".mp3", fx.Mp3(titles[0], album: Album, trackNo: 1, comment: "another archive")),
+        ])));
+        var second = (await fx.Hold!.ReviewsAsync(batch))[1];
+        var held = Held(fx).Max(path => new FileInfo(path).Length);
+        var previous = fx.Library.Read(c => c.Query("SELECT path FROM file", r => r.GetString(0))).Max(path => new FileInfo(path).Length);
+        fx.Data.Files.FreeSpace = 2 * held + previous;
+
+        var result = await fx.Hold.ChooseAsync(batch, replace: true);
+
+        Assert.That((result.Replaced, result.Failed), Is.EqualTo((0, 1)));
+        Assert.That(library.All(t => Primary(fx, t.Track) == t.File), Is.True, "the tracks of the album are as the album expects them");
+        Assert.That((await fx.Swaps!.GetStatusAsync(second))!.State, Is.EqualTo("review"));
+    }
+
+    // The summary closes after the first choice: the second copy is decided in «Нужна проверка» of «Загрузки».
+    [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task InDownloadsTheSecondCopyIsWeighedAgainstTheFileThatIsThereNow(bool better)
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        var track = (await LibraryAlbumAsync(fx, Titles(1))).Single();
+        fx.HoldBetterCopies();
+        var batch = await fx.ShareAsync(fx.Source("a.mp3", fx.Mp3(Titles(1)[0], album: Album, trackNo: 1, comment: "archive")),
+            fx.Source("b.mp3", fx.Mp3(Titles(1)[0], album: Album, trackNo: 1, comment: "another archive")));
+        await fx.Hold!.ChooseAsync(batch, replace: true);
+        var taken = Primary(fx, track.Track);
+        if (better)
+        {
+            await fx.Library.Writer.ExecuteAsync(c => c.Execute(
+                """
+                UPDATE file SET codec = 'opus', bitrate = 160 WHERE id = @f;
+                INSERT INTO clip_counterpart (file_id, file_sha256, album_video_id, found_at) SELECT id, sha256, 'album', 0 FROM file WHERE id = @f
+                """, ("@f", taken)));
+        }
+
+        await using var h = await DownloadHarness.CreateAsync();
+        using var model = new DownloadsViewModel(h.Coordinator, new Navigator(), h.Settings, fx.Library.Storage, swaps: fx.Swaps, hold: fx.Hold);
+        await model.ApplySwapReviewAsync((await fx.Swaps!.GetReviewsAsync()).Single(), asNew: false);
+        if (!better)
+        {
+            // The owner presses again after the row says that the track changed.
+            var again = await model.ApplySwapReviewAsync((await fx.Swaps.GetReviewsAsync()).Single(), asNew: false);
+            Assert.That((again.State, again.Reason), Is.EqualTo(("review", FileSwapService.Changed)));
+        }
+
+        Assert.That(Primary(fx, track.Track) != taken, Is.EqualTo(better));
+        Assert.That(await fx.Hold.WaitingAsync(batch), Is.EqualTo(better ? 0 : 1));
+    }
+
+    [Test]
     public async Task WithoutAChoiceFor30DaysTheFilesAreAddedAsNew()
     {
         await using var fx = await ImportFixture.CreateAsync();
@@ -266,6 +406,19 @@ public sealed class ImportHoldTests
             Assert.That(fx.Library.Count("SELECT count(*) FROM import_hold"), Is.Zero);
             Assert.That(fx.Summaries.Last().Held, Is.Zero);
         });
+    }
+
+    private sealed class Navigator : INavigator
+    {
+        public List<NavRef> Opened { get; } = [];
+
+        public bool CanOpen(NavRef target) => true;
+
+        public bool Open(NavRef target)
+        {
+            Opened.Add(target);
+            return true;
+        }
     }
 
     private static string[] Titles(int count) => Enumerable.Range(1, count).Select(i => "Песня " + i).ToArray();

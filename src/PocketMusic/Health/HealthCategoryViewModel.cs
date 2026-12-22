@@ -122,6 +122,11 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     public bool CoversEnabled => services.Batch?.CoversEnabled == true;
 
     /// <summary>
+    /// Whether «Найти тексты» can search; otherwise the list says «Поиск текстов выключен в настройках».
+    /// </summary>
+    public bool LyricsEnabled => services.Batch is not { LyricsEnabled: false };
+
+    /// <summary>
     /// The snackbar queue of the screen.
     /// </summary>
     internal SnackbarQueue Messages => messages;
@@ -149,6 +154,9 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
         if (services.Batch is { } batch)
         {
             batch.Finished += BatchFinished;
+
+            // The owner may come back from the settings, where the search was switched on again: a batch left half-way goes on.
+            batch.Resume();
         }
 
         _ = LoadAsync();
@@ -356,9 +364,9 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     }
 
     /// <summary>
-    /// «Включить» of the covers switched off.
+    /// «Включить» of the search for covers or lyrics that is switched off.
     /// </summary>
-    public void EnableCovers() => navigation.OpenServices();
+    public void EnableSearch() => navigation.OpenServices();
 
     /// <summary>
     /// «Выбрать обложку» of one album: its page, where the owner picks a picture.
@@ -526,7 +534,8 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
             SetTagsFix(null);
         }
 
-        messages.Show(result.Fixed > 0
+        // A file that could not be read after the write may carry the new tags: «Отменить» is offered for it as well.
+        messages.Show(result.Fixed + result.Unsettled > 0
             ? new SnackbarMessage(HealthTexts.TagsFixed(result.Fixed, result.Failed), new UndoAction(result.Undo, this))
             : new SnackbarMessage(HealthTexts.TagsFixed(0, result.Failed)));
         await LoadAsync();
