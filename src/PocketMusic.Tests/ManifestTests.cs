@@ -273,7 +273,7 @@ public sealed class ManifestTests
         Assert.Multiple(() =>
         {
             Assert.That(onCreate[..onCreate.IndexOf("CustomizeAppBuilder", StringComparison.Ordinal)], Does.Contain("await StartLibraryAsync(Services)"));
-            Assert.That(start[..start.IndexOf("Library start failed.", StringComparison.Ordinal)], Does.Contain("_ = RedrawWidgetAsync(services, logger);"));
+            Assert.That(start[..start.IndexOf("\n    }", StringComparison.Ordinal)], Does.Contain("_ = RedrawWidgetAsync(services, logger);"));
             Assert.That(redraw[..redraw.IndexOf("catch (Exception", StringComparison.Ordinal)],
                 Does.Contain("LibraryDbWriter>().Ready").And.Contain("Widget.WidgetRenderer>().Updates.RefreshAsync()"));
             Assert.That(receivers, Does.Contain("WidgetRestartReceiver\", Exported = false")

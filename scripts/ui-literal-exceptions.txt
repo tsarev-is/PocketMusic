@@ -31,3 +31,4 @@ src/PocketMusic.Core/Library/Tags/TagNoise.cs	tokens of junk, site names and pla
 src/PocketMusic.Core/Library/Health/AlbumRegroupPlanner.cs	the word for a disc in album tags
 src/PocketMusic.Core/Library/Tags/TitleQualifiers.cs	words of versions and guests matched in track titles
 src/PocketMusic.Core/Library/Tags/UploadTitle.cs	words of versions matched in titles of uploads
+src/PocketMusic.Core/Sources/YouTube/YouTubeMusicLyrics.cs	tokens in titles of intros and skits, which every album has
