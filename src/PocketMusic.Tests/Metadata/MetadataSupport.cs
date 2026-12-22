@@ -344,7 +344,7 @@ internal sealed class MetadataRig : IAsyncDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsLibrary;
 
-    private MetadataRig(TempLibrary library, MetadataTuning? tuning, bool ownsLibrary = true, bool withSources = false)
+    private MetadataRig(TempLibrary library, MetadataTuning? tuning, bool ownsLibrary = true, bool withSources = false, bool withYouTubeLyrics = false)
     {
         _ownsLibrary = ownsLibrary;
         Library = library;
@@ -353,7 +353,7 @@ internal sealed class MetadataRig : IAsyncDisposable
         Journal = new OutboundJournal(library.Writer, library.Time);
         Network = new FakeWeb(library.Time);
         var boundary = new OutboundBoundary(Journal, Services, () => Wifi, library.Log.For<OutboundBoundary>());
-        Tuning = tuning ?? new MetadataTuning { RequestInterval = TimeSpan.Zero, RetryPauses = [], UnavailableBackoff = TimeSpan.Zero };
+        Tuning = tuning ?? new MetadataTuning { RequestInterval = TimeSpan.Zero, RetryPauses = [], UnavailableBackoff = TimeSpan.Zero, LyricsRequestInterval = TimeSpan.Zero };
         _http = new OutboundHttpClientFactory(boundary).CreateClient(new HostRequestSpacing(Network, Tuning.RequestInterval, library.Time, "musicbrainz.org"));
         Agent = new MetadataUserAgent("0.3.0", "https://example.org/pocketmusic");
         Cache = new MetadataCache(library.Writer, library.Time, library.Log.For<MetadataCache>());
@@ -362,7 +362,10 @@ internal sealed class MetadataRig : IAsyncDisposable
         Lrclib = new LrclibClient(_http, Agent, Tuning, library.Time, library.Log.For<LrclibClient>());
         LyricsRepository = new LyricsRepository(library.Database);
         Lyrics = new LyricsFinder(library.Writer, Lrclib, new LyricsTagReader(library.Log.For<LyricsTagReader>(), new PocketMusic.Core.Platform.LocalFileSystem()), LyricsRepository, Services, Connectivity, Tuning,
-            library.Time, library.Log.For<LyricsFinder>());
+            library.Time, library.Log.For<LyricsFinder>(), withYouTubeLyrics
+                ? new YouTubeMusicLyrics(new YouTubeMusicClient(new OutboundHttpClientFactory(boundary), new YouTubeHealth(library.Writer, library.Time), _ => Network), Tuning, library.Time,
+                    library.Log.For<YouTubeMusicLyrics>())
+                : null);
         Credits = new TrackCredits(library.Writer, Client, Services, library.Log.For<TrackCredits>());
         Files = new FaultyFileSystem();
         CoversFolder = Path.Combine(library.Root, "covers");
@@ -459,8 +462,8 @@ internal sealed class MetadataRig : IAsyncDisposable
     public static MetadataRig Over(TempLibrary library, MetadataTuning? tuning = null, bool withSources = false) =>
         new(library, tuning, ownsLibrary: false, withSources: withSources);
 
-    public static async Task<MetadataRig> CreateAsync(MetadataTuning? tuning = null, bool withSources = false) =>
-        new(await TempLibrary.CreateAsync(), tuning, withSources: withSources);
+    public static async Task<MetadataRig> CreateAsync(MetadataTuning? tuning = null, bool withSources = false, bool withYouTubeLyrics = false) =>
+        new(await TempLibrary.CreateAsync(), tuning, withSources: withSources, withYouTubeLyrics: withYouTubeLyrics);
 
     /// <summary>
     /// Builds the rewriter and what stands on it anew, as after the process was killed.

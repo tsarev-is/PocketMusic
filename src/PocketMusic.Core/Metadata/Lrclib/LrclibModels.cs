@@ -21,6 +21,26 @@ namespace PocketMusic.Core.Metadata.Lrclib;
 public sealed record LyricsQuery(string Title, string Artist, string? Album, long? DurationMs)
 {
     /// <summary>
+    /// Gets every credited artist, the main one first; empty when only <see cref="Artist"/> is known.
+    /// </summary>
+    public IReadOnlyList<string> Artists { get; init; } = [];
+
+    /// <summary>
+    /// Gets the ID of the song of YouTube Music a file of the track was downloaded from, or <see langword="null"/>.
+    /// </summary>
+    public string? VideoId { get; init; }
+
+    /// <summary>
+    /// Gets the duration of that download when another file of the track plays; <see langword="null"/> when it is the file that plays.
+    /// </summary>
+    public long? VideoDurationMs { get; init; }
+
+    /// <summary>
+    /// Gets whether LRCLIB can be asked: it needs the title and the artist.
+    /// </summary>
+    public bool HasNames => !string.IsNullOrWhiteSpace(Title) && !string.IsNullOrWhiteSpace(Artist);
+
+    /// <summary>
     /// Gets the duration in whole seconds, as LRCLIB takes it.
     /// </summary>
     public long? Seconds => DurationMs is { } ms ? (long)Math.Round(ms / 1000.0, MidpointRounding.AwayFromZero) : null;
@@ -33,9 +53,9 @@ public sealed record LyricsQuery(string Title, string Artist, string? Album, lon
 }
 
 /// <summary>
-/// What LRCLIB knows about the lyrics of a track.
+/// What a service knows about the lyrics of a track.
 /// </summary>
-public enum LrclibAnswerKind
+public enum LyricsAnswerKind
 {
     /// <summary>
     /// Synchronized lyrics whose duration fits the track (the plain text may come with them).
@@ -48,18 +68,18 @@ public enum LrclibAnswerKind
     Plain,
 
     /// <summary>
-    /// LRCLIB marks the recording as instrumental.
+    /// The service marks the recording as instrumental.
     /// </summary>
     Instrumental,
 
     /// <summary>
-    /// LRCLIB does not know the recording.
+    /// The service does not know the recording, or has no words for it.
     /// </summary>
     None,
 }
 
 /// <summary>
-/// The answer of LRCLIB about one track.
+/// The answer of a service about one track.
 /// </summary>
 /// <param name="Kind">
 /// What was found.
@@ -68,19 +88,19 @@ public enum LrclibAnswerKind
 /// The plain text.
 /// </param>
 /// <param name="SyncedLrc">
-/// The synchronized text as LRC; only with <see cref="LrclibAnswerKind.Synced"/>.
+/// The synchronized text as LRC; only with <see cref="LyricsAnswerKind.Synced"/>.
 /// </param>
-public sealed record LrclibAnswer(LrclibAnswerKind Kind, string? Plain = null, string? SyncedLrc = null)
+public sealed record LyricsAnswer(LyricsAnswerKind Kind, string? Plain = null, string? SyncedLrc = null)
 {
     /// <summary>
     /// Gets the answer «текста нет».
     /// </summary>
-    public static LrclibAnswer None { get; } = new(LrclibAnswerKind.None);
+    public static LyricsAnswer None { get; } = new(LyricsAnswerKind.None);
 
     /// <summary>
     /// Gets the answer «инструментальный трек».
     /// </summary>
-    public static LrclibAnswer Instrumental { get; } = new(LrclibAnswerKind.Instrumental);
+    public static LyricsAnswer Instrumental { get; } = new(LyricsAnswerKind.Instrumental);
 }
 
 /// <summary>

@@ -170,8 +170,8 @@ public sealed record EnrichmentSubject(long FileId, long? TrackId, string Path, 
 public enum EnrichmentStep
 {
     /// <summary>
-    /// The file has no steps (it was imported before this version, or found by the scanner): its lyrics and credits are asked for
-    /// only by the owner.
+    /// The file has no such step. Its credits are asked for only by the owner when it was imported before 0023 or found by the scanner; its
+    /// lyrics get their step with the next portion.
     /// </summary>
     Off,
 

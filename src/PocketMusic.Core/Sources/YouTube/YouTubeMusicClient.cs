@@ -14,7 +14,7 @@ namespace PocketMusic.Core.Sources.YouTube;
 public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTubeHealth health, Func<HttpMessageHandler, HttpMessageHandler>? decorate = null)
 {
     internal async Task<JsonDocument> PostAsync(string endpoint, string key, string value, OutboundIntent intent, CancellationToken token,
-        string? searchParams = null, Action<int>? onStatus = null, bool tentative = false)
+        string? searchParams = null, Action<int>? onStatus = null, bool tentative = false, Func<bool>? mayAsk = null, bool forLyrics = false, bool asPhone = false)
     {
         using var client = decorate is null ? clients.CreateClient() : clients.CreateClient(decorate);
         await intent.WaitForTurnAsync(OutboundProvider.YouTubeMusic, token).ConfigureAwait(false);
@@ -23,7 +23,7 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
         var body = new JsonObject
         {
             ["context"] = new JsonObject { ["client"] = new JsonObject
-                { ["clientName"] = "WEB_REMIX", ["clientVersion"] = "1.20261123.01.00", ["hl"] = "en" } },
+                { ["clientName"] = asPhone ? "ANDROID_MUSIC" : "WEB_REMIX", ["clientVersion"] = asPhone ? "8.10.52" : "1.20261123.01.00", ["hl"] = "en" } },
             [key] = value,
         };
         if (searchParams is not null)
@@ -33,6 +33,8 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
         request.Options.Set(OutboundHttpClientFactory.Operation, intent);
         if (tentative)
             request.Options.Set(OutboundHttpClientFactory.Tentative, true);
+        if (mayAsk is not null)
+            request.Options.Set(OutboundHttpClientFactory.MayAsk, mayAsk);
         request.Options.Set(OutboundHttpClientFactory.OwnerCancellation, intent.OwnerCancellation.CanBeCanceled ? intent.OwnerCancellation : token);
         byte[]? payload = null;
         request.Options.Set(OutboundHttpClientFactory.ReadBody, async (response, ct) =>
@@ -71,6 +73,7 @@ public sealed class YouTubeMusicClient(OutboundHttpClientFactory clients, YouTub
         }
 
         // A tentative request has another way when it fails: it neither tells the health of the search nor fails the line of its journal.
-        Task RecordAsync(EngineError? error) => tentative ? Task.CompletedTask : health.RecordAsync(error);
+        // The lyrics have a line of their own in the journal, and say nothing about the search either.
+        Task RecordAsync(EngineError? error) => tentative || forLyrics ? Task.CompletedTask : health.RecordAsync(error);
     }
 }

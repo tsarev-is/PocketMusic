@@ -551,7 +551,7 @@
     <data name="PrivacyMusicBrainz" xml:space="preserve"><value>MusicBrainz</value></data>
     <data name="PrivacyCoverArtArchive" xml:space="preserve"><value>Cover Art Archive</value></data>
     <data name="PrivacyLrclib" xml:space="preserve"><value>LRCLIB</value></data>
-    <data name="PrivacyLrclibHint" xml:space="preserve"><value>Исполнитель, название, альбом и длительность трека для поиска текста, после импорта или по «Найти текст».</value></data>
+    <data name="PrivacyLrclibHint" xml:space="preserve"><value>Исполнитель, название, альбом и длительность треков без текста, в фоне или по «Найти текст». Если в LRCLIB текста нет, YouTube Music получает исполнителя и название или идентификатор трека.</value></data>
     <data name="PrivacyMusicBrainzCreditsHint" xml:space="preserve"><value>Идентификатор записи для кредитов, после импорта или по кнопке в «О треке».</value></data>
   <data name="PrivacyToday" xml:space="preserve"><value>Сегодня</value></data>
   <data name="PrivacyYesterday" xml:space="preserve"><value>Вчера</value></data>
@@ -1587,7 +1587,7 @@
   <data name="Health.NotDecodable" xml:space="preserve"><value>Файл не декодируется</value></data>
   <data name="Health.NotFound" xml:space="preserve"><value>Не найдено {0}</value></data>
   <data name="Health.NotFoundCount" xml:space="preserve"><value>{0} не найдено</value></data>
-  <data name="Health.NotInLrclib" xml:space="preserve"><value>Текста нет в LRCLIB</value></data>
+  <data name="Health.NotInLrclib" xml:space="preserve"><value>Текст не найден</value></data>
   <data name="Health.NotRecognized" xml:space="preserve"><value>Не удалось распознать трек. Укажите теги вручную</value></data>
   <data name="Health.NumberInvalid" xml:space="preserve"><value>Номер: целое число больше нуля</value></data>
   <data name="Health.Ok" xml:space="preserve"><value>В порядке</value></data>
@@ -2908,13 +2908,13 @@
   <data name="Shell.LyricsInstrumental" xml:space="preserve"><value>Инструментальный трек</value></data>
   <data name="Shell.LyricsMenu" xml:space="preserve"><value>Меню текста</value></data>
   <data name="Shell.LyricsNone" xml:space="preserve"><value>Текста нет</value></data>
-  <data name="Shell.LyricsNotFound" xml:space="preserve"><value>Текст не найден в LRCLIB</value></data>
+  <data name="Shell.LyricsNotFound" xml:space="preserve"><value>Текст не найден</value></data>
   <data name="Shell.LyricsOfflineText" xml:space="preserve"><value>Текст можно будет найти, когда появится подключение</value></data>
   <data name="Shell.LyricsOfflineTitle" xml:space="preserve"><value>Нет сети</value></data>
   <data name="Shell.LyricsRetry" xml:space="preserve"><value>Повторить</value></data>
   <data name="Shell.LyricsSearching" xml:space="preserve"><value>Ищем текст</value></data>
   <data name="Shell.LyricsUnavailableText" xml:space="preserve"><value>Попробуйте позже</value></data>
-  <data name="Shell.LyricsUnavailableTitle" xml:space="preserve"><value>LRCLIB недоступен</value></data>
+  <data name="Shell.LyricsUnavailableTitle" xml:space="preserve"><value>Сервис текстов недоступен</value></data>
   <data name="Shell.MiniPlayerName" xml:space="preserve"><value>Сейчас играет: „{0}“</value></data>
   <data name="Shell.More" xml:space="preserve"><value>Ещё</value></data>
   <data name="Shell.MoveDown" xml:space="preserve"><value>Ниже</value></data>

@@ -94,7 +94,7 @@ public sealed class YouTubeDiagnosticsTests
     [Test]
     public void DisallowedOperationNeverReachesTheTransport()
     {
-        Assert.ThrowsAsync<SourceSearchException>(() => _search.FindAlbumsAsync(Secret, OutboundIntent.AfterImport, default));
+        Assert.ThrowsAsync<SourceSearchException>(() => _search.FindAlbumsAsync(Secret, OutboundIntent.NewReleases(null), default));
         Assert.That(_web.Requests, Is.Empty);
         Check("SRC-YTM-SEARCH", LogLevel.Warning, "albums", "Blocked");
     }

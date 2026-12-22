@@ -26,6 +26,7 @@ public sealed class LrclibClient
     private readonly MetadataTuning _tuning;
     private readonly TimeProvider _time;
     private readonly ILogger<LrclibClient> _logger;
+    private long _resumeAt;
 
     /// <summary>
     /// Creates the client.
@@ -78,7 +79,7 @@ public sealed class LrclibClient
     /// <exception cref="PlaybackDeferredException">
     /// The guard of an automatic lookup said no before a request left: music plays.
     /// </exception>
-    public Task<LrclibAnswer> FindAsync(LyricsQuery query, OutboundIntent intent, CancellationToken cancellationToken) =>
+    public Task<LyricsAnswer> FindAsync(LyricsQuery query, OutboundIntent intent, CancellationToken cancellationToken) =>
         FindAsync(query, intent, null, cancellationToken);
 
     /// <summary>
@@ -100,12 +101,11 @@ public sealed class LrclibClient
     /// <returns>
     /// What LRCLIB knows.
     /// </returns>
-    public async Task<LrclibAnswer> FindAsync(LyricsQuery query, OutboundIntent intent, Func<bool>? mayAsk, CancellationToken cancellationToken)
+    public async Task<LyricsAnswer> FindAsync(LyricsQuery query, OutboundIntent intent, Func<bool>? mayAsk, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(query.Title) || string.IsNullOrWhiteSpace(query.Artist))
+        if (!query.HasNames)
         {
-            // LRCLIB needs both; a track without them is not asked about.
-            return LrclibAnswer.None;
+            return LyricsAnswer.None;
         }
 
         var get = new StringBuilder(Root).Append("get?artist_name=").Append(Uri.EscapeDataString(query.Artist.Trim()))
@@ -125,7 +125,7 @@ public sealed class LrclibClient
             // A body that is not a record is a broken answer: the track is asked about again later, it is not «текста нет».
             var record = LrclibParser.ParseRecord(body) ?? throw new MetadataUnavailableException("LRCLIB answered something that is not a record.");
             var answer = LrclibParser.Evaluate(record, query, _tuning.LyricsDurationTolerance);
-            if (answer.Kind != LrclibAnswerKind.None)
+            if (answer.Kind != LyricsAnswerKind.None)
             {
                 return answer;
             }
@@ -136,10 +136,43 @@ public sealed class LrclibClient
         return await GetAsync(search, intent, mayAsk, cancellationToken).ConfigureAwait(false) is { } list
             ? LrclibParser.Choose(LrclibParser.ParseSearch(list) ?? throw new MetadataUnavailableException("LRCLIB answered something that is not a list."),
                 query, _tuning.LyricsDurationTolerance)
-            : LrclibAnswer.None;
+            : LyricsAnswer.None;
     }
 
     private async Task<string?> GetAsync(Uri uri, OutboundIntent intent, Func<bool>? mayAsk, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ResumeAsync(cancellationToken).ConfigureAwait(false);
+            return await SendAsync(uri, intent, mayAsk, cancellationToken).ConfigureAwait(false);
+        }
+        catch (LimitedException limited)
+        {
+            // LRCLIB tells how long to wait, and the lookups of the other tracks wait too.
+            Interlocked.Exchange(ref _resumeAt, (_time.GetUtcNow() + limited.Pause).ToUnixTimeMilliseconds());
+            await ResumeAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await SendAsync(uri, intent, mayAsk, cancellationToken).ConfigureAwait(false);
+        }
+        catch (LimitedException limited)
+        {
+            throw new MetadataUnavailableException("LRCLIB asks to slow down.") { RetryAfter = limited.Pause };
+        }
+    }
+
+    // A part of the pause is added, so that many phones do not come back in the same moment.
+    private async Task ResumeAsync(CancellationToken cancellationToken)
+    {
+        if (DateTimeOffset.FromUnixTimeMilliseconds(Interlocked.Read(ref _resumeAt)) - _time.GetUtcNow() is var left && left > TimeSpan.Zero)
+        {
+            await Task.Delay(left * (1 + 0.3 * Random.Shared.NextDouble()), _time, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<string?> SendAsync(Uri uri, OutboundIntent intent, Func<bool>? mayAsk, CancellationToken cancellationToken)
     {
         PlaybackDeferredException.ThrowIfHeld(mayAsk);
         using var expiry = new CancellationTokenSource(_tuning.LyricsRequestTimeout, _time);
@@ -161,11 +194,18 @@ public sealed class LrclibClient
                 return null;
             }
 
+            var pause = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable && response.Headers.RetryAfter is { } wait
+                ? wait.Delta ?? wait.Date - _time.GetUtcNow() : null;
+            if (pause <= _tuning.LyricsLongestWait)
+            {
+                throw new LimitedException(pause > TimeSpan.Zero ? pause.Value : TimeSpan.Zero);
+            }
+
             // These say nothing about the lyrics of the track: it is asked about again later.
             if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.RequestTimeout
                 || (int)response.StatusCode >= 500)
             {
-                throw new MetadataUnavailableException("LRCLIB answered " + (int)response.StatusCode + ".");
+                throw new MetadataUnavailableException("LRCLIB answered " + (int)response.StatusCode + ".") { RetryAfter = pause };
             }
 
             if (!response.IsSuccessStatusCode)
@@ -184,5 +224,13 @@ public sealed class LrclibClient
         {
             throw new MetadataUnavailableException("LRCLIB could not be reached.", exception);
         }
+    }
+
+    /// <summary>
+    /// LRCLIB asks for a pause that is short enough to be waited out.
+    /// </summary>
+    private sealed class LimitedException(TimeSpan pause) : Exception
+    {
+        public TimeSpan Pause => pause;
     }
 }

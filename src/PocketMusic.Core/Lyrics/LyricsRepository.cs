@@ -58,6 +58,11 @@ public sealed class LyricsRepository(LibraryDatabase database) : ILyricsSource
     /// </summary>
     public const string LrclibSource = "lrclib";
 
+    /// <summary>
+    /// The source of lyrics that came from YouTube Music.
+    /// </summary>
+    public const string YouTubeSource = "youtube";
+
     /// <inheritdoc />
     public event EventHandler? Changed;
 
@@ -232,7 +237,7 @@ public sealed class LyricsRepository(LibraryDatabase database) : ILyricsSource
     }
 
     /// <summary>
-    /// Stores the answer of LRCLIB about a recording. A text never replaces the text of the tags, and an answer without a text never
+    /// Stores the answer of the services about a recording. A text never replaces the text of the tags, and an answer without a text never
     /// removes a text that is stored.
     /// </summary>
     /// <param name="connection">
@@ -242,13 +247,13 @@ public sealed class LyricsRepository(LibraryDatabase database) : ILyricsSource
     /// The recording.
     /// </param>
     /// <param name="outcome">
-    /// What LRCLIB answered.
+    /// What was answered.
     /// </param>
     /// <param name="text">
     /// The lyrics, with <see cref="LyricsOutcome.Synced"/> and <see cref="LyricsOutcome.Plain"/>.
     /// </param>
     /// <param name="query">
-    /// What LRCLIB was asked.
+    /// What was asked.
     /// </param>
     /// <param name="now">
     /// The current time.
@@ -256,10 +261,14 @@ public sealed class LyricsRepository(LibraryDatabase database) : ILyricsSource
     /// <param name="retryAt">
     /// The time before which the recording is not asked about again on its own; <see langword="null"/> for an outcome that stands.
     /// </param>
+    /// <param name="source">
+    /// Where the answer came from.
+    /// </param>
     /// <returns>
     /// <see langword="true"/> when the row changed.
     /// </returns>
-    internal static bool SaveLookup(SqliteConnection connection, long recordingId, LyricsOutcome outcome, LyricsText? text, string query, long now, long? retryAt)
+    internal static bool SaveLookup(SqliteConnection connection, long recordingId, LyricsOutcome outcome, LyricsText? text, string query, long now, long? retryAt,
+        string source = LrclibSource)
     {
         var hasText = outcome is LyricsOutcome.Synced or LyricsOutcome.Plain;
         var failed = outcome == LyricsOutcome.Unavailable;
@@ -274,7 +283,7 @@ public sealed class LyricsRepository(LibraryDatabase database) : ILyricsSource
             WHERE {(hasText ? "lyrics.source <> @tag OR lyrics.outcome NOT IN ('synced', 'plain')" : "lyrics.outcome NOT IN ('synced', 'plain')")}
             """,
             ("@r", recordingId), ("@p", hasText ? Blank(text?.Plain) : null), ("@s", outcome == LyricsOutcome.Synced ? Blank(text?.SyncedLrc) : null),
-            ("@source", LrclibSource), ("@now", now), ("@o", LyricsOutcomes.Name(outcome)), ("@failed", failed ? 1 : 0), ("@retry", retryAt), ("@q", query),
+            ("@source", source), ("@now", now), ("@o", LyricsOutcomes.Name(outcome)), ("@failed", failed ? 1 : 0), ("@retry", retryAt), ("@q", query),
             ("@tag", TagSource)) > 0;
     }
 

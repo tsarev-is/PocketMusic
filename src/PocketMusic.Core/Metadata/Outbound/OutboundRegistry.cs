@@ -119,6 +119,10 @@ internal static class OutboundRegistry
             if (path == "/youtubei/v1/search" && operation is OutboundOperation.SourceSearch or OutboundOperation.CopyLookup or OutboundOperation.DiscoveryCandidates ||
                 path == "/youtubei/v1/browse" && operation is OutboundOperation.ArtistCatalog or OutboundOperation.SourceSearch)
                 return OutboundProvider.YouTubeMusic;
+            // Lyrics LRCLIB does not have: the ID of the song the file came from, or its artist and title, and the page of its lyrics.
+            if (operation == OutboundOperation.FileEnrichment && !redirect && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+                path is "/youtubei/v1/search" or "/youtubei/v1/next" or "/youtubei/v1/browse")
+                return OutboundProvider.YouTubeMusic;
             // «Поток трека из сети» and a preview: the ID of the track for the address of its audio, from the client of the search, the request
             // of the kind yt-dlp makes for it. Nothing follows a redirect.
             if (path == "/youtubei/v1/player" && !redirect && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&

@@ -41,7 +41,7 @@ public sealed class LrclibClientTests
         var request = _rig.Network.Requests.Single();
         Assert.Multiple(() =>
         {
-            Assert.That(answer.Kind, Is.EqualTo(LrclibAnswerKind.Synced));
+            Assert.That(answer.Kind, Is.EqualTo(LyricsAnswerKind.Synced));
             Assert.That(answer.SyncedLrc, Does.StartWith("[00:12.40] Утренний трамвай идёт на кольцо"));
             Assert.That(answer.Plain, Does.StartWith("Утренний трамвай идёт на кольцо"));
             Assert.That(request.Uri.Host, Is.EqualTo("lrclib.net"));
@@ -79,7 +79,7 @@ public sealed class LrclibClientTests
         {
             Assert.That(_rig.Network.Requests.Select(r => r.Uri.AbsolutePath), Is.EqualTo(new[] { "/api/get", "/api/search" }));
             Assert.That(Uri.UnescapeDataString(_rig.Network.Requests[1].Uri.Query), Is.EqualTo("?track_name=Утренний трамвай&artist_name=Северный ветер"));
-            Assert.That(answer.Kind, Is.EqualTo(LrclibAnswerKind.Synced));
+            Assert.That(answer.Kind, Is.EqualTo(LyricsAnswerKind.Synced));
             Assert.That(answer.SyncedLrc, Does.Not.Contain("Концертная версия"), "341 s is another master");
             Assert.That(answer.SyncedLrc, Does.Not.Contain("Чужие слова"), "another title is another track");
             Assert.That(answer.SyncedLrc, Does.StartWith("[00:12.40]"), "286 s is within two seconds of 285 s");
@@ -96,17 +96,17 @@ public sealed class LrclibClientTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(answer.Kind, Is.EqualTo(LrclibAnswerKind.Plain));
+            Assert.That(answer.Kind, Is.EqualTo(LyricsAnswerKind.Plain));
             Assert.That(answer.SyncedLrc, Is.Null, "timings of a recording 56 s longer would run apart");
             Assert.That(answer.Plain, Does.StartWith("Концертная версия"));
         });
     }
 
-    [TestCase(283_000, LrclibAnswerKind.Synced)]
-    [TestCase(287_000, LrclibAnswerKind.Synced)]
-    [TestCase(287_600, LrclibAnswerKind.Plain)]
-    [TestCase(282_400, LrclibAnswerKind.Plain)]
-    public void TheToleranceOfTheDuration_IsTwoSeconds(long durationMs, LrclibAnswerKind expected)
+    [TestCase(283_000, LyricsAnswerKind.Synced)]
+    [TestCase(287_000, LyricsAnswerKind.Synced)]
+    [TestCase(287_600, LyricsAnswerKind.Plain)]
+    [TestCase(282_400, LyricsAnswerKind.Plain)]
+    public void TheToleranceOfTheDuration_IsTwoSeconds(long durationMs, LyricsAnswerKind expected)
     {
         var record = LrclibParser.ParseRecord(Answer("get-synced.json"))!;
 
@@ -124,7 +124,7 @@ public sealed class LrclibClientTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(answer.Kind, Is.EqualTo(LrclibAnswerKind.None), "only a plain text LRCLIB gave is kept; none is made out of the timed one");
+            Assert.That(answer.Kind, Is.EqualTo(LyricsAnswerKind.None), "only a plain text LRCLIB gave is kept; none is made out of the timed one");
             Assert.That(answer.Plain, Is.Null);
             Assert.That(answer.SyncedLrc, Is.Null);
         });
@@ -187,7 +187,7 @@ public sealed class LrclibClientTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(answer.Kind, Is.EqualTo(LrclibAnswerKind.Instrumental));
+            Assert.That(answer.Kind, Is.EqualTo(LyricsAnswerKind.Instrumental));
             Assert.That(_rig.Network.LrclibCalls, Is.EqualTo(1), "the answer is final: no search follows");
         });
     }
@@ -203,7 +203,7 @@ public sealed class LrclibClientTests
             new LrclibRecord("Chariots of Fire", "Vangelis", "Themes", 200, true, null, null),
         };
 
-        Assert.That(LrclibParser.Choose(records, query, TimeSpan.FromSeconds(2)).Kind, Is.EqualTo(LrclibAnswerKind.Instrumental));
+        Assert.That(LrclibParser.Choose(records, query, TimeSpan.FromSeconds(2)).Kind, Is.EqualTo(LyricsAnswerKind.Instrumental));
     }
 
     [Test]
@@ -217,7 +217,7 @@ public sealed class LrclibClientTests
             new LrclibRecord("Песня", "Группа", "Сборник", 172, false, "Первая строка", null),
         };
 
-        Assert.That(LrclibParser.Choose(records, query, TimeSpan.FromSeconds(2)).Kind, Is.EqualTo(LrclibAnswerKind.Plain));
+        Assert.That(LrclibParser.Choose(records, query, TimeSpan.FromSeconds(2)).Kind, Is.EqualTo(LyricsAnswerKind.Plain));
     }
 
     [Test]
@@ -229,7 +229,7 @@ public sealed class LrclibClientTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(answer.Kind, Is.EqualTo(LrclibAnswerKind.Plain));
+            Assert.That(answer.Kind, Is.EqualTo(LyricsAnswerKind.Plain));
             Assert.That(answer.Plain, Is.EqualTo("Утренний трамвай идёт на кольцо\nВ окнах дрожит золотое лицо"));
         });
     }
@@ -245,7 +245,7 @@ public sealed class LrclibClientTests
         var entry = (await _rig.Journal.ReadAsync()).Single();
         Assert.Multiple(() =>
         {
-            Assert.That(answer.Kind, Is.EqualTo(LrclibAnswerKind.None));
+            Assert.That(answer.Kind, Is.EqualTo(LyricsAnswerKind.None));
             Assert.That(entry.Ok, Is.True, "«не найдено» is an answer of the service, not a failure");
         });
     }
@@ -307,7 +307,7 @@ public sealed class LrclibClientTests
     {
         var answer = await _rig.Lrclib.FindAsync(Tram with { Artist = " " }, OutboundIntent.AfterImport, default);
 
-        Assert.That(answer.Kind, Is.EqualTo(LrclibAnswerKind.None));
+        Assert.That(answer.Kind, Is.EqualTo(LyricsAnswerKind.None));
         Assert.That(_rig.Network.Requests, Is.Empty);
     }
 
@@ -334,6 +334,69 @@ public sealed class LrclibClientTests
         await second.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.That(web.Requests, Has.Count.EqualTo(2));
         Assert.That(web.Requests[1].At - web.Requests[0].At, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(500)));
+    }
+
+    [TestCase(HttpStatusCode.TooManyRequests)]
+    [TestCase(HttpStatusCode.ServiceUnavailable)]
+    public async Task AShortPauseLrclibAsksFor_IsWaitedOut_AndTheTrackIsAskedAboutOnceMore(HttpStatusCode status)
+    {
+        var limited = 1;
+        _rig.Network.Route(FakeWeb.Path("/api/get"), _ => limited-- > 0 ? Limited(status, 3) : FakeWeb.JsonAnswer(Answer("get-synced.json")));
+
+        var asked = _rig.Lrclib.FindAsync(Tram, OutboundIntent.AfterImport, default);
+        await Task.Delay(100);
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(2.9));
+        await Task.Delay(50);
+        Assert.That((asked.IsCompleted, _rig.Network.LrclibCalls), Is.EqualTo((false, 1)), "not before the pause is over");
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(1.1));
+
+        Assert.That((await asked.WaitAsync(TimeSpan.FromSeconds(10))).Kind, Is.EqualTo(LyricsAnswerKind.Synced));
+        Assert.That(_rig.Network.LrclibCalls, Is.EqualTo(2));
+    }
+
+    [TestCase(0, 2)]
+    [TestCase(60, 1)]
+    public void ALimitThatStays_OrALongPause_IsUnavailable(int seconds, int calls)
+    {
+        _rig.Network.Route(FakeWeb.Path("/api/get"), _ => Limited(HttpStatusCode.TooManyRequests, seconds));
+
+        var refused = Assert.ThrowsAsync<MetadataUnavailableException>(() => _rig.Lrclib.FindAsync(Tram, OutboundIntent.AfterImport, default).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.That(_rig.Network.LrclibCalls, Is.EqualTo(calls));
+        Assert.That(refused!.RetryAfter, Is.EqualTo(TimeSpan.FromSeconds(seconds)), "the next track is not asked about before that");
+    }
+
+    [Test]
+    public async Task AShortPause_HoldsTheLookupsOfTheOtherTracksToo()
+    {
+        var limited = false;
+        _rig.Network.Route(FakeWeb.Path("/api/get"), _ =>
+        {
+            var answer = limited ? FakeWeb.JsonAnswer(Answer("get-synced.json")) : Limited(HttpStatusCode.TooManyRequests, 8);
+            limited = true;
+            return answer;
+        });
+
+        var first = _rig.Lrclib.FindAsync(Tram, OutboundIntent.AfterImport, default);
+        for (var i = 0; i < 200 && _rig.Network.LrclibCalls == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Task.Delay(50);
+        var second = _rig.Lrclib.FindAsync(Tram, OutboundIntent.TrackDetails, default);
+        await Task.Delay(100);
+        Assert.That(_rig.Network.LrclibCalls, Is.EqualTo(1));
+
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(11));
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That(_rig.Network.LrclibCalls, Is.EqualTo(3));
+    }
+
+    private static HttpResponseMessage Limited(HttpStatusCode status, int seconds)
+    {
+        var answer = new HttpResponseMessage(status);
+        answer.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
+        return answer;
     }
 
     [Test]

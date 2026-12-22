@@ -452,7 +452,7 @@ public sealed class EnrichmentTests
     }
 
     [Test]
-    public async Task Portion_CollectionScannedBeforeTheUpdate_IsNotQueued()
+    public async Task Portion_CollectionScannedBeforeTheUpdate_IsQueuedForItsLyricsOnly()
     {
         for (var i = 0; i < 40; i++)
         {
@@ -464,11 +464,11 @@ public sealed class EnrichmentTests
 
         Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(40));
         Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM enrichment_item"), Is.Zero);
-        Assert.That(await _rig.Store.HasPendingAsync(), Is.False);
-        Assert.That(await _rig.Work.NextAsync(null, 50, default), Is.Empty);
-        Assert.That(_rig.Scheduler.Scheduled, Is.Empty);
+        Assert.That(await _rig.Work.NextAsync(null, 50, default), Has.Count.EqualTo(40));
         await _rig.RunPortionAsync();
-        Assert.That(_rig.Network.Requests, Is.Empty);
+        Assert.That(_rig.Network.LrclibCalls, Is.EqualTo(80), "the lookup and the search of every track");
+        Assert.That(_rig.Network.Requests, Has.Count.EqualTo(80), "nothing else is asked");
+        Assert.That(await _rig.Store.HasPendingAsync(), Is.False);
     }
 
     private void AudioFilesTagged(int i) =>

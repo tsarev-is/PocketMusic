@@ -26,9 +26,10 @@ public sealed class YouTubeMusicSearch(YouTubeMusicClient client, YtDlpSearchFal
 {
     // Filters of the search page: songs, videos, albums, artists (the same strings the music site sends).
     private const string AlbumFilter = "EgWKAQIYAWoMEA4QChADEAQQCRAF";
+    internal const string SongFilter = "EgWKAQIIAWoMEA4QChADEAQQCRAF";
     private static readonly (string Name, string Params)[] Filters =
     [
-        ("songs", "EgWKAQIIAWoMEA4QChADEAQQCRAF"),
+        ("songs", SongFilter),
         ("videos", "EgWKAQIQAWoMEA4QChADEAQQCRAF"),
         ("albums", AlbumFilter),
         ("artists", "EgWKAQIgAWoMEA4QChADEAQQCRAF"),

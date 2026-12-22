@@ -575,7 +575,11 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
                     break;
                 case OutboundProvider.Lrclib:
                     // The tracks imported while LRCLIB was off go into the next portion.
-                    await _store.RequeueLyricsAsync(all: true).ConfigureAwait(false);
+                    await _engine.QueueLyricsAsync(all: true).ConfigureAwait(false);
+                    break;
+                case OutboundProvider.YouTubeMusic when _services.IsEnabled(OutboundProvider.Lrclib):
+                    // LRCLIB alone had no words for some tracks: YouTube Music is asked about them now.
+                    await _engine.QueueLyricsAsync().ConfigureAwait(false);
                     break;
                 case OutboundProvider.CoverArtArchive:
                     await _store.RequeueCoversAsync().ConfigureAwait(false);
@@ -625,10 +629,10 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
                     }
                 }
 
-                // The lyrics whose pause or recheck period is over; a file that still waits for LRCLIB gets its timer.
+                // The lyrics whose pause or recheck period is over; a file that still waits for a service gets its timer.
                 if (_services.IsEnabled(OutboundProvider.Lrclib))
                 {
-                    await _store.RequeueLyricsAsync().ConfigureAwait(false);
+                    await _engine.QueueLyricsAsync().ConfigureAwait(false);
                     if (await _store.NextLyricsRetryAsync().ConfigureAwait(false) is { } next && next > _time.GetUtcNow())
                     {
                         ArmRetry(next);

@@ -5,6 +5,7 @@ using PocketMusic.Core.Metadata.Credits;
 using PocketMusic.Core.Metadata.Lrclib;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
+using PocketMusic.Core.Sources.YouTube;
 
 namespace PocketMusic.Metadata;
 
@@ -15,8 +16,8 @@ namespace PocketMusic.Metadata;
 public static class MetadataServices
 {
     /// <summary>
-    /// Registers the client of LRCLIB (one audited client, paced to two requests per second, which looks at the switch again when
-    /// a request's turn comes), the lyrics finder and the track credits, with the interfaces the screens use.
+    /// Registers the client of LRCLIB (one audited client, paced to what LRCLIB allows, which looks at the switch again when a request's
+    /// turn comes), the lyrics of YouTube Music, the lyrics finder and the track credits, with the interfaces the screens use.
     /// </summary>
     /// <param name="services">
     /// The container of the app; the outbound boundary, the metadata cache, the MusicBrainz client, the library writer and the
@@ -37,6 +38,7 @@ public static class MetadataServices
                     new RequestSpacing(transport, LrclibClient.Host, tuning.LyricsRequestInterval, time, () => switches.IsEnabled(OutboundProvider.Lrclib))),
                 sp.GetRequiredService<MetadataUserAgent>(), tuning, time, sp.GetRequiredService<ILogger<LrclibClient>>());
         });
+        services.AddSingleton<YouTubeMusicLyrics>();
         services.AddSingleton<LyricsFinder>();
         services.AddSingleton<ILyricsFinder>(sp => sp.GetRequiredService<LyricsFinder>());
         services.AddSingleton<TrackCredits>();

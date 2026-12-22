@@ -140,7 +140,7 @@ public sealed class LyricsAndCreditsWiringTests
                 Assert.That(card.Children.OfType<SettingsRow>().Take(4).Select(row => row.Label),
                     Is.EqualTo(new[] { Strings.PrivacyMusicBrainz, Strings.PrivacyCoverArtArchive, Strings.CoverSourcesTitle, Strings.PrivacyLrclib }));
                 Assert.That(lrclib.IsOn, Is.True, "on by default");
-                Assert.That(lrclib.Description, Does.Contain("для поиска текста"));
+                Assert.That(lrclib.Description, Does.Contain("треков без текста").And.Contain("YouTube Music"));
             });
 
             // Off: a track imported now is not asked about, in a portion or otherwise.

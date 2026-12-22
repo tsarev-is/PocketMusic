@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Metadata.Lrclib;
 
 namespace PocketMusic.Core.Metadata.Enrichment;
 
@@ -15,8 +16,8 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
 
     /// <summary>
     /// Puts a file that has just been indexed into the enrichment: the files imported by a download, «Поделиться» or Inbox are
-    /// identified on their own, and every imported file gets its lyrics and credits steps; what the scanner found, and what was added
-    /// before this version, is left as it is until the owner asks. Called inside the transaction that indexes the file.
+    /// identified on their own, every file gets its lyrics step, and every imported one its credits step; the credits of what the scanner
+    /// found are left until the owner asks. Called inside the transaction that indexes the file.
     /// </summary>
     /// <param name="c">
     /// The connection of the transaction.
@@ -32,14 +33,11 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     /// </param>
     internal static void Mark(SqliteConnection c, long fileId, ProvenanceSource source, long now)
     {
-        // Lyrics and credits: every file that is imported from now on, by whatever import path. What the scanner finds in the
-        // collection folder is not an import (the first scan of an old collection finds everything).
-        if (source != ProvenanceSource.LocalScan)
-        {
-            c.Execute(
-                "INSERT OR IGNORE INTO enrichment_step (file_id, lyrics_step, credits_step, created_at, updated_at) VALUES (@f, 'pending', 'pending', @now, @now)",
-                ("@f", fileId), ("@now", now));
-        }
+        // Lyrics and credits: every file that is imported from now on, by whatever import path. What the scanner finds in the collection
+        // folder is not an import (the first scan of an old collection finds everything): only its lyrics are looked for.
+        c.Execute(
+            "INSERT OR IGNORE INTO enrichment_step (file_id, lyrics_step, credits_step, created_at, updated_at) VALUES (@f, 'pending', @credits, @now, @now)",
+            ("@f", fileId), ("@credits", source == ProvenanceSource.LocalScan ? "off" : "pending"), ("@now", now));
 
         // Identification in MusicBrainz, which rewrites tags: only what a download, «Поделиться» or Inbox brought.
         if (source is not (ProvenanceSource.Download or ProvenanceSource.Share or ProvenanceSource.Inbox))
@@ -349,8 +347,7 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     {
         var now = time.GetUtcNow().ToUnixTimeMilliseconds();
 
-        // A file without a row (imported before this version, or found by the scanner) gets none: only the owner asks for its
-        // lyrics and credits.
+        // A file without a row (indexed before the steps were there) gets none here: RequeueLyricsAsync adds its lyrics step.
         return writer.ExecuteAsync(c => c.Execute(
             $"UPDATE enrichment_step SET {column} = @s, updated_at = @now WHERE file_id = @f",
             ("@s", EnrichmentSteps.Name(step)), ("@now", now), ("@f", fileId)));
@@ -358,26 +355,37 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
 
     /// <summary>
     /// Queues the lyrics step of the files whose wait is over: a recording that has no outcome yet (its tags gave it another
-    /// recording, the text of a tag is gone), «текста нет» whose recheck period passed, and «сервис недоступен» whose pause passed.
+    /// recording, the text of a tag is gone), «текста нет» whose recheck period passed, and «сервис недоступен» whose pause passed. A file
+    /// without steps (imported before 0023, found by the scanner, restored from a backup) gets the lyrics step alone.
     /// </summary>
     /// <param name="all">
     /// <see langword="true"/> to queue every file that waits (LRCLIB was switched on); otherwise only those whose time has come.
     /// </param>
+    /// <param name="withYouTube">
+    /// Whether YouTube Music can be asked: then «текста нет» of LRCLIB alone is not waited for, the track is asked about once more.
+    /// </param>
     /// <returns>
     /// How many files were queued.
     /// </returns>
-    public Task<int> RequeueLyricsAsync(bool all = false)
+    public Task<int> RequeueLyricsAsync(bool all = false, bool withYouTube = false)
     {
         var now = time.GetUtcNow().ToUnixTimeMilliseconds();
         return writer.ExecuteAsync(c => c.Execute(
+            """
+            INSERT INTO enrichment_step (file_id, lyrics_step, credits_step, created_at, updated_at)
+            SELECT f.id, 'pending', 'off', @now, @now FROM file f
+            WHERE f.publish_state = 'published' AND NOT EXISTS (SELECT 1 FROM enrichment_step s WHERE s.file_id = f.id)
+                AND EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = f.id AND t.state <> 'deleted')
+            """,
+            ("@now", now)) + c.Execute(
             $"""
             UPDATE enrichment_step SET lyrics_step = 'pending', updated_at = @now
-            WHERE lyrics_step IN ('waiting', 'done') AND ({(all ? "lyrics_step = 'waiting' OR " : string.Empty)}NOT EXISTS (
-                    SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN lyrics l ON l.recording_id = t.recording_id
-                    WHERE tf.file_id = enrichment_step.file_id)
-                OR EXISTS (
-                    SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN lyrics l ON l.recording_id = t.recording_id
-                    WHERE tf.file_id = enrichment_step.file_id AND l.outcome IN ('none', 'unavailable') AND coalesce(l.retry_at, 0) <= @now))
+            WHERE lyrics_step IN ('waiting', 'done') AND ({(all ? "lyrics_step = 'waiting' OR " : string.Empty)}EXISTS (
+                    SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id LEFT JOIN lyrics l ON l.recording_id = t.recording_id
+                    WHERE tf.file_id = enrichment_step.file_id AND t.state <> 'deleted' AND (l.recording_id IS NULL
+                        OR l.outcome IN ('none', 'unavailable') AND coalesce(l.retry_at, 0) <= @now
+                        OR l.outcome <> 'unavailable' AND lyrics_step = 'waiting'
+                        {(withYouTube ? "OR l.outcome = 'none' AND coalesce(l.query, '') NOT LIKE '%" + LyricsFinder.AskedYouTube + "%'" : string.Empty)})))
                 AND EXISTS (SELECT 1 FROM track_file tf WHERE tf.file_id = enrichment_step.file_id)
             """,
             ("@now", now)));

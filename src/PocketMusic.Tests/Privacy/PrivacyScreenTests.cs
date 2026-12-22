@@ -289,7 +289,7 @@ public sealed class PrivacyScreenTests
             Assert.That(services.IsEnabled(OutboundProvider.CoverArtArchive), Is.True);
             Assert.That(AutomationProperties.GetName(music.FocusTarget), Does.Contain("выключен"));
             var lrclib = switches.Single(row => row.Name == "LrclibSwitch");
-            Assert.That(AutomationProperties.GetName(lrclib.FocusTarget), Does.StartWith("LRCLIB").And.Contain("для поиска текста"));
+            Assert.That(AutomationProperties.GetName(lrclib.FocusTarget), Does.StartWith("LRCLIB").And.Contain("треков без текста"));
             ((Button)lrclib.FocusTarget).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.That(new ExternalServices(settings).IsEnabled(OutboundProvider.Lrclib), Is.False, "the LRCLIB switch is its own");
             Assert.That(services.IsEnabled(OutboundProvider.CoverArtArchive), Is.True);

@@ -72,7 +72,7 @@ public static class LrclibParser
     /// <returns>
     /// The answer for the track.
     /// </returns>
-    public static LrclibAnswer Evaluate(LrclibRecord record, LyricsQuery query, TimeSpan tolerance)
+    public static LyricsAnswer Evaluate(LrclibRecord record, LyricsQuery query, TimeSpan tolerance)
     {
         var synced = Clean(record.SyncedLyrics);
         var plain = Clean(record.PlainLyrics);
@@ -85,16 +85,16 @@ public static class LrclibParser
 
         if (synced is null && plain is null)
         {
-            return record.Instrumental ? LrclibAnswer.Instrumental : LrclibAnswer.None;
+            return record.Instrumental ? LyricsAnswer.Instrumental : LyricsAnswer.None;
         }
 
         if (synced is not null && Fits(record, query, tolerance))
         {
-            return new LrclibAnswer(LrclibAnswerKind.Synced, plain, synced);
+            return new LyricsAnswer(LyricsAnswerKind.Synced, plain, synced);
         }
 
         // The timings do not fit this file: only the plain text LRCLIB gave is kept, when it gave one.
-        return plain is null ? LrclibAnswer.None : new LrclibAnswer(LrclibAnswerKind.Plain, plain);
+        return plain is null ? LyricsAnswer.None : new LyricsAnswer(LyricsAnswerKind.Plain, plain);
     }
 
     /// <summary>
@@ -111,9 +111,9 @@ public static class LrclibParser
     /// How far the durations may be apart for the synchronized text.
     /// </param>
     /// <returns>
-    /// The answer for the track; <see cref="LrclibAnswer.None"/> when no record is the track.
+    /// The answer for the track; <see cref="LyricsAnswer.None"/> when no record is the track.
     /// </returns>
-    public static LrclibAnswer Choose(IReadOnlyList<LrclibRecord> records, LyricsQuery query, TimeSpan tolerance)
+    public static LyricsAnswer Choose(IReadOnlyList<LrclibRecord> records, LyricsQuery query, TimeSpan tolerance)
     {
         var title = NameNormalizer.Normalize(query.Title);
         var artist = NameNormalizer.Normalize(query.Artist);
@@ -122,18 +122,18 @@ public static class LrclibParser
             .Select((record, index) => (Answer: Evaluate(record, query, tolerance), Fits: Fits(record, query, tolerance), Distance: Distance(record, query), index))
             // The tolerance of the duration is about timings, which an instrumental has none of: a record marked as instrumental
             // speaks for the track on another master too, but only when no record of the same title and artist has words.
-            .Where(c => c.Answer.Kind != LrclibAnswerKind.None)
+            .Where(c => c.Answer.Kind != LyricsAnswerKind.None)
             .OrderBy(c => c.Answer.Kind switch
             {
-                LrclibAnswerKind.Synced => 0,
-                LrclibAnswerKind.Instrumental when c.Fits => 1,
-                LrclibAnswerKind.Plain => 2,
+                LyricsAnswerKind.Synced => 0,
+                LyricsAnswerKind.Instrumental when c.Fits => 1,
+                LyricsAnswerKind.Plain => 2,
                 _ => 3,
             })
             .ThenBy(c => c.Distance)
             .ThenBy(c => c.index)
             .FirstOrDefault();
-        return best.Answer ?? LrclibAnswer.None;
+        return best.Answer ?? LyricsAnswer.None;
     }
 
     private static bool Fits(LrclibRecord record, LyricsQuery query, TimeSpan tolerance) =>

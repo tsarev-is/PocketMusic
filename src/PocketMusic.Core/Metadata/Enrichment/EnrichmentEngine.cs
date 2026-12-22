@@ -177,7 +177,7 @@ public sealed class EnrichmentEngine
     {
         if (_lyrics is not null && _services.IsEnabled(OutboundProvider.Lrclib))
         {
-            await _store.RequeueLyricsAsync().ConfigureAwait(false);
+            await QueueLyricsAsync().ConfigureAwait(false);
         }
 
         if (_credits is not null)
@@ -185,6 +185,27 @@ public sealed class EnrichmentEngine
             var reachable = _services.IsEnabled(OutboundProvider.MusicBrainz) && _time.GetUtcNow() >= await _store.GetRetryAfterAsync().ConfigureAwait(false);
             await _store.RequeueCreditsAsync(waiting: reachable).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Queues the lyrics step of the files whose time has come, of those that never had one, and of those YouTube Music was not asked about.
+    /// </summary>
+    /// <param name="all">
+    /// <see langword="true"/> to queue every file that waits (a service was switched on).
+    /// </param>
+    /// <returns>
+    /// How many files were queued.
+    /// </returns>
+    public Task<int> QueueLyricsAsync(bool all = false)
+    {
+        if (!all && _lyrics?.PausedUntil is { } until)
+        {
+            // While LRCLIB does not answer the files stay where they are, and are queued when its pause is over.
+            RetryScheduled?.Invoke(this, until);
+            return Task.FromResult(0);
+        }
+
+        return _store.RequeueLyricsAsync(all, _lyrics?.AsksYouTube == true);
     }
 
     /// <summary>
@@ -208,7 +229,7 @@ public sealed class EnrichmentEngine
     }
 
     /// <summary>
-    /// The lyrics step of a file: the tags first, then LRCLIB. The file waits when LRCLIB is switched off or did not answer.
+    /// The lyrics step of a file: the tags first, then the services. The file waits when LRCLIB is switched off or a service did not answer.
     /// </summary>
     private async Task LyricsStepAsync(long fileId, CancellationToken cancellationToken)
     {
@@ -233,7 +254,7 @@ public sealed class EnrichmentEngine
             {
                 RetryScheduled?.Invoke(this, at);
             }
-            else if (!result.IsDone && _services.IsEnabled(OutboundProvider.Lrclib) && await _store.RequeueLyricsAsync(all: true).ConfigureAwait(false) > 0)
+            else if (!result.IsDone && _services.IsEnabled(OutboundProvider.Lrclib) && await QueueLyricsAsync(all: true).ConfigureAwait(false) > 0)
             {
                 // LRCLIB was switched on while the step ran and the queueing after the switch has passed already.
                 Requeued?.Invoke(this, EventArgs.Empty);

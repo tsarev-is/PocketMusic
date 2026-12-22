@@ -61,9 +61,14 @@ public sealed record MetadataTuning
     public long MaxCoverBytes { get; init; } = 16L * 1024 * 1024;
 
     /// <summary>
-    /// Gets the least time between two requests to LRCLIB (2 requests per second).
+    /// Gets the least time between two requests to a service of lyrics. LRCLIB allows an app that names itself about 90 requests a minute.
     /// </summary>
-    public TimeSpan LyricsRequestInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+    public TimeSpan LyricsRequestInterval { get; init; } = TimeSpan.FromMilliseconds(700);
+
+    /// <summary>
+    /// Gets the longest pause LRCLIB may ask for that is waited out at once; after a longer one the track is asked about later.
+    /// </summary>
+    public TimeSpan LyricsLongestWait { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Gets how long one request to LRCLIB may take.

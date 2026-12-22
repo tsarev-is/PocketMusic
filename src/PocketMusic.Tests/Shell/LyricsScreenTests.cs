@@ -181,10 +181,10 @@ public sealed class LyricsScreenTests
     }
 
     [AvaloniaTest]
-    [TestCase(LyricsFindResult.NotFound, "LyricsNotFound", "Текст не найден в LRCLIB", null)]
+    [TestCase(LyricsFindResult.NotFound, "LyricsNotFound", "Текст не найден", null)]
     [TestCase(LyricsFindResult.Instrumental, "LyricsInstrumental", "Инструментальный трек", null)]
     [TestCase(LyricsFindResult.Offline, "LyricsOffline", "Нет сети", "Повторить")]
-    [TestCase(LyricsFindResult.Unavailable, "LyricsUnavailable", "LRCLIB недоступен", "Повторить")]
+    [TestCase(LyricsFindResult.Unavailable, "LyricsUnavailable", "Сервис текстов недоступен", "Повторить")]
     [TestCase(LyricsFindResult.Disabled, "LyricsDisabled", "Поиск текстов выключен в настройках", "Включить")]
     public async Task TheOutcomesOfTheSearch_AreToldApart(LyricsFindResult result, string state, string title, string? action)
     {

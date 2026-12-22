@@ -18,4 +18,9 @@ public sealed class MetadataUnavailableException : Exception
         : base(message, inner)
     {
     }
+
+    /// <summary>
+    /// Gets the pause the service asked for, when it told one that is too long to be waited out.
+    /// </summary>
+    public TimeSpan? RetryAfter { get; init; }
 }

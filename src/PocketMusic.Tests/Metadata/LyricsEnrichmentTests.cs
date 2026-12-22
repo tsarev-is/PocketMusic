@@ -42,7 +42,7 @@ public sealed class LyricsEnrichmentTests
     private string Lrclib(string name, string path) =>
         LrclibClientTests.Answer(name).Replace("285.0", (_rig.DurationOf(path) / 1000.0).ToString("0.0##", CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
-    private string StepOf(long fileId) => _rig.Library.Read(c => c.Scalar<string>("SELECT lyrics_step FROM enrichment_step WHERE file_id = @f", ("@f", fileId))) ?? "off";
+    private string StepOf(long fileId, string column = "lyrics_step") => _rig.Library.Read(c => c.Scalar<string>($"SELECT {column} FROM enrichment_step WHERE file_id = @f", ("@f", fileId))) ?? "off";
 
     private static void WriteLyrics(string path, string text)
     {
@@ -234,9 +234,9 @@ public sealed class LyricsEnrichmentTests
     // The old collection and the player
 
     [Test]
-    public async Task TheOldCollection_IsNotAskedAbout_UntilTheOwnerSaysSo()
+    public async Task TheOldCollection_GetsItsLyrics_ButItsTagsAndCreditsAreLeftAlone()
     {
-        // Imported by M2, before this version: the row is there, its lyrics step is off. Found by the scanner: no row at all.
+        // Imported by M2, before 0023, and found by the scanner: no steps at all.
         var old = await ImportAsync("Старая");
         await _rig.Library.Writer.ExecuteAsync(c => { c.Execute("UPDATE enrichment_item SET outcome = 'not_found'"); c.Execute("DELETE FROM enrichment_step"); });
         var scanned = await ImportAsync("Из сканера", source: ProvenanceSource.LocalScan);
@@ -251,14 +251,13 @@ public sealed class LyricsEnrichmentTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(_rig.Network.Requests, Is.Empty, "nothing is asked for the tracks imported before this version");
-            Assert.That(_rig.Scheduler.Scheduled, Is.Empty, "and no portion is scheduled for them");
-            Assert.That(StepOf(old.FileId), Is.EqualTo("off"));
+            Assert.That(_rig.Network.LrclibCalls, Is.EqualTo(2), "each is asked about once");
+            Assert.That(_rig.Network.Requests, Has.Count.EqualTo(2), "MusicBrainz is not asked: it rewrites tags");
+            Assert.That(_rig.Scheduler.Scheduled, Is.Not.Empty);
+            Assert.That(StepOf(old.FileId), Is.EqualTo("done"));
+            Assert.That(StepOf(scanned.FileId), Is.EqualTo("done"));
             Assert.That(_rig.Library.Count("SELECT count(*) FROM enrichment_item WHERE file_id = " + scanned.FileId.ToString(CultureInfo.InvariantCulture)), Is.Zero);
         });
-
-        Assert.That(await _rig.Lyrics.FindAsync(scanned.TrackId), Is.EqualTo(LyricsFindResult.Found), "«Найти текст» asks for any track");
-        Assert.That(_rig.Network.LrclibCalls, Is.EqualTo(1));
     }
 
     [Test]
@@ -288,7 +287,7 @@ public sealed class LyricsEnrichmentTests
             {
                 Assert.That(rows, Is.EqualTo(new[] { (1L, "plain", "слова", (string?)null, "tag", 5L), (2L, "synced", null, "[00:01.00]слова", "tag", 6L) }));
                 Assert.That(connection.Scalar<long>("SELECT count(*) FROM enrichment_step"), Is.Zero,
-                    "a track imported before this version has no steps: it is asked about only by the owner");
+                    "a track imported before this version gets its lyrics step with the first portion");
                 Assert.That(Core.DataSafety.TableClasses.Classify("enrichment_step"), Is.EqualTo(Core.DataSafety.TableClass.Excluded));
                 Assert.That(Core.DataSafety.TableClasses.FindUnclassified(connection), Is.Empty);
                 Assert.That(() => connection.Execute("INSERT INTO lyrics (recording_id, source, fetched_at, outcome) VALUES (1, 'lrclib', 1, 'maybe')"), Throws.InstanceOf<SqliteException>());
@@ -390,14 +389,16 @@ public sealed class LyricsEnrichmentTests
     }
 
     [Test]
-    public async Task WhatTheScannerFinds_IsNotAnImport_AndGetsNoSteps()
+    public async Task WhatTheScannerFinds_IsNotAnImport_AndGetsOnlyItsLyrics()
     {
         var (fileId, _, _) = await ImportAsync(source: ProvenanceSource.LocalScan);
+        Assert.That((StepOf(fileId), StepOf(fileId, "credits_step")), Is.EqualTo(("pending", "off")));
 
         await _rig.RunPortionAsync();
 
-        Assert.That(StepOf(fileId), Is.EqualTo("off"));
-        Assert.That(_rig.Network.Requests, Is.Empty);
+        Assert.That(StepOf(fileId), Is.EqualTo("done"));
+        Assert.That(_rig.Network.Requests, Is.Not.Empty);
+        Assert.That(_rig.Network.Requests.Select(r => r.IsLrclib), Is.All.True);
     }
 
     // Embedded lyrics at import
