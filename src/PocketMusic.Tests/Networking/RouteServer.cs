@@ -97,6 +97,11 @@ internal sealed class RouteServer : IDisposable
     public Func<RouteRequest, (int Status, string Body)> Answer { get; set; } = request => (200, request.Host);
 
     /// <summary>
+    /// The <c>Content-Range</c> header of the answers with the status 206.
+    /// </summary>
+    public string? ContentRange { get; set; }
+
+    /// <summary>
     /// What an answer waits for after its request has been read.
     /// </summary>
     public Task Held { get; set; } = Task.CompletedTask;
@@ -197,7 +202,7 @@ internal sealed class RouteServer : IDisposable
         var (status, text) = Answer(request);
         if (status == 0)
             return false;
-        var location = status is >= 300 and < 400 ? $"Location: {text}\r\n" : "";
+        var location = status is >= 300 and < 400 ? $"Location: {text}\r\n" : status == 206 && ContentRange is { } range ? $"Content-Range: {range}\r\n" : "";
         var connection = KeepAlive ? "keep-alive" : "close";
         await tls.WriteAsync(Encoding.Latin1.GetBytes(
             $"HTTP/1.1 {status} Status\r\n{location}Content-Length: {text.Length}\r\nConnection: {connection}\r\n\r\n{text}"), _stop.Token);

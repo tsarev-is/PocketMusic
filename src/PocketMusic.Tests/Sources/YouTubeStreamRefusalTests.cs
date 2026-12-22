@@ -206,6 +206,23 @@ public sealed class YouTubeStreamRefusalTests
         Assert.That(await MediaLine(), Is.EqualTo(new[] { true }));
     }
 
+    // Nobody waits for the ready stock, and its V8 works with the little processor of an app in the background.
+    [Test]
+    public async Task OnlyARequestWithMinutesGivesV8MoreTime()
+    {
+        var given = new List<bool>();
+        _runtime.Starting = () => given.Add(ChallengeSolving.Current!.Patient);
+        _web.Route(MediaServers, _ => new HttpResponseMessage(HttpStatusCode.PartialContent));
+
+        foreach (var patient in new[] { true, false })
+        {
+            var intent = OutboundIntent.NetworkTrack("YouTubeMusic:x", wifiOnly: false, Guid.NewGuid(), patient: patient);
+            await _resolver.ResolveAsync(Copy(), intent, YouTubeStreamResolver.FormatSelector, CancellationToken.None);
+        }
+
+        Assert.That(given, Is.EqualTo(new[] { true, false }));
+    }
+
     // The engine learns that V8 was right only from the address: an extraction it solved counts once the address answered.
     [Test]
     public async Task AnAddressFromAV8AnswerThatAnswersCountsForV8()

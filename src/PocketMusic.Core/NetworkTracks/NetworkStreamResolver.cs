@@ -80,6 +80,9 @@ public sealed class NetworkStreamResolver : IDisposable
     /// </summary>
     internal static readonly TimeSpan Ahead = TimeSpan.FromSeconds(40);
 
+    // The first address of the stock has two minutes; one that renews an address while the bytes come has the time of the player.
+    private static readonly TimeSpan Unhurried = TimeSpan.FromSeconds(100);
+
     // An address that ends in the middle of a track is of no use.
     private static readonly TimeSpan Margin = TimeSpan.FromMinutes(5);
 
@@ -469,7 +472,7 @@ public sealed class NetworkStreamResolver : IDisposable
     private Ask Start(string id, bool interactive, TimeSpan? most = null, bool background = false)
     {
         var allowed = _allowed.Token;
-        var ask = new Ask(interactive, background, new CancellationTokenSource(most ?? Ahead, _clock));
+        var ask = new Ask(interactive, background, new CancellationTokenSource(most ?? Ahead, _clock)) { Patient = background && most >= Unhurried };
         ask.Task = Task.Run(() => AskAsync(id, allowed, ask, interactive));
         _asking[id] = ask;
         _ = ask.Task.ContinueWith(_ =>
@@ -607,7 +610,7 @@ public sealed class NetworkStreamResolver : IDisposable
             }
 
             return OutboundIntent.NetworkTrack(id, _wifiOnly(), run.Id, interactive, _timeline is { } timeline ? stage => timeline.Mark(id, stage) : null,
-                () => ask.Extracting = true);
+                () => ask.Extracting = true, ask.Background && !Background.OwnerRun.IsAsked, ask.Patient);
         }
     }
 
@@ -623,6 +626,9 @@ public sealed class NetworkStreamResolver : IDisposable
 
         // A request of the stock: it gives way to a request of the owner instead of being taken over.
         internal bool Background { get; } = background;
+
+        // It has the time for a slow V8 and for QuickJS after it.
+        internal bool Patient { get; init; }
 
         // Ends the request: it gave way to the owner or nobody waits for it.
         internal CancellationTokenSource Stop { get; } = new();

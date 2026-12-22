@@ -95,6 +95,7 @@ public sealed class NetworkStreamTests
         await _streams.GetAsync(Second);
 
         Assert.That(_source.Interactive, Is.EqualTo(new[] { false, true }), "the next track waits; the one the player asks for does not");
+        Assert.That(_source.ForStock, Is.EqualTo(new[] { false, false }));
     }
 
     [Test]
@@ -112,7 +113,20 @@ public sealed class NetworkStreamTests
         var stream = await pressed;
         Assert.That(await ahead, Is.True, "the stock gets the address of the press");
         Assert.That(_source.Interactive, Is.EqualTo(new[] { false, true }), "the press does not wait behind the background request");
+        Assert.That(_source.ForStock, Is.EqualTo(new[] { true, false }));
         Assert.That(stream.Url, Does.Contain("n=2"));
+    }
+
+    [Test]
+    public async Task OnlyTheStockOfTheScheduleTakesTheExtractorOfTheOwnerAndOnlyWithMinutesItWaitsForASlowV8()
+    {
+        await _streams.FindAheadAsync(First, TimeSpan.FromMinutes(2), CancellationToken.None);
+        await _streams.AheadAsync(Second, refused: null, TimeSpan.FromSeconds(30), CancellationToken.None);
+        using (PocketMusic.Core.Background.OwnerRun.Begin())
+            await _streams.AheadAsync(First, (await _streams.GetAsync(First)).Url, TimeSpan.FromMinutes(2), CancellationToken.None);
+
+        Assert.That(_source.ForStock, Is.EqualTo(new[] { true, true, false }), "a run the owner started goes on beside the open app");
+        Assert.That(_source.Patient, Is.EqualTo(new[] { true, false, true }), "an address renewed while the bytes come has the time of the player");
     }
 
     [Test]
@@ -547,6 +561,10 @@ public sealed class NetworkStreamTests
 
         internal List<bool> Interactive { get; } = [];
 
+        internal List<bool> ForStock { get; } = [];
+
+        internal List<bool> Patient { get; } = [];
+
         internal string? Origin { get; set; }
 
         internal TaskCompletionSource? Gate { get; set; }
@@ -584,6 +602,8 @@ public sealed class NetworkStreamTests
             Asked.Add(copy.Ref);
             Selectors.Add(selector);
             Interactive.Add(intent.Interactive);
+            ForStock.Add(intent.ForStock);
+            Patient.Add(intent.Patient);
             // Kept for the whole test: an ending that runs on before this callback would take it away with the registration.
             token.Register(() => Stopped.TrySetResult());
             if (Probe is { } probe)

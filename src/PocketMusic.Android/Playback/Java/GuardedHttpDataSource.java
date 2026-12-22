@@ -28,6 +28,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class GuardedHttpDataSource extends BaseDataSource {
     private static final int MAX_REDIRECTS = 5;
     private static final int TIMEOUT_MS = 8000;
+
+    // The media servers of YouTube give a request without a range hardly faster than the track plays, about 32 KB/s; the same file asked for
+    // with one, also from its first byte, comes at the full speed of the network.
+    private static final String MEDIA_NODES = ".googlevideo.com";
     private static final ScheduledThreadPoolExecutor LIMITS = limits();
 
     private final StreamPolicy policy;
@@ -44,6 +48,9 @@ final class GuardedHttpDataSource extends BaseDataSource {
     private long bytesToRead;
     private long bytesRead;
     private boolean opened;
+    // The range of the whole file was asked for by itself, and a server that gave only a part of the file for it is asked without one.
+    private boolean wholeAsked;
+    private boolean rangeRefused;
 
     GuardedHttpDataSource(StreamPolicy policy, Map<String, String> headers) {
         this(policy, headers, false, null);
@@ -141,7 +148,7 @@ final class GuardedHttpDataSource extends BaseDataSource {
             }
             route.failed(url);
         }
-        HttpURLConnection ordinary = prepare((HttpURLConnection) url.openConnection(), dataSpec);
+        HttpURLConnection ordinary = prepare((HttpURLConnection) url.openConnection(), url, dataSpec);
         if (route == null) {
             ordinary.connect();
             return ordinary;
@@ -169,7 +176,7 @@ final class GuardedHttpDataSource extends BaseDataSource {
         } catch (IOException e) {
             return null;
         }
-        prepare(routed, dataSpec);
+        prepare(routed, url, dataSpec);
         long began = System.nanoTime();
         // The timeouts of the connection are for each address and each read, so the time of the whole is watched from outside.
         // Until the platform has begun to connect there is nothing to end, so a connection out of time is ended again until it is.
@@ -223,7 +230,14 @@ final class GuardedHttpDataSource extends BaseDataSource {
         }
     }
 
-    private HttpURLConnection prepare(HttpURLConnection current, DataSpec dataSpec) throws IOException {
+    // «bytes 0-99/100»: the answer to the range from the first byte holds every byte of the file.
+    private static boolean isWhole(HttpURLConnection current) {
+        String range = current.getHeaderField("Content-Range");
+        long length = current.getContentLengthLong();
+        return range != null && length > 0 && range.trim().equals("bytes 0-" + (length - 1) + "/" + length);
+    }
+
+    private HttpURLConnection prepare(HttpURLConnection current, URL url, DataSpec dataSpec) throws IOException {
         register(current);
         current.setInstanceFollowRedirects(false);
         int timeout = timeout();
@@ -236,6 +250,11 @@ final class GuardedHttpDataSource extends BaseDataSource {
         }
         current.setRequestProperty("Accept-Encoding", "identity");
         String range = range(dataSpec.position, dataSpec.length);
+        wholeAsked = false;
+        if (range == null && !rangeRefused && url.getHost().endsWith(MEDIA_NODES)) {
+            range = "bytes=0-";
+            wholeAsked = true;
+        }
         if (range != null) {
             current.setRequestProperty("Range", range);
         }
@@ -268,6 +287,7 @@ final class GuardedHttpDataSource extends BaseDataSource {
         this.dataSpec = dataSpec;
         bytesRead = 0;
         bytesToRead = C.LENGTH_UNSET;
+        rangeRefused = false;
         transferInitializing(dataSpec);
         URL url = parse(null, dataSpec.uri.toString());
         boolean redirect = false;
@@ -294,6 +314,16 @@ final class GuardedHttpDataSource extends BaseDataSource {
                 }
                 url = parse(url, location);
                 redirect = true;
+                continue;
+            }
+            if (code == HttpURLConnection.HTTP_PARTIAL && (wholeAsked || rangeRefused) && !isWhole(current)) {
+                // A part would pass for the whole file: the length of the answer is the length the cache keeps.
+                current.disconnect();
+                if (rangeRefused) {
+                    throw new HttpDataSource.HttpDataSourceException("The server gives only a part of the file.", dataSpec,
+                            PlaybackException.ERROR_CODE_IO_UNSPECIFIED, HttpDataSource.HttpDataSourceException.TYPE_OPEN);
+                }
+                rangeRefused = true;
                 continue;
             }
             break;

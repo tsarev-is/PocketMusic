@@ -216,6 +216,23 @@ public sealed class ScriptEngineTests
             "QuickJS still fits into the time playback waits for the first address");
     }
 
+    // In the background V8 needs longer than a press of the owner may wait: a program given up there costs a minute of QuickJS.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AProgramNobodyWaitsForHasThirtySecondsAlsoInARunningSandbox(bool runs)
+    {
+        if (runs)
+            await _engine.RunAsync("p", CancellationToken.None);
+        _evaluate = (_, token) => Stall(token);
+        var running = _engine.RunAsync("for (;;) {}", CancellationToken.None, patient: true);
+
+        _clock.Advance(SandboxScriptEngine.PatientBudget - TimeSpan.FromMilliseconds(1));
+        Assert.That(running.IsCompleted, Is.False);
+        _clock.Advance(TimeSpan.FromMilliseconds(1));
+
+        Assert.ThrowsAsync<TimeoutException>(() => running);
+    }
+
     [Test]
     public async Task AProgramThatDoesNotHearTheDeadlineIsLeftBehind()
     {
@@ -394,6 +411,26 @@ public sealed class ScriptEngineTests
             "{\"type\":\"result\",\"input\":{\"n\":[\"a\\\"b\"]}}\nseen undefined",
             "{\"type\":\"result\",\"input\":{\"n\":[\"a\\\"b\"]}}\nseen undefined",
         }), "the second program in the same isolate declares its names again");
+    }
+
+    // The solver of yt-dlp clones the nodes of the player it takes apart, and an isolate has no function for that. A program in strict mode, or code
+    // it makes with Function, does not see what the program declares in a block of its own.
+    [Test]
+    public async Task TheIsolateHasStructuredClone_ForAllTheCodeOfAProgram()
+    {
+        const string program = """
+            (function () {
+            'use strict';
+            if (typeof structuredClone !== 'function') { function structuredClone() { return { a: [0] }; } }
+            var node = { a: [1] }, copy = structuredClone(node);
+            console.log(copy.a[0], copy !== node && copy.a !== node.a, Function('return structuredClone({ a: [2] }).a[0]')());
+            })();
+            """;
+        var script = ScriptProgram.ReturningOutput(program);
+
+        var results = await RunInV8Async(script, script);
+
+        Assert.That(results, Is.EqualTo(new[] { "1 true 2", "1 true 2" }));
     }
 
     // The programs yt-dlp wrote for a real player of YouTube, with the answers QuickJS printed for them. The player is YouTube's code, so the

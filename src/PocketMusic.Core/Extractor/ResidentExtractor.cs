@@ -442,7 +442,7 @@ internal sealed class ResidentExtractor : IDisposable
             string program;
             using (var json = JsonDocument.Parse(line.AsMemory(2)))
                 program = json.RootElement.GetString() ?? throw new JsonException("The program is not a string.");
-            answer = Answer("output", await scripts.RunAsync(program, command.Abort.Token).ConfigureAwait(false));
+            answer = Answer("output", await scripts.RunAsync(program, command.Abort.Token, command.Solving?.Patient == true).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (command.Abort.IsCancellationRequested)
         {

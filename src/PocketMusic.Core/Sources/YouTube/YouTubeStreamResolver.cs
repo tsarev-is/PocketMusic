@@ -180,7 +180,7 @@ public sealed class YouTubeStreamResolver(IExtractorRuntime runtime, IAppDirecto
         }
 
         // The extractions below learn how to solve their JavaScript challenges here, and tell whether V8 solved them.
-        var solving = new ChallengeSolving();
+        var solving = new ChallengeSolving { Patient = intent.Patient };
         ChallengeSolving.Current = solving;
         var checks = new Checks();
         try

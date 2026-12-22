@@ -81,10 +81,22 @@ public sealed class OutboundIntent
     internal bool Interactive { get; init; }
 
     /// <summary>
+    /// Whether the request finds the address of a track for the ready stock by its schedule. Nothing plays then and the app is not on the
+    /// screen, so its extraction may take the resident extractor, whose V8 solves in seconds what costs QuickJS a minute in the background; the
+    /// owner who comes back ends the stock and finds the extractor free. A run the owner started goes on beside an open app and leaves it alone.
+    /// </summary>
+    internal bool ForStock { get; init; }
+
+    /// <summary>
+    /// Whether the request has minutes: V8 may take longer, and QuickJS still has its time after it.
+    /// </summary>
+    internal bool Patient { get; init; }
+
+    /// <summary>
     /// Whether the request belongs to work without a press of the owner: automatic work, paced work or work that waits while music plays.
     /// Its requests wait while an interactive request of the same source runs.
     /// </summary>
-    internal bool IsBackground => !Interactive && (Automatic || IsPaced || MayDispatch is not null || CurrentAutomatic is not null);
+    internal bool IsBackground => !Interactive && (Automatic || ForStock || IsPaced || MayDispatch is not null || CurrentAutomatic is not null);
 
     /// <summary>
     /// Hears the stages of the requests for the measurement of the start of a network track: the turn and the start of the extraction.
@@ -367,10 +379,12 @@ public sealed class OutboundIntent
     // journal; the line keeps the ID of the track and nothing else.
     // A request the player waits for goes first in the queue of the source; the stages of a start are heard by its measurement.
     internal static OutboundIntent NetworkTrack(string id, bool wifiOnly, Guid run, bool interactive = false, Action<NetworkTracks.NetworkStartStage>? timeline = null,
-        Action? launched = null) =>
+        Action? launched = null, bool forStock = false, bool patient = false) =>
         new(OutboundOperation.NetworkTrackStream, wifiOnly)
         {
             Subject = id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..], RunId = run, Interactive = interactive, Timeline = timeline, Launched = launched,
+            ForStock = forStock,
+            Patient = patient,
         };
 
     /// <summary>

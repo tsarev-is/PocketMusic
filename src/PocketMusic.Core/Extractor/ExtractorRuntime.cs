@@ -227,7 +227,7 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
                             {
                                 _boundary.CheckPreferences(operation, provider);
                                 operation.Timeline?.Invoke(NetworkTracks.NetworkStartStage.Extract);
-                            }, resident: operation.Interactive, started: operation.Launched).ConfigureAwait(false);
+                            }, resident: operation.Interactive || operation.ForStock, started: operation.Launched).ConfigureAwait(false);
                     },
                     result => result == 0, stop.Token,
                     ownerCancellation: cancellationToken, serviceRevocation: serviceLifetime).ConfigureAwait(false);

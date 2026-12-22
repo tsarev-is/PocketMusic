@@ -29,6 +29,11 @@ internal sealed class ChallengeSolving
     public bool WithoutV8 { get; init; }
 
     /// <summary>
+    /// Whether nobody waits for the extractions: V8 gets <see cref="SandboxScriptEngine.PatientBudget"/> for a program.
+    /// </summary>
+    public bool Patient { get; init; }
+
+    /// <summary>
     /// Whether yt-dlp took a result of V8 for an extraction.
     /// </summary>
     public bool SolvedByV8

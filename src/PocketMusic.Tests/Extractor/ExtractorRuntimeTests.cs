@@ -213,6 +213,19 @@ public sealed class ExtractorRuntimeTests
     }
 
     [Test]
+    public async Task TheReadyStockUsesTheResidentExtractorAndTheNextTrackOfThePlayerDoesNot()
+    {
+        var runtime = CreateRuntime();
+        foreach (var stock in new[] { true, false })
+        {
+            var intent = OutboundIntent.NetworkTrack("YouTubeMusic:x", wifiOnly: false, Guid.NewGuid(), forStock: stock);
+            await foreach (var _ in runtime.RunAsync(intent, OutboundProvider.YouTubeMusic, ["--simulate"], _root, BundledId)) { }
+        }
+
+        Assert.That(_host.Resident, Is.EqualTo(new[] { true, false }), "a press of the owner finds the resident extractor free while music plays");
+    }
+
+    [Test]
     public async Task AnInteractiveExtractionTakesTheNextTurnWhileBackgroundOnesWaitAndNoneIsLost()
     {
         // The night fills the pool: one extraction runs, the next ones wait for their pace.

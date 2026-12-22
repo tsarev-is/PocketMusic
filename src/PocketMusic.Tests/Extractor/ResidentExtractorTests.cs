@@ -348,6 +348,25 @@ public sealed class ResidentExtractorTests
         Assert.That(_processes[0].Answers, Is.Empty, "the process has ended with its command");
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TheEngineHearsWhetherSomebodyWaitsForTheResolution(bool patient)
+    {
+        var engine = new FakeEngine();
+        using var resident = Resident(engine);
+        ChallengeSolving.Current = new ChallengeSolving { Patient = patient };
+        Hold = true;
+        var running = resident.TryRunAsync(Version, ["x"], Staging("one"), _ => { }, CancellationToken.None);
+        await WaitUntil(() => _processes.Count == 1 && _processes[0].Commands.Count == 1);
+
+        _processes[0].Say("J\t\"p\"");
+        await WaitUntil(() => !engine.Patient.IsEmpty);
+        _processes[0].Answer(0);
+        await running;
+
+        Assert.That(engine.Patient, Is.EqualTo(new[] { patient }));
+    }
+
     // For an extraction a resolution waits for, the address decides whether V8 was right: the verdict waits for it, and comes once.
     [Test]
     public async Task ABatchOfV8ThatYtDlpTookIsToldToTheResolutionWhichGivesTheVerdictOnV8Once()
@@ -1009,9 +1028,12 @@ public sealed class ResidentExtractorTests
 
         public bool IsAvailable => Available;
 
-        public async Task<string> RunAsync(string program, CancellationToken cancellationToken)
+        public ConcurrentQueue<bool> Patient { get; } = new();
+
+        public async Task<string> RunAsync(string program, CancellationToken cancellationToken, bool patient = false)
         {
             Programs.Enqueue(program);
+            Patient.Enqueue(patient);
             if (Wait)
             {
                 try

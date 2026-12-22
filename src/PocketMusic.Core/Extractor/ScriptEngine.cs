@@ -23,10 +23,13 @@ internal interface IScriptEngine
     /// <param name="cancellationToken">
     /// Stops the program.
     /// </param>
+    /// <param name="patient">
+    /// Whether nobody waits for the program, so that it may take longer.
+    /// </param>
     /// <returns>
     /// What the program printed.
     /// </returns>
-    Task<string> RunAsync(string program, CancellationToken cancellationToken);
+    Task<string> RunAsync(string program, CancellationToken cancellationToken, bool patient = false);
 
     /// <summary>
     /// yt-dlp took what the last program printed: the failures in a row start again from none.
@@ -94,6 +97,13 @@ internal sealed class SandboxScriptEngine : IScriptEngine, IDisposable
     /// The time for a program in a sandbox that runs already: V8 solves the challenges of a player in about a second.
     /// </summary>
     internal static readonly TimeSpan Budget = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The time for a program nobody waits for, with the start of its sandbox. The system gives an app in the background little of the
+    /// processor: V8 takes 5 to 8 s there and QuickJS more than a minute, which still fits after it into the two minutes the ready stock
+    /// waits for an address.
+    /// </summary>
+    internal static readonly TimeSpan PatientBudget = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// How long a program that was given up may take to let go of its isolate before the whole sandbox is given up instead.
@@ -185,7 +195,7 @@ internal sealed class SandboxScriptEngine : IScriptEngine, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task<string> RunAsync(string program, CancellationToken cancellationToken)
+    public async Task<string> RunAsync(string program, CancellationToken cancellationToken, bool patient = false)
     {
         if (!IsAvailable)
             throw new InvalidOperationException("The script engine is not available.");
@@ -196,7 +206,7 @@ internal sealed class SandboxScriptEngine : IScriptEngine, IDisposable
                 ObjectDisposedException.ThrowIf(_disposed, this);
             Arm(Timeout.InfiniteTimeSpan);
             var started = _clock.GetTimestamp();
-            var budget = _sandbox is null ? FirstBudget : Budget;
+            var budget = patient ? PatientBudget : _sandbox is null ? FirstBudget : Budget;
             using var deadline = new CancellationTokenSource(budget, _clock);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
             try
@@ -447,11 +457,15 @@ internal static class ScriptProgram
     /// </returns>
     /// <remarks>
     /// The program runs in a function of its own, so its declarations do not stay in the isolate for the next program. The line break before
-    /// the end keeps a comment on the last line of the program from swallowing it.
+    /// the end keeps a comment on the last line of the program from swallowing it. An isolate has only the language, while the solver of
+    /// yt-dlp needs <c>structuredClone</c> since its version 0.9; what the program itself puts in its place stays inside that function, so the
+    /// script gives the isolate a global one first.
     /// </remarks>
     public static string ReturningOutput(string program) => new StringBuilder(program.Length + 1024)
         .Append(
             """
+            if (typeof globalThis.structuredClone !== 'function')
+              globalThis.structuredClone = function (value) { return value === undefined ? value : JSON.parse(JSON.stringify(value)); };
             (function () {
             var __hostOutput = [], __hostErrors = [];
             function __hostLine(args) { return Array.prototype.join.call(args, ' '); }

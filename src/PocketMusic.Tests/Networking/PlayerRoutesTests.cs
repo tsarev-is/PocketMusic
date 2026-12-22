@@ -91,6 +91,53 @@ public sealed class PlayerRoutesTests
         Assert.That(_server.Requests, Is.EqualTo(new[] { new RouteRequest(RouteServer.Own, "www.google.com", Node, "GET /a HTTP/1.1", "bytes=100-", "") }));
     }
 
+    // The cache keeps the length of the answer as the length of the file: a part of it would be a track that ends early.
+    [Test]
+    public async Task ANodeThatGivesOnlyAPartOfTheFileForItsRangeIsAskedWithoutOne()
+    {
+        _dns[Node] = RouteServer.Own;
+        var cover = _certificates.Issue("*.google.com");
+        _server.Certificate = (_, _) => cover;
+        _server.Answer = request => request.Range is null ? (200, "whole") : (206, "who");
+        _server.ContentRange = "bytes 0-2/5";
+
+        Assert.That((await RunAsync("again", Address(Node)))[0], Is.EqualTo("200 whole"));
+
+        Assert.That(_server.Requests.Select(r => r.Range), Is.EqualTo(new[] { "bytes=0-", null }));
+    }
+
+    [Test]
+    public async Task ANodeThatGivesOnlyAPartWhateverItIsAskedGivesNoTrack()
+    {
+        _dns[Node] = RouteServer.Own;
+        var cover = _certificates.Issue("*.google.com");
+        _server.Certificate = (_, _) => cover;
+        _server.Answer = _ => (206, "who");
+        _server.ContentRange = "bytes 0-2/5";
+
+        Assert.That((await RunAsync("again", Address(Node)))[0], Is.EqualTo("HttpDataSourceException"));
+
+        Assert.That(_server.Requests.Select(r => r.Range), Is.EqualTo(new[] { "bytes=0-", null }));
+    }
+
+    // Without a range the media servers of YouTube hold a stream back to about the speed it plays at.
+    [Test]
+    public async Task AStreamFromItsFirstByteIsAskedForWithARangeAtAMediaNodeOnly()
+    {
+        _dns[Node] = RouteServer.Own;
+        var cover = _certificates.Issue("*.google.com");
+        var pages = _server.Certificate;
+        _server.Certificate = (_, _) => cover;
+        _server.Answer = request => (request.Range is null ? 200 : 206, "whole");
+        _server.ContentRange = "bytes 0-4/5";
+
+        Assert.That((await RunAsync(Address(Node)))[0], Is.EqualTo("206 whole"));
+        _server.Certificate = pages;
+        Assert.That((await RunAsync(Address(Page)))[0], Is.EqualTo("200 whole"));
+
+        Assert.That(_server.Requests.Select(r => (r.Host, r.Range)), Is.EqualTo(new[] { (Node, "bytes=0-"), (Page, (string?)null) }));
+    }
+
     // The client of Android gives the name of the host to a socket through its parameters; the one of the JDK does not with a verifier of ours.
     [Test]
     public async Task ASocketShowsTheCoverNameWhateverNameItsClientGives()
@@ -611,11 +658,12 @@ public sealed class PlayerRoutesTests
             // counters of the family Google. "range" asks from the hundredth byte, "quick" gives a request a second, "cancel" ends the source
             // before it opens, "end-refused" and "end-taken" end it while the certificate is checked, which then fails or passes, "end-late" ends
             // it when the failure of the route is remembered, "later" lets ten minutes pass, "limit" leaves a route 300 ms and "no-time" none, "host" adds a header
-            // of another host, "stall" calls a way silent after 300 ms, "give-up" ends the request 400 ms after the server began to be silent,
+            // of another host, "again" is for a file asked for twice, each time with the leave of the policy, "stall" calls a way silent after 300 ms, "give-up" ends the request 400 ms after the server began to be silent,
             // "proxy" sets a proxy of the system, "socket" makes only TLS, as the client of Android does.
             final class Main {
                 private static final Map<String, String> headers = new HashMap<>();
                 private static String ending;
+                private static int requests = 1;
                 private static volatile GuardedHttpDataSource current;
 
                 public static void main(String[] args) throws Exception {
@@ -639,6 +687,7 @@ public sealed class PlayerRoutesTests
                             case "no-time": ConnectionRoutes.connectionMs = 0; break;
                             case "stall": ConnectionRoutes.stallMs = 300; break;
                             case "give-up": giveUp(new java.io.File(args[0], "silent")); break;
+                            case "again": requests = 2; break;
                             case "host": headers.put("hOsT", "example.org"); break;
                             case "proxy": ProxySelector.setDefault(new Behind()); break;
                             case "socket": socket = true; break;
@@ -672,7 +721,7 @@ public sealed class PlayerRoutesTests
                         for (int read; (read = source.read(buffer, 0, buffer.length)) != -1; ) {
                             body.write(buffer, 0, read);
                         }
-                        if (asked[0] != 1 || !source.getUri().toString().equals(address)) {
+                        if (asked[0] != requests || !source.getUri().toString().equals(address)) {
                             return "The policy or the caller saw another address.";
                         }
                         source.close();
