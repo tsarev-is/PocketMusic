@@ -122,6 +122,17 @@ public sealed record TidyInput
     /// Whether the comment carries the name of a site, when the comment itself was not read (the library keeps only this fact of it).
     /// </summary>
     public bool CommentWatermark { get; init; }
+
+    /// <summary>
+    /// The account that uploaded the file to SoundCloud, where a track is named by the title of its upload; <see langword="null"/> for any other file
+    /// and for one whose artists the source named one by one.
+    /// </summary>
+    public string? UploadAccount { get; init; }
+
+    /// <summary>
+    /// The album the library shows it under: a song downloaded by itself has none in its tags and is an album under its own name.
+    /// </summary>
+    public string? ShownAlbum { get; init; }
 }
 
 /// <summary>
@@ -207,6 +218,11 @@ public static partial class TagNoise
     {
         var reasons = TidyReason.None;
         var originalTitle = input.Title.Trim();
+        if (Uploaded(input, originalTitle) is { } uploaded)
+        {
+            return uploaded;
+        }
+
         var sure = originalTitle;
 
         // The name of the file: the extension and the underscores go.
@@ -579,6 +595,29 @@ public static partial class TagNoise
 
         result = Domain().Replace(result, match => match.Value == result.Trim() ? match.Value : " ");
         return Spaces().Replace(result, " ").Trim().Trim('-', '–', '—', '|', '@', ' ');
+    }
+
+    // The names of an upload were cut at the dash of its title with the number of the track left in the artist: «6. Artist» and «Song» of
+    // «6. Artist - Song», «01. Song» and «live» of «01. Song - live». The number tells it was so.
+    private static TidyProposal? Uploaded(TidyInput input, string title)
+    {
+        if (input.UploadAccount?.Trim() is not { Length: > 0 } account || input.Artists is not [var credit] || input.Credits.Count > 1 || Same(account, credit)
+            || UploadTitle.WithoutNumber(credit) is not { Numbered: true, Text: var name })
+        {
+            return null;
+        }
+
+        string? song = null;
+        var artist = name;
+        if (UploadTitle.IsVersion(title))
+        {
+            (song, artist) = (name + " - " + title, account);
+        }
+
+        // A track by itself is an album under its own name.
+        var album = Same(string.IsNullOrWhiteSpace(input.Album) ? input.ShownAlbum ?? string.Empty : input.Album, title) ? song : null;
+        var fields = new TidyFields(song, artist, album == input.Album ? null : album);
+        return new TidyProposal(song is null ? TidyReason.TrackNumber : TidyReason.TrackNumber | TidyReason.TitleInArtist, fields, fields);
     }
 
     private static bool IsWatermark(string text)

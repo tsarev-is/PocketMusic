@@ -163,7 +163,7 @@ internal static class TidyNames
 {
     private sealed record Row(long TrackId, long FileId, long? ReleaseId, long RecordingId, string Title, string Path, bool? HasTitle, int? TrackNo,
         int? DiscNo, string? Album, string? WrittenArtist, bool Watermark, string? AlbumArtist, string Artist, bool UnknownArtist, string? Outcome,
-        string? State, bool OwnerEdited, bool Owned, string? Fix, string? FixSource, string? ConfirmedTitle);
+        string? State, bool OwnerEdited, bool Owned, string? Fix, string? FixSource, string? ConfirmedTitle, string? Account, string? ShownAlbum);
 
     /// <summary>
     /// Reads the tracks with untidy names.
@@ -194,7 +194,9 @@ internal static class TidyNames
                 coalesce(f.fact_disc, t.disc_no), f.fact_album, f.fact_artist, f.fact_watermark, CASE WHEN aa.kind = 'normal' THEN aa.name END,
                 coalesce(ar.name, ''), coalesce(ar.kind, 'unknown') = 'unknown', e.outcome, x.state,
                 EXISTS (SELECT 1 FROM owner_edit o WHERE o.file_id = f.id), coalesce(x.owns_item, 0), x.fix_tags, x.fix_source,
-                CASE WHEN x.state IN ('fixed', 'accepted') AND x.source = 'fingerprint' THEN x.after_title END
+                CASE WHEN x.state IN ('fixed', 'accepted') AND x.source = 'fingerprint' THEN x.after_title END,
+                CASE WHEN json_valid(p.verification_json) AND NOT EXISTS (SELECT 1 FROM credit_part cp WHERE cp.credit_id = ar.id AND cp.basis = 'structured')
+                    THEN json_extract(p.verification_json, '$.account') END, r.title
             FROM v_track_visible t
             JOIN recording rec ON rec.id = t.recording_id
             JOIN track_file tf ON tf.track_id = t.id AND tf.is_primary = 1
@@ -205,13 +207,16 @@ internal static class TidyNames
                 ORDER BY ra.position LIMIT 1)
             LEFT JOIN enrichment_item e ON e.file_id = f.id
             LEFT JOIN tidy_name x ON x.file_id = f.id
+            LEFT JOIN provenance p ON p.id = (SELECT max(p2.id) FROM provenance p2 WHERE p2.file_id = f.id AND p2.source = 'download'
+                AND p2.source_id LIKE 'SoundCloud:%')
             WHERE 1 = 1 {where}
             ORDER BY f.id
             """,
             r => new Row(r.GetInt64(0), r.GetInt64(1), r.GetInt64OrNull(2), r.GetInt64(3), r.GetString(4), r.GetString(5),
                 r.IsDBNull(6) ? null : r.GetBoolean(6), r.GetInt32OrNull(7), r.GetInt32OrNull(8), r.GetStringOrNull(9), r.GetStringOrNull(10),
                 r.GetBoolean(11), r.GetStringOrNull(12), r.GetString(13), r.GetBoolean(14), r.GetStringOrNull(15), r.GetStringOrNull(16),
-                r.GetBoolean(17), r.GetBoolean(18), r.GetStringOrNull(19), r.GetStringOrNull(20), r.GetStringOrNull(21)),
+                r.GetBoolean(17), r.GetBoolean(18), r.GetStringOrNull(19), r.GetStringOrNull(20), r.GetStringOrNull(21), r.GetStringOrNull(22),
+                r.GetStringOrNull(23)),
             ("@file", fileId));
         if (rows.Count == 0)
         {
@@ -252,6 +257,8 @@ internal static class TidyNames
                 AlbumVinyl = album.Vinyl,
                 Comment = comment?.Comment,
                 CommentWatermark = row.Watermark && comment is null,
+                UploadAccount = row.Account,
+                ShownAlbum = row.ShownAlbum,
             };
             var proposal = TagNoise.Propose(input);
             var state = TidyStates.Parse(row.State);

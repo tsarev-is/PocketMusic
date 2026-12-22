@@ -211,6 +211,63 @@ public sealed class TidyFixesTests
 
     // Doubt and the owner
 
+    // An album uploaded to SoundCloud track by track: «01. Change - live» was cut at its dash.
+    [Test]
+    public async Task ASongOfSoundCloudTakenForItsArtistGetsItsNamesAndItsFolderBackAndUndoPutsTheFormerOnes()
+    {
+        var (file, track, path) = await AddAsync("live.mp3", "live", "01. Change", album: "live", year: 2012, folder: "01. Change/2012 - live", source: ProvenanceSource.Download);
+        await SqlAsync("UPDATE provenance SET source_id = 'SoundCloud:32666857', verification_json = '{\"account\":\"Aparatba\"}' WHERE file_id = @f", file);
+        await SqlAsync("UPDATE enrichment_item SET outcome = 'not_found' WHERE file_id = @f", file);
+
+        Assert.That(await TidyAsync(file), Is.EqualTo(TidyStep.Fixed));
+
+        Assert.That(ShownOf(track), Is.EqualTo(("Change - live", "Aparatba", "Change - live", (int?)null)));
+        Assert.That(PathOf(file), Does.Contain("Aparatba").And.Not.Contain("01. Change"));
+        Assert.That(File.Exists(path), Is.False);
+
+        Assert.That(await Fixes().UndoAsync(file), Is.EqualTo(TidyUndoResult.Restored));
+        var (title, artist, _, _) = ShownOf(track);
+        Assert.That((title, artist), Is.EqualTo(("live", "01. Change")));
+    }
+
+    // A WebM has no tags: the names of a download are in the library only, and a fix of one of them must not lose the others.
+    [TestCase("Leben")]
+    [TestCase(null)]
+    public async Task ATaglessDownloadKeepsItsOtherNamesInAFixAndGetsAllOfThemBackByItsUndo(string? album)
+    {
+        var path = AudioFiles.Copy("webm-opus.webm", _rig.Library.Lib(album is null ? "Singles" : "Somebody", "clip.webm"));
+        var (file, track) = await DownloadedAsync(path, "Бамберг", "6. Schokk", album);
+        await SqlAsync("UPDATE file_analysis SET state = 'done' WHERE file_id = @f", file);
+        await SqlAsync("UPDATE provenance SET source_id = 'SoundCloud:1', verification_json = '{\"account\":\"Uploader\"}' WHERE file_id = @f", file);
+        await SqlAsync("UPDATE enrichment_item SET outcome = 'not_found' WHERE file_id = @f", file);
+        var before = ShownOf(track);
+        Assert.That(before, Is.EqualTo(("Бамберг", "6. Schokk", album, (int?)null)));
+
+        Assert.That(await TidyAsync(file), Is.EqualTo(TidyStep.Fixed));
+        Assert.That(ShownOf(track), Is.EqualTo(("Бамберг", "Schokk", album, (int?)null)));
+        Assert.That(AlbumArtist(), Is.EqualTo(album is null ? null : "Schokk"));
+
+        // Something touched the file: the scanner reads it again and finds no names in it.
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+        await _rig.Library.ScanAsync();
+        Assert.That(ShownOf(track), Is.EqualTo(("Бамберг", "Schokk", album, (int?)null)));
+
+        Assert.That(await Fixes().UndoAsync(file), Is.EqualTo(TidyUndoResult.Restored));
+        Assert.That(ShownOf(track), Is.EqualTo(before));
+        Assert.That(AlbumArtist(), Is.EqualTo(album is null ? null : "6. Schokk"));
+
+        string? AlbumArtist() => _rig.Library.Read(c => c.Scalar<string>("SELECT a.name FROM track t JOIN release r ON r.id = t.release_id JOIN artist a ON a.id = r.album_artist_id"));
+    }
+
+    private async Task<(long File, long Track)> DownloadedAsync(string path, string title, string artist, string? album)
+    {
+        var sniff = ContainerSniffer.Sniff(path);
+        var facts = new FileFacts(path, new FileInfo(path).Length, new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds(), sniff, null);
+        var tags = _rig.Library.Tags.Read(path, sniff) with { Title = title, Artists = [artist], Album = album };
+        var outcome = await _rig.Library.Indexer.IndexAsync(facts, tags, Sha(path), new Provenance(ProvenanceSource.Download, null, null));
+        return (outcome.FileId, outcome.TrackId!.Value);
+    }
+
     [Test]
     public async Task WhatIsNotSureIsOnlyOfferedAndTheOwnerFixesIt()
     {

@@ -298,6 +298,31 @@ public sealed record TagHints(string? Title, string? Artist, string? Album, int?
     internal string? ReleaseSourceKey { get; init; }
 
     /// <summary>
+    /// Gets the key the album of the file is found by. A song downloaded alone is an album of its own, but only under its own name: when its
+    /// file names an album, the song belongs to that one, together with the other songs of it.
+    /// </summary>
+    /// <param name="tags">
+    /// The tags of the file.
+    /// </param>
+    /// <returns>
+    /// The key of the source, or <see cref="NamedAlbumKey"/>.
+    /// </returns>
+    internal string? ReleaseKeyFor(TagSnapshot tags) =>
+        ReleaseSourceKey?.StartsWith(SongKey, StringComparison.Ordinal) == true && Album is not null && !string.IsNullOrWhiteSpace(tags.Album)
+            && NameNormalizer.Normalize(tags.Album) != NameNormalizer.Normalize(Album) ? NamedAlbumKey : ReleaseSourceKey;
+
+    /// <summary>
+    /// The beginning of the key of a song that is downloaded alone.
+    /// </summary>
+    internal const string SongKey = "track:";
+
+    /// <summary>
+    /// Stands for a key where only the tags of the file name the album: it is looked up by its name, but never among the songs that are
+    /// albums of their own. It is not stored.
+    /// </summary>
+    internal const string NamedAlbumKey = "tags";
+
+    /// <summary>
     /// Stands between the artists in <see cref="Artist"/> when the source names them separately.
     /// </summary>
     internal const char ArtistSeparator = '\u001f';

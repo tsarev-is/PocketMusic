@@ -132,6 +132,46 @@ internal static class CatalogueTags
         return (new FileFacts(row.Path, row.Size, row.Mtime, sniff, row.Folder), tags, row.Sha);
     }
 
+    /// <summary>
+    /// The names of a download whose container has no tags (WebM): the library alone knows them, so an edit of one of them has to carry the others.
+    /// </summary>
+    /// <param name="c">
+    /// A connection.
+    /// </param>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <returns>
+    /// The names as an edit, or <see langword="null"/> for a file that tells its names by itself.
+    /// </returns>
+    internal static TagEdit? OnlyHere(SqliteConnection c, long fileId)
+    {
+        if (c.Scalar<long>("""
+                SELECT EXISTS (SELECT 1 FROM file f JOIN provenance p ON p.file_id = f.id
+                    WHERE f.id = @f AND f.container = 'webm' AND p.source = 'download')
+                """, ("@f", fileId)) == 0 || Read(c, fileId) is not { Tags: var tags })
+        {
+            return null;
+        }
+
+        // The library gives an album without an artist of its own that of the track: a new artist of the track is the one of the album too.
+        if (tags.Artists.Count > 0 && tags.AlbumArtist == tags.Artists[0])
+        {
+            tags = tags with { AlbumArtist = null, AlbumArtistMbid = null, CreditedAlbumArtists = [] };
+        }
+
+        return new TagEdit
+        {
+            Title = tags.Title, Artists = tags.Artists.Count > 0 ? tags.Artists : null, ArtistMbid = tags.ArtistMbid,
+            CreditedArtists = tags.CreditedArtists.Count > 0 ? tags.CreditedArtists : null,
+            Album = tags.Album, AlbumArtist = tags.AlbumArtist, AlbumArtistMbid = tags.AlbumArtistMbid,
+            CreditedAlbumArtists = tags.CreditedAlbumArtists.Count > 0 ? tags.CreditedAlbumArtists : null,
+            Compilation = tags.IsCompilation ? true : null, Date = tags.Date, TrackNumber = tags.TrackNumber, DiscNumber = tags.DiscNumber,
+            DiscTotal = tags.DiscTotal, Genres = tags.Genres.Count > 0 ? tags.Genres : null, RecordingMbid = tags.RecordingMbid,
+            ReleaseMbid = tags.ReleaseMbid, ReleaseGroupMbid = tags.ReleaseGroupMbid, ReleaseType = tags.ReleaseType,
+        };
+    }
+
     // The artists a source named behind a joint credit, with their identifiers: without them the credit would be one unknown artist again.
     private static List<CreditedArtist> CreditedIn(SqliteConnection c, long credit) => !JointCredits.Available(c) ? [] : c.Query(
         """

@@ -30,7 +30,10 @@ namespace PocketMusic.Core.Metadata.Enrichment;
 /// <param name="OwnsItem">
 /// Whether the fix created the row of <c>enrichment_item</c> that carries its write.
 /// </param>
-internal sealed record TidyWrite(TagSnapshot Disk, TagSnapshot? Catalogue, string Path, bool CatalogueOnly, bool OwnsItem);
+/// <param name="OnlyHere">
+/// The names before the fix when the file has none of them (<see cref="CatalogueTags.OnlyHere"/>).
+/// </param>
+internal sealed record TidyWrite(TagSnapshot Disk, TagSnapshot? Catalogue, string Path, bool CatalogueOnly, bool OwnsItem, TagEdit? OnlyHere = null);
 
 /// <summary>
 /// The fixes of untidy names go through the same safe rewrite as the tags of the enrichment and of the owner: the library at once, the file by a
@@ -88,7 +91,9 @@ public sealed partial class FileRewriter
                 return ApplyResult.Waiting;
             }
 
-            if (await ReadEditAsync(fileId, edit, token).ConfigureAwait(false) is not { } plan || _files.ComputeSha256(plan.Request.Facts.Path) != source)
+            var known = await _writer.Database.ReadAsync(c => CatalogueTags.OnlyHere(c, fileId), token).ConfigureAwait(false);
+            if (await ReadEditAsync(fileId, known is null ? edit : TagEdit.Merge(known, edit), token).ConfigureAwait(false) is not { } plan
+                || _files.ComputeSha256(plan.Request.Facts.Path) != source)
             {
                 return ApplyResult.Superseded;
             }
@@ -138,7 +143,7 @@ public sealed partial class FileRewriter
                     EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Found, summary, false, now);
                 }
 
-                record(c, new TidyWrite(disk, catalogue, plan.Request.Facts.Path, catalogueOnly, owns));
+                record(c, new TidyWrite(disk, catalogue, plan.Request.Facts.Path, catalogueOnly, owns, known));
                 return (indexed, assembled, catalogueOnly);
             }, token).ConfigureAwait(false);
             if (done is not { } applied)

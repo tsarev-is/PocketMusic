@@ -19,6 +19,7 @@ using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources.Bandcamp;
 using PocketMusic.Core.Sources.SoundCloud;
 using PocketMusic.Core.Sources.YouTube;
+using PocketMusic.Core.Text;
 using PocketMusic.Tests.Discography;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Library;
@@ -486,6 +487,190 @@ public sealed class DownloadCoverTests
 
         Assert.That(rig.Cover((await rig.Download.JobAsync(full)).TrackId!.Value).Id, Is.EqualTo(localRelease));
         Assert.That(rig.Download.Library.Count("SELECT count(*) FROM release"), Is.EqualTo(2));
+    }
+
+    // The runner names the album of a song after the song itself; the file may name the real one.
+    private static async Task<long> PublishSongAsync(Rig rig, string title, string? album, int number)
+    {
+        var path = Library.AudioFiles.Tagged(Path.Combine(rig.Download.Safety.Directories.StagingDirectory, title + ".mp3"), title, "Fixture Artist", album);
+        var result = await rig.Download.Safety.Publisher.PublishAsync(new PublishRequest(PublishKind.Download, path, Staging: true,
+            ProvenanceSourceId: "SoundCloud:" + number, Hints: new TagHints(title, "Fixture Artist", title, number, AlbumArtist: "Fixture Artist")
+            {
+                ReleaseSourceKey = "track:SoundCloud:" + number,
+            }));
+        Assert.That(result.IsSuccess, Is.True);
+        return result.TrackId!.Value;
+    }
+
+    [Test]
+    public async Task SongsOfOneAlbumDownloadedAloneAreOneAlbum()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var first = await PublishSongAsync(rig, "First", "Mixtape", 5);
+        var second = await PublishSongAsync(rig, "Second", "Mixtape", 9);
+        var alone = await PublishSongAsync(rig, "Alone", null, 11);
+
+        Assert.That(rig.Cover(second).Id, Is.EqualTo(rig.Cover(first).Id));
+        Assert.That(rig.Cover(alone).Id, Is.Not.EqualTo(rig.Cover(first).Id));
+        Assert.That(rig.Download.Library.Read(c => c.Query("SELECT title || '|' || coalesce(download_source_key,'-') FROM release ORDER BY id", r => r.GetString(0))),
+            Is.EqualTo(new[] { "Mixtape|-", "Alone|track:SoundCloud:11" }));
+    }
+
+    [TestCase(0, 1)]
+    [TestCase(1, 1)]
+    [TestCase(2, 5)]
+    public async Task AlbumsThatFellApartAreGatheredOnce(int others, int albums)
+    {
+        await using var rig = await Rig.CreateAsync();
+        var lib = rig.Download.Library;
+        var tracks = new List<long>();
+        for (var i = 1; i <= 3 + others; i++)
+            tracks.Add(await PublishSongAsync(rig, "Song " + i, "Mixtape", i));
+        // As the version before left it: an album for every song; the others came from the pages of albums.
+        await lib.Writer.ExecuteAsync(c =>
+        {
+            var release = c.Scalar<long>("SELECT id FROM release");
+            for (var i = 0; i < tracks.Count; i++)
+            {
+                var part = i == 0 ? release : c.Insert("""
+                    INSERT INTO release(title,title_norm,album_artist_id,disc_count,created_at,release_group_id)
+                    SELECT title,title_norm,album_artist_id,1,0,release_group_id FROM release WHERE id=@r
+                    """, ("@r", release));
+                c.Execute("UPDATE track SET release_id=@r WHERE id=@t", ("@r", part), ("@t", tracks[i]));
+                c.Execute("UPDATE release SET download_source_key=@k WHERE id=@r", ("@r", part), ("@k", i < 3 ? "track:SoundCloud:" + i : "SoundCloud:" + i));
+            }
+
+            return c.Execute("DELETE FROM app_state WHERE key='download_artwork.split_albums'");
+        });
+
+        await rig.RunMaintenanceAsync();
+
+        Assert.That(lib.Count("SELECT count(*) FROM release"), Is.EqualTo(albums));
+        Assert.That(lib.Count("SELECT count(*) FROM track WHERE state='active' AND release_id IS NOT NULL"), Is.EqualTo(tracks.Count));
+        if (albums == 1)
+        {
+            Assert.That(lib.Read(c => c.Scalar<string>("SELECT download_source_key FROM release")), Is.EqualTo(others == 0 ? null : "SoundCloud:3"));
+            Assert.That(await PublishSongAsync(rig, "Later", "Mixtape", 40), Is.GreaterThan(0));
+            Assert.That(lib.Count("SELECT count(*) FROM release"), Is.EqualTo(1), "the next song goes there too");
+        }
+
+        Assert.That(lib.Database.Read(c => c.Query("PRAGMA foreign_key_check", r => r.GetString(0))), Is.Empty);
+    }
+
+    [Test]
+    public async Task ASongThatNamesItsAlbumIsNotPutIntoASingleOrAnyOfTwoEditions()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var lib = rig.Download.Library;
+        var single = await PublishSongAsync(rig, "Live", null, 1);
+        var first = await PublishSongAsync(rig, "First", "Live", 2);
+        Assert.That(rig.Cover(first).Id, Is.Not.EqualTo(rig.Cover(single).Id));
+
+        // Two pages of one name, each with a song: the next song gets an album of its own, and the one after it joins that.
+        var other = await PublishSongAsync(rig, "Other", "Live", 5);
+        await lib.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE release SET download_source_key='SoundCloud:a' WHERE download_source_key IS NULL");
+            var page = c.Insert("""
+                INSERT INTO release(title,title_norm,album_artist_id,disc_count,created_at,download_source_key)
+                SELECT title,title_norm,album_artist_id,1,0,'SoundCloud:b' FROM release WHERE download_source_key='SoundCloud:a'
+                """);
+            return c.Execute("UPDATE track SET release_id=@r WHERE id=@t", ("@r", page), ("@t", other));
+        });
+        var second = await PublishSongAsync(rig, "Second", "Live", 3);
+        var third = await PublishSongAsync(rig, "Third", "Live", 4);
+
+        Assert.That(lib.Read(c => c.Scalar<string>("SELECT coalesce(download_source_key,'-') FROM release WHERE id=@id", ("@id", rig.Cover(second).Id))), Is.EqualTo("-"));
+        Assert.That(rig.Cover(third).Id, Is.EqualTo(rig.Cover(second).Id));
+    }
+
+    // The album the songs of the other source are in, and one more song that is an album by itself under the same name.
+    [TestCase("Mixtape", null, null, 1, TestName = "A song whose download had another name goes to its album")]
+    [TestCase("Mixtape", "Mixtape", null, 2, TestName = "A renamed single stays an album")]
+    [TestCase("Mixtape", "", null, 2, TestName = "A song nothing is known about stays an album")]
+    [TestCase("Other", null, null, 2, TestName = "A song whose file names another album stays an album")]
+    [TestCase("Mixtape", null, "other", 2, TestName = "Two albums of MusicBrainz stay two")]
+    public async Task OnlyASongOfTheAlbumIsGathered(string fileAlbum, string? download, string? group, int albums)
+    {
+        await using var rig = await Rig.CreateAsync();
+        var lib = rig.Download.Library;
+        var whole = await PublishSongAsync(rig, "First", "Mixtape", 1);
+        var song = await PublishSongAsync(rig, "Second", "Mixtape", 2);
+        var target = rig.Cover(whole).Id;
+        if (download != "")
+            await rig.RecordImportedAsync(DownloadHarness.Item("song2", download ?? "Second"), song);
+        var part = await lib.Writer.ExecuteAsync(c =>
+        {
+            var release = c.Insert("""
+                INSERT INTO release(title,title_norm,album_artist_id,disc_count,created_at,download_source_key)
+                SELECT title,title_norm,album_artist_id,1,0,'track:SoundCloud:2' FROM release WHERE id=@r
+                """, ("@r", target));
+            c.Execute("UPDATE track SET release_id=@r WHERE id=@t", ("@r", release), ("@t", song));
+            c.Execute("UPDATE file SET fact_album_norm=@a WHERE id IN (SELECT file_id FROM track_file WHERE track_id=@t)", ("@a", NameNormalizer.Normalize(fileAlbum)), ("@t", song));
+            if (group is not null)
+            {
+                foreach (var (id, mbid) in new[] { (target, "one"), (release, group) })
+                {
+                    var g = c.Insert("INSERT INTO release_group(mbid,title,artist_id) SELECT @m,title,album_artist_id FROM release WHERE id=@r", ("@m", mbid), ("@r", id));
+                    c.Execute("UPDATE release SET release_group_id=@g WHERE id=@r", ("@g", g), ("@r", id));
+                }
+            }
+
+            c.Execute("INSERT INTO resume_point(object_type,object_id,track_id,source_index,updated_at_utc,radio_title) VALUES('album_radio',@r,@t,0,1,'Mixtape')", ("@r", release), ("@t", song));
+            c.Execute("""
+                INSERT OR REPLACE INTO playback_state(id,position_ms,shuffle,shuffle_seed,repeat_mode,source_type,source_id,updated_at) VALUES(1,0,0,0,0,'radio','album:' || @r,0)
+                """, ("@r", release));
+            c.Execute("DELETE FROM app_state WHERE key='download_artwork.split_albums'");
+            return release;
+        });
+
+        await rig.RunMaintenanceAsync();
+
+        var left = albums == 1 ? target : part;
+        Assert.That(lib.Count("SELECT count(*) FROM release"), Is.EqualTo(albums));
+        Assert.That(rig.Cover(song).Id, Is.EqualTo(left));
+        Assert.That(lib.Read(c => c.Scalar<long>("SELECT object_id FROM resume_point WHERE object_type='album_radio'")), Is.EqualTo(left));
+        Assert.That(lib.Read(c => c.Scalar<string>("SELECT source_id FROM playback_state")), Is.EqualTo("album:" + left));
+    }
+
+    [Test]
+    public async Task TheOnlySongOfAnAlbumIsFoundByTheNextOne()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var lib = rig.Download.Library;
+        var first = await PublishSongAsync(rig, "First", "Mixtape", 1);
+        await rig.RecordImportedAsync(DownloadHarness.Item("song1", "First"), first);
+        await lib.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE release SET download_source_key='track:SoundCloud:1'");
+            return c.Execute("DELETE FROM app_state WHERE key='download_artwork.split_albums'");
+        });
+
+        await rig.RunMaintenanceAsync();
+        var second = await PublishSongAsync(rig, "Second", "Mixtape", 2);
+
+        Assert.That(rig.Cover(second).Id, Is.EqualTo(rig.Cover(first).Id));
+    }
+
+    [TestCase("SoundCloud:1", true)]
+    [TestCase("YouTube:1", false)]
+    public async Task TheCoverOfASoundCloudSongServesItsAlbum(string reference, bool stays)
+    {
+        await using var rig = await Rig.CreateAsync();
+        var lib = rig.Download.Library;
+        var first = await PublishSongAsync(rig, "First", "Mixtape", 1);
+        var release = rig.Cover(first).Id;
+        await lib.Writer.ExecuteAsync(c =>
+        {
+            var art = c.Insert("INSERT INTO artwork(sha256,mime,width,height,source_path,source_kind) VALUES('aa','image/jpeg',500,500,'/a.jpg','folder')");
+            c.Execute("INSERT INTO cover_origin(release_id,artwork_id,provider,ref,width,height,sha256,requested_size,app_managed) VALUES(@r,@a,'download-thumbnail',@ref,500,500,'aa',0,1)",
+                ("@r", release), ("@a", art), ("@ref", reference));
+            return c.Execute("UPDATE release SET artwork_id=@a WHERE id=@r", ("@a", art), ("@r", release));
+        });
+
+        await PublishSongAsync(rig, "Second", "Mixtape", 2);
+
+        Assert.That(lib.Read(c => c.Scalar<long?>("SELECT artwork_id FROM release WHERE id=@r", ("@r", release))) is not null, Is.EqualTo(stays));
     }
 
     [Test]

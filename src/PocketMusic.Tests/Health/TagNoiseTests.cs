@@ -41,6 +41,42 @@ public sealed class TagNoiseTests
         });
     }
 
+    // «6. Schokk - Бамберг» and «01. Change - live» of SoundCloud, cut at the dash with the number left in the artist.
+    [TestCase("Бамберг", "6. Schokk", "Бамберг", "SCHOKK", null, "Schokk", null)]
+    [TestCase("live", "01. Change", null, "Aparatba", "Change - live", "Aparatba", null)]
+    [TestCase("live", "01. Change", "live", "Aparatba", "Change - live", "Aparatba", "Change - live")]
+    public void ANumberLeftInTheArtistOfAnUploadGoesAndASongTakenForAnArtistComesBack(string title, string artist, string? album, string account,
+        string? newTitle, string newArtist, string? newAlbum)
+    {
+        var input = new TidyInput { Title = title, Artists = [artist], Album = album, UploadAccount = account };
+
+        var proposal = TagNoise.Propose(input);
+
+        Assert.That((proposal.Sure.Title, proposal.Sure.Artist, proposal.Sure.Album), Is.EqualTo((newTitle, newArtist, newAlbum)));
+        Assert.That(proposal.HasDoubt, Is.False);
+        Assert.That(TagNoise.Propose(input with { Album = null, ShownAlbum = title }).Sure.Album, Is.EqualTo(newTitle), "an album the library made of the song alone");
+        Assert.That(TagNoise.Propose(input with { UploadAccount = null }).Sure.Artist, Is.Null, "an artist of the owner's own file is not touched");
+        Assert.That(TagNoise.Propose(input with { Title = newTitle ?? title, Artists = [newArtist], Album = newAlbum ?? album }).IsUntidy, Is.False, "once is enough");
+    }
+
+    [Test]
+    public void AnUploadThatNamesSeveralArtistsOrIsCalledLikeItsAccountStays()
+    {
+        var input = new TidyInput { Title = "Song", Artists = ["1. Fest"], UploadAccount = "Uploader" };
+
+        Assert.That(TagNoise.Propose(input).Sure.Artist, Is.EqualTo("Fest"));
+        Assert.That(TagNoise.Propose(input with { Credits = ["1. Fest", "Guest"] }).Sure.Artist, Is.Null);
+        Assert.That(TagNoise.Propose(input with { UploadAccount = "1. FEST" }).Sure.Artist, Is.Null);
+    }
+
+    [TestCase("50 Cent")]
+    [TestCase("03 Greedo")]
+    [TestCase("1.Kla$")]
+    [TestCase("2 Chainz")]
+    [TestCase("0dB")]
+    public void AnArtistWhoseNameBeginsWithANumberStays(string artist) =>
+        Assert.That(TagNoise.Propose(new TidyInput { Title = "live", Artists = [artist], UploadAccount = "Uploader" }).Sure.Artist, Is.Null);
+
     [Test]
     public void ANumberThatRepeatsTheFileOrderOrTheFileNameGoesWithoutATrackNumber()
     {

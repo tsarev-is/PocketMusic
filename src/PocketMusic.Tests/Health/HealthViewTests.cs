@@ -1647,6 +1647,24 @@ public sealed class HealthViewTests
     }
 
     [AvaloniaTest]
+    public async Task ATagTheFileHadWrongDoesNotStopTheChangeOfAnother()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        var (_, trackId, _) = await rig.ImportAsync("Song", "Artist", album: "Album", trackNo: 1500);
+        using var fixture = new Fixture(rig.Library);
+        var editor = new OwnerTagEditor(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage,
+            Path.Combine(rig.Library.Root, "covers"), rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+        var model = new TagEditorViewModel(editor, fixture.Navigation, fixture.Messages, NullLogger<TagEditorViewModel>.Instance);
+        await model.OpenTrackAsync(trackId);
+        Assert.That(model.Error(PocketMusic.Health.TagField.TrackNumber), Is.Not.Null);
+
+        model.SetValue(PocketMusic.Health.TagField.Title, "Another");
+        Assert.That(model.CanSave, Is.True);
+        model.SetValue(PocketMusic.Health.TagField.TrackNumber, "1501");
+        Assert.That(model.CanSave, Is.False);
+    }
+
+    [AvaloniaTest]
     public async Task TheEditorOfAWebmFileSaysItKeepsTheTagsInTheLibraryAndTheTitleIsRequired()
     {
         await using var rig = await MetadataRig.CreateAsync();

@@ -504,7 +504,10 @@ public sealed partial class FileRewriter
         // Without the folder a fix that waits keeps the bytes it was decided from, whatever the library knows of the file now.
         var bound = owner && fromCatalogue && pending is { Tidy: true } ? earlier.Source : source;
 
-        var merged = pending is null ? edit : TagEdit.Merge(pending, edit);
+        // What was before the edit, on top of the tags in the file.
+        var known = await _writer.Database.ReadAsync(c => CatalogueTags.OnlyHere(c, fileId), token).ConfigureAwait(false);
+        known = known is null ? pending : pending is null ? known : TagEdit.Merge(known, pending);
+        var merged = known is null ? edit : TagEdit.Merge(known, edit);
         EditPlan plan;
         TagSnapshot before;
         var disk = default(TagSnapshot);
@@ -520,7 +523,7 @@ public sealed partial class FileRewriter
             if (await ReadEditAsync(fileId, merged, token).ConfigureAwait(false) is not { } read)
                 return new OwnerPlan(ApplyResult.Superseded, null, false);
             disk = ReadTags(read.Request.Facts.Path, read.Request.Facts.Container);
-            before = pending?.ApplyTo(disk) ?? disk;
+            before = known?.ApplyTo(disk) ?? disk;
             plan = read;
         }
 

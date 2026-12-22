@@ -18,12 +18,13 @@ public sealed class DownloadCoverRepair(LibraryDbWriter writer, ExternalServices
 {
     private const string StartedKey = "download_artwork.legacy_checked";
     private const string SinglesKey = "download_artwork.legacy_standalone_tracks";
+    private const string SplitKey = "download_artwork.split_albums";
 
     internal async Task PrepareAsync(CancellationToken token)
     {
         var consent = services.CoverFromSourcesEnabled;
         var done = await writer.Database.ReadAsync(c =>
-            HasRun(c, SinglesKey) && (!consent || HasRun(c, StartedKey)), token).ConfigureAwait(false);
+            HasRun(c, SinglesKey) && HasRun(c, SplitKey) && (!consent || HasRun(c, StartedKey)), token).ConfigureAwait(false);
         if (done)
             return;
 
@@ -34,6 +35,11 @@ public sealed class DownloadCoverRepair(LibraryDbWriter writer, ExternalServices
             {
                 tracks = GroupStandaloneTracks(c);
                 MarkRun(c, SinglesKey);
+            }
+            if (!HasRun(c, SplitKey))
+            {
+                tracks.AddRange(GatherSplitAlbums(c));
+                MarkRun(c, SplitKey);
             }
             if (services.CoverFromSourcesEnabled && !HasRun(c, StartedKey))
             {
@@ -72,6 +78,18 @@ public sealed class DownloadCoverRepair(LibraryDbWriter writer, ExternalServices
             foreach (var (release, _) in releases)
                 c.Execute("UPDATE release SET download_cover_repair=@art WHERE id=@release", ("@art", group.Key), ("@release", release));
         }
+    }
+
+    private static IReadOnlyList<long> GatherSplitAlbums(SqliteConnection c)
+    {
+        var albums = ArtistAlbums.GatherSongs(c);
+        if (albums.Count == 0)
+            return [];
+        var (list, parameters) = Sql.InList(albums);
+        var tracks = c.Query($"SELECT id FROM track WHERE release_id IN {list} AND state='active'", r => r.GetInt64(0), parameters);
+        SearchIndexWriter.RefreshTracks(c, tracks);
+        SearchIndexWriter.RefreshReleases(c, albums);
+        return tracks;
     }
 
     private static List<long> GroupStandaloneTracks(SqliteConnection c)

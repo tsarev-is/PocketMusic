@@ -745,7 +745,7 @@ public sealed class TidyFixes
         void Record(SqliteConnection c, TidyWrite write)
         {
             var undo = write.CatalogueOnly
-                ? new TagEdit { RecordingMbid = write.Catalogue?.RecordingMbid }
+                ? (write.OnlyHere ?? new TagEdit()) with { RecordingMbid = write.Catalogue?.RecordingMbid }
                 : FileRewriter.TidyUndo(edit, write.Disk, write.Path);
             var before = write.Catalogue;
             var after = Names(c, fileId);

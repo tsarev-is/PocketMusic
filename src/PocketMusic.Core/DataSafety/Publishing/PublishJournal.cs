@@ -206,7 +206,7 @@ public sealed class PublishJournal : IPathReservations
             if (editionTags is not null)
             {
                 var track = Library.Indexing.LibraryIndexer.AttachEditionCopy(c, existingFileId, existingPath, editionTags, now,
-                    request.Hints?.ReleaseSourceKey);
+                    request.Hints?.ReleaseKeyFor(editionTags));
                 var cover = request.Hints?.Cover;
                 var hash = AlbumCoverPublisher.AttachDownloadArtwork(c, track, cover, _files) ? cover?.Image.Sha256 : null;
                 c.Execute("UPDATE publish_job SET edition_track_id=@track WHERE id=@id", ("@track", track), ("@id", id));

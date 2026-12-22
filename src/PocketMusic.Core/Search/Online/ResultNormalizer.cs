@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Sources;
 
@@ -100,20 +101,22 @@ public static partial class ResultNormalizer
         // The version is read from the title without the noise: «[4K Remaster]» is the picture of a video, not a remastered recording.
         var cleaned = title;
         var artists = raw.Artists.Select(a => a.Trim()).Where(a => a.Length > 0).ToList();
-        if (raw.ArtistIsChannel && Split(title) is var (left, right))
+        if (raw.ArtistIsChannel)
         {
-            artists = SplitNames(left);
-            title = right;
+            (var credit, title) = UploadTitle.Read(title, Split);
+            if (credit is not null)
+                artists = SplitNames(credit);
         }
         else if (artists.Count == 0 && file?.FileArtist is { } fileArtist)
         {
             artists = SplitNames(fileArtist);
         }
-        else if (artists.Count == 0 && file is null && Split(title) is var (left2, right2))
+        else if (artists.Count == 0 && file is null)
         {
             // A file without tags: «Исполнитель - Песня».
-            artists = SplitNames(left2);
-            title = right2;
+            (var credit, title) = UploadTitle.Read(title, Split);
+            if (credit is not null)
+                artists = SplitNames(credit);
         }
 
         if (artists.Count == 0 && file?.FolderArtist is { } folderArtist)
@@ -287,7 +290,8 @@ public static partial class ResultNormalizer
     /// <returns>
     /// The text before and after the dash, or <see langword="null"/> when the title has no such form.
     /// </returns>
-    internal static (string Artist, string Title)? DashCredit(string title) => Split(Clean(title));
+    internal static (string Artist, string Title)? DashCredit(string title) =>
+        UploadTitle.Read(Clean(title), Split) is { Artist: { } artist } credit ? (artist, credit.Title) : null;
 
     private static (string Left, string Right)? Split(string title)
     {

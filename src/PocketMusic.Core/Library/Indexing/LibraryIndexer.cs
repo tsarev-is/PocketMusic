@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Platform;
@@ -227,13 +228,13 @@ public sealed class LibraryIndexer : ILibraryIndexer
             || IsOtherBitrate(existing.Bitrate, tags.Bitrate);
         var sameContent = existing.Size == facts.Size && existing.Mtime == facts.MtimeMs;
         var newSha = request.Sha256 ?? (sameContent ? existing.Sha256 : null);
-        // A tagless WebM scan cannot reconstruct the download's album identity or numbering.
+        // A tagless WebM scan cannot reconstruct the download's names, album identity or numbering.
         // Refresh the file and any artwork the scan actually found, keeping the catalogue hints.
         if (!request.KeepTrack && request.Provenance.Source == ProvenanceSource.LocalScan && facts.Container.Container == ContainerKind.WebM &&
             c.Scalar<long>("""
                 SELECT t.id FROM provenance p JOIN track_file tf ON tf.file_id=p.file_id
                 JOIN track t ON t.id=tf.track_id
-                WHERE p.file_id=@id AND p.source='download' AND t.release_id IS NOT NULL
+                WHERE p.file_id=@id AND p.source='download'
                 ORDER BY tf.is_primary DESC,t.id LIMIT 1
                 """, ("@id", existing.Id)) is > 0 and var downloadedTrack)
         {
@@ -384,7 +385,8 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 row => (row.GetInt64(0), row.GetString(1), row.GetString(2)), ("@id", retainedId)).Single()
             : (FindOrCreateArtist(c, descriptor.AlbumArtist), descriptor.Album, descriptor.AlbumNorm!);
         var mbid = tags.ReleaseMbid ?? "";
-        if (mbid.Length > 0) sourceKey = null;
+        var named = sourceKey == TagHints.NamedAlbumKey;
+        if (mbid.Length > 0 || named) sourceKey = null;
         var discCount = Math.Max(1, Math.Max(tags.DiscTotal ?? 0, tags.DiscNumber ?? 0));
         var id = downloadAlbum ?? (tags.SourceEdition is { } sourceEdition
             ? c.Scalar<long?>("""
@@ -394,7 +396,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ORDER BY source_edition=@key DESC, source_edition IS NULL, id LIMIT 1
                 """, ("@key", sourceEdition), ("@previous", tags.PreviousSourceEdition), ("@a", artistId),
                 ("@t", albumNorm), ("@source", sourceKey))
-            : c.Scalar<long?>(
+            : named ? FindNamedAlbum(c, artistId, albumNorm, mbid) : c.Scalar<long?>(
                 """
                 SELECT id FROM release WHERE album_artist_id=@a AND title_norm=@t AND coalesce(mbid,'')=@m
                 AND (@source IS NULL OR download_source_key=@source OR source_edition=@source OR
@@ -473,6 +475,18 @@ public sealed class LibraryIndexer : ILibraryIndexer
             if (tags.Label != null)
                 c.Execute("UPDATE release SET label=@label WHERE id=@id", ("@id",releaseId), ("@label",tags.Label));
         }
+    }
+
+    // Two pages of a source with one name are two editions: nobody can tell to which one the song belongs.
+    private static long? FindNamedAlbum(SqliteConnection c, long artist, string title, string mbid)
+    {
+        var albums = c.Query(
+            """
+            SELECT id, download_source_key IS NULL AND source_edition IS NULL FROM release
+            WHERE album_artist_id=@a AND title_norm=@t AND coalesce(mbid,'')=@m AND coalesce(download_source_key,'') NOT GLOB 'track:*'
+            ORDER BY 2 DESC, id LIMIT 2
+            """, r => (Id: r.GetInt64(0), IsPlain: r.GetBoolean(1)), ("@a", artist), ("@t", title), ("@m", mbid));
+        return albums.Count == 1 || albums is [{ IsPlain: true }, _] ? albums[0].Id : null;
     }
 
     private static bool HasLocalKeyColumn(SqliteConnection c)
@@ -723,10 +737,13 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var chosen = rows.Select(r => r.Embedded).FirstOrDefault(a => a is not null)
             ?? rows.Select(r => r.Folder).FirstOrDefault(a => a is not null);
         var managed = c.Query(
-            "SELECT artwork_id, replaced_artwork_id, folder_sha256, provider FROM cover_origin WHERE release_id = @r AND app_managed = 1 AND available = 1",
-            r => (Artwork: r.GetInt64OrNull(0), Replaced: r.GetInt64OrNull(1), FolderHash: r.GetStringOrNull(2), Provider: r.GetString(3)), ("@r", id)).SingleOrDefault();
+            """
+            SELECT artwork_id, replaced_artwork_id, folder_sha256, provider = 'download-thumbnail' AND coalesce(ref, '') NOT LIKE 'SoundCloud:%'
+            FROM cover_origin WHERE release_id = @r AND app_managed = 1 AND available = 1
+            """,
+            r => (Artwork: r.GetInt64OrNull(0), Replaced: r.GetInt64OrNull(1), FolderHash: r.GetStringOrNull(2), IsOfOneTrack: r.GetBoolean(3)), ("@r", id)).SingleOrDefault();
         if (managed.Artwork is { } own &&
-            (managed.Provider != "download-thumbnail" || rows.Select(row => row.Track).Distinct().Take(2).Count() == 1) &&
+            (!managed.IsOfOneTrack || rows.Select(row => row.Track).Distinct().Take(2).Count() == 1) &&
             (chosen is null || chosen == own || chosen == managed.Replaced ||
              managed.FolderHash is not null && rows.All(r => r.Embedded is null) &&
              c.Scalar<string>("SELECT sha256 FROM artwork WHERE id = @id", ("@id", chosen)) == managed.FolderHash))
@@ -859,9 +876,10 @@ public sealed class LibraryIndexer : ILibraryIndexer
             SELECT min(r.id) FROM candidates a JOIN release r ON r.id=a.release_id
             WHERE r.hidden_at IS NULL AND (@mbid IS NULL OR r.mbid IS NULL OR r.mbid=@mbid)
                 AND (@key IS NULL OR r.download_source_key=@key OR r.source_edition=@key OR
-                    (r.download_source_key IS NULL AND r.source_edition IS NULL AND @key NOT GLOB 'track:*'))
+                    (r.download_source_key IS NULL AND r.source_edition IS NULL AND @key NOT GLOB 'track:*') OR
+                    (@key=@named AND coalesce(r.download_source_key,'') NOT GLOB 'track:*'))
             HAVING count(*)=1
-            """, ("@folder", Folder), ("@artist", Artist), ("@title", Title), ("@mbid", mbid), ("@key", sourceKey),
+            """, ("@folder", Folder), ("@artist", Artist), ("@title", Title), ("@mbid", mbid), ("@key", sourceKey), ("@named", TagHints.NamedAlbumKey),
             ("@separator", Path.DirectorySeparatorChar.ToString()));
 
         public static string? FolderOf(string? path) => Path.GetDirectoryName(path) is { Length: > 0 } folder
@@ -1116,6 +1134,9 @@ public sealed class LibraryIndexer : ILibraryIndexer
         if (!keepAlbum && tags.SourceEdition is null && tags.ReleaseMbid is null)
             tags = tags with { SourceEdition = oldKeys.Edition };
 
+        // A song downloaded by itself has no album in its tags, and the name of its folder is not one: «2012 - Song».
+        if (keepAlbum && string.IsNullOrWhiteSpace(tags.Album))
+            descriptor = descriptor with { Album = c.Scalar<string>("SELECT title FROM release WHERE id=@id", ("@id", oldReleaseId)) ?? descriptor.Album };
         var correctAlbumName = keepAlbum && identifying && oldReleaseId is { } && c.Scalar<long>(
             "SELECT EXISTS(SELECT 1 FROM track WHERE release_id=@release AND id<>@track)",
             ("@release", oldReleaseId), ("@track", trackId)) == 0;

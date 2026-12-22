@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Text;
 
 namespace PocketMusic.Core.Library.Indexing;
 
@@ -37,6 +38,60 @@ internal static class ArtistAlbums
             CombineRelease(c, pair.Source, pair.Target);
     }
 
+    /// <summary>
+    /// Gathers the albums that fell apart: every song of an album that was downloaded alone, with the name of the album in its file, became an
+    /// album of its own under the same name.
+    /// </summary>
+    /// <param name="c">
+    /// The connection of the transaction.
+    /// </param>
+    /// <returns>
+    /// The albums that have their songs together now.
+    /// </returns>
+    internal static IReadOnlyList<long> GatherSongs(SqliteConnection c)
+    {
+        // A song that is an album by itself has its own name, and keeps it as the name of the album when the owner renames the song: the album
+        // of a part is the one its file names, and its download had another name. The albums of MusicBrainz and of a source page are told
+        // apart by their IDs.
+        var parts = c.Query("""
+            SELECT r.id, r.album_artist_id, r.title_norm, coalesce(r.download_source_key GLOB 'track:*', 0),
+                NOT EXISTS (SELECT 1 FROM track t WHERE t.release_id=r.id AND t.state<>'deleted' AND (t.title_norm=r.title_norm OR NOT EXISTS (
+                    SELECT 1 FROM track_file tf JOIN file f ON f.id=tf.file_id WHERE tf.track_id=t.id AND f.fact_album_norm=r.title_norm))),
+                g.mbid
+            FROM release r LEFT JOIN release_group g ON g.id=r.release_group_id
+            WHERE r.mbid IS NULL AND r.hidden_at IS NULL AND r.album_artist_id IS NOT NULL AND r.title_norm<>''
+                AND EXISTS (SELECT 1 FROM track t WHERE t.release_id=r.id AND t.state='active')
+                AND EXISTS (SELECT 1 FROM release o WHERE o.album_artist_id=r.album_artist_id AND o.title_norm=r.title_norm
+                    AND o.download_source_key GLOB 'track:*' AND o.mbid IS NULL AND o.hidden_at IS NULL)
+            ORDER BY r.id
+            """, r => (Id: r.GetInt64(0), Artist: r.GetInt64(1), Title: r.GetString(2), IsSong: r.GetBoolean(3), IsPart: r.GetBoolean(4), Group: r.GetStringOrNull(5)));
+        var downloads = c.Query("""
+            SELECT t.release_id, j.title FROM download_job j JOIN track t ON t.id=j.track_id JOIN release r ON r.id=t.release_id
+            WHERE r.download_source_key GLOB 'track:*' AND j.state='imported'
+            """, r => (Release: r.GetInt64(0), Title: NameNormalizer.Normalize(r.GetString(1)))).ToLookup(j => j.Release, j => j.Title);
+        var gathered = new List<long>();
+        foreach (var album in parts.GroupBy(p => (p.Artist, p.Title)))
+        {
+            var songs = album.Where(p => p.IsSong && p.IsPart && !downloads[p.Id].Contains(p.Title)).Select(p => p.Id).ToList();
+            var whole = album.Where(p => !p.IsSong).Select(p => p.Id).ToList();
+            // Two albums of that name: nobody can tell to which one the song belongs.
+            if (songs.Count == 0 || whole.Count > 1 || album.Select(p => p.Group).OfType<string>().Distinct().Count() > 1)
+                continue;
+            // One song without its download may be a renamed one: two of them under one name are not. One with it is the first of its album:
+            // without the key the next songs find it.
+            if (songs.Count == 1 && !downloads[songs[0]].Any())
+                continue;
+            var target = whole.Count == 1 ? whole[0] : songs[0];
+            foreach (var song in songs.Where(id => id != target))
+                CombineRelease(c, song, target);
+            c.Execute("UPDATE release SET download_source_key=NULL WHERE id=@id AND download_source_key GLOB 'track:*'", ("@id", target));
+            LibraryIndexer.RecomputeReleaseArtwork(c, target);
+            gathered.Add(target);
+        }
+
+        return gathered;
+    }
+
     private static void CombineRelease(SqliteConnection c, long source, long target)
     {
         var groups = c.Query("""
@@ -60,10 +115,12 @@ internal static class ArtistAlbums
             UPDATE OR IGNORE release_download_origin SET release_id=@t WHERE release_id=@s;
             UPDATE OR IGNORE cover_origin SET release_id=@t WHERE release_id=@s
                 AND artwork_id IS (SELECT artwork_id FROM release WHERE id=@t);
-            DELETE FROM resume_point WHERE object_type='album' AND object_id IN (@s,@t) AND updated_at_utc <
-                (SELECT max(updated_at_utc) FROM resume_point WHERE object_type='album' AND object_id IN (@s,@t));
-            UPDATE OR IGNORE resume_point SET object_id=@t WHERE object_type='album' AND object_id=@s;
-            DELETE FROM resume_point WHERE object_type='album' AND object_id=@s;
+            DELETE FROM resume_point AS p WHERE object_type IN ('album','album_radio') AND object_id IN (@s,@t) AND updated_at_utc <
+                (SELECT max(updated_at_utc) FROM resume_point WHERE object_type=p.object_type AND object_id IN (@s,@t));
+            UPDATE OR IGNORE resume_point SET object_id=@t WHERE object_type IN ('album','album_radio') AND object_id=@s;
+            DELETE FROM resume_point WHERE object_type IN ('album','album_radio') AND object_id=@s;
+            UPDATE playback_state SET source_id=CAST(@t AS TEXT) WHERE source_type='album' AND source_id=CAST(@s AS TEXT);
+            UPDATE playback_state SET source_id='album:' || @t WHERE source_type='radio' AND source_id='album:' || @s;
             UPDATE resume_point SET source_track_ids=NULL,source_index=(
                 SELECT count(*) FROM track t JOIN track current ON current.id=resume_point.track_id
                 WHERE t.release_id=@t AND t.state<>'deleted' AND

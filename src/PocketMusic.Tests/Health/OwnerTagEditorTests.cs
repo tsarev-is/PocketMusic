@@ -384,6 +384,57 @@ public sealed class OwnerTagEditorTests
         Assert.That((tags.Title, tags.Genres.SingleOrDefault()), Is.EqualTo(("Better Title", "Rock")), "the second edit does not drop the first");
     }
 
+    // A song downloaded by itself is an album under its own name in the library, and its file has no album: the name of its folder is not one.
+    [Test]
+    public async Task ANewTitleOfADownloadWithoutAnAlbumTagLeavesItsAlbumAlone()
+    {
+        var path = AudioFiles.Tagged(_rig.Library.Lib("Aparatba", "2012 - live", "live.mp3"), "live", "Aparatba");
+        var sniff = Core.Library.Tags.ContainerSniffer.Sniff(path);
+        var facts = new Core.Library.Indexing.FileFacts(path, new FileInfo(path).Length, new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds(), sniff, null);
+        var trackId = (await _rig.Library.Indexer.IndexAsync(facts, _rig.Library.Tags.Read(path, sniff) with { Album = "live" }, Sha(path),
+            new(Core.Library.Indexing.ProvenanceSource.Download, null, null))).TrackId!.Value;
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+
+        var outcome = await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Change - live" }, form.Tags);
+        Assert.That((TitleOf(trackId), AlbumOf()), Is.EqualTo(("Change - live", "live")));
+        await _rig.Library.ScanAsync();
+        Assert.That((TitleOf(trackId), AlbumOf()), Is.EqualTo(("Change - live", "live")));
+
+        await outcome.Undo.UndoAsync();
+        Assert.That((TitleOf(trackId), AlbumOf()), Is.EqualTo(("live", "live")));
+
+        await editor.SaveTrackAsync(trackId, form.Tags with { Artist = "Aparat" }, form.Tags);
+        Assert.That((ArtistOf(trackId), AlbumOf()), Is.EqualTo(("Aparat", "live")));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT a.name FROM release r JOIN artist a ON a.id = r.album_artist_id")), Is.EqualTo("Aparat"));
+
+        string? AlbumOf() => _rig.Library.Read(c => c.Scalar<string>("SELECT r.title FROM track t JOIN release r ON r.id = t.release_id"));
+    }
+
+    // A WebM has no tags: the names of a download are in the library only, and a new title must not lose the others.
+    [Test]
+    public async Task ATaglessDownloadKeepsItsOtherNamesUnderANewTitleAndAfterItsUndo()
+    {
+        var path = AudioFiles.Copy("webm-opus.webm", _rig.Library.Lib("Somebody", "clip.webm"));
+        var sniff = Core.Library.Tags.ContainerSniffer.Sniff(path);
+        var facts = new Core.Library.Indexing.FileFacts(path, new FileInfo(path).Length, new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds(), sniff, null);
+        var trackId = (await _rig.Library.Indexer.IndexAsync(facts, _rig.Library.Tags.Read(path, sniff) with { Title = "live", Artists = ["Aparatba"], Album = "Live in Red Hot Chilli", TrackNumber = 1 },
+            Sha(path), new(Core.Library.Indexing.ProvenanceSource.Download, null, null))).TrackId!.Value;
+        var editor = Editor();
+        var form = (await editor.ReadAsync(trackId))!;
+        Assert.That((form.Tags.Title, form.Tags.Artist, form.Tags.Album, form.Tags.TrackNumber), Is.EqualTo(("live", "Aparatba", "Live in Red Hot Chilli", 1)));
+
+        var outcome = await editor.SaveTrackAsync(trackId, form.Tags with { Title = "Change - live" }, form.Tags);
+        Assert.That((await editor.ReadAsync(trackId))!.Tags, Is.EqualTo(form.Tags with { Title = "Change - live" }));
+        await _rig.Library.ScanAsync();
+        Assert.That((await editor.ReadAsync(trackId))!.Tags, Is.EqualTo(form.Tags with { Title = "Change - live" }));
+
+        await outcome.Undo.UndoAsync();
+        Assert.That((await editor.ReadAsync(trackId))!.Tags, Is.EqualTo(form.Tags));
+        await _rig.Library.ScanAsync();
+        Assert.That((await editor.ReadAsync(trackId))!.Tags, Is.EqualTo(form.Tags));
+    }
+
     [Test]
     public async Task TwoEditsOfAWebmFileBothStayInTheLibrary()
     {

@@ -185,7 +185,7 @@ public sealed class WishlistTests
         });
     }
 
-    [Test]
+    [Avalonia.Headless.NUnit.AvaloniaTest]
     public async Task UndoKeepsTheDownloadOfTheWish()
     {
         await using var rig = await DiscographyRig.CreateAsync();

@@ -30,3 +30,4 @@ src/PocketMusic.Core/Recommendations/Editions/GenreFamilies.cs	Russian genre tag
 src/PocketMusic.Core/Library/Tags/TagNoise.cs	tokens of junk, site names and placeholders in tags
 src/PocketMusic.Core/Library/Health/AlbumRegroupPlanner.cs	the word for a disc in album tags
 src/PocketMusic.Core/Library/Tags/TitleQualifiers.cs	words of versions and guests matched in track titles
+src/PocketMusic.Core/Library/Tags/UploadTitle.cs	words of versions matched in titles of uploads

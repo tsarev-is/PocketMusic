@@ -259,6 +259,26 @@ public sealed class SoundCloudOfficialityTests
     [TestCase("Archangel", "uploader", "Archangel")]
     [TestCase("- - Archangel", "uploader", "- - Archangel")]
     [TestCase("Re-Edit", "uploader", "Re-Edit")]
+    // An album uploaded track by track: the number is no part of an artist, and «live» after it is no song.
+    [TestCase("01. Change - live", "uploader", "Change - live")]
+    [TestCase("10. Peter a Ana - live (bonus)", "uploader", "Peter a Ana - live (bonus)")]
+    [TestCase("6. Schokk - Бамберг", "Schokk", "Бамберг")]
+    [TestCase("03 - Oasis - Live Forever", "Oasis", "Live Forever")]
+    [TestCase("03. Nezabudne", "uploader", "Nezabudne")]
+    [TestCase("1. Allegro", "uploader", "1. Allegro")]
+    [TestCase("50 Cent - In Da Club", "50 Cent", "In Da Club")]
+    [TestCase("Bonobo - Live", "Bonobo", "Live")]
+    // Numbers and words that belong to the names.
+    [TestCase("03 Greedo - Trap House", "03 Greedo", "Trap House")]
+    [TestCase("311 - Amber", "311", "Amber")]
+    [TestCase("01. Prince - 1999", "Prince", "1999")]
+    [TestCase("01. Rammstein - Radio", "Rammstein", "Radio")]
+    [TestCase("01. Prince - 1999 (Remastered 2019)", "Prince", "1999 (Remastered 2019)")]
+    [TestCase("01. Rammstein - Radio (Live)", "Rammstein", "Radio (Live)")]
+    [TestCase("2. Leprous - Original", "Leprous", "Original")]
+    [TestCase("7. Change - Radio Edit", "uploader", "Change - Radio Edit")]
+    [TestCase("7. Change - (remastered 2011)", "uploader", "Change - (remastered 2011)")]
+    [TestCase("7. Change - live 11111111111111111111111111111111111111111111x", "Change", "live 11111111111111111111111111111111111111111111x")]
     public void TheFirstDashBetweenSpaces_DividesTheArtistFromTheTitle(string text, string artist, string title)
     {
         var track = new SoundCloudTrack(1, text, Account("uploader"), 240_000, null, null, SoundCloudPolicy.Allow, false, false, []);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Text;
 
@@ -111,7 +112,7 @@ public static partial class SoundCloudResults
     /// The artists; empty when only the account names the artist.
     /// </returns>
     public static IReadOnlyList<string> NamedArtists(SoundCloudTrack track) => track.PublisherArtist is { } publisher ? [publisher]
-        : ArtistDashTitle().Match(track.Title) is { Success: true } m ? [m.Groups["artist"].Value.Trim()] : [];
+        : UploadTitle.Read(track.Title, Split) is { Artist: { } artist } ? [artist] : [];
 
     /// <summary>
     /// The title and the artist of a downloaded track: the artist its label told; else «Artist» of an upload titled «Artist - Title»,
@@ -127,10 +128,13 @@ public static partial class SoundCloudResults
     {
         if (track.PublisherArtist is { } publisher)
             return (track.Title, publisher);
-        if (ArtistDashTitle().Match(track.Title) is { Success: true } m && m.Groups["title"].Value.Trim() is { Length: > 0 } title)
-            return (title, m.Groups["artist"].Value.Trim());
-        return (track.Title, track.User?.Username);
+        var (artist, title) = UploadTitle.Read(track.Title, Split);
+        return (title, artist ?? track.User?.Username);
     }
+
+    private static (string Left, string Right)? Split(string title) =>
+        ArtistDashTitle().Match(title) is { Success: true } m && m.Groups["title"].Value.Trim() is { Length: > 0 } song
+            ? (m.Groups["artist"].Value.Trim(), song) : null;
 
     /// <summary>
     /// The result of a playlist or an album.

@@ -645,7 +645,7 @@ public sealed class Publisher
             job.PartSha256 ?? job.SourceSha256,
             new Provenance(job.ProvenanceSource, job.ProvenanceSourceId, job.ProvenanceUrl))
         {
-            ReleaseSourceKey = job.Hints?.ReleaseSourceKey,
+            ReleaseSourceKey = job.Hints?.ReleaseKeyFor(tags),
         };
         var cover = job.Hints?.Cover;
         var (outcome, assembled, coverAttached) = await _writer.ExecuteAsync(c =>
