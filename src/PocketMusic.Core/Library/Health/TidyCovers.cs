@@ -204,6 +204,12 @@ public sealed class TidyCovers(LibraryDbWriter writer, CoverArtClient archive, A
             return false;
         }
 
+        if (front is null && await archive.IsFrontRefusedAsync(mbid, token).ConfigureAwait(false))
+        {
+            // The archive did not say whether it has a cover: the album keeps its turn, and is asked about when the pause is over.
+            return false;
+        }
+
         var replaced = false;
         long? change = null;
 

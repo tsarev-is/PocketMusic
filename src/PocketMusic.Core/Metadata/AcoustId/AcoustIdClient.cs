@@ -76,12 +76,24 @@ public sealed class AcoustIdClient : IAcoustIdLookup, IDisposable
         {
             using var response = await _client.SendAsync(request, token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500) return new(VerificationState.Deferred);
-            var answer = Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), durationMs);
+            LookupResult answer;
+            try
+            {
+                answer = Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), durationMs);
+            }
+            catch (JsonException)
+            {
+                // A page of something between the phone and the service says nothing about the recording: it is asked about again. These say that the
+                // request itself is refused, and it would be the same next time.
+                return new(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.RequestUriTooLong
+                    ? VerificationState.InvalidRequest : VerificationState.Deferred);
+            }
+
             return response.IsSuccessStatusCode || answer.State == VerificationState.KeyRequired ? answer : new(VerificationState.InvalidRequest);
         }
         catch (OutboundServiceDisabledException) { return new(VerificationState.Disabled); }
         catch (Exception ex) when (ex is OutboundWifiRequiredException or OutboundBlockedException && intent is not null) { throw; }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        catch (InvalidOperationException)
         {
             return new(VerificationState.InvalidRequest);
         }

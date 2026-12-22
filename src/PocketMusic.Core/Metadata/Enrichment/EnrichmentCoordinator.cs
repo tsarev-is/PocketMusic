@@ -245,6 +245,11 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
         if (await _rewriter.RecoverAsync(cancellationToken).ConfigureAwait(false))
         {
             Volatile.Write(ref _recovered, 1);
+        }
+
+        // A rewrite that cannot be settled yet does not hold the writes of the other files.
+        if (_storage.HasCollectionAccess && _storage.IsMounted)
+        {
             await _rewriter.RunWaitingAsync(cancellationToken).ConfigureAwait(false);
         }
     }
@@ -652,7 +657,7 @@ public sealed class EnrichmentCoordinator : ITrackEnrichment, IDisposable
     {
         try
         {
-            await _rewriter.RunWaitingAsync(CancellationToken.None).ConfigureAwait(false);
+            await _rewriter.WriteWaitingAsync().ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

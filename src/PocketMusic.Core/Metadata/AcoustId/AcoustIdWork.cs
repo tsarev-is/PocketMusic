@@ -53,8 +53,9 @@ public sealed class AcoustIdWork(LibraryDbWriter writer, IAcoustIdLookup client,
                 SELECT DISTINCT track_id FROM track_file WHERE file_id IN (SELECT value FROM json_each(@files))
                 """, r => r.GetInt64(0), ("@files", "[" + string.Join(',', files) + "]"));
             long? next = null;
-            if (blocked == null && c.Scalar<long?>("SELECT min(a.retry_at) " + Waiting, ("@playing", Playing), ("@tidy", 0)) is { } due)
-                next = Math.Max(due, c.Scalar<long>("SELECT value FROM app_state WHERE key='acoustid.retry'"));
+            if (blocked == null && c.Scalar<long?>("SELECT min(CASE WHEN a.retry_at>@far THEN 0 ELSE a.retry_at END) " + Waiting,
+                    ("@playing", Playing), ("@tidy", 0), ("@far", Farthest)) is { } due)
+                next = Math.Max(due, PauseEnd(c));
             return (Changed: changed, Next: next);
         }).ConfigureAwait(false);
         if (result.Changed.Count > 0) events.RaiseAnalysis(result.Changed, false);
@@ -86,7 +87,7 @@ public sealed class AcoustIdWork(LibraryDbWriter writer, IAcoustIdLookup client,
     internal async Task<int> RunTidyAsync(Func<bool> mayGoOn, CancellationToken token)
     {
         await NextDueAsync().ConfigureAwait(false);
-        var blocked = await writer.Database.ReadAsync(c => c.Scalar<long?>("SELECT value FROM app_state WHERE key='acoustid.retry'") > Now, token).ConfigureAwait(false);
+        var blocked = await writer.Database.ReadAsync(c => PauseEnd(c) > Now, token).ConfigureAwait(false);
         if (blocked || !mayGoOn()) return 0;
         var intent = new OutboundIntent(OutboundOperation.AcoustIdLookup, wifiOnly: true, automatic: true) { MayDispatch = mayGoOn };
         try
@@ -104,7 +105,7 @@ public sealed class AcoustIdWork(LibraryDbWriter writer, IAcoustIdLookup client,
     {
         var asked = 0;
         var ids = await writer.Database.ReadAsync(c => c.Query("SELECT a.file_id " + Waiting +
-            " AND a.retry_at<=@now ORDER BY EXISTS(SELECT 1 FROM health_recognize h WHERE h.file_id=a.file_id) DESC,a.file_id LIMIT 100", r => r.GetInt64(0), ("@playing", Playing), ("@now", Now), ("@tidy", tidy ? 1 : 0)), token).ConfigureAwait(false);
+            " AND (a.retry_at<=@now OR a.retry_at>@far) ORDER BY EXISTS(SELECT 1 FROM health_recognize h WHERE h.file_id=a.file_id) DESC,a.file_id LIMIT 100", r => r.GetInt64(0), ("@playing", Playing), ("@now", Now), ("@far", Farthest), ("@tidy", tidy ? 1 : 0)), token).ConfigureAwait(false);
         foreach (var id in ids)
         {
             token.ThrowIfCancellationRequested();
@@ -175,7 +176,15 @@ public sealed class AcoustIdWork(LibraryDbWriter writer, IAcoustIdLookup client,
 
     private long Now => time.GetUtcNow().ToUnixTimeMilliseconds();
 
-    internal static TimeSpan Backoff(int attempts) => TimeSpan.FromMinutes(Math.Min(360, 1 << Math.Clamp(attempts, 0, 9)));
+    // No pause is set further ahead than this: one that is was set while the clock of the phone was wrong, and it is over.
+    private long Farthest => Now + (long)(LongestPause + MetadataCache.ClockSkew).TotalMilliseconds;
+
+    private long PauseEnd(SqliteConnection c) => c.Scalar<long>("SELECT value FROM app_state WHERE key='acoustid.retry'") is var end && end <= Farthest ? end : 0;
+
+    private static readonly TimeSpan LongestPause = TimeSpan.FromHours(6);
+
+    internal static TimeSpan Backoff(int attempts) =>
+        TimeSpan.FromMinutes(Math.Min(LongestPause.TotalMinutes, 1 << Math.Clamp(attempts, 0, 9)));
 
     // ofPass: the tidy pass asked, and gives the names itself.
     private bool Identify(SqliteConnection c, long id, string mbid, bool ofPass)

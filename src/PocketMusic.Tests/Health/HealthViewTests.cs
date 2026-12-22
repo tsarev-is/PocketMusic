@@ -1235,6 +1235,32 @@ public sealed class HealthViewTests
     }
 
     [AvaloniaTest]
+    public async Task AnUndoOfTagsThatCannotBeDoneSaysSo()
+    {
+        await using var rig = await MetadataRig.CreateAsync();
+        var (_, trackId, _) = await rig.ImportAsync("Song", "Artist", album: "Album");
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        var editor = new OwnerTagEditor(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage,
+            Path.Combine(rig.Library.Root, "covers"), rig.Library.Time, NullLogger<OwnerTagEditor>.Instance);
+        var model = new TagEditorViewModel(editor, new RecordingNavigation(), messages, NullLogger<TagEditorViewModel>.Instance);
+        await model.OpenTrackAsync(trackId);
+        model.SetValue(PocketMusic.Health.TagField.Artist, "Other");
+        await model.SaveAsync();
+        var saved = messages.Current!;
+        Assert.That(saved.Operation, Is.Not.Null);
+        rig.Files.HashHook = _ => throw new IOException("The card does not read the file.");
+
+        messages.Activate(saved);
+        for (var i = 0; i < 400 && messages.Current is null; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+
+        Assert.That(messages.Current?.Text, Is.EqualTo(Resources.Strings.Health_Failed));
+    }
+
+    [AvaloniaTest]
     public async Task BackWhileTheFilesAreWrittenLeavesWithoutAskingAndTheSaveGoesOn()
     {
         // On the emulator a cover for an album of 10 files took two minutes; «назад» meanwhile asked «Не сохранять изменения?», though

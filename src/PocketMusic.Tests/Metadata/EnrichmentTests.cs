@@ -312,6 +312,25 @@ public sealed class EnrichmentTests
     }
 
     [Test]
+    public async Task NeedsReview_TheFileChangesWhileTheChosenEditionIsAskedAbout_TheChoiceIsNotCalledApplied()
+    {
+        var (fileId, trackId, path) = await ImportAmbiguousAsync();
+        await _rig.RunPortionAsync();
+        var offered = (await _rig.Store.GetStatusAsync(trackId))!.Candidates[0];
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("DELETE FROM metadata_cache WHERE key LIKE 'release%'"));
+        _rig.Network.Route(FakeWeb.Path("/ws/2/release/" + MusicBrainzAnswers.OkComputerRelease), _ =>
+        {
+            Library.AudioFiles.Tagged(path, "Another", "Somebody", "Else");
+            return FakeWeb.JsonAnswer(MusicBrainzAnswers.Read("release-ok-computer.json"));
+        });
+
+        Assert.That(await _rig.Coordinator.ChooseAsync(trackId, offered), Is.False);
+
+        Assert.That(_rig.TagsOf(path).Title, Is.EqualTo("Another"));
+        Assert.That(OutcomeOf(fileId), Is.Not.EqualTo("found"));
+    }
+
+    [Test]
     public async Task NeedsReview_KeepAsIs_LeavesTheTagsAndStopsAutomaticSearch()
     {
         var (fileId, trackId, path) = await ImportAmbiguousAsync();
@@ -474,5 +493,47 @@ public sealed class EnrichmentTests
         }
 
         Assert.That(condition(), Is.True, "the awaited change did not happen");
+    }
+
+    [Test]
+    public async Task APauseStoredUnderAClockThatRanAhead_DoesNotHoldTheWork()
+    {
+        await _rig.Store.SetRetryAfterAsync(_rig.Library.Time.GetUtcNow().AddMinutes(2));
+        Assert.That(await _rig.Store.GetRetryAfterAsync(), Is.EqualTo(_rig.Library.Time.GetUtcNow().AddMinutes(2)));
+
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE metadata_cache SET payload = payload + 86400000 * 365, fetched_at = fetched_at + 86400000 * 365"));
+
+        Assert.That(await _rig.Store.GetRetryAfterAsync(), Is.EqualTo(DateTimeOffset.MinValue));
+    }
+
+    [Test]
+    public async Task AStepOfAFileThatWasTried_DoesNotTakeThePlaceOfAFreshOne()
+    {
+        var (first, _, _) = await ImportKarmaPoliceAsync();
+        var (second, _, _) = await _rig.ImportAsync("Lucky", "Radiohead", "OK Computer", 1997);
+        await _rig.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE enrichment_item SET outcome = CASE WHEN file_id = @f THEN 'pending' ELSE 'found' END, attempts = CASE WHEN file_id = @f THEN 1 ELSE 0 END", ("@f", first));
+            c.Execute("DELETE FROM enrichment_step");
+            c.Execute("INSERT INTO enrichment_step (file_id, lyrics_step, credits_step, created_at, updated_at) VALUES (@a, 'pending', 'done', 0, 0), (@b, 'pending', 'done', 0, 0)", ("@a", first), ("@b", second));
+        });
+
+        Assert.That(await _rig.Store.NextPendingAsync(1), Is.EqualTo(new[] { second }));
+        Assert.That(await _rig.Store.NextPendingAsync(2), Is.EqualTo(new[] { second, first }));
+    }
+
+    [Test]
+    public async Task AFileTheServiceDidNotAnswerAbout_GoesAfterTheOnesItWasNotAskedAbout()
+    {
+        var (first, _, _) = await ImportKarmaPoliceAsync();
+        var (second, _, _) = await _rig.ImportAsync("Lucky", "Radiohead", "OK Computer", 1997);
+        await _rig.Store.SetOutcomeAsync(first, EnrichmentOutcome.Unavailable);
+        await _rig.Store.PutOffAsync(second);
+        Assert.That(OutcomeOf(second), Is.EqualTo("unavailable"));
+
+        await _rig.Store.RequeueAsync(EnrichmentOutcome.Unavailable);
+
+        Assert.That(await _rig.Store.NextPendingAsync(10), Is.EqualTo(new[] { second, first }));
+        Assert.That(await _rig.Store.NextPendingAsync(1), Is.EqualTo(new[] { second }));
     }
 }

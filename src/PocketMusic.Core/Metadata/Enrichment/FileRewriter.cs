@@ -36,6 +36,11 @@ public enum RewriteResult
     Deferred,
 
     /// <summary>
+    /// The disk has no room for the copy. The tags are in the library, and the write waits for the room without using its tries up.
+    /// </summary>
+    NoSpace,
+
+    /// <summary>
     /// The container cannot be written; the tags stay in the library only.
     /// </summary>
     Unwritable,
@@ -87,8 +92,12 @@ public sealed partial class FileRewriter
     private readonly ILogger<FileRewriter> _logger;
     private const string PartSuffix = ".pocketmusic.rewrite";
     private const int MaxFailures = 5;
+    private const long CoverReserve = 2L * 1024 * 1024;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _passes = new();
+    private Task _pass = Task.CompletedTask;
+    private Task? _nextPass;
     private readonly CollectionScanGate _scanGate;
     private readonly IUploadingFiles? _uploads;
     private readonly M3u8Exporter? _playlists;
@@ -216,7 +225,9 @@ public sealed partial class FileRewriter
 
     private async Task<ApplyResult> PlanUnderGateAsync(long fileId, TagEdit edit, string? summary, CancellationToken cancellationToken, bool automatic, string? source)
     {
+        await SettleFirstAsync(fileId, cancellationToken).ConfigureAwait(false);
         source ??= await SourceOfAsync(fileId, cancellationToken).ConfigureAwait(false);
+        edit = await WithOwnWordsAsync(fileId, edit, cancellationToken).ConfigureAwait(false);
         var editPlan = source is null ? null : await ReadEditAsync(fileId, edit, cancellationToken).ConfigureAwait(false);
         if (editPlan is null)
             return ApplyResult.Superseded;
@@ -273,11 +284,13 @@ public sealed partial class FileRewriter
             // A shared file has only one set of tags and the indexer keeps its separate album links.
             if (album.Any(f => f.Links != 1))
                 return false;
-            var plans = new List<(long File, EditPlan Plan, string Source)>();
+            var plans = new List<(long File, EditPlan Plan, string Source, string Json)>();
             foreach (var fileId in files)
             {
+                await SettleFirstAsync(fileId, default).ConfigureAwait(false);
                 var source = await SourceOfAsync(fileId, default).ConfigureAwait(false);
-                var plan = source is null ? null : await ReadEditAsync(fileId, edit, default).ConfigureAwait(false);
+                var own = await WithOwnWordsAsync(fileId, edit, default).ConfigureAwait(false);
+                var plan = source is null ? null : await ReadEditAsync(fileId, own, default).ConfigureAwait(false);
                 if (plan is null || !TagWriter.CanWrite(plan.Request.Facts.Container.Container))
                     return false;
                 if (_files.ComputeSha256(plan.Request.Facts.Path) != source)
@@ -286,10 +299,9 @@ public sealed partial class FileRewriter
                     return false;
                 }
 
-                plans.Add((fileId, plan, source!));
+                plans.Add((fileId, plan, source!, JsonSerializer.Serialize(own, TagEditJson.Default.TagEdit)));
             }
 
-            var json = JsonSerializer.Serialize(edit, TagEditJson.Default.TagEdit);
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             var indexed = await _writer.ExecuteAsync(c =>
             {
@@ -307,13 +319,18 @@ public sealed partial class FileRewriter
                         INSERT OR IGNORE INTO enrichment_item(file_id,outcome,created_at,updated_at)
                         VALUES(@file,'found',@now,@now)
                         """, ("@file", item.File), ("@now", now));
-                    return QueueEdit(c, item.File, item.Plan, json, summary, now, item.Source);
+                    return QueueEdit(c, item.File, item.Plan, item.Json, summary, now, item.Source);
                 }).ToList();
             }).ConfigureAwait(false);
             if (indexed is null)
                 return false;
             LibraryIndexer.RaiseEvents(_events, indexed.Select(i => i.Outcome).ToList());
             LibraryIndexer.RaiseAssembled(_events, indexed.SelectMany(i => i.Assembled).Distinct().ToList());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogInformation($"An album could not be bound to its edition ({exception.GetType().Name}).");
+            return false;
         }
         finally
         {
@@ -343,10 +360,20 @@ public sealed partial class FileRewriter
     internal sealed record OwnerPlan(ApplyResult Result, TagSnapshot? Before, bool FromCatalogue)
     {
         internal WaitingEdit? Waiting { get; init; }
+
+        /// <summary>
+        /// Where the file was when the edit was planned, after an earlier write of it was finished.
+        /// </summary>
+        public string? Path { get; init; }
+
+        /// <summary>
+        /// The cover of before, as the part of an edit that puts it back; <see langword="null"/> when it is not known.
+        /// </summary>
+        public TagEdit? Cover { get; init; }
     }
 
     /// <summary>
-    /// An owner edit saved without its file, with what is needed to take it back while the file has none of it.
+    /// An owner edit with what is needed to take it back while the file has none of it.
     /// </summary>
     /// <param name="Written">
     /// The edit as it waits.
@@ -423,15 +450,18 @@ public sealed partial class FileRewriter
     /// <param name="token">
     /// Gives up.
     /// </param>
+    /// <param name="keepCover">
+    /// Saves the front cover of the file at the path it is given, with the tags it was read with, for the undo of a new one.
+    /// </param>
     /// <returns>
     /// The plan.
     /// </returns>
-    internal async Task<OwnerPlan> PlanOwnerEditAsync(long fileId, TagEdit edit, CancellationToken token)
+    internal async Task<OwnerPlan> PlanOwnerEditAsync(long fileId, TagEdit edit, CancellationToken token, Func<string, TagSnapshot, TagEdit?>? keepCover = null)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            return await PlanOwnerEditUnderGateAsync(fileId, edit, (c, file, now) => OwnerEdits.Record(c, file, now, edit.CoverPath is not null), null, token)
+            return await PlanOwnerEditUnderGateAsync(fileId, edit, (c, file, now) => OwnerEdits.Record(c, file, now, edit.CoverPath is not null), null, token, keepCover)
                 .ConfigureAwait(false);
         }
         finally
@@ -441,17 +471,19 @@ public sealed partial class FileRewriter
     }
 
     // record: what else the same transaction saves. source: the bytes the edit is for, when it may go into no others.
-    private async Task<OwnerPlan> PlanOwnerEditUnderGateAsync(long fileId, TagEdit edit, Action<SqliteConnection, long, long> record, string? source, CancellationToken token)
+    private async Task<OwnerPlan> PlanOwnerEditUnderGateAsync(long fileId, TagEdit edit, Action<SqliteConnection, long, long> record, string? source, CancellationToken token,
+        Func<string, TagSnapshot, TagEdit?>? keepCover = null)
     {
+        await SettleFirstAsync(fileId, token).ConfigureAwait(false);
         var earlier = await _writer.Database.ReadAsync(c => c.Query(
             """
             SELECT write_tags, write_state, write_automatic, write_source FROM enrichment_item
             WHERE file_id = @f AND write_tags IS NOT NULL AND (write_state = 'pending' OR write_state IS NULL)
             """,
             r => (Json: r.GetString(0), State: r.GetStringOrNull(1), Automatic: r.GetBoolean(2), Source: r.GetStringOrNull(3)), ("@f", fileId)).FirstOrDefault(), token).ConfigureAwait(false);
-        var pending = earlier.Json is { } json ? JsonSerializer.Deserialize(json, TagEditJson.Default.TagEdit) : null;
+        var pending = TagEdit.Parse(earlier.Json);
         var fromCatalogue = !StorageReady;
-        var staleFix = false;
+        var (stale, staleFix) = (earlier.Json is not null && pending is null, false);
         var owner = source is null;
         var words = default((string? Tags, string? Source, string? Read));
         if (owner)
@@ -464,8 +496,8 @@ public sealed partial class FileRewriter
             {
                 // What waits is for the bytes it was decided from, and the file that is there now is another one: a fix of names is over. What the owner
                 // wrote before goes along when the library has read this very file as the same track.
-                staleFix = pending.Tidy;
-                pending = words.Tags is { } written && words.Read == source ? JsonSerializer.Deserialize(written, TagEditJson.Default.TagEdit) : null;
+                (stale, staleFix) = (true, pending.Tidy);
+                pending = words.Read == source ? TagEdit.Parse(words.Tags) : null;
             }
         }
 
@@ -475,6 +507,7 @@ public sealed partial class FileRewriter
         var merged = pending is null ? edit : TagEdit.Merge(pending, edit);
         EditPlan plan;
         TagSnapshot before;
+        var disk = default(TagSnapshot);
         if (fromCatalogue)
         {
             if (await _writer.Database.ReadAsync(c => CatalogueTags.Read(c, fileId), token).ConfigureAwait(false) is not { } catalogue)
@@ -486,11 +519,15 @@ public sealed partial class FileRewriter
         {
             if (await ReadEditAsync(fileId, merged, token).ConfigureAwait(false) is not { } read)
                 return new OwnerPlan(ApplyResult.Superseded, null, false);
-            var disk = _reader.Read(read.Request.Facts.Path, read.Request.Facts.Container);
+            disk = ReadTags(read.Request.Facts.Path, read.Request.Facts.Container);
             before = pending?.ApplyTo(disk) ?? disk;
             plan = read;
         }
 
+        // The picture of before is the one that still waits for the file, while it is there, or else the one in the file.
+        var cover = edit.CoverPath is null ? null
+            : pending is { SetsCover: true } && SavedPictures.Renew(pending.PicturePaths, _time.GetUtcNow().UtcDateTime) ? pending
+            : disk is null ? null : keepCover?.Invoke(plan.Request.Facts.Path, disk);
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var writable = TagWriter.CanWrite(plan.Request.Facts.Container.Container);
         var mergedJson = JsonSerializer.Serialize(merged, TagEditJson.Default.TagEdit);
@@ -523,11 +560,12 @@ public sealed partial class FileRewriter
                 ("@state", writable ? "pending" : null), ("@t", mergedJson), ("@source", bound), ("@f", fileId));
             EnrichmentStore.SetOutcome(c, fileId, EnrichmentOutcome.Kept, null, false, now);
             record(c, fileId, now);
-            if (owner && writable)
+            if (owner)
             {
-                // Kept apart from the fix it is merged with: the fix may come to nothing, the words of the owner do not.
-                var own = words.Tags is { } written && (fromCatalogue || pending is not null)
-                    ? TagEdit.Merge(JsonSerializer.Deserialize(written, TagEditJson.Default.TagEdit)!, edit) : edit;
+                // Kept apart from what it is merged with: a fix may come to nothing and an identification may be replaced, the words of the owner stay.
+                // An earlier version kept them for a file that takes no tags in the overlay alone.
+                var former = words.Tags ?? (!writable && revision > 0 ? earlier.Json : null);
+                var own = (fromCatalogue || pending is not null) && TagEdit.Parse(former) is { } written ? TagEdit.Merge(written, edit) : edit;
                 OwnerEdits.Keep(c, fileId, JsonSerializer.Serialize(own, TagEditJson.Default.TagEdit), source);
             }
 
@@ -538,7 +576,8 @@ public sealed partial class FileRewriter
         var result = !writable ? ApplyResult.CatalogueOnly : fromCatalogue ? ApplyResult.Waiting : ApplyResult.Write;
         return new OwnerPlan(result, before, fromCatalogue)
         {
-            Waiting = fromCatalogue ? new WaitingEdit(mergedJson, earlier.Json, earlier.State, digest, plan.Request.Facts, plan.Request.Sha256)
+            Path = plan.Request.Facts.Path, Cover = cover,
+            Waiting = !stale ? new WaitingEdit(mergedJson, earlier.Json, earlier.State, digest, plan.Request.Facts, plan.Request.Sha256)
             {
                 EarlierAutomatic = earlier.Automatic, EarlierSource = earlier.Source, EarlierRevision = revision, EarlierCover = ownCover, EarlierOutcome = former, EarlierCoarse = coarse,
                 EarlierWords = words.Tags, EarlierWordsSource = words.Source,
@@ -547,8 +586,8 @@ public sealed partial class FileRewriter
     }
 
     /// <summary>
-    /// Takes back an owner edit that was saved without its file, while it still waits: the library has the tags of before again and the edit
-    /// that waited before it, and the file, which has none of it, is not written at all.
+    /// Takes back an owner edit while it still waits for its file: the library has the tags of before again and the edit that waited before it, and the
+    /// file, which has none of it, is not written at all.
     /// </summary>
     /// <param name="fileId">
     /// The file.
@@ -593,7 +632,7 @@ public sealed partial class FileRewriter
                     ("@now", now), ("@f", fileId));
 
                 // The edit never happened: the file belongs to the work it belonged to before.
-                c.Execute(waiting.EarlierRevision == 0 ? "DELETE FROM owner_edit WHERE file_id = @f" : "UPDATE owner_edit SET revision = @r, cover = @c WHERE file_id = @f",
+                c.Execute(waiting is { EarlierRevision: 0, EarlierWords: null } ? "DELETE FROM owner_edit WHERE file_id = @f" : "UPDATE owner_edit SET revision = @r, cover = @c WHERE file_id = @f",
                     ("@f", fileId), ("@r", waiting.EarlierRevision), ("@c", waiting.EarlierCover));
                 OwnerEdits.Keep(c, fileId, waiting.EarlierWords, waiting.EarlierWordsSource);
                 c.Execute(waiting.EarlierOutcome is null ? "DELETE FROM enrichment_item WHERE file_id = @f" : "UPDATE enrichment_item SET outcome = @o WHERE file_id = @f",
@@ -615,6 +654,62 @@ public sealed partial class FileRewriter
             _gate.Release();
         }
     }
+
+    // A rewrite whose files are not in order yet is finished before anything new is planned for the file: its journal alone knows where the file of before and
+    // the copy are, and the new plan would take its place.
+    private async Task SettleFirstAsync(long fileId, CancellationToken token)
+    {
+        if (!await TrySettleFirstAsync(fileId, token).ConfigureAwait(false))
+        {
+            throw new IOException("An earlier write of the file is not finished.");
+        }
+    }
+
+    private async Task<bool> TrySettleFirstAsync(long fileId, CancellationToken token)
+    {
+        if (await LoadJobAsync(fileId, token).ConfigureAwait(false) is not { State: not "pending" } job)
+        {
+            return true;
+        }
+
+        if (!StorageReady || IsHeld(job))
+        {
+            return false;
+        }
+
+        await _scanGate.RunAsync(() => SettleHeldAsync(job, token), token).ConfigureAwait(false);
+        return await LoadJobAsync(fileId, token).ConfigureAwait(false) is null or { State: "pending" };
+    }
+
+    // What the owner wrote by hand and the file does not have goes along with an edition: the write of the edition takes the place of theirs. An edition is
+    // planned only for the file the library has read as this track, and that is the file the words go into, whatever was known of its bytes when they were
+    // written. A container that cannot be written has them as its overlay.
+    private async Task<TagEdit> WithOwnWordsAsync(long fileId, TagEdit edit, CancellationToken token)
+    {
+        var (words, overlay) = await _writer.Database.ReadAsync(c => (
+            c.Scalar<string>("SELECT edit_tags FROM owner_edit WHERE file_id = @f", ("@f", fileId)),
+            c.Scalar<string>("SELECT write_tags FROM enrichment_item WHERE file_id = @f AND write_state IS NULL", ("@f", fileId))), token).ConfigureAwait(false);
+        if (TagEdit.Parse(words) is { } own)
+        {
+            // What the owner typed or cleared wins, field by field.
+            return TagEdit.Merge(edit, own);
+        }
+
+        // An earlier version kept the words in the overlay alone, together with what an identification gave.
+        return TagEdit.Parse(overlay) is { } shown ? TagEdit.Merge(shown, edit) : edit;
+    }
+
+    // What a read the disk cut off gave is not what the file says: nothing is planned, stored or closed by it.
+    private TagSnapshot ReadTags(string path, SniffResult sniff) => _reader.Read(path, sniff) is { ReadInterrupted: false } tags
+        ? tags : throw new IOException("The tags of the file could not be read to the end.");
+
+    // The same for a read that settles something: tags that did not parse do not say what the file has.
+    private TagSnapshot ReadKnownTags(string path, SniffResult sniff) => ReadTags(path, sniff) is { ProblemCode: null } tags
+        ? tags : throw new IOException("The tags of the file could not be read.");
+
+    // A file that could not be read now is not one of a kind that takes no tags.
+    private SniffResult Sniff(string path) => _reader.Sniff(path) is { Status: not SniffStatus.Unreadable } sniff
+        ? sniff : throw new IOException("The kind of the file could not be read.");
 
     private static IReadOnlyList<(long Id, int Links)> AlbumFiles(SqliteConnection c, long releaseId) => c.Query("""
         SELECT DISTINCT f.id, (SELECT count(*) FROM track_file links WHERE links.file_id=f.id)
@@ -661,7 +756,7 @@ public sealed partial class FileRewriter
             ?? throw new FileNotFoundException();
         if (await SourceOfAsync(fileId, token).ConfigureAwait(false) is { } source)
         {
-            var tags = _reader.Read(path, _reader.Sniff(path));
+            var tags = ReadTags(path, Sniff(path));
             if (_files.ComputeSha256(path) == source)
             {
                 return (tags, source);
@@ -692,11 +787,11 @@ public sealed partial class FileRewriter
             return null;
 
         var row = rows[0];
-        var sniff = _reader.Sniff(row.Path);
-        var tags = _reader.Read(row.Path, sniff);
+        var sniff = Sniff(row.Path);
+        var tags = ReadTags(row.Path, sniff);
         var request = new IndexRequest(new FileFacts(row.Path, row.Size, row.Mtime, sniff, row.Folder),
             edit.ApplyTo(tags), row.Sha, Provenance.LocalScan);
-        return new(request, edit.IsAlreadyIn(tags));
+        return new(request, tags.ProblemCode is null && edit.IsAlreadyIn(tags));
     }
 
     private static (IndexOutcome Outcome, IReadOnlyList<long> Assembled) QueueEdit(
@@ -805,9 +900,49 @@ public sealed partial class FileRewriter
         foreach (var fileId in waiting)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await RunAsync(fileId, cancellationToken, mayGoOn).ConfigureAwait(false);
+            try
+            {
+                await RunAsync(fileId, cancellationToken, mayGoOn).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+            {
+                // One file never keeps the others waiting: its write stays queued.
+                _logger.LogWarning(exception, $"MD-001 The waiting tags of file {fileId} could not be written.");
+            }
         }
     }
+
+    /// <summary>
+    /// Asks for a pass over the writes of the owner that wait, after the player or a peer let go of a file. Files are let go faster than they are written:
+    /// one such pass goes at a time, and whatever asks during it shares the one after it.
+    /// </summary>
+    /// <returns>
+    /// A task that completes with the pass that sees everything let go before the call.
+    /// </returns>
+    public Task WriteWaitingAsync()
+    {
+        lock (_passes)
+        {
+            if (_nextPass is not null)
+            {
+                return _nextPass;
+            }
+
+            return _pass.IsCompleted ? _pass = Task.Run(() => RunWaitingAsync(CancellationToken.None)) : _nextPass = FollowAsync(_pass);
+        }
+    }
+
+    private Task FollowAsync(Task before) => Task.Run(async () =>
+    {
+        // How the pass before ended is told to those who asked for it.
+        await before.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).ConfigureAwait(false);
+        lock (_passes)
+        {
+            (_pass, _nextPass) = (_nextPass!, null);
+        }
+
+        await RunWaitingAsync(CancellationToken.None).ConfigureAwait(false);
+    });
 
     /// <summary>
     /// Finishes or undoes the rewrites a killed process left, so that every file is whole again. It runs once the collection can be
@@ -837,6 +972,11 @@ public sealed partial class FileRewriter
                 {
                     await _scanGate.RunAsync(() => SettleHeldAsync(job, cancellationToken), cancellationToken).ConfigureAwait(false);
                 }
+            }
+            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+            {
+                // Its journal stays, and the other files are put in order all the same.
+                _logger.LogWarning(exception, $"MD-001 The rewrite of file {fileId} that a killed process left could not be finished.");
             }
             finally
             {
@@ -891,7 +1031,12 @@ public sealed partial class FileRewriter
 
     private async Task<RewriteResult> RewriteAsync(Job job, Func<bool>? mayGoOn, CancellationToken cancellationToken)
     {
-        var edit = JsonSerializer.Deserialize(job.Tags ?? "{}", TagEditJson.Default.TagEdit) ?? new TagEdit();
+        if (TagEdit.Parse(job.Tags ?? "{}") is not { } edit)
+        {
+            _logger.LogWarning($"MD-001 The waiting tags of file {job.FileId} are damaged; the file stays as it is until it is edited again.");
+            return RewriteResult.Deferred;
+        }
+
         TagSnapshot current;
         string target;
         try
@@ -906,23 +1051,23 @@ public sealed partial class FileRewriter
                 return held;
             }
 
-            var sniff = _reader.Sniff(job.Path);
+            var sniff = Sniff(job.Path);
             if (!TagWriter.CanWrite(sniff.Container))
             {
                 // The library keeps the identification; the file keeps its tags, as nothing can be written into it.
-                await ClearAsync(job.FileId).ConfigureAwait(false);
+                await ClearAsync(job.FileId, keepWords: true, overlay: !edit.Tidy).ConfigureAwait(false);
                 return RewriteResult.Unwritable;
             }
 
-            current = _reader.Read(job.Path, sniff);
+            current = ReadTags(job.Path, sniff);
             if (edit.Tidy)
             {
                 (edit, target) = await TidyTargetAsync(job, edit, current, cancellationToken).ConfigureAwait(false);
             }
             else target = edit.TargetPath is { } wanted && wanted != job.Path
                 && CollectionPaths.IsInLibrary(wanted, CollectionPaths.Library(_storage.CollectionRoot), checkLinks: false)
-                ? FreePath(wanted, job.Path)
-                : edit.TargetPath is not null ? job.Path : TargetOf(job.Path, current, edit.ApplyTo(current));
+                ? FreePath(job.FileId, wanted, job.Path)
+                : edit.TargetPath is not null ? job.Path : TargetOf(job.FileId, job.Path, current, edit.ApplyTo(current));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -930,7 +1075,7 @@ public sealed partial class FileRewriter
             return RewriteResult.Deferred;
         }
 
-        if (target == job.Path && edit.IsAlreadyIn(current))
+        if (target == job.Path && current.ProblemCode is null && edit.IsAlreadyIn(current))
         {
             if (WaitsForName(edit, target))
             {
@@ -960,6 +1105,12 @@ public sealed partial class FileRewriter
         try
         {
             originalStamp = _files.GetStamp(job.Path) ?? throw new FileNotFoundException(null, job.Path);
+            if (!HasSpace(target, originalStamp.Size, edit))
+            {
+                _logger.LogInformation("The disk has no room for a file with its new tags; the write waits.");
+                return RewriteResult.NoSpace;
+            }
+
             originalSha = _files.ComputeSha256(job.Path);
             if (job.Source != originalSha && (edit.Tidy || job.Undo))
             {
@@ -989,7 +1140,13 @@ public sealed partial class FileRewriter
                 return RewriteResult.Deferred;
             }
 
-            await SaveJournalAsync(job.FileId, "copying", target, part, null, copy.Sha, originalSha, whole: copy.Whole).ConfigureAwait(false);
+            if (!await SaveJournalAsync(job.FileId, "copying", target, part, null, copy.Sha, originalSha, whole: copy.Whole).ConfigureAwait(false))
+            {
+                // The track was deleted for good while its copy was made. From here on the deletion waits for the rewrite.
+                DropCopy();
+                return RewriteResult.NothingToDo;
+            }
+
             _crash.Reach(CrashPlanned);
             _files.CreateDirectory(Path.GetDirectoryName(target)!);
             PutCopy(copy, part, cancellationToken);
@@ -1033,7 +1190,16 @@ public sealed partial class FileRewriter
                 return RewriteResult.Deferred;
             }
 
+            // Asked before the copies go, too: they may be all that fills the disk.
+            var full = IsShortOfSpace(exception, job, target, edit, copies: 1);
             DropCopy();
+            if (full || IsShortOfSpace(exception, job, target, edit, copies: 2))
+            {
+                // That is no failure of this file.
+                await SaveJournalAsync(job.FileId, "pending", null, null, null, null, null).ConfigureAwait(false);
+                return RewriteResult.NoSpace;
+            }
+
             return await FailedAsync(job.FileId).ConfigureAwait(false);
         }
 
@@ -1067,7 +1233,11 @@ public sealed partial class FileRewriter
                 // Every name and both hashes are recorded before anything is moved. Nothing is written over: a file that keeps its place steps aside first.
                 var samePath = target == job.Path;
                 var aside = HiddenName.Beside(job.Path, AsideSuffix);
-                await SaveJournalAsync(job.FileId, "swapped", target, part, samePath ? null : job.Path, copySha, originalSha, aside).ConfigureAwait(false);
+                if (!await SaveJournalAsync(job.FileId, "swapped", target, part, samePath ? null : job.Path, copySha, originalSha, aside).ConfigureAwait(false))
+                {
+                    throw new IOException("The library does not have the file any more.");
+                }
+
                 _crash.Reach(CrashSwapped);
 
                 // Its size and time alone do not tell that the file is the same.
@@ -1083,12 +1253,32 @@ public sealed partial class FileRewriter
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 _logger.LogInformation("The copy could not take its place ({ErrorType}); the file stays as it was.", exception.GetType().Name);
-                await SettleAsync((await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false))!, cancellationToken).ConfigureAwait(false);
+                if (await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false) is not { } failed)
+                {
+                    // The app itself removed the file from the library while its copy was made: nobody needs the copy.
+                    DropCopy();
+                    return RewriteResult.NothingToDo;
+                }
+
+                await SettleAsync(failed, cancellationToken).ConfigureAwait(false);
                 return RewriteResult.Deferred;
             }
 
-            await CompleteAsync((await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false))!, cancellationToken).ConfigureAwait(false);
-            return RewriteResult.Done;
+            try
+            {
+                if (await LoadJobAsync(job.FileId, cancellationToken).ConfigureAwait(false) is not { } placed)
+                {
+                    return RewriteResult.NothingToDo;
+                }
+
+                return await CompleteAsync(placed, cancellationToken).ConfigureAwait(false) ? RewriteResult.Done : RewriteResult.Deferred;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // The files have changed places and the journal says so: the next run finishes from there.
+                _logger.LogWarning($"MD-001 The new file could not be read in its place ({exception.GetType().Name}); the rewrite is finished later.");
+                return RewriteResult.Deferred;
+            }
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -1130,7 +1320,7 @@ public sealed partial class FileRewriter
     // stays, and the next run puts it in order.
     private async Task GiveUpCopyAsync(Job job, string? copySha, string originalSha, Action drop)
     {
-        if (copySha is not null && (!_files.FileExists(job.Path) || _files.ComputeSha256(job.Path) != originalSha))
+        if (copySha is not null && !IsStill(job.Path, originalSha))
         {
             _logger.LogWarning($"MD-001 The original of file {job.FileId} changed while its copy was made; the copy stays until it is settled.");
             await ReadAgainAsync(job.FileId).ConfigureAwait(false);
@@ -1139,6 +1329,39 @@ public sealed partial class FileRewriter
 
         drop();
         await SaveJournalAsync(job.FileId, "pending", null, null, null, null, null).ConfigureAwait(false);
+    }
+
+    private bool IsStill(string path, string sha)
+    {
+        try
+        {
+            return _files.FileExists(path) && _files.ComputeSha256(path) == sha;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // The copy is made in the private folder first and then beside its place, and both folders are on one volume of the phone as a rule: there is room for
+    // the two, each with a new cover, before the first is begun.
+    private bool HasSpace(string target, long size, TagEdit edit, int copies = 2) =>
+        Math.Min(_files.GetFreeSpace(_stage), _files.GetFreeSpace(target)) >= copies * (size + PictureSize(edit) + CoverReserve);
+
+    // An Ogg file has its pictures as text, a third longer.
+    private long PictureSize(TagEdit edit) => edit.PicturePaths.Sum(path => _files.GetStamp(path)?.Size ?? 0) * 4 / 3;
+
+    private bool IsShortOfSpace(Exception cause, Job job, string target, TagEdit edit, int copies)
+    {
+        const int NoSpaceLeft = 28;
+        try
+        {
+            return (cause.HResult & 0xFFFF) == NoSpaceLeft || !HasSpace(target, _files.GetStamp(job.Path)?.Size ?? 0, edit, copies);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -1187,12 +1410,13 @@ public sealed partial class FileRewriter
         """,
         ("@sha", sha), ("@p", place), ("@s", stamp.Size), ("@m", stamp.MtimeMs), ("@f", fileId)) > 0;
 
-    private async Task CompleteAsync(Job job, CancellationToken cancellationToken)
+    // False when the library has the new file as another one: then this file keeps its original.
+    private async Task<bool> CompleteAsync(Job job, CancellationToken cancellationToken)
     {
         var target = job.Target ?? job.Path;
         var stamp = _files.GetStamp(target) ?? throw new FileNotFoundException("The rewritten file is gone.", target);
-        var sniff = _reader.Sniff(target);
-        var tags = _reader.Read(target, sniff);
+        var sniff = Sniff(target);
+        var tags = ReadKnownTags(target, sniff);
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var folder = await _writer.Database.ReadAsync(c => c.Query(
             "SELECT a.source_path, a.sha256, a.mime, a.width, a.height FROM file f JOIN artwork a ON a.id = f.folder_artwork_id WHERE f.id = @f",
@@ -1201,13 +1425,32 @@ public sealed partial class FileRewriter
             Provenance.LocalScan, ReplacesFileId: job.FileId);
 
         // The journal stays until the old file is gone: a start after a kill finds it and finishes the job.
-        var edit = JsonSerializer.Deserialize(job.Tags ?? "{}", TagEditJson.Default.TagEdit) ?? new TagEdit();
-        var (outcome, assembled) = await _writer.ExecuteAsync(c =>
+        if (TagEdit.Parse(job.Tags ?? "{}") is not { } edit)
         {
+            // The hashes tell the new file and the original apart without the damaged tags. The original is kept with the previous copies.
+            _logger.LogWarning($"MD-001 The tags of a finished rewrite of file {job.FileId} are damaged; its original is kept.");
+            (edit, job) = (new TagEdit(), job with { Whole = false });
+        }
+
+        var completed = await _writer.ExecuteAsync(c =>
+        {
+            if (c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM file WHERE path = @p AND id <> @f AND publish_state <> 'missing')", ("@p", target), ("@f", job.FileId)) == 1)
+            {
+                // The index would give the new file to that one, and the original of this one would go with nothing in its place.
+                return ((IndexOutcome Outcome, IReadOnlyList<long> Assembled)?)null;
+            }
+
             var reindexed = EnrichmentStore.Reindex(c, request, job.FileId, now);
             FollowFile(c, job, target, edit.Tidy);
             return reindexed;
         }, cancellationToken).ConfigureAwait(false);
+        if (completed is not var (outcome, assembled))
+        {
+            _logger.LogWarning($"MD-001 The new place of file {job.FileId} belongs to another file of the library; the original stays.");
+            await KeepOriginalAsync(job).ConfigureAwait(false);
+            return false;
+        }
+
         LibraryIndexer.RaiseEvents(_events, [outcome]);
         if (outcome is { Kind: IndexOutcomeKind.Updated, TrackId: { } rewritten })
         {
@@ -1222,7 +1465,7 @@ public sealed partial class FileRewriter
         switch (await RetireOriginalAsync(job, edit, target, changed, cancellationToken).ConfigureAwait(false))
         {
             case Retired.TakenBack:
-                return;
+                return true;
             case Retired.Done when WaitsForName(edit, target):
                 await WaitForNameAsync(job.FileId, edit, request.Sha256).ConfigureAwait(false);
                 break;
@@ -1236,9 +1479,11 @@ public sealed partial class FileRewriter
         {
             await RefreshPlaylistsAsync(moved).ConfigureAwait(false);
         }
+
+        return true;
     }
 
-    private string TargetOf(string path, TagSnapshot before, TagSnapshot after)
+    private string TargetOf(long fileId, string path, TagSnapshot before, TagSnapshot after)
     {
         var root = CollectionPaths.Library(_storage.CollectionRoot);
         var oldRelative = LibraryLayout.GetRelativePath(LayoutFor(path, before));
@@ -1248,13 +1493,16 @@ public sealed partial class FileRewriter
             return path;
         }
 
-        return FreePath(Path.Combine(root, newRelative), path);
+        return FreePath(fileId, Path.Combine(root, newRelative), path);
     }
 
     /// <summary>
     /// The place of a moved file: existing folders keep the spelling the storage gives them, and a name that differs from the
     /// file's own only in letter case keeps the file where it is.
     /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
     /// <param name="wanted">
     /// Path by the new tags.
     /// </param>
@@ -1264,7 +1512,7 @@ public sealed partial class FileRewriter
     /// <returns>
     /// The path the file takes; <paramref name="path"/> when it stays.
     /// </returns>
-    private string FreePath(string wanted, string path)
+    private string FreePath(long fileId, string wanted, string path)
     {
         // The shared storage ignores letter case: the new name would be the file itself, and a folder spelled otherwise is the same folder.
         var root = CollectionPaths.Library(_storage.CollectionRoot);
@@ -1272,7 +1520,8 @@ public sealed partial class FileRewriter
         if (string.Equals(wanted, path, StringComparison.OrdinalIgnoreCase))
             return path;
         return LibraryLayout.NextFreePath(wanted, candidate =>
-            !string.Equals(candidate, path, StringComparison.OrdinalIgnoreCase) && _files.FileExists(candidate));
+            !string.Equals(candidate, path, StringComparison.OrdinalIgnoreCase)
+                && (_files.FileExists(candidate) || _writer.Database.Read(c => IsReserved(c, candidate, [fileId]))));
     }
 
     private string WithStorageCase(string wanted, string root) =>
@@ -1318,7 +1567,8 @@ public sealed partial class FileRewriter
         return rows.Count == 0 ? null : rows[0];
     }
 
-    private Task SaveJournalAsync(long fileId, string state, string? target, string? part, string? old, string? sha, string? oldSha, string? aside = null, bool? whole = null)
+    // False when the library does not have the file any more.
+    private Task<bool> SaveJournalAsync(long fileId, string state, string? target, string? part, string? old, string? sha, string? oldSha, string? aside = null, bool? whole = null)
     {
         return _writer.ExecuteAsync(c => c.Execute(
             """
@@ -1326,21 +1576,22 @@ public sealed partial class FileRewriter
                 write_whole = coalesce(@whole, write_whole)
             WHERE file_id = @f
             """,
-            ("@whole", whole), ("@a", aside), ("@s", state), ("@t", target), ("@p", part), ("@o", old), ("@h", sha), ("@oh", oldSha), ("@f", fileId)));
+            ("@whole", whole), ("@a", aside), ("@s", state), ("@t", target), ("@p", part), ("@o", old), ("@h", sha), ("@oh", oldSha), ("@f", fileId)) > 0);
     }
 
     // finished: the file has everything the edit asked for, so an undo of a fix that waited for it is complete.
     // keepWords: what the owner wrote is in no file yet, so it is kept.
-    private Task ClearAsync(long fileId, bool finished = false, bool keepWords = false)
+    // overlay: no file can have the tags, so they stay with the library.
+    private Task ClearAsync(long fileId, bool finished = false, bool keepWords = false, bool overlay = false)
     {
         return _writer.ExecuteAsync(c =>
         {
             c.Execute(
                 """
-                UPDATE enrichment_item SET write_state = NULL, write_tags = NULL, write_target = NULL, write_part = NULL, write_old = NULL, write_sha = NULL,
-                    write_old_sha = NULL, write_failures = 0, write_automatic = 0, write_source = NULL, write_aside = NULL
+                UPDATE enrichment_item SET write_state = NULL, write_tags = CASE WHEN @overlay THEN write_tags END, write_target = NULL, write_part = NULL,
+                    write_old = NULL, write_sha = NULL, write_old_sha = NULL, write_failures = 0, write_automatic = 0, write_source = NULL, write_aside = NULL
                 WHERE file_id = @f
-                """, ("@f", fileId));
+                """, ("@overlay", overlay), ("@f", fileId));
             if (!keepWords)
             {
                 OwnerEdits.Settle(c, fileId);

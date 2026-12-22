@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -118,8 +119,8 @@ public sealed class MusicBrainzClient
 
         var uri = new Uri(Root + "recording?query=" + Uri.EscapeDataString(text.ToString()) + "&limit=10&fmt=json");
         var key = SearchKey(query);
-        var answer = await GetCachedAsync(key, _tuning.SearchTtl, uri, intent, cancellationToken).ConfigureAwait(false);
-        return new(answer.Json is null ? [] : MusicBrainzParser.ParseRecordingSearch(answer.Json), answer.FromCache, answer.Refresh);
+        var answer = await GetCachedAsync(key, _tuning.SearchTtl, uri, intent, MusicBrainzParser.ParseRecordingSearch, cancellationToken).ConfigureAwait(false);
+        return new(answer.Value ?? [], answer.FromCache, answer.Refresh);
     }
 
     /// <summary>
@@ -147,8 +148,8 @@ public sealed class MusicBrainzClient
     /// </returns>
     public async Task<IReadOnlyList<MbRecording>?> TryGetRememberedRecordingsAsync(RecordingQuery query, CancellationToken cancellationToken = default)
     {
-        var stored = await _cache.TryGetAsync(Provider, SearchKey(query), cancellationToken).ConfigureAwait(false);
-        return stored is { } answer ? MusicBrainzParser.ParseRecordingSearch(answer.Payload) : null;
+        var stored = await RememberedAsync(Provider, SearchKey(query), MusicBrainzParser.ParseRecordingSearch, cancellationToken).ConfigureAwait(false);
+        return stored?.Value;
     }
 
     internal static string SearchKey(RecordingQuery query)
@@ -174,8 +175,8 @@ public sealed class MusicBrainzClient
     public async Task<MbResult<MbRecording?>> GetRecordingAsync(string mbid, OutboundIntent intent, CancellationToken cancellationToken)
     {
         var uri = new Uri(Root + "recording/" + Uri.EscapeDataString(mbid) + "?inc=releases+artist-credits+release-groups+media&fmt=json");
-        var answer = await GetCachedAsync("recording:" + mbid, _tuning.EntityTtl, uri, intent, cancellationToken).ConfigureAwait(false);
-        return new(answer.Json is null ? null : MusicBrainzParser.ParseRecording(answer.Json), answer.FromCache, answer.Refresh);
+        var answer = await GetCachedAsync("recording:" + mbid, _tuning.EntityTtl, uri, intent, MusicBrainzParser.ParseRecording, cancellationToken).ConfigureAwait(false);
+        return new(answer.Value, answer.FromCache, answer.Refresh);
     }
 
     /// <summary>
@@ -196,8 +197,8 @@ public sealed class MusicBrainzClient
     public async Task<MbResult<MbRelease?>> GetReleaseAsync(string mbid, OutboundIntent intent, CancellationToken cancellationToken)
     {
         var uri = new Uri(Root + "release/" + Uri.EscapeDataString(mbid) + "?inc=recordings+artist-credits+release-groups&fmt=json");
-        var answer = await GetCachedAsync("release:" + mbid, _tuning.EntityTtl, uri, intent, cancellationToken).ConfigureAwait(false);
-        return new(answer.Json is null ? null : MusicBrainzParser.ParseRelease(answer.Json), answer.FromCache, answer.Refresh);
+        var answer = await GetCachedAsync("release:" + mbid, _tuning.EntityTtl, uri, intent, MusicBrainzParser.ParseRelease, cancellationToken).ConfigureAwait(false);
+        return new(answer.Value, answer.FromCache, answer.Refresh);
     }
 
     /// <summary>
@@ -218,8 +219,9 @@ public sealed class MusicBrainzClient
     public async Task<MbResult<IReadOnlyList<MbArtist>>> SearchArtistsAsync(string name, OutboundIntent intent, CancellationToken cancellationToken)
     {
         var uri = new Uri(Root + "artist?query=" + Uri.EscapeDataString("artist:" + Quote(name)) + "&limit=5&fmt=json");
-        var answer = await GetCachedAsync("artist-search:" + NameNormalizer.Normalize(name), _tuning.SearchTtl, uri, intent, cancellationToken).ConfigureAwait(false);
-        return new(answer.Json is null ? [] : MusicBrainzParser.ParseArtistSearch(answer.Json), answer.FromCache, answer.Refresh);
+        var answer = await GetCachedAsync("artist-search:" + NameNormalizer.Normalize(name), _tuning.SearchTtl, uri, intent, MusicBrainzParser.ParseArtistSearch, cancellationToken)
+            .ConfigureAwait(false);
+        return new(answer.Value ?? [], answer.FromCache, answer.Refresh);
     }
 
     /// <summary>
@@ -236,8 +238,8 @@ public sealed class MusicBrainzClient
     /// </returns>
     public async Task<IReadOnlyList<MbArtist>?> TryGetRememberedArtistsAsync(string name, CancellationToken cancellationToken = default)
     {
-        var stored = await _cache.TryGetAsync(Provider, "artist-search:" + NameNormalizer.Normalize(name), cancellationToken).ConfigureAwait(false);
-        return stored is { } answer ? MusicBrainzParser.ParseArtistSearch(answer.Payload) : null;
+        var stored = await RememberedAsync(Provider, "artist-search:" + NameNormalizer.Normalize(name), MusicBrainzParser.ParseArtistSearch, cancellationToken).ConfigureAwait(false);
+        return stored?.Value;
     }
 
     /// <summary>
@@ -257,6 +259,7 @@ public sealed class MusicBrainzClient
     /// </returns>
     public async Task<MbResult<IReadOnlyList<MbReleaseGroup>>> GetReleaseGroupsAsync(string artistMbid, OutboundIntent intent, CancellationToken cancellationToken)
     {
+        await RememberedAsync(Provider, "release-groups:" + artistMbid, MusicBrainzParser.ParseReleaseGroupPage, cancellationToken).ConfigureAwait(false);
         var answer = await _cache.GetAsync(Provider, "release-groups:" + artistMbid, _tuning.ReleaseGroupsTtl,
             token => FetchReleaseGroupsAsync(artistMbid, intent, token), cancellationToken).ConfigureAwait(false);
         return new(MusicBrainzParser.ParseReleaseGroupPage(answer.Payload).Groups, answer.FromCache, answer.Refresh);
@@ -286,8 +289,8 @@ public sealed class MusicBrainzClient
         var uri = new Uri(Root + "artist/" + Uri.EscapeDataString(mbid) + RelationsQuery);
 
         // An automatic request is not repeated after a refusal: the next run asks again, and the saved relations stay.
-        var json = await GetStringAsync(uri, intent, cancellationToken, intent.MayDispatch).ConfigureAwait(false) ?? "{}";
-        return (MusicBrainzParser.ParseArtistRelations(json), json);
+        return await AskAsync(uri, intent, MusicBrainzParser.ParseArtistRelations, cancellationToken, intent.MayDispatch).ConfigureAwait(false)
+            ?? (MusicBrainzParser.ParseArtistRelations(NoAnswer), NoAnswer);
     }
 
     /// <summary>
@@ -309,8 +312,8 @@ public sealed class MusicBrainzClient
     /// </returns>
     public async Task<StoredCredits?> GetStoredCreditsAsync(string mbid, CancellationToken cancellationToken = default)
     {
-        return await _cache.TryGetAsync(CreditsProvider, mbid, cancellationToken).ConfigureAwait(false) is { } stored
-            ? new StoredCredits(MusicBrainzCreditsParser.Parse(stored.Payload), stored.IsExpired(_time.GetUtcNow()))
+        return await RememberedAsync(CreditsProvider, mbid, MusicBrainzCreditsParser.Parse, cancellationToken).ConfigureAwait(false) is { } stored
+            ? new StoredCredits(stored.Value, stored.Answer.IsExpired(_time.GetUtcNow()))
             : null;
     }
 
@@ -338,8 +341,8 @@ public sealed class MusicBrainzClient
         var uri = new Uri(Root + "recording/" + Uri.EscapeDataString(mbid) + "?inc=artist-rels+work-rels+work-level-rels+artist-credits&fmt=json");
 
         // A recording MusicBrainz does not know is remembered as one without credits, so it is not asked about on every look.
-        var json = await GetStringAsync(uri, intent, cancellationToken, automatic).ConfigureAwait(false) ?? "{}";
-        var credits = MusicBrainzCreditsParser.Parse(json);
+        var (credits, json) = await AskAsync(uri, intent, MusicBrainzCreditsParser.Parse, cancellationToken, automatic).ConfigureAwait(false)
+            ?? (MusicBrainzCreditsParser.Parse(NoAnswer), NoAnswer);
         await _cache.PutAsync(CreditsProvider, mbid, json, _tuning.CreditsTtl, cancellationToken).ConfigureAwait(false);
         return credits;
     }
@@ -360,10 +363,10 @@ public sealed class MusicBrainzClient
             try
             {
                 var answer = await GetCachedAsync($"discography:{artistMbid}:{status}:{pageSize}:{offset}", _tuning.ReleaseGroupsTtl,
-                    uri, intent, token).ConfigureAwait(false);
-                if (answer.Json is null)
+                    uri, intent, MusicBrainzParser.ParseReleaseGroupPage, token).ConfigureAwait(false);
+                if (!answer.Found)
                     break;
-                var page = MusicBrainzParser.ParseReleaseGroupPage(answer.Json);
+                var page = answer.Value;
                 total = page.Total;
                 groups.AddRange(page.Groups);
                 offset += page.Groups.Count;
@@ -371,7 +374,7 @@ public sealed class MusicBrainzClient
                     break;
                 capped = pageNumber + 1 == maxPages;
             }
-            catch (Exception ex) when (groups.Count > 0 && ex is MetadataUnavailableException or JsonException)
+            catch (Exception ex) when (groups.Count > 0 && ex is MetadataUnavailableException)
             {
                 _logger.LogInformation("The discography stopped at {Count} of {Total} releases.", groups.Count, total);
                 break;
@@ -411,10 +414,8 @@ public sealed class MusicBrainzClient
         {
             var uri = new Uri(Root + $"release-group?artist={Uri.EscapeDataString(artistMbid)}&release-group-status={status}&limit={pageSize}&offset={offset}&fmt=json");
             // The guard of the automatic check goes with the intent; a 503 is repeated by the queue.
-            var json = await GetStringAsync(uri, intent, token).ConfigureAwait(false);
-            if (json is null)
+            if (await AskAsync(uri, intent, MusicBrainzParser.ParseReleaseGroupPage, token).ConfigureAwait(false) is not var (page, json))
                 break;
-            var page = MusicBrainzParser.ParseReleaseGroupPage(json);
             await _cache.PutAsync(Provider, $"discography:{artistMbid}:{status}:{pageSize}:{offset}", json, _tuning.ReleaseGroupsTtl, token)
                 .ConfigureAwait(false);
             groups.AddRange(page.Groups);
@@ -446,10 +447,11 @@ public sealed class MusicBrainzClient
         var groups = new List<MbReleaseGroup>();
         for (var offset = 0; ; )
         {
-            if (await _cache.TryGetAsync(Provider, $"discography:{artistMbid}:website-default:100:{offset}", token).ConfigureAwait(false)
+            if (await RememberedAsync(Provider, $"discography:{artistMbid}:website-default:100:{offset}", MusicBrainzParser.ParseReleaseGroupPage, token)
+                .ConfigureAwait(false)
                 is not { } stored)
                 return allowPartial && groups.Count > 0 ? groups.DistinctBy(g => g.Id).ToList() : null;
-            var page = MusicBrainzParser.ParseReleaseGroupPage(stored.Payload);
+            var page = stored.Value;
             groups.AddRange(page.Groups);
             offset += page.Groups.Count;
             if (page.Groups.Count == 0 || offset >= page.Total)
@@ -464,10 +466,10 @@ public sealed class MusicBrainzClient
         {
             var uri = new Uri(Root + $"release?release-group={Uri.EscapeDataString(groupMbid)}&inc=media+recordings+artist-credits&limit=100&offset={offset}&fmt=json");
             var answer = await GetCachedAsync($"discography-editions:{groupMbid}:{offset}", _tuning.ReleaseGroupsTtl, uri,
-                intent, token).ConfigureAwait(false);
-            if (answer.Json is null)
+                intent, MusicBrainzParser.ParseReleasePage, token).ConfigureAwait(false);
+            if (!answer.Found)
                 break;
-            var (page, total) = MusicBrainzParser.ParseReleasePage(answer.Json);
+            var (page, total) = answer.Value;
             editions.AddRange(page);
             offset += page.Count;
             if (page.Count == 0 || offset >= total)
@@ -482,10 +484,10 @@ public sealed class MusicBrainzClient
         var editions = new List<MbRelease>();
         for (var offset = 0; ; )
         {
-            var page = await _cache.TryGetAsync(Provider, $"discography-editions:{groupMbid}:{offset}", token).ConfigureAwait(false);
+            var page = await RememberedAsync(Provider, $"discography-editions:{groupMbid}:{offset}", MusicBrainzParser.ParseReleasePage, token).ConfigureAwait(false);
             if (page is not { } remembered)
                 break;
-            var (releases, total) = MusicBrainzParser.ParseReleasePage(remembered.Payload);
+            var (releases, total) = remembered.Value;
             editions.AddRange(releases);
             offset += releases.Count;
             if (releases.Count == 0 || offset >= total)
@@ -504,13 +506,12 @@ public sealed class MusicBrainzClient
             for (var offset = 0; ; )
             {
                 var uri = new Uri(Root + "release-group?artist=" + Uri.EscapeDataString(artistMbid) + "&limit=100&offset=" + offset.ToString(CultureInfo.InvariantCulture) + "&fmt=json");
-                var page = await GetStringAsync(uri, intent, cancellationToken).ConfigureAwait(false);
-                if (page is null)
+                if (await AskAsync(uri, intent, MusicBrainzParser.ParseReleaseGroupPage, cancellationToken).ConfigureAwait(false) is not var (page, json))
                 {
                     break;
                 }
 
-                var document = JsonDocument.Parse(page);
+                var document = JsonDocument.Parse(json);
                 documents.Add(document);
                 var count = document.RootElement.TryGetProperty("release-groups", out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
                 if (count > 0)
@@ -518,9 +519,8 @@ public sealed class MusicBrainzClient
                     groups.AddRange(list.EnumerateArray());
                 }
 
-                var total = document.RootElement.TryGetProperty("release-group-count", out var totalElement) && totalElement.TryGetInt32(out var n) ? n : groups.Count;
                 offset += count;
-                if (count == 0 || offset >= total)
+                if (count == 0 || offset >= page.Total)
                 {
                     break;
                 }
@@ -552,24 +552,30 @@ public sealed class MusicBrainzClient
         }
     }
 
-    private async Task<(string? Json, bool FromCache, Task? Refresh)> GetCachedAsync(string key, TimeSpan ttl, Uri uri, OutboundIntent intent, CancellationToken cancellationToken)
+    private async Task<(bool Found, T? Value, bool FromCache, Task? Refresh)> GetCachedAsync<T>(string key, TimeSpan ttl, Uri uri, OutboundIntent intent, Func<string, T> parse,
+        CancellationToken cancellationToken)
     {
         try
         {
+            await RememberedAsync(Provider, key, parse, cancellationToken).ConfigureAwait(false);
             var answer = await _cache.GetAsync(Provider, key, ttl,
-                async token => await GetStringAsync(uri, intent, token).ConfigureAwait(false) ?? throw new NotFoundSignal(), cancellationToken).ConfigureAwait(false);
-            return (answer.Payload, answer.FromCache, answer.Refresh);
+                async token => (await AskAsync(uri, intent, parse, token).ConfigureAwait(false) ?? throw new NotFoundSignal()).Json, cancellationToken).ConfigureAwait(false);
+            return (true, parse(answer.Payload), answer.FromCache, answer.Refresh);
         }
         catch (NotFoundSignal)
         {
             // MusicBrainz does not know it: nothing is cached, the caller sees no data.
-            return (null, false, null);
+            return (false, default, false, null);
         }
     }
 
     private sealed class NotFoundSignal : Exception;
 
-    private async Task<string?> GetStringAsync(Uri uri, OutboundIntent intent, CancellationToken cancellationToken, Func<bool>? automatic = null)
+    // What stands for the answer about something MusicBrainz does not know.
+    private const string NoAnswer = "{}";
+
+    private async Task<(T Value, string Json)?> AskAsync<T>(Uri uri, OutboundIntent intent, Func<string, T> parse, CancellationToken cancellationToken,
+        Func<bool>? automatic = null)
     {
         using var response = await _queue.SendAsync(async token =>
         {
@@ -602,14 +608,54 @@ public sealed class MusicBrainzClient
             throw new MetadataUnavailableException("MusicBrainz answered " + (int)response.StatusCode + ".");
         }
 
+        string body;
         try
         {
-            return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (HttpRequestException exception)
         {
             throw new MetadataUnavailableException("The answer of MusicBrainz was cut off.", exception);
         }
+
+        // A page of something between the phone and the service is not an answer, nor is one of another build, and neither gets into the cache.
+        return TryParse(body, parse, out var value) ? (value, body) : throw new MetadataUnavailableException("MusicBrainz answered something that cannot be read.");
+    }
+
+    private static bool TryParse<T>(string body, Func<string, T> parse, [MaybeNullWhen(false)] out T value)
+    {
+        value = default;
+        if (!body.AsSpan().TrimStart().StartsWith('{'))
+        {
+            return false;
+        }
+
+        try
+        {
+            value = parse(body);
+            return true;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return false;
+        }
+    }
+
+    // An earlier version kept whatever came: what cannot be read is forgotten, and asked for again.
+    private async Task<(StoredAnswer Answer, T Value)?> RememberedAsync<T>(string provider, string key, Func<string, T> parse, CancellationToken token)
+    {
+        if (await _cache.TryGetAsync(provider, key, token).ConfigureAwait(false) is not { } stored)
+        {
+            return null;
+        }
+
+        if (TryParse(stored.Payload, parse, out var value))
+        {
+            return (stored, value);
+        }
+
+        await _cache.DeleteAsync(provider, key).ConfigureAwait(false);
+        return null;
     }
 
     private static string Quote(string? value)

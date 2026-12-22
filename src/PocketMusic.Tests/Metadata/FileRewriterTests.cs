@@ -2,6 +2,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Tests.DataSafety;
+using PocketMusic.Tests.Library;
 
 namespace PocketMusic.Tests.Metadata;
 
@@ -685,6 +686,546 @@ public sealed class FileRewriterTests
         Assert.That(Sha(path), Is.EqualTo(before));
         Assert.That(JournalOf(fileId), Is.EqualTo("none"));
     }
+
+    // A write planned over one that is not in order yet
+
+    /// <summary>
+    /// The new file is in its new place, and the old one could not go because the player had opened it meanwhile.
+    /// </summary>
+    private async Task<(long FileId, string Old, string Target)> MovedButHeldAsync()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
+        _rig.Files.AfterMove = (_, to) =>
+        {
+            if (to == target)
+            {
+                _rig.Leases.Update(path);
+            }
+        };
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Done));
+        _rig.Files.AfterMove = null;
+        Assert.That(JournalOf(fileId), Is.EqualTo("swapped"), "the old file still has to go");
+        return (fileId, path, target);
+    }
+
+    [Test]
+    public async Task AnEditOverAnUnfinishedMove_FinishesItFirst_AndTheOldFileDoesNotComeBack()
+    {
+        var (fileId, old, _) = await MovedButHeldAsync();
+        _rig.Leases.Clear();
+
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+        await _rig.Rewriter.RunAsync(fileId, default);
+        await _rig.Library.ScanAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(old), Is.False, "the file of before the move is gone");
+            Assert.That(AudioFilesOf(_rig.Library.LibraryRoot), Is.EqualTo(new[] { PathOf(fileId) }));
+            Assert.That(_rig.TagsOf(PathOf(fileId)).Genres, Is.EqualTo(new[] { "Rock" }));
+            Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(1), "and is no second track");
+        });
+    }
+
+    [Test]
+    public async Task AnEditOverAMoveThatCannotBeFinishedNow_IsRefused_AndTheJournalStays()
+    {
+        var (fileId, old, target) = await MovedButHeldAsync();
+
+        Assert.ThrowsAsync<IOException>(() => _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default));
+        Assert.ThrowsAsync<IOException>(() => _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false));
+        Assert.That(JournalOf(fileId), Is.EqualTo("swapped"));
+
+        _rig.Leases.Clear();
+        await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.Multiple(() =>
+        {
+            Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+            Assert.That(File.Exists(old), Is.False);
+            Assert.That(AudioFilesOf(_rig.Library.LibraryRoot), Is.EqualTo(new[] { target }));
+        });
+    }
+
+    [Test]
+    public async Task AnEditionOverWordsOfTheOwnerThatStillWait_WritesBoth()
+    {
+        var (fileId, trackId, _) = await ImportAsync();
+        _rig.Playing.Tracks.Add(trackId);
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
+        Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track_genre WHERE genre = 'Rock'"), Is.EqualTo(1), "the library keeps what the owner wrote");
+
+        _rig.Playing.Release();
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        var tags = _rig.TagsOf(PathOf(fileId));
+        Assert.That((tags.RecordingMbid, tags.Genres.SingleOrDefault()), Is.EqualTo((IdentifiersOnly.RecordingMbid, "Rock")));
+    }
+
+    [Test]
+    public async Task AnAlbumBoundToItsEdition_KeepsWordsOfTheOwnerThatStillWait()
+    {
+        var (fileId, trackId, _) = await ImportAsync();
+        _rig.Playing.Tracks.Add(trackId);
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+        var release = _rig.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", trackId)));
+
+        Assert.That(await _rig.Rewriter.ApplyAlbumBindingAsync(release, new TagEdit { ReleaseMbid = MusicBrainzAnswers.OkComputerRelease }, null), Is.True);
+        _rig.Playing.Release();
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        var tags = _rig.TagsOf(PathOf(fileId));
+        Assert.That((tags.ReleaseMbid, tags.Genres.SingleOrDefault()), Is.EqualTo((MusicBrainzAnswers.OkComputerRelease, "Rock")));
+    }
+
+    [Test]
+    public async Task ManyChangesOfThePlayerDuringAWrite_AskForOneMorePassOnly()
+    {
+        var (fileId, _, _) = await ImportAsync();
+        await _rig.Coordinator.StartAsync();
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
+        _rig.Files.CopyFailure = new IOException("The volume is read-only");
+        using var entered = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        _rig.Files.HashHook = _ =>
+        {
+            entered.Set();
+            goOn.Wait(TimeSpan.FromSeconds(30));
+        };
+
+        var first = Task.Run(_rig.Playing.Pause);
+        Assert.That(entered.Wait(TimeSpan.FromSeconds(30)), Is.True);
+        for (var i = 0; i < 20; i++)
+        {
+            _rig.Playing.Pause();
+        }
+
+        // It shares the pass that all of them asked for, so everything they asked for is over when this ends.
+        var last = _rig.Rewriter.WriteWaitingAsync();
+        goOn.Set();
+        await first;
+        await last;
+
+        Assert.That(_rig.Files.Copies, Is.EqualTo(2));
+        Assert.That(JournalOf(fileId), Is.EqualTo("pending"), "a quick listener does not use the tries up");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SearchAgain_KeepsWordsOfTheOwnerThatStillWait(bool automatic)
+    {
+        var (fileId, trackId, _) = await ImportAsync();
+        _rig.Playing.Tracks.Add(trackId);
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+
+        await _rig.Store.RequeueFileAsync(fileId);
+        Assert.That(await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic), Is.EqualTo(FileRewriter.ApplyResult.Write),
+            "the owner asked for other names");
+        _rig.Playing.Release();
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        var tags = _rig.TagsOf(PathOf(fileId));
+        Assert.That((tags.RecordingMbid, tags.Genres.SingleOrDefault()), Is.EqualTo((IdentifiersOnly.RecordingMbid, "Rock")));
+        Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM owner_edit"), Is.Zero, "the file has the words, and nothing stands against other names");
+    }
+
+    [Test]
+    public async Task WhatTheOwnerTypedOrCleared_WinsOverTheEditionThatIsChosenLater()
+    {
+        var (fileId, trackId, _) = await _rig.ImportAsync("Karma Police", "Radiohead", "OK Computer (Remastered)", 2009, trackNo: 3);
+        _rig.Playing.Tracks.Add(trackId);
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Title = "My title", Clear = ["track"] }, default);
+
+        await _rig.Store.RequeueFileAsync(fileId);
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
+        _rig.Playing.Release();
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        var tags = _rig.TagsOf(PathOf(fileId));
+        Assert.That((tags.Title, tags.TrackNumber, tags.Album, tags.RecordingMbid), Is.EqualTo(("My title", (int?)null, "OK Computer", Edition.RecordingMbid)));
+    }
+
+    [Test]
+    public async Task WordsAnEarlierVersionKeptForAFileThatCannotBeWritten_StayWithTheNewOnes()
+    {
+        AudioFiles.Copy("webm-opus.webm", _rig.Library.Lib("Clip", "song.webm"));
+        await _rig.Library.ScanAsync();
+        var fileId = _rig.Library.Read(c => c.Scalar<long>("SELECT id FROM file"));
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE owner_edit SET edit_tags = NULL, edit_source = NULL"));
+
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { DiscNumber = 2 }, default);
+        await _rig.Rewriter.PlanAsync(fileId, Edition with { Genre = "Pop" }, null, default, automatic: false);
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(_rig.Library.Read(c => c.Query("SELECT genre FROM track_genre", r => r.GetString(0))), Is.EqualTo(new[] { "Rock" }));
+    }
+
+    [Test]
+    public async Task AnotherEditionForAFileThatCannotBeWritten_ReplacesTheFormerOneAndNotTheOwner()
+    {
+        AudioFiles.Copy("webm-opus.webm", _rig.Library.Lib("Clip", "song.webm"));
+        await _rig.Library.ScanAsync();
+        var fileId = _rig.Library.Read(c => c.Scalar<long>("SELECT id FROM file"));
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Title = "My title" }, default);
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        await _rig.Rewriter.PlanAsync(fileId, Edition with { Album = "Another edition" }, null, default, automatic: false);
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT title FROM recording WHERE id = (SELECT recording_id FROM track)")), Is.EqualTo("My title"));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT title FROM release WHERE id = (SELECT release_id FROM track)")), Is.EqualTo("Another edition"));
+    }
+
+    [Test]
+    public async Task WordsOfTheOwnerForAFileOfUnknownBytes_GoAlongWithTheAlbum()
+    {
+        var (fileId, trackId, _) = await ImportAsync();
+        _rig.Playing.Tracks.Add(trackId);
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE owner_edit SET edit_source = NULL"));
+        var release = _rig.Library.Read(c => c.Scalar<long>("SELECT release_id FROM track WHERE id = @t", ("@t", trackId)));
+
+        await _rig.Rewriter.ApplyAlbumBindingAsync(release, new TagEdit { ReleaseMbid = MusicBrainzAnswers.OkComputerRelease }, null);
+        _rig.Playing.Release();
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        var tags = _rig.TagsOf(PathOf(fileId));
+        Assert.That((tags.ReleaseMbid, tags.Genres.SingleOrDefault()), Is.EqualTo((MusicBrainzAnswers.OkComputerRelease, "Rock")));
+    }
+
+    [Test]
+    public async Task AnEditionForAFileThatCannotBeWritten_KeepsWhatTheOwnerWrote()
+    {
+        AudioFiles.Copy("webm-opus.webm", _rig.Library.Lib("Clip", "song.webm"));
+        await _rig.Library.ScanAsync();
+        var fileId = _rig.Library.Read(c => c.Scalar<long>("SELECT id FROM file"));
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Unwritable));
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { DiscNumber = 2 }, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track_genre WHERE genre = 'Rock'"), Is.EqualTo(1));
+            Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT title FROM recording")), Is.EqualTo("Karma Police"), "and the edition stays too");
+        });
+    }
+
+    // Others that work with the same files meanwhile
+
+    /// <summary>
+    /// The new file is in its new place, and it could not be read there.
+    /// </summary>
+    private async Task<(long FileId, long TrackId, string Old, string Target)> MovedButUnreadAsync()
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
+        var away = Path.Combine(_rig.Library.Root, "away.mp3");
+        _rig.Build(new ActingCrashPoint(FileRewriter.CrashRenamed, () => File.Move(target, away)));
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Deferred));
+        Assert.That(JournalOf(fileId), Is.EqualTo("swapped"));
+        File.Move(away, target);
+        _rig.Build(null);
+        return (fileId, trackId, path, target);
+    }
+
+    [Test]
+    public async Task AScanDuringAnUnfinishedMove_MakesNoOtherTrackOfTheNewFile()
+    {
+        var (fileId, trackId, old, target) = await MovedButUnreadAsync();
+
+        await _rig.Library.ScanAsync();
+        Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM file"), Is.EqualTo(1));
+        Assert.That(await _rig.Rewriter.RecoverAsync(default), Is.True);
+        await _rig.Library.ScanAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PathOf(fileId), Is.EqualTo(target));
+            Assert.That(File.Exists(old), Is.False);
+            Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(1));
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+        });
+    }
+
+    [Test]
+    public async Task TheNewPlaceBelongsToAnotherFileOfTheLibrary_TheOriginalStays()
+    {
+        var (fileId, trackId, old, target) = await MovedButUnreadAsync();
+        var (other, otherTrack, otherPath) = await _rig.ImportAsync("Lucky", "Radiohead", "OK Computer", 1997);
+        File.Delete(otherPath);
+        // As a scan of the version before left it.
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET path = @p WHERE id = @f", ("@p", target), ("@f", other)));
+
+        await _rig.Rewriter.RecoverAsync(default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(old), Is.True);
+            Assert.That(File.Exists(target), Is.True);
+            Assert.That(PathOf(fileId), Is.EqualTo(old));
+            Assert.That(PathOf(other), Is.EqualTo(target));
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", other))), Is.EqualTo(otherTrack));
+        });
+    }
+
+    [Test]
+    public async Task ATrackDeletedForGoodDuringAnUnfinishedMove_GoesOnlyWithAllItsFiles()
+    {
+        var (_, trackId, _, _) = await MovedButUnreadAsync();
+        await _rig.Library.Commands.TrashTracksAsync([trackId]);
+
+        await _rig.Library.Purger.PurgeNowAsync([trackId]);
+        Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track"), Is.EqualTo(1), "the files are not in order yet");
+        await _rig.Rewriter.RunWaitingAsync(default);
+        await _rig.Library.Purger.PurgeNowAsync([trackId]);
+        await _rig.Library.ScanAsync();
+
+        Assert.That(AudioFilesOf(_rig.Library.LibraryRoot), Is.Empty);
+        Assert.That(_rig.Library.Count("SELECT COUNT(*) FROM track WHERE state = 'active'"), Is.Zero);
+    }
+
+    [Test]
+    public async Task ATrackDeletedForGoodWhileItsCopyIsMade_LeavesNoCopy()
+    {
+        var (fileId, trackId, _) = await ImportAsync();
+        await _rig.Library.Commands.TrashTracksAsync([trackId]);
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
+        var stage = Path.Combine(_rig.Library.Root, "album-pictures", "copies");
+        var hashed = 0;
+        _rig.Files.HashHook = path =>
+        {
+            // The second hash is the one of the copy with its tags.
+            if (path.StartsWith(stage, StringComparison.Ordinal) && ++hashed == 2)
+            {
+                _rig.Library.Purger.PurgeNowAsync([trackId]).Wait();
+            }
+        };
+
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.NothingToDo));
+
+        Assert.That(hashed, Is.EqualTo(2));
+        Assert.That(AudioFilesOf(_rig.Library.CollectionRoot, stage), Is.Empty);
+    }
+
+    // A disk that fails
+
+    [Test]
+    public async Task AReadOfTheNewFileThatIsCutOff_ChangesNothingInTheLibrary_AndTheWriteIsFinishedLater()
+    {
+        var (fileId, _, _) = await ImportAsync();
+        var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", "06 - Karma Police.mp3");
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
+        var open = _rig.Library.Tags.OpenFile;
+        _rig.Library.Tags.OpenFile = path => path == target ? new UntaggedCompilationTests.FailingAfterRewind(open(path)) : open(path);
+
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Deferred));
+        Assert.That(JournalOf(fileId), Is.EqualTo("swapped"));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT title FROM recording")), Is.EqualTo("Karma Police"));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT title FROM release WHERE id = (SELECT release_id FROM track)")), Is.EqualTo("OK Computer"));
+
+        _rig.Library.Tags.OpenFile = open;
+        await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+        Assert.That(AudioFilesOf(_rig.Library.LibraryRoot), Is.EqualTo(new[] { target }));
+    }
+
+    [Test]
+    public async Task RoomForOneCopyOnly_IsNotEnough_AndIsNoFailure()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
+        _rig.Files.FreeSpace = new FileInfo(path).Length + 3 * 1024 * 1024;
+
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.NoSpace));
+
+        Assert.That(_rig.Files.Copies, Is.Zero);
+        Assert.That(_rig.Library.Count("SELECT write_failures FROM enrichment_item"), Is.Zero);
+        Assert.That(JournalOf(fileId), Is.EqualTo("pending"));
+    }
+
+    [Test]
+    public async Task DamagedTagsOfAFinishedMove_AreSettledByTheHashes_AndTheOriginalIsKept()
+    {
+        var (fileId, _, old, target) = await MovedButUnreadAsync();
+        var original = Sha(old);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE enrichment_item SET write_tags = 'not json'"));
+
+        Assert.That(await _rig.Rewriter.RecoverAsync(default), Is.True);
+
+        Assert.That((JournalOf(fileId), PathOf(fileId), ShaOf(fileId)), Is.EqualTo(("none", target, Sha(target))));
+        Assert.That(AudioFilesOf(_rig.Library.LibraryRoot), Is.EqualTo(new[] { target }));
+        Assert.That(_rig.Library.Read(c => c.Query("SELECT trash_path FROM file_swap WHERE displaced = 1", r => r.GetString(0))).Select(Sha), Is.EqualTo(new[] { original }));
+    }
+
+    [Test]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task AFileWhoseKindCannotBeReadNow_KeepsWhatTheOwnerWrote()
+    {
+        var (fileId, trackId, path) = await ImportAsync();
+        _rig.Playing.Tracks.Add(trackId);
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+        _rig.Playing.Release();
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        var tried = await _rig.Rewriter.RunAsync(fileId, default);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        Assert.That((tried, JournalOf(fileId)), Is.EqualTo((RewriteResult.Deferred, "pending")));
+        await _rig.Rewriter.RunAsync(fileId, default);
+        Assert.That(_rig.TagsOf(PathOf(fileId)).Genres, Is.EqualTo(new[] { "Rock" }));
+    }
+
+    [Test]
+    public async Task TagsOfTheNewFileThatDoNotParseNow_SettleNothing()
+    {
+        var (fileId, _, old, target) = await MovedButUnreadAsync();
+        var open = _rig.Library.Tags.OpenFile;
+        _rig.Library.Tags.OpenFile = path => open(path == target ? AudioFiles.Fixture("broken-tags.mp3") : path);
+
+        await _rig.Rewriter.RecoverAsync(default);
+
+        Assert.That((JournalOf(fileId), File.Exists(old)), Is.EqualTo(("swapped", true)));
+        Assert.That(_rig.Library.Read(c => c.Scalar<string>("SELECT title FROM recording")), Is.EqualTo("Karma Police"));
+        _rig.Library.Tags.OpenFile = open;
+        Assert.That(await _rig.Rewriter.RecoverAsync(default), Is.True);
+        Assert.That(AudioFilesOf(_rig.Library.LibraryRoot), Is.EqualTo(new[] { target }));
+    }
+
+    [Test]
+    public async Task ThePictureCountsForTheRoomACopyNeeds()
+    {
+        var (fileId, _, _) = await ImportAsync();
+        var picture = Path.Combine(_rig.Library.Root, "large.jpg");
+        File.WriteAllBytes(picture, new byte[8 * 1024 * 1024]);
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { FormerCover = new SavedCover(picture, "Front", null), CoverSha256 = Sha(picture) }, default);
+        _rig.Files.FreeSpace = 16 * 1024 * 1024;
+
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.NoSpace));
+
+        Assert.That((_rig.Files.Copies, _rig.Library.Count("SELECT write_failures FROM enrichment_item"), JournalOf(fileId)), Is.EqualTo((0, 0L, "pending")));
+    }
+
+    // The first copy fills the disk and is gone when the room is looked at again; or the system itself says what is wrong.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ADiskThatFillsUpDuringTheCopies_IsNoFailureOfTheFile(bool told)
+    {
+        var (fileId, _, _) = await ImportAsync();
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
+        var stage = Path.Combine(_rig.Library.Root, "album-pictures", "copies");
+        _rig.Files.FreeSpaceFor = _ => told || AudioFilesOf(stage).Count == 0 ? 1L << 30 : 0;
+        _rig.Files.CopyHook = () =>
+        {
+            if (_rig.Files.Copies == 2)
+            {
+                throw told ? new IOException("No space left on device", 28) : new IOException("The copy failed.");
+            }
+        };
+
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.NoSpace));
+
+        Assert.That((_rig.Library.Count("SELECT write_failures FROM enrichment_item"), JournalOf(fileId)), Is.EqualTo((0L, "pending")));
+    }
+
+    [Test]
+    public async Task AKilledRewriteThatCannotBeFinished_DoesNotKeepTheOthersWaitingAtTheStart()
+    {
+        var (first, _, _, _) = await MovedButUnreadAsync();
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute($"CREATE TRIGGER refuse BEFORE UPDATE OF path ON file WHEN OLD.id = {first} BEGIN SELECT RAISE(ABORT, 'refused'); END"));
+        var (second, _, _) = await _rig.ImportAsync("Lucky", "Radiohead", "OK Computer", 1997);
+        await _rig.Rewriter.PlanAsync(second, new TagEdit { Genre = "Rock" }, null, default, automatic: false);
+
+        await _rig.Coordinator.StartAsync();
+        await WaitAsync(() => JournalOf(second) == "none");
+
+        Assert.That(_rig.TagsOf(PathOf(second)).Genres, Is.EqualTo(new[] { "Rock" }));
+        Assert.That(JournalOf(first), Is.EqualTo("swapped"), "its journal stays");
+    }
+
+    [Test]
+    public async Task TheNewFileCannotBeReadAfterItTookItsPlace_TheWriteIsFinishedLater()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
+        var away = Path.Combine(_rig.Library.Root, "away.mp3");
+        _rig.Build(new ActingCrashPoint(FileRewriter.CrashRenamed, () => File.Move(path, away)));
+
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Deferred));
+        Assert.That(JournalOf(fileId), Is.EqualTo("swapped"));
+
+        File.Move(away, path);
+        _rig.Build(null);
+        await _rig.Rewriter.RunWaitingAsync(default);
+        Assert.That(JournalOf(fileId), Is.EqualTo("none"));
+        Assert.That(AudioFilesOf(Path.GetDirectoryName(path)!), Is.EqualTo(new[] { path }));
+        Assert.That(ShaOf(fileId), Is.EqualTo(Sha(path)));
+    }
+
+    [Test]
+    public async Task OneWaitingFileThatFails_DoesNotKeepTheOthersWaiting()
+    {
+        var (first, _, _) = await ImportAsync();
+        var (second, _, _) = await _rig.ImportAsync("Lucky", "Radiohead", "OK Computer (Remastered)", 2009);
+        await _rig.Rewriter.PlanAsync(first, IdentifiersOnly, null, default, automatic: false);
+        await _rig.Rewriter.PlanAsync(second, new TagEdit { Genre = "Rock" }, null, default, automatic: false);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE enrichment_item SET write_tags = 'not json' WHERE file_id = @f", ("@f", first)));
+
+        await _rig.Rewriter.RunWaitingAsync(default);
+
+        Assert.That(JournalOf(second), Is.EqualTo("none"));
+        Assert.That(_rig.TagsOf(PathOf(second)).Genres, Is.EqualTo(new[] { "Rock" }));
+    }
+
+    [Test]
+    public async Task AFullDisk_NeverGivesTheTagsUp()
+    {
+        var (fileId, _, path) = await ImportAsync();
+        await _rig.Rewriter.PlanAsync(fileId, IdentifiersOnly, null, default, automatic: false);
+        _rig.Files.FreeSpace = 10;
+
+        for (var i = 0; i < 8; i++)
+        {
+            Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.NoSpace));
+        }
+
+        Assert.That(_rig.Files.Copies, Is.Zero, "a copy that cannot fit is not begun");
+        _rig.Files.FreeSpace = null;
+        Assert.That(await _rig.Rewriter.RunAsync(fileId, default), Is.EqualTo(RewriteResult.Done));
+        Assert.That(_rig.TagsOf(path).RecordingMbid, Is.EqualTo(IdentifiersOnly.RecordingMbid));
+    }
+
+    [TestCase("06 - Karma Police.mp3")]
+    [TestCase("06 - KARMA police.mp3")]
+    public async Task Move_ToANameAnotherFileOfTheLibraryHas_LeavesThatFileItsRow(string name)
+    {
+        var (fileId, trackId, _) = await ImportAsync();
+        var target = _rig.Library.Lib("Radiohead", "1997 - OK Computer", name);
+        var (other, otherTrack, otherPath) = await _rig.ImportAsync("Lucky", "Radiohead", "OK Computer", 1997);
+        // Another program took the other file away, and no scan has seen it yet.
+        File.Delete(otherPath);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET path = @p WHERE id = @f", ("@p", target), ("@f", other)));
+        await _rig.Rewriter.PlanAsync(fileId, Edition, null, default, automatic: false);
+
+        await _rig.Rewriter.RunAsync(fileId, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PathOf(other), Is.EqualTo(target));
+            Assert.That(PathOf(fileId), Is.Not.EqualTo(target).IgnoreCase);
+            Assert.That(File.Exists(PathOf(fileId)), Is.True);
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", fileId))), Is.EqualTo(trackId));
+            Assert.That(_rig.Library.Read(c => c.Scalar<long>("SELECT track_id FROM track_file WHERE file_id = @f", ("@f", other))), Is.EqualTo(otherTrack));
+        });
+    }
+
 
     private static async Task WaitAsync(Func<bool> condition)
     {

@@ -978,4 +978,49 @@ public sealed class LyricsEnrichmentTests
 
         Assert.That(condition(), Is.True, "the awaited change did not happen");
     }
+
+    [Test]
+    public async Task FindLyrics_AgainBeforeTheEndedLookupIsForgotten_AsksAnew()
+    {
+        var (_, trackId, _) = await ImportAsync("Утрений трамвай");
+        _rig.Lyrics.Forgetting = new NeverScheduler();
+        await _rig.Lyrics.FindAsync(trackId);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE recording SET title = @t WHERE id = (SELECT recording_id FROM track WHERE id = @id)", ("@t", Title), ("@id", trackId)));
+
+        await _rig.Lyrics.FindAsync(trackId);
+
+        Assert.That(_rig.Network.Requests.Where(r => r.IsLrclib && r.Uri.AbsolutePath == "/api/get").Select(r => r.Uri.Query).Distinct().Count(), Is.EqualTo(2));
+    }
+
+    /// <summary>
+    /// Holds every step back for good.
+    /// </summary>
+    private sealed class NeverScheduler : TaskScheduler
+    {
+        protected override void QueueTask(Task task)
+        {
+        }
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
+
+        protected override IEnumerable<Task> GetScheduledTasks() => [];
+    }
+
+    [Test]
+    public async Task FindLyrics_WhileTheTagsChange_AsksOnceMoreAndDoesNotTakeTheOldLookupForTheNewOne()
+    {
+        var (_, trackId, path) = await ImportAsync("Утрений трамвай");
+        _rig.Network.Route(FakeWeb.Path("/api/get"), request =>
+        {
+            if (Uri.UnescapeDataString(request.RequestUri!.Query).Contains("Утрений", StringComparison.Ordinal))
+            {
+                _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE recording SET title = @t WHERE id = (SELECT recording_id FROM track WHERE id = @id)", ("@t", Title), ("@id", trackId))).Wait();
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            return FakeWeb.JsonAnswer(Lrclib("get-synced.json", path));
+        });
+
+        Assert.That(await _rig.Lyrics.FindAsync(trackId), Is.EqualTo(LyricsFindResult.Found));
+    }
 }

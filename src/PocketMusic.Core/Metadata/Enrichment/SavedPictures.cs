@@ -36,20 +36,87 @@ internal sealed class SavedPictures(string folder, IPublishFileSystem files)
         Directory.CreateDirectory(folder);
         var sha = Convert.ToHexStringLower(SHA256.HashData(picture));
         var path = Path.Combine(folder, $"{sha}.{type}.pic");
-        if (!File.Exists(path) || new FileInfo(path).Length != picture.Length)
-        {
-            var part = path + ".tmp";
-            File.WriteAllBytes(part, picture);
-            File.Move(part, path, overwrite: true);
-        }
-        else
-        {
-            // A picture that is used again is not cleaned before the change that uses it is stored.
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
-        }
-
+        Store(path, picture, DateTime.UtcNow);
         return (path, sha);
     }
+
+    /// <summary>
+    /// Writes a picture whose name is made of its bytes. A file a killed process left unfinished is written again.
+    /// </summary>
+    /// <param name="path">
+    /// The path of the picture.
+    /// </param>
+    /// <param name="picture">
+    /// Its bytes.
+    /// </param>
+    /// <param name="now">
+    /// The time now.
+    /// </param>
+    public static void Store(string path, byte[] picture, DateTime now)
+    {
+        lock (Changing)
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length != picture.Length)
+            {
+                var part = path + ".tmp";
+                File.WriteAllBytes(part, picture);
+                File.Move(part, path, overwrite: true);
+            }
+
+            // A picture that is used again is not cleaned before the change that uses it is stored.
+            File.SetLastWriteTimeUtc(path, now);
+        }
+    }
+
+    /// <summary>
+    /// Deletes a picture no change names, unless it was used again since that was found out.
+    /// </summary>
+    /// <param name="path">
+    /// The path of the picture.
+    /// </param>
+    /// <param name="limit">
+    /// The time after which a picture may belong to a change that is not stored yet.
+    /// </param>
+    public static void DeleteOld(string path, DateTime limit)
+    {
+        lock (Changing)
+        {
+            if (File.GetLastWriteTimeUtc(path) < limit)
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Keeps pictures an earlier change needed for another while.
+    /// </summary>
+    /// <param name="paths">
+    /// The pictures.
+    /// </param>
+    /// <param name="now">
+    /// The time.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> when one of them is gone.
+    /// </returns>
+    public static bool Renew(IEnumerable<string> paths, DateTime now)
+    {
+        lock (Changing)
+        {
+            var kept = paths.ToList();
+            if (!kept.TrueForAll(File.Exists))
+            {
+                return false;
+            }
+
+            kept.ForEach(path => File.SetLastWriteTimeUtc(path, now));
+            return true;
+        }
+    }
+
+    // One picture is stored and cleaned by different saves at the same time.
+    private static readonly Lock Changing = new();
 
     /// <summary>
     /// Keeps the front cover of a file.
@@ -89,7 +156,7 @@ internal sealed class SavedPictures(string folder, IPublishFileSystem files)
                     "SELECT EXISTS (SELECT 1 FROM album_change_member WHERE instr(edit, @n) > 0 OR instr(coalesce(undo, ''), @n) > 0)",
                     ("@n", Path.GetFileName(path))) == 0)
             {
-                File.Delete(path);
+                DeleteOld(path, limit);
             }
         }
     }

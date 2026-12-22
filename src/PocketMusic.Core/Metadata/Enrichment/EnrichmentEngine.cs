@@ -322,7 +322,7 @@ public sealed class EnrichmentEngine
         if (_time.GetUtcNow() < await _store.GetRetryAfterAsync().ConfigureAwait(false))
         {
             // The service did not answer a moment ago: the rest of the portion does not wait for it again.
-            await _store.SetOutcomeAsync(fileId, EnrichmentOutcome.Unavailable).ConfigureAwait(false);
+            await _store.PutOffAsync(fileId).ConfigureAwait(false);
             RaiseChanged();
             return;
         }
@@ -454,7 +454,7 @@ public sealed class EnrichmentEngine
     /// </param>
     /// <returns>
     /// <see langword="true"/> when the candidate was applied; <see langword="false"/> when the service could not be reached or no longer
-    /// knows the candidate (the file stays «нужна проверка»).
+    /// knows the candidate, or the file changed meanwhile (the file stays «нужна проверка»).
     /// </returns>
     public async Task<bool> ChooseAsync(long fileId, EnrichmentCandidate candidate, CancellationToken cancellationToken)
     {
@@ -477,7 +477,10 @@ public sealed class EnrichmentEngine
                 return false;
             }
 
-            await ApplyAsync(subject, tags, source, identification, intent, cancellationToken, automatic: false, holdOnCoverFailure: false).ConfigureAwait(false);
+            if (!await ApplyAsync(subject, tags, source, identification, intent, cancellationToken, automatic: false, holdOnCoverFailure: false).ConfigureAwait(false))
+            {
+                return false;
+            }
 
             // The recording has its MBID now: a file whose credits are loaded on their own gets them in the next portion.
             if (subject.CreditsStep != EnrichmentStep.Off)
@@ -508,7 +511,8 @@ public sealed class EnrichmentEngine
         return edit with { Title = sure ? title : string.IsNullOrWhiteSpace(tags.Title) ? provided : null };
     }
 
-    private async Task ApplyAsync(EnrichmentSubject subject, TagSnapshot tags, string source, Identification identification, OutboundIntent intent,
+    // False when nothing was applied: the file or what is known of it changed while the edition was looked up.
+    private async Task<bool> ApplyAsync(EnrichmentSubject subject, TagSnapshot tags, string source, Identification identification, OutboundIntent intent,
         CancellationToken cancellationToken, bool automatic, bool holdOnCoverFailure)
     {
         var edit = KeepVersion(identification.ToTagEdit(), subject.Path, tags);
@@ -520,7 +524,7 @@ public sealed class EnrichmentEngine
             await _covers.ReleaseOfAsync(track, cancellationToken).ConfigureAwait(false) is { } release)
         {
             if (automatic && await _rewriter.RejectSupersededAsync(subject.FileId, edit, cancellationToken).ConfigureAwait(false))
-                return;
+                return false;
             try
             {
                 await _covers.PrefetchEditionAsync(release, mbid, intent, cancellationToken).ConfigureAwait(false);
@@ -534,20 +538,20 @@ public sealed class EnrichmentEngine
                 if (holdOnCoverFailure)
                 {
                     await RecordUnavailableAsync(subject.FileId).ConfigureAwait(false);
-                    return;
+                    return false;
                 }
             }
         }
 
         var result = await _rewriter.PlanAsync(subject.FileId, edit, summary, cancellationToken, automatic, source).ConfigureAwait(false);
-        if (result == FileRewriter.ApplyResult.Superseded) return;
+        if (result == FileRewriter.ApplyResult.Superseded) return false;
         if (result == FileRewriter.ApplyResult.Write)
         {
             await _rewriter.RunAsync(subject.FileId, cancellationToken).ConfigureAwait(false);
         }
 
         if (subject.TrackId is not { } trackId)
-            return;
+            return true;
 
         CoverRefreshResult cover;
         try
@@ -557,7 +561,7 @@ public sealed class EnrichmentEngine
         catch (PlaybackDeferredException)
         {
             await _store.SetOutcomeAsync(subject.FileId, EnrichmentOutcome.Pending, summary, coverPending: edit.ReleaseMbid is not null).ConfigureAwait(false);
-            return;
+            return true;
         }
         switch (cover)
         {
@@ -575,13 +579,15 @@ public sealed class EnrichmentEngine
                 await RecordUnavailableAsync(subject.FileId).ConfigureAwait(false);
                 break;
         }
+
+        return true;
     }
 
     private async Task CompleteKnownEditionCoverAsync(EnrichmentSubject subject, CancellationToken token)
     {
         if (_time.GetUtcNow() < await _store.GetRetryAfterAsync().ConfigureAwait(false))
         {
-            await _store.SetOutcomeAsync(subject.FileId, EnrichmentOutcome.Unavailable, coverPending: true).ConfigureAwait(false);
+            await _store.PutOffAsync(subject.FileId, coverPending: true).ConfigureAwait(false);
             RaiseChanged();
             return;
         }

@@ -242,4 +242,27 @@ public sealed class TagWriterTests
             Directory.Delete(directory, true);
         }
     }
+
+    /// <summary>
+    /// The fields are named by what the file is, not by its name: other programs look for them there.
+    /// </summary>
+    [TestCase("plain.flac", "song.mp3", "MUSICBRAINZ_TRACKID")]
+    public void AFileWithTheExtensionOfAnotherFormatTakesTheIdentifiersUnderItsOwnNames(string fixture, string name, string field)
+    {
+        var path = AudioFiles.Copy(fixture, Path.Combine(Path.GetTempPath(), "pm-tagw-" + Guid.NewGuid().ToString("N"), name));
+        try
+        {
+            new TagWriter(NullLogger<TagWriter>.Instance, new Core.Platform.LocalFileSystem()).Write(path, Edit);
+            using var stream = File.OpenRead(path);
+            var sniff = ContainerSniffer.Sniff(stream);
+            stream.Position = 0;
+            var fields = new ATL.Track(stream, sniff.MimeType).AdditionalFields;
+            Assert.That(fields.Keys, Does.Contain(field));
+            Assert.That(fields[field], Is.EqualTo(Edit.RecordingMbid));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, true);
+        }
+    }
 }

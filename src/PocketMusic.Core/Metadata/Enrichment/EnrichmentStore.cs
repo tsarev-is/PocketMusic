@@ -80,6 +80,16 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     }
 
     /// <summary>
+    /// Both places of the files a rewrite moves or replaces now. Until its journal is closed, only the rewrite tells which of them is which: the scanner
+    /// leaves them alone.
+    /// </summary>
+    internal const string UnfinishedSwapPaths =
+        """
+        SELECT write_target AS path FROM enrichment_item WHERE write_state = 'swapped' AND write_target IS NOT NULL
+        UNION SELECT write_old FROM enrichment_item WHERE write_state = 'swapped' AND write_old IS NOT NULL
+        """;
+
+    /// <summary>
     /// Tells whether any file waits for a portion.
     /// </summary>
     /// <param name="cancellationToken">
@@ -99,11 +109,8 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     }
 
     /// <summary>
-    /// Reads the next pending files after a cursor.
+    /// Reads the next pending files: those no service was asked about first, then the ones that were tried before.
     /// </summary>
-    /// <param name="after">
-    /// The last file of the earlier portion, or <see langword="null"/> from the start.
-    /// </param>
     /// <param name="count">
     /// The size of the portion.
     /// </param>
@@ -113,18 +120,27 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     /// <returns>
     /// The file IDs in order.
     /// </returns>
-    public async Task<IReadOnlyList<long>> NextPendingAsync(long? after, int count, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<long>> NextPendingAsync(int count, CancellationToken cancellationToken = default)
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await writer.Database.ReadAsync(c => c.Query(
-            """
-            SELECT f.id FROM file f
-            WHERE f.id > @after AND (
-                EXISTS (SELECT 1 FROM enrichment_item i WHERE i.file_id = f.id AND i.outcome = 'pending')
-                OR EXISTS (SELECT 1 FROM enrichment_step s WHERE s.file_id = f.id AND (s.lyrics_step = 'pending' OR s.credits_step = 'pending')))
-            ORDER BY f.id LIMIT @n
-            """,
-            r => r.GetInt64(0), ("@after", after ?? 0), ("@n", count)), cancellationToken).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c =>
+        {
+            // Every selection goes along its index in the order of the files and stops at the size of the portion.
+            List<(long Id, long Tries)> Read(string from) => c.Query(from + " LIMIT @n", r => (r.GetInt64(0), r.GetInt64(1)), ("@n", count));
+            string Step(string column, string tried) =>
+                $"""
+                SELECT s.file_id, coalesce(i.attempts, 0) FROM enrichment_step s LEFT JOIN enrichment_item i ON i.file_id = s.file_id AND i.outcome = 'pending'
+                WHERE s.{column} = 'pending' AND coalesce(i.attempts, 0) {tried} ORDER BY s.file_id
+                """;
+            const string Item = "SELECT file_id, attempts FROM enrichment_item WHERE outcome = 'pending'";
+            List<(long Id, long Tries)> found = [.. Read(Item + " AND attempts = 0 ORDER BY file_id"), .. Read(Step("lyrics_step", "= 0")), .. Read(Step("credits_step", "= 0"))];
+            if (found.Select(f => f.Id).Distinct().Count() < count)
+            {
+                found.AddRange([.. Read(Item + " AND attempts > 0 ORDER BY file_id"), .. Read(Step("lyrics_step", "> 0")), .. Read(Step("credits_step", "> 0"))]);
+            }
+
+            return (IReadOnlyList<long>)[.. found.Distinct().OrderBy(f => f.Tries).ThenBy(f => f.Id).Take(count).Select(f => f.Id)];
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -179,6 +195,29 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     {
         var now = time.GetUtcNow().ToUnixTimeMilliseconds();
         return writer.ExecuteAsync(c => SetOutcome(c, fileId, outcome, summary, coverPending, now));
+    }
+
+    /// <summary>
+    /// Puts a file off while the pause after an outage lasts. Nothing was tried, so it does not count as an attempt: the files a service did not answer
+    /// about go after the ones it was not asked about.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="coverPending">
+    /// Whether only its cover is left.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the outcome is stored.
+    /// </returns>
+    public Task PutOffAsync(long fileId, bool coverPending = false)
+    {
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        return writer.ExecuteAsync(c =>
+        {
+            SetOutcome(c, fileId, EnrichmentOutcome.Unavailable, null, coverPending, now);
+            c.Execute("UPDATE enrichment_item SET attempts = attempts - 1 WHERE file_id = @f", ("@f", fileId));
+        });
     }
 
     /// <summary>
@@ -268,8 +307,9 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
             {
                 c.Execute("UPDATE file SET enrichment_state = 'pending' WHERE id = @f", ("@f", fileId));
 
-                // The owner asks for the names of MusicBrainz now: what the owner decided about the former names does not stand against them.
-                c.Execute("DELETE FROM owner_edit WHERE file_id = @f", ("@f", fileId));
+                // The owner asks for the names of MusicBrainz now: what the owner decided about the former names does not stand against them. What the owner
+                // wrote and the file does not have yet still goes into it.
+                OwnerEdits.Reopen(c, fileId);
                 c.Execute("DELETE FROM tidy_name WHERE file_id = @f AND state IN ('kept', 'undone')", ("@f", fileId));
             }
 
@@ -419,9 +459,9 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
                 SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id JOIN recording r ON r.id = t.recording_id
                 LEFT JOIN metadata_cache m ON m.provider = @provider AND m.key = r.mbid
                 WHERE tf.file_id = enrichment_step.file_id AND r.mbid IS NOT NULL AND r.mbid <> ''
-                    AND (m.key IS NULL OR (m.ttl IS NOT NULL AND m.fetched_at + m.ttl * 1000 <= @now))))
+                    AND (m.key IS NULL OR (m.ttl IS NOT NULL AND (m.fetched_at + m.ttl * 1000 <= @now OR m.fetched_at > @ahead)))))
             """,
-            ("@now", now), ("@provider", MusicBrainz.MusicBrainzClient.CreditsProvider)));
+            ("@now", now), ("@ahead", now + (long)MetadataCache.ClockSkew.TotalMilliseconds), ("@provider", MusicBrainz.MusicBrainzClient.CreditsProvider)));
     }
 
     /// <summary>
@@ -444,7 +484,9 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
     public async Task<DateTimeOffset> GetRetryAfterAsync()
     {
         var stored = await cache.TryGetAsync(CandidatesProvider, RetryAfterKey).ConfigureAwait(false);
-        return stored is { } found && long.TryParse(found.Payload, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var ms)
+
+        // A pause stored while the clock of the phone was wrong ends with it: it would last until that far day.
+        return stored is { } found && found.FetchedAt <= time.GetUtcNow() + MetadataCache.ClockSkew && long.TryParse(found.Payload, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var ms)
             ? DateTimeOffset.FromUnixTimeMilliseconds(ms)
             : DateTimeOffset.MinValue;
     }

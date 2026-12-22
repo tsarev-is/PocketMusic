@@ -72,5 +72,25 @@ internal static class OwnerEdits
     /// <param name="fileId">
     /// The file.
     /// </param>
-    public static void Settle(SqliteConnection c, long fileId) => Keep(c, fileId, null, null);
+    public static void Settle(SqliteConnection c, long fileId)
+    {
+        Keep(c, fileId, null, null);
+        c.Execute("DELETE FROM owner_edit WHERE file_id = @f AND revision = 0", ("@f", fileId));
+    }
+
+    /// <summary>
+    /// The owner asks for other names: the decision about the former ones is over. Words no file has yet stay until one has them, as revision 0, which
+    /// stands against nothing.
+    /// </summary>
+    /// <param name="c">
+    /// The connection.
+    /// </param>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    public static void Reopen(SqliteConnection c, long fileId)
+    {
+        c.Execute("DELETE FROM owner_edit WHERE file_id = @f AND edit_tags IS NULL", ("@f", fileId));
+        c.Execute("UPDATE owner_edit SET revision = 0 WHERE file_id = @f", ("@f", fileId));
+    }
 }

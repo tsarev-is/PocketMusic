@@ -63,6 +63,8 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
         {
             using var stream = files.OpenWrite(path, truncate: false);
             var sniff = ContainerSniffer.Sniff(stream);
+            if (sniff.Status == SniffStatus.Unreadable)
+                throw new IOException("The kind of the file could not be read.");
             if (!CanWrite(sniff.Container))
                 throw new TagsNotWritableException("The container cannot be written.");
             stream.Position = 0;
@@ -190,7 +192,7 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
                 }
             }
 
-            var keys = Keys.For(Path.GetExtension(name ?? path));
+            var keys = Keys.For(sniff.Container);
             if (edit.Clears(TagEdit.RecordingIdentity))
             {
                 Remove(track, keys.Recording);
@@ -370,10 +372,11 @@ public sealed class TagWriter(ILogger<TagWriter> logger, Platform.IPublishFileSy
             "----:com.apple.iTunes:MusicBrainz Release Group Id", "----:com.apple.iTunes:MusicBrainz Artist Id",
             "----:com.apple.iTunes:MusicBrainz Album Artist Id", "----:com.apple.iTunes:MusicBrainz Album Type", "cpil");
 
-        public static Keys For(string extension) => extension.ToLowerInvariant() switch
+        // By what the file is, not by its name: other programs look for the fields of a FLAC that somebody called .mp3 under the names of FLAC.
+        public static Keys For(ContainerKind? container) => container switch
         {
-            ".flac" or ".ogg" or ".oga" or ".opus" => Vorbis,
-            ".m4a" or ".mp4" or ".m4b" or ".aac" => Mp4,
+            ContainerKind.Flac or ContainerKind.Ogg => Vorbis,
+            ContainerKind.Mp4 => Mp4,
             _ => Id3,
         };
     }

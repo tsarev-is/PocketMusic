@@ -272,6 +272,17 @@ public sealed class TrashPurger : ITrashPurger
             return TrackOutcome.Skipped;
         }
 
+        if (c.Scalar<long>(
+                """
+                SELECT EXISTS (SELECT 1 FROM track_file tf JOIN enrichment_item i ON i.file_id = tf.file_id WHERE tf.track_id = @t AND i.write_state IN ('copying', 'swapped'))
+                    OR EXISTS (SELECT 1 FROM track_file tf JOIN album_change_member m ON m.file_id = tf.file_id JOIN album_change a ON a.id = m.change_id
+                        WHERE tf.track_id = @t AND a.state IN ('installing', 'switched'))
+                """, ("@t", trackId)) != 0)
+        {
+            // Its file is changing places with a copy, by itself or with its album: deleted now, the copy or the original would come back as a new track.
+            return TrackOutcome.Failed;
+        }
+
         var files = c.Query(
             """
             SELECT f.id, f.path, f.size, f.mtime,

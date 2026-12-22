@@ -101,11 +101,9 @@ internal static class ScannedBytes
         }
 
         // What waits to be written into these very bytes is in the library already.
-        var waits = known.Edit is not null && (known.Source is null || known.Source == sha);
-        if (waits)
-        {
-            tags = (JsonSerializer.Deserialize(known.Edit!, TagEditJson.Default.TagEdit) ?? new TagEdit()).ApplyTo(tags);
-        }
+        var edit = known.Source is null || known.Source == sha ? TagEdit.Parse(known.Edit) : null;
+        var waits = edit is not null;
+        tags = edit?.ApplyTo(tags) ?? tags;
 
         // The library takes every fact from the bytes it names. A WebM has no names of its own: those of its download stay.
         var names = facts.Container.Container != ContainerKind.WebM;

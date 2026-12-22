@@ -25,6 +25,11 @@ public sealed class MusicBrainzRowViewTests
 
         public EnrichmentCandidate? Chosen { get; private set; }
 
+        /// <summary>
+        /// The choice cannot be applied, as without the network.
+        /// </summary>
+        public bool Refuse { get; set; }
+
         public void Raise() => Changed?.Invoke(this, EventArgs.Empty);
 
         public Task<EnrichmentStatus?> GetStatusAsync(long trackId) => Task.FromResult(Status);
@@ -43,6 +48,12 @@ public sealed class MusicBrainzRowViewTests
             if (Gate is { } gate)
             {
                 await gate.Task;
+            }
+
+            if (Refuse)
+            {
+                Raise();
+                return false;
             }
 
             Status = Status! with { Outcome = EnrichmentOutcome.Found, Summary = "OK Computer (1997)" };
@@ -279,6 +290,29 @@ public sealed class MusicBrainzRowViewTests
 
             Assert.That(actions.Calls, Is.EqualTo(new[] { "choose:1" }), "the actions did not overlap");
             Assert.That(actions.Chosen, Is.EqualTo(Radio));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public void AChoiceThatCannotBeApplied_SaysSo_UntilTheNextOne()
+    {
+        var (window, actions, sheet) = Show(EnrichmentOutcome.NeedsReview, null, Studio, Radio);
+        try
+        {
+            actions.Refuse = true;
+            Find<Button>(sheet, "MusicBrainzCandidate1").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ShellHarness.PumpUntil(() => Maybe<TextBlock>(sheet, "MusicBrainzFailure") is not null);
+            Assert.That(Maybe<TextBlock>(sheet, "MusicBrainzFailure")?.Text, Is.EqualTo("Не удалось выполнить действие. Повторите."));
+            Assert.That(Maybe<Button>(sheet, "MusicBrainzCandidate1"), Is.Not.Null, "the candidates stay");
+
+            actions.Refuse = false;
+            Find<Button>(sheet, "MusicBrainzCandidate1").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            ShellHarness.PumpUntil(() => State(sheet) == "Найдено");
+            Assert.That(Maybe<TextBlock>(sheet, "MusicBrainzFailure"), Is.Null);
         }
         finally
         {

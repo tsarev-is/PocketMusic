@@ -233,4 +233,38 @@ public sealed class CoverArtTests
         Assert.That(ArtworkOf(trackId), Is.Not.Null, "the cover arrived after the switch was turned on");
         Assert.That(_rig.Network.CoverArtCalls, Is.EqualTo(1));
     }
+
+    [TestCase(HttpStatusCode.Gone)]
+    [TestCase(HttpStatusCode.UnavailableForLegalReasons)]
+    public async Task ACoverTheArchiveRefusesForGood_IsNoCover_AndHoldsNothingUp(HttpStatusCode status)
+    {
+        var (fileId, trackId, _) = await ImportAsync();
+        _rig.Network.Status(u => u.Host == "coverartarchive.org", status);
+
+        await _rig.Engine.EnrichAsync(fileId, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(OutcomeOf(fileId), Is.EqualTo("found"));
+            Assert.That(ArtworkOf(trackId), Is.Null);
+        });
+        Assert.That(await _rig.Store.GetRetryAfterAsync(), Is.EqualTo(DateTimeOffset.MinValue), "the other files do not wait");
+    }
+
+    [Test]
+    public async Task ACoverTheArchiveRefusesNow_HoldsNothingUp_AndIsAskedForAgainLater()
+    {
+        var (fileId, _, _) = await ImportAsync();
+        _rig.Network.Status(u => u.Host == "coverartarchive.org", HttpStatusCode.Forbidden);
+        await _rig.Engine.EnrichAsync(fileId, default);
+        Assert.That(OutcomeOf(fileId), Is.EqualTo("found"));
+        Assert.That(await _rig.Store.GetRetryAfterAsync(), Is.EqualTo(DateTimeOffset.MinValue), "the other files do not wait");
+        _rig.Network.Route(u => u.Host == "coverartarchive.org" && u.AbsolutePath == FrontPath, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Red) });
+        async Task<bool> HasCoverAsync() => await _rig.Covers.GetFrontAsync(MusicBrainzAnswers.OkComputerRelease, OutboundIntent.AfterImport, default) is not null;
+
+        Assert.That(await HasCoverAsync(), Is.False, "not at once");
+        _rig.Library.Time.Advance(TimeSpan.FromHours(7));
+
+        Assert.That(await HasCoverAsync(), Is.True);
+    }
 }

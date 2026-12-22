@@ -193,7 +193,7 @@ internal static class AlbumChangeRules
     /// </summary>
     public const string OwnerKeeps =
         """
-        (EXISTS (SELECT 1 FROM owner_edit o WHERE o.file_id = f.id)
+        (EXISTS (SELECT 1 FROM owner_edit o WHERE o.file_id = f.id AND o.revision > 0)
          OR EXISTS (SELECT 1 FROM tidy_name n WHERE n.file_id = f.id AND (n.state IN ('kept', 'undone') OR n.undo_pending = 1)))
         """;
 

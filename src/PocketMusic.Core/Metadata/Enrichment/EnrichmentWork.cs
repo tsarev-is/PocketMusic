@@ -41,7 +41,7 @@ public sealed class EnrichmentWork(EnrichmentStore store, EnrichmentEngine engin
     {
         // The cursor is ignored: every item leaves the queue when it is processed, and what is queued while a run goes (a track
         // imported, a file queued again) has any number, so a cursor would skip it.
-        return store.NextPendingAsync(null, count, cancellationToken);
+        return store.NextPendingAsync(count, cancellationToken);
     }
 
     /// <inheritdoc />

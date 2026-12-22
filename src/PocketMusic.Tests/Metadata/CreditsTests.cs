@@ -419,6 +419,20 @@ public sealed class CreditsTests
     }
 
     [Test]
+    public async Task CreditsStoredUnderAClockThatRanAhead_AreAskedForAgain()
+    {
+        var (rig, _, _) = await ImportedAsync();
+        await using var _ = rig;
+        await rig.RunPortionAsync();
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE metadata_cache SET fetched_at = fetched_at + 600000"));
+        Assert.That(await rig.Store.RequeueCreditsAsync(), Is.Zero, "a clock that was put right by a few minutes changes nothing");
+
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE metadata_cache SET fetched_at = fetched_at + 86400000 * 20"));
+
+        Assert.That(await rig.Store.RequeueCreditsAsync(), Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task AnOrdinaryImportAfterTheCreditsExpired_RefreshesThemInItsPortion()
     {
         var (rig, fileId, trackId) = await ImportedAsync();

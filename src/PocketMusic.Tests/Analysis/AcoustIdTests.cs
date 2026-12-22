@@ -532,6 +532,40 @@ public sealed class AcoustIdTests
         Assert.That(AcoustIdWork.Backoff(12), Is.EqualTo(TimeSpan.FromHours(6)));
     }
 
+    [Test]
+    public async Task APauseSetUnderAClockThatRanAheadIsOver()
+    {
+        long id = await Add(1);
+        _lookup.Responses.Enqueue(new("deferred"));
+        await _work.RunAsync(default);
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            UPDATE app_state SET value = value + 86400000 * 365 WHERE key = 'acoustid.retry';
+            UPDATE file_analysis SET retry_at = retry_at + 86400000 * 365;
+            """));
+
+        Assert.That(await _work.NextDueAsync(), Is.LessThanOrEqualTo(_library.Time.GetUtcNow().ToUnixTimeMilliseconds()));
+        await _work.RunAsync(default);
+
+        Assert.That(State(id), Is.EqualTo(VerificationState.Confirmed));
+    }
+
+    private sealed class Answering(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+    }
+
+    [TestCase(HttpStatusCode.OK, "<html>Sign in to the network</html>", "deferred")]
+    [TestCase(HttpStatusCode.OK, """{"status":"ok","results":[{"sc""", "deferred")]
+    [TestCase(HttpStatusCode.RequestUriTooLong, "<html>Too long</html>", "invalid_request")]
+    [TestCase(HttpStatusCode.BadRequest, "", "invalid_request")]
+    [TestCase(HttpStatusCode.OK, """{"status":"ok","results":7}""", "invalid_request")]
+    public async Task APageInPlaceOfAnAnswerIsAskedAboutAgain(HttpStatusCode status, string body, string outcome)
+    {
+        using var client = new AcoustIdClient(new HttpClient(new Answering(status, body)), new("app"));
+        Assert.That((await client.LookupAsync("AQAA", 225000, null, default)).State, Is.EqualTo(outcome));
+    }
+
     private sealed class Transport(TimeProvider time, HttpStatusCode status) : HttpMessageHandler
     {
         internal readonly List<DateTimeOffset> Starts = [];

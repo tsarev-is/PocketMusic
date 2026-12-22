@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Texts;
 
 namespace PocketMusic.Player;
@@ -19,6 +20,7 @@ internal sealed class MusicBrainzRow : StackPanel
     private EnrichmentStatus _status;
     private bool _busy;
     private bool _stale;
+    private bool _failed;
     private int _version;
 
     /// <summary>
@@ -177,6 +179,15 @@ internal sealed class MusicBrainzRow : StackPanel
                 Add("MusicBrainzKeep", ShellTexts.MusicBrainzKeep, Keep);
                 break;
         }
+
+        if (_failed)
+        {
+            // Said until the next action: without it a button that could do nothing (no network) looks dead.
+            var failure = Ui.Text(Strings.LibActionFailed, "Body", 3);
+            failure.Name = "MusicBrainzFailure";
+            AutomationProperties.SetLiveSetting(failure, AutomationLiveSetting.Polite);
+            Children.Add(failure);
+        }
     }
 
     /// <summary>
@@ -229,8 +240,10 @@ internal sealed class MusicBrainzRow : StackPanel
     private void Choose(EnrichmentCandidate candidate) => Run(async () =>
     {
         // The candidate is told by its recording and edition: the state may have changed since the row was drawn.
-        await _model.Actions.ChooseAsync(_model.TrackId, candidate);
-        return await _model.Actions.GetStatusAsync(_model.TrackId);
+        var applied = await _model.Actions.ChooseAsync(_model.TrackId, candidate);
+        var status = await _model.Actions.GetStatusAsync(_model.TrackId);
+        _failed = !applied && status is { Outcome: EnrichmentOutcome.NeedsReview };
+        return status;
     });
 
     private void Keep() => Run(async () =>
@@ -252,6 +265,7 @@ internal sealed class MusicBrainzRow : StackPanel
         }
 
         _busy = true;
+        _failed = false;
         _version++;
         try
         {
@@ -271,7 +285,9 @@ internal sealed class MusicBrainzRow : StackPanel
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _busy = false;
+            _failed = true;
             Ui.Service<ILoggerFactory>()?.CreateLogger<MusicBrainzRow>().LogWarning(exception, "The MusicBrainz action failed.");
+            Render(_status);
         }
     }
 }

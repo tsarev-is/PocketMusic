@@ -5,6 +5,7 @@ using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
+using PocketMusic.ViewModels;
 
 namespace PocketMusic.Health;
 
@@ -290,11 +291,11 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
                     messages.Show(new SnackbarMessage(HealthTexts.Failed));
                     return outcome;
                 case OwnerTagResult.WaitingAccess when outcome.Failed == 0:
-                    messages.Show(new SnackbarMessage(HealthTexts.SavedWaitingAccess, new UndoTags(outcome, logger)));
+                    messages.Show(new SnackbarMessage(HealthTexts.SavedWaitingAccess, new UndoTags(outcome, messages, logger)));
                     break;
                 default:
                     messages.Show(new SnackbarMessage(outcome.Failed > 0 ? HealthTexts.Partial(outcome.Changed, outcome.Failed) : HealthTexts.TagsChanged,
-                        new UndoTags(outcome, logger)));
+                        new UndoTags(outcome, messages, logger)));
                     if (outcome.Failed > 0)
                     {
                         // «Подробнее»: which files kept their tags.
@@ -388,7 +389,7 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
             Number(Value(TagField.Year)), Number(Value(TagField.TrackNumber)), Number(Value(TagField.DiscNumber)), Text(Value(TagField.Genre)));
     }
 
-    private sealed class UndoTags(OwnerTagOutcome outcome, ILogger logger) : IUndoableOperation
+    private sealed class UndoTags(OwnerTagOutcome outcome, SnackbarQueue messages, ILogger logger) : IUndoableOperation
     {
         public void Undo() => _ = Task.Run(async () =>
         {
@@ -399,6 +400,7 @@ public sealed class TagEditorViewModel(OwnerTagEditor editor, IHealthNavigation 
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 logger.LogWarning(exception, "The owner's tags could not be put back.");
+                UiThread.Post(() => messages.Show(new SnackbarMessage(HealthTexts.Failed)));
             }
         });
     }

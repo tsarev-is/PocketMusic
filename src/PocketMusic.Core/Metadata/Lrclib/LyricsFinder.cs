@@ -123,6 +123,11 @@ public sealed class LyricsFinder : ILyricsFinder
     private long _pausedUntil;
 
     /// <summary>
+    /// Runs the step that forgets an ended lookup; tests hold it back.
+    /// </summary>
+    internal TaskScheduler Forgetting { get; set; } = TaskScheduler.Default;
+
+    /// <summary>
     /// Creates the finder.
     /// </summary>
     /// <param name="writer">
@@ -232,7 +237,8 @@ public sealed class LyricsFinder : ILyricsFinder
     public async Task<IReadOnlyList<long>> ChangedQueriesAsync(IReadOnlyList<long> trackIds, CancellationToken cancellationToken = default)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c => trackIds
+        return await _writer.Database.ReadAsync(c => trackIds.Chunk(400)
+            .SelectMany(part => WithoutLyrics(c, part))
             .Where(id => Load(c, "t.id = @id", id) is { Outcome: LyricsOutcome.None } subject && subject.StoredQuery != subject.Query.Key)
             .ToList(), cancellationToken).ConfigureAwait(false);
     }
@@ -315,6 +321,15 @@ public sealed class LyricsFinder : ILyricsFinder
         };
     }
 
+    // Only these can have a changed question, and they are few: the whole question is not built for every track of a large change.
+    private static IReadOnlyList<long> WithoutLyrics(SqliteConnection c, IReadOnlyList<long> trackIds)
+    {
+        var (list, parameters) = Sql.InList(trackIds);
+        return c.Query(
+            $"SELECT t.id FROM track t JOIN lyrics l ON l.recording_id = t.recording_id WHERE t.id IN {list} AND l.outcome = 'none' ORDER BY t.id",
+            r => r.GetInt64(0), parameters);
+    }
+
     /// <summary>
     /// Asks LRCLIB about a recording and stores the answer. Two lookups of one recording at the same time (a portion and «Найти
     /// текст», two tracks of the recording) are one request.
@@ -329,20 +344,24 @@ public sealed class LyricsFinder : ILyricsFinder
         Task<LyricsOutcome?> lookup;
         lock (_lookups)
         {
-            if (!_lookups.TryGetValue(subject.RecordingId, out lookup!))
+            // One that has ended is not shared: a caller that asks again after it wants a new answer.
+            if (!_lookups.TryGetValue(subject.RecordingId, out lookup!) || lookup.IsCompleted)
             {
                 // The request has its own time-out; it is not tied to the caller that happened to start it.
                 lookup = Task.Run(() => LookupOnceAsync(subject, intent), CancellationToken.None);
                 _lookups[subject.RecordingId] = lookup;
                 _ = lookup.ContinueWith(
-                    _ =>
+                    ended =>
                     {
                         lock (_lookups)
                         {
-                            _lookups.Remove(subject.RecordingId);
+                            if (_lookups.GetValueOrDefault(subject.RecordingId) == ended)
+                            {
+                                _lookups.Remove(subject.RecordingId);
+                            }
                         }
                     },
-                    TaskScheduler.Default);
+                    Forgetting);
             }
         }
 

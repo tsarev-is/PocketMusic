@@ -802,7 +802,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             foreach (var request in requests)
             {
                 if (_reservations.IsReserved(request.Facts.Path) || c.Scalar<long>(
-                    "SELECT EXISTS(SELECT 1 FROM v_file_swap_scan_exclusion WHERE path=@path)", ("@path", request.Facts.Path)) != 0)
+                    $"SELECT EXISTS(SELECT 1 FROM ({ExcludedPaths}) WHERE path=@path)", ("@path", request.Facts.Path)) != 0)
                 {
                     // Reserved by the publisher since the listing: the publisher indexes it itself.
                     continue;
@@ -1243,10 +1243,13 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         return new WalkResult(files, folders, unlisted);
     }
 
+    // The files of unfinished swaps, whichever service swaps them: the service that does puts the library in order.
+    private const string ExcludedPaths = "SELECT path FROM v_file_swap_scan_exclusion UNION " + Metadata.Enrichment.EnrichmentStore.UnfinishedSwapPaths;
+
     private static (Dictionary<string, FileSnapshot> Snapshot, Dictionary<string, DiskEntry> Skips, List<FileSnapshot> Missing, long Total, HashSet<string> Excluded) LoadSnapshot(
         SqliteConnection c, IReadOnlyList<string> roots)
     {
-        var excluded = c.Query("SELECT path FROM v_file_swap_scan_exclusion", row => row.GetString(0)).ToHashSet(StringComparer.Ordinal);
+        var excluded = c.Query(ExcludedPaths, row => row.GetString(0)).ToHashSet(StringComparer.Ordinal);
         var snapshot = LoadFiles(c, roots, "1 = 1").Where(f => !excluded.Contains(f.Path)).ToDictionary(f => f.Path, StringComparer.Ordinal);
         var skips = new Dictionary<string, DiskEntry>(StringComparer.Ordinal);
         foreach (var root in roots)

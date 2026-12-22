@@ -25,6 +25,12 @@ public sealed record CachedAnswer(string Payload, bool FromCache, Task? Refresh)
 public sealed class MetadataCache(LibraryDbWriter writer, TimeProvider time, ILogger<MetadataCache> logger)
 {
     /// <summary>
+    /// How far ahead of the clock a stored time may be: the phone corrects its clock by a little now and then. A time further ahead was stored while the
+    /// clock was wrong, and says nothing.
+    /// </summary>
+    internal static readonly TimeSpan ClockSkew = TimeSpan.FromHours(1);
+
+    /// <summary>
     /// Reads an answer from the cache, or fetches and stores it.
     /// </summary>
     /// <param name="provider">
@@ -199,5 +205,5 @@ public readonly record struct StoredAnswer(string Payload, DateTimeOffset Fetche
     /// <returns>
     /// <see langword="true"/> when the answer should be refreshed.
     /// </returns>
-    public bool IsExpired(DateTimeOffset now) => Ttl is { } ttl && now - FetchedAt >= ttl;
+    public bool IsExpired(DateTimeOffset now) => Ttl is { } ttl && (now - FetchedAt >= ttl || FetchedAt - now > MetadataCache.ClockSkew);
 }

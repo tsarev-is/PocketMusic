@@ -34,7 +34,7 @@ internal static class OwnerEditBackup
         copy.Execute($"CREATE TABLE {AssetTable} (name TEXT PRIMARY KEY, data BLOB NOT NULL)");
         foreach (var (_, edit) in Waiting(copy))
         {
-            foreach (var path in PathsOf(edit))
+            foreach (var path in edit.PicturePaths)
             {
                 if (Read(path) is { } picture)
                 {
@@ -83,7 +83,7 @@ internal static class OwnerEditBackup
                 TargetPath = edit.TargetPath is { } target && FileBinder.Rebase(target, libraryRoot) is { } rebased
                     && CollectionPaths.IsInLibrary(rebased, libraryRoot, checkLinks: true) ? rebased : null,
             };
-            if (PathsOf(here).Count() != PathsOf(edit).Count())
+            if (here.PicturePaths.Count() != edit.PicturePaths.Count())
             {
                 // Without its picture the edit leaves the cover of the file alone; the words are still written.
                 here = here with { CoverPath = null, CoverSha256 = null, Pictures = null, FormerCover = null };
@@ -93,12 +93,14 @@ internal static class OwnerEditBackup
             c.Execute("UPDATE owner_edit SET edit_tags = @t WHERE file_id = @f", ("@t", JsonSerializer.Serialize(here, TagEditJson.Default.TagEdit)), ("@f", fileId));
         }
 
-        // The row of the work belongs to the phone that made the backup, and the rewriter goes by it.
+        // The row of the work belongs to the phone that made the backup, and the rewriter goes by it. The tags of a file that takes none have no work: they
+        // stay with the library as they are.
         c.Execute(
             """
             INSERT INTO enrichment_item (file_id, outcome, write_state, write_tags, write_source, created_at, updated_at)
             SELECT file_id, 'kept', 'pending', edit_tags, edit_source, @now, @now FROM owner_edit WHERE edit_tags IS NOT NULL
             ON CONFLICT (file_id) DO UPDATE SET outcome = 'kept', write_state = 'pending', write_tags = excluded.write_tags, write_source = excluded.write_source
+            WHERE enrichment_item.write_state IS NOT NULL OR enrichment_item.write_tags IS NULL
             """, ("@now", now));
         c.Execute($"DROP TABLE IF EXISTS {AssetTable}");
         transaction.Commit();
@@ -127,13 +129,7 @@ internal static class OwnerEditBackup
 
     private static List<(long File, TagEdit Edit)> Waiting(SqliteConnection c) => [.. c
         .Query("SELECT file_id, edit_tags FROM owner_edit WHERE edit_tags IS NOT NULL", r => (File: r.GetInt64(0), Json: r.GetString(1)))
-        .Select(row => (row.File, JsonSerializer.Deserialize(row.Json, TagEditJson.Default.TagEdit)!))];
-
-    private static IEnumerable<string> PathsOf(TagEdit edit)
-    {
-        IEnumerable<string?> all = [edit.CoverPath, edit.FormerCover?.Path, .. edit.Pictures ?? []];
-        return all.OfType<string>();
-    }
+        .Select(row => (row.File, Edit: TagEdit.Parse(row.Json))).Where(row => row.Edit is not null).Select(row => (row.File, row.Edit!))];
 
     private static byte[]? Read(string path)
     {

@@ -17,6 +17,10 @@ public sealed class RewriteProofTests
     private readonly LocalFileSystem _files = new();
     private string _folder = null!;
 
+    // The first reader sets up the tag library for the whole process, as in the app: not in the middle of a test, by a test that runs beside it.
+    [OneTimeSetUp]
+    public void SetUpTheTagLibrary() => _ = new TagReader(NullLogger<TagReader>.Instance, _files);
+
     [SetUp]
     public void SetUp() => _folder = Directory.CreateTempSubdirectory("pocketmusic-proof-").FullName;
 

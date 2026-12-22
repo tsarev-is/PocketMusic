@@ -46,6 +46,11 @@ public sealed record MetadataTuning
     public TimeSpan MissingCoverTtl { get; init; } = TimeSpan.FromDays(30);
 
     /// <summary>
+    /// Gets how long a cover the archive refused is left alone: the refusal may come from the network of the moment.
+    /// </summary>
+    public TimeSpan RefusedCoverTtl { get; init; } = TimeSpan.FromHours(6);
+
+    /// <summary>
     /// Gets how long the service that did not answer is left alone by the rest of a portion.
     /// </summary>
     public TimeSpan UnavailableBackoff { get; init; } = TimeSpan.FromMinutes(2);

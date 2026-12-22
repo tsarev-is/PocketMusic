@@ -8,6 +8,7 @@ using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Library;
@@ -81,6 +82,26 @@ public sealed class TidyWorkTests
         Assert.That(await NextAsync(), Is.Empty);
     }
 
+    [Test]
+    public async Task AnAlbumWhoseCoverTheArchiveRefusesNowIsAskedAboutAgain()
+    {
+        var front = $"/release/{CoverPolicyTests.Release}/front-1200";
+        _rig.Network.Status(u => u.Host == "coverartarchive.org", System.Net.HttpStatusCode.Forbidden);
+        var album = await CoverPolicyTests.AlbumAsync(_rig, title: "Clean", picture: CoverFixtures.Image(300));
+        var file = _rig.Library.Read(c => c.Scalar<long>("SELECT id FROM file"));
+
+        await _work.ProcessAsync(file, default);
+        var asked = _rig.Network.Requests.Count;
+        await _work.ProcessAsync(file, default);
+        Assert.That((_rig.Network.Requests.Count, _rig.Library.Count("SELECT count(*) FROM tidy_cover")), Is.EqualTo((asked, 0L)), "not at once, and nothing is decided");
+        CoverPolicyTests.Image(_rig, front, CoverFixtures.Image(1200));
+        _rig.Library.Time.Advance(TimeSpan.FromHours(7));
+
+        Assert.That(await NextAsync(), Is.EqualTo(new[] { file }));
+        await _work.ProcessAsync(file, default);
+        Assert.That(_rig.Library.Read(c => CoverAlbum.Read(c, album))!.Side, Is.EqualTo(1200));
+    }
+
     [TestCase("switch")]
     [TestCase("screen")]
     [TestCase("music")]
@@ -117,6 +138,39 @@ public sealed class TidyWorkTests
         await _rig.ImportAsync("Another", "Artist", "Other", source: ProvenanceSource.LocalScan);
         await DownloadHarness.WaitUntilAsync(() => Passes >= 3, "a pass for the next file");
         Assert.That(Passes, Is.EqualTo(3), "none for the renamed one");
+    }
+
+    [Test]
+    public async Task TheTwoServicesThatHearOfAFreeFileShareOnePassOverTheWaitingWrites()
+    {
+        var (fileId, _, _) = await _rig.ImportAsync("Tidy", "Artist", "Third", source: ProvenanceSource.LocalScan);
+        await _rig.Coordinator.StartAsync();
+        _coordinator.Start();
+        await _rig.Rewriter.PlanOwnerEditAsync(fileId, new TagEdit { Genre = "Rock" }, default);
+        _rig.Files.CopyFailure = new IOException("The volume is read-only");
+        using var entered = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        _rig.Files.HashHook = _ =>
+        {
+            entered.Set();
+            goOn.Wait(TimeSpan.FromSeconds(30));
+        };
+
+        var first = _rig.Rewriter.WriteWaitingAsync();
+        Assert.That(entered.Wait(TimeSpan.FromSeconds(30)), Is.True);
+        for (var i = 0; i < 5; i++)
+        {
+            _rig.Playing.Pause();
+            _rig.Uploads.End();
+        }
+
+        var last = _rig.Rewriter.WriteWaitingAsync();
+        goOn.Set();
+        await first;
+        await last;
+        await _rig.Rewriter.RecoverAsync(default);
+
+        Assert.That(_rig.Files.Copies, Is.EqualTo(2));
     }
 
     [Test]

@@ -92,6 +92,8 @@ public sealed class CoverArtClient
     public async Task<string?> GetFrontAsync(string releaseMbid, OutboundIntent intent, CancellationToken cancellationToken) =>
         (await FindFrontAsync(releaseMbid, false, intent, cancellationToken).ConfigureAwait(false))?.Path;
 
+    private static readonly int[] FrontSizes = [1200, 500, 250];
+
     internal async Task<CoverSource?> FindFrontAsync(string mbid, bool group, OutboundIntent intent, CancellationToken token,
         bool cachedOnly = false, int aboveSize = 0, Predicate<CoverSource>? accept = null)
     {
@@ -101,7 +103,7 @@ public sealed class CoverArtClient
         var provider = group ? "caa-group" : Provider;
         var resource = group ? "release-group" : "release";
         MetadataUnavailableException? failure = null;
-        foreach (var size in new[] { 1200, 500, 250 })
+        foreach (var size in FrontSizes)
         {
             if (size <= aboveSize)
                 continue;
@@ -121,6 +123,34 @@ public sealed class CoverArtClient
         if (failure is not null)
             throw failure;
         return null;
+    }
+
+    private const string Refused = "refused";
+
+    /// <summary>
+    /// Tells whether the archive refused a front cover of a release a short time ago, so that nothing is known about it yet.
+    /// </summary>
+    /// <param name="mbid">
+    /// The MBID of the release.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> while the release is not asked about again.
+    /// </returns>
+    internal async Task<bool> IsFrontRefusedAsync(string mbid, CancellationToken token)
+    {
+        foreach (var size in FrontSizes)
+        {
+            if (Guid.TryParse(mbid, out var id) && await _cache.TryGetAsync(Provider, $"{id:D}:{size}", token).ConfigureAwait(false) is { Payload: Refused } entry
+                && !entry.IsExpired(_time.GetUtcNow()))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal async Task<string?> GetEditionPreviewAsync(string mbid, OutboundIntent intent, CancellationToken token)
@@ -254,7 +284,7 @@ public sealed class CoverArtClient
             return null;
         if (await _cache.TryGetAsync(provider, key, token).ConfigureAwait(false) is { } entry && !entry.IsExpired(_time.GetUtcNow()))
         {
-            if (entry.Payload == "none")
+            if (entry.Payload is "none" or Refused)
                 return null;
             if (Existing(fileKey) is { } path && ReadCached(path, entry.Payload, provider == "ytmusic" ? 600 : 1) is { } image)
             {
@@ -272,7 +302,18 @@ public sealed class CoverArtClient
         if (missProvider != provider &&
             await _cache.TryGetAsync(missProvider, key, token).ConfigureAwait(false) is { } miss && !miss.IsExpired(_time.GetUtcNow()))
             return null;
-        var bytes = await FetchAsync(uri, intent, token).ConfigureAwait(false);
+        byte[]? bytes;
+        try
+        {
+            bytes = await FetchAsync(uri, intent, token).ConfigureAwait(false);
+        }
+        catch (MetadataUnavailableException refusal) when (uri.IdnHost == "coverartarchive.org" && refusal.InnerException is HttpRequestException { StatusCode: HttpStatusCode.Forbidden })
+        {
+            // The archive answers, and refuses this picture: the other albums do not wait for it, and it is asked for again soon.
+            await _cache.PutAsync(missProvider, key, Refused, _tuning.RefusedCoverTtl, token).ConfigureAwait(false);
+            return null;
+        }
+
         if (bytes is not null && ImageProbe.TryRead(bytes) is { } header && !IsComplete(bytes, header.Mime))
             throw new MetadataUnavailableException("The cover was cut off.");
 
@@ -327,10 +368,10 @@ public sealed class CoverArtClient
             using var expiry = new CancellationTokenSource(_tuning.RequestTimeout, _time);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.UnavailableForLegalReasons)
                 return null;
             if (!response.IsSuccessStatusCode)
-                throw new MetadataUnavailableException("The artwork service answered " + (int)response.StatusCode + ".");
+                throw new MetadataUnavailableException("The artwork service answered " + (int)response.StatusCode + ".", new HttpRequestException(null, null, response.StatusCode));
 
             if (response.Content.Headers.ContentLength > _tuning.MaxCoverBytes)
             {

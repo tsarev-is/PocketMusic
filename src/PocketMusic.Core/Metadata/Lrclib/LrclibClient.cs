@@ -161,7 +161,9 @@ public sealed class LrclibClient
                 return null;
             }
 
-            if (response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500)
+            // These say nothing about the lyrics of the track: it is asked about again later.
+            if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.RequestTimeout
+                || (int)response.StatusCode >= 500)
             {
                 throw new MetadataUnavailableException("LRCLIB answered " + (int)response.StatusCode + ".");
             }

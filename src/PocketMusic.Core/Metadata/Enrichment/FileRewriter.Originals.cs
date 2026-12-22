@@ -401,6 +401,26 @@ public sealed partial class FileRewriter
         _media.NotifyChanged(new[] { job.Path, job.Target ?? job.Path, place }.Distinct().ToList());
     }
 
+    // The new file belongs to another row now. The original goes back to its name when it stepped aside, and its write is tried again under a free one.
+    private async Task KeepOriginalAsync(Job job)
+    {
+        var place = job.Old ?? job.Path;
+        var known = new KnownFiles(_files);
+        if (job.Aside is { } aside && known.Is(aside, job.OldSha))
+        {
+            place = _files.PutBack(aside, place);
+        }
+
+        if (known.Is(place, job.OldSha))
+        {
+            await FollowOriginalAsync(job, place).ConfigureAwait(false);
+            return;
+        }
+
+        await _writer.ExecuteAsync(c => DropWrite(c, job.FileId), CancellationToken.None).ConfigureAwait(false);
+        await ReadAgainAsync(job.FileId).ConfigureAwait(false);
+    }
+
     private void RaiseLost(long? track) => _events.Raise(new LibraryChange(track is { } lost ? [lost] : [], LibraryChangeKind.Missing) { PrimaryFilesChanged = true });
 
     // The row gives its path up: what is there was not verified. It is in the library again only where the scanner finds a file with its very hash.

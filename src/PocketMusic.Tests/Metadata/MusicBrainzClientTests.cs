@@ -340,4 +340,55 @@ public sealed class MusicBrainzClientTests
         Assert.That(stored!.Value.Payload, Does.Contain("OK Computer"));
         Assert.That(stored.Value.IsExpired(_rig.Library.Time.GetUtcNow()), Is.False);
     }
+
+    [Test]
+    public async Task ABrokenAnswerAnEarlierVersionKept_IsAskedForAgain()
+    {
+        _rig.Network.WithKarmaPolice();
+        var query = new RecordingQuery("Karma Police", "Radiohead", "OK Computer");
+        await _rig.Client.SearchRecordingsAsync(query, Intent, default);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE metadata_cache SET payload = substr(payload, 1, length(payload) / 2)"));
+
+        Assert.That((await _rig.Client.SearchRecordingsAsync(query, Intent, default)).Value, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task AnAnswerOfAnotherBuildThatWasKept_IsAskedForAgain()
+    {
+        _rig.Network.WithKarmaPolice();
+        var query = new RecordingQuery("Karma Police", "Radiohead", "OK Computer");
+        await _rig.Client.SearchRecordingsAsync(query, Intent, default);
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE metadata_cache SET payload = '{\"recordings\":[{\"artist-credit\":[null]}]}'"));
+
+        Assert.That(await _rig.Client.TryGetRememberedRecordingsAsync(query), Is.Null);
+        Assert.That((await _rig.Client.SearchRecordingsAsync(query, Intent, default)).Value, Has.Count.EqualTo(2));
+    }
+
+    [TestCase("<html>Sign in to the network</html>")]
+    [TestCase("{\"recordings\":[{\"id\":")]
+    [TestCase("[]")]
+    [TestCase("{\"recordings\":[{\"artist-credit\":[null]}]}")]
+    public async Task AnAnswerThatIsNotJson_IsNotKept(string body)
+    {
+        _rig.Network.Json(u => u.AbsolutePath == "/ws/2/recording", body);
+        var query = new RecordingQuery("Karma Police", "Radiohead", "OK Computer");
+        Assert.ThrowsAsync<MetadataUnavailableException>(() => _rig.Client.SearchRecordingsAsync(query, Intent, default));
+
+        _rig.Network.WithKarmaPolice();
+
+        Assert.That((await _rig.Client.SearchRecordingsAsync(query, Intent, default)).Value, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void AnAnswerStoredUnderAClockThatRanAhead_DoesNotStayFreshUntilThatDay()
+    {
+        var now = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
+        Assert.Multiple(() =>
+        {
+            Assert.That(new StoredAnswer("{}", now.AddYears(5), TimeSpan.FromDays(30)).IsExpired(now), Is.True);
+            Assert.That(new StoredAnswer("{}", now.AddDays(20), TimeSpan.FromDays(30)).IsExpired(now), Is.True);
+            Assert.That(new StoredAnswer("{}", now.AddMinutes(5), TimeSpan.FromDays(30)).IsExpired(now), Is.False);
+            Assert.That(new StoredAnswer("{}", now.AddYears(5), null).IsExpired(now), Is.False);
+        });
+    }
 }

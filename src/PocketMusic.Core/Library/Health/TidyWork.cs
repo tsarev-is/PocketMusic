@@ -343,7 +343,7 @@ public sealed class TidyCoordinator : IDisposable
         {
             if (_rewriter is not null)
             {
-                await _rewriter.RunWaitingAsync(CancellationToken.None).ConfigureAwait(false);
+                await _rewriter.WriteWaitingAsync().ConfigureAwait(false);
             }
 
             await RunChosenAsync().ConfigureAwait(false);

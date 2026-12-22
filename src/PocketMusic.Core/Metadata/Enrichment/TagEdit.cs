@@ -213,6 +213,34 @@ public sealed record TagEdit
     [JsonIgnore]
     internal bool SetsFormerCover => Pictures is not null || FormerCover is not null || RemoveCover;
 
+    [JsonIgnore]
+    internal bool SetsCover => CoverPath is not null || SetsFormerCover;
+
+    // The saved pictures the edit needs to be written.
+    [JsonIgnore]
+    internal IEnumerable<string> PicturePaths => new[] { CoverPath, FormerCover?.Path }.Concat(Pictures ?? []).OfType<string>();
+
+    /// <summary>
+    /// Reads an edit the library stored.
+    /// </summary>
+    /// <param name="json">
+    /// The stored text.
+    /// </param>
+    /// <returns>
+    /// The edit, or <see langword="null"/> when there is none or the text is damaged: that concerns its own file only.
+    /// </returns>
+    internal static TagEdit? Parse(string? json)
+    {
+        try
+        {
+            return json is null ? null : JsonSerializer.Deserialize(json, TagEditJson.Default.TagEdit);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     internal bool Clears(string field) => Clear?.Contains(field) == true;
 
     /// <summary>
@@ -254,7 +282,7 @@ public sealed record TagEdit
         Sets(newer.AlbumArtistMbid is not null || newer.CreditedAlbumArtists is not null, AlbumArtistIdentity);
         var clear = (older.Clear ?? []).Where(field => !newerSets.Contains(field)).Concat(newer.Clear ?? []).Distinct(StringComparer.Ordinal).ToList();
         bool Cleared(string field) => newer.Clear?.Contains(field) == true;
-        var newerCover = newer.CoverPath is not null || newer.SetsFormerCover;
+        var newerCover = newer.SetsCover;
         return older with
         {
             SourceEdition = newer.SourceEdition ?? older.SourceEdition,

@@ -363,4 +363,12 @@ public sealed class LrclibClientTests
             throw new InvalidOperationException();
         }
     }
+
+    [TestCase(HttpStatusCode.Forbidden)]
+    [TestCase(HttpStatusCode.RequestTimeout)]
+    public void ARefusalThatSaysNothingAboutTheTrack_IsNotNoLyrics(HttpStatusCode status)
+    {
+        _rig.Network.Status(FakeWeb.Path("/api/get"), status);
+        Assert.ThrowsAsync<MetadataUnavailableException>(() => _rig.Lrclib.FindAsync(Tram, OutboundIntent.AfterImport, default));
+    }
 }

@@ -57,7 +57,7 @@ public sealed partial class FileRewriter
     public const string CrashAlbumVerified = "album.verified";
 
     private const string AlbumPartSuffix = ".pocketmusic.album";
-    private const long AlbumSpaceReserve = 64L * 1024 * 1024;
+    private const long SpaceReserve = 64L * 1024 * 1024;
 
     private sealed record AlbumJob(long Id, string Kind, string State, bool Automatic, long? UndoOf, int Attempts);
 
@@ -387,7 +387,9 @@ public sealed partial class FileRewriter
 
         foreach (var file in files.Where(f => f.New != f.Old && files.All(o => o.Old != f.New)))
         {
-            if (await IsReservedAsync(file.FileId, file.New, token).ConfigureAwait(false) || _files.FileExists(file.New)
+            // The places the files of this album leave are free for each other, whatever the case of the letters.
+            var leaving = files.Where(o => o == file || PathKey(o.Old) != PathKey(o.New)).Select(o => o.FileId).ToList();
+            if (await IsReservedAsync(file.New, leaving, token).ConfigureAwait(false) || _files.FileExists(file.New)
                 && !files.Any(o => PathKey(o.Old) == PathKey(file.New) && IsSameDocument(o.Old, file.New)))
             {
                 throw new AlbumBusyException("occupied");
@@ -402,7 +404,8 @@ public sealed partial class FileRewriter
             throw new AlbumBusyException(FileSwapService.PreviousFull);
         }
 
-        if (!copied && (_files.GetFreeSpace(root) < sizes.Sum() + sizes.Max() + AlbumSpaceReserve || _files.GetFreeSpace(_stage) < sizes.Max() + AlbumSpaceReserve))
+        sizes = files.Zip(sizes, (file, size) => size + PictureSize(file.Tags)).ToList();
+        if (!copied && (_files.GetFreeSpace(root) < sizes.Sum() + sizes.Max() + SpaceReserve || _files.GetFreeSpace(_stage) < sizes.Max() + SpaceReserve))
         {
             throw new AlbumBusyException("space");
         }
@@ -417,12 +420,8 @@ public sealed partial class FileRewriter
             throw new AlbumCancelledException("changed");
         }
 
-        var sniff = _reader.Sniff(file.Old);
-        var before = _reader.Read(file.Old, sniff);
-        if (before.ReadInterrupted)
-        {
-            throw new IOException("The tags of a file could not be read.");
-        }
+        var sniff = Sniff(file.Old);
+        var before = ReadTags(file.Old, sniff);
 
         var undo = TidyUndo(edit, before, file.Old);
         var writable = TagWriter.CanWrite(sniff.Container);
@@ -507,12 +506,8 @@ public sealed partial class FileRewriter
     {
         var edit = file.Tags;
         var seen = _files.GetStamp(file.Old) ?? throw new AlbumCancelledException("changed");
-        var sniff = _reader.Sniff(file.Old);
-        var before = _reader.Read(file.Old, sniff);
-        if (before.ReadInterrupted)
-        {
-            throw new IOException("The tags of a file could not be read.");
-        }
+        var sniff = Sniff(file.Old);
+        var before = ReadTags(file.Old, sniff);
 
         var oldSha = _files.ComputeSha256(file.Old);
         if (oldSha != file.Source)
@@ -1040,7 +1035,7 @@ public sealed partial class FileRewriter
         var source = known.Is(file.Aside, file.OldSha) ? file.Aside! : file.Old;
         if (!known.Is(source, file.OldSha))
         {
-            if (file.New != file.Old || Beside(file.OldSha) is not { } original || await IsReservedAsync(file.FileId, original, CancellationToken.None).ConfigureAwait(false))
+            if (file.New != file.Old || Beside(file.OldSha) is not { } original || await IsReservedAsync(original, [file.FileId], CancellationToken.None).ConfigureAwait(false))
             {
                 return null;
             }
@@ -1095,8 +1090,8 @@ public sealed partial class FileRewriter
             return;
         }
 
-        var sniff = _reader.Sniff(file.New);
-        var tags = _reader.Read(file.New, sniff);
+        var sniff = Sniff(file.New);
+        var tags = ReadTags(file.New, sniff);
         if (!TagWriter.CanWrite(sniff.Container))
         {
             // Such a container keeps its new tags in the library alone.

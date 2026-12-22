@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library;
@@ -139,7 +140,7 @@ public sealed record OwnerTagOutcome(OwnerTagResult Result, int Changed, int Fai
 /// written into the files by the safe rewrite of the enrichment (a copy, a check, an atomic replacement, a new hash, the folder template),
 /// which waits while the track plays. The operation for «Отменить» keeps the previous tags and the previous path and goes back the same way.
 /// </summary>
-public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter, TagReader reader, IPublishFileSystem files, IStorageAccess storage,
+public sealed partial class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter, TagReader reader, IPublishFileSystem files, IStorageAccess storage,
     string coverDirectory, TimeProvider time, ILogger<OwnerTagEditor> logger)
 {
     /// <summary>
@@ -215,7 +216,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
     /// </returns>
     public async Task<OwnerTagOutcome> SaveTrackAsync(long trackId, OwnerTags edited, OwnerTags original)
     {
-        CleanCovers();
+        await CleanCoversAsync().ConfigureAwait(false);
         var edit = Difference(edited, original);
         var file = (await TracksAsync("t.id = @id", trackId).ConfigureAwait(false)).SingleOrDefault() ?? new TrackFile(trackId, string.Empty, null, null, true);
         var (result, undo) = await ApplyAsync(file, edit).ConfigureAwait(false);
@@ -244,7 +245,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
     /// </returns>
     public async Task<OwnerTagOutcome> SaveAlbumAsync(long releaseId, OwnerTags edited, OwnerTags original, byte[]? cover = null)
     {
-        CleanCovers();
+        await CleanCoversAsync().ConfigureAwait(false);
         var album = new OwnerTags(null, null, edited.Album, edited.AlbumArtist, edited.Year, null, null, edited.Genre);
         var before = new OwnerTags(null, null, original.Album, original.AlbumArtist, original.Year, null, null, original.Genre);
         var edit = Difference(album, before);
@@ -308,8 +309,37 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
             ? decoded.Resize(new SKImageInfo(Math.Max(1, decoded.Width * CoverSide / side), Math.Max(1, decoded.Height * CoverSide / side)),
                 new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear))
             : decoded.Copy();
-        using var encoded = sized.Encode(SKEncodedImageFormat.Jpeg, CoverQuality);
+        using var upright = Upright(sized, codec.EncodedOrigin);
+        using var encoded = upright.Encode(SKEncodedImageFormat.Jpeg, CoverQuality);
         return encoded.ToArray();
+    }
+
+    // A phone stores a photo the way its sensor took it, with a note of how to turn it, and the note does not get into the new picture.
+    private static SKBitmap Upright(SKBitmap picture, SKEncodedOrigin origin)
+    {
+        var (w, h) = (picture.Width, picture.Height);
+        SKMatrix? turn = origin switch
+        {
+            SKEncodedOrigin.TopRight => new SKMatrix(-1, 0, w, 0, 1, 0, 0, 0, 1),
+            SKEncodedOrigin.BottomRight => new SKMatrix(-1, 0, w, 0, -1, h, 0, 0, 1),
+            SKEncodedOrigin.BottomLeft => new SKMatrix(1, 0, 0, 0, -1, h, 0, 0, 1),
+            SKEncodedOrigin.LeftTop => new SKMatrix(0, 1, 0, 1, 0, 0, 0, 0, 1),
+            SKEncodedOrigin.RightTop => new SKMatrix(0, -1, h, 1, 0, 0, 0, 0, 1),
+            SKEncodedOrigin.RightBottom => new SKMatrix(0, -1, h, -1, 0, w, 0, 0, 1),
+            SKEncodedOrigin.LeftBottom => new SKMatrix(0, 1, 0, -1, 0, w, 0, 0, 1),
+            _ => null,
+        };
+        if (turn is not { } matrix)
+        {
+            return picture.Copy();
+        }
+
+        var swapped = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        var turned = new SKBitmap(new SKImageInfo(swapped ? h : w, swapped ? w : h, picture.ColorType, picture.AlphaType));
+        using var canvas = new SKCanvas(turned);
+        canvas.SetMatrix(matrix);
+        canvas.DrawBitmap(picture, 0, 0);
+        return turned;
     }
 
     /// <summary>
@@ -333,7 +363,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         r => new TrackFile(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2), r.GetStringOrNull(3), !r.IsDBNull(4) && r.GetBoolean(4)),
         ("@id", id)));
 
-    private static OwnerTagOutcome Outcome(IReadOnlyList<(TrackFile File, OwnerTagResult Result, Func<Task>? Undo)> results)
+    private OwnerTagOutcome Outcome(IReadOnlyList<(TrackFile File, OwnerTagResult Result, Func<Task>? Undo)> results)
     {
         var files = results.Select(r => new OwnerTagFileResult(r.File.TrackId, r.File.Title, r.Result)).ToList();
         var changed = files.Count(f => f.Changed);
@@ -343,9 +373,16 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         var undos = results.Where(r => r.Undo is not null).Select(r => r.Undo!).ToList();
         return new OwnerTagOutcome(result, changed, failed, new LibraryUndo(async () =>
         {
+            var left = 0;
             foreach (var undo in undos)
             {
-                await undo().ConfigureAwait(false);
+                // A file that cannot be put back now does not keep the others from it.
+                left += await TryAsync(undo).ConfigureAwait(false) ? 0 : 1;
+            }
+
+            if (left > 0)
+            {
+                throw new IOException($"{left} of {undos.Count} files keep the tags of the edit.");
             }
         }))
         {
@@ -355,17 +392,16 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
 
     private async Task<(OwnerTagResult Result, Func<Task>? Undo)> ApplyAsync(TrackFile track, TagEdit edit)
     {
-        if (track.FileId is not { } fileId || track.Path is not { } path || track.Missing)
+        if (track.FileId is not { } fileId || track.Path is null || track.Missing)
         {
             return (OwnerTagResult.FileMissing, null);
         }
 
-        var (known, cover) = storage.HasCollectionAccess && storage.IsMounted && edit.CoverPath is not null ? SaveCover(path) : (false, null);
         FileRewriter.OwnerPlan plan;
         try
         {
             edit = await WithoutFormerIdentityAsync(fileId, edit).ConfigureAwait(false);
-            plan = await rewriter.PlanOwnerEditAsync(fileId, edit, default).ConfigureAwait(false);
+            plan = await rewriter.PlanOwnerEditAsync(fileId, edit, default, storage.HasCollectionAccess && storage.IsMounted ? SaveCover : null).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
         {
@@ -373,20 +409,23 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
             return (OwnerTagResult.Failed, null);
         }
 
-        if (plan.Result == FileRewriter.ApplyResult.Superseded || plan.Before is null)
+        if (plan.Result == FileRewriter.ApplyResult.Superseded || plan is not { Before: { } before, Path: { } path })
         {
             return (OwnerTagResult.FileMissing, null);
         }
 
-        var previous = Previous(edit, plan.Before, path, known, cover);
+        var previous = Previous(edit, before, path, plan.Cover);
+
+        // It fails only while the library still has the edit. Once the library has the former tags, their write waits like any other.
         async Task Restore()
         {
-            if (!await rewriter.WithdrawOwnerEditAsync(fileId, plan).ConfigureAwait(false))
+            if (!await rewriter.WithdrawOwnerEditAsync(fileId, plan).ConfigureAwait(false)
+                && (await rewriter.PlanOwnerEditAsync(fileId, previous, default).ConfigureAwait(false)).Result == FileRewriter.ApplyResult.Superseded)
             {
-                await rewriter.PlanOwnerEditAsync(fileId, previous, default).ConfigureAwait(false);
+                throw new FileNotFoundException("The file of an edit is gone.");
             }
 
-            await rewriter.RunAsync(fileId, default).ConfigureAwait(false);
+            await WriteAsync(fileId).ConfigureAwait(false);
         }
 
         switch (plan.Result)
@@ -397,7 +436,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
                 return (OwnerTagResult.WaitingAccess, Restore);
         }
 
-        var written = await rewriter.RunAsync(fileId, default).ConfigureAwait(false);
+        var written = await WriteAsync(fileId).ConfigureAwait(false);
         if (written == RewriteResult.Unwritable)
         {
             return (OwnerTagResult.LibraryOnly, Restore);
@@ -406,11 +445,38 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         if (written == RewriteResult.Deferred && await WriteFailedAsync(fileId).ConfigureAwait(false))
         {
             // The file refused the write: the library goes back to what the file has, and the file does not count as changed.
-            await Restore().ConfigureAwait(false);
-            return (OwnerTagResult.Failed, null);
+            return await TryAsync(Restore).ConfigureAwait(false) ? (OwnerTagResult.Failed, null) : (OwnerTagResult.Saved, Restore);
         }
 
         return (OwnerTagResult.Saved, Restore);
+    }
+
+    // The library has the tags and the write is queued: what cannot be written now is tried again with the other waiting files.
+    private async Task<RewriteResult?> WriteAsync(long fileId)
+    {
+        try
+        {
+            return await rewriter.RunAsync(fileId, default).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            logger.LogWarning($"MD-001 The owner's tags could not be written now ({exception.GetType().Name}).");
+            return null;
+        }
+    }
+
+    private async Task<bool> TryAsync(Func<Task> restore)
+    {
+        try
+        {
+            await restore().ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            logger.LogWarning($"MD-001 The former tags of a file could not be put back ({exception.GetType().Name}).");
+            return false;
+        }
     }
 
     // Another name is another artist, and the MBID of the one before would join the two. It stays when the new name is a spelling of the same artist.
@@ -456,23 +522,24 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
     /// <summary>
     /// The front cover of a file, saved for the undo of a new one. Not known when the file cannot be read.
     /// </summary>
-    private (bool Known, SavedCover? Cover) SaveCover(string path)
+    private TagEdit? SaveCover(string path, TagSnapshot tags)
     {
         try
         {
             var sniff = reader.Sniff(path);
             if (!TagWriter.CanWrite(sniff.Container))
             {
-                return (false, null);
+                return null;
             }
 
             using var stream = files.OpenRead(path);
-            return (true, FrontCover.Keep(stream, sniff, (picture, type) => SaveFile(picture, type + ".pic")));
+            var cover = FrontCover.Keep(stream, sniff, (picture, type) => SaveFile(picture, type + ".pic"));
+            return new TagEdit { FormerCover = cover, RemoveCover = cover is null, CoverSha256 = tags.Artwork?.Sha256 };
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             logger.LogInformation("The previous cover of a file could not be kept for undo ({ErrorType}).", exception.GetType().Name);
-            return (false, null);
+            return null;
         }
     }
 
@@ -480,7 +547,7 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
     /// The edit that puts back what the library had before <paramref name="edit"/>: every changed field with all its values, the cover
     /// and the place of the file.
     /// </summary>
-    internal static TagEdit Previous(TagEdit edit, TagSnapshot before, string path, bool coverKnown = false, SavedCover? formerCover = null)
+    internal static TagEdit Previous(TagEdit edit, TagSnapshot before, string path, TagEdit? cover = null)
     {
         var clear = new List<string>();
         void ClearIf(bool changed, bool empty, string field)
@@ -503,7 +570,6 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
         ClearIf(edit.DiscNumber is not null || Changes("disc"), before.DiscNumber is null, "disc");
         ClearIf(genre, before.Genres.Count == 0, "genre");
         ClearIf(edit.Comment is not null || Changes("comment"), before.Comment is null, "comment");
-        var cover = edit.CoverPath is not null && coverKnown;
         var forgotten = Changes(TagEdit.ArtistIdentity);
         var albumForgotten = Changes(TagEdit.AlbumArtistIdentity);
         return new TagEdit
@@ -522,22 +588,23 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
             DiscNumber = edit.DiscNumber is not null || Changes("disc") ? before.DiscNumber : null,
             Genres = genre && before.Genres.Count > 0 ? before.Genres : null,
             Comment = edit.Comment is not null || Changes("comment") ? before.Comment : null,
-            FormerCover = cover ? formerCover : null,
-            RemoveCover = cover && formerCover is null,
-            CoverSha256 = cover ? before.Artwork?.Sha256 : null,
+            CoverPath = cover?.CoverPath,
+            Pictures = cover?.Pictures,
+            FormerCover = cover?.FormerCover,
+            RemoveCover = cover?.RemoveCover == true,
+            CoverSha256 = cover?.CoverSha256,
             TargetPath = path,
         };
     }
+
+    [GeneratedRegex(@"[0-9a-f]{64}\.[A-Za-z0-9.]+")]
+    private static partial Regex PictureName();
 
     private string SaveFile(byte[] bytes, string suffix)
     {
         Directory.CreateDirectory(coverDirectory);
         var path = Path.Combine(coverDirectory, Convert.ToHexStringLower(SHA256.HashData(bytes)) + "." + suffix);
-        if (!File.Exists(path))
-        {
-            File.WriteAllBytes(path, bytes);
-        }
-
+        SavedPictures.Store(path, bytes, time.GetUtcNow().UtcDateTime);
         return path;
     }
 
@@ -545,24 +612,26 @@ public sealed class OwnerTagEditor(LibraryDbWriter writer, FileRewriter rewriter
     /// Removes the saved pictures no write needs any more: older than <see cref="CoverKeep"/> (beyond the undo window) and named by no
     /// waiting write.
     /// </summary>
-    private void CleanCovers()
+    private async Task CleanCoversAsync()
     {
-        if (!Directory.Exists(coverDirectory))
-        {
-            return;
-        }
-
         try
         {
-            var waiting = writer.Database.Read(c => c.Query(
-                "SELECT write_tags FROM enrichment_item WHERE write_tags IS NOT NULL UNION ALL SELECT edit_tags FROM owner_edit WHERE edit_tags IS NOT NULL", r => r.GetString(0)));
-            var limit = time.GetUtcNow() - CoverKeep;
-            foreach (var path in Directory.EnumerateFiles(coverDirectory))
+            var limit = (time.GetUtcNow() - CoverKeep).UtcDateTime;
+            var old = Directory.Exists(coverDirectory)
+                ? Directory.EnumerateFiles(coverDirectory).Where(path => File.GetLastWriteTimeUtc(path) < limit).ToList() : [];
+            if (old.Count == 0)
             {
-                if (File.GetLastWriteTimeUtc(path) < limit.UtcDateTime && !waiting.Any(tags => tags.Contains(Path.GetFileName(path), StringComparison.Ordinal)))
-                {
-                    File.Delete(path);
-                }
+                return;
+            }
+
+            // The names are looked for in the text, so that a damaged edit keeps its pictures too.
+            var needed = (await writer.Database.ReadAsync(c => c.Query(
+                    "SELECT write_tags FROM enrichment_item WHERE write_tags IS NOT NULL UNION ALL SELECT edit_tags FROM owner_edit WHERE edit_tags IS NOT NULL",
+                    r => r.GetString(0))).ConfigureAwait(false))
+                .SelectMany(tags => PictureName().Matches(tags)).Select(name => name.Value).ToHashSet(StringComparer.Ordinal);
+            foreach (var path in old.Where(path => !needed.Contains(Path.GetFileName(path))))
+            {
+                SavedPictures.DeleteOld(path, limit);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

@@ -68,7 +68,8 @@ public static partial class LrcParser
                 continue;
             }
 
-            var words = rest.Trim();
+            // The enhanced format marks the time of every word too; the marks are not words of the song. A space on either side of one still parts the words.
+            var words = WordTags().Replace(rest, marks => marks.Value.Any(char.IsWhiteSpace) ? " " : string.Empty).Trim();
             lines.AddRange(times.Select(time => new LrcLine(time, words)));
         }
 
@@ -132,8 +133,11 @@ public static partial class LrcParser
         return true;
     }
 
-    [GeneratedRegex(@"^\[(?<m>\d{1,3}):(?<s>\d{1,2})(?:[.:](?<f>\d{1,3}))?\]")]
+    [GeneratedRegex(@"^\s*\[(?<m>\d{1,3}):(?<s>\d{1,2})(?:[.:](?<f>\d{1,3}))?\]")]
     private static partial Regex TimeTag();
+
+    [GeneratedRegex(@"\s*(?:<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>\s*)+")]
+    private static partial Regex WordTags();
 
     [GeneratedRegex(@"^\[offset:\s*(?<ms>[+-]?\d+)\s*\]$", RegexOptions.IgnoreCase)]
     private static partial Regex OffsetTag();

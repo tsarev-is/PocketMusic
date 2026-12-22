@@ -337,6 +337,37 @@ public sealed class AlbumSafetyTests
     }
 
     [Test]
+    public async Task ATrackIsDeletedForGoodOnlyAfterTheMoveOfItsAlbumEnded()
+    {
+        var files = await ScatterAsync();
+        _rig.Build(FileRewriter.CrashAlbumSwitched);
+        Assert.ThrowsAsync<SimulatedCrash>(_rig.PassAsync);
+        _rig.Build();
+        await _rig.Library.Commands.TrashTracksAsync([files[0].Track]);
+
+        await _rig.Library.Purger.PurgeNowAsync([files[0].Track]);
+        Assert.That(_rig.Library.Count("SELECT count(*) FROM track_file"), Is.EqualTo(2), "the files are not in order yet");
+        await _rig.Rig.Rewriter.RecoverAsync(default);
+        await _rig.Library.Purger.PurgeNowAsync([files[0].Track]);
+        await _rig.Library.ScanAsync();
+
+        Assert.That(_rig.Disk(), Is.EqualTo(Places.Skip(1)));
+        Assert.That(_rig.Library.Count("SELECT count(*) FROM track WHERE state = 'active'"), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AFileTakesThePlaceAnotherOfItsAlbumLeavesInOtherLetters()
+    {
+        AlbumRig.Added[] files = [await _rig.AddAsync(Folder + "02 - Rec Song B.mp3", Four[0]), await _rig.AddAsync("Mess/b.mp3", Four[1])];
+        await _rig.ImportedTogetherAsync(files);
+
+        Assert.That(await _rig.PassAsync(), Is.EqualTo(1));
+
+        Assert.That(files.Select(_rig.Relative), Is.EqualTo(Places));
+        Assert.That(_rig.Disk(), Is.EqualTo(Places));
+    }
+
+    [Test]
     public async Task AnAlbumInTheMiddleOfItsSwitchIsNotShared()
     {
         await ScatterAsync();

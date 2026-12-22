@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -92,7 +93,7 @@ public sealed partial class FileRewriter
                 return ApplyResult.Superseded;
             }
 
-            var disk = _reader.Read(plan.Request.Facts.Path, plan.Request.Facts.Container);
+            var disk = ReadTags(plan.Request.Facts.Path, plan.Request.Facts.Container);
             var writable = TagWriter.CanWrite(plan.Request.Facts.Container.Container);
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             var json = JsonSerializer.Serialize(edit, TagEditJson.Default.TagEdit);
@@ -253,6 +254,11 @@ public sealed partial class FileRewriter
                 return await UndoStateAsync(fileId, token).ConfigureAwait(false);
             }
 
+            if (!await TrySettleFirstAsync(fileId, token).ConfigureAwait(false))
+            {
+                return TidyUndoResult.Busy;
+            }
+
             var (path, track, sha) = await _writer.Database.ReadAsync(c => c.Query(
                 """
                 SELECT f.path, (SELECT tf.track_id FROM track_file tf WHERE tf.file_id = f.id ORDER BY tf.is_primary DESC, tf.track_id LIMIT 1), f.sha256
@@ -272,8 +278,8 @@ public sealed partial class FileRewriter
 
             var pending = await _writer.Database.ReadAsync(c => c.Scalar<string>(
                 "SELECT write_tags FROM enrichment_item WHERE file_id = @f AND write_state = 'pending'", ("@f", fileId)), token).ConfigureAwait(false);
-            var disk = _reader.Read(path, _reader.Sniff(path));
-            var now = pending is null ? disk : (JsonSerializer.Deserialize(pending, TagEditJson.Default.TagEdit) ?? new TagEdit()).ApplyTo(disk);
+            var disk = ReadKnownTags(path, Sniff(path));
+            var now = TagEdit.Parse(pending)?.ApplyTo(disk) ?? disk;
             if (!left.IsAlreadyIn(now) || !await _writer.Database.ReadAsync(stillApplied, token).ConfigureAwait(false))
             {
                 return TidyUndoResult.Changed;
@@ -347,7 +353,7 @@ public sealed partial class FileRewriter
             await WithdrawFixAsync(fileId).ConfigureAwait(false);
             var path = await _writer.Database.ReadAsync(c => c.Scalar<string>("SELECT path FROM file WHERE id = @f", ("@f", fileId))).ConfigureAwait(false);
             return path is null || !StorageReady || !_files.FileExists(path)
-                || (undo.TargetPath is null || undo.TargetPath == path) && undo.IsAlreadyIn(_reader.Read(path, _reader.Sniff(path)));
+                || (undo.TargetPath is null || undo.TargetPath == path) && undo.IsAlreadyIn(ReadKnownTags(path, Sniff(path)));
         }
         finally
         {
@@ -399,7 +405,7 @@ public sealed partial class FileRewriter
     // The file a fix waited for is gone and another one has its name: the fix and its undo go, and the scanner reads the new file.
     private Task ForgetFixAsync(long fileId) => _writer.ExecuteAsync(c =>
     {
-        var owned = c.Scalar<long?>("SELECT owns_item FROM tidy_name WHERE file_id = @f", ("@f", fileId)) == 1 && OwnerEdits.RevisionOf(c, fileId) == 0;
+        var owned = c.Scalar<long?>("SELECT owns_item FROM tidy_name WHERE file_id = @f", ("@f", fileId)) == 1 && c.Scalar<long>("SELECT count(*) FROM owner_edit WHERE file_id = @f", ("@f", fileId)) == 0;
         c.Execute("DELETE FROM tidy_name WHERE file_id = @f AND state = 'fixed'", ("@f", fileId));
         if (owned)
         {
@@ -590,14 +596,28 @@ public sealed partial class FileRewriter
     }
 
     private async Task<bool> IsTakenAsync(long fileId, string path, CancellationToken token) =>
-        _files.FileExists(path) || await IsReservedAsync(fileId, path, token).ConfigureAwait(false);
+        _files.FileExists(path) || await IsReservedAsync(path, [fileId], token).ConfigureAwait(false);
 
-    private Task<bool> IsReservedAsync(long fileId, string path, CancellationToken token) =>
-        _writer.Database.ReadAsync(c => c.Scalar<long>(
+    private Task<bool> IsReservedAsync(string path, IReadOnlyCollection<long> except, CancellationToken token) =>
+        _writer.Database.ReadAsync(c => IsReserved(c, path, except), token);
+
+    // The name belongs to another file of the library or to a publication on its way, whatever is on the disk now.
+    // The storage takes names that differ in the case of their letters, or in the way a letter with its mark is written, for one: they are compared as keys.
+    // The folder is spelled as the storage has it, so the index of the paths gives the few files that are in it.
+    private static bool IsReserved(SqliteConnection c, string path, IReadOnlyCollection<long> except)
+    {
+        var key = PathKey(path);
+        var folder = Path.GetDirectoryName(path)!;
+        return c.Query(
             """
-            SELECT EXISTS (SELECT 1 FROM file WHERE path = @p AND id <> @f AND publish_state <> 'missing')
-                OR EXISTS (SELECT 1 FROM publish_job WHERE target_path = @p AND state IN ('copying', 'copied', 'renamed'))
-            """, ("@p", path), ("@f", fileId)) == 1 || FileSwapService.ReservesPath(c, path), token);
+            SELECT id, path FROM file WHERE path > @folder || '/' AND path < @folder || '0' AND publish_state <> 'missing'
+            UNION ALL SELECT NULL, target_path FROM publish_job WHERE state IN ('copying', 'copied', 'renamed')
+            UNION ALL SELECT NULL, target_path FROM file_swap WHERE state IN ('pending', 'cancelled') AND target_path IS NOT NULL
+            UNION ALL SELECT NULL, previous_path FROM file_swap WHERE previous_removed = 0 AND displaced = 0 AND state IN ('switched', 'retired', 'done')
+                AND previous_path IS NOT NULL
+            """, r => (File: r.GetInt64OrNull(0), Path: r.GetString(1)), ("@folder", folder))
+            .Exists(taken => PathKey(taken.Path) == key && !(taken.File is { } file && except.Contains(file)));
+    }
 
     private static bool WaitsForName(TagEdit edit, string target) => edit is { Tidy: true, TargetPath: { } wanted } && wanted != target;
 
