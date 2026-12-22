@@ -58,6 +58,8 @@ public static partial class SoulseekPaths
         var title = System.IO.Path.GetFileNameWithoutExtension(Name(file.Path));
         var extension = System.IO.Path.GetExtension(file.Path).TrimStart('.').ToLowerInvariant();
         var number = TrackPrefix().Match(title);
+        if (IsArtist(number, title, directory))
+            number = Match.Empty;
         if (number.Success)
             title = title[number.Length..].Trim();
 
@@ -91,13 +93,30 @@ public static partial class SoulseekPaths
 
     private static int? Int(Group group) => int.TryParse(group.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
 
-    [GeneratedRegex(@"^(?:(?<disc>\d{1,2})[-.]|[A-Z])?(?<track>\d{1,3})(?:[. _-]+)", RegexOptions.IgnoreCase)]
+    // A letter with a number is the side of a record and the track on it: «A1», «B2», «A10». It is an artist when no record has so many sides or
+    // tracks («U2 - One», «M83 - Midnight City»), or when a folder above bears the same name («D12\Devils Night\D12 - My Band»). Folders that
+    // speak of a record leave it a side: a box of them goes beyond «P».
+    private static bool IsArtist(Match prefix, string title, string[] directory)
+    {
+        if (prefix.Groups["side"] is not { Success: true } side || Int(prefix.Groups["track"]) is not { } track)
+            return false;
+        var name = title[..(side.Length + prefix.Groups["track"].Length)];
+        var separator = ArtistSeparator().Match(title);
+        return separator.Success && separator.Index == name.Length && !directory.Any(RecordFolder().IsMatch) &&
+            (char.ToUpperInvariant(name[0]) > 'P' || track > 20 || directory.Contains(name, StringComparer.OrdinalIgnoreCase));
+    }
+
+    [GeneratedRegex(@"^(?:(?<disc>\d{1,2})[-.]|(?<side>[A-Z]))?(?<track>\d{1,3})(?:[. _-]+)", RegexOptions.IgnoreCase)]
     private static partial Regex TrackPrefix();
+
+    [GeneratedRegex(@"\b(?:Vinyl|(?:\d+ ?x? ?)?LPs?|Box ?Set|Side[ _-]?[A-Z0-9]{1,2})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex RecordFolder();
 
     [GeneratedRegex(@"^(?:CD|Disc|Disk)[ _-]*(?<disc>\d{1,2})$", RegexOptions.IgnoreCase)]
     private static partial Regex DiscFolder();
 
-    [GeneratedRegex(@"^\[?(?<year>(?:19|20)\d{2})\]?[ ._-]+")]
+    // A year with nothing but brackets after it is the name of the album: «1989 (Deluxe)».
+    [GeneratedRegex(@"^\[?(?<year>(?:19|20)\d{2})\]?(?!(?:[ ._-]*[\[(][^\])]*[\])])+\s*$)[ ._-]+")]
     private static partial Regex AlbumYear();
 
     [GeneratedRegex(@"\s+[-–—]\s+")]
@@ -121,7 +140,8 @@ public sealed partial record SoulseekQuery(string? Artist, string Title, string?
     internal IEnumerable<(IReadOnlyList<string> Spellings, Func<SoulseekTrack, SoulseekFile, bool> Matches)> Steps()
     {
         var artist = Normalize(Artist, keepShort: true);
-        var title = Normalize(Title);
+        // A title of short words alone («Go») is not asked for, and it still has to be in the answers.
+        var title = Normalize(Title, keepShort: true);
         var album = Normalize(Album);
         var requested = (RecordingMatcher.VersionOf(Title) | RecordingMatcher.VersionOf(Album)) & ~RecordingVersion.Remaster;
         bool MatchesVersion(SoulseekTrack track) =>

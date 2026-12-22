@@ -113,6 +113,49 @@ public sealed class SoulseekTests
         Assert.That(fixture.Session.Status, Is.EqualTo(SoulseekAccountStatus.Connected));
     }
 
+    [Test]
+    public async Task AServerThatWasAwayIsAskedAgainAMinuteLater()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        var clock = new WatchedClock();
+        using var session = fixture.NewSession(fixture.Wire, clock);
+        session.SetForeground(true);
+        Assert.That(await session.SignInAsync("fake-owner", "secret-password"), Is.EqualTo(SoulseekSignIn.Connected));
+        using var lease = session.Use(download: true);
+        fixture.Wire.LoginResult = SoulseekLoginResult.Unreachable;
+        fixture.Wire.Disconnect();
+        var first = session.ConnectAsync(CancellationToken.None);
+        foreach (var seconds in new[] { 2, 4, 8, 16, 32 })
+            await clock.PassAsync(TimeSpan.FromSeconds(seconds), first);
+        Assert.ThrowsAsync<SoulseekTransferException>(() => first.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.That(fixture.Wire.Logins, Has.Count.EqualTo(6), "the sign-in and five attempts");
+
+        fixture.Wire.LoginResult = SoulseekLoginResult.Connected;
+        Assert.ThrowsAsync<SoulseekTransferException>(() => session.ConnectAsync(CancellationToken.None), "right after them nothing is asked");
+        Assert.That(fixture.Wire.Logins, Has.Count.EqualTo(6));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.That(await session.ConnectAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)), Is.SameAs(fixture.Wire));
+    }
+
+    [Test]
+    public async Task ATitleOfAShortWordDoesNotBringEveryTrackOfItsArtist()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.Wire.Search = (_, found, _) =>
+        {
+            found(SoulseekFixture.Hit(path: @"Music\Moby\Everything\03. Porcelain.mp3"));
+            found(SoulseekFixture.Hit(path: @"Music\Moby\Everything\05. Go.mp3"));
+            return Task.CompletedTask;
+        };
+
+        var hits = await Collect(fixture.Search.FindAsync(SoulseekQuery.FromText("Moby - Go"), CancellationToken.None));
+
+        Assert.That(hits.Single().Hit.File.Path, Does.EndWith("Go.mp3"));
+        Assert.That(fixture.Wire.Searches, Is.EqualTo(new[] { "moby" }));
+    }
+
     [TestCase("The Beatles Here Comes The Sun - Remastered 2009", "the beatles here comes the sun")]
     [TestCase("Song - 2011 Remaster", "song")]
     [TestCase("Song - Single Version", "song")]
@@ -285,6 +328,21 @@ public sealed class SoulseekTests
     [TestCase(@"Music\Artist\2003 - Album [FLAC 16-44]\01. Artist - Title.flac", 1, null, "Artist", "Title", "Album", 2003)]
     [TestCase(@"Music\Artist\Album [FLAC 24-96 WEB]\1-03 Another.flac", 3, 1, "Artist", "Another", "Album", null)]
     [TestCase(@"Artist\Album [Vinyl]\A1 First.flac", 1, null, "Artist", "First", "Album", null)]
+    [TestCase(@"Artist\Album\B2 - Second.flac", 2, null, "Artist", "Second", "Album", null)]
+    [TestCase(@"Music\Rock\U2 - One.mp3", null, null, "U2", "One", "Rock", null)]
+    [TestCase(@"Music\Mix\M83 - Midnight City.mp3", null, null, "M83", "Midnight City", "Mix", null)]
+    [TestCase(@"Music\Mix\07. D12 - My Band.mp3", 7, null, "D12", "My Band", "Mix", null)]
+    [TestCase(@"Rap\D12\Devils Night\D12 - My Band.mp3", null, null, "D12", "My Band", "Devils Night", null)]
+    [TestCase(@"Music\Mix\D12 - My Band.mp3", 12, null, "Music", "My Band", "Mix", null)]
+    [TestCase(@"Artist\Album [Vinyl]\A10 Last Song.flac", 10, null, "Artist", "Last Song", "Album", null)]
+    [TestCase(@"Artist\Album [Vinyl]\A10 - Last Song.flac", 10, null, "Artist", "Last Song", "Album", null)]
+    [TestCase(@"Artist\Box Set [Vinyl]\J3 Song.flac", 3, null, "Artist", "Song", "Box Set", null)]
+    [TestCase(@"Artist\Box Set [Vinyl]\Q1 - First.flac", 1, null, "Artist", "First", "Box Set", null)]
+    [TestCase(@"Artist\Album (9LP)\Side R\R2 - Second.flac", 2, null, "Album (9LP)", "Second", "Side R", null)]
+    [TestCase(@"Rap\D12\Devils Night [Vinyl]\D12 - My Band.mp3", 12, null, "D12", "My Band", "Devils Night", null)]
+    [TestCase(@"Music\Taylor Swift\1989 (Deluxe) [FLAC]\01. Welcome.flac", 1, null, "Taylor Swift", "Welcome", "1989 (Deluxe)", null)]
+    [TestCase(@"Music\Van Halen\1984 [FLAC]\02 Jump.flac", 2, null, "Van Halen", "Jump", "1984", null)]
+    [TestCase(@"Music\Oasis\1995 (What's the Story) Morning Glory\01 Hello.flac", 1, null, "Oasis", "Hello", "(What's the Story) Morning Glory", 1995)]
     [TestCase("song.mp3", null, null, null, "song", null, null)]
     public void ParsesPeerPaths(string path, int? number, int? disc, string? artist, string title, string? album, int? year)
     {

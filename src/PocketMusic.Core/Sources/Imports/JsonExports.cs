@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace PocketMusic.Core.Sources.Imports;
 
@@ -43,6 +44,7 @@ internal static class JsonExports
         long lastReport = 0;
         var pending = new byte[4096];
         var filled = 0;
+        long total = 0;
         var state = new JsonReaderState(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
         var started = false;
         var finished = false;
@@ -57,6 +59,7 @@ internal static class JsonExports
             var read = await stream.ReadAsync(pending.AsMemory(filled, pending.Length - filled), cancellationToken).ConfigureAwait(false);
             var final = read == 0;
             filled += read;
+            total += read;
             var reader = new Utf8JsonReader(pending.AsSpan(0, filled), isFinalBlock: final, state);
             var resume = state;
             var resumeAt = 0;
@@ -142,7 +145,7 @@ internal static class JsonExports
                 if (lastReport == 0 || done - lastReport >= 2_000)
                 {
                     lastReport = done;
-                    var consumed = stream.CanSeek ? stream.Position : Math.Max(reader.BytesConsumed, done);
+                    var consumed = total - filled + reader.BytesConsumed;
                     var estimate = length > 0 && consumed > 0 ? Math.Max(done, (long)(done * (double)length / consumed)) : done;
                     progress?.Report(new ParseProgress(done, estimate));
                 }
@@ -476,6 +479,8 @@ internal static class JsonExports
             if (bom == 2 && one[0] == 0xBF)
             {
                 bom = 3;
+                // An editor writes the mark; the JSON reader refuses it.
+                bytes.Clear();
                 continue;
             }
 
@@ -490,9 +495,82 @@ internal static class JsonExports
     }
 }
 
-internal static class ExportTime
+/// <summary>
+/// Whether the day comes before the month in the dates of a file.
+/// </summary>
+/// <param name="Dots">
+/// In dates such as 05.06.2023.
+/// </param>
+/// <param name="Slashes">
+/// In dates such as 05/06/2023 and 05-06-2023.
+/// </param>
+internal readonly record struct DateOrder(bool Dots, bool Slashes)
+{
+    // Dates with dots are written day first. The others are read as the earlier versions read them, until the file proves the opposite.
+    public static readonly DateOrder Usual = new(true, false);
+}
+
+internal static partial class ExportTime
 {
     private static readonly string[] Formats = ["yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd", "dd MMM yyyy, HH:mm", "dd MMM yyyy HH:mm"];
+
+    [GeneratedRegex(@"^\s*(?<first>[0-9]{1,2})(?<mark>[./-])(?<second>[0-9]{1,2})\k<mark>(?<year>[0-9]{4})(?![0-9]),?(?<time>.*)$")]
+    private static partial Regex Numeric();
+
+    /// <summary>
+    /// Finds out from all dates of a file which number is the day: a date that is possible in one order only tells it.
+    /// </summary>
+    /// <param name="cells">
+    /// The dates as they are written.
+    /// </param>
+    /// <returns>
+    /// The order to read every date of the file in.
+    /// </returns>
+    public static DateOrder OrderOf(IEnumerable<string> cells)
+    {
+        bool dotsDay = false, dotsMonth = false, slashesDay = false, slashesMonth = false;
+        foreach (var date in cells.Select(cell => Numeric().Match(cell)).Where(match => match.Success))
+        {
+            var isDay = On(date, "first", "second") is not null;
+            var isMonth = On(date, "second", "first") is not null;
+            if (isDay == isMonth)
+                continue;
+            if (date.Groups["mark"].ValueSpan is ".")
+                (dotsDay, dotsMonth) = (dotsDay | isDay, dotsMonth | isMonth);
+            else
+                (slashesDay, slashesMonth) = (slashesDay | isDay, slashesMonth | isMonth);
+        }
+
+        return new(dotsDay || !dotsMonth, slashesDay && !slashesMonth);
+    }
+
+    /// <summary>
+    /// Reads a date of a file whose order is known.
+    /// </summary>
+    /// <param name="text">
+    /// The date as it is written.
+    /// </param>
+    /// <param name="order">
+    /// The order of the file.
+    /// </param>
+    /// <returns>
+    /// The date, and the one with the day and the month exchanged when it is possible too.
+    /// </returns>
+    public static (DateTimeOffset? At, DateTimeOffset? Other) Read(string? text, DateOrder order)
+    {
+        if (text is null || Numeric().Match(text) is not { Success: true } date)
+            return (Parse(text), null);
+        var dayFirst = date.Groups["mark"].ValueSpan is "." ? order.Dots : order.Slashes;
+        var (day, month) = dayFirst ? ("first", "second") : ("second", "first");
+        var at = On(date, day, month);
+        var other = On(date, month, day);
+        return at is null ? (other, null) : (at, other == at ? null : other);
+    }
+
+    // The date with the day and the month taken from the named groups, when there is such a day.
+    private static DateTimeOffset? On(Match date, string day, string month) =>
+        DateTimeOffset.TryParse($"{date.Groups["year"].Value}-{date.Groups[month].Value.PadLeft(2, '0')}-{date.Groups[day].Value.PadLeft(2, '0')}{date.Groups["time"].Value}",
+            CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var read) ? read : null;
 
     public static DateTimeOffset? Parse(string? text)
     {

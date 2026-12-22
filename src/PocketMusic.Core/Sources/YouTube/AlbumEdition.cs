@@ -110,14 +110,20 @@ public sealed class YouTubeAlbums(YouTubeMusicClient client, ILogger<YouTubeAlbu
             ? Properties(t, "text").FirstOrDefault().ToString() : null;
         var artist = Properties(header, "runs").Where(e => e.ValueKind == JsonValueKind.Array)
             .SelectMany(e => e.EnumerateArray()).FirstOrDefault(r => Properties(r, "browseId").Any(p => p.ToString().StartsWith("UC", StringComparison.Ordinal))).Text("text");
-        var year = Properties(header, "text").Select(p => int.TryParse(p.ToString(), out var n) && n is >= 1000 and <= 9999 ? (int?)n : null).FirstOrDefault(n => n.HasValue);
+        // The title comes before the subtitle and may be a number itself («1989»).
+        var subtitle = header.ValueKind == JsonValueKind.Object && header.TryGetProperty("subtitle", out var line) ? line : default;
+        var year = Properties(subtitle, "text").Select(p => int.TryParse(p.ToString(), out var n) && n is >= 1000 and <= 9999 ? (int?)n : null).FirstOrDefault(n => n.HasValue);
         var tracks = Rows(root).Select(row =>
         {
-            var id = Properties(row, "videoId").FirstOrDefault().ToString();
-            var duration = Properties(row, "text").Select(t => t.ToString()).FirstOrDefault(s =>
+            // A track that cannot be played has no video.
+            var id = Properties(row, "videoId").FirstOrDefault().ToString() is { Length: > 0 } video ? video : null;
+            var columns = row.TryGetProperty("flexColumns", out var flex) && flex.ValueKind == JsonValueKind.Array ? flex.EnumerateArray().ToArray() : [];
+            // The length has a column of its own; the title may look like one («4:44»), so its column is never read for the length.
+            var length = row.TryGetProperty("fixedColumns", out var fixedColumns) ? [fixedColumns] : columns.Length > 0 ? columns.Skip(1) : [row];
+            var duration = length.SelectMany(column => Properties(column, "text")).Select(t => t.ToString()).FirstOrDefault(s =>
                 TimeSpan.TryParseExact(s, [@"m\:ss", @"mm\:ss", @"h\:mm\:ss"], CultureInfo.InvariantCulture, out _));
             var ms = duration?.Split(':').Aggregate(0L, (n, part) => n * 60 + int.Parse(part, CultureInfo.InvariantCulture)) * 1000;
-            var name = row.TryGetProperty("flexColumns", out var columns) && columns.ValueKind == JsonValueKind.Array && columns.GetArrayLength() > 0
+            var name = columns.Length > 0
                 ? Properties(columns[0], "text").Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).FirstOrDefault(t => t.Length > 0) : null;
             return new EditionTrack(id, ms, name);
         }).ToList();

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Resources;
 using PocketMusic.Core.Text;
 
 namespace PocketMusic.Core.Sources.Imports;
@@ -19,9 +20,6 @@ internal static class VkArchive
     private static readonly string[] Music = ["audio", "audios", "music", "аудиозаписи", "музыка", "audio_playlists"];
     private static readonly string[] Sections = [.. Music, "messages", "photos", "wall", "friends", "profile",
         "videos", "video", "documents", "docs", "payments", "groups"];
-    private const string Unknown = "неизвестная страница";
-    private const string Missing = "нет исполнителя или названия";
-    private const string Invalid = "не удалось разобрать строку";
 
     private static string Root(string name)
     {
@@ -47,6 +45,10 @@ internal static class VkArchive
         IProgress<ParseProgress>? progress, CancellationToken token)
     {
         const ExportArchiveKind kind = ExportArchiveKind.VkArchive;
+        // The owner reads the reasons in the report.
+        var unknown = CoreStrings.Imports_VkUnknownPage;
+        var missing = CoreStrings.Imports_VkNoName;
+        var invalid = CoreStrings.Imports_VkBadRow;
         var empty = new LibraryExport(kind, ExportProblem.None, "", false, [], [], [], []);
         var roots = new Dictionary<string, int>();
         var pages = new List<T>();
@@ -75,10 +77,10 @@ internal static class VkArchive
 
         var report = new StringBuilder();
         foreach (var (root, total) in roots)
-            report.AppendLine($"{root} · записей {total}");
+            report.AppendLine(CoreText.Format(CoreStrings.Imports_VkEntries, root, total));
 
         if (jsonPages > 0)
-            report.AppendLine($"JSON · файлов в разделе музыки {jsonPages} · не открывались");
+            report.AppendLine(CoreText.Format(CoreStrings.Imports_VkJson, jsonPages));
         var saved = new List<ExportTrack>();
         var playlists = new List<ExportPlaylist>();
         var lists = new Dictionary<string, List<ExportTrack>>();
@@ -108,10 +110,10 @@ internal static class VkArchive
             var listPage = Regex.IsMatch(file, @"^(?:audios?|music|аудиозаписи|музыка|tracks)(?:[_-]?\d+)?$");
             string type;
             if (page.LinksOnly || file == "index" && !page.HasRows)
-                type = "оглавление";
+                type = CoreStrings.Imports_VkContents;
             else if (page.Title is { } title)
             {
-                type = "плейлист";
+                type = CoreStrings.Imports_VkPlaylist;
                 // Without a stable ID, join only explicitly paginated siblings.
                 var key = page.Id ?? Regex.Replace(path[..path.LastIndexOf('.')], @"(?:[_-]page[_-]?\d+|/page\d+)$", "") + "\n" + title;
                 if (!lists.TryGetValue(key, out var tracks))
@@ -123,38 +125,38 @@ internal static class VkArchive
             }
             else if (!playlist && (page.Tracks.Count > 0 || listPage || page.Missing > 0))
             {
-                type = "аудиозаписи";
+                type = CoreStrings.Imports_VkTracks;
                 saved.AddRange(page.Tracks);
             }
             else
-                type = Unknown;
+                type = unknown;
 
             var relative = name.Replace('\\', '/').Split('/', 2)[1];
-            if (type == Unknown)
-                skipped.Add(new(relative, Unknown, page.RowCount));
+            if (type == unknown)
+                skipped.Add(new(relative, unknown, page.RowCount));
             else
             {
                 recognized = true;
                 if (page.Missing > 0)
-                    skipped.Add(new(relative, Missing, page.Missing));
+                    skipped.Add(new(relative, missing, page.Missing));
                 if (page.Invalid > 0)
-                    skipped.Add(new(relative, Invalid, page.Invalid));
+                    skipped.Add(new(relative, invalid, page.Invalid));
             }
 
             var counts = types.GetValueOrDefault(type);
             types[type] = (counts.Pages + 1, counts.Rows + page.RowCount);
-            report.AppendLine($"{Template(path)} · {encoding} · {type} · строк {page.RowCount}");
+            report.AppendLine(CoreText.Format(CoreStrings.Imports_VkPage, Template(path), encoding, type, page.RowCount));
             foreach (var sample in page.Samples)
                 report.AppendLine(sample);
             progress?.Report(new(++done, pages.Count));
         }
 
         foreach (var (type, counts) in types)
-            report.AppendLine($"{type} · страниц {counts.Pages} · строк {counts.Rows}");
+            report.AppendLine(CoreText.Format(CoreStrings.Imports_VkTotal, type, counts.Pages, counts.Rows));
         foreach (var group in skipped.GroupBy(skip => skip.Reason))
-            report.AppendLine($"{group.Key} · страниц {group.Count()} · строк {group.Sum(skip => skip.Rows)}");
-        var details = new VkArchiveReport(skipped.Count(skip => skip.Reason == Unknown),
-            skipped.Where(skip => skip.Reason != Unknown).Sum(skip => skip.Rows), skipped, report.ToString());
+            report.AppendLine(CoreText.Format(CoreStrings.Imports_VkTotal, group.Key, group.Count(), group.Sum(skip => skip.Rows)));
+        var details = new VkArchiveReport(skipped.Count(skip => skip.Reason == unknown),
+            skipped.Where(skip => skip.Reason != unknown).Sum(skip => skip.Rows), skipped, report.ToString());
         var failed = saved.Count == 0 && playlists.All(list => list.Tracks.Count == 0) && (!recognized || skipped.Count > 0);
         return new(kind, failed ? ExportProblem.VkUnknownFormat : ExportProblem.None, "", false, playlists, saved, [], [])
             { Skipped = details };
@@ -164,7 +166,7 @@ internal static class VkArchive
     {
         "" => "/",
         var root when Sections.Contains(root) => root,
-        _ => "<имя>",
+        _ => CoreStrings.Imports_VkName,
     };
 
     private static string Template(string path)
@@ -175,7 +177,7 @@ internal static class VkArchive
             var extension = i == parts.Length - 1 ? Path.GetExtension(parts[i]) : "";
             var stem = Regex.Replace(parts[i][..^extension.Length], @"\d+", "N");
             var known = Regex.IsMatch(stem, @"^(?:audio_playlists?|audios?|music|аудиозаписи|музыка|playlists?|плейлисты?|index|tracks|page|N)(?:[_-]?(?:page|N))*$");
-            parts[i] = (known ? stem : "<имя>") + extension;
+            parts[i] = (known ? stem : CoreStrings.Imports_VkName) + extension;
         }
         return string.Join('/', parts);
     }

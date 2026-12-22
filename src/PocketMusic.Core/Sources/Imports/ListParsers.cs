@@ -8,6 +8,9 @@ namespace PocketMusic.Core.Sources.Imports;
 /// </summary>
 internal static class ListParsers
 {
+    private static readonly string[] ArtistHeaders = ["artist", "исполнитель", "artist name", "исполнитель трека"];
+    private static readonly string[] TitleHeaders = ["title", "track", "название", "track name", "song", "трек"];
+
     public static ParsedExport ReadText(string text, string name)
     {
         var tracks = new List<ExportTrack>();
@@ -61,7 +64,7 @@ internal static class ListParsers
             {
                 var body = line["#EXTINF:".Length..];
                 var comma = body.IndexOf(',');
-                duration = comma > 0 && long.TryParse(body[..comma], NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
+                duration = comma > 0 && long.TryParse(body[..comma], NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) && seconds > 0
                     ? seconds * 1000
                     : null;
                 var label = comma >= 0 ? body[(comma + 1)..].Trim() : "";
@@ -119,6 +122,7 @@ internal static class ListParsers
         var tracks = new List<ExportTrack>();
         var listens = new List<ExportListen>();
         var unrecognized = 0;
+        var order = columns.When is int dates ? ExportTime.OrderOf(data.Select(row => Cell(row, dates))) : DateOrder.Usual;
         foreach (var row in data)
         {
             var artist = Cell(row, columns.Artist);
@@ -133,14 +137,14 @@ internal static class ListParsers
             var duration = columns.Duration is int durationColumn ? ParseDuration(Cell(row, durationColumn)) : null;
             if (columns.When is int when)
             {
-                var at = ExportTime.Parse(Cell(row, when));
+                var (at, other) = ExportTime.Read(Cell(row, when), order);
                 if (at is null)
                 {
                     unrecognized++;
                     continue;
                 }
 
-                listens.Add(new ExportListen(artist, title, album, at.Value, null, null, null, null, null, true, duration));
+                listens.Add(new ExportListen(artist, title, album, at.Value, null, null, null, null, null, true, duration) { OtherAt = other });
             }
             else
             {
@@ -224,11 +228,21 @@ internal static class ListParsers
             return null;
         }
 
-        var colon = text.IndexOf(':');
-        if (colon > 0 && int.TryParse(text[..colon], NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes)
-            && int.TryParse(text[(colon + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds))
+        if (text.Contains(':'))
         {
-            return ((minutes * 60L) + seconds) * 1000;
+            var parts = text.Split(':');
+            long total = 0;
+            foreach (var part in parts)
+            {
+                if (parts.Length > 3 || !int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
+                {
+                    return null;
+                }
+
+                total = (total * 60) + value;
+            }
+
+            return total * 1000;
         }
 
         if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) || number < 0)
@@ -262,9 +276,7 @@ internal static class ListParsers
 
     private static bool KnownHeaders(IReadOnlyList<string> headers, out CsvColumnChoice choice)
     {
-        var artist = Column(headers, "artist", "исполнитель", "artist name", "исполнитель трека");
-        var title = Column(headers, "title", "track", "название", "track name", "song", "трек");
-        if (artist < 0 || title < 0)
+        if (Column(headers, ArtistHeaders) < 0 || Column(headers, TitleHeaders) < 0)
         {
             choice = new CsvColumnChoice(0, 1, null, null);
             return false;
@@ -276,8 +288,8 @@ internal static class ListParsers
 
     private static CsvColumnChoice Map(IReadOnlyList<string> headers)
     {
-        var artist = Column(headers, "artist", "исполнитель", "artist name");
-        var title = Column(headers, "title", "track", "название", "track name", "song", "трек");
+        var artist = Column(headers, ArtistHeaders);
+        var title = Column(headers, TitleHeaders);
         var album = Column(headers, "album", "альбом");
         var duration = Column(headers, "duration", "длительность", "length");
         var when = Column(headers, "date", "time", "uts", "дата", "время");
@@ -313,6 +325,8 @@ internal static class ListParsers
         var row = new List<string>();
         var cell = new StringBuilder();
         var quoted = false;
+        // Whether the cell has nothing but spaces so far.
+        var blank = true;
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
@@ -338,9 +352,11 @@ internal static class ListParsers
                 continue;
             }
 
-            if (c == '"')
+            // Only a cell that begins with a quote is quoted: the one in «Intro 12" Mix» must not take the rest of the file for one cell.
+            if (c == '"' && blank)
             {
                 quoted = true;
+                blank = false;
                 continue;
             }
 
@@ -348,6 +364,7 @@ internal static class ListParsers
             {
                 row.Add(cell.ToString());
                 cell.Clear();
+                blank = true;
                 continue;
             }
 
@@ -360,6 +377,7 @@ internal static class ListParsers
 
                 row.Add(cell.ToString());
                 cell.Clear();
+                blank = true;
                 if (row.Any(value => value.Length > 0))
                 {
                     rows.Add(row.ToArray());
@@ -369,6 +387,7 @@ internal static class ListParsers
                 continue;
             }
 
+            blank &= char.IsWhiteSpace(c);
             cell.Append(c);
         }
 

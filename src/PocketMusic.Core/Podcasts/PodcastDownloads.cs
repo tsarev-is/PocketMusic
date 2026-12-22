@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Library.Data;
@@ -17,6 +18,11 @@ public sealed class PodcastDownloads
     private readonly IBackgroundWork? _work;
     private readonly ILogger<PodcastDownloads> _log;
     private readonly SemaphoreSlim _transfer = new(1, 1);
+
+    // Opens the part of an episode. A test puts a phone without space here.
+    internal Func<string, FileMode, FileStream> OpenPart { get; set; } =
+        (path, mode) => new(path, mode, FileAccess.Write, FileShare.None, 65536, true);
+
     private readonly object _gate = new();
     private (Episode Item, CancellationTokenSource Stop)? _active;
     private CancellationTokenSource? _anyNetwork;
@@ -208,29 +214,54 @@ public sealed class PodcastDownloads
             using var stop = CancellationTokenSource.CreateLinkedTokenSource([token, removed.Token, restricted.Token, intent.OwnerCancellation,
                 intent.AdditionalGrant?.OwnerCancellation ?? default]);
             // Check again after waiting for another transfer. Only completed copies use the night's quota.
-            if (!await _store.Writer.Database.ReadAsync(c => night is null ? c.Scalar<bool>(
-                "SELECT EXISTS(SELECT 1 FROM podcast_download WHERE episode_id=@id AND state='queued' AND grant_epoch=@epoch)",
-                ("@id", item.Id), ("@epoch", intent.GrantEpoch)) : c.Scalar<bool>("""
+            if (night is null)
+            {
+                // The file is the one of the queue: the feed may name another type since, and with it another extension.
+                var queued = await _store.Writer.Database.ReadAsync(c => c.Scalar<string>(
+                    "SELECT path FROM podcast_download WHERE episode_id=@id AND state='queued' AND grant_epoch=@epoch",
+                    ("@id", item.Id), ("@epoch", intent.GrantEpoch)), stop.Token).ConfigureAwait(false);
+                if (queued is null)
+                    return false;
+                path = queued;
+                part = path + ".part";
+            }
+            else if (!await _store.Writer.Database.ReadAsync(c => c.Scalar<bool>("""
                 SELECT EXISTS(SELECT 1 FROM podcast_episode e JOIN podcast p ON p.id=e.podcast_id
                     WHERE e.id=@id AND p.auto_download AND e.wanted
                     AND NOT EXISTS(SELECT 1 FROM podcast_download WHERE episode_id=e.id)
                     AND (SELECT count(*) FROM podcast_episode WHERE podcast_id=p.id AND night=@day)<3)
                 """, ("@id", item.Id), ("@day", day)), stop.Token).ConfigureAwait(false))
+            {
                 return false;
+            }
+
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             await TransferAsync(item, part, intent, stop.Token).ConfigureAwait(false);
-            await _store.Writer.ExecuteAsync(c =>
+            var isMoved = false;
+            try
             {
-                stop.Token.ThrowIfCancellationRequested();
-                if (!_services.Podcasts.IsCurrent(c, intent.GrantEpoch) ||
-                    night is not null && !_services.PodcastNightRefresh.IsCurrent(c, intent.AdditionalGrant?.GrantEpoch))
-                    throw new OutboundServiceDisabledException();
-                var size = new FileInfo(part).Length;
-                c.Execute("INSERT OR REPLACE INTO podcast_download VALUES(@id,@path,@size,'done',@now,@epoch,NULL)",
-                    ("@id", item.Id), ("@path", path), ("@size", size), ("@now", _store.Now), ("@epoch", intent.GrantEpoch));
-                c.Execute("UPDATE podcast_episode SET wanted=0,night=@day WHERE id=@id", ("@id", item.Id), ("@day", day));
-                File.Move(part, path, true);
-            }, stop.Token).ConfigureAwait(false);
+                // The token is only looked at inside: a caller that stops waiting would not know whether the record is saved.
+                await _store.Writer.ExecuteAsync(c =>
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    if (!_services.Podcasts.IsCurrent(c, intent.GrantEpoch) ||
+                        night is not null && !_services.PodcastNightRefresh.IsCurrent(c, intent.AdditionalGrant?.GrantEpoch))
+                        throw new OutboundServiceDisabledException();
+                    var size = new FileInfo(part).Length;
+                    c.Execute("INSERT OR REPLACE INTO podcast_download VALUES(@id,@path,@size,'done',@now,@epoch,NULL)",
+                        ("@id", item.Id), ("@path", path), ("@size", size), ("@now", _store.Now), ("@epoch", intent.GrantEpoch));
+                    c.Execute("UPDATE podcast_episode SET wanted=0,night=@day WHERE id=@id", ("@id", item.Id), ("@day", day));
+                    File.Move(part, path, true);
+                    isMoved = true;
+                }).ConfigureAwait(false);
+            }
+            catch when (isMoved)
+            {
+                // The record is taken back and the move is not: nobody would know of the file.
+                DeleteFile(path);
+                throw;
+            }
+
             Changed?.Invoke();
             return false;
         }
@@ -242,26 +273,38 @@ public sealed class PodcastDownloads
         {
             return true;
         }
-        catch (Exception ex) when (ex is InvalidDataException or OutboundBlockedException)
+        // On a full phone the part gives its space back, and the owner decides when to try again. The night asks anew by itself.
+        catch (Exception ex) when (ex is InvalidDataException or OutboundBlockedException ||
+            night is null && (ex is IOException && (ex.HResult & 0xFFFF) == 28 || ex is SqliteException { SqliteErrorCode: 13 }))
         {
             DeleteFile(part);
-            await _store.Writer.ExecuteAsync(c =>
+            try
             {
-                if (removed.IsCancellationRequested || intent is null || !_services.Podcasts.IsCurrent(c, intent.GrantEpoch))
-                    return;
-                if (night is null)
-                    c.Execute("UPDATE podcast_download SET state='failed',validator=NULL WHERE episode_id=@id AND state='queued'",
-                        ("@id", item.Id));
-                else
-                    c.Execute("""
-                        INSERT OR IGNORE INTO podcast_download
-                        SELECT id,@path,0,'failed',NULL,@epoch,NULL FROM podcast_episode WHERE id=@id AND wanted
-                        """, ("@path", path), ("@epoch", intent.GrantEpoch), ("@id", item.Id));
-            }).ConfigureAwait(false);
+                await _store.Writer.ExecuteAsync(c =>
+                {
+                    if (removed.IsCancellationRequested || intent is null || !_services.Podcasts.IsCurrent(c, intent.GrantEpoch))
+                        return;
+                    if (night is null)
+                        c.Execute("UPDATE podcast_download SET state='failed',validator=NULL WHERE episode_id=@id AND state='queued'",
+                            ("@id", item.Id));
+                    else
+                        c.Execute("""
+                            INSERT OR IGNORE INTO podcast_download
+                            SELECT id,@path,0,'failed',NULL,@epoch,NULL FROM podcast_episode WHERE id=@id AND wanted
+                            """, ("@path", path), ("@epoch", intent.GrantEpoch), ("@id", item.Id));
+                }).ConfigureAwait(false);
+            }
+            catch (SqliteException exception)
+            {
+                // The library has no space for the mark either: the episode stays in the queue for a later pass.
+                _log.LogWarning($"A failed podcast transfer could not be marked ({exception.SqliteErrorCode}).");
+                return true;
+            }
+
             Changed?.Invoke();
             return false;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or OutboundWifiRequiredException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OutboundWifiRequiredException or SqliteException)
         {
             _log.LogInformation("Podcast transfer interrupted ({Type}).", ex.GetType().Name);
             return true;
@@ -322,7 +365,7 @@ public sealed class PodcastDownloads
                 throw new InvalidDataException();
 
             // Truncate before changing the validator. A crash must never pair old bytes with a new validator.
-            await using var target = new FileStream(part, partial ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
+            await using var target = OpenPart(part, partial ? FileMode.Append : FileMode.Create);
             if (!partial && !intent.Automatic)
                 await _store.Writer.ExecuteAsync(c => c.Execute("UPDATE podcast_download SET validator=@value WHERE episode_id=@id",
                     ("@value", validator), ("@id", item.Id)), stop.Token).ConfigureAwait(false);

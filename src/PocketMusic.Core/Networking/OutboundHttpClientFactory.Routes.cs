@@ -73,6 +73,7 @@ public sealed partial class OutboundHttpClientFactory
             var host = address.IdnHost;
             if (_memory.Find(host) is null)
             {
+                var asked = _memory.Begin();
                 try
                 {
                     var response = await SendByRouteAsync(request, address, token).ConfigureAwait(false);
@@ -87,16 +88,24 @@ public sealed partial class OutboundHttpClientFactory
                 {
                     // The connection was not made, so nothing of the request has been sent or read.
                 }
+                catch when (token.IsCancellationRequested && _memory.IsStalled(asked))
+                {
+                    // Neither a connection nor an answer in all that time: the next request goes the ordinary way at once. This one may have
+                    // been sent already and is not repeated.
+                    Fail(route, host);
+                    throw;
+                }
             }
 
             token.ThrowIfCancellationRequested();
             var failure = _memory.Find(host);
             _counters.Add(route.Family, RouteOutcome.Ordinary);
+            var began = _memory.Begin();
             try
             {
                 return await base.SendAsync(request, token).ConfigureAwait(false);
             }
-            catch when (failure is not null && !token.IsCancellationRequested)
+            catch when (failure is not null && (!token.IsCancellationRequested || _memory.IsStalled(began)))
             {
                 _memory.Forget(host, failure.Value);
                 throw;
@@ -172,10 +181,12 @@ public sealed partial class OutboundHttpClientFactory
             {
                 if (stream is not null)
                     await stream.DisposeAsync().ConfigureAwait(false);
-                // The connection is no longer wanted: its request has ended.
+                // The connection is no longer wanted: its request has ended a few seconds ago, and judged the route by its own time.
                 if (token.IsCancellationRequested)
                     throw;
-                Fail(route, host);
+
+                if (_memory.Find(host) is null)
+                    Fail(route, host);
                 throw new RouteFailedException(exception);
             }
         }

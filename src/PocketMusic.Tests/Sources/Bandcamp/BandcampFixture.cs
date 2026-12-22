@@ -16,10 +16,10 @@ internal sealed class BandcampFixture(DownloadHarness work)
     internal ExternalServices Services { get; } = new(work.Settings);
     internal OutboundJournal Journal { get; } = new(work.Library.Writer, work.Library.Time);
 
-    internal BandcampClient Client(HttpMessageHandler? transport = null)
+    internal BandcampClient Client(HttpMessageHandler? transport = null, TimeProvider? clock = null)
     {
         var boundary = new OutboundBoundary(Journal, Services, () => work.Network.IsUnmetered, NullLogger<OutboundBoundary>.Instance);
-        return new(transport ?? Web, new OutboundHttpClientFactory(boundary), Services, work.Network, TimeProvider.System, NullLogger<BandcampClient>.Instance);
+        return new(transport ?? Web, new OutboundHttpClientFactory(boundary), Services, work.Network, clock ?? TimeProvider.System, NullLogger<BandcampClient>.Instance);
     }
 
     internal OnlineSearch Search(params ISearchSource[] sources) => new(sources,

@@ -140,9 +140,9 @@ internal sealed class SoulseekFixture : IAsyncDisposable
     internal DownloadRunner Runner { get; private set; } = null!;
     internal DownloadCoordinator Coordinator { get; private set; } = null!;
 
-    internal SoulseekSession NewSession(FakeSoulseekWire wire) => new(Library.Writer, Secrets,
+    internal SoulseekSession NewSession(FakeSoulseekWire wire, TimeProvider? clock = null) => new(Library.Writer, Secrets,
         new OutboundBoundary(Journal, Services, () => Network.IsUnmetered, Library.Log.For<OutboundBoundary>()),
-        Network, Library.Storage, Library.Events, Shares, Library.Time, Library.Log.For<SoulseekSession>(), () => wire);
+        Network, Library.Storage, Library.Events, Shares, clock ?? Library.Time, Library.Log.For<SoulseekSession>(), () => wire);
 
     /// <summary>
     /// A client over the library of another rig, for the screens.

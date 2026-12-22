@@ -115,7 +115,7 @@ public static partial class InnerTubeSearchParser
         var videoType = YouTubeAlbums.Properties(row, "musicVideoType").Select(v => v.GetString()).FirstOrDefault(v => !string.IsNullOrEmpty(v));
 
         var artists = new List<string>();
-        string? artistId = null, channelId = null, album = null, albumId = null, typeWord = null;
+        string? artistId = null, linkedArtist = null, channelId = null, album = null, albumId = null, typeWord = null;
         long? duration = null, popularity = null;
         int? year = null;
         var channel = false;
@@ -126,10 +126,13 @@ public static partial class InnerTubeSearchParser
             var linked = segment.Where(r => r.BrowseId is not null).ToList();
             if (linked.Any(r => r.PageType == ArtistPage))
             {
-                foreach (var run in linked.Where(r => r.PageType == ArtistPage))
+                foreach (var (name, run) in Credits(segment))
                 {
-                    artists.Add(run.Text.Trim());
-                    artistId ??= run.BrowseId;
+                    if (run.BrowseId is not null && run.PageType != ArtistPage)
+                        continue;
+                    artists.Add(name);
+                    if (artistId is null && run.BrowseId is not null)
+                        (artistId, linkedArtist) = (run.BrowseId, name);
                 }
             }
             else if (linked.Any(r => r.PageType == AlbumPage))
@@ -168,7 +171,8 @@ public static partial class InnerTubeSearchParser
         {
             return new RawResult(RawKind.Album, SourceName, rowBrowse, title, artists, null, null, 1.0)
             {
-                ArtistId = artistId,
+                // The page of an album is opened with the name of its first artist.
+                ArtistId = linkedArtist is null || linkedArtist == artists[0] ? artistId : null,
                 Year = year,
                 ReleaseType = typeWord,
                 ThumbnailUrl = thumbnail,
@@ -195,6 +199,7 @@ public static partial class InnerTubeSearchParser
         {
             AlbumId = albumId,
             ArtistId = artistId,
+            SourceArtistName = linkedArtist is null || linkedArtist == artists[0] ? null : linkedArtist,
             ChannelId = channelId,
             Popularity = popularity,
             ThumbnailUrl = thumbnail,
@@ -224,6 +229,40 @@ public static partial class InnerTubeSearchParser
         }
 
         return runs;
+    }
+
+    // The names of a credit line in their order. An artist without a page stands among the linked ones as plain text, and so does what joins the
+    // names; the spaces around a joining word may be runs of their own.
+    private static IEnumerable<(string Name, Run Run)> Credits(List<Run> segment)
+    {
+        var names = new Stack<(string, Run)>();
+        var isNameNext = false;
+        for (var i = segment.Count - 1; i >= 0; i--)
+        {
+            var name = segment[i].Text.Trim();
+            if (name.Length == 0)
+                continue;
+            if (segment[i].BrowseId is null)
+            {
+                var text = (IsSpace(i - 1) ? " " : "") + segment[i].Text + (IsSpace(i + 1) ? " " : "");
+                var bare = Joint().Replace(text, "").Trim();
+                // A word with no name right after it joins nothing: it is a name itself («Radiohead, X & Björk»).
+                if (bare.Length == 0 && (isNameNext || !NameOrJoint().IsMatch(name)))
+                {
+                    isNameNext = false;
+                    continue;
+                }
+
+                name = bare.Length == 0 ? name : bare;
+            }
+
+            isNameNext = true;
+            names.Push((name, segment[i]));
+        }
+
+        return names;
+
+        bool IsSpace(int i) => i >= 0 && i < segment.Count && segment[i].Text.Length > 0 && string.IsNullOrWhiteSpace(segment[i].Text);
     }
 
     private static (string? BrowseId, string? PageType) Browse(JsonElement navigation)
@@ -263,4 +302,12 @@ public static partial class InnerTubeSearchParser
 
     [GeneratedRegex(@"\b(subscribers?|monthly audience|songs?|tracks?|likes?)$", RegexOptions.IgnoreCase)]
     private static partial Regex SkippedText();
+
+    // The commas and words between the names of a credit. A word is one of them only with spaces on both sides: «And» may be a name.
+    [GeneratedRegex(@"^\s*(?:[,&]\s*)?(?:(?<=\s)(?:feat\.?|ft\.?|featuring|with|and|x)\s+)?|(?:\s+(?:feat\.?|ft\.?|featuring|with|and|x)\s+|\s*[,&]\s*)$",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex Joint();
+
+    [GeneratedRegex("^(?:with|and|x)$", RegexOptions.IgnoreCase)]
+    private static partial Regex NameOrJoint();
 }

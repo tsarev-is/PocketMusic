@@ -31,6 +31,7 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
     internal string Message { get; private set; } = "";
     private int _actions;
     private bool _refreshing;
+    private Dictionary<Uri, Uri> _moved = [];
     internal bool Busy => _actions > 0 || _refreshing;
     internal event Action<Episode>? EpisodeChanged;
     internal bool SearchingAllowed => consent.Main.Enabled && consent.Search.Enabled;
@@ -112,6 +113,8 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
     private async Task ReadAsync(CancellationToken token)
     {
         Shows = await store.ShowsAsync(token);
+        if (SearchPage)
+            _moved = await store.MovedAsync(token);
         if (!SearchPage)
             Episodes = await store.EpisodesAsync(token);
         OnPropertyChanged("");
@@ -178,6 +181,10 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
         }, Strings.Podcasts_FindFailed, finding: true);
     }
 
+    // A feed that has moved is saved under its new address, while the search still gives the old one.
+    internal bool IsSubscribed(PodcastHit hit) =>
+        Shows.Any(show => show.Feed == hit.Feed || _moved.TryGetValue(hit.Feed, out var moved) && show.Feed == moved);
+
     internal Task SubscribeAsync(string link) => RunAsync(token => refresh.SubscribeAsync(link, token),
         Strings.Podcasts_AddFailed, link: true);
 
@@ -203,14 +210,15 @@ public sealed partial class PodcastViewModel(PodcastStore store, PodcastRefresh 
             Message = Strings.Podcasts_NeedAccess;
             return;
         }
-        var folder = Path.Combine(access.CollectionRoot, "Playlists");
-        var data = Opml.Write(Shows.Select(s => new Subscription(s.Title, s.Feed)));
-        await Task.Run(() =>
+        // An empty list would replace the one saved before.
+        if (Shows.Count == 0)
         {
-            files.CreateDirectory(folder);
-            using var output = files.OpenWrite(Path.Combine(folder, "podcasts.opml"));
-            output.Write(data);
-        }, token);
+            Message = Strings.Podcasts_EmptySubscriptions;
+            return;
+        }
+        var path = Path.Combine(access.CollectionRoot, "Playlists", "podcasts.opml");
+        var list = Shows.Select(s => new Subscription(s.Title, s.Feed)).ToList();
+        await Task.Run(() => Opml.Save(files, path, list), token);
         Message = Strings.Podcasts_Exported;
     }, Strings.Podcasts_ExportFailed);
 

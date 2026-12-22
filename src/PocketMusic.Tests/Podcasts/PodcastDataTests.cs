@@ -6,6 +6,7 @@ using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
 using static PocketMusic.Tests.Podcasts.PodcastRig;
 
 namespace PocketMusic.Tests.Podcasts;
@@ -46,7 +47,7 @@ public sealed class PodcastDataTests
         await using var fixture = await BackupFixture.CreateAsync();
         var library = fixture.Data.Library;
         var store = new PodcastStore(library.Writer, library.Time, library.Root);
-        await store.SaveAsync(null, new(Link), FeedParser.Parse(Feed()), "tag", "date", default);
+        await store.SaveAsync(null, new(Link), new(Link), FeedParser.Parse(Feed()), "tag", "date", default);
         var item = (await store.EpisodesAsync()).Single();
         await store.ProgressAsync(item, 60000, true);
         await fixture.Service.RunNowAsync();
@@ -389,12 +390,93 @@ public sealed class PodcastDataTests
         await rig.Refresh.RefreshAsync(true);
         var pending = (await rig.Store.ShowsAsync()).Single();
         Assert.That(pending.LoadedImage, Is.EqualTo(first.Image));
-        Assert.That(File.ReadAllBytes(rig.Store.Cover(first.Id)), Is.EqualTo(new byte[] { 1, 2, 3 }));
+        Assert.That(File.ReadAllBytes(rig.Store.Cover(first.Id)), Is.EqualTo(Picture));
+        var second = CoverFixtures.Image(20);
         rig.Http.Handler = (r, _) => Task.FromResult(r.RequestUri!.Host == "cover.example"
-            ? Reply([4, 5], "image/png") : new HttpResponseMessage(HttpStatusCode.NotModified));
+            ? Reply(second, "image/png") : new HttpResponseMessage(HttpStatusCode.NotModified));
         await rig.Refresh.RefreshAsync(true);
-        Assert.That(File.ReadAllBytes(rig.Store.Cover(first.Id)), Is.EqualTo(new byte[] { 4, 5 }));
+        Assert.That(File.ReadAllBytes(rig.Store.Cover(first.Id)), Is.EqualTo(second));
         Assert.That((await rig.Store.ShowsAsync()).Single().LoadedImage, Is.EqualTo("https://cover.example/new"));
+    }
+
+    private static readonly byte[] Photo = CoverFixtures.Image(64);
+
+    private static IEnumerable<TestCaseData> NotPictures()
+    {
+        yield return new TestCaseData("<html>Wi-Fi</html>"u8.ToArray(), "text/html").SetArgDisplayNames("page");
+        yield return new TestCaseData("<html>Wi-Fi</html>"u8.ToArray(), "image/png").SetArgDisplayNames("page called a picture");
+        yield return new TestCaseData("{\"error\":1}"u8.ToArray(), "application/json").SetArgDisplayNames("error");
+        yield return new TestCaseData(Array.Empty<byte>(), "image/png").SetArgDisplayNames("nothing");
+        yield return new TestCaseData(Picture[..^20], "image/png").SetArgDisplayNames("part of a PNG");
+        yield return new TestCaseData(Damaged(), "image/png").SetArgDisplayNames("damaged PNG");
+        yield return new TestCaseData(Photo[..(Photo.Length / 2)], "image/jpeg").SetArgDisplayNames("part of a JPEG");
+    }
+
+    // The header and the end are those of a picture, the pixels between them are lost.
+    private static byte[] Damaged()
+    {
+        var bytes = CoverFixtures.Image(64, format: SkiaSharp.SKEncodedImageFormat.Png);
+        bytes.AsSpan(bytes.Length / 3, bytes.Length / 3).Fill(0xAA);
+        return bytes;
+    }
+
+    [TestCaseSource(nameof(NotPictures))]
+    public async Task AnAnswerThatIsNoPictureIsNotKeptAsTheCover(byte[] bytes, string type)
+    {
+        await using var rig = await CreateAsync();
+        rig.Http.Handler = (r, _) => Task.FromResult(r.RequestUri!.Host == "cover.example" ? Reply(bytes, type) : Reply(Feed(cover: true)));
+        await rig.Refresh.SubscribeAsync(Link);
+        var show = (await rig.Store.ShowsAsync()).Single();
+        Assert.That(File.Exists(rig.Store.Cover(show.Id)), Is.False);
+
+        rig.Http.Handler = null;
+        rig.Http.Cover = true;
+        await rig.Refresh.RefreshAsync(true);
+        Assert.That(File.ReadAllBytes(rig.Store.Cover(show.Id)), Is.EqualTo(Picture));
+    }
+
+    [Test]
+    public async Task ARefreshWritesOnlyTheEpisodesThatChanged()
+    {
+        await using var rig = await CreateAsync();
+        rig.Http.Items = 50;
+        await rig.Refresh.SubscribeAsync(Link);
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            CREATE TABLE written(id);
+            CREATE TRIGGER count_written AFTER UPDATE ON podcast_episode BEGIN INSERT INTO written VALUES(new.id); END;
+            """));
+        rig.Http.Handler = (_, _) => Task.FromResult(Reply(System.Text.Encoding.UTF8.GetBytes(
+            System.Text.Encoding.UTF8.GetString(Feed(51)).Replace(">Эпизод 7<", ">Новое имя<"))));
+
+        await rig.Refresh.RefreshAsync(true);
+
+        Assert.That(await rig.Library.Writer.Database.ReadAsync(c => c.Scalar<long>("SELECT count(*) FROM written")), Is.EqualTo(1));
+        var titles = (await rig.Store.EpisodesAsync()).Select(e => e.Title).ToList();
+        Assert.That(titles, Has.Count.EqualTo(51).And.Contain("Новое имя"));
+    }
+
+    [TestCase("Mon, 04 Sep 2023 10:00:00 +0000")]
+    [TestCase("Tue, 04 Sep 2023 10:00:00 +0000")]
+    [TestCase("Mond, 4 Sept 2023 10:00:00 UTC")]
+    [TestCase("Monday, 04 Sep 2023 10:00:00 GMT")]
+    [TestCase("September 4, 2023 10:00:00")]
+    [TestCase("4 Sep 2023 06:00 EDT")]
+    [TestCase("2023-09-04T10:00:00Z")]
+    public void AnUnusualDateIsStillADate(string date)
+    {
+        var feed = System.Text.RegularExpressions.Regex.Replace(System.Text.Encoding.UTF8.GetString(Feed()), "<pubDate>.*?</pubDate>", $"<pubDate>{date}</pubDate>");
+        Assert.That(DateTimeOffset.FromUnixTimeMilliseconds(FeedParser.Parse(System.Text.Encoding.UTF8.GetBytes(feed)).Items.Single().Published),
+            Is.EqualTo(new DateTimeOffset(2023, 9, 4, 10, 0, 0, TimeSpan.Zero)));
+    }
+
+    [Test]
+    public void TheAuthorIsNamedBeforeTheAddressOfTheEditor()
+    {
+        var feed = System.Text.Encoding.UTF8.GetString(Feed());
+        var named = feed.Replace("</itunes:author>", "</itunes:author><managingEditor>mail@show.example</managingEditor>");
+        var bare = feed.Replace("<itunes:author>Звёзды</itunes:author>", "<managingEditor>mail@show.example</managingEditor>");
+        Assert.That(FeedParser.Parse(System.Text.Encoding.UTF8.GetBytes(named)).Author, Is.EqualTo("Звёзды"));
+        Assert.That(FeedParser.Parse(System.Text.Encoding.UTF8.GetBytes(bare)).Author, Is.EqualTo("mail@show.example"));
     }
 
     [Test]

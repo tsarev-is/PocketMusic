@@ -68,6 +68,25 @@ public sealed class PythonPrefixTests
     }
 
     [Test]
+    public void APrefixThatWasWholeAMomentAgoIsNotReadAgainAfterTheNextFailure()
+    {
+        var files = new PrefixFiles();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var installer = new PythonPrefixInstaller(files, Root, "10-100", MakeArchive, time);
+        installer.EnsureReady(default);
+        Assert.That(installer.IsIntact(default), Is.True);
+        files.OpenedFiles.Clear();
+
+        Assert.That(installer.IsIntact(default), Is.True);
+        Assert.That(files.OpenedFiles, Is.EqualTo(new[] { Path.Combine(First, "complete") }));
+
+        // The same length, so only the hash tells the difference.
+        files.Data[Path.Combine(First, "usr", "lib", "libpython.so.1")] = Encoding.UTF8.GetBytes("nohtyp");
+        time.Advance(TimeSpan.FromHours(1));
+        Assert.That(installer.IsIntact(default), Is.False);
+    }
+
+    [Test]
     public void CompletePrefixUsesOnlyInventoryAndMetadataUntilAFullIntegrityCheck()
     {
         var files = new PrefixFiles();
@@ -94,6 +113,17 @@ public sealed class PythonPrefixTests
         var files = new PrefixFiles { FreeBytes = 2 };
         Assert.That(() => Install(files, "10-100"), Throws.TypeOf<ExtractorInsufficientStorageException>());
         Assert.That(files.Folders, Is.EquivalentTo(new[] { Root }));
+    }
+
+    [Test]
+    public void SpaceThatRunsOutWhileExtractingIsGivenBackAtOnce()
+    {
+        var files = new PrefixFiles { FailAt = 5, Error = new IOException("No space left on device.", 28) };
+
+        Assert.That(() => Install(files, "10-100"), Throws.TypeOf<ExtractorInsufficientStorageException>());
+
+        Assert.That(files.Folders, Is.EquivalentTo(new[] { Root }));
+        Assert.That(files.Data, Is.Empty);
     }
 
     [Test]
@@ -152,6 +182,7 @@ public sealed class PythonPrefixTests
         public List<string> OpenedFiles { get; } = [];
         public int Mutations { get; private set; }
         public int? FailAt { get; set; }
+        public IOException Error { get; init; } = new("Simulated interruption.");
         public long FreeBytes { get; init; } = long.MaxValue;
 
         public IEnumerable<string> Directories(string path) => Folders.Where(folder => Path.GetDirectoryName(folder) == path).ToArray();
@@ -221,7 +252,7 @@ public sealed class PythonPrefixTests
         private void Mutate()
         {
             if (++Mutations == FailAt)
-                throw new IOException("Simulated interruption.");
+                throw Error;
         }
 
         private sealed class SavedStream(Action<byte[]> save) : MemoryStream

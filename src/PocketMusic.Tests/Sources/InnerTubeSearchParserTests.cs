@@ -115,6 +115,72 @@ public sealed class InnerTubeSearchParserTests
         Assert.That(results[0].Id, Does.StartWith("UC"));
     }
 
+    [Test]
+    public void AnArtistWithoutAPage_IsNamedNextToTheLinkedOnes()
+    {
+        using var document = JsonDocument.Parse("""
+            {"tabbedSearchResultsRenderer":{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"jNY_wLukVW0"},"flexColumns":[
+              {"runs":[{"text":"Together"}]},
+              {"runs":[{"text":"New Voice"},{"text":", "},
+                {"text":"Radiohead","navigationEndpoint":{"browseEndpoint":{"browseId":"UC1","pageType":"MUSIC_PAGE_TYPE_ARTIST"}}},
+                {"text":" & "},{"text":"Old Voice"},{"text":" • "},{"text":"3:59"}]}]}}}
+            """);
+
+        var result = InnerTubeSearchParser.Parse(document.RootElement).Single();
+
+        Assert.That(result.Artists, Is.EqualTo(new[] { "New Voice", "Radiohead", "Old Voice" }));
+        Assert.That((result.ArtistId, result.SourceArtistName, result.DurationMs), Is.EqualTo(("UC1", "Radiohead", (long?)239_000)), "the page is that of Radiohead");
+    }
+
+    [TestCase(" feat. ")]
+    [TestCase(" ft. ")]
+    [TestCase(" and ")]
+    [TestCase(" & ")]
+    [TestCase(", ")]
+    [TestCase(", and ")]
+    [TestCase(" x ")]
+    public void WhatJoinsTwoArtists_IsNotAnArtist(string joint)
+    {
+        using var document = JsonDocument.Parse("""
+            {"tabbedSearchResultsRenderer":{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"jNY_wLukVW0"},"flexColumns":[
+              {"runs":[{"text":"Together"}]},
+              {"runs":[
+                {"text":"Radiohead","navigationEndpoint":{"browseEndpoint":{"browseId":"UC1","pageType":"MUSIC_PAGE_TYPE_ARTIST"}}},{"text":"JOINT"},
+                {"text":"Björk","navigationEndpoint":{"browseEndpoint":{"browseId":"UC2","pageType":"MUSIC_PAGE_TYPE_ARTIST"}}},{"text":"JOINTFlorence and the Machine"}
+              ]}]}}}
+            """.Replace("JOINT", joint));
+
+        var result = InnerTubeSearchParser.Parse(document.RootElement).Single();
+
+        Assert.That(result.Artists, Is.EqualTo(new[] { "Radiohead", "Björk", "Florence and the Machine" }));
+        Assert.That((result.ArtistId, result.SourceArtistName), Is.EqualTo(("UC1", (string?)null)));
+    }
+
+    // The names with a star have a page.
+    [TestCase("*A| |feat.| |*B", "A,B")]
+    [TestCase("*A|,| |and| |*B", "A,B")]
+    [TestCase("*A| |feat. |*B", "A,B")]
+    [TestCase("*A| |feat. C|, |*B", "A,C,B")]
+    [TestCase("*A|, |X| & |*B", "A,X,B")]
+    [TestCase("*A|,| |X| |&| |*B", "A,X,B")]
+    [TestCase("*A| |x| |*B|, |And", "A,B,And")]
+    [TestCase("X| |feat.| |*B", "X,B")]
+    public void SpacesInRunsOfTheirOwn_DoNotMakeAnArtistOfAJoiningWord(string runs, string expected)
+    {
+        var line = string.Join(',', runs.Split('|').Select(run => run[0] == '*'
+            ? """{"text":"NAME","navigationEndpoint":{"browseEndpoint":{"browseId":"UCNAME","pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}""".Replace("NAME", run[1..])
+            : """{"text":"NAME"}""".Replace("NAME", run)));
+        using var document = JsonDocument.Parse("""
+            {"tabbedSearchResultsRenderer":{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"jNY_wLukVW0"},"flexColumns":[
+              {"runs":[{"text":"Together"}]},{"runs":[LINE]}]}}}
+            """.Replace("LINE", line));
+
+        var result = InnerTubeSearchParser.Parse(document.RootElement).Single();
+
+        Assert.That(string.Join(',', result.Artists), Is.EqualTo(expected));
+        Assert.That(result.ArtistId, Is.EqualTo(runs.Contains("*A") ? "UCA" : "UCB"));
+    }
+
     [TestCase("{}")]
     [TestCase("{\"contents\":{}}")]
     public void AnAnswerWithoutTheResultTabsIsAFormatError(string json)

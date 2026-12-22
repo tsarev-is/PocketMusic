@@ -230,7 +230,7 @@ internal sealed class PodcastView : UserControl
 
     private ItemRow HitRow(PodcastHit hit)
     {
-        var subscribed = _model.Shows.Any(show => show.Feed == hit.Feed);
+        var subscribed = _model.IsSubscribed(hit);
         var action = subscribed ? Strings.Podcasts_Subscribed : Strings.Podcasts_Subscribe;
         var labels = new StackPanel
         {
@@ -296,7 +296,8 @@ internal sealed class PodcastView : UserControl
     private ItemRow EpisodeRow(EpisodeLine line)
     {
         var item = line.Value;
-        var date = new RelativeDate(_model.Time, _model.Time.LocalTimeZone).Format(DateTimeOffset.FromUnixTimeMilliseconds(item.Published));
+        // A feed may leave the date out: it is saved as zero.
+        var date = item.Published == 0 ? "" : new RelativeDate(_model.Time, _model.Time.LocalTimeZone).Format(DateTimeOffset.FromUnixTimeMilliseconds(item.Published));
         var metadata = Ui.Paragraph("", "Subhead");
         var status = Ui.Paragraph("", "Subhead");
         var state = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
@@ -338,11 +339,12 @@ internal sealed class PodcastView : UserControl
             host.TryCloseTop();
             _ = run();
         }));
-        if (episode.Downloaded)
-            Add(Strings.Podcasts_DeleteDownload, () => _model.RunAsync(_ => _model.Downloads.ClearAsync(episode.Id), Strings.Podcasts_DeleteDownloadFailed));
-        else
+        if (!episode.Downloaded)
             Add(episode.Failed ? Strings.Podcasts_RetryDownload : episode.Pending ? Strings.Podcasts_ResumeDownload : Strings.Podcasts_Download, () => _model.DownloadAsync(episode));
-        Add(Strings.Podcasts_MarkPlayed, () => _model.RunAsync(_ => _model.Store.ProgressAsync(episode, episode.Position, true), Strings.Podcasts_MarkFailed));
+        if (episode.Downloaded || episode.Pending || episode.Failed)
+            Add(Strings.Podcasts_DeleteDownload, () => _model.RunAsync(_ => _model.Downloads.ClearAsync(episode.Id), Strings.Podcasts_DeleteDownloadFailed));
+        if (!episode.Played)
+            Add(Strings.Podcasts_MarkPlayed, () => _model.RunAsync(_ => _model.Store.ProgressAsync(episode, episode.Position, true), Strings.Podcasts_MarkFailed));
         Add(Strings.Podcasts_ResetProgress, () => _model.ResetAsync(episode));
         host.Show(new BottomSheet(SettingsLayout.Heading(episode.Title), menu));
     }

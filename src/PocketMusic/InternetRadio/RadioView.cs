@@ -123,11 +123,12 @@ internal sealed class RadioView : UserControl
             _lifetime = new CancellationTokenSource();
             model.PropertyChanged += OnModelChanged;
             Render();
-            _ = model.LoadAsync();
+            model.Open();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             model.PropertyChanged -= OnModelChanged;
+            model.Close();
             Release();
         };
     }

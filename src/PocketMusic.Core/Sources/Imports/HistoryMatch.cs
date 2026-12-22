@@ -256,7 +256,8 @@ public static class HistoryMatcher
         var library = Load(connection);
         var choices = LoadChoices(connection);
         var byVideo = new Dictionary<string, LibraryTrack>(StringComparer.Ordinal);
-        var byPath = new List<LibraryTrack>();
+        var byFile = new Dictionary<string, List<LibraryTrack>>(StringComparer.Ordinal);
+        var byTitle = library.ToLookup(track => track.TitleNorm, StringComparer.Ordinal);
         var byToken = new Dictionary<string, List<LibraryTrack>>(StringComparer.Ordinal);
         foreach (var track in library)
         {
@@ -265,9 +266,16 @@ public static class HistoryMatcher
                 byVideo.TryAdd(id, track);
             }
 
-            if (track.Paths.Count > 0)
+            foreach (var file in track.Paths)
             {
-                byPath.Add(track);
+                var name = FileName(file);
+                if (!byFile.TryGetValue(name, out var same))
+                {
+                    same = [];
+                    byFile[name] = same;
+                }
+
+                same.Add(track);
             }
 
             foreach (var token in Tokens(track.Title).Concat(track.Artists.SelectMany(artist => Tokens(TranslitKey.Compute(artist)))))
@@ -278,7 +286,7 @@ public static class HistoryMatcher
                     byToken[token] = list;
                 }
 
-                if (list.Count == 0 || list[^1] != track)
+                if (list.Count == 0 || !ReferenceEquals(list[^1], track))
                 {
                     list.Add(track);
                 }
@@ -297,7 +305,7 @@ public static class HistoryMatcher
                 return;
             }
 
-            var pair = MatchOne(key, artist, title, album, videoId, path, duration, library, byVideo, byPath, byToken, choices);
+            var pair = MatchOne(key, artist, title, album, videoId, path, duration, library, byVideo, byFile, byTitle, byToken, choices);
             pair.ExportDurationMs = duration;
             pairs.Add(pair);
         }
@@ -371,7 +379,8 @@ public static class HistoryMatcher
         long? duration,
         IReadOnlyList<LibraryTrack> library,
         Dictionary<string, LibraryTrack> byVideo,
-        List<LibraryTrack> byPath,
+        Dictionary<string, List<LibraryTrack>> byFile,
+        ILookup<string, LibraryTrack> byTitle,
         Dictionary<string, List<LibraryTrack>> byToken,
         Dictionary<string, (long? Track, bool Accepted)> choices)
     {
@@ -380,60 +389,56 @@ public static class HistoryMatcher
             return Found(key, artist, title, album, videoId, byId);
         }
 
-        if (path is { Length: > 0 })
+        if (path is { Length: > 0 } && byFile.TryGetValue(FileName(path), out var named))
         {
-            var located = byPath.FirstOrDefault(track => track.Paths.Any(file => PathMatches(file, path)));
+            var located = named.FirstOrDefault(track => track.Paths.Any(file => PathMatches(file, path)));
             if (located is not null)
             {
                 return Found(key, artist, title, album, videoId, located);
             }
         }
 
-        var candidates = new HashSet<LibraryTrack>();
+        var known = choices.TryGetValue(key, out var choice);
+        if (known && choice.Accepted && choice.Track is long chosenId && library.FirstOrDefault(track => track.TrackId == chosenId) is { } chosen)
+        {
+            return Found(key, artist, title, album, videoId, chosen);
+        }
+
+        var query = new MatchQuery(title.Length == 0 ? videoId ?? "" : title, artist.Length == 0 ? [] : [artist], duration);
+        ScoredCandidate<LibraryTrack> Score(LibraryTrack track) =>
+            RecordingMatcher.Score(query, new MatchCandidate<LibraryTrack>(track, track.Title, track.Artists, track.DurationMs, track.VersionComment));
+        bool IsRejected(LibraryTrack track) => known && !choice.Accepted && track.TrackId == choice.Track;
+
+        // The one track with this very name needs no comparison with every track that shares a word with it.
+        var exact = byTitle[TextNormalizer.Normalize(title)]
+            .Where(track => !IsRejected(track) && IsExact(artist, album, duration, track) && Score(track).Identity > 0).Take(2).ToList();
+        if (exact.Count == 1)
+        {
+            return Found(key, artist, title, album, videoId, exact[0]);
+        }
+
+        var candidates = new HashSet<LibraryTrack>(ReferenceEqualityComparer.Instance);
         foreach (var token in Tokens(title).Concat(Tokens(TranslitKey.Compute(artist))))
         {
             if (byToken.TryGetValue(token, out var list))
             {
-                foreach (var track in list)
-                {
-                    candidates.Add(track);
-                }
+                candidates.UnionWith(list);
             }
         }
 
         if (candidates.Count == 0 && library.Count <= 500)
         {
-            foreach (var track in library)
-            {
-                candidates.Add(track);
-            }
+            candidates.UnionWith(library);
         }
 
-        var query = new MatchQuery(title.Length == 0 ? videoId ?? "" : title, artist.Length == 0 ? [] : [artist], duration);
-        var scored = candidates
-            .Select(track => RecordingMatcher.Score(query, new MatchCandidate<LibraryTrack>(track, track.Title, track.Artists, track.DurationMs, track.VersionComment)))
+        // Two copies of «Go» are a question for the owner, though a word this short is in no index.
+        candidates.UnionWith(byTitle[TextNormalizer.Normalize(title)]);
+
+        var scored = candidates.Where(track => !IsRejected(track))
+            .Select(Score)
             .Where(score => score.Identity > 0)
             .OrderByDescending(score => score.Identity)
             .ToList();
-        if (choices.TryGetValue(key, out var choice) && !choice.Accepted)
-        {
-            scored.RemoveAll(score => score.Item.TrackId == choice.Track);
-        }
-
-        if (choices.TryGetValue(key, out choice) && choice.Accepted && choice.Track is long chosenId)
-        {
-            var chosen = library.FirstOrDefault(track => track.TrackId == chosenId);
-            if (chosen is not null)
-            {
-                return Found(key, artist, title, album, videoId, chosen);
-            }
-        }
-
-        var exact = scored.Where(score => IsExact(artist, title, album, duration, score.Item)).ToList();
-        if (exact.Count == 1)
-        {
-            return Found(key, artist, title, album, videoId, exact[0].Item);
-        }
 
         if (scored.Count == 0 || scored[0].Identity < ReviewThreshold)
         {
@@ -476,6 +481,8 @@ public static class HistoryMatcher
         var wanted = playlistPath.Replace('\\', '/').TrimStart('/');
         return file.EndsWith("/" + wanted, StringComparison.Ordinal) || file.Equals(wanted, StringComparison.Ordinal);
     }
+
+    private static string FileName(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 
     private static IEnumerable<string> Tokens(string text)
     {
@@ -610,21 +617,17 @@ public static class HistoryMatcher
         _ => null,
     };
 
-    private static bool IsExact(string artist, string title, string? album, long? duration, LibraryTrack track)
+    // The title is the same already.
+    private static bool IsExact(string artist, string? album, long? duration, LibraryTrack track)
     {
-        if (!string.Equals(TextNormalizer.Normalize(title), TextNormalizer.Normalize(track.Title), StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        if (!track.Artists.Any(name => string.Equals(TextNormalizer.Normalize(artist), TextNormalizer.Normalize(name), StringComparison.Ordinal)))
+        if (!track.ArtistNorms.Contains(TextNormalizer.Normalize(artist)))
         {
             return false;
         }
 
         if (!string.IsNullOrWhiteSpace(album)
-            && !string.IsNullOrWhiteSpace(track.Album)
-            && !string.Equals(TextNormalizer.Normalize(album), TextNormalizer.Normalize(track.Album), StringComparison.Ordinal))
+            && track.AlbumNorm is { } own
+            && !string.Equals(TextNormalizer.Normalize(album), own, StringComparison.Ordinal))
         {
             return false;
         }
@@ -656,5 +659,13 @@ public static class HistoryMatcher
         IReadOnlyList<string> Paths,
         IReadOnlyList<string> VideoIds,
         string? VersionComment,
-        string? Album);
+        string? Album)
+    {
+        // Compared with every row of the export, so they are normalized once.
+        public string TitleNorm { get; } = TextNormalizer.Normalize(Title);
+
+        public HashSet<string> ArtistNorms { get; } = Artists.Select(TextNormalizer.Normalize).ToHashSet(StringComparer.Ordinal);
+
+        public string? AlbumNorm { get; } = string.IsNullOrWhiteSpace(Album) ? null : TextNormalizer.Normalize(Album);
+    }
 }

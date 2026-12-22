@@ -120,17 +120,21 @@ public sealed partial class YouTubeArtwork(OutboundHttpClientFactory clients, IL
         {
             logger.LogDebug("A picture of a result could not be loaded ({Error}).", ex.GetType().Name);
         }
-
-        lock (_gate)
+        finally
         {
-            _loading.Remove(key);
-            if (bytes is not null)
+            // Also after an error of another kind (the journal cannot be written, the work is put off): a picture that stays in the list of
+            // the loading ones would never be asked for again.
+            lock (_gate)
             {
-                _cache[key] = _order.AddFirst((key, bytes));
-                while (_order.Count > Capacity)
+                _loading.Remove(key);
+                if (bytes is not null)
                 {
-                    _cache.Remove(_order.Last!.Value.Key);
-                    _order.RemoveLast();
+                    _cache[key] = _order.AddFirst((key, bytes));
+                    while (_order.Count > Capacity)
+                    {
+                        _cache.Remove(_order.Last!.Value.Key);
+                        _order.RemoveLast();
+                    }
                 }
             }
         }

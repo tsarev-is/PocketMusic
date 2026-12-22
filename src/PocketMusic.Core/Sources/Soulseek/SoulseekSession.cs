@@ -41,6 +41,7 @@ public sealed class SoulseekSession : IDisposable
     private static readonly TimeSpan IdleTime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan OfferTime = TimeSpan.FromDays(7);
     private static readonly TimeSpan LoginTime = TimeSpan.FromSeconds(10);
+    private const int MaxReconnects = 5;
     private readonly LibraryDbWriter _writer;
     private readonly ISecretStore _secrets;
     private readonly OutboundBoundary _boundary;
@@ -69,7 +70,8 @@ public sealed class SoulseekSession : IDisposable
     private bool _listening;
     private bool _shareLogged;
     private readonly Lock _reconnectLock = new();
-    private DateTimeOffset? _reconnectAt;
+    // When the last attempt was and how long the next one waits, in monotonic time: a corrected clock of the phone must not stop the attempts.
+    private (long Since, TimeSpan Wait)? _reconnect;
     private int _reconnectAttempts;
     private volatile TaskCompletionSource<IReadOnlyCollection<string>> _phrases = NewPhrases();
 
@@ -388,21 +390,27 @@ public sealed class SoulseekSession : IDisposable
         throw new SoulseekTransferException(SoulseekProblem.ConnectionLost);
     }
 
+    // Null when the server did not answer several times in a row: a request does not wait for it then, but one made later asks once more.
     private TimeSpan? ReconnectDelay()
     {
         lock (_reconnectLock)
-            return _reconnectAttempts >= 5 ? null : (_reconnectAt - _clock.GetUtcNow()) ?? TimeSpan.Zero;
+        {
+            if (_reconnect is not { } reconnect)
+                return TimeSpan.Zero;
+            var left = reconnect.Wait - _clock.GetElapsedTime(reconnect.Since);
+            return left <= TimeSpan.Zero ? TimeSpan.Zero : _reconnectAttempts >= MaxReconnects ? null : left;
+        }
     }
 
     private bool ScheduleReconnect()
     {
         lock (_reconnectLock)
         {
-            if (_reconnectAt is null)
+            if (_reconnect is null)
                 return false;
-            _reconnectAttempts++;
-            _reconnectAt = _clock.GetUtcNow() + TimeSpan.FromSeconds(Math.Min(60, 2 * (1 << _reconnectAttempts)));
-            return _reconnectAttempts < 5;
+            _reconnectAttempts = Math.Min(_reconnectAttempts + 1, MaxReconnects);
+            _reconnect = (_clock.GetTimestamp(), TimeSpan.FromSeconds(Math.Min(60, 2 * (1 << _reconnectAttempts))));
+            return _reconnectAttempts < MaxReconnects;
         }
     }
 
@@ -410,7 +418,7 @@ public sealed class SoulseekSession : IDisposable
     {
         lock (_reconnectLock)
         {
-            _reconnectAt = null;
+            _reconnect = null;
             _reconnectAttempts = 0;
         }
     }
@@ -523,7 +531,7 @@ public sealed class SoulseekSession : IDisposable
                 lock (_reconnectLock)
                 {
                     _reconnectAttempts = 0;
-                    _reconnectAt = _clock.GetUtcNow() + TimeSpan.FromSeconds(2);
+                    _reconnect = (_clock.GetTimestamp(), TimeSpan.FromSeconds(2));
                 }
                 SetStatus(SoulseekAccountStatus.ConnectionLost);
                 // The other phone may come for the file at any time: nothing else would ask for the connection.

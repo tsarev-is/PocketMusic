@@ -121,6 +121,11 @@ public sealed record ExportTrack(string Artist, string Title, string? Album, lon
 public sealed record ExportPlaylist(string Name, IReadOnlyList<ExportTrack> Tracks)
 {
     public string? SourceId { get; init; }
+
+    /// <summary>
+    /// The name for the screen and for a new playlist. A list is recognised by <see cref="Name" />, which does not follow the language of the app.
+    /// </summary>
+    public string Shown { get; init; } = Name;
 }
 
 /// <summary>
@@ -167,7 +172,13 @@ public sealed record ExportListen(
     bool? Shuffle,
     string? VideoId,
     bool CountsAsFull,
-    long? DurationMs = null);
+    long? DurationMs = null)
+{
+    /// <summary>
+    /// The same date with the day and the month exchanged, when it can be read both ways. Earlier versions read some dates so.
+    /// </summary>
+    public DateTimeOffset? OtherAt { get; init; }
+}
 
 /// <summary>
 /// How far a parse has got.

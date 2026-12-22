@@ -8,22 +8,25 @@ using PocketMusic.Core.Platform;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Podcasts;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Metadata;
 
 namespace PocketMusic.Tests.Podcasts;
 
 internal sealed class PodcastRig : IAsyncDisposable
 {
     internal const string Link = "https://show.example/feed";
+    internal static readonly byte[] Picture = CoverFixtures.Image(16, format: SkiaSharp.SKEncodedImageFormat.Png);
     internal TempLibrary Library { get; }
     internal MemorySettings Settings { get; } = new();
     internal Acquisition.FakeBackgroundWork Work { get; } = new();
     internal ExternalServices Services { get; }
     internal OutboundJournal Journal { get; }
     internal PodcastStore Store { get; }
-    internal PodcastRefresh Refresh { get; }
+    internal PodcastRefresh Refresh { get; private set; }
     internal PodcastDownloads Downloads { get; }
     internal PodcastSearchClient Search { get; }
-    internal PodcastViewModel Model { get; }
+    internal PodcastViewModel Model { get; private set; }
+    internal FullPhone Files { get; } = new();
     internal EpisodeStream Stream { get; }
     internal Transport Http { get; } = new();
     private readonly HttpClient _client;
@@ -43,10 +46,23 @@ internal sealed class PodcastRig : IAsyncDisposable
         Stream = new EpisodeStream(boundary, Services, Journal, library.Log.For<EpisodeStream>());
         Search = new PodcastSearchClient(_client, Services, library.Time);
         Downloads = new PodcastDownloads(Store, _client, Services, settings, library.Log.For<PodcastDownloads>(), Work);
-        Refresh = new PodcastRefresh(Store, _client, Services, library.Time, Downloads, library.Log.For<PodcastRefresh>());
-        Model = new PodcastViewModel(Store, Refresh, Downloads, Search, new PodcastConsent(Services, library.Log.For<PodcastConsent>()),
-            library.Time, library.Log.For<PodcastViewModel>(), access: library.Storage, files: new LocalFileSystem());
+        Refresh = NewRefresh();
+        Model = NewModel();
     }
+
+    /// <summary>
+    /// Starts the app again: nothing but the library and the files is left of what was before.
+    /// </summary>
+    internal void Restart()
+    {
+        Refresh = NewRefresh();
+        Model = NewModel();
+    }
+
+    private PodcastRefresh NewRefresh() => new(Store, _client, Services, Library.Time, Downloads, Library.Log.For<PodcastRefresh>());
+
+    private PodcastViewModel NewModel() => new(Store, Refresh, Downloads, Search, new PodcastConsent(Services, Library.Log.For<PodcastConsent>()),
+        Library.Time, Library.Log.For<PodcastViewModel>(), access: Library.Storage, files: Files);
 
     internal static async Task<PodcastRig> CreateAsync(bool enabled = true, bool search = false)
     {
@@ -78,6 +94,50 @@ internal sealed class PodcastRig : IAsyncDisposable
         return response;
     }
 
+    /// <summary>
+    /// A file whose first byte still fits on the phone.
+    /// </summary>
+    internal sealed class FullFile(string path, FileMode mode, bool atTheEnd = false) : FileStream(path, mode, FileAccess.Write, FileShare.None, 1, true)
+    {
+        private bool _failed;
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            base.Write(buffer[..1]);
+            throw Full();
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await base.WriteAsync(atTheEnd ? buffer : buffer[..1], cancellationToken);
+            if (!atTheEnd)
+                throw Full();
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await base.DisposeAsync();
+            if (atTheEnd && !_failed)
+                throw Full();
+        }
+
+        private IOException Full()
+        {
+            _failed = true;
+            return new IOException("No space left on device", 28);
+        }
+    }
+
+    internal sealed class FullPhone : LocalFileSystem
+    {
+        internal bool IsFull { get; set; }
+
+        public override FileStream OpenWrite(string path, bool truncate = true) =>
+            IsFull ? new FullFile(path, FileMode.Create) : base.OpenWrite(path, truncate);
+
+        public override FileStream OpenNew(string path) => IsFull ? new FullFile(path, FileMode.CreateNew) : base.OpenNew(path);
+    }
+
     internal sealed class Transport : HttpMessageHandler
     {
         internal ConcurrentQueue<Uri> Calls { get; } = new();
@@ -93,7 +153,7 @@ internal sealed class PodcastRig : IAsyncDisposable
             return Handler?.Invoke(request, token) ?? Task.FromResult(uri.Host switch
             {
                 "itunes.apple.com" => Reply(Fixture("ITunesSearch/" + Results + ".json"), "application/json"),
-                "cover.example" => Reply([1, 2, 3], "image/png"),
+                "cover.example" => Reply(Picture, "image/png"),
                 "audio.example" => Reply("abcdef"u8.ToArray(), "audio/mpeg"),
                 _ => Reply(Feed(Items, Cover)),
             });

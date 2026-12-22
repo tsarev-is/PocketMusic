@@ -131,6 +131,68 @@ public sealed class RadioBrowserClientTests
     }
 
     [Test]
+    public async Task WhenTheKeptServersAreGone_TheListIsReadAgainAndTheNewOnesAreAsked()
+    {
+        await _services.InternetRadio.SetAsync(true);
+        var client = Client();
+        await client.SearchAsync(new("jazz", null, null), 0, default);
+        _transport.Failing.Add("de1.api.radio-browser.info");
+        _servers = ["de1.api.radio-browser.info", "at1.api.radio-browser.info"];
+        _library.Time.Advance(TimeSpan.FromHours(3));
+
+        var page = await client.SearchAsync(new("rock", null, null), 0, default);
+
+        Assert.That(page.Stations, Is.Not.Empty);
+        Assert.That(_transport.Requests.Select(r => r.Host), Is.EqualTo(new[]
+        {
+            "de1.api.radio-browser.info", "de1.api.radio-browser.info", "at1.api.radio-browser.info",
+        }), "a server that has just failed is not asked again");
+    }
+
+    [Test]
+    public async Task AListOfServersReadByAnotherRequest_IsAskedToo()
+    {
+        await _services.InternetRadio.SetAsync(true);
+        var client = Client();
+        await client.SearchAsync(new("jazz", null, null), 0, default);
+        _transport.Failing.Add("de1.api.radio-browser.info");
+        _servers = ["at1.api.radio-browser.info"];
+        _library.Time.Advance(TimeSpan.FromHours(3));
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var searched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _transport.Before = uri =>
+        {
+            if (uri.AbsolutePath != "/json/tags")
+                return Task.CompletedTask;
+            asked.TrySetResult();
+            return searched.Task;
+        };
+
+        var tags = client.TagsAsync(default);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That((await client.SearchAsync(new("rock", null, null), 0, default)).Stations, Is.Not.Empty);
+        searched.SetResult();
+
+        Assert.That(await tags, Is.Not.Empty);
+        Assert.That(_discoveries, Is.EqualTo(2), "the list the search has read serves both");
+    }
+
+    [Test]
+    public async Task AnAddressWithoutAPicture_IsNotAskedAgainAtEveryScroll()
+    {
+        await _services.InternetRadio.SetAsync(true);
+        var client = Client();
+        var logo = (await client.SearchAsync(new("jazz", null, null), 0, default)).Stations.First(s => s.FaviconUrl is not null).FaviconUrl!;
+        _transport.LogoStatus = HttpStatusCode.ServiceUnavailable;
+        Assert.That(await client.LogoAsync(logo, default), Is.Null);
+        _transport.LogoStatus = HttpStatusCode.NotFound;
+        Assert.That(await client.LogoAsync(logo, default), Is.Null, "a server in trouble is asked again");
+        _transport.LogoStatus = HttpStatusCode.OK;
+        Assert.That(await client.LogoAsync(logo, default), Is.Null);
+        Assert.That(_transport.Requests.Count(r => r.AbsoluteUri == logo), Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task TheServersAreKeptForADayAndTheListsForAWeek()
     {
         await _services.InternetRadio.SetAsync(true);
@@ -298,7 +360,12 @@ public sealed class RadioBrowserClientTests
 
         public string SearchFixture { get; set; } = "stations-jazz-ru.json";
 
+        public HttpStatusCode LogoStatus { get; set; } = HttpStatusCode.OK;
+
         public TaskCompletionSource? Hold { get; set; }
+
+        // What the request of an address waits for before it is answered.
+        public Func<Uri, Task>? Before { get; set; }
 
         // The headers of the answer arrive, its body does not.
         public TaskCompletionSource? HoldBody { get; set; }
@@ -314,6 +381,8 @@ public sealed class RadioBrowserClientTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
             }
 
+            if (Before is { } before)
+                await before(uri);
             if (Throwing.Contains(uri.Host))
                 throw new HttpRequestException("Connection refused");
             if (Failing.Contains(uri.Host) || FailingPaths.Contains(uri.AbsolutePath))
@@ -324,7 +393,7 @@ public sealed class RadioBrowserClientTests
             {
                 var picture = new ByteArrayContent(Picture);
                 picture.Headers.ContentType = new("image/png");
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = picture };
+                return new HttpResponseMessage(LogoStatus) { Content = picture };
             }
 
             var file = uri.AbsolutePath switch

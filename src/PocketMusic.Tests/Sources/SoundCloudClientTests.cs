@@ -441,6 +441,50 @@ public sealed class SoundCloudClientTests
     }
 
     [Test]
+    public void ACancelledRequest_DoesNotKeepItsSlotFromTheNextOnes()
+    {
+        var clock = new FakeTimeProvider();
+        var pacer = new SoundCloudPacer(clock, TimeSpan.FromMilliseconds(500));
+        using var search = new CancellationTokenSource();
+        _ = pacer.WaitAsync(SoundCloudClient.ApiHost, search.Token);
+        var given = Enumerable.Range(0, 5).Select(_ => pacer.WaitAsync(SoundCloudClient.ApiHost, search.Token)).ToList();
+
+        search.Cancel();
+        var next = pacer.WaitAsync(SoundCloudClient.ApiHost, CancellationToken.None);
+        var after = pacer.WaitAsync(SoundCloudClient.ApiHost, CancellationToken.None);
+
+        Assert.That(given.Select(t => t.IsCanceled), Has.All.True);
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.That(next.IsCompletedSuccessfully, Is.True, "the five of the search before it are gone");
+        Assert.That(after.IsCompleted, Is.False, "the requests that go still keep apart");
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.That(after.IsCompletedSuccessfully, Is.True);
+    }
+
+    [Test]
+    public void AClockSetBack_DoesNotStopTheRequests()
+    {
+        var clock = new SetBackClock();
+        var pacer = new SoundCloudPacer(clock, TimeSpan.FromMilliseconds(500));
+        _ = pacer.WaitAsync(SoundCloudClient.ApiHost, CancellationToken.None);
+
+        clock.Back = TimeSpan.FromDays(1);
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+
+        Assert.That(pacer.WaitAsync(SoundCloudClient.ApiHost, CancellationToken.None).IsCompletedSuccessfully, Is.True);
+    }
+
+    // A clock whose time of the day is corrected while its monotonic time goes on.
+    private sealed class SetBackClock : FakeTimeProvider
+    {
+        public TimeSpan Back { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() - Back;
+
+        public override long GetTimestamp() => base.GetUtcNow().Ticks;
+    }
+
+    [Test]
     public void TheTuningOfTheApp_IsTheOneOfTheDesign()
     {
         var tuning = SoundCloudTuning.Default;

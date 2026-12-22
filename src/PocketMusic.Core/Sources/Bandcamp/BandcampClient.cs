@@ -21,7 +21,8 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
     private const int KnownTrackDetails = 3;
     private static readonly TimeSpan Spacing = TimeSpan.FromMilliseconds(200);
     private readonly object _pacing = new();
-    private DateTimeOffset _nextRequest;
+    // The least wait, counted on the monotonic clock from the moment it was set: a corrected clock of the phone must not stop the requests.
+    private (long Set, TimeSpan Wait) _pause;
     private SourceFailure? _failure;
     private bool _hasOutcome;
     private readonly HttpClient _http = factory.CreateClient();
@@ -349,11 +350,12 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
     {
         lock (_pacing)
         {
-            var postponed = clock.GetUtcNow() + delay;
-            if (postponed > _nextRequest)
-                _nextRequest = postponed;
+            if (delay > PauseLeft())
+                _pause = (clock.GetTimestamp(), delay);
         }
     }
+
+    private TimeSpan PauseLeft() => _pause.Wait - clock.GetElapsedTime(_pause.Set);
 
     private async Task PaceAsync(CancellationToken token)
     {
@@ -362,11 +364,10 @@ public sealed class BandcampClient(OutboundHttpClientFactory factory, ExternalSe
             TimeSpan wait;
             lock (_pacing)
             {
-                var now = clock.GetUtcNow();
-                wait = _nextRequest - now;
+                wait = PauseLeft();
                 if (wait <= TimeSpan.Zero)
                 {
-                    _nextRequest = now + Spacing;
+                    _pause = (clock.GetTimestamp(), Spacing);
                     return;
                 }
             }

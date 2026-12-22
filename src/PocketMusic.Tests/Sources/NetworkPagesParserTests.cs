@@ -26,6 +26,41 @@ public sealed class NetworkPagesParserTests
     }
 
     [Test]
+    public void AlbumPage_WhoseNamesLookLikeNumbersKeepsItsYearAndItsDurations()
+    {
+        using var document = JsonDocument.Parse("""
+            {"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"1989"}]},
+              "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"2014"}]}},
+             "musicShelfRenderer":{"contents":[
+              {"musicResponsiveListItemRenderer":{
+                "flexColumns":[{"text":{"runs":[{"text":"4:44","navigationEndpoint":{"videoId":"jNY_wLukVW0"}}]}}],
+                "fixedColumns":[{"text":{"runs":[{"text":"3:58"}]}}]}},
+              {"musicResponsiveListItemRenderer":{
+                "flexColumns":[{"text":{"runs":[{"text":"Removed"}]}}],
+                "fixedColumns":[{"text":{"runs":[{"text":"2:01"}]}}]}}]}}
+            """);
+
+        var edition = YouTubeAlbums.Parse(document.RootElement);
+
+        Assert.That((edition.Title, edition.Year), Is.EqualTo(("1989", (int?)2014)));
+        Assert.That(edition.Tracks, Is.EqualTo(new[] { new EditionTrack("jNY_wLukVW0", 238_000, "4:44"), new EditionTrack(null, 121_000, "Removed") }),
+            "the second track cannot be played: it has no video");
+    }
+
+    [TestCase("", null)]
+    [TestCase(""",{"text":{"runs":[{"text":"3:58"}]}}""", 238_000)]
+    public void AlbumPage_NeverReadsTheLengthFromTheTitle(string second, long? expected)
+    {
+        using var document = JsonDocument.Parse("""
+            {"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"4:44"}]}},
+             "musicShelfRenderer":{"contents":[
+              {"musicResponsiveListItemRenderer":{"flexColumns":[{"text":{"runs":[{"text":"4:44"}]}}SECOND]}}]}}
+            """.Replace("SECOND", second));
+
+        Assert.That(YouTubeAlbums.Parse(document.RootElement).Tracks, Is.EqualTo(new[] { new EditionTrack(null, expected, "4:44") }));
+    }
+
+    [Test]
     public void StreamAnswer_IsAnHttpsAddressWithoutCookies()
     {
         var copy = ResultNormalizer.Normalize(new RawResult(RawKind.Track, "YouTubeMusic", "9RfVp-GhKfs", "Creep", ["Radiohead"], "Pablo Honey", 239_000, 1.0));

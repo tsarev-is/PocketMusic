@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Background;
 using PocketMusic.Core.Metadata;
+using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
@@ -123,7 +124,7 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
             response.EnsureSuccessStatusCode();
             var feed = parsed ?? throw new InvalidDataException();
             var url = request.Options.TryGetValue(OutboundHttpClientFactory.PermanentFeed, out var permanent) ? permanent : address;
-            var show = await store.SaveAsync(old, url, feed, response.Headers.ETag?.ToString(),
+            var show = await store.SaveAsync(old, address, url, feed, response.Headers.ETag?.ToString(),
                 response.Content.Headers.LastModified?.ToString("R"), stop.Token).ConfigureAwait(false);
             if (feed.Image is { } image && NeedsCover(old, show, image))
                 await CoverAsync(show, image, intent.ForPodcastCover(image), stop.Token).ConfigureAwait(false);
@@ -150,6 +151,10 @@ public sealed class PodcastRefresh(PodcastStore store, HttpClient client, Extern
             if (!response.IsSuccessStatusCode)
                 return;
             var bytes = await PodcastHttp.BytesAsync(response.Content, 4 * 1024 * 1024, token).ConfigureAwait(false);
+            // The sign-in page of a public network, an error of the server and a damaged picture can come with success and the type of a picture
+            // too: kept as the cover, they would never be asked again.
+            if (CoverImageFacts.Read(bytes, 1, requireSquare: false) is null)
+                return;
             var path = store.Cover(id);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + "." + Guid.NewGuid().ToString("N");

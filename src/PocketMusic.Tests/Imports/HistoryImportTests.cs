@@ -347,6 +347,181 @@ public sealed class HistoryParseTests
     }
 
     [Test]
+    public async Task ListsSavedByAnotherProgram_AreReadAsTheyAre()
+    {
+        await using var library = await HistoryLibrary.Create();
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        async Task<ParsedExport> Read(string name, Encoding encoding, string text) => await library.Service.ReadAsync(
+            library.Bytes(name, [.. encoding.GetPreamble(), .. encoding.GetBytes(text)]), null, null, CancellationToken.None);
+
+        var ansi = await Read("ansi.txt", Encoding.GetEncoding(1251), "Пётр — Песня\n");
+        var wide = await Read("wide.csv", Encoding.Unicode, "artist\ttitle\nKept\tSong\n");
+        var list = await Read("wide.m3u", Encoding.BigEndianUnicode, "#EXTM3U\n#EXTINF:-1,Kept - Song\nsong.mp3\n");
+        var json = await Read("StreamingHistory_music_0.json", new UTF8Encoding(true),
+            """[{"endTime":"2024-01-02 03:04","artistName":"Kept","trackName":"Song","msPlayed":180000}]""");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ansi.Playlists.Single().Tracks.Single().Artist, Is.EqualTo("Пётр"));
+            Assert.That(wide.NeedsColumnChoice, Is.False, "the byte order mark is no part of the first header");
+            Assert.That(wide.Playlists.Single().Tracks.Single().Title, Is.EqualTo("Song"));
+            Assert.That(list.Playlists.Single().Tracks.Single(), Is.EqualTo(new ExportTrack("Kept", "Song", null, null, null, "song.mp3")),
+                "neither the first line is a track nor minus one second a length");
+            Assert.That(json.Problem, Is.EqualTo(ExportProblem.None));
+            Assert.That(json.Listens, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task Csv_KeepsRowsAfterAStrayQuote_LongDurationsAndDaysBeforeMonths()
+    {
+        await using var library = await HistoryLibrary.Create();
+        async Task<ParsedExport> Read(string name, string text) =>
+            await library.Service.ReadAsync(library.File(name, text), null, null, CancellationToken.None);
+
+        var quoted = await Read("quotes.csv", "artist,title,duration\nKept,Intro 12\" Mix,1:02:03\nKept,\"One, \"\"Two\"\"\",3:05\nKept,Last,61\n");
+        var dated = await Read("dates.csv", "№;Исполнитель трека;Название;Дата\n1;Kept;Song;05.06.2023 14:30\n2;Kept;Song;31.12.2023\n");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(quoted.Playlists.Single().Tracks.Select(track => (track.Title, track.DurationMs)), Is.EqualTo(new (string, long?)[]
+            {
+                ("Intro 12\" Mix", 3_723_000), ("One, \"Two\"", 185_000), ("Last", 61_000),
+            }));
+            Assert.That(dated.Listens.Select(listen => (listen.Artist, listen.At)), Is.EqualTo(new[]
+            {
+                ("Kept", new DateTimeOffset(2023, 6, 5, 14, 30, 0, TimeSpan.Zero)), ("Kept", new DateTimeOffset(2023, 12, 31, 0, 0, 0, TimeSpan.Zero)),
+            }));
+        });
+    }
+
+    // A number above twelve is a day, and it tells the order of every date of its file.
+    [TestCase("05.06.2023;07.08.2023", 6, 5, 8, 7)]
+    [TestCase("05.06.2023;12.31.2023", 5, 6, 12, 31)]
+    [TestCase("05/06/2023;07/08/2023", 5, 6, 7, 8)]
+    [TestCase("05/06/2023 14:30;31/12/2023 1:05 PM", 6, 5, 12, 31)]
+    [TestCase("05-06-2023;31-12-2023", 6, 5, 12, 31)]
+    [TestCase("2023-06-05;2023-12-31", 6, 5, 12, 31)]
+    public async Task Csv_ReadsTheOrderOfDayAndMonthFromTheWholeFile(string dates, int firstMonth, int firstDay, int secondMonth, int secondDay)
+    {
+        await using var library = await HistoryLibrary.Create();
+        var rows = string.Concat(dates.Split(';').Select(date => $"Kept,Song,{date}\n"));
+
+        var read = await library.Service.ReadAsync(library.File("dates.csv", "artist,title,date\n" + rows), null, null, default);
+
+        Assert.That(read.Listens.Select(listen => (listen.At.Month, listen.At.Day)), Is.EqualTo(new[] { (firstMonth, firstDay), (secondMonth, secondDay) }));
+    }
+
+    [Test]
+    public async Task ADateThatDoesNotExist_TellsNothingAboutTheOthers()
+    {
+        await using var library = await HistoryLibrary.Create();
+
+        var read = await library.Service.ReadAsync(library.File("dates.csv", "artist,title,date\nKept,Song,05/06/2023\nKept,Song,31/02/2023\n"), null, null, default);
+
+        Assert.That(read.Listens.Select(listen => (listen.At.Month, listen.At.Day)), Is.EqualTo(new[] { (5, 6) }));
+        Assert.That(read.UnrecognizedLines, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ADateInOtherDigits_IsALineThatIsNotRead()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var path = library.File("digits.csv", "who,what,then\nKept,Song,٠٥/٠٦/٢٠٢٣\nKept,Song,2023-06-05\n");
+
+        var read = await library.Service.ReadAsync(path, new CsvColumnChoice(0, 1, null, 2), null, default);
+
+        Assert.That((read.Listens.Count, read.UnrecognizedLines), Is.EqualTo((1, 1)));
+    }
+
+    [Test]
+    public async Task AJsonHistoryWithDottedDates_IsReadAsBeforeAndNotAddedTwice()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.SeedAsync(1, "Kept", "Song", duration: 180_000);
+        async Task<ImportPlan> Plan(string name, string end) => await library.Service.PlanAsync(await library.Service.ReadAsync(library.File(name,
+            $$"""[{"endTime":"{{end}}","artistName":"Kept","trackName":"Song","msPlayed":180000}]"""), null, null, default));
+        // What an earlier version made of 05.06.2023 14:30.
+        await library.Service.ApplyAsync(await Plan("StreamingHistory0.json", "2023-05-06 14:30"), ImportSwitches.Default);
+
+        var again = await Plan("StreamingHistory1.json", "05.06.2023 14:30");
+
+        Assert.That(again.Numbers().AlreadyListens, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AListenKeptWithTheMonthFirst_IsNotAddedAgain()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.SeedAsync(1, "Kept", "Song", duration: 180_000);
+        async Task<ImportPlan> Plan(string name, string rows) => await library.Service.PlanAsync(
+            await library.Service.ReadAsync(library.File(name, "artist,title,date\n" + rows), null, null, default));
+        long Listens() => library.Database.Read(connection => connection.Scalar<long>("SELECT count(*) FROM history_listen"));
+        // What an earlier version made of 05.06.2023 14:30.
+        await library.Service.ApplyAsync(await Plan("old.csv", "Kept,Song,2023-05-06 14:30\n"), ImportSwitches.Default);
+
+        var same = await Plan("same.csv", "Kept,Song,05.06.2023 14:30\n");
+        Assert.That(same.Numbers().AlreadyListens, Is.EqualTo(1));
+        await library.Service.ApplyAsync(same, ImportSwitches.Default);
+        Assert.That(Listens(), Is.EqualTo(1));
+
+        var both = await Plan("both.csv", "Kept,Song,05.06.2023 14:30\nKept,Song,06.05.2023 14:30\n");
+        Assert.That(both.Numbers().AlreadyListens, Is.EqualTo(1));
+        await library.Service.ApplyAsync(both, ImportSwitches.Default);
+        Assert.That(Listens(), Is.EqualTo(2), "the file has a listen of its own on each of the two days");
+    }
+
+    [Test]
+    public void ALongCellFullOfQuotesIsReadOnce()
+    {
+        var text = "artist,title\nKept," + string.Concat(Enumerable.Repeat("a\"", 20_000)) + "\n";
+        var before = GC.GetAllocatedBytesForCurrentThread();
+
+        var rows = ListParsers.ReadRows(text);
+
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(5_000_000));
+        Assert.That(rows[1][1], Has.Length.EqualTo(40_000));
+    }
+
+    [TestCase(1, MatchBand.Found)]
+    [TestCase(2, MatchBand.Review)]
+    public async Task AShortNameInALargeLibrary_IsFoundAndAskedAboutWhenItIsThereTwice(int copies, MatchBand band)
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.Writer.ExecuteAsync(connection =>
+        {
+            for (var i = 1; i <= copies; i++)
+                HistoryLibrary.Seed(connection, i, "U2", "Go", duration: 180_000);
+            for (var i = 10; i <= 520; i++)
+                HistoryLibrary.Seed(connection, i, "Artist " + i, "Other " + i);
+        });
+        var export = new ParsedExport(ExportKind.Text, ExportProblem.None)
+        {
+            Playlists = [new ExportPlaylist("L", [new ExportTrack("U2", "Go", null, null, null, null)])],
+        };
+
+        Assert.That((await library.Service.PlanAsync(export)).Pairs.Single().Band, Is.EqualTo(band));
+    }
+
+    [Test]
+    public async Task LargeListenFile_EstimatesItsRowsByWhatIsReadAlready()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var row = """{"endTime":"2010-01-01 00:00","artistName":"A","trackName":"T","msPlayed":1}""";
+        var path = library.File("many.json", "[" + string.Join(',', Enumerable.Repeat(row, 5_000)) + "]");
+        var estimates = new List<long>();
+
+        await library.Service.ReadAsync(path, null, new Reports(report => estimates.Add(report.EstimatedTotal)), CancellationToken.None);
+
+        Assert.That(estimates, Has.Count.GreaterThan(2).And.All.InRange(4_900, 5_100));
+    }
+
+    private sealed class Reports(Action<ParseProgress> report) : IProgress<ParseProgress>
+    {
+        public void Report(ParseProgress value) => report(value);
+    }
+
+    [Test]
     public async Task LargeListenFile_DoesNotReportEveryRow()
     {
         await using var library = await HistoryLibrary.Create();
@@ -429,6 +604,40 @@ public sealed class HistoryMatchTests
     }
 
     [Test]
+    public async Task ARowOfAList_FindsTheFileInItsFolder_AndNotItsNamesakeInAnother()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.SeedAsync(1, "One", "First", path: "/music/One/01.mp3");
+        await library.SeedAsync(2, "Two", "Second", path: "/music/Two/01.mp3");
+        var export = new ParsedExport(ExportKind.M3u, ExportProblem.None)
+        {
+            Playlists = [new ExportPlaylist("L", [new ExportTrack("", "", null, null, null, @"Two\01.mp3"), new ExportTrack("", "", null, null, null, "wo/01.mp3")])],
+        };
+
+        var plan = await library.Service.PlanAsync(export);
+
+        Assert.That(plan.Pairs.Select(pair => pair.TrackId), Is.EqualTo(new long?[] { 2, null }));
+    }
+
+    [Test]
+    public async Task ARejectedTrack_LeavesTheOtherOneOfTheSameName()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.SeedAsync(1, "Alpha", "Same", duration: 180_000);
+        await library.SeedAsync(2, "Alpha", "Same", duration: 180_000);
+        await library.Writer.ExecuteAsync(connection => connection.Execute("INSERT INTO history_choice(pair_key, track_id, accepted) VALUES (@key, 1, 0)",
+            ("@key", HistoryMatcher.Key("Alpha", "Same", null))));
+        var export = new ParsedExport(ExportKind.Text, ExportProblem.None)
+        {
+            Playlists = [new ExportPlaylist("L", [new ExportTrack("Alpha", "Same", null, null, null, null)])],
+        };
+
+        var pair = (await library.Service.PlanAsync(export)).Pairs.Single();
+
+        Assert.That((pair.Band, pair.TrackId), Is.EqualTo((MatchBand.Found, (long?)2)));
+    }
+
+    [Test]
     public async Task Duration_PrefersTheCandidateWhoseLengthAgrees()
     {
         await using var library = await HistoryLibrary.Create();
@@ -452,6 +661,74 @@ public sealed class HistoryMatchTests
 
 public sealed class HistoryApplyTests
 {
+    [Test]
+    public async Task SavedTracksAlone_AreNotCalledImportedAlready()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await library.SeedAsync(1, "Kept", "Loved");
+        var path = library.File("YourLibrary.json", """{"tracks":[{"artist":"Kept","album":"Album","track":"Loved"}]}""");
+
+        var plan = await library.Service.PlanAsync(await library.Service.ReadAsync(path, null, null, default));
+
+        Assert.That(plan.Numbers().EverythingAlready, Is.False);
+        Assert.That((await library.Service.ApplyAsync(plan, ImportSwitches.Default)).Hearts, Is.EqualTo(1));
+        Assert.That((await library.Service.PlanAsync(plan.Export)).Numbers().EverythingAlready, Is.True, "the same file is known by its contents");
+    }
+
+    [Test]
+    public async Task ACancelledImport_IsMarkedAsInterrupted()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var plan = await library.Service.PlanAsync(await library.Service.ReadAsync(library.File("list.txt", "Kept - Song\n"), null, null, default));
+        using var cancel = new CancellationTokenSource();
+        library.Service.FaultDuringApply = _ =>
+        {
+            cancel.Cancel();
+            cancel.Token.ThrowIfCancellationRequested();
+        };
+
+        var result = await library.Service.ApplyAsync(plan, ImportSwitches.Default, cancel.Token);
+
+        Assert.That(result.Interrupted, Is.True);
+        Assert.That(await library.Service.HasInterruptedAsync(), Is.True);
+    }
+
+    [Test]
+    public async Task AnImportThatIsSavedIsReportedSoWhateverHappensAfterwards()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await using var broken = await HistoryLibrary.Create();
+        await broken.Writer.ExecuteAsync(connection => connection.Execute("DROP TABLE feedback"));
+        using var favorites = new PocketMusic.Core.Library.Favorites.FavoritesService(broken.Writer, new(new(broken.Writer), TimeProvider.System),
+            new PocketMusic.Core.Library.LibraryEvents());
+        var service = new HistoryImportService(library.Database, library.Writer, library.Network, new TestLog().For<HistoryImportService>(),
+            library.Wishlist, favorites);
+        var plan = await service.PlanAsync(await service.ReadAsync(library.File("list.txt", "Kept - Song\n"), null, null, default));
+        using var cancel = new CancellationTokenSource();
+        // The last moment before the commit: the transaction does not stop any more.
+        service.FaultDuringApply = _ => cancel.Cancel();
+
+        var result = await service.ApplyAsync(plan, ImportSwitches.Default, cancel.Token);
+
+        Assert.That((result.Interrupted, result.Playlists), Is.EqualTo((false, 1)));
+        Assert.That((await service.ListPastAsync()).Single().Id, Is.EqualTo(result.Id));
+        await service.DeleteAsync(result.Id);
+        Assert.That(await service.ListPastAsync(), Is.Empty);
+    }
+
+    [Test]
+    public async Task AnImportThatCannotBegin_IsAnInterruptedOne()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var plan = await library.Service.PlanAsync(await library.Service.ReadAsync(library.File("list.txt", "Kept - Song\n"), null, null, default));
+        await library.Writer.ExecuteAsync(connection => connection.Execute(
+            "CREATE TRIGGER no_imports BEFORE INSERT ON history_import BEGIN SELECT RAISE(ABORT, 'no'); END"));
+
+        var result = await library.Service.ApplyAsync(plan, ImportSwitches.Default);
+
+        Assert.That(result, Is.EqualTo(new ApplyResult(0, false, true)));
+    }
+
     [TestCase("list.csv", "artist,title,duration\nAlpha,Signal,3:00\nNobody,Lost,120\n")]
     [TestCase("list.m3u", "#EXTM3U\n#EXTINF:180,Alpha - Signal\nother.mp3\n#EXTINF:120,Nobody - Lost\nlost.mp3\n")]
     public async Task MissingAndRejectedWishesKeepExportedDurations(string name, string contents)

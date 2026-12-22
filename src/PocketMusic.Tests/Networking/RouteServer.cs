@@ -97,6 +97,11 @@ internal sealed class RouteServer : IDisposable
     public Func<RouteRequest, (int Status, string Body)> Answer { get; set; } = request => (200, request.Host);
 
     /// <summary>
+    /// What an answer waits for after its request has been read.
+    /// </summary>
+    public Task Held { get; set; } = Task.CompletedTask;
+
+    /// <summary>
     /// Whether a connection stays open for further requests.
     /// </summary>
     public bool KeepAlive { get; set; }
@@ -188,6 +193,7 @@ internal sealed class RouteServer : IDisposable
         var request = new RouteRequest(address, shown, headers["Host"].Replace(":" + Port, "", StringComparison.Ordinal), line,
             headers.GetValueOrDefault("Range"), new string(body));
         Requests.Enqueue(request);
+        await Held.WaitAsync(_stop.Token);
         var (status, text) = Answer(request);
         if (status == 0)
             return false;

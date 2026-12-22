@@ -100,6 +100,19 @@
   <data name="Imports.WishlistYouTubeMusic" xml:space="preserve"><value>Импорт из YouTube Music</value></data>
   <data name="Imports.WishlistSpotify" xml:space="preserve"><value>Импорт из Spotify</value></data>
   <data name="Imports.WishlistList" xml:space="preserve"><value>Импорт списка</value></data>
+  <data name="Imports.LikedVideos" xml:space="preserve"><value>Понравившиеся</value></data>
+  <data name="Imports.VkUnknownPage" xml:space="preserve"><value>неизвестная страница</value></data>
+  <data name="Imports.VkNoName" xml:space="preserve"><value>нет исполнителя или названия</value></data>
+  <data name="Imports.VkBadRow" xml:space="preserve"><value>не удалось разобрать строку</value></data>
+  <data name="Imports.VkEntries" xml:space="preserve"><value>{0} · записей {1}</value></data>
+  <data name="Imports.VkJson" xml:space="preserve"><value>JSON · файлов в разделе музыки {0} · не открывались</value></data>
+  <data name="Imports.VkContents" xml:space="preserve"><value>оглавление</value></data>
+  <data name="Imports.VkPlaylist" xml:space="preserve"><value>плейлист</value></data>
+  <data name="Imports.VkTracks" xml:space="preserve"><value>аудиозаписи</value></data>
+  <data name="Imports.VkPage" xml:space="preserve"><value>{0} · {1} · {2} · строк {3}</value></data>
+  <data name="Imports.VkTotal" xml:space="preserve"><value>{0} · страниц {1} · строк {2}</value></data>
+  <data name="Imports.VkName" xml:space="preserve"><value>&lt;имя&gt;</value></data>
+  <data name="Imports.VkText" xml:space="preserve"><value>[текст {0}]</value></data>
   <data name="Library.Folders.Few" xml:space="preserve"><value>папки</value></data>
   <data name="Library.Folders.Many" xml:space="preserve"><value>папок</value></data>
   <data name="Car.Back15" xml:space="preserve"><value>Назад 15 с</value></data>

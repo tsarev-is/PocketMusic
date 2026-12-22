@@ -257,4 +257,73 @@ public sealed class PodcastViewTests
         scene.Wait(() => !rig.Model.Busy);
         Assert.That(await rig.Store.ShowsAsync(), Is.Empty);
     }
+
+    [AvaloniaTest]
+    public async Task ADownloadThatWaitsCanBeGivenUp()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        await rig.Downloads.EnqueueAsync(item);
+        using var scene = new PodcastScene(rig, new PodcastRef(item.PodcastId));
+
+        scene.Click(scene.All<Button>().Single(b => AutomationProperties.GetName(b) == "Действия · Эпизод 0"));
+        scene.Click((Button)scene.All<SettingsRow>().Single(r => r.Label == "Удалить загрузку").FocusTarget);
+        scene.Wait(() => !rig.Model.Busy);
+
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Pending, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task AnEpisodeWithoutADateHasNoneOnTheScreen()
+    {
+        await using var rig = await CreateAsync();
+        rig.Http.Handler = (_, _) => Task.FromResult(Reply(System.Text.Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(
+            System.Text.Encoding.UTF8.GetString(Feed()), "<pubDate>.*?</pubDate>", ""))));
+        await rig.Refresh.SubscribeAsync(Link);
+        using var scene = new PodcastScene(rig, new PodcastRef((await rig.Store.ShowsAsync()).Single().Id));
+        Assert.That(AutomationProperties.GetName(scene.Get<ItemRow>("PodcastEpisode").Surface), Does.Contain("Эпизод 0").And.Not.Contain("1970"));
+    }
+
+    [AvaloniaTest]
+    public async Task AnExportThatFailsKeepsTheFileSavedBefore()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        using var scene = new PodcastScene(rig, new PodcastsRef());
+        await rig.Model.ExportAsync();
+        await rig.Model.SubscribeAsync("https://second.example/feed");
+        Assert.That(rig.Model.Shows, Has.Count.EqualTo(2));
+        rig.Files.IsFull = true;
+        var folder = Path.Combine(rig.Library.CollectionRoot, "Playlists");
+        var foreign = Path.Combine(folder, ".podcasts.opml.tmp");
+        File.WriteAllText(foreign, "somebody else's");
+
+        await rig.Model.ExportAsync();
+
+        Assert.That(rig.Model.Message, Is.EqualTo(Resources.Strings.Podcasts_ExportFailed));
+        Assert.That(Directory.GetFiles(folder).Select(Path.GetFileName), Is.EquivalentTo(new[] { "podcasts.opml", ".podcasts.opml.tmp" }));
+        Assert.That(Opml.Read(File.ReadAllBytes(Path.Combine(folder, "podcasts.opml"))).Single().Feed.AbsoluteUri, Is.EqualTo(Link));
+
+        rig.Files.IsFull = false;
+        await rig.Model.ExportAsync();
+        Assert.That(Opml.Read(File.ReadAllBytes(Path.Combine(folder, "podcasts.opml"))), Has.Count.EqualTo(2));
+        Assert.That(File.ReadAllText(foreign), Is.EqualTo("somebody else's"));
+    }
+
+    [AvaloniaTest]
+    public async Task ExportWithoutSubscriptionsKeepsTheFileSavedBefore()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        using var scene = new PodcastScene(rig, new PodcastsRef());
+        await rig.Model.ExportAsync();
+        await rig.Model.RunAsync(_ => rig.Store.RemoveAsync(rig.Model.Shows.Single().Id), "");
+
+        await rig.Model.ExportAsync();
+
+        Assert.That(rig.Model.Message, Does.StartWith("Чтобы подписаться"));
+        var saved = File.ReadAllBytes(Path.Combine(rig.Library.CollectionRoot, "Playlists", "podcasts.opml"));
+        Assert.That(Opml.Read(saved).Single().Feed.AbsoluteUri, Is.EqualTo(Link));
+    }
 }

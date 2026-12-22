@@ -38,7 +38,7 @@ public sealed class TransferPlaylistPlan
     internal ExportPlaylist Export { get; }
     internal TransferPlaylists.Occurrence[] Occurrences { get; }
     public int Index { get; }
-    public string Title => Export.Name;
+    public string Title => Export.Shown;
     public int ExportTrackCount => Occurrences.Length;
     public bool WasRemoved => Binding is long binding && _absent.Contains(binding);
     public bool IsNewOrRemoved => Binding is null or 0 || WasRemoved;

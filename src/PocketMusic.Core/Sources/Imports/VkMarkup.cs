@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Sources.Imports;
 
@@ -216,7 +217,7 @@ internal sealed class VkMarkup
             var time = Duration.Match(text);
             var length = time.Success ? time.Index : text.Length;
             if (length > 0)
-                element.Sample.Append($"[текст {length}]");
+                element.Sample.Append(CoreText.Format(CoreStrings.Imports_VkText, length));
             if (time.Success)
                 element.Sample.Append(time.Groups[1].Success ? "[h:mm:ss]" : "[m:ss]");
         }

@@ -256,7 +256,7 @@ public static class ExportReader
 
         if (extension.Equals(".txt", StringComparison.OrdinalIgnoreCase))
         {
-            var text = await ReadTextAsync(stream, preferCp1251: false, cancellationToken).ConfigureAwait(false);
+            var text = await ReadTextAsync(stream, preferCp1251: true, cancellationToken).ConfigureAwait(false);
             return ListParsers.ReadText(text, Path.GetFileNameWithoutExtension(name));
         }
 
@@ -454,12 +454,12 @@ internal static class ExportEncoding
 
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
         {
-            return Encoding.Unicode.GetString(bytes);
+            return Encoding.Unicode.GetString(bytes.AsSpan(2));
         }
 
         if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
         {
-            return Encoding.BigEndianUnicode.GetString(bytes);
+            return Encoding.BigEndianUnicode.GetString(bytes.AsSpan(2));
         }
 
         if (!preferCp1251 || IsUtf8(bytes))

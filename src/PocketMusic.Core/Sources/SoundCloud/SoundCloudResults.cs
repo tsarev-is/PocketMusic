@@ -190,6 +190,7 @@ public static partial class SoundCloudResults
 
     private static string Id(long id) => id.ToString(CultureInfo.InvariantCulture);
 
-    [GeneratedRegex(@"^(?<artist>[^-–—]{1,80}?)\s+[-–—]\s+(?<title>.+)$")]
+    // The first dash between spaces divides the title; one inside a word belongs to the name («Jay-Z - Title»).
+    [GeneratedRegex(@"^(?<artist>(?![-–—]).{1,80}?)\s+[-–—]\s+(?<title>.+)$")]
     private static partial Regex ArtistDashTitle();
 }

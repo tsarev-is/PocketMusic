@@ -95,7 +95,7 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
 
         var albumChoices = c.Query("""
             SELECT r.id,r.title,a.name,r.date,r.edition_note FROM release r JOIN artist a ON a.id=r.album_artist_id
-            WHERE EXISTS(SELECT 1 FROM track t WHERE t.release_id=r.id AND t.state='active')
+            WHERE EXISTS(SELECT 1 FROM track t WHERE t.release_id=r.id AND +t.state='active')
             """, r => (Key: AlbumKey(r.GetString(2), r.GetString(1)),
                 Choice: new TransferLocalChoice(r.GetInt64(0), string.Join(" · ", new[] { r.GetString(1), r.GetStringOrNull(3),
                     r.GetStringOrNull(4) }.Where(s => !string.IsNullOrWhiteSpace(s)))))).ToLookup(a => a.Key, a => a.Choice);
@@ -181,15 +181,17 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
         var batch = _session + "-" + Guid.NewGuid().ToString("N");
         var source = Source(plan.Export.Kind);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        await writer.ExecuteAsync(c => c.Execute("""
-            INSERT INTO transfer_batch(batch_key,source,file_hash,created_at,state) VALUES(@batch,@source,@hash,@now,'started')
-            """, ("@batch", batch), ("@source", source), ("@hash", plan.Export.FileHash), ("@now", now)), token).ConfigureAwait(false);
 
         TransferCounts? counts;
         try
         {
+            await writer.ExecuteAsync(c => c.Execute("""
+                INSERT INTO transfer_batch(batch_key,source,file_hash,created_at,state) VALUES(@batch,@source,@hash,@now,'started')
+                """, ("@batch", batch), ("@source", source), ("@hash", plan.Export.FileHash), ("@now", now)), token).ConfigureAwait(false);
+            // The writer does not get the token: it would report a cancelled transfer whose transaction still commits.
             counts = await writer.ExecuteAsync<TransferCounts?>(c =>
             {
+                token.ThrowIfCancellationRequested();
                 var written = Write(c, plan, selection, answers, pairs, batch, source, now);
                 BeforeCommit?.Invoke();
                 if (!selection.Playlists.Any(index => answers[index].HasBindingChange) &&
@@ -205,7 +207,7 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
                 c.Execute("UPDATE transfer_batch SET state='applied',counts_json=@counts WHERE batch_key=@batch",
                     ("@counts", JsonSerializer.Serialize(written, TransferJson.Default.TransferCounts)), ("@batch", batch));
                 return written;
-            }, token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -276,7 +278,7 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
             var before = tracks;
             if (playlist is null && (writeRows || selection.Playlists.Contains(list.Index)))
             {
-                playlist = TransferPlaylists.EnsurePlaylist(c, bindingId, null, export.Name, label, batch, now);
+                playlist = TransferPlaylists.EnsurePlaylist(c, bindingId, null, export.Shown, label, batch, now);
                 playlistCount++;
             }
             TransferPlaylists.Remember(bindings, binding, bindingId, playlist, export.SourceId, alias, batch);
@@ -576,9 +578,17 @@ public sealed class AccountTransferService(LibraryDatabase database, LibraryDbWr
 
     private async Task NotifyAsync()
     {
-        wishlist.NotifyChanged();
-        playlists?.Notify();
-        if (favorites is not null)
-            await favorites.RefreshAsync().ConfigureAwait(false);
+        try
+        {
+            wishlist.NotifyChanged();
+            playlists?.Notify();
+            if (favorites is not null)
+                await favorites.RefreshAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            // The change itself is saved: a screen that is late must not turn it into a failure.
+            logger.LogWarning(exception, "The screens could not be told about an account transfer.");
+        }
     }
 }

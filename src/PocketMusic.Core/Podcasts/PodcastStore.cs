@@ -36,6 +36,26 @@ public sealed class PodcastStore(LibraryDbWriter writer, TimeProvider time, stri
             r.GetInt32(11), r.GetStringOrNull(12), r.GetBoolean(13))), token).ConfigureAwait(false);
     }
 
+    // The key in app_state of the address a feed was asked for by before it moved; the value is the address it is saved under.
+    private const string MovedKey = "podcast.moved:";
+
+    /// <summary>
+    /// Reads the earlier addresses of the feeds that have moved: a search still finds a podcast by them.
+    /// </summary>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The addresses the feeds are saved under, by the earlier ones.
+    /// </returns>
+    public async Task<Dictionary<Uri, Uri>> MovedAsync(CancellationToken token = default)
+    {
+        await writer.Ready.WaitAsync(token).ConfigureAwait(false);
+        return await writer.Database.ReadAsync(c => c.Query("SELECT substr(key,length(@moved)+1),value FROM app_state WHERE key GLOB @moved||'*'",
+            r => (From: new Uri(r.GetString(0)), To: new Uri(r.GetString(1))), ("@moved", MovedKey)).ToDictionary(row => row.From, row => row.To), token)
+            .ConfigureAwait(false);
+    }
+
     private const string Select = """
         SELECT e.id,p.id,p.title,e.title,e.published_at,coalesce(e.measured_ms,e.duration_ms),e.enclosure_url,e.mime,e.size,
             coalesce(g.position_ms,0),coalesce(g.played,0),p.speed,CASE WHEN d.state='done' THEN d.path END,
@@ -103,7 +123,12 @@ public sealed class PodcastStore(LibraryDbWriter writer, TimeProvider time, stri
 
     public async Task RemoveAsync(long id)
     {
-        await writer.ExecuteAsync(c => c.Execute("DELETE FROM podcast WHERE id=@id", ("@id", id))).ConfigureAwait(false);
+        await writer.ExecuteAsync(c =>
+        {
+            c.Execute("DELETE FROM app_state WHERE key GLOB @moved||'*' AND value=(SELECT feed_url FROM podcast WHERE id=@id)",
+                ("@moved", MovedKey), ("@id", id));
+            c.Execute("DELETE FROM podcast WHERE id=@id", ("@id", id));
+        }).ConfigureAwait(false);
         Removed?.Invoke(id);
         var path = Path.Combine(directory, id.ToString());
         if (Directory.Exists(path))
@@ -139,7 +164,7 @@ public sealed class PodcastStore(LibraryDbWriter writer, TimeProvider time, stri
     internal Task CoverLoadedAsync(long id, Uri image) => writer.ExecuteAsync(c =>
         c.Execute("UPDATE podcast SET loaded_image_url=@url WHERE id=@id", ("@id", id), ("@url", image.AbsoluteUri)));
 
-    internal Task<long> SaveAsync(Podcast? old, Uri address, PodcastFeed feed, string? etag,
+    internal Task<long> SaveAsync(Podcast? old, Uri asked, Uri address, PodcastFeed feed, string? etag,
         string? modified, CancellationToken token) => writer.ExecuteAsync(c =>
     {
         // A feed response can arrive after the owner removed or redirected the subscription.
@@ -157,6 +182,14 @@ public sealed class PodcastStore(LibraryDbWriter writer, TimeProvider time, stri
                 image_url=@image,etag=@etag,last_modified=@modified,refreshed_at=@now,attempted_at=@now,last_failed=0,failures=0 RETURNING id
             """, ("@id", old?.Id), ("@address", address.AbsoluteUri), ("@title", feed.Title), ("@author", feed.Author),
             ("@description", feed.Description), ("@image", feed.Image?.AbsoluteUri), ("@etag", etag), ("@modified", modified), ("@now", Now));
+        if (asked != address)
+        {
+            c.Execute("UPDATE app_state SET value=@address WHERE key GLOB @moved||'*' AND value=@asked",
+                ("@moved", MovedKey), ("@asked", asked.AbsoluteUri), ("@address", address.AbsoluteUri));
+            c.Execute("INSERT OR REPLACE INTO app_state(key,value) VALUES(@moved||@asked,@address)",
+                ("@moved", MovedKey), ("@asked", asked.AbsoluteUri), ("@address", address.AbsoluteUri));
+        }
+
         var automatic = c.Scalar<bool>("SELECT auto_download FROM podcast WHERE id=@id", ("@id", id));
         foreach (var item in feed.Items)
         {
@@ -167,6 +200,8 @@ public sealed class PodcastStore(LibraryDbWriter writer, TimeProvider time, stri
                 VALUES(@key,@id,@guid,@title,@date,@duration,@audio,@mime,@size,@description,@season,@number,@explicit,@wanted)
                 ON CONFLICT(id) DO UPDATE SET title=@title,published_at=@date,duration_ms=@duration,enclosure_url=@audio,
                     mime=@mime,size=@size,description=@description,season=@season,episode=@number,explicit=@explicit
+                WHERE (title,published_at,duration_ms,enclosure_url,mime,size,description,season,episode,explicit)
+                    IS NOT (@title,@date,@duration,@audio,@mime,@size,@description,@season,@number,@explicit)
                 """, ("@key", key), ("@id", id), ("@guid", item.Guid), ("@title", item.Title), ("@date", item.Published),
                 ("@duration", item.Duration), ("@audio", item.Audio.AbsoluteUri), ("@mime", item.Mime), ("@size", item.Size),
                 ("@description", item.Description), ("@season", item.Season), ("@number", item.Number), ("@explicit", item.Explicit),

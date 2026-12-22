@@ -132,6 +132,8 @@ public sealed class RadioViewTests
         scene.Get<TextBox>("RadioSearch").Text = "jazz";
         scene.Settle();
         Assert.That(scene.Transport.Requests.Count(r => r.AbsolutePath == "/json/stations/search"), Is.Zero, "the search waits 400 ms after the last letter");
+        Assert.That((scene.Get<Control>("RadioLoading").IsVisible, scene.Get<Control>("RadioEmpty").IsVisible), Is.EqualTo((true, false)),
+            "nothing is said about the result before the catalog is asked");
         scene.Library.Time.Advance(RadioViewModel.TypingPause);
         ShellHarness.PumpUntil(() => hold.Task.IsCompleted);
         scene.Settle();
@@ -142,6 +144,124 @@ public sealed class RadioViewTests
         scene.Get<TextBox>("RadioSearch").Text = "";
         scene.Settle();
         Assert.That(scene.Get<Control>("RadioLoading").IsVisible, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task LettersTypedAtTheEndOfAPage_DoNotAskTheNextPageOfTheNewWord()
+    {
+        await using var scene = await Scene.CreateAsync();
+        scene.Transport.SearchFixture = "stations-jazz-ru-page1.json";
+        await scene.Model.SelectGenreAsync("jazz");
+        Assert.That(scene.Model.HasMore, Is.True);
+        scene.Transport.SearchFixture = "stations-jazz-ru.json";
+        scene.Transport.Requests.Clear();
+
+        scene.Model.SetQuery("rock");
+        await scene.Model.MoreAsync();
+        scene.Library.Time.Advance(RadioViewModel.TypingPause);
+        ShellHarness.PumpUntil(() => !scene.Model.IsLoading);
+
+        Assert.That(scene.Transport.Requests.Single(r => r.AbsolutePath == "/json/stations/search").Query, Does.Contain("name=rock").And.Contain("offset=0"));
+        Assert.That(scene.Model.Results, Has.Count.EqualTo(4));
+    }
+
+    [AvaloniaTest]
+    public async Task TurningTheRadioOnAgain_AnswersTheSearchThatIsStillInTheField()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await scene.Model.SelectGenreAsync("jazz");
+        await scene.Services.InternetRadio.SetAsync(false);
+        ShellHarness.PumpUntil(() => !scene.Model.IsOn);
+        Assert.That(scene.Model.Results, Is.Empty);
+
+        await scene.Services.InternetRadio.SetAsync(true);
+
+        ShellHarness.PumpUntil(() => scene.Model.Results.Count == 4);
+        Assert.That(scene.Model.Results, Has.Count.EqualTo(4));
+    }
+
+    [AvaloniaTest]
+    public async Task WhileThePageIsClosed_NothingIsSearchedAndTheNextOpeningAnswers([Values] bool typed)
+    {
+        await using var scene = await Scene.CreateAsync();
+        if (typed)
+            scene.Model.SetQuery("rock");
+        else
+            await scene.Model.SelectGenreAsync("jazz");
+        scene.Host.Page = new Border();
+        scene.Settle();
+        scene.Transport.Requests.Clear();
+
+        if (typed)
+        {
+            scene.Library.Time.Advance(RadioViewModel.TypingPause);
+            ShellHarness.PumpUntil(() => !scene.Model.IsLoading);
+        }
+        else
+        {
+            await scene.Services.InternetRadio.SetAsync(false);
+            ShellHarness.PumpUntil(() => !scene.Model.IsOn);
+            await scene.Services.InternetRadio.SetAsync(true);
+            ShellHarness.PumpUntil(() => scene.Model.IsOn);
+        }
+
+        scene.Settle();
+        Assert.That((scene.Model.IsLoading, scene.Model.Results.Count), Is.EqualTo((false, 0)));
+        Assert.That(scene.Transport.Requests.Where(r => r.AbsolutePath == "/json/stations/search"), Is.Empty);
+
+        scene.Host.Page = new RadioView(scene.Model);
+        ShellHarness.PumpUntil(() => scene.Model.Results.Count == 4);
+        Assert.That(scene.Model.Results, Has.Count.EqualTo(4));
+        Assert.That(scene.Transport.Requests.Count(r => r.AbsolutePath == "/json/stations/search"), Is.EqualTo(1));
+    }
+
+    [AvaloniaTest]
+    public async Task ClosingThePage_GivesUpWhatIsReadAndTheNextOpeningAsksItAgain([Values] bool nextPage)
+    {
+        await using var scene = await Scene.CreateAsync();
+        List<string> Searches() => scene.Transport.Requests.Where(r => r.AbsolutePath == "/json/stations/search").Select(r => r.Query).ToList();
+        if (nextPage)
+        {
+            scene.Transport.SearchFixture = "stations-jazz-ru-page-raw.json";
+            await scene.Model.SelectGenreAsync("jazz");
+        }
+
+        var shown = scene.Model.Results.Count;
+        scene.Transport.Requests.Clear();
+        var hold = scene.Transport.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reading = nextPage ? scene.Model.MoreAsync() : scene.Model.SelectGenreAsync("jazz");
+        await hold.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        scene.Host.Page = new Border();
+        scene.Settle();
+        ShellHarness.PumpUntil(() => reading.IsCompleted);
+
+        Assert.That(reading.IsCompleted, Is.True, "the request is given up");
+        Assert.That((scene.Model.IsLoading, scene.Model.IsCatalogUnavailable), Is.EqualTo((false, false)));
+        await scene.Model.MoreAsync();
+        var asked = Searches().Single();
+        Assert.That(asked, Does.Contain(nextPage ? "offset=50" : "offset=0"));
+
+        scene.Transport.Hold = null;
+        scene.Transport.SearchFixture = "stations-jazz-ru.json";
+        scene.Host.Page = new RadioView(scene.Model);
+        ShellHarness.PumpUntil(() => scene.Model.Results.Count > shown);
+        Assert.That(scene.Model.Results, Has.Count.GreaterThan(shown));
+        Assert.That(Searches(), Is.EqualTo(new[] { asked, asked }));
+    }
+
+    [AvaloniaTest]
+    public async Task APageThatLeavesAfterTheNextOneCame_DoesNotStopTheSearch()
+    {
+        await using var scene = await Scene.CreateAsync();
+
+        scene.Model.Open();
+        scene.Model.Close();
+        scene.Model.SetQuery("rock");
+        scene.Library.Time.Advance(RadioViewModel.TypingPause);
+
+        ShellHarness.PumpUntil(() => scene.Model.Results.Count == 4);
+        Assert.That(scene.Model.Results, Has.Count.EqualTo(4));
     }
 
     [AvaloniaTest]

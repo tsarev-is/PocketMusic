@@ -253,6 +253,19 @@ public sealed class SoundCloudOfficialityTests
         Assert.That(SoundCloudOfficiality.Label(reupload.Officiality), Is.EqualTo("reupload"));
     }
 
+    [TestCase("Jay-Z - 99 Problems", "Jay-Z", "99 Problems")]
+    [TestCase("blink-182 – Dammit - Live", "blink-182", "Dammit - Live")]
+    [TestCase("Burial - Archangel", "Burial", "Archangel")]
+    [TestCase("Archangel", "uploader", "Archangel")]
+    [TestCase("- - Archangel", "uploader", "- - Archangel")]
+    [TestCase("Re-Edit", "uploader", "Re-Edit")]
+    public void TheFirstDashBetweenSpaces_DividesTheArtistFromTheTitle(string text, string artist, string title)
+    {
+        var track = new SoundCloudTrack(1, text, Account("uploader"), 240_000, null, null, SoundCloudPolicy.Allow, false, false, []);
+
+        Assert.That(SoundCloudResults.Named(track), Is.EqualTo((title, artist)));
+    }
+
     [Test]
     public void AnAlbumWithoutAPictureOfItsOwnShowsThatOfItsFirstTrack()
     {

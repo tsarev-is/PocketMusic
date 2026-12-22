@@ -54,6 +54,10 @@ public sealed partial class RadioViewModel : ObservableObject, IDisposable
     private int _nextOffset;
     private bool _listsLoaded;
     private int _filtersLoading;
+    private int _pages;
+    // Where the page of the search that is read now starts, and the one that waits for the next opening.
+    private int _reading;
+    private int? _waits;
 
     /// <summary>
     /// Creates the section.
@@ -247,6 +251,31 @@ public sealed partial class RadioViewModel : ObservableObject, IDisposable
         await LoadFiltersAsync().ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// The page is on the screen: reads what it shows, and answers the search that waited for it.
+    /// </summary>
+    public void Open()
+    {
+        _pages++;
+        _ = LoadAsync();
+        if (_waits is { } offset)
+            _ = ReadPageAsync(offset);
+    }
+
+    /// <summary>
+    /// The page has left the screen: nothing more is asked, and what was not answered yet waits for the next opening.
+    /// </summary>
+    public void Close()
+    {
+        // The next page can be on the screen before this one has left it.
+        if (--_pages > 0 || !IsLoading)
+            return;
+        _waits = _reading;
+        _version++;
+        _search?.Cancel();
+        IsLoading = false;
+    }
+
     // The genres and the countries, each read on its own: a list that is there is not asked again, a failed one is asked by «Повторить».
     private async Task LoadFiltersAsync()
     {
@@ -354,7 +383,7 @@ public sealed partial class RadioViewModel : ObservableObject, IDisposable
     /// <returns>
     /// A task that completes when it is shown.
     /// </returns>
-    public Task MoreAsync() => HasMore && !IsLoading ? ReadPageAsync(_nextOffset) : Task.CompletedTask;
+    public Task MoreAsync() => _pages > 0 && HasMore && !IsLoading ? ReadPageAsync(_nextOffset) : Task.CompletedTask;
 
     /// <summary>
     /// «Повторить» of «Каталог станций недоступен».
@@ -364,10 +393,11 @@ public sealed partial class RadioViewModel : ObservableObject, IDisposable
     /// </returns>
     public async Task RetryAsync()
     {
+        // The search does not wait for the lists: with a server that is silent they take a minute.
+        var search = IsSearching ? SearchAsync() : Task.CompletedTask;
         if (Tags.Count == 0 || Countries.Count == 0)
             await LoadFiltersAsync().ConfigureAwait(true);
-        if (IsSearching)
-            await SearchAsync().ConfigureAwait(true);
+        await search.ConfigureAwait(true);
     }
 
     /// <summary>
@@ -495,6 +525,9 @@ public sealed partial class RadioViewModel : ObservableObject, IDisposable
     private async Task SearchAfterPauseAsync()
     {
         var version = ++_version;
+        _reading = 0;
+        // The typed letters are a search already: neither «Nothing found» nor the next page of the search before belongs to them.
+        IsLoading = IsOn;
         try
         {
             await Task.Delay(TypingPause, _time).ConfigureAwait(true);
@@ -505,11 +538,23 @@ public sealed partial class RadioViewModel : ObservableObject, IDisposable
         }
 
         if (version == _version)
-            await ReadPageAsync(0).ConfigureAwait(true);
+            await SearchWhileOpenAsync().ConfigureAwait(true);
+    }
+
+    // Nobody sees an answer while the page is closed, so nothing is asked: the search waits for the next opening.
+    private Task SearchWhileOpenAsync()
+    {
+        if (_pages > 0)
+            return SearchAsync();
+        _waits = 0;
+        IsLoading = false;
+        return Task.CompletedTask;
     }
 
     private async Task ReadPageAsync(int offset)
     {
+        _waits = null;
+        _reading = offset;
         var version = ++_version;
         _search?.Cancel();
         _search?.Dispose();
@@ -579,9 +624,12 @@ public sealed partial class RadioViewModel : ObservableObject, IDisposable
         if (IsOn)
         {
             _ = LoadAsync();
+            if (IsSearching)
+                _ = SearchWhileOpenAsync();
         }
         else
         {
+            _waits = null;
             _search?.Cancel();
             Results = [];
             HasMore = false;

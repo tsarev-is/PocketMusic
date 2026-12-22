@@ -24,6 +24,9 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
     private long _changes;
     private TaskCompletionSource _slotsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IReadOnlyDictionary<string, SoulseekShareFile> _index = new Dictionary<string, SoulseekShareFile>();
+
+    // What peers may see of the index, built once for the many searches of the network that come between two changes.
+    private IReadOnlyList<SoulseekShareFile>? _shown;
     private IReadOnlyCollection<string>? _phrases;
     private ISoulseekWire? _wire;
     private CancellationTokenSource? _active;
@@ -48,6 +51,7 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
                 return null;
             var hold = new Hold(this, paths);
             _holds.Add(hold);
+            _shown = null;
             return hold;
         }
     }
@@ -75,6 +79,7 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
                     return;
                 _ended = true;
                 shares._holds.Remove(this);
+                shares._shown = null;
                 if (_changed)
                 {
                     shares._changes++;
@@ -108,10 +113,10 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
     // Under the lock.
     private bool IsHidden(string path) => _outdated.ContainsKey(path) || _holds.Exists(hold => hold.Paths.Contains(path));
 
-    private List<SoulseekShareFile> Shown()
+    private IReadOnlyList<SoulseekShareFile> Shown()
     {
         lock (_sync)
-            return _outdated.Count == 0 && _holds.Count == 0 ? [.. _index.Values] : [.. _index.Values.Where(file => !IsHidden(file.LocalPath))];
+            return _shown ??= _outdated.Count == 0 && _holds.Count == 0 ? [.. _index.Values] : [.. _index.Values.Where(file => !IsHidden(file.LocalPath))];
     }
 
     internal int Slots => Volatile.Read(ref _slots);
@@ -188,6 +193,7 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
         lock (_sync)
         {
             Volatile.Write(ref _index, next);
+            _shown = null;
             foreach (var path in _outdated.Where(entry => entry.Value <= changes).Select(entry => entry.Key).ToList())
                 _outdated.Remove(path);
             SignalSlots();
@@ -260,10 +266,11 @@ internal sealed class SoulseekShares(LibraryDbWriter writer, IStorageAccess stor
     {
         if (!Active || Volatile.Read(ref _phrases) is not { } phrases)
             return null;
+        // The words of the search come first: hardly any file has them all, and the server's list of phrases is long.
         var matching = Shown().Where(f =>
-            !Excludes(phrases, f.VirtualPath) &&
             query.Terms.All(word => f.VirtualPath.Contains(word, StringComparison.OrdinalIgnoreCase)) &&
-            !query.Exclusions.Any(word => f.VirtualPath.Contains(word, StringComparison.OrdinalIgnoreCase)))
+            !query.Exclusions.Any(word => f.VirtualPath.Contains(word, StringComparison.OrdinalIgnoreCase)) &&
+            !Excludes(phrases, f.VirtualPath))
             .Take(250).Select(f => ProtocolFile(f, fullPath: true)).ToArray();
         return matching.Length == 0 || !Active || !ReferenceEquals(phrases, Volatile.Read(ref _phrases)) ? null : new SearchResponse(UserName, token, FreeSlot, 0, QueueLength, matching);
     }

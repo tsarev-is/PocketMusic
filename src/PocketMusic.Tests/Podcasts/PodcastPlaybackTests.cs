@@ -286,6 +286,102 @@ public sealed class PodcastPlaybackTests
         Assert.That(failed.Failed, Is.True);
     }
 
+    // The space ends at a write, or at the last bytes that go out when the file is closed.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AFullPhoneEndsTheDownloadAndGetsItsSpaceBack(bool atTheEnd)
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        await rig.Downloads.EnqueueAsync(item);
+        var open = rig.Downloads.OpenPart;
+        rig.Downloads.OpenPart = (path, mode) => new FullFile(path, mode, atTheEnd);
+
+        Assert.That(await rig.Downloads.RunAsync(default), Is.False, "the job is not repeated until there is space");
+
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Failed, Is.True);
+        Assert.That(Directory.GetFiles(rig.Store.DirectoryPath, "*.part", SearchOption.AllDirectories), Is.Empty);
+
+        rig.Downloads.OpenPart = open;
+        await rig.Downloads.EnqueueAsync(item);
+        await rig.Downloads.RunAsync(default);
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Downloaded, Is.True);
+    }
+
+    [Test]
+    public async Task AFullPhoneThatCannotEvenKeepTheMark_LeavesTheEpisodeInTheQueue()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        await rig.Downloads.EnqueueAsync((await rig.Store.EpisodesAsync()).Single());
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            CREATE TRIGGER full BEFORE UPDATE OF state ON podcast_download BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END
+            """));
+        rig.Downloads.OpenPart = (path, mode) => new FullFile(path, mode);
+
+        Assert.That(await rig.Downloads.RunAsync(default), Is.True, "a later pass tries again");
+
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Pending, Is.True);
+        Assert.That(Directory.GetFiles(rig.Store.DirectoryPath, "*.part", SearchOption.AllDirectories), Is.Empty);
+    }
+
+    [Test]
+    public async Task AnEpisodeWhoseRecordIsNotSaved_LeavesNoFile([Values] bool night)
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        if (night)
+        {
+            await rig.Services.PodcastNightRefresh.SetAsync(true);
+            await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE podcast SET auto_download=1; UPDATE podcast_episode SET wanted=1"));
+        }
+        else
+            await rig.Downloads.EnqueueAsync(item);
+        // The check of the reference comes with the commit, when the file has its place already.
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            CREATE TABLE late(id INTEGER REFERENCES podcast(id) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER late_done AFTER INSERT ON podcast_download WHEN new.state='done' BEGIN INSERT INTO late VALUES(-1); END;
+            """));
+        Task Run() => night ? rig.Downloads.RunNightAsync(1, () => true, default) : rig.Downloads.RunAsync(default);
+
+        await Run();
+
+        Assert.That(rig.Http.Calls.Count(uri => uri.Host == "audio.example"), Is.EqualTo(1));
+        Assert.That((await rig.Store.EpisodesAsync()).Single().FilePath, Is.Null);
+        Assert.That(Directory.GetFiles(rig.Store.DirectoryPath, "*", SearchOption.AllDirectories), Is.Empty);
+
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER late_done"));
+        await Run();
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Downloaded, Is.True);
+    }
+
+    [Test]
+    public async Task AnEpisodeWhoseTypeChangesInTheQueueKeepsItsFile()
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var item = (await rig.Store.EpisodesAsync()).Single();
+        await rig.Downloads.EnqueueAsync(item);
+        rig.Http.Handler = (request, _) =>
+        {
+            if (request.RequestUri!.Host != "audio.example")
+                return Task.FromResult(Reply(System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(Feed()).Replace("audio/mpeg", "audio/mp4"))));
+            // Three bytes of six.
+            var answer = Reply("abc"u8.ToArray(), "audio/mp4");
+            answer.Content = new StreamContent(new MemoryStream("abc"u8.ToArray())) { Headers = { ContentType = new("audio/mp4"), ContentLength = 6 } };
+            return Task.FromResult(answer);
+        };
+        await rig.Refresh.RefreshAsync(true);
+
+        Assert.That(await rig.Downloads.RunAsync(default), Is.True);
+        Assert.That(Directory.GetFiles(rig.Store.DirectoryPath, "*.part", SearchOption.AllDirectories), Has.Length.EqualTo(1));
+        await rig.Downloads.ClearAsync(item.Id);
+
+        Assert.That(Directory.GetFiles(rig.Store.DirectoryPath, "*.part", SearchOption.AllDirectories), Is.Empty);
+    }
+
     [Test]
     public async Task NotificationPauseRequiresAnExplicitResume()
     {

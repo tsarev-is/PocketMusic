@@ -19,8 +19,13 @@ internal interface IPythonPrefixFiles
     long AvailableBytes();
 }
 
-internal sealed class PythonPrefixInstaller(IPythonPrefixFiles files, string root, string apkKey, Func<Stream> openArchive)
+internal sealed class PythonPrefixInstaller(IPythonPrefixFiles files, string root, string apkKey, Func<Stream> openArchive, TimeProvider? time = null)
 {
+    // Hashing all of Python takes a while on a phone, and most failed commands are not its fault.
+    private static readonly TimeSpan HashInterval = TimeSpan.FromHours(1);
+
+    private readonly TimeProvider _clock = time ?? TimeProvider.System;
+    private long? _hashed;
     private const string StaticArchive = "usr/lib/quickjs/libquickjs.a";
     private string Target => Path.Combine(root, apkKey);
 
@@ -50,6 +55,7 @@ internal sealed class PythonPrefixInstaller(IPythonPrefixFiles files, string roo
         if (files.AvailableBytes() < entries.Sum(entry => entry.Length + 4096))
             throw new ExtractorInsufficientStorageException();
 
+        var installed = false;
         try
         {
             files.CreateDirectory(temporary);
@@ -87,16 +93,48 @@ internal sealed class PythonPrefixInstaller(IPythonPrefixFiles files, string roo
 
             cancellationToken.ThrowIfCancellationRequested();
             files.MoveDirectory(temporary, target);
+            installed = true;
         }
         catch (IOException exception) when ((exception.HResult & 0xFFFF) == 28)
         {
             throw new ExtractorInsufficientStorageException();
         }
+        finally
+        {
+            if (!installed)
+                DeleteUnfinished(temporary);
+        }
     }
 
-    public bool IsIntact(CancellationToken cancellationToken) => CheckInventory(verifyHashes: true, cancellationToken);
+    // A half-extracted copy must not go on taking the space that has just run out.
+    private void DeleteUnfinished(string temporary)
+    {
+        try
+        {
+            if (files.Directories(root).Contains(temporary))
+                files.DeleteDirectory(temporary);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The next preparation deletes it.
+        }
+    }
 
-    public void Invalidate() => files.DeleteFile(Path.Combine(Target, "complete"));
+    public bool IsIntact(CancellationToken cancellationToken)
+    {
+        if (_hashed is { } hashed && _clock.GetElapsedTime(hashed) < HashInterval)
+            return CheckInventory(verifyHashes: false, cancellationToken);
+        if (!CheckInventory(verifyHashes: true, cancellationToken))
+            return false;
+        _hashed = _clock.GetTimestamp();
+        return true;
+    }
+
+    public void Invalidate()
+    {
+        _hashed = null;
+        files.DeleteFile(Path.Combine(Target, "complete"));
+    }
 
     private bool CheckInventory(bool verifyHashes, CancellationToken cancellationToken)
     {

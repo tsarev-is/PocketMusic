@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using PocketMusic.Core.Library.Import;
+using PocketMusic.Core.Resources;
 
 namespace PocketMusic.Core.Sources.Imports;
 
@@ -142,6 +143,7 @@ public static class ExportArchive
         var albums = new List<ExportAlbum>();
         var artists = new List<ExportArtist>();
         var index = new List<(string Title, string Id)>();
+        var builtIn = -1;
         var podcasts = 0;
         var allowed = files.Where(entry => Allowed(entry.Kind, kind)).ToList();
         var done = 0;
@@ -194,6 +196,8 @@ public static class ExportArchive
                     if (entry.Kind == FileKind.Playlist)
                     {
                         var tracks = rows.Skip(1).Select(row => ReadVideo(headers, row)).OfType<ExportTrack>().ToArray();
+                        if (builtIn < 0 && IsLiked(FileTitle(nameOf(entry.File))))
+                            builtIn = playlists.Count;
                         playlists.Add(new(PlaylistTitle(nameOf(entry.File)), tracks)
                         {
                             SourceId = rows.Skip(1).Select(row => Cell(headers, row, PlaylistHeaders)).FirstOrDefault(id => id is not null),
@@ -209,14 +213,25 @@ public static class ExportArchive
         {
             var titles = saved.Where(track => track.VideoId is not null && track.Title.Length > 0)
                 .ToLookup(track => track.VideoId, StringComparer.Ordinal);
-            playlists = playlists.Select(list =>
+            // A personal list may bear the name of the built-in one, and its file then has the suffix of the export: «Liked videos-videos.csv».
+            if (builtIn < 0)
+                builtIn = playlists.FindIndex(list => IsLiked(list.Name));
+            // An id belongs to one file: the one a file gives itself goes first, and a title that two files share gives it to neither.
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            var ids = playlists.Select(list => (list.SourceId ?? index.Find(row => row.Id == list.Name).Id) is { } own && used.Add(own) ? own : null).ToArray();
+            var named = playlists.ToLookup(list => list.Name, StringComparer.OrdinalIgnoreCase);
+            playlists = playlists.Select((list, i) =>
             {
+                var isLiked = i == builtIn;
                 var indexed = index.Where(row => string.Equals(row.Title, list.Name, StringComparison.OrdinalIgnoreCase) || row.Id == list.Name ||
                     row.Id == list.SourceId).ToArray();
-                return new ExportPlaylist(indexed.Length == 1 ? indexed[0].Title : list.Name,
+                return new ExportPlaylist(isLiked ? LikedName : indexed.Length == 1 ? indexed[0].Title : list.Name,
                     list.Tracks.Select(track => titles[track.VideoId].FirstOrDefault() is { } known
                         ? track with { Artist = known.Artist, Title = known.Title, Album = known.Album } : track).ToArray())
-                { SourceId = list.SourceId ?? (indexed.Length == 1 ? indexed[0].Id : null) };
+                {
+                    SourceId = ids[i] ?? (indexed.Length == 1 && named[list.Name].Count() == 1 && used.Add(indexed[0].Id) ? indexed[0].Id : null),
+                    Shown = isLiked ? CoreStrings.Imports_LikedVideos : indexed.Length == 1 ? indexed[0].Title : list.Name,
+                };
             }).ToList();
         }
 
@@ -348,17 +363,22 @@ public static class ExportArchive
         return FileKind.TakeoutFolder;
     }
 
+    private static string FileTitle(string path) => Path.GetFileNameWithoutExtension(path.Replace('\\', '/'));
+
     private static string PlaylistTitle(string path)
     {
-        var name = Path.GetFileNameWithoutExtension(path.Replace('\\', '/'));
+        var name = FileTitle(path);
         foreach (var suffix in new[] { "-videos", "-видео", " - видео" })
             if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             {
                 name = name[..^suffix.Length].TrimEnd(' ', '-');
                 break;
             }
-        return IsLiked(name) ? "Понравившиеся" : name;
+        return name;
     }
+
+    // What the lists transferred by the earlier versions are remembered by, in every language of the app.
+    private const string LikedName = "Понравившиеся";
 
     private static bool IsLiked(string name) =>
         name.Equals("Liked videos", StringComparison.OrdinalIgnoreCase) || name.Equals("Понравившиеся видео", StringComparison.OrdinalIgnoreCase);

@@ -229,6 +229,30 @@ public sealed class BandcampClientTests
     }
 
     [Test]
+    public async Task AClockSetBackDoesNotStopTheRequests()
+    {
+        await using var work = await DownloadHarness.CreateAsync();
+        var fixture = new BandcampFixture(work);
+        fixture.Web.Json(FakeWeb.Path(BandcampAddresses.Search), Read("search-empty"));
+        var clock = new SetBackClock();
+        var client = fixture.Client(clock: clock);
+
+        await Collect(client.SearchAsync("Atlas Field", SearchIntent(), CancellationToken.None));
+        clock.Back = TimeSpan.FromDays(1);
+        await Collect(client.SearchAsync("Atlas Field", SearchIntent(), CancellationToken.None));
+
+        Assert.That(fixture.Web.Requests, Has.Count.EqualTo(2));
+    }
+
+    // The system clock whose time of the day is corrected while its monotonic time goes on.
+    private sealed class SetBackClock : TimeProvider
+    {
+        public TimeSpan Back { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() - Back;
+    }
+
+    [Test]
     public async Task OfflineSearchAndCatalogSendNothing()
     {
         await using var work = await DownloadHarness.CreateAsync();

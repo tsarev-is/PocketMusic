@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -10,7 +11,7 @@ public sealed record FeedItem(string Guid, string Title, long Published, long Du
 
 public sealed record PodcastFeed(string Title, string Author, Uri? Image, string Description, IReadOnlyList<FeedItem> Items);
 
-public static class FeedParser
+public static partial class FeedParser
 {
     static FeedParser() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -53,7 +54,9 @@ public static class FeedParser
             switch (element.Name.LocalName)
             {
                 case "title": title = element.Value.Trim(); break;
-                case "author" or "managingEditor": author = element.Value.Trim(); break;
+                case "author": author = element.Value.Trim(); break;
+                // Usually a mail address: only when nobody else is named.
+                case "managingEditor" when author.Length == 0: author = element.Value.Trim(); break;
                 case "description": description = element.Value.Trim(); break;
                 case "image":
                     image = PodcastHttp.Address((string?)element.Attribute("href") ?? (string?)element.Element("url")) ?? image;
@@ -81,12 +84,14 @@ public static class FeedParser
         if (PodcastHttp.Address((string?)enclosure?.Attribute("url")) is not { } audio)
             return null;
 
-        var stamp = Text("pubDate");
+        // The name of the day says nothing the date does not, and a wrong or unusual one («Tues») would lose the date.
+        var stamp = Weekday().Replace(Text("pubDate"), "");
+        stamp = stamp.Replace("Sept ", "Sep ", StringComparison.OrdinalIgnoreCase);
         var zone = stamp.Split(' ').Last();
         var offset = zone switch
         {
             "PST" => "-0800", "PDT" or "MST" => "-0700", "MDT" or "CST" => "-0600",
-            "CDT" or "EST" => "-0500", "EDT" => "-0400", "GMT" or "UT" => "+0000", _ => null,
+            "CDT" or "EST" => "-0500", "EDT" => "-0400", "GMT" or "UT" or "UTC" => "+0000", _ => null,
         };
         if (offset is not null)
             stamp = stamp[..^zone.Length] + offset;
@@ -98,6 +103,9 @@ public static class FeedParser
             audio, enclosure.Attribute("type")!.Value, Math.Max(0, size), Text("description"), Number("season"),
             Number("episode"), Text("explicit").ToLowerInvariant() is "true" or "yes" or "1");
     }
+
+    [GeneratedRegex(@"^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?\s*,\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Weekday();
 
     private static long Duration(string text)
     {

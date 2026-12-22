@@ -193,6 +193,24 @@ public sealed class VkArchiveTests
     }
 
     [Test]
+    public async Task TheReportIsWhollyInTheLanguageOfTheApp()
+    {
+        using var _ = TestLanguage.Use("en");
+
+        var export = await Parse(("music/audio0.html", """
+            <div class="track"><span class="artist">Band</span><span class="title">First</span><span class="duration">3:09</span></div>
+            <li> - None</li><li>A row without a separator</li>
+            """), ("music/road/playlist1.html", "<h1>Road</h1><li>Sea - Foam</li>"), ("music/index.html", "<a href='audio0.html'>Open</a>"),
+            ("music/unknown.html", "<article>???</article>"), ("music/list.json", "{}"), ("secret/user.html", "Secret"));
+
+        var report = export.Skipped!.Structure;
+        Assert.That(report, Does.Not.Match("[а-яё]").IgnoreCase);
+        Assert.That(report, Does.Contain("<name> · entries 1").And.Contain("JSON · files in the music section 1 · not opened")
+            .And.Contain("music/<name>/playlistN.html · UTF-8 · playlist · rows 1").And.Contain("[text 4]").And.Contain("table of contents · pages 1 · rows 0")
+            .And.Contain("audio tracks · pages 1 · rows 3").And.Contain("unknown page · pages 1"));
+    }
+
+    [Test]
     public async Task PaginatedPlaylistAndUnknownPagesDoNotDisturbSavedList()
     {
         var result = await Parse(("music/audio.html", string.Concat(Enumerable.Repeat("<li>Sea - Foam</li>", 1840))),

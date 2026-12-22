@@ -96,6 +96,7 @@ public sealed class RadioBrowserClient
     private const int MaxLogoBytes = 256 * 1024;
     private const int MaxAnswerBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan ServersLifetime = TimeSpan.FromDays(1);
+    private static readonly TimeSpan FreshList = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ListsLifetime = TimeSpan.FromDays(7);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
@@ -110,7 +111,9 @@ public sealed class RadioBrowserClient
     private (IReadOnlyList<RadioTag> Tags, DateTimeOffset At)? _tags;
     private (IReadOnlyList<RadioCountry> Countries, DateTimeOffset At)? _countries;
     private OutboundIntent? _logoIntent;
-    private readonly Dictionary<string, byte[]> _logos = new(StringComparer.Ordinal);
+
+    // Nothing under an address: its server answered, but not with a picture that can be shown.
+    private readonly Dictionary<string, byte[]?> _logos = new(StringComparer.Ordinal);
     private readonly Queue<string> _logoOrder = new();
     private const int LogoCacheSize = 200;
 
@@ -256,23 +259,20 @@ public sealed class RadioBrowserClient
             using var request = Request(intent, uri);
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType is { } type && !type.StartsWith("image/", StringComparison.Ordinal))
-                return null;
-            var bytes = await ReadLimitedAsync(response, MaxLogoBytes, timeout.Token).ConfigureAwait(false);
-            if (bytes is null || !IsCurrent(intent))
-                return null;
-            lock (_logos)
             {
-                if (_logos.TryAdd(url, bytes))
-                {
-                    _logoOrder.Enqueue(url);
-                    while (_logoOrder.Count > LogoCacheSize)
-                        _logos.Remove(_logoOrder.Dequeue());
-                }
+                // A server in trouble is asked again; an answer without a picture stays one.
+                if ((int)response.StatusCode is < 500 and not (408 or 429))
+                    Remember(url, null);
+                return null;
             }
 
+            var bytes = await ReadLimitedAsync(response, MaxLogoBytes, timeout.Token).ConfigureAwait(false);
+            if (!IsCurrent(intent))
+                return null;
+            Remember(url, bytes);
             return bytes;
         }
-        catch (Exception exception) when (exception is HttpRequestException or OutboundBlockedException or OutboundServiceDisabledException
+        catch (Exception exception) when (exception is HttpRequestException or IOException or OutboundBlockedException or OutboundServiceDisabledException
             or OperationCanceledException && !token.IsCancellationRequested)
         {
             return null;
@@ -309,18 +309,32 @@ public sealed class RadioBrowserClient
         return names.Distinct(StringComparer.Ordinal).ToArray();
     }
 
+    private void Remember(string url, byte[]? logo)
+    {
+        lock (_logos)
+        {
+            if (!_logos.TryAdd(url, logo))
+                return;
+            _logoOrder.Enqueue(url);
+            while (_logoOrder.Count > LogoCacheSize)
+                _logos.Remove(_logoOrder.Dequeue());
+        }
+    }
+
     private async Task<OutboundIntent> StartAsync(CancellationToken token) =>
         await _services.InternetRadio.StartAsync(false, token).ConfigureAwait(false) ?? throw new RadioConsentRequiredException();
 
-    private async Task<IReadOnlyList<string>> ServersAsync(OutboundIntent intent, bool refresh, CancellationToken token)
+    // The list that was asked without success is not given again. A newer one, read by another request meanwhile, is.
+    private async Task<(IReadOnlyList<string> Hosts, DateTimeOffset At)> ServersAsync(OutboundIntent intent, IReadOnlyList<string>? failed,
+        CancellationToken token)
     {
         await _discovery.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (!refresh && _servers is { } cached && _time.GetUtcNow() - cached.At < ServersLifetime && cached.Hosts.Count > 0)
+            if (_servers is { } cached && cached.Hosts != failed && _time.GetUtcNow() - cached.At < ServersLifetime && cached.Hosts.Count > 0)
             {
                 _services.RadioAddresses.SetServers(cached.Hosts);
-                return cached.Hosts;
+                return cached;
             }
 
             IReadOnlyList<string> hosts;
@@ -338,10 +352,11 @@ public sealed class RadioBrowserClient
                 hosts = _servers?.Hosts ?? [];
             }
 
+            var servers = (hosts, _time.GetUtcNow());
             if (hosts.Count > 0)
-                _servers = (hosts, _time.GetUtcNow());
+                _servers = servers;
             _services.RadioAddresses.SetServers(hosts);
-            return hosts;
+            return servers;
         }
         finally
         {
@@ -351,9 +366,13 @@ public sealed class RadioBrowserClient
 
     private async Task<T> GetAsync<T>(OutboundIntent intent, string pathAndQuery, Func<JsonElement, T> read, CancellationToken token)
     {
+        var asked = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlyList<string>? failed = null;
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            var servers = (await ServersAsync(intent, refresh: attempt > 0, token).ConfigureAwait(false)).OrderBy(_ => _random.Next()).ToArray();
+            var list = await ServersAsync(intent, failed, token).ConfigureAwait(false);
+            failed = list.Hosts;
+            var servers = list.Hosts.Where(asked.Add).OrderBy(_ => _random.Next()).ToArray();
             foreach (var server in servers)
             {
                 token.ThrowIfCancellationRequested();
@@ -379,7 +398,7 @@ public sealed class RadioBrowserClient
                         throw new RadioConsentRequiredException();
                     return result;
                 }
-                catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidDataException or InvalidOperationException
+                catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException or InvalidDataException or InvalidOperationException
                     && exception is not (OutboundServiceDisabledException or RadioConsentRequiredException)
                     || exception is OperationCanceledException && !token.IsCancellationRequested && !intent.OwnerCancellation.IsCancellationRequested)
                 {
@@ -391,7 +410,8 @@ public sealed class RadioBrowserClient
                 }
             }
 
-            if (servers.Length > 0)
+            // A list kept since earlier may name servers that are gone; one listed just now has no others to offer.
+            if (servers.Length > 0 && _time.GetUtcNow() - list.At < FreshList)
                 break;
         }
 

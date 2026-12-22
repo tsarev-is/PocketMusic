@@ -15,6 +15,9 @@ internal sealed class ExtractorSelfTest(
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60), clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         var token = linked.Token;
+        using var owner = CancellationTokenSource.CreateLinkedTokenSource(
+            boundary.ServiceLifetime(OutboundProvider.YouTubeMusic),
+            update is { Automatic: true } ? boundary.AutomaticUpdatesLifetime : default);
         try
         {
             string? reported = null;
@@ -29,13 +32,11 @@ internal sealed class ExtractorSelfTest(
             if (update is null || !hasNetwork())
                 return Outcome.Deferred;
 
-            using var owner = CancellationTokenSource.CreateLinkedTokenSource(
-                boundary.ServiceLifetime(OutboundProvider.YouTubeMusic),
-                update.Automatic ? boundary.AutomaticUpdatesLifetime : default);
             using var process = CancellationTokenSource.CreateLinkedTokenSource(token, owner.Token);
             var resultHosts = new ExtractorResultHosts(update.Operation, OutboundProvider.YouTubeMusic);
             var resolved = false;
             var networkError = false;
+            var refused = false;
             exitCode = await boundary.SendAsync(update, OutboundProvider.YouTubeMusic,
                 () => host.RunAsync(directory, compiled,
                 ["--simulate", "--dump-single-json", "--no-playlist", "--socket-timeout", "15", "-f", "bestaudio/best", "--", url],
@@ -55,14 +56,22 @@ internal sealed class ExtractorSelfTest(
                         resolved = true;
                     }
                     else
+                    {
                         networkError |= IsNetworkError(line.Text);
+                        refused |= IsRefusal(line.Text);
+                    }
                 }, process.Token, () => boundary.CheckPreferences(update, OutboundProvider.YouTubeMusic)),
                 exit => exit == 0 && resolved, process.Token, owner.Token).ConfigureAwait(false);
 
             if (exitCode == 0 && resolved)
                 return Outcome.Passed;
 
-            return networkError || !hasNetwork() ? Outcome.Deferred : Outcome.Failed;
+            return networkError || refused || !hasNetwork() ? Outcome.Deferred : Outcome.Failed;
+        }
+        catch (OperationCanceledException) when (owner.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // The owner turned YouTube or the automatic updates off meanwhile: that says nothing about the version.
+            throw new OutboundServiceDisabledException();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -93,6 +102,10 @@ internal sealed class ExtractorSelfTest(
             return false;
         }
     }
+
+    // YouTube asks for a sign-in or limits the requests of this address: any version would get that answer, so this one is not tested.
+    private static bool IsRefusal(string text) => text.StartsWith("ERROR:", StringComparison.Ordinal) &&
+        new[] { "not a bot", "HTTP Error 429", "rate-limited" }.Any(reason => text.Contains(reason, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsNetworkError(string text) => new[]
     {

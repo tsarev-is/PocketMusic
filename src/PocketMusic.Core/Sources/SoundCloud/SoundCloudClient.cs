@@ -54,7 +54,25 @@ public sealed record SoundCloudTuning(TimeSpan MinInterval, IReadOnlyList<TimeSp
 public sealed class SoundCloudPacer(TimeProvider clock, TimeSpan interval)
 {
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, DateTimeOffset> _next = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Line> _lines = new(StringComparer.Ordinal);
+
+    // The requests that wait for one host, first come, first served. The time of the last slot is monotonic: a corrected clock of the phone
+    // must not stop the requests.
+    private sealed class Line
+    {
+        public long? Last { get; set; }
+
+        public ITimer? Timer { get; set; }
+
+        public LinkedList<Place> Waiting { get; } = new();
+    }
+
+    private sealed class Place
+    {
+        public TaskCompletionSource Slot { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CancellationTokenRegistration Cancellation { get; set; }
+    }
 
     /// <summary>
     /// Waits for the slot of the next request to a host.
@@ -72,16 +90,72 @@ public sealed class SoundCloudPacer(TimeProvider clock, TimeSpan interval)
     {
         if (interval <= TimeSpan.Zero)
             return Task.CompletedTask;
-        TimeSpan wait;
+        if (token.IsCancellationRequested)
+            return Task.FromCanceled(token);
+        Line? line;
+        var place = new Place();
         lock (_gate)
         {
-            var now = clock.GetUtcNow();
-            var slot = _next.TryGetValue(host, out var next) && next > now ? next : now;
-            _next[host] = slot + interval;
-            wait = slot - now;
+            if (!_lines.TryGetValue(host, out line))
+                _lines[host] = line = new Line();
+            var left = Left(line);
+            if (line.Waiting.Count == 0 && left <= TimeSpan.Zero)
+            {
+                line.Last = clock.GetTimestamp();
+                return Task.CompletedTask;
+            }
+
+            line.Waiting.AddLast(place);
+            if (line.Waiting.Count == 1)
+                Arm(line, left);
         }
 
-        return wait <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(wait, clock, token);
+        // A cancelled request leaves the line, so the next ones do not wait for its slot.
+        var cancellation = token.Register(() =>
+        {
+            lock (_gate)
+                line.Waiting.Remove(place);
+            place.Slot.TrySetCanceled(token);
+        });
+        lock (_gate)
+            place.Cancellation = cancellation;
+        if (place.Slot.Task.IsCompleted)
+            cancellation.Unregister();
+        return place.Slot.Task;
+    }
+
+    private TimeSpan Left(Line line) => line.Last is { } last ? interval - clock.GetElapsedTime(last) : TimeSpan.Zero;
+
+    // Under the lock.
+    private void Arm(Line line, TimeSpan left)
+    {
+        var due = left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        if (line.Timer is null)
+            line.Timer = clock.CreateTimer(_ => Give(line), null, due, Timeout.InfiniteTimeSpan);
+        else
+            line.Timer.Change(due, Timeout.InfiniteTimeSpan);
+    }
+
+    private void Give(Line line)
+    {
+        lock (_gate)
+        {
+            if (line.Waiting.First is not { } first)
+                return;
+            // A new request may have taken a slot after everybody before it had left the line.
+            if (Left(line) is var left && left > TimeSpan.Zero)
+            {
+                Arm(line, left);
+                return;
+            }
+
+            line.Waiting.RemoveFirst();
+            line.Last = clock.GetTimestamp();
+            if (line.Waiting.Count > 0)
+                Arm(line, interval);
+            first.Value.Cancellation.Unregister();
+            first.Value.Slot.TrySetResult();
+        }
     }
 
     /// <summary>

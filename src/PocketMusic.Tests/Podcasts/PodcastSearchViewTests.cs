@@ -48,6 +48,36 @@ public sealed class PodcastSearchViewTests
     }
 
     [AvaloniaTest]
+    public async Task AFeedThatMovedIsShownAsSubscribed()
+    {
+        await using var rig = await CreateAsync(search: true);
+        using var scene = new PodcastScene(rig, new PodcastSearchRef());
+        await rig.Model.FindAsync("космос");
+        var found = rig.Model.Results.Single();
+        rig.Http.Handler = (r, _) => Task.FromResult(r.RequestUri == found.Feed
+            ? new HttpResponseMessage(System.Net.HttpStatusCode.MovedPermanently) { Headers = { Location = new("https://new.example/feed") } }
+            : r.RequestUri!.Host == "itunes.apple.com" ? Reply(Fixture("ITunesSearch/normal.json"), "application/json") : Reply(Feed()));
+        scene.Pump();
+
+        scene.Click(scene.Get<ItemRow>("PodcastResult").Surface);
+        scene.Wait(() => !rig.Model.Busy);
+
+        Assert.That(rig.Model.Shows.Single().Feed.Host, Is.EqualTo("new.example"));
+        Assert.That(AutomationProperties.GetName(scene.Get<ItemRow>("PodcastResult").Surface), Does.Contain("Вы подписаны"));
+
+        scene.Dispose();
+        rig.Restart();
+        using var next = new PodcastScene(rig, new PodcastSearchRef());
+        await rig.Model.FindAsync("космос");
+        next.Pump();
+        Assert.That(AutomationProperties.GetName(next.Get<ItemRow>("PodcastResult").Surface), Does.Contain("Вы подписаны"));
+
+        await rig.Model.RunAsync(_ => rig.Store.RemoveAsync(rig.Model.Shows.Single().Id), "");
+        Assert.That(rig.Model.IsSubscribed(found), Is.False);
+        Assert.That(await rig.Store.MovedAsync(), Is.Empty);
+    }
+
+    [AvaloniaTest]
     public async Task ConsentBeforeFieldAndWithdrawalClearsIt()
     {
         await using var rig = await CreateAsync();

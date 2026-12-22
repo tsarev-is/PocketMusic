@@ -141,6 +141,94 @@ public sealed class AccountTransferTests
         Assert.That(await service.ArtistCountAsync(), Is.EqualTo(1));
     }
 
+    [TestCase("en", "Liked")]
+    [TestCase("ru", "Понравившиеся")]
+    public async Task TheListOfLikedVideosIsNamedInTheLanguageOfTheApp(string language, string expected)
+    {
+        using var _ = TestLanguage.Use(language);
+        await using var library = await HistoryLibrary.Create();
+        var archive = Zip(library, "takeout.zip", ("Takeout/YouTube and YouTube Music/playlists/Liked videos.csv", Fixture("takeout-en-videos.csv")));
+
+        var export = await ExportArchive.ReadLibraryAsync(archive, null, default);
+
+        Assert.That(export.Playlists.Single().Shown, Is.EqualTo(expected));
+        Assert.That(export.Playlists.Single().Name, Is.EqualTo("Понравившиеся"), "the name a transferred list is recognised by has no language");
+        var service = Service(library);
+        var plan = await service.PlanAsync(export);
+        Assert.That(plan.Playlists.Single().Title, Is.EqualTo(expected));
+        await service.ApplyAsync(plan, Select(plan));
+        Assert.That(await library.Database.ReadAsync(c => c.Scalar<string>("SELECT name FROM playlist")), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task ALanguageSwitchBringsNoSecondListOfLikedVideosAndAPersonalOneStaysApart()
+    {
+        await using var library = await HistoryLibrary.Create();
+        const string lists = "Takeout/YouTube and YouTube Music/playlists/";
+        var archive = Zip(library, "takeout.zip",
+            (lists + "playlists.csv", "Playlist ID,Playlist Title (Original)\nPLpersonal,Liked\n"),
+            (lists + "Liked videos.csv", Fixture("takeout-en-videos.csv")),
+            (lists + "Liked-videos.csv", Fixture("takeout-en-videos.csv")));
+        var service = Service(library);
+        using (TestLanguage.Use("en"))
+        {
+            var export = await ExportArchive.ReadLibraryAsync(archive, null, default);
+            Assert.That(export.Playlists.Select(list => (list.Shown, list.SourceId)), Is.EquivalentTo(new[] { ("Liked", (string?)null), ("Liked", "PLpersonal") }));
+            var first = await service.PlanAsync(export);
+            Assert.That(first.Playlists.Select(list => list.RequiresAnswer), Has.All.False);
+            await service.ApplyAsync(first, Select(first));
+            Assert.That(Count(library, "SELECT count(*) FROM playlist"), Is.EqualTo(2));
+        }
+
+        using (TestLanguage.Use("ru"))
+        {
+            var again = await service.PlanAsync(await ExportArchive.ReadLibraryAsync(archive, null, default));
+
+            Assert.That(again.Playlists.Select(list => (list.RequiresAnswer, list.IsNewOrRemoved, list.Rows().Count)), Has.All.EqualTo((false, false, 0)));
+        }
+    }
+
+    [Test]
+    public async Task APersonalListNamedLikeTheLikedOne_StaysAListOfItsOwn()
+    {
+        await using var library = await HistoryLibrary.Create();
+        const string lists = "Takeout/YouTube and YouTube Music/playlists/";
+        await library.SeedAsync(1, "Artist", "First", sourceId: "YouTubeMusic:abcdefghijk");
+        await library.SeedAsync(2, "Artist", "Second", sourceId: "YouTubeMusic:bcdefghijkl");
+        var archive = Zip(library, "takeout.zip",
+            (lists + "playlists.csv", "Playlist ID,Playlist Title (Original)\nPLpersonal,Liked videos\n"),
+            (lists + "Liked videos-videos.csv", "Video ID\nbcdefghijkl\n"),
+            (lists + "Liked videos.csv", "Video ID\nabcdefghijk\n"));
+        var service = Service(library);
+
+        var export = await ExportArchive.ReadLibraryAsync(archive, null, default);
+
+        Assert.That(export.Playlists.Select(list => (list.Name, list.Tracks.Single().VideoId)),
+            Is.EqualTo(new[] { ("Liked videos", "bcdefghijkl"), ("Понравившиеся", "abcdefghijk") }));
+        Assert.That(export.Playlists.Select(list => list.SourceId).OfType<string>(), Is.Unique);
+        var plan = await service.PlanAsync(export);
+        await service.ApplyAsync(plan, Select(plan));
+        Assert.That(Count(library, "SELECT count(*) FROM playlist"), Is.EqualTo(2));
+        Assert.That(Count(library, "SELECT count(DISTINCT playlist_id) FROM playlist_item"), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task TwoListsOfOneTitle_DoNotShareTheIdOfTheIndex()
+    {
+        await using var library = await HistoryLibrary.Create();
+        const string lists = "Takeout/YouTube and YouTube Music/playlists/";
+        var archive = Zip(library, "takeout.zip",
+            (lists + "playlists.csv", "Playlist ID,Playlist Title (Original)\nPLroad,Road\nPLother,Other\n"),
+            (lists + "Road.csv", "Video ID\nabcdefghijk\n"),
+            (lists + "Road-videos.csv", "Video ID\nbcdefghijkl\n"),
+            (lists + "Other-videos.csv", "Video ID\nbcdefghijkl\n"));
+
+        var export = await ExportArchive.ReadLibraryAsync(archive, null, default);
+
+        Assert.That(export.Playlists.Select(list => (list.Name, list.SourceId)),
+            Is.EqualTo(new[] { ("Road", null), ("Road", (string?)null), ("Other", "PLother") }));
+    }
+
     [Test]
     public async Task TakeoutWithoutAnIndexUsesTheFilenameAndTitlesFromLocalProvenance()
     {
@@ -392,6 +480,29 @@ public sealed class AccountTransferTests
         Assert.That(Count(library, "SELECT count(*) FROM external_item"), Is.Zero);
         Assert.That(Count(library, "SELECT count(*) FROM transfer_batch"), Is.Zero);
         Assert.That(await Service(library).RecoverAsync(), Is.False);
+    }
+
+    [Test]
+    public async Task ATransferThatIsSavedIsReportedSoWhateverHappensAfterwards()
+    {
+        await using var library = await HistoryLibrary.Create();
+        await using var broken = await HistoryLibrary.Create();
+        await broken.Writer.ExecuteAsync(c => c.Execute("DROP TABLE feedback"));
+        using var favorites = new Core.Library.Favorites.FavoritesService(broken.Writer, new(new(broken.Writer), TimeProvider.System),
+            new Core.Library.LibraryEvents());
+        var service = new AccountTransferService(library.Database, library.Writer, library.Wishlist, library.Network,
+            new TestLog().For<AccountTransferService>(), favorites);
+        using var cancellation = new CancellationTokenSource();
+        // The last moment before the commit: the transaction does not stop any more.
+        service.BeforeCommit = cancellation.Cancel;
+        var plan = await service.PlanAsync(Export([new("Road", [Track("Missing")])]));
+
+        var applied = await service.ApplyAsync(plan, Select(plan), cancellation.Token);
+
+        Assert.That(applied, Is.Not.Null);
+        Assert.That(Count(library, "SELECT count(*) FROM transfer_batch WHERE state='applied'"), Is.EqualTo(1));
+        await service.RemoveAsync(applied!.Batch);
+        Assert.That(Count(library, "SELECT count(*) FROM playlist"), Is.Zero);
     }
 
     [Test]

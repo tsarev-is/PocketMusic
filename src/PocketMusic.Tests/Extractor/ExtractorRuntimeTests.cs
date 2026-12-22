@@ -761,6 +761,19 @@ public sealed class ExtractorRuntimeTests
         Assert.That(runtime.ActiveVersion.Id, Is.EqualTo(BundledId));
     }
 
+    [TestCase("ERROR: [youtube] lYBUbBu4W08: Sign in to confirm you’re not a bot. Use --cookies-from-browser", ExtractorUpdateResult.WaitingForNetwork)]
+    [TestCase("ERROR: [youtube] lYBUbBu4W08: Unable to download API page: HTTP Error 429: Too Many Requests", ExtractorUpdateResult.WaitingForNetwork)]
+    [TestCase("WARNING: [youtube] HTTP Error 429: Too Many Requests. Retrying", ExtractorUpdateResult.SelfTestFailed)]
+    [TestCase("ERROR: [youtube] lYBUbBu4W08: Signature extraction failed", ExtractorUpdateResult.SelfTestFailed)]
+    public async Task ARefusalOfYouTubeSaysNothingAboutTheNewVersion(string line, ExtractorUpdateResult expected)
+    {
+        var runtime = CreateRuntime();
+        _host.Failure = line;
+
+        Assert.That(await runtime.CheckForUpdateAsync(), Is.EqualTo(expected));
+        Assert.That(File.Exists(Path.Combine(_versions, ".verified", "tag")), Is.EqualTo(expected == ExtractorUpdateResult.WaitingForNetwork));
+    }
+
     [Test]
     public async Task OnlyVerifiedFilesSurviveNetworkLossDuringSelfTestAcrossRestart()
     {
@@ -1068,6 +1081,44 @@ public sealed class ExtractorRuntimeTests
         Assert.That(_host.Runs.Any(run => run.Args.Contains("--simulate")), Is.False);
         Assert.That((await _journal.ReadAsync()).Select(e => e.Provider), Is.All.EqualTo(OutboundProvider.GitHub));
         Assert.That(runtime.ActiveVersion.Id, Is.EqualTo(BundledId));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TurningOffWhatTheSelfTestNeedsDoesNotRejectTheNewVersion(bool automatic)
+    {
+        var runtime = CreateRuntime();
+        _host.RunHook = (run, token) => TurnOffDuringTheProbe(runtime, run, token, automatic);
+
+        var result = automatic ? await runtime.CheckAutomaticallyAsync(CancellationToken.None) : await runtime.CheckForUpdateAsync();
+
+        Assert.That(result, Is.EqualTo(ExtractorUpdateResult.Failed));
+        Assert.That(File.Exists(Path.Combine(_versions, ".verified", "tag")), Is.True, "the checked files wait for the next check");
+    }
+
+    [Test]
+    public async Task TurningOffYouTubeDuringTheTestAfterAnAppUpdateKeepsTheDownloadedVersion()
+    {
+        await CreateRuntime().CheckForUpdateAsync();
+        var runtime = CreateRuntime("second");
+        _host.RunHook = (run, token) => TurnOffDuringTheProbe(runtime, run, token, automatic: false);
+
+        Assert.That(await runtime.CheckForUpdateAsync(), Is.EqualTo(ExtractorUpdateResult.Failed));
+
+        Assert.That(runtime.ActiveVersion.Id, Is.EqualTo(December));
+        Assert.That(ReadApkKey(), Is.EqualTo("first"), "the version is tested again when YouTube is on");
+    }
+
+    private Task TurnOffDuringTheProbe(ExtractorRuntime runtime, Run run, CancellationToken token, bool automatic)
+    {
+        if (!run.Args.Contains("--simulate"))
+            return Task.CompletedTask;
+        if (automatic)
+            runtime.SetAutomaticUpdates(false);
+        else
+            _services.SetEnabled(OutboundProvider.YouTubeMusic, false);
+        token.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
     }
 
     private string? ReadApkKey()
@@ -1394,6 +1445,12 @@ public sealed class ExtractorRuntimeTests
             if (Failure == "impersonation")
             {
                 onLine(new(ExtractorStream.Stderr, "ERROR: The extractor is attempting impersonation, but no impersonate target is available"));
+                return 1;
+            }
+
+            if (Failure?.Contains(": ", StringComparison.Ordinal) == true)
+            {
+                onLine(new(ExtractorStream.Stderr, Failure));
                 return 1;
             }
 

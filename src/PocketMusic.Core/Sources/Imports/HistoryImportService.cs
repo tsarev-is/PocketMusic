@@ -192,7 +192,8 @@ public sealed class ImportPlan
         var empty = playlists == 0 && Export.Loved.Count == 0 && Export.Listens.Count == 0;
         var newPlaylists = Math.Max(0, playlists - AlreadyPlaylists);
         var newListens = Math.Max(0, Export.Listens.Count - AlreadyListens);
-        var nothingNew = !empty && newPlaylists == 0 && newListens == 0;
+        // Which of the saved tracks have a heart already is not known here, so an export with them is never called old by its lists alone.
+        var nothingNew = !empty && newPlaylists == 0 && newListens == 0 && Export.Loved.Count == 0;
         return new PreviewNumbers(
             playlists,
             found,
@@ -403,19 +404,26 @@ public sealed class HistoryImportService
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var batch = NewBatch();
-        var id = await _writer.ExecuteAsync(connection => connection.Insert(
-            """
-            INSERT INTO history_import(batch_key, source, file_hash, state, phase, created_at)
-            VALUES(@batch, @source, @hash, 'running', 'applying', @now)
-            """,
-            ("@batch", batch),
-            ("@source", Origin(plan.Export.Kind)),
-            ("@hash", plan.Export.FileHash),
-            ("@now", now)), cancellationToken).ConfigureAwait(false);
+        var id = 0L;
         try
         {
+            // The writer does not get the token: it would report a cancelled import whose transaction still commits.
+            id = await _writer.ExecuteAsync(connection =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return connection.Insert(
+                    """
+                    INSERT INTO history_import(batch_key, source, file_hash, state, phase, created_at)
+                    VALUES(@batch, @source, @hash, 'running', 'applying', @now)
+                    """,
+                    ("@batch", batch),
+                    ("@source", Origin(plan.Export.Kind)),
+                    ("@hash", plan.Export.FileHash),
+                    ("@now", now));
+            }).ConfigureAwait(false);
             await _writer.ExecuteAsync(connection =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 written = Write(connection, id, batch, plan, switches, now);
                 FaultDuringApply?.Invoke(connection);
                 if (written.Dismissed)
@@ -440,21 +448,29 @@ public sealed class HistoryImportService
                         ("@h", written.Hearts),
                         ("@w", written.Wishlist));
                 }
-            }, cancellationToken).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
             _logger.LogError(exception, "History import {ImportId} was interrupted and its writes were rolled back.", id);
-            await _writer.ExecuteAsync(
-                connection => connection.Execute("UPDATE history_import SET state = 'interrupted' WHERE id = @id AND state = 'running'", ("@id", id)),
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                // Without the token: a cancelled import has to leave its mark too.
+                await _writer.ExecuteAsync(
+                    connection => connection.Execute("UPDATE history_import SET state = 'interrupted' WHERE id = @id AND state = 'running'", ("@id", id)),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception markError)
+            {
+                // The next start of the app marks it.
+                _logger.LogWarning(markError, "History import {ImportId} could not be marked as interrupted.", id);
+            }
+
             return new ApplyResult(id, false, true);
         }
 
-        if (written.Wishlist > 0)
-            _wishlist.NotifyChanged();
         _logger.LogInformation("History import {ImportId} was applied.", id);
-        await RefreshFavoritesAsync(cancellationToken).ConfigureAwait(false);
+        await NotifyAsync(written.Wishlist > 0).ConfigureAwait(false);
         return new ApplyResult(id, written.Dismissed, false, written.Playlists, written.Hearts, written.Listens, written.Wishlist, written.Missing);
     }
 
@@ -550,6 +566,7 @@ public sealed class HistoryImportService
     {
         await _writer.ExecuteAsync(connection =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var batch = connection.Scalar<string>("SELECT batch_key FROM history_import WHERE id = @id", ("@id", id));
             connection.Execute("DELETE FROM play_event WHERE import_batch = @batch", ("@batch", batch));
             if (batch is not null)
@@ -559,19 +576,26 @@ public sealed class HistoryImportService
                 WishlistStore.RemoveImport(connection, batch);
             }
             connection.Execute("DELETE FROM history_import WHERE id = @id", ("@id", id));
-        }, cancellationToken).ConfigureAwait(false);
-        _wishlist.NotifyChanged();
+        }).ConfigureAwait(false);
         _logger.LogInformation("Deleted history import {ImportId}.", id);
-        await RefreshFavoritesAsync(cancellationToken).ConfigureAwait(false);
+        await NotifyAsync(wishlist: true).ConfigureAwait(false);
     }
 
     private string NewBatch() => _session + "-" + Guid.NewGuid().ToString("N");
 
-    private async Task RefreshFavoritesAsync(CancellationToken cancellationToken)
+    private async Task NotifyAsync(bool wishlist)
     {
-        if (_favorites is not null)
+        try
         {
-            await _favorites.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            if (wishlist)
+                _wishlist.NotifyChanged();
+            if (_favorites is not null)
+                await _favorites.RefreshAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            // The change itself is saved: a screen that is late must not turn it into a failure.
+            _logger.LogWarning(exception, "The screens could not be told about a history import.");
         }
     }
 
@@ -617,6 +641,7 @@ public sealed class HistoryImportService
             }
         }
 
+        var moments = Moments(plan.Export);
         foreach (var listen in plan.Export.Listens)
         {
             var pair = byKey.GetValueOrDefault(HistoryMatcher.Key(listen.Artist, listen.Title, listen.VideoId, null));
@@ -627,16 +652,7 @@ public sealed class HistoryImportService
 
             var keys = ListenKeys(listen);
             var second = listen.At.ToUnixTimeSeconds();
-            var stored = connection.Scalar<long>(
-                """
-                SELECT COUNT(*) FROM history_listen
-                WHERE played_at_sec = @s AND ((track_id IS NOT NULL AND track_id = @t) OR (artist_key = @a AND title_key = @b))
-                """,
-                ("@s", second),
-                ("@t", track),
-                ("@a", keys.Artist),
-                ("@b", keys.Title));
-            if (stored > 0)
+            if (IsStored(connection, listen, track, moments))
             {
                 continue;
             }
@@ -760,7 +776,7 @@ public sealed class HistoryImportService
             return false;
 
         var transfer = TransferPlaylists.Bind(connection, binding, origin, playlist, batch);
-        var id = TransferPlaylists.EnsurePlaylist(connection, transfer, null, playlist.Name, label, batch, now);
+        var id = TransferPlaylists.EnsurePlaylist(connection, transfer, null, playlist.Shown, label, batch, now);
         var hash = Composition(playlist);
         connection.Execute("""
             UPDATE playlist SET history_import_id=@import,import_batch=@batch,import_origin=@origin,
@@ -785,6 +801,7 @@ public sealed class HistoryImportService
     {
         var byKey = pairs.ToDictionary(pair => pair.Key, StringComparer.Ordinal);
         var count = 0;
+        var moments = Moments(export);
         foreach (var listen in export.Listens)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -793,23 +810,39 @@ public sealed class HistoryImportService
                 continue;
             }
 
-            var keys = ListenKeys(listen);
-            var stored = connection.Scalar<long>(
-                """
-                SELECT COUNT(*) FROM history_listen
-                WHERE played_at_sec = @s AND ((track_id IS NOT NULL AND track_id = @t) OR (artist_key = @a AND title_key = @b))
-                """,
-                ("@s", listen.At.ToUnixTimeSeconds()),
-                ("@t", track),
-                ("@a", keys.Artist),
-                ("@b", keys.Title));
-            if (stored > 0)
+            if (IsStored(connection, listen, track, moments))
             {
                 count++;
             }
         }
 
         return count;
+    }
+
+    // Every listen of the file with the date it has there; empty when none of the dates can be read two ways.
+    private static HashSet<(string Artist, string Title, long Second)> Moments(ParsedExport export) =>
+        export.Listens.Any(listen => listen.OtherAt is not null)
+            ? export.Listens.Select(listen => (Keys: ListenKeys(listen), Second: listen.At.ToUnixTimeSeconds()))
+                .Select(row => (row.Keys.Artist, row.Keys.Title, row.Second)).ToHashSet()
+            : [];
+
+    private static bool IsStored(SqliteConnection connection, ExportListen listen, long track, HashSet<(string Artist, string Title, long Second)> moments)
+    {
+        var keys = ListenKeys(listen);
+        if (IsStoredAt(listen.At.ToUnixTimeSeconds()))
+            return true;
+        // An earlier version may have read the date with the month first. A listen that the file itself has on that day is another one.
+        return listen.OtherAt?.ToUnixTimeSeconds() is { } other && !moments.Contains((keys.Artist, keys.Title, other)) && IsStoredAt(other);
+
+        bool IsStoredAt(long second) => connection.Scalar<long>(
+            """
+            SELECT COUNT(*) FROM history_listen
+            WHERE played_at_sec = @s AND ((track_id IS NOT NULL AND track_id = @t) OR (artist_key = @a AND title_key = @b))
+            """,
+            ("@s", second),
+            ("@t", track),
+            ("@a", keys.Artist),
+            ("@b", keys.Title)) > 0;
     }
 
     private static (string Artist, string Title) ListenKeys(ExportListen listen)

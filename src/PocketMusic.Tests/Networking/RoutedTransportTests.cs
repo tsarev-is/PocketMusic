@@ -28,6 +28,7 @@ public sealed class RoutedTransportTests
     private Dictionary<string, string> _dns = null!;
     private List<string> _asked = null!;
     private TimeSpan _dnsDelay;
+    private Action? _closed;
     private HttpMessageInvoker _client = null!;
 
     [SetUp]
@@ -50,6 +51,7 @@ public sealed class RoutedTransportTests
         _memory = new RouteMemory(_clock);
         _asked = [];
         _dnsDelay = TimeSpan.Zero;
+        _closed = null;
         _dns = new Dictionary<string, string> { ["www.google.com"] = RouteServer.Cover, ["a-v2.sndcdn.com"] = RouteServer.Cover };
         _client = new HttpMessageInvoker(Routed());
     }
@@ -325,6 +327,94 @@ public sealed class RoutedTransportTests
     }
 
     [Test]
+    public async Task ARouteThatOnlyHangsIsLeftAlsoWhenItsRequestIsGivenUpSooner()
+    {
+        var own = _certificates.Issue("music.youtube.com");
+        _server.Certificate = (address, _) => address == RouteServer.Cover ? null : own;
+        _dns["music.youtube.com"] = RouteServer.Own;
+        using var owner = new CancellationTokenSource();
+        using var request = new HttpRequestMessage(HttpMethod.Get, Search);
+
+        var sending = _client.SendAsync(request, owner.Token);
+        await UntilAsync(() => !_server.Handshakes.IsEmpty);
+        _clock.Advance(TimeSpan.FromSeconds(3));
+        owner.Cancel();
+        Assert.That(async () => await sending, Throws.InstanceOf<OperationCanceledException>());
+
+        Assert.That(await SendAsync(Search), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(_counters.Read(RouteFamily.Google), Is.EqualTo(new[] { 0, 1, 1 }));
+    }
+
+    [TestCase(3, true)]
+    [TestCase(1, false)]
+    public async Task ARouteThatConnectsAndNeverAnswersIsLeftAndItsRequestIsNotRepeated(int seconds, bool left)
+    {
+        _dns["music.youtube.com"] = RouteServer.Own;
+        _server.Held = new TaskCompletionSource().Task;
+        using var owner = new CancellationTokenSource();
+        using var request = new HttpRequestMessage(HttpMethod.Post, Search) { Content = new StringContent("song") };
+
+        var sending = _client.SendAsync(request, owner.Token);
+        await UntilAsync(() => !_server.Requests.IsEmpty);
+        _clock.Advance(TimeSpan.FromSeconds(seconds));
+        owner.Cancel();
+        Assert.That(async () => await sending, Throws.InstanceOf<OperationCanceledException>());
+
+        Assert.That(_memory.Find("music.youtube.com") is not null, Is.EqualTo(left));
+        Assert.That(_server.Requests.Select(r => r.Address), Is.EqualTo(new[] { RouteServer.Cover }));
+        Assert.That(_counters.Read(RouteFamily.Google), Is.EqualTo(new[] { 1, left ? 1 : 0, 0 }));
+    }
+
+    [Test]
+    public async Task TheTimeAfterARequestWasGivenUpIsNotTheRoutes()
+    {
+        _server.Certificate = (_, _) => null;
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _closed = () => closed.TrySetResult();
+        using var owner = new CancellationTokenSource();
+        using var request = new HttpRequestMessage(HttpMethod.Get, Search);
+
+        var sending = _client.SendAsync(request, owner.Token);
+        await UntilAsync(() => !_server.Handshakes.IsEmpty);
+        owner.Cancel();
+        Assert.That(async () => await sending, Throws.InstanceOf<OperationCanceledException>());
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        // The handler keeps a connection nobody waits for five seconds longer.
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        // What is decided about the route comes right after that; the test passes without this pause too, it would only see less.
+        await Task.Delay(100);
+
+        Assert.That(_memory.Find("music.youtube.com"), Is.Null);
+        Assert.That(_counters.Read(RouteFamily.Google), Is.EqualTo(new[] { 0, 0, 0 }));
+    }
+
+    [TestCase(3, true)]
+    [TestCase(1, false)]
+    public async Task AnOrdinaryWayThatOnlyHangsLetsTheRouteBeTriedAgain(int seconds, bool forgotten)
+    {
+        _server.Certificate = (_, _) => null;
+        _dns["music.youtube.com"] = RouteServer.Own;
+        _memory.Remember("music.youtube.com");
+        using var owner = new CancellationTokenSource();
+        using var request = new HttpRequestMessage(HttpMethod.Get, Search);
+
+        var sending = _client.SendAsync(request, owner.Token);
+        await UntilAsync(() => !_server.Handshakes.IsEmpty);
+        _clock.Advance(TimeSpan.FromSeconds(seconds));
+        owner.Cancel();
+        Assert.That(async () => await sending, Throws.InstanceOf<OperationCanceledException>());
+
+        Assert.That(_memory.Find("music.youtube.com") is null, Is.EqualTo(forgotten));
+    }
+
+    private static async Task UntilAsync(Func<bool> done)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!done())
+            await Task.Delay(20, limit.Token);
+    }
+
+    [Test]
     public void WhenBothWaysFailTheErrorIsTheOrdinaryOne()
     {
         _dns.Clear();
@@ -430,7 +520,16 @@ public sealed class RoutedTransportTests
             throw new SocketException((int)SocketError.HostNotFound);
         var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Parse(address), _server.Port, token);
-        return client.GetStream();
+        return new WatchedStream(client.Client, () => _closed?.Invoke());
+    }
+
+    private sealed class WatchedStream(Socket socket, Action closed) : NetworkStream(socket, ownsSocket: true)
+    {
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            closed();
+        }
     }
 
     private sealed class Watching(HttpMessageHandler inner, List<Uri?> seen) : DelegatingHandler(inner)

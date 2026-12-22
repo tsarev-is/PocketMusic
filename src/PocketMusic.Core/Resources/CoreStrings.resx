@@ -100,6 +100,19 @@
   <data name="Imports.WishlistYouTubeMusic" xml:space="preserve"><value>Imported from YouTube Music</value></data>
   <data name="Imports.WishlistSpotify" xml:space="preserve"><value>Imported from Spotify</value></data>
   <data name="Imports.WishlistList" xml:space="preserve"><value>Imported list</value></data>
+  <data name="Imports.LikedVideos" xml:space="preserve"><value>Liked</value></data>
+  <data name="Imports.VkUnknownPage" xml:space="preserve"><value>unknown page</value></data>
+  <data name="Imports.VkNoName" xml:space="preserve"><value>no artist or title</value></data>
+  <data name="Imports.VkBadRow" xml:space="preserve"><value>couldn't read the row</value></data>
+  <data name="Imports.VkEntries" xml:space="preserve"><value>{0} · entries {1}</value></data>
+  <data name="Imports.VkJson" xml:space="preserve"><value>JSON · files in the music section {0} · not opened</value></data>
+  <data name="Imports.VkContents" xml:space="preserve"><value>table of contents</value></data>
+  <data name="Imports.VkPlaylist" xml:space="preserve"><value>playlist</value></data>
+  <data name="Imports.VkTracks" xml:space="preserve"><value>audio tracks</value></data>
+  <data name="Imports.VkPage" xml:space="preserve"><value>{0} · {1} · {2} · rows {3}</value></data>
+  <data name="Imports.VkTotal" xml:space="preserve"><value>{0} · pages {1} · rows {2}</value></data>
+  <data name="Imports.VkName" xml:space="preserve"><value>&lt;name&gt;</value></data>
+  <data name="Imports.VkText" xml:space="preserve"><value>[text {0}]</value></data>
   <data name="Library.Folders.Other" xml:space="preserve"><value>folders</value></data>
   <data name="Car.Back15" xml:space="preserve"><value>Back 15 s</value></data>
   <data name="Car.Forward30" xml:space="preserve"><value>Forward 30 s</value></data>

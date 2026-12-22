@@ -173,6 +173,19 @@ public sealed class YouTubeArtworkTests
     }
 
     [Test]
+    public async Task APictureWhoseLoadEndedInAnUnusualErrorIsAskedAgainNextTime()
+    {
+        using var web = new FakeWeb(_library.Time);
+        var asked = 0;
+        web.Route(_ => true, _ => ++asked == 1 ? throw new InvalidDataException("Not one of the usual errors.") : Image());
+        var artwork = Create(web);
+
+        Assert.ThrowsAsync<InvalidDataException>(() => artwork.LoadAsync(_search, Cover, 132, CancellationToken.None));
+
+        Assert.That(await artwork.LoadAsync(_search, Cover, 132, CancellationToken.None), Is.Not.Null);
+    }
+
+    [Test]
     public async Task APictureThatIsNotFoundIsNull()
     {
         using var web = new FakeWeb(_library.Time);
