@@ -270,14 +270,16 @@ public sealed class CopyVerifier(ICopyAudioAnalyzer analyzer, IAnalysisCondition
             {
                 try
                 {
-                    var pair = await Task.Run(() =>
-                    {
-                        Checkpoint();
-                        return analyzer.Compare(currentPath, candidatePath, comparison, decoded, Checkpoint, token);
-                    }, token).ConfigureAwait(false);
+                    var pair = await CompareAsync(comparison, decoded).ConfigureAwait(false);
                     var verdict = Judge?.Invoke(pair, current, candidate, youtubeCounterpart)
                         ?? CopyVerdict.Verdict(pair, current, candidate, youtubeCounterpart, Calibration);
-                    return new(chosen && verdict.Decision == CopyDecision.NeedsReview
+                    // The fingerprint compares in steps of an eighth of a second: a recording cut between two steps loses its edges and some of
+                    // its middle there. The whole track at its exact offset tells before the owner is asked.
+                    var otherCut = chosen && verdict is { Decision: CopyDecision.DifferentRecording, Reason: CopyReason.Sound }
+                        && pair.Alignment.WindowsAgree;
+                    if (otherCut && pair.Alignment.Whole is null)
+                        pair = await CompareAsync(CopyComparison.WholeTrack, null).ConfigureAwait(false);
+                    return new(otherCut || chosen && verdict.Decision == CopyDecision.NeedsReview
                         ? CopyVerdict.Verdict(pair, current, candidate, youtubeCounterpart, Calibration, chosen) : verdict, pair);
                 }
                 catch (CopyTooLongException)
@@ -301,6 +303,12 @@ public sealed class CopyVerifier(ICopyAudioAnalyzer analyzer, IAnalysisCondition
         {
             _worker.Release();
         }
+
+        Task<ComparedCopies> CompareAsync(CopyComparison kind, DecodedCopy? kept) => Task.Run(() =>
+        {
+            Checkpoint();
+            return analyzer.Compare(currentPath, candidatePath, kind, kept, Checkpoint, token);
+        }, token);
 
         void Checkpoint()
         {

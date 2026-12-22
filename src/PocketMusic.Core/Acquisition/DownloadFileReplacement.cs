@@ -169,6 +169,7 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                 await jobs.ApplyAsync(job.Id, DownloadTrigger.ReplacementSettled, DownloadReason.QualityNotConfirmed,
                     j => j with { Speed = null, ErrorDetail = null, StagedFile = removed ? null : j.StagedFile ?? StagingOf(j) }).ConfigureAwait(false);
                 logger.LogInformation("Replacement candidate {Job} did not confirm its quality; nothing is replaced.", job.Id);
+                await TellAsync(job, DownloadReason.QualityNotConfirmed).ConfigureAwait(false);
                 return true;
             case PublishOutcome.AwaitingReview:
                 // The journal owns the staged file now: it stays in staging until the owner decides in «Нужна проверка».
@@ -178,6 +179,7 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                 logger.LogInformation("Replacement candidate {Job} waits for review ({Reason}).", job.Id, result.ErrorCode ?? "uncertain");
                 // The owner may have decided already, between the review's appearance and this row.
                 await SettleReviewsAsync().ConfigureAwait(false);
+                await TellAsync(job, DownloadReason.AwaitingReview).ConfigureAwait(false);
                 return true;
             case PublishOutcome.Rejected:
                 // The rejection keeps no staged file: the candidate leaves staging first. The journal row names the job, so a
@@ -202,9 +204,29 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                     }
                 }
 
+                await TellAsync(job, DownloadReason.DifferentRecording).ConfigureAwait(false);
                 return true;
             default:
                 return false;
+        }
+    }
+
+    // The owner pressed «Скачать и заменить» and went on: without a word the old file would go on playing under the same title.
+    private async Task TellAsync(DownloadJob job, DownloadReason reason)
+    {
+        if (candidates is null || !job.IsChosenCopy)
+            return;
+        try
+        {
+            // An answer given meanwhile needs no question any more.
+            if (reason == DownloadReason.AwaitingReview && !(await swaps.GetReviewsAsync(CancellationToken.None).ConfigureAwait(false)).Any(review =>
+                review.DownloadJobId == job.Id && review.Status.State == "review"))
+                return;
+            await candidates.NotReplacedAsync(job, reason, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "Could not tell the outcome of replacement candidate {Job}.", job.Id);
         }
     }
 
@@ -380,6 +402,7 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
             // A copy of «Заменять автоматически» replaces the file only while its permission is the stored one, as an upgrade does, and only in the
             // work that downloaded it, while its conditions and limits hold (the journal asks the check of the work).
             var automatic = job is { AutoReplace: true, GrantEpoch: not null };
+            var chosen = job.IsChosenCopy;
             var request = new FileSwapRequest(replacement.SwapKind, [candidate],
                 upgrade ? DownloadJobStore.UpgradeOperation : automatic ? DownloadJobStore.AutoReplaceOperation : null,
                 upgrade || automatic ? job.GrantEpoch ?? -1 : null)
@@ -387,7 +410,8 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                 DownloadJobId = job.Id,
                 ReviewsOtherRecording = job.FromRecheck,
                 // Nobody chose a copy of the recheck or of «Заменять автоматически»: only a sure answer of the copy check replaces the file.
-                Chosen = replacement.SwapKind == FileSwapKind.Manual && !job.FromRecheck && !job.AutoReplace,
+                Chosen = chosen,
+                AsksAboutOtherRecording = chosen,
             };
             return await ResultAsync(await swaps.ReplaceAsync(request, token).ConfigureAwait(false), replacement.TrackId, token)
                 .ConfigureAwait(false);

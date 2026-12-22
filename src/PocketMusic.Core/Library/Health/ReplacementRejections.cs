@@ -181,10 +181,28 @@ public sealed class ReplacementRejections(LibraryDbWriter writer, TimeProvider t
     /// The version of the check on this phone.
     /// </param>
     /// <returns>
-    /// The keys of the candidates that are shown folded under «Отклонённые (N)» with «Вы отклонили».
+    /// The keys of the candidates that are shown folded under «Отклонённые (N)».
     /// </returns>
-    public Task<IReadOnlySet<string>> RejectedAsync(long trackId, IReadOnlyList<CandidateRef> candidates, int verifierVersion) =>
-        writer.ExecuteAsync<IReadOnlySet<string>>(c =>
+    public async Task<IReadOnlySet<string>> RejectedAsync(long trackId, IReadOnlyList<CandidateRef> candidates, int verifierVersion) =>
+        (await ReasonsAsync(trackId, candidates, verifierVersion).ConfigureAwait(false)).Keys.ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The same as <see cref="RejectedAsync"/>, with who refused each candidate.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="candidates">
+    /// The candidates the sources show now.
+    /// </param>
+    /// <param name="verifierVersion">
+    /// The version of the check on this phone.
+    /// </param>
+    /// <returns>
+    /// The refused candidates by their keys.
+    /// </returns>
+    public Task<IReadOnlyDictionary<string, RejectionReason>> ReasonsAsync(long trackId, IReadOnlyList<CandidateRef> candidates, int verifierVersion) =>
+        writer.ExecuteAsync<IReadOnlyDictionary<string, RejectionReason>>(c =>
         {
             var primary = Primary(c, trackId);
             var rows = c.Query(
@@ -192,7 +210,7 @@ public sealed class ReplacementRejections(LibraryDbWriter writer, TimeProvider t
                 r => (Key: r.GetString(0), File: r.GetInt64(1), Reason: r.GetString(2), Version: r.GetInt32OrNull(3), Size: r.GetInt64OrNull(4),
                     Format: r.GetStringOrNull(5)),
                 ("@t", trackId)).ToDictionary(row => row.Key, StringComparer.Ordinal);
-            var rejected = new HashSet<string>(StringComparer.Ordinal);
+            var rejected = new Dictionary<string, RejectionReason>(StringComparer.Ordinal);
             foreach (var candidate in candidates)
             {
                 if (!rows.TryGetValue(candidate.Key, out var row))
@@ -210,7 +228,7 @@ public sealed class ReplacementRejections(LibraryDbWriter writer, TimeProvider t
                 }
                 else
                 {
-                    rejected.Add(candidate.Key);
+                    rejected[candidate.Key] = Enum.GetValues<RejectionReason>().First(reason => Name(reason) == row.Reason);
                 }
             }
 

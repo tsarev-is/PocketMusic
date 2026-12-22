@@ -79,6 +79,8 @@ public sealed class BetterCopyFlow
         _time = time;
         _logger = logger;
         outcomes.Replaced += replaced => UiThread.Post(() => Replaced(replaced));
+        outcomes.NotReplaced += copy => UiThread.Post(() => _messages.Show(new SnackbarMessage(HealthTexts.NotReplaced(copy),
+            ActionLabel: OnlineSearchTexts.Open, Action: () => Open(DownloadSegment.Downloads))));
         outcomes.AlbumLost += () => UiThread.Post(() => _messages.Show(new SnackbarMessage(HealthTexts.AlbumLost)));
     }
 

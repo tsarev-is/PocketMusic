@@ -96,6 +96,11 @@ public sealed record CopyChoice(CopyCandidate Candidate, ReplacementDecision Dec
     /// Whether the row carries «лучше, но ниже цели».
     /// </summary>
     public bool BelowTarget => Decision is { Outcome: ReplacementOutcome.ManualOnly } decision && decision.Reason == Replacement.BelowTarget;
+
+    /// <summary>
+    /// Who refused the copy, for a row of «Отклонённые (N)».
+    /// </summary>
+    public RejectionReason? Refused { get; init; }
 }
 
 /// <summary>
@@ -139,6 +144,11 @@ public enum BetterCopyState
 public sealed record BetterCopyChoices(BetterCopyState State, IReadOnlyList<CopyChoice> Offered, IReadOnlyList<CopyChoice> Others,
     IReadOnlyList<CopyChoice> Rejected)
 {
+    internal BetterCopyChoices With(IReadOnlyDictionary<string, RejectionReason> reasons) => Rejected.Count == 0 ? this : this with
+    {
+        Rejected = [.. Rejected.Select(choice => reasons.TryGetValue(choice.Candidate.Ref.Key, out var reason) ? choice with { Refused = reason } : choice)],
+    };
+
     /// <summary>
     /// Weighs the candidates of one track.
     /// </summary>

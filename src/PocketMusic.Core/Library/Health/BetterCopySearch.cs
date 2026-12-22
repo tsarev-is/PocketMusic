@@ -260,8 +260,9 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
             }
 
             var candidates = order.Select(key => copies[key].Candidate).ToList();
-            var refused = await rejections.RejectedAsync(track.TrackId, candidates.Select(candidate => candidate.Ref).ToList(), VerifierVersion)
+            var reasons = await rejections.ReasonsAsync(track.TrackId, candidates.Select(candidate => candidate.Ref).ToList(), VerifierVersion)
                 .ConfigureAwait(false);
+            var refused = reasons.Keys.ToHashSet(StringComparer.Ordinal);
 
             // The album track of the clip: linked by the source, the same version of the song (an official live is another recording)
             // and not refused by the owner as another recording.
@@ -275,7 +276,7 @@ public sealed class BetterCopySearch(LibraryDbWriter writer, OnlineSearch search
                 track = track with { Quality = track.Quality with { FromClip = true } };
             }
 
-            var choices = BetterCopyChoices.Choose(track.Quality, track.Version, candidates, refused, Goal, track.DurationMs);
+            var choices = BetterCopyChoices.Choose(track.Quality, track.Version, candidates, refused, Goal, track.DurationMs).With(reasons);
             yield return new BetterCopySnapshot(choices, results.Searching, false, results.Sources)
             {
                 Copies = order.ToDictionary(key => key, key => copies[key].Copy, StringComparer.Ordinal),

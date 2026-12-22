@@ -150,6 +150,17 @@ public sealed class CrossfaderTests
         Assert.That(rig.Deck.Cancels, Is.EqualTo(2), "the crossfade was switched off for this pair");
     }
 
+    [Test]
+    public void ANewFileOfThePreparedTrackIsPreparedInstead()
+    {
+        var rig = new Rig(new(TransitionStyle.Crossfade, 6_000, 1, 2));
+        rig.RunUntil(() => rig.Deck.Incoming != IncomingState.None);
+        rig.Crossfader.Plan = new(TransitionStyle.Crossfade, 6_000, 1, 2) { NextRevision = 1 };
+        rig.Advance(10);
+
+        Assert.That((rig.Deck.Cancels, rig.Deck.Prepares), Is.EqualTo((1, 2)));
+    }
+
     [TestCase(220_000, 229_000, 6000)]
     [TestCase(232_000, 232_100, 2900)]
     public void ASeekPastTheOutroOverlapsUpToTheLastSound(long position, long start, long duration)

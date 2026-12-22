@@ -1605,6 +1605,9 @@
   <data name="Health.ReplaceAlreadyQueued" xml:space="preserve"><value>Эта копия уже в загрузках</value></data>
   <data name="Health.ReplaceChanged" xml:space="preserve"><value>Файл трека изменился. Откройте поиск снова</value></data>
   <data name="Health.ReplaceNoAccess" xml:space="preserve"><value>Нет доступа к файлу трека</value></data>
+  <data name="Health.NotReplaced" xml:space="preserve"><value>Файл «{0}» не заменён: {1}</value></data>
+  <data name="Health.OtherRecording" xml:space="preserve"><value>Другая запись</value></data>
+  <data name="Health.ReplaceWaits" xml:space="preserve"><value>Файл «{0}» пока не заменён: послушайте новую копию и решите</value></data>
   <data name="Health.ReplaceQueued" xml:space="preserve"><value>Добавлено в загрузки. Файл заменится после проверки</value></data>
   <data name="Health.ReplaceWithBetter" xml:space="preserve"><value>Заменить копиями лучше ({0})</value></data>
   <data name="Health.Retry" xml:space="preserve"><value>Повторить</value></data>
@@ -1664,6 +1667,7 @@
   <data name="FileSwap.Keep" xml:space="preserve"><value>Оставить как есть</value></data>
   <data name="FileSwap.Kept" xml:space="preserve"><value>Оставлен прежний файл</value></data>
   <data name="FileSwap.ListenNew" xml:space="preserve"><value>Послушать новую</value></data>
+  <data name="FileSwap.OtherRecording" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="FileSwap.PreviousCopy" xml:space="preserve"><value>Прежняя копия: {0}</value></data>
   <data name="FileSwap.PreviousDeleted" xml:space="preserve"><value>Прежняя копия уже удалена</value></data>
   <data name="FileSwap.RecordingConflict" xml:space="preserve"><value>Источник называет другую запись</value></data>

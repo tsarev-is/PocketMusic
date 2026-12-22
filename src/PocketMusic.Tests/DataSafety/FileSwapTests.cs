@@ -640,7 +640,10 @@ public sealed class FileSwapTests
             fixture.Restart();
             swaps = fixture.Swaps();
         }
+        var changes = new List<LibraryChange>();
+        fixture.Library.Events.Changed += (_, change) => { if (change.CopiesReplaced) changes.Add(change); };
         Assert.That((await swaps.UndoAsync(result.Id)).Switched, Is.True);
+        Assert.That(changes.Select(change => change.ByOwner), Is.EqualTo(new[] { true }), "the player returns to the previous file too");
         Assert.That(Primary(fixture, track).Path, Is.EqualTo(track.OldPath));
         Assert.That(fixture.Files.ComputeSha256(track.OldPath), Is.EqualTo(track.OldHash));
         Assert.That(File.Exists(superseded), Is.False);

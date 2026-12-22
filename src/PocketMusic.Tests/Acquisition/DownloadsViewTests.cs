@@ -907,7 +907,7 @@ public sealed partial class DownloadsViewTests
         engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
         var waiting = (await s.Coordinator.EnqueueReplacementAsync(track, version, FileSwapKind.Manual, Track("better", "Другая копия")))!.Value;
         await DownloadHarness.RunUntilIdleAsync(s.Runner);
-        // Another track's candidate whose sound differs: another recording.
+        // Another track's candidate whose sound differs: the owner chose it, and answers for it too.
         var second = (await data.Publisher.PublishAsync(data.Share(data.Stage("Звезда")))).TrackId!.Value;
         decoder.Alignment = Analysis.CopyVerdictTests.Agreement with { StartShift = 0, MiddleShift = 0, EndShift = 900 };
         engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
@@ -924,7 +924,7 @@ public sealed partial class DownloadsViewTests
         Assert.Multiple(() =>
         {
             Assert.That(Texts(s, "DownloadRow." + waiting), Does.Contain("Ждёт проверки: другой ISRC"));
-            Assert.That(Texts(s, "DownloadRow." + other), Does.Contain("Другая запись, замены нет"));
+            Assert.That(Texts(s, "DownloadRow." + other), Does.Contain("Ждёт проверки: нет уверенности, что запись та же"));
             Assert.That(open.IsEffectivelyVisible, Is.True);
             Assert.That(AutomationProperties.GetName(surface), Does.EndWith(". Открыть"));
             Assert.That(s.Model.Rows[waiting].Actions, Is.EqualTo(new[] { DownloadAction.OpenReview }));
@@ -1005,9 +1005,26 @@ public sealed partial class DownloadsViewTests
             var labels = s.Sheet()!.GetVisualDescendants().OfType<Button>().Select(b => AutomationProperties.GetName(b) ?? b.Content as string).ToList();
             Assert.That(labels, Does.Contain("Заменить всё равно").And.Not.Contain("Заменить"));
 
+            using var measuring = new ManualResetEventSlim();
+            decoder.OnAnalyze = () => measuring.Wait(TimeSpan.FromSeconds(30));
+            Assert.That(s.Model.AttentionCount, Is.EqualTo(1));
             s.Shell.Click(s.Sheet()!.GetVisualDescendants().OfType<Button>().Single(b =>
                 (AutomationProperties.GetName(b) ?? b.Content as string) == "Заменить всё равно"));
+
+            // The copy is measured and moved for a while: its row says so, and asks nothing more.
+            ShellHarness.PumpUntil(() => s.Sheet() is null
+                && s.Shell.View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Заменяем файл"));
+            s.Shell.Click(s.Shell.Get<Button>("DownloadRowSurface." + waiting));
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Current, Is.Null, "nothing is replaced yet");
+                Assert.That(s.Model.AttentionCount, Is.Zero);
+                Assert.That(s.Model.Items.OfType<FileSwapReview>(), Is.Empty);
+                Assert.That(s.Sheet(), Is.Null, "the question is answered: its row does not ask it again");
+            });
+            measuring.Set();
             ShellHarness.PumpUntil(() => messages.Current is not null);
+            Assert.That(s.Model.Items.OfType<DownloadsViewModel.ReplacingCopy>(), Is.Empty);
         }
         finally
         {

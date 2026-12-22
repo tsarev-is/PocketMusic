@@ -125,7 +125,9 @@ public sealed class ReplacementReviewStateTests
             Alignment = CopyVerdictTests.Agreement with { StartShift = 0, MiddleShift = 0, EndShift = 900 },
         };
         await using var h = await HarnessAsync(decoder);
-        var (target, version, id) = await DownloadCandidateAsync(h);
+        var target = await ReplacementTargetTests.PublishAsync(h, "Кукушка");
+        var version = await ReplacementTargetTests.Version(h, target);
+        var id = await SettleAutomaticAsync(h, target, version);
 
         var job = await h.JobAsync(id);
         Assert.Multiple(() =>
@@ -137,6 +139,38 @@ public sealed class ReplacementReviewStateTests
             Assert.That(h.Library.Count($"SELECT count(*) FROM file_swap WHERE state='cancelled' AND error_code='{FileSwapService.DifferentRecording}'"),
                 Is.EqualTo(1));
             Assert.That(PrimaryFile(h, target), Is.EqualTo(version.FileId));
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AnotherRecordingTheOwnerPressedForWaitsForTheAnswer(bool replace)
+    {
+        await using var h = await HarnessAsync(new CopyVerificationStorageTests.Decoder
+        {
+            Alignment = CopyVerdictTests.Agreement with { StartShift = 0, MiddleShift = 0, EndShift = 900 },
+        });
+        var (target, version, id) = await DownloadCandidateAsync(h);
+
+        var review = (await h.Swaps().GetReviewsAsync()).Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(PrimaryFile(h, target), Is.EqualTo(version.FileId), "nothing changes before the answer");
+            Assert.That(review.DownloadJobId, Is.EqualTo(id));
+            Assert.That(File.Exists(review.Candidates.Single().StagingPath), Is.True, "the copy can be listened to");
+            Assert.That(PocketMusic.Texts.FileSwapTexts.Reason(review), Is.EqualTo("Похоже, это другая запись: звук отличается"));
+        });
+
+        var changes = new List<PocketMusic.Core.Library.LibraryChange>();
+        h.Library.Events.Changed += (_, change) => { if (change.CopiesReplaced) changes.Add(change); };
+        var result = replace ? await h.Swaps().ApproveReviewAsync(review.Id) : await h.Swaps().KeepReviewAsync(review.Id);
+
+        Assert.That(changes.Select(change => (change.TrackIds.Single(), change.ByOwner)), Is.EqualTo(replace ? new[] { (target, true) } : []),
+            "the player goes on with the new copy at once");
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Switched, Is.EqualTo(replace));
+            Assert.That(PrimaryFile(h, target), replace ? Is.Not.EqualTo(version.FileId) : Is.EqualTo(version.FileId));
         });
     }
 
@@ -270,9 +304,11 @@ public sealed class ReplacementReviewStateTests
         var target = await ReplacementTargetTests.PublishAsync(h, "Кукушка");
         var version = await ReplacementTargetTests.Version(h, target);
         var (id, staged) = await VerifiedCandidateAsync(h, target, version);
+        await NobodyPressedAsync(h, id);
         Assert.ThrowsAsync<SimulatedCrash>(async () =>
             await h.RepairPublisher(new ThrowingCrashPoint("file-swap-rejected")).PublishAsync(await h.JobAsync(id), staged));
         Assert.That(((await h.JobAsync(id)).State, compared), Is.EqualTo((DownloadState.Publishing, 1)));
+        await NobodyPressedAsync(h, id, automatic: false);
 
         h.BuildRunner();
         await h.RepairPublisher().ReconcileAsync(CancellationToken.None);
@@ -301,10 +337,8 @@ public sealed class ReplacementReviewStateTests
         await using var h = await HarnessAsync(decoder);
         var target = await ReplacementTargetTests.PublishAsync(h, "Кукушка");
         var version = await ReplacementTargetTests.Version(h, target);
-        h.Engine.Scripts.Enqueue(DownloadContainerTests.Fixture(DownloadContainerTests.CuedWebm));
-        var id = (await h.Coordinator.EnqueueReplacementAsync(target, version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("better")))!.Value;
-        h.Files.FailDelete = folder => folder == h.StagingOf(id);
-        await h.RunAsync();
+        h.Files.FailDelete = _ => true;
+        var id = await SettleAutomaticAsync(h, target, version);
 
         var failed = await h.JobAsync(id);
         Assert.Multiple(() =>
@@ -480,6 +514,23 @@ public sealed class ReplacementReviewStateTests
         var id = (await h.Coordinator.EnqueueReplacementAsync(target, version, FileSwapKind.Manual, ReplacementTargetTests.Candidate("better")))!.Value;
         await h.RunAsync();
         return (target, version, id);
+    }
+
+    // A copy of «Заменять автоматически».
+    private static Task NobodyPressedAsync(DownloadHarness h, long id, bool automatic = true) =>
+        h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE download_job SET auto_replace=@a WHERE id=@id", ("@a", automatic), ("@id", id)));
+
+    // The executor of the owner's downloads leaves such a copy to the work without a press: here its last step runs by itself.
+    private static async Task<long> SettleAutomaticAsync(DownloadHarness h, long target, FileSwapVersion version)
+    {
+        var (id, staged) = await VerifiedCandidateAsync(h, target, version);
+        await NobodyPressedAsync(h, id);
+        var publisher = h.RepairPublisher();
+        var job = await h.JobAsync(id);
+        Assert.That(await publisher.SettleAsync(job, await publisher.PublishAsync(job, staged)), Is.True);
+        // An earlier version refused the copies of the owner the same way: from here on the job is one of those.
+        await NobodyPressedAsync(h, id, automatic: false);
+        return id;
     }
 
     private static async Task<(long Id, string Staged)> VerifiedCandidateAsync(DownloadHarness h, long target, FileSwapVersion version)

@@ -76,6 +76,14 @@ public sealed record FileSwapRequest(FileSwapKind Kind, IReadOnlyList<FileSwapCa
     internal bool ReviewsOtherRecording { get; init; }
 
     /// <summary>
+    /// Whether the owner pressed for this very copy: one the check finds to be another recording waits for the owner's answer instead of
+    /// going without a word.
+    /// </summary>
+    internal bool AsksAboutOtherRecording { get; init; }
+
+    internal bool KeepsOtherRecording => ReviewsOtherRecording || AsksAboutOtherRecording;
+
+    /// <summary>
     /// Whether the owner chose the copies by a press: one that sounds the same replaces the file without another question, and «Отменить»
     /// brings the file back.
     /// </summary>

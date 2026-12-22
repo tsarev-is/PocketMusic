@@ -203,6 +203,12 @@ internal sealed record WholeTrackGate
     /// </summary>
     internal static WholeTrackGate Shipped { get; } = new();
 
+    /// <summary>
+    /// The limits for a recording cut up to a second earlier or later, as a track of a continuous album is in another edition: the edges may
+    /// carry sound the other copy does not have, everything between them is held to the shipped limits.
+    /// </summary>
+    internal static WholeTrackGate OtherCut { get; } = new() { Overlap = 0.99, MismatchSeconds = 1, MeanAgreement = 0.94, MinWindowAgreement = 0.85 };
+
     internal long DecodedMs { get; init; } = 60_000;
     internal double AlignedSeconds { get; init; } = 45;
     internal long DurationDeltaMs { get; init; } = 1000;

@@ -178,6 +178,36 @@ public sealed class CopyVerdictTests
     private static ComparedCopies Measured(Func<WholeTrack, WholeTrack?> change) =>
         Pair(Agreement with { Whole = change(Whole) });
 
+    // Measured on a track of a continuous album whose other edition puts the border 526 ms earlier: the sound is the same all through.
+    internal static readonly CopyAlignment OtherCut = Agreement with
+    {
+        StartShift = 4, MiddleShift = 4, EndShift = 4, OffsetMs = 526, Coverage = 0.895, LongestGapSeconds = 4.58, StartCovered = false, EndCovered = false,
+        Score = 1.32, ExtraActiveSeconds = 0.5,
+        Whole = Whole with { OffsetMs = 525.5, CandidateOverlap = 0.9959, MismatchSeconds = 0.6, MeanAgreement = 0.956, MinWindowAgreement = 0.878, WorstWave = 0.977 },
+    };
+
+    [Test]
+    public void ACopyCutALittleEarlierIsTheSameRecordingForTheOwnerWhoChoseIt()
+    {
+        var other = new CopyVerification(CopyDecision.DifferentRecording, CopyReason.Sound);
+        CopyVerification Chosen(CopyAlignment alignment, bool chosen = true) =>
+            CopyVerdict.Verdict(Pair(alignment), Track, Track, false, CopyCalibration.Shipped, chosen);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Chosen(OtherCut).Decision, Is.EqualTo(CopyDecision.SameVersion));
+            Assert.That(Chosen(OtherCut, chosen: false), Is.EqualTo(other), "nobody chose it");
+            Assert.That(Chosen(OtherCut with { Whole = null }), Is.EqualTo(other), "not measured");
+            Assert.That(Chosen(OtherCut with { EndShift = 16 }), Is.EqualTo(other), "a part is missing in the middle");
+            foreach (var difference in new Func<WholeTrack, WholeTrack>[]
+            {
+                w => w with { WorstWave = 0.9 }, w => w with { DriftMs = 1 }, w => w with { MismatchSeconds = 1.2 }, w => w with { MinWindowAgreement = 0.8 },
+                w => w with { CurrentOverlap = 0.98 }, w => w with { TiltDb = 2 }, w => w with { SideChangeDb = 3 }, w => w with { OffsetMs = null },
+            })
+                Assert.That(Chosen(OtherCut with { Whole = difference(OtherCut.Whole!) }), Is.EqualTo(other));
+        });
+    }
+
     [Test]
     public void ACopyNobodyChoseNeedsTheWholeTrackToAgree()
     {

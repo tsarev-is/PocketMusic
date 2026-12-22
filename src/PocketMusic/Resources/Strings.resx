@@ -1596,6 +1596,9 @@
   <data name="Health.ReplaceAlreadyQueued" xml:space="preserve"><value>This copy is already in downloads</value></data>
   <data name="Health.ReplaceChanged" xml:space="preserve"><value>The track's file changed. Open the search again</value></data>
   <data name="Health.ReplaceNoAccess" xml:space="preserve"><value>No access to the track's file</value></data>
+  <data name="Health.NotReplaced" xml:space="preserve"><value>“{0}” not replaced: {1}</value></data>
+  <data name="Health.OtherRecording" xml:space="preserve"><value>Different recording</value></data>
+  <data name="Health.ReplaceWaits" xml:space="preserve"><value>“{0}” not replaced yet: listen to the new copy and decide</value></data>
   <data name="Health.ReplaceQueued" xml:space="preserve"><value>Added to downloads. The file will be replaced after checking</value></data>
   <data name="Health.ReplaceWithBetter" xml:space="preserve"><value>Replace with better copies ({0})</value></data>
   <data name="Health.Retry" xml:space="preserve"><value>Retry</value></data>
@@ -1654,6 +1657,7 @@
   <data name="FileSwap.Keep" xml:space="preserve"><value>Keep as is</value></data>
   <data name="FileSwap.Kept" xml:space="preserve"><value>Kept the previous file</value></data>
   <data name="FileSwap.ListenNew" xml:space="preserve"><value>Listen to the new one</value></data>
+  <data name="FileSwap.OtherRecording" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="FileSwap.PreviousCopy" xml:space="preserve"><value>Previous copy: {0}</value></data>
   <data name="FileSwap.PreviousDeleted" xml:space="preserve"><value>The previous copy is already deleted</value></data>
   <data name="FileSwap.RecordingConflict" xml:space="preserve"><value>The source names a different recording</value></data>

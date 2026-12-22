@@ -502,7 +502,8 @@ public static class CopyVerdict
         if (!youtubeCounterpart && durationDelta > 3000) return Reject(CopyReason.Duration);
         // Only measured audio says that the copies differ. Windows that were not found or fit in several places leave the question open.
         if (!youtubeCounterpart && (audio.WindowsContradict
-            || audio.IsAligned && !(audio is { Coverage: >= 0.90, LongestGapSeconds: <= 3, StartCovered: true, EndCovered: true })))
+            || audio.IsAligned && !(audio is { Coverage: >= 0.90, LongestGapSeconds: <= 3, StartCovered: true, EndCovered: true })
+                && !(chosen && WholeTrackGate.OtherCut.Check(copies) is null)))
             return Reject(CopyReason.Sound);
         var mixes = CompareMixes(current.Mixes, candidate.Mixes);
         if (mixes == CopyDecision.DifferentRecording) return Reject(CopyReason.VersionLabels);

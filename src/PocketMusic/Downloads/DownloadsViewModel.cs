@@ -952,6 +952,20 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         Apply(_pendingJobs ?? _snapshot.Values.ToArray());
     });
 
+    // The copies the owner chose «Заменить всё равно» for, while they are measured and moved: up to half a minute.
+    private readonly Dictionary<long, ReplacingCopy> _replacing = [];
+
+    /// <summary>
+    /// The row of a copy that takes the place of the file after the owner's answer.
+    /// </summary>
+    /// <param name="Id">
+    /// The review.
+    /// </param>
+    /// <param name="Title">
+    /// Its title.
+    /// </param>
+    internal sealed record ReplacingCopy(long Id, string Title);
+
     internal sealed record ReviewHeading
     {
         internal static ReviewHeading Instance { get; } = new();
@@ -1100,7 +1114,20 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         }
     }
 
-    internal Task<FileSwapResult> ApplySwapReviewAsync(FileSwapReview review, bool asNew) => RunSwapActionAsync(async () =>
+    internal Task<FileSwapResult> ApplySwapReviewAsync(FileSwapReview review, bool asNew)
+    {
+        if (!asNew && _swaps is not null)
+        {
+            // The row answers the press at once: without it nothing would change on the screen until the file is replaced.
+            _replacing[review.Id] = new(review.Id, review.Title);
+            _touched = true;
+            Apply(_pendingJobs ?? _snapshot.Values.ToArray());
+        }
+
+        return ApproveAsync(review, asNew);
+    }
+
+    private Task<FileSwapResult> ApproveAsync(FileSwapReview review, bool asNew) => RunSwapActionAsync(async () =>
     {
         if (asNew) return await _swaps!.AddReviewAsNewAsync(review.Id);
         // A sent file is weighed against the file the track has now, as everywhere else.
@@ -1127,7 +1154,7 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     {
         if (_reviews.FirstOrDefault(review => review.DownloadJobId == job.Id) is { } open)
         {
-            ReviewRequested?.Invoke(open);
+            if (!_replacing.ContainsKey(open.Id)) ReviewRequested?.Invoke(open);
             return;
         }
         await RefreshAsync().ConfigureAwait(true);
@@ -1206,16 +1233,24 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
     private async Task<FileSwapResult> RunSwapActionAsync(Func<Task<FileSwapResult>> action, long id)
     {
         if (_swaps is null) return new(id, "unavailable");
+        var replacing = _replacing.ContainsKey(id);
         try
         {
             var result = await action();
             await SettleReviewsSafeAsync();
+            _replacing.Remove(id);
             await RefreshAsync();
             return result;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _logger.LogWarning(ex, "A replacement action could not be completed.");
+            if (replacing)
+            {
+                _replacing.Remove(id);
+                Apply(_pendingJobs ?? _snapshot.Values.ToArray());
+            }
+
             return new(id, "unavailable");
         }
     }
@@ -1248,7 +1283,8 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         // The number on the button, and where the page opens by it, do not wait.
         // A copy whose time to decide is over only says so: there is nothing to check any more.
-        AttentionCount = DownloadAggregation.CountForOwner(jobs) + _reviews.Count(review => review.Status.State != "expired") + _finds.Count + _offers.Count;
+        AttentionCount = DownloadAggregation.CountForOwner(jobs) + _finds.Count + _offers.Count
+            + _reviews.Count(review => review.Status.State != "expired" && !_replacing.ContainsKey(review.Id));
         if (Interactions.Any(interaction => interaction.IsActive))
         {
             _pendingJobs = jobs;
@@ -1275,10 +1311,12 @@ public sealed partial class DownloadsViewModel : ObservableObject, IDisposable
         var seen = new HashSet<long>();
         // A nightly find that came as another recording waits for the owner with the other copies to check.
         var mismatches = jobs.Where(j => j is { IsWorkItem: true, State: DownloadState.WaitingForUser, Reason: DownloadReason.RecheckMismatch }).ToList();
-        if (_reviews.Count + _finds.Count + mismatches.Count > 0)
+        if (_reviews.Count + _replacing.Count + _finds.Count + mismatches.Count > 0)
         {
             items.Add(ReviewHeading.Instance);
-            items.AddRange(_reviews);
+            items.AddRange(_reviews.Select(review => _replacing.TryGetValue(review.Id, out var replacing) ? replacing : (object)review));
+            // The journal lists a copy no more once it moves the files.
+            items.AddRange(_replacing.Values.Where(copy => _reviews.All(review => review.Id != copy.Id)));
             items.AddRange(_finds);
             foreach (var job in mismatches)
                 AddRow(items, seen, job, children, 0);

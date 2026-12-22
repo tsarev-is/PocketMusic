@@ -108,7 +108,6 @@ public static class HealthTexts
     internal static string ToWishlist => Strings.Health_ToWishlist;
     internal static string NoNetwork => Strings.Health_NoNetwork;
     internal static string DownloadAndReplace => Strings.Health_DownloadAndReplace;
-    internal static string YouRejected => Strings.Health_YouRejected;
     internal static string ReplaceQueued => Strings.Health_ReplaceQueued;
     internal static string ReplaceAlreadyQueued => Strings.Health_ReplaceAlreadyQueued;
     internal static string ReplaceChanged => Strings.Health_ReplaceChanged;
@@ -122,6 +121,40 @@ public static class HealthTexts
     internal static string AlbumReplaced => Strings.Health_AlbumReplaced;
     internal static string AlbumNotInCatalog => Strings.Health_AlbumNotInCatalog;
     internal static string CatalogUnavailable => Strings.Health_CatalogUnavailable;
+
+    /// <summary>
+    /// Who refused a copy: the owner, or the check of the app.
+    /// </summary>
+    /// <param name="reason">
+    /// The reason.
+    /// </param>
+    /// <returns>
+    /// «Вы отклонили», «Другая запись», «Качество не подтвердилось», or <see langword="null"/>.
+    /// </returns>
+    internal static string? Refused(PocketMusic.Core.Library.Health.RejectionReason? reason) => reason switch
+    {
+        PocketMusic.Core.Library.Health.RejectionReason.Owner => Strings.Health_YouRejected,
+        PocketMusic.Core.Library.Health.RejectionReason.DifferentRecording => Strings.Health_OtherRecording,
+        PocketMusic.Core.Library.Health.RejectionReason.NotConfirmed => Strings.Downloads_ReasonQualityNotConfirmed,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Tells that a copy the owner pressed for did not take the place of the file.
+    /// </summary>
+    /// <param name="copy">
+    /// The copy.
+    /// </param>
+    /// <returns>
+    /// «Замена «Лифт» ждёт вашего решения» or «Нет замены для «Лифт»: другая запись».
+    /// </returns>
+    internal static string NotReplaced(PocketMusic.Core.Library.Health.CopyNotReplaced copy)
+    {
+        if (copy.Reason == PocketMusic.Core.Acquisition.DownloadReason.AwaitingReview)
+            return Loc.Format(Strings.Health_ReplaceWaits, copy.Title);
+        var why = copy.Reason == PocketMusic.Core.Acquisition.DownloadReason.DifferentRecording ? Strings.Health_OtherRecording : Strings.Downloads_ReasonQualityNotConfirmed;
+        return Loc.Format(Strings.Health_NotReplaced, copy.Title, char.ToLowerInvariant(why[0]) + why[1..]);
+    }
 
     /// <summary>
     /// «Отклонённые (1)».

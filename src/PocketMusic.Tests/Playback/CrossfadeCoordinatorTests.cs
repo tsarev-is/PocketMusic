@@ -52,6 +52,23 @@ public sealed class CrossfadeCoordinatorTests
         Assert.That(rig.Coordinator.Transition.Style, Is.EqualTo(TransitionStyle.Gapless), "«Повтор одного»");
     }
 
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public async Task ACopyTheOwnerPutInPlaceOfTheNextFileIsPreparedAgain(bool byOwner, int revision)
+    {
+        await using var rig = await Rig.CreateAsync(album: false);
+        rig.Coordinator.SetCrossfade(6);
+        rig.Start(0);
+        var plan = rig.Coordinator.Transition;
+
+        rig.Coordinator.OnLibraryChange(new([rig.Tracks[1]], LibraryChangeKind.Updated)
+        {
+            PrimaryFilesChanged = true, CopiesReplaced = true, ByOwner = byOwner,
+        });
+
+        Assert.That(rig.Coordinator.Transition, Is.EqualTo(plan with { NextRevision = revision }));
+    }
+
     [Test]
     public async Task AMixCrossfadesPastATrackTheOwnerDislikes()
     {

@@ -39,6 +39,11 @@ public enum TransitionStyle
 public sealed record TransitionPlan(TransitionStyle Style, long DurationMs = 0, long? FromEntryId = null, long? ToEntryId = null)
 {
     /// <summary>
+    /// Counts the files of the next track that were replaced: a track prepared from a previous file is prepared again.
+    /// </summary>
+    public int NextRevision { get; init; }
+
+    /// <summary>
     /// Absolute start of the overlap, or null to count back from the measured file end.
     /// </summary>
     public long? StartMs { get; init; }

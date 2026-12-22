@@ -68,6 +68,17 @@ public sealed record LibraryChange(IReadOnlyList<long> TrackIds, LibraryChangeKi
     public bool PrimaryFilesChanged { get; init; }
 
     /// <summary>
+    /// Other copies took the place of the files: a player that holds one of the previous files goes on with the new copy, a playing one
+    /// at once only when the owner asked for the replacement.
+    /// </summary>
+    public bool CopiesReplaced { get; init; }
+
+    /// <summary>
+    /// The owner pressed for this change.
+    /// </summary>
+    public bool ByOwner { get; init; }
+
+    /// <summary>
     /// The previous path of a repaired download, used to reopen a blocked queue entry.
     /// </summary>
     public string? RepairedPath { get; init; }

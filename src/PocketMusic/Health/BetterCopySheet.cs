@@ -159,7 +159,7 @@ internal sealed class BetterCopyBody : StackPanel
         {
             case BetterCopyState.AlreadyGood:
                 _status.Children.Add(SettingsLayout.Text(HealthTexts.AlreadyGood));
-                Folded(HealthTexts.ShowOthers, choices.Others, null);
+                Folded(HealthTexts.ShowOthers, "others", choices.Others);
                 break;
             case BetterCopyState.NoneBetter when !state.Searching && allFailed:
                 _status.Children.Add(SettingsLayout.Text(OnlineSearchTexts.SourcesDidNotRespond));
@@ -191,12 +191,12 @@ internal sealed class BetterCopyBody : StackPanel
 
         if (choices.State == BetterCopyState.Offered && !state.Searching)
         {
-            Folded(HealthTexts.ShowOthers, choices.Others, null);
+            Folded(HealthTexts.ShowOthers, "others", choices.Others);
         }
 
         if (choices.Rejected.Count > 0)
         {
-            Folded(HealthTexts.RejectedRow(choices.Rejected.Count), choices.Rejected, HealthTexts.YouRejected);
+            Folded(HealthTexts.RejectedRow(choices.Rejected.Count), "rejected", choices.Rejected);
         }
 
         _searching.IsVisible = state.Searching;
@@ -228,18 +228,17 @@ internal sealed class BetterCopyBody : StackPanel
     }
 
     // A folded list keeps its open state over the updates: «Отклонённые (2)» stays open when a third refused copy comes.
-    private void Folded(string label, IReadOnlyList<CopyChoice> rows, string? reason)
+    private void Folded(string label, string kind, IReadOnlyList<CopyChoice> rows)
     {
         if (rows.Count == 0)
         {
             return;
         }
 
-        var kind = reason ?? "others";
         var items = new StackPanel { IsVisible = _open.Contains(kind) };
         foreach (var choice in rows)
         {
-            items.Children.Add(Row(choice, reason));
+            items.Children.Add(Row(choice, HealthTexts.Refused(choice.Refused)));
         }
 
         var header = new SettingsRow(label, activate: () =>

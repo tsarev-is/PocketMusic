@@ -661,6 +661,41 @@ public sealed class CopyVerificationStorageTests
     }
 
     [Test]
+    public async Task TheLyricsMoveWithACopyCutALittleEarlier()
+    {
+        await using var fixture = await DataSafetyFixture.CreateAsync();
+        var decoder = new Decoder { Current = CopyVerdictTests.Audio(lufs: -20), Alignment = CopyVerdictTests.OtherCut, Shift = 526 };
+        var swaps = fixture.Swaps(verifier: new CopyVerifier(decoder, new Conditions(), fixture.Library.Time, NullLogger<CopyVerifier>.Instance), audio: decoder);
+        var (track, version) = await PublishAsync(fixture, swaps, "Song", 3);
+
+        var result = await swaps.ReplaceAsync(new(FileSwapKind.Manual, [Copy(fixture, track, version, "Song", 3)]) { Chosen = true });
+
+        Assert.That(result.Switched, Is.True, "the same recording: nothing to ask");
+        var file = (await swaps.GetVersionAsync(track))!.FileId;
+        Assert.That(fixture.Library.Read(c => c.Scalar<long>("SELECT offset_ms FROM lyrics_offset WHERE file_id=@id", ("@id", file))), Is.EqualTo(526));
+    }
+
+    [TestCase(false, true, CopyDecision.SameVersion, 2)]
+    [TestCase(true, true, CopyDecision.DifferentRecording, 1)]
+    [TestCase(false, false, CopyDecision.DifferentRecording, 1)]
+    public async Task ACopyCutALittleEarlierIsComparedOverTheWholeTrackBeforeTheOwnerIsAsked(bool missingPart, bool chosen, CopyDecision expected, int comparisons)
+    {
+        var decoder = new Decoder { Current = CopyVerdictTests.Audio(lufs: -20) };
+        // The alignment alone measures nothing of the whole track.
+        decoder.AlignmentOf = _ => CopyVerdictTests.OtherCut with
+        {
+            Whole = decoder.Comparisons[^1].Comparison == CopyComparison.WholeTrack ? CopyVerdictTests.OtherCut.Whole : null,
+            EndShift = missingPart ? 16 : 4,
+        };
+        var verifier = new CopyVerifier(decoder, new Conditions(), TimeProvider.System, NullLogger<CopyVerifier>.Instance);
+
+        var result = await verifier.VerifyAsync("a", "b", CopyVerdictTests.Track, CopyVerdictTests.Track, chosen: chosen);
+
+        Assert.That(result.Verification.Decision, Is.EqualTo(expected));
+        Assert.That(decoder.Comparisons, Has.Count.EqualTo(comparisons));
+    }
+
+    [Test]
     public async Task ACopyDecodedForItsQualityIsNotDecodedAgainForItsComparison()
     {
         await using var fixture = await DataSafetyFixture.CreateAsync();

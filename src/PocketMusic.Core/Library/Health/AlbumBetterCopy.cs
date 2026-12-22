@@ -188,20 +188,27 @@ public sealed class AlbumBetterCopy(LibraryDbWriter writer, DiscographyDownloads
         var (edition, pairs) = await EditionAsync(album, token).ConfigureAwait(false);
         var prepared = (await discography.PrepareBatchAsync(album.Artist, [(edition, album.Title)], token, owned: true).ConfigureAwait(false))[edition.Id];
         var candidates = Candidates(edition, prepared.Candidates);
-        var refusals = new Dictionary<string, int>(StringComparer.Ordinal);
+        var refusals = new Dictionary<string, List<RejectionReason>>(StringComparer.Ordinal);
         foreach (var track in album.Tracks)
         {
-            foreach (var key in await rejections.RejectedAsync(track.TrackId, candidates.Select(candidate => candidate.Ref).ToList(),
+            foreach (var (key, reason) in await rejections.ReasonsAsync(track.TrackId, candidates.Select(candidate => candidate.Ref).ToList(),
                 BetterCopySearch.VerifierVersion).ConfigureAwait(false))
             {
-                refusals[key] = refusals.GetValueOrDefault(key) + 1;
+                if (!refusals.TryGetValue(key, out var known))
+                {
+                    refusals[key] = known = [];
+                }
+
+                known.Add(reason);
             }
         }
 
         // One track that did not fit does not refuse the copy of the album.
-        var refused = refusals.Where(entry => entry.Value * 2 >= album.Tracks.Count).Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
+        var reasons = refusals.Where(entry => entry.Value.Count * 2 >= album.Tracks.Count)
+            .ToDictionary(entry => entry.Key, entry => entry.Value.GroupBy(reason => reason).MaxBy(group => group.Count())!.Key, StringComparer.Ordinal);
+        var refused = reasons.Keys.ToHashSet(StringComparer.Ordinal);
 
-        return new AlbumCopyChoices(BetterCopyChoices.Choose(album.QualityFor(Goal), null, Shown(candidates, refused), refused, Goal, album.DurationMs), prepared)
+        return new AlbumCopyChoices(BetterCopyChoices.Choose(album.QualityFor(Goal), null, Shown(candidates, refused), refused, Goal, album.DurationMs).With(reasons), prepared)
         {
             Pairs = pairs,
         };

@@ -27,6 +27,17 @@ public sealed record CopyReplaced(long SwapId, bool Album)
 }
 
 /// <summary>
+/// A copy the owner pressed for did not take the place of the file of a track.
+/// </summary>
+/// <param name="Title">
+/// The title of the track.
+/// </param>
+/// <param name="Reason">
+/// Why: it waits for the owner's answer, is another recording, or its quality was not confirmed.
+/// </param>
+public sealed record CopyNotReplaced(string Title, DownloadReason Reason);
+
+/// <summary>
 /// What happens to a copy of «Найти копию лучше» after its download: the quality the source declared is confirmed on the downloaded file («Качество не
 /// подтвердилось» refuses it without a question), the track of an album waits for the others, and every refusal of the check or of the
 /// owner («Оставить как есть») is remembered for the version of the file the candidate was meant for.
@@ -41,6 +52,8 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     private readonly ILogger<BetterCopyOutcomes> _logger;
     private readonly IAudioAnalyzer? _audio;
     private readonly QualitySettings? _quality;
+    // The tracks refused in an album whose replacement tells for all of them: a refused track leaves its album before the job ends.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, bool> _ofAlbum = new();
 
     /// <summary>
     /// Creates the outcomes and follows the journal.
@@ -115,6 +128,11 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
     public event Action<CopyReplaced>? Replaced;
 
     /// <summary>
+    /// Raised when a copy the owner pressed for did not replace the file, on any thread.
+    /// </summary>
+    public event Action<CopyNotReplaced>? NotReplaced;
+
+    /// <summary>
     /// Raised when no track of the copy of an album could be downloaded («Альбом не заменён: копия не скачалась»), on any thread.
     /// </summary>
     public event Action? AlbumLost;
@@ -149,7 +167,7 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
             // The copy check follows at once, except for a track of an album, which waits for the others: only the work without a press goes
             // through such an album in one go. Then the sound decoded here serves the check too.
             var checkFollows = row.Album is null || FileSwapService.AttendedGuard is not null;
-            bool? chosen = checkFollows ? target.SwapKind == FileSwapKind.Manual && !job.FromRecheck && !job.AutoReplace : null;
+            bool? chosen = checkFollows ? job.IsChosenCopy : null;
             measured = Measuring is { } measuring ? measuring(staged, namedV0) : Measure(staged, token, namedV0, chosen);
         }
         catch (InvalidDataException exception) when (DecodeInterruptedException.Is(exception))
@@ -173,6 +191,8 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
         if (row.Album is { } refused)
         {
             // The other tracks of the album go on.
+            if (job.IsChosenCopy)
+                _ofAlbum[job.Id] = true;
             await _albums.RefuseAsync(refused, job.Id, token).ConfigureAwait(false);
         }
 
@@ -190,6 +210,21 @@ public sealed class BetterCopyOutcomes : IReplacementCandidates
         {
             await _rejections.RecordAsync(row.Candidate, target.TrackId, target.Expected, RejectionReason.DifferentRecording,
                 BetterCopySearch.VerifierVersion).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task NotReplacedAsync(DownloadJob job, DownloadReason reason, CancellationToken token)
+    {
+        // A track of an album is told with the album.
+        if (_ofAlbum.TryRemove(job.Id, out _) || NotReplaced is not { } told || job.Replacement is not { } target || await ReadAsync(job.Id, token).ConfigureAwait(false) is { Album: not null })
+        {
+            return;
+        }
+
+        if (await _writer.Database.ReadAsync(c => BetterCopySearch.ReadTrack(c, target.TrackId), token).ConfigureAwait(false) is { } track)
+        {
+            told(new CopyNotReplaced(track.Title, reason));
         }
     }
 

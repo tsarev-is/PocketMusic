@@ -851,6 +851,11 @@ public sealed record DownloadJob
     public bool AutoReplace { get; init; }
 
     /// <summary>
+    /// Whether the owner pressed «Скачать и заменить» for this very copy.
+    /// </summary>
+    internal bool IsChosenCopy => Replacement is { SwapKind: DataSafety.Publishing.FileSwapKind.Manual } && !FromRecheck && !AutoReplace;
+
+    /// <summary>
     /// Whether only a pass of work without a press runs the job, under the consent it was queued with: the queue of the owner's downloads leaves
     /// it alone until the owner takes it over with a press («Продолжить сейчас», «Повторить»). The finds of the nightly recheck and the copies
     /// of the automatic replacement are such jobs.

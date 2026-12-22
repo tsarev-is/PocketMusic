@@ -128,6 +128,10 @@ public sealed class DownloadsView : Grid
                 DownloadsViewModel.ReplacedHeading => Heading(AlbumQualityTexts.Replaced),
                 DownloadsViewModel.ComparingCopy => new SettingsRow(FileSwapTexts.Comparing) { Margin = new Thickness(16, 0) },
                 FileSwapReview review => ReviewRow(review),
+                DownloadsViewModel.ReplacingCopy copy => new SettingsRow(copy.Title)
+                {
+                    Margin = new Thickness(16, 0), Description = Strings.Downloads_ReplacingFile,
+                },
                 PocketMusic.Core.Upgrades.MarkFind find => FindRow(find),
                 QualityOffer offer => OfferRow(offer),
                 AutoReplaced replaced => ReplacedRow(replaced),

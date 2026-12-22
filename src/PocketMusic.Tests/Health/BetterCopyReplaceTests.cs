@@ -109,11 +109,14 @@ public sealed class BetterCopyReplaceTests
             versions.Add(await rig.VersionAsync(track));
         }
 
+        var told = new List<CopyNotReplaced>();
+        rig.Outcomes.NotReplaced += told.Add;
         var album = await rig.DownloadAlbumAsync(tracks);
 
         await DownloadHarness.WaitUntilAsync(() => rig.Albums.StatusAsync(album).Result?.State == AlbumReplacementState.Replaced, "the other track");
         Assert.Multiple(() =>
         {
+            Assert.That(told, Is.Empty, "the album tells for its tracks");
             // The copies are measured as they come: either may be the weak one.
             var kept = tracks.Zip(versions).Where(pair => rig.PrimaryFile(pair.First) == pair.Second.FileId).Select(pair => pair.First).ToList();
             Assert.That(kept, Has.Count.EqualTo(1));
@@ -190,8 +193,10 @@ public sealed class BetterCopyReplaceTests
         });
         var track = await rig.PublishAsync("Кукушка");
         var version = await rig.VersionAsync(track);
+        var told = new List<CopyNotReplaced>();
+        rig.Outcomes.NotReplaced += told.Add;
 
-        var job = await rig.DownloadAsync(track, version, Opus80);
+        var job = await rig.DownloadAutomaticallyAsync(track, version, Opus80, (_, _) => null);
 
         await Assert.MultipleAsync(async () =>
         {
@@ -199,7 +204,32 @@ public sealed class BetterCopyReplaceTests
             Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId));
             Assert.That(rig.Rejection(track), Is.EqualTo("different_recording"));
             Assert.That(rig.H.Library.Count("SELECT count(*) FROM file_swap WHERE state = 'review'"), Is.Zero);
+            Assert.That(told, Is.Empty, "nobody pressed for it");
         });
+    }
+
+    [Test]
+    public async Task AnotherRecordingTheOwnerPressedForIsKeptAndTold()
+    {
+        await using var rig = await Rig.CreateAsync(verify: true, new CopyVerificationStorageTests.Decoder
+        {
+            Alignment = CopyVerdictTests.Agreement with { StartShift = 0, MiddleShift = 0, EndShift = 900 },
+        });
+        var track = await rig.PublishAsync("Кукушка");
+        var version = await rig.VersionAsync(track);
+        var told = new List<CopyNotReplaced>();
+        rig.Outcomes.NotReplaced += told.Add;
+
+        var job = await rig.DownloadAsync(track, version, Opus80);
+        var review = (await rig.Swaps.GetReviewsAsync()).Single();
+
+        Assert.That((await rig.H.JobAsync(job)).Reason, Is.EqualTo(DownloadReason.AwaitingReview));
+        Assert.That(rig.Rejection(track), Is.Null, "the owner has not answered yet");
+        Assert.That(told, Is.EqualTo(new[] { new CopyNotReplaced("Кукушка", DownloadReason.AwaitingReview) }));
+        Assert.That(PocketMusic.Texts.HealthTexts.NotReplaced(told[0]), Is.EqualTo("Файл «Кукушка» пока не заменён: послушайте новую копию и решите"));
+
+        await rig.Swaps.KeepReviewAsync(review.Id);
+        Assert.That((rig.PrimaryFile(track), rig.Rejection(track)), Is.EqualTo((version.FileId, "owner")));
     }
 
     [Test]
@@ -213,7 +243,7 @@ public sealed class BetterCopyReplaceTests
 
         Assert.Multiple(async () =>
         {
-            Assert.That((await rig.H.JobAsync(job)).Reason, Is.EqualTo(DownloadReason.DifferentRecording),
+            Assert.That((await rig.H.JobAsync(job)).Reason, Is.EqualTo(DownloadReason.AwaitingReview),
                 "the remaster is named only by the source, not by the tags of the file");
             Assert.That(rig.H.Library.Read(c => c.Scalar<string>("SELECT copy_reason FROM file_swap")), Is.EqualTo("versionlabels"));
             Assert.That(rig.PrimaryFile(track), Is.EqualTo(version.FileId));
@@ -1106,9 +1136,12 @@ public sealed class BetterCopyReplaceTests
         });
 
         // The next run of the work takes the very copy, without a new download.
+        var changes = new List<PocketMusic.Core.Library.LibraryChange>();
+        rig.H.Library.Events.Changed += (_, change) => { if (change.CopiesReplaced) changes.Add(change); };
         await rig.ResumeAutomaticallyAsync(outside, (_, _) => null);
         Assert.Multiple(async () =>
         {
+            Assert.That(changes.Select(change => change.ByOwner), Is.EqualTo(new[] { false }), "it does not break into the music");
             Assert.That(rig.PrimaryFile(track), Is.Not.EqualTo(version.FileId));
             Assert.That((await rig.H.JobAsync(outside)).State, Is.EqualTo(DownloadState.Imported));
             Assert.That(rig.H.Engine.Units, Has.Count.EqualTo(2));

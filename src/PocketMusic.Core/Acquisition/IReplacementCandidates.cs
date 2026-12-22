@@ -65,6 +65,23 @@ public interface IReplacementCandidates
     Task RejectedAsync(DownloadJob job, CancellationToken token);
 
     /// <summary>
+    /// A copy the owner pressed for did not take the place of the file.
+    /// </summary>
+    /// <param name="job">
+    /// The candidate.
+    /// </param>
+    /// <param name="reason">
+    /// Why: it waits for the owner's answer, is another recording, or its quality was not confirmed.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the owner is told.
+    /// </returns>
+    Task NotReplacedAsync(DownloadJob job, DownloadReason reason, CancellationToken token);
+
+    /// <summary>
     /// Adds to the candidate of a downloaded file what its source showed, for the copy check: the title with its version labels, the
     /// recording it names, and whether YouTube Music links it to the clip the track is the sound of.
     /// </summary>

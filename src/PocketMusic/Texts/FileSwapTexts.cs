@@ -95,8 +95,12 @@ public static class FileSwapTexts
             return RecordingConflict;
         if (review.Status.Reason == FileSwapService.IsrcConflict)
             return IsrcConflict;
-        if (review.Candidates.Any(c => c.Decision is { Decision: PocketMusic.Core.Analysis.CopyDecision.DifferentRecording }))
-            return RecheckTexts.Mismatch;
+        if (review.Candidates.Select(c => c.Decision).FirstOrDefault(c => c is { Decision: PocketMusic.Core.Analysis.CopyDecision.DifferentRecording }) is { } other)
+        {
+            var found = Check(other.Reason);
+            return other.Reason is PocketMusic.Core.Analysis.CopyReason.Sound or PocketMusic.Core.Analysis.CopyReason.Duration
+                ? Loc.Format(Strings.FileSwap_OtherRecording, RecheckTexts.Mismatch, char.ToLowerInvariant(found[0]) + found[1..]) : RecheckTexts.Mismatch;
+        }
         if (review.Candidates.Select(c => c.Decision).OfType<CopyCheck>().FirstOrDefault(c => c.Decision == PocketMusic.Core.Analysis.CopyDecision.NeedsReview)
             is not { } check)
             return null;

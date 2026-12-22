@@ -314,7 +314,7 @@ public sealed partial class FileSwapService
                 var verification = request.Kind == FileSwapKind.Repair || _verifier is null ? null
                     : await VerifyCandidateAsync(candidate, hash, current, sniff, request.Chosen, token).ConfigureAwait(false);
                 candidates.Add(new(candidate, hash, stamp, current, verification));
-                if (verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.ReviewsOtherRecording
+                if (verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.KeepsOtherRecording
                     && !request.LeavesOut) break;
             }
         }
@@ -342,7 +342,7 @@ public sealed partial class FileSwapService
                 if (prepared.Verification is not null && prepared.Current is not null && !await _writer.Database.ReadAsync(c =>
                     CurrentMatches(c, prepared), token).ConfigureAwait(false))
                     return new(0, "cancelled", Changed, index + 1);
-                if (prepared.Verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.ReviewsOtherRecording)
+                if (prepared.Verification?.Verification.Decision == CopyDecision.DifferentRecording && !request.KeepsOtherRecording)
                 {
                     var rejected = await RecordRejectionAsync(request, prepared, index + 1, token).ConfigureAwait(false);
                     if (rejected.Reason == DifferentRecording) _crash.Reach("file-swap-rejected");
@@ -397,7 +397,9 @@ public sealed partial class FileSwapService
                                 copy_decision=@decision,copy_reason=@why,copy_evidence=@evidence WHERE id=@id
                             """, ("@evidence", verification.Verification.Evidence?.ToString().ToLowerInvariant()), ("@version", verification.Verification.VerifierVersion),
                             ("@decision", DecisionName(verification.Verification.Decision)), ("@why", ReasonName(verification.Verification.Reason)),
-                            ("@offset", audio is { Coverage: >= 0.90, LongestGapSeconds: <= 3 } ? audio.OffsetMs : null),
+                            // The timing of the lyrics moves with the copy, also with one cut a little earlier or later.
+                            ("@offset", audio is { Coverage: >= 0.90, LongestGapSeconds: <= 3 }
+                                || verification.Verification.Decision == CopyDecision.SameVersion ? audio?.OffsetMs : null),
                             ("@cutoff", band?.CutoffHz), ("@confidence", band?.ConfidenceName), ("@id", child));
                         if (pair is not null && CurrentStampMatches(c, prepared) && prepared.Current is { } current)
                         {

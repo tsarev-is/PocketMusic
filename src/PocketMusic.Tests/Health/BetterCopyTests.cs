@@ -142,11 +142,14 @@ public sealed class BetterCopyTests
     }
 
     [AvaloniaTest]
-    public void TheSheetMarksAWeakerGainAndFoldsTheRefusedOnes()
+    [TestCase(RejectionReason.Owner, "Вы отклонили")]
+    [TestCase(RejectionReason.DifferentRecording, "Другая запись")]
+    [TestCase(RejectionReason.NotConfirmed, "Качество не подтвердилось")]
+    public void TheSheetMarksAWeakerGainAndFoldsTheRefusedOnes(RejectionReason reason, string why)
     {
         var refused = Candidate("Soulseek", "old", "mp3", 320);
         var choices = BetterCopyChoices.Choose(new QualityFacts("mp3", 128), null, [Candidate("SoundCloud", "m", "mp3", 192), refused],
-            new HashSet<string> { refused.Ref.Key });
+            new HashSet<string> { refused.Ref.Key }).With(new Dictionary<string, RejectionReason> { [refused.Ref.Key] = reason });
         CopyChoice? replaced = null;
         var sheet = BetterCopySheet.Create(new BetterCopyView("Song", choices, Searching: true), choice => replaced = choice, () => { }, () => { });
         var host = new SheetHost { Page = new Border() };
@@ -165,7 +168,7 @@ public sealed class BetterCopyTests
             });
 
             Click((Button)Row(sheet, "Отклонённые (1)").FocusTarget);
-            Assert.That(Row(sheet, "Soulseek · MP3 320").Description, Is.EqualTo("Вы отклонили"));
+            Assert.That(Row(sheet, "Soulseek · MP3 320").Description, Is.EqualTo(why));
             Click(ButtonNamed(sheet, "Скачать и заменить, SoundCloud · MP3 192"));
             Assert.That(replaced?.Candidate.Source, Is.EqualTo("SoundCloud"));
         }

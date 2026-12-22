@@ -796,6 +796,106 @@ public sealed class PlaybackCoordinatorTests
 
     [TestCase(true)]
     [TestCase(false)]
+    public void ACopyTheOwnerPutInPlaceOfThePlayingFileIsHeardAtOnceFromTheSamePosition(bool playing)
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        if (!playing) setup.Engine.Pause();
+        setup.Player.PositionMs = 3210;
+        var queue = setup.Engine.State.Queue;
+        setup.Catalogue.Paths[1] = "101";
+        setup.Catalogue.Paths[2] = "102";
+
+        setup.Engine.OnLibraryChange(new([1, 2], LibraryChangeKind.Updated) { PrimaryFilesChanged = true, CopiesReplaced = true, ByOwner = true });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(setup.Player.Items.Take(2).Select(item => item.Track.Path), Is.EqualTo(new[] { "101", "102" }));
+            Assert.That(setup.Player.PositionMs, Is.EqualTo(3210));
+            Assert.That((setup.Player.WantsPlayback, setup.Player.IsPlaying), Is.EqualTo((playing, playing)));
+            Assert.That(setup.Engine.State.Queue, Is.SameAs(queue));
+            Assert.That(setup.Leases.TryRunUnleased("1", () => { }), Is.True, "the previous file can go to the trash");
+            Assert.That(setup.Leases.TryRunUnleased("101", () => { }), Is.False);
+        });
+        var resets = setup.Player.Resets;
+        setup.Engine.OnLibraryChange(new([1], LibraryChangeKind.Updated));
+        Assert.That(setup.Player.Resets, Is.EqualTo(resets), "the end of the replacement does not open the file again");
+    }
+
+    [Test]
+    public void ACopyOfTheNextTrackTheOwnerReplacedLeavesTheMusicAlone()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        var (resets, current) = (setup.Player.Resets, setup.Player.Items[0]);
+        setup.Catalogue.Paths[2] = "102";
+
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated) { PrimaryFilesChanged = true, CopiesReplaced = true, ByOwner = true });
+
+        Assert.That(setup.Player.Resets, Is.EqualTo(resets));
+        Assert.That(setup.Player.Items[0], Is.SameAs(current));
+        Assert.That(setup.Player.Items[1].Track.Path, Is.EqualTo("102"));
+    }
+
+    [TestCase(true, "1")]
+    [TestCase(false, "101")]
+    public void ACopyNobodyPressedForDoesNotBreakIntoTheMusic(bool playing, string expected)
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        if (!playing) setup.Engine.Pause();
+        setup.Player.PositionMs = 3210;
+        setup.Catalogue.Paths[1] = "101";
+
+        setup.Engine.OnLibraryChange(new([1], LibraryChangeKind.Updated) { PrimaryFilesChanged = true, CopiesReplaced = true });
+
+        Assert.That(setup.Player.Items[0].Track.Path, Is.EqualTo(expected));
+        Assert.That(setup.Player.PositionMs, Is.EqualTo(3210));
+        Assert.That(setup.Player.WantsPlayback, Is.EqualTo(playing));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ACopyThatCannotBeOpenedOrEndsEarlierLeavesThePlayingOne(bool missing)
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        setup.Player.PositionMs = 190_000;
+        var current = setup.Player.Items[0];
+        setup.Catalogue.Paths[1] = "101";
+        if (missing)
+            setup.Catalogue.Missing.Add(101);
+        else
+            setup.Catalogue.Durations[1] = 180_000;
+
+        setup.Engine.OnLibraryChange(new([1], LibraryChangeKind.Updated) { PrimaryFilesChanged = true, CopiesReplaced = true, ByOwner = true });
+
+        Assert.That(setup.Player.Items[0], Is.SameAs(current));
+        Assert.That((setup.Player.IsPlaying, setup.Player.PositionMs), Is.EqualTo((true, 190_000)));
+    }
+
+    [Test]
+    public void AnotherCopyOfADamagedDownloadLetsItPlay()
+    {
+        var earlier = new Setup(3);
+        earlier.Start(1);
+        var setup = new Setup(3);
+        setup.Catalogue.DownloadedWebm.Add(2);
+        setup.Engine.Restore(new(earlier.Engine.State.Queue, 50_000, false));
+        setup.Engine.OnPlayerError(PlaybackIssue.DecodeFailed, play: false);
+        Assert.That(setup.Engine.State.Unavailable, Is.Not.Empty);
+        setup.Catalogue.Paths[2] = "102";
+
+        setup.Engine.OnLibraryChange(new([2], LibraryChangeKind.Updated) { PrimaryFilesChanged = true, CopiesReplaced = true, ByOwner = true });
+        setup.Engine.Play();
+
+        Assert.That(setup.Engine.State.Unavailable, Is.Empty);
+        Assert.That(setup.Player.Items[setup.Player.CurrentIndex].Track.Path, Is.EqualTo("102"));
+        Assert.That((setup.Player.IsPlaying, setup.Player.PositionMs), Is.EqualTo((true, 50_000)));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
     public void ReturningToTheStartOfAReplacedTrackPlaysTheNewFile(bool playing)
     {
         var setup = new Setup(4);
@@ -1066,6 +1166,7 @@ public sealed class PlaybackCoordinatorTests
         public Dictionary<long, string> Artwork { get; } = [];
 
         public Dictionary<long, string> Paths { get; } = [];
+        public Dictionary<long, long> Durations { get; } = [];
         public int TrackReads { get; private set; }
         public Action? OnGetTracks { get; set; }
         public int FileReads { get; private set; }
@@ -1085,7 +1186,8 @@ public sealed class PlaybackCoordinatorTests
             OnGetTracks?.Invoke();
             TrackReads += trackIds.Count;
             return trackIds.ToDictionary(id => id, id => new PlaybackTrack(id, $"Track {id}", Paths.GetValueOrDefault(id, id.ToString()),
-                ReleaseId: Releases.GetValueOrDefault(id, 1), ArtworkHash: Artwork.GetValueOrDefault(id), Gain: Gain)
+                ReleaseId: Releases.GetValueOrDefault(id, 1), ArtworkHash: Artwork.GetValueOrDefault(id),
+                DurationMs: Durations.TryGetValue(id, out var length) ? length : null, Gain: Gain)
                 { IsDownloadedWebm = DownloadedWebm.Contains(id) });
         }
         public bool FileExists(string path)

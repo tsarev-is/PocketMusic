@@ -160,6 +160,9 @@ public sealed partial class FileSwapService
             _events.Raise(new LibraryChange(tracks, LibraryChangeKind.Updated)
             {
                 PrimaryFilesChanged = true,
+                CopiesReplaced = true,
+                // A copy that needed a proof, and one that repairs a damaged download by itself, had no press of the owner.
+                ByOwner = !root.Unattended && root.Kind != "repair",
                 RepairedPath = root.Kind == "repair" ? rows[0].PreviousPath : null,
             });
             await _playlists.RefreshManagedAsync(_storage.CollectionRoot, tracks).ConfigureAwait(false);

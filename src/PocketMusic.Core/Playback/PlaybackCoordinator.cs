@@ -24,6 +24,7 @@ public sealed partial class PlaybackCoordinator
     private readonly SleepTimer _timer;
     private readonly PlaybackFileLeases? _fileLeases;
     private (long EntryId, string? Path)? _keptSuccessor;
+    private int _nextRevision;
     private QueueRefill? _onSkip;
     private bool _installingWindow;
     private readonly Dictionary<long, PlaybackTrack?> _tracks = [];
@@ -1372,7 +1373,7 @@ public sealed partial class PlaybackCoordinator
             {
                 if (_repairBlocked is { } blocked && blocked.EntryId == entry.EntryId)
                 {
-                    if (blocked.Path != change.ReplacedPath && blocked.Path != change.RepairedPath)
+                    if (blocked.Path != change.ReplacedPath && blocked.Path != change.RepairedPath && !change.CopiesReplaced)
                         continue;
                     reopenPath = blocked.Path;
                     _repairBlocked = null;
@@ -1386,8 +1387,10 @@ public sealed partial class PlaybackCoordinator
             }
         }
 
-        // A logical swap keeps the native current and next items. A blocked repair reopens at the saved position.
-        RefreshWindow(reopenPath, keepNext: change.PrimaryFilesChanged);
+        // New tags leave the native current and next items as they are. A copy the owner put in the place of the file is heard at once, from the
+        // same position; one that nobody pressed for does not break into the music. A blocked repair reopens at the saved position.
+        var reopened = change.CopiesReplaced && !_ended && (change.ByOwner || !_player.WantsPlayback) ? affected : null;
+        RefreshWindow(reopenPath, keepNext: change.PrimaryFilesChanged, reopened);
         if (_queue != before)
             Save(writeQueue: true);
         Publish();
@@ -1743,7 +1746,7 @@ public sealed partial class PlaybackCoordinator
         }
     }
 
-    private void RefreshWindow(string? replacedPath = null, bool keepNext = false)
+    private void RefreshWindow(string? replacedPath = null, bool keepNext = false, IReadOnlySet<long>? reopened = null)
     {
         if (!IsQueueActive || !_catalogue.CanReadFiles || _queue.Current is null)
             return;
@@ -1754,6 +1757,13 @@ public sealed partial class PlaybackCoordinator
         // A successor buffered before a logical swap keeps its native item, and the lease on its previous copy, for as long as
         // it stays next; later unrelated catalogue changes do not rebuild it from the new path.
         var successor = NextPlayerItem();
+        if (successor is not null && reopened?.Contains(successor.Entry.TrackId) == true)
+        {
+            // A crossfade may have prepared the previous file already.
+            _nextRevision++;
+            successor = null;
+        }
+
         if (successor is null || successor.Track.Path == replacedPath
             || !keepNext && _keptSuccessor != (successor.Entry.EntryId, successor.Track.Path))
             successor = null;
@@ -1777,9 +1787,17 @@ public sealed partial class PlaybackCoordinator
         {
             if (current?.Entry.EntryId == entry.EntryId && current.Track.Path != replacedPath)
             {
-                // The same file with new facts: the playing item stays, its metadata is updated after the install.
-                if (Resolve(entry) is { } fresh && fresh.Path == current.Track.Path && fresh != current.Track)
-                    refreshed = fresh;
+                if (Resolve(entry) is { } fresh)
+                {
+                    // A copy that ends before the place the track has reached is heard from the next start on.
+                    if (fresh.Path != current.Track.Path && reopened?.Contains(entry.TrackId) == true
+                        && (fresh.DurationMs is not { } length || PositionMs < length))
+                        return fresh;
+                    // The same file with new facts: the playing item stays, its metadata is updated after the install.
+                    if (fresh.Path == current.Track.Path && fresh != current.Track)
+                        refreshed = fresh;
+                }
+
                 return current.Track;
             }
 
@@ -2013,8 +2031,8 @@ public sealed partial class PlaybackCoordinator
         return null;
     }
 
-    // The player still holds the copy of the current track that a replacement has retired. It plays on to its end; a new start of the
-    // track opens the new file.
+    // The player still holds the copy of the current track that a replacement nobody pressed for has retired, or the file before its tags
+    // were written. It plays on to its end; a new start of the track opens the new file.
     private bool PlaysReplacedCopy() =>
         _catalogue.CanReadFiles && CurrentPlayerItem() is { Track: { NetworkId: null, Path: { } held } } item &&
         _queue.Current is { } current && current.EntryId == item.Entry.EntryId &&
@@ -2159,7 +2177,7 @@ public sealed partial class PlaybackCoordinator
             return TransitionPlan.None;
 
         var next = NextPlayerItem();
-        return TransitionPlanner.Plan(new(current, next)
+        var plan = TransitionPlanner.Plan(new(current, next)
         {
             Shuffled = _queue.Shuffle,
             RepeatOne = NativeRepeatOne,
@@ -2171,6 +2189,7 @@ public sealed partial class PlaybackCoordinator
             NextUnavailable = next is not null && LogicalNext() is { } logical && logical.EntryId != next.Entry.EntryId,
             MovedByHand = _moved.Contains(current.Entry.EntryId) || next is not null && _moved.Contains(next.Entry.EntryId),
         }, _crossfadeSeconds, _smooth);
+        return plan.Style == TransitionStyle.Crossfade ? plan with { NextRevision = _nextRevision } : plan;
     }
 
     private QueueEntry? LogicalNext()
