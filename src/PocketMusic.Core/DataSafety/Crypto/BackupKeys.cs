@@ -24,6 +24,11 @@ public enum BackupKeyState
     /// The phone's key is gone (the app was reinstalled or the system reset the key): the password is needed once.
     /// </summary>
     NeedPassword,
+
+    /// <summary>
+    /// The phone's key did not answer just now: the password is not needed, a later try can work.
+    /// </summary>
+    Unavailable,
 }
 
 /// <summary>
@@ -108,10 +113,10 @@ public sealed class BackupKeys
                 return BackupKeyState.NotSet;
             }
 
-            var dek = TryGetDataKey();
+            var dek = TryGetDataKey(out var unavailable);
             if (dek is null)
             {
-                return BackupKeyState.NeedPassword;
+                return unavailable ? BackupKeyState.Unavailable : BackupKeyState.NeedPassword;
             }
 
             CryptographicOperations.ZeroMemory(dek);
@@ -137,23 +142,35 @@ public sealed class BackupKeys
     /// The key (the caller wipes it) and the block that wraps it; <see langword="null"/> when there is none or the phone's key
     /// is gone.
     /// </returns>
-    public (byte[] Key, PasswordWrapBlock Block)? TryGetKeys()
+    public (byte[] Key, PasswordWrapBlock Block)? TryGetKeys() => TryGetKeys(out _);
+
+    /// <summary>
+    /// The same, and why there is no key.
+    /// </summary>
+    /// <param name="unavailable">
+    /// Whether the phone's key only did not answer just now.
+    /// </param>
+    /// <returns>
+    /// The key and the block, or <see langword="null"/>.
+    /// </returns>
+    public (byte[] Key, PasswordWrapBlock Block)? TryGetKeys(out bool unavailable)
     {
+        unavailable = false;
         lock (_lock)
         {
-            if (ReadKeysFile() is not { } file || !_device.IsAvailable)
+            if (ReadKeysFile() is not { } file || Unwrap(file.Device, out unavailable) is not { } key)
             {
                 return null;
             }
 
             try
             {
-                var key = _device.Unwrap(file.Device);
-                return key is null ? null : (key, PasswordWrapBlock.Parse(file.Password));
+                return (key, PasswordWrapBlock.Parse(file.Password));
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                _logger.LogWarning(exception, "The phone's backup key could not be used.");
+                CryptographicOperations.ZeroMemory(key);
+                _logger.LogWarning(exception, "The password block of the backup key could not be read.");
                 return null;
             }
         }
@@ -165,20 +182,35 @@ public sealed class BackupKeys
     /// <returns>
     /// The key, or <see langword="null"/> when there is none or the phone's key is gone. The caller wipes it.
     /// </returns>
-    public byte[]? TryGetDataKey()
-    {
-        if (ReadKeysFile() is not { } file || !_device.IsAvailable)
-        {
-            return null;
-        }
+    public byte[]? TryGetDataKey() => TryGetDataKey(out _);
 
+    /// <summary>
+    /// The same, and why there is no key.
+    /// </summary>
+    /// <param name="unavailable">
+    /// Whether the phone's key only did not answer just now.
+    /// </param>
+    /// <returns>
+    /// The key, or <see langword="null"/>.
+    /// </returns>
+    public byte[]? TryGetDataKey(out bool unavailable)
+    {
+        unavailable = false;
+        return ReadKeysFile() is { } file ? Unwrap(file.Device, out unavailable) : null;
+    }
+
+    // The wrapper answers null for a key that is gone for good and throws for one it cannot reach now.
+    private byte[]? Unwrap(byte[] wrapped, out bool unavailable)
+    {
+        unavailable = false;
         try
         {
-            return _device.Unwrap(file.Device);
+            return _device.Unwrap(wrapped);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogWarning(exception, "The phone's backup key could not be used.");
+            _logger.LogWarning(exception, "The phone's backup key could not be used now.");
+            unavailable = true;
             return null;
         }
     }
@@ -431,15 +463,8 @@ public sealed class BackupKeys
 
     private static void KeepPrevious(string path)
     {
-        // An empty copy says «there was nothing».
-        if (File.Exists(path))
-        {
-            File.Copy(path, path + PreviousSuffix, overwrite: true);
-        }
-        else
-        {
-            File.WriteAllBytes(path + PreviousSuffix, []);
-        }
+        // An empty copy says «there was nothing», so a copy a kill has cut short must never stand under that name.
+        WriteAtomically(path + PreviousSuffix, File.Exists(path) ? File.ReadAllBytes(path) : []);
     }
 
     private string PathOf(string name)

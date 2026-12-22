@@ -690,23 +690,48 @@ public sealed partial class FileSwapService
     /// </summary>
     public async Task ReconcileAsync(CancellationToken token = default)
     {
-        var work = await RunAsync(async () =>
+        var work = await RunAsync<List<long>>(async () =>
         {
             // Private reviews can expire even without the collection folder.
             await SettlePrivateReviewsAsync(token).ConfigureAwait(false);
             if (!HasAccess) return [];
             await RetireOrphansAsync(token).ConfigureAwait(false);
-            return await _writer.Database.ReadAsync(c => Read(c, """
+            // Already switched files are finalized before interrupted staging work is decoded.
+            return await IdsAsync("""
                 parent_id IS NULL AND (state IN ('review','pending','switched','retired')
                     OR EXISTS (SELECT 1 FROM file_swap member WHERE (member.id=file_swap.id OR member.parent_id=file_swap.id)
                         AND (member.staging_path IS NOT NULL OR (member.state='cancelled' AND member.target_path IS NOT NULL)))
                     OR (state='cancelled' AND kind='import' AND error_code IS NOT @rejected))
-                """, ("@rejected", DifferentRecording)), token).ConfigureAwait(false);
+                """, token, ("@rejected", DifferentRecording)).ConfigureAwait(false);
         }, token).ConfigureAwait(false);
-        // Finalize already switched files before decoding interrupted staging work.
-        foreach (var row in work.OrderBy(row => row.State == "pending"))
-            await ResumeRepairAsync(row.Id, token).ConfigureAwait(false);
+        await EachAsync(work, id => ResumeRepairAsync(id, token)).ConfigureAwait(false);
     }
+
+    private Task<List<long>> IdsAsync(string predicate, CancellationToken token, params (string, object?)[] parameters) =>
+        _writer.Database.ReadAsync(c => c.Query($"SELECT id FROM file_swap WHERE {predicate} ORDER BY state='pending',position,id",
+            row => row.GetInt64(0), parameters), token);
+
+    // Every replacement is read on its own: a damaged one keeps its row and does not hold the others.
+    private async Task EachAsync(IEnumerable<long> ids, Func<long, Task> settle)
+    {
+        foreach (var id in ids)
+        {
+            try
+            {
+                await settle(id).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsBadRow(ex) || ex is SqliteException or IOException or UnauthorizedAccessException)
+            {
+                _log.LogError(ex, $"File swap {id} could not be settled.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the exception says that a row of the journal holds something no version writes: only its own replacement stops.
+    /// </summary>
+    internal static bool IsBadRow(Exception exception) =>
+        exception is InvalidOperationException or ArgumentException or InvalidCastException or FormatException or OverflowException;
 
     /// <summary>
     /// Reads the durable outcome of a replacement, including expired and cancelled reviews.
@@ -722,8 +747,12 @@ public sealed partial class FileSwapService
             SELECT target_path FROM file_swap WHERE target_path IS NOT NULL AND state IN ('pending','cancelled')
             """, r => PublishJob.PartPathOf(r.GetString(0))), token);
 
+    // Only the outcome is read: what is known about the files may be damaged, and the download still has its journal row.
     internal Task<FileSwapResult?> FindRepairAsync(long job, CancellationToken token = default) =>
-        _writer.Database.ReadAsync(c => Read(c, "download_job_id=@job", ("@job", job)).Select(Result).SingleOrDefault(), token);
+        _writer.Database.ReadAsync(c => c.Query("""
+            SELECT id,state,error_code,error_position,review_as_new,verifier_version FROM file_swap WHERE download_job_id=@job
+            """, r => new FileSwapResult(r.GetInt64(0), r.GetString(1), r.GetStringOrNull(2), r.GetInt32OrNull(3),
+                AddedAsNew: r.GetBoolean(4) && r.GetString(1) == "done") { VerifierVersion = r.GetInt32OrNull(5) }, ("@job", job)).SingleOrDefault(), token);
 
     internal async Task<FileSwapResult> ResumeRepairAsync(long id, CancellationToken token)
     {
@@ -827,11 +856,11 @@ public sealed partial class FileSwapService
 
     private async Task SettlePrivateReviewsAsync(CancellationToken token)
     {
-        var reviews = await _writer.Database.ReadAsync(c => Read(c, "parent_id IS NULL AND state='review' AND kind<>'import'"), token)
-            .ConfigureAwait(false);
+        var reviews = await IdsAsync("parent_id IS NULL AND state='review' AND kind<>'import'", token).ConfigureAwait(false);
         var changed = false;
-        foreach (var review in reviews)
+        await EachAsync(reviews, async id =>
         {
+            var review = await _writer.Database.ReadAsync(c => Root(c, id), token).ConfigureAwait(false);
             var expired = Time(review.Created) + TrashPurger.RetentionPeriod <= _clock.GetUtcNow();
             // The grant is read in the transaction that settles the review, as for a switch.
             var settled = await _writer.ExecuteAsync(c =>
@@ -842,11 +871,11 @@ public sealed partial class FileSwapService
                 SetGroup(c, root.Id, expired ? "expired" : "cancelled", expired ? "review_expired" : Revoked);
                 return true;
             }, token).ConfigureAwait(false);
-            if (!settled) continue;
+            if (!settled) return;
+            changed = true;
             await CleanStagingAsync(review, token).ConfigureAwait(false);
             await NotifyDownloadAsync(review.Id, token).ConfigureAwait(false);
-            changed = true;
-        }
+        }).ConfigureAwait(false);
         if (changed) ReviewsChanged?.Invoke();
     }
 

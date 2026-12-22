@@ -953,49 +953,65 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     private static async Task StartLibraryAsync(IServiceProvider services)
     {
         var logger = services.GetRequiredService<ILogger<MainApplication>>();
+
+        // Every step has its own try: one that fails does not hold the others.
+        await RunStepAsync(logger, "clearing the previous export copies", () =>
+        {
+            services.GetRequiredService<PocketMusic.Core.Sources.Imports.HistoryExportCache>().ClearPreviousCopies();
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+
+        // The watcher follows the collection status: it starts once the folders exist, after any grant or retry.
+        await RunStepAsync(logger, "the collection watcher", () =>
+        {
+            services.GetRequiredService<CollectionWatcher>();
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+
+        // The recovery of the import does not wait for the scan (which can take minutes): it waits only for the database. What
+        // another process left is told apart from the files this one is receiving, so files shared during the start are safe.
+        // Not awaited: without a database (a failed migration) it never ends, and the start must go on to its own screens.
+        _ = RecoverImportAsync(services, logger);
+
+        // The journal recovery and the ♥ sets wait for the migrations in the same way, not for the scan or the backups.
+        _ = RecoverJournalAsync(services, logger);
+
+        // Downloads: what a stopped process left is reconciled once the database is migrated, then the queue runs again.
+        _ = StartDownloadsAsync(services, logger);
+
+        // The search index is built in the background once the database is migrated.
+        _ = EnsureSearchIndexAsync(services, logger);
+
+        // The names the app gave to mixes, recaps and the unknown artist follow the interface language.
+        _ = RefreshLocalizedNamesAsync(services, logger);
+
+        // The widget is drawn anew: a force stop has cancelled its buttons.
+        _ = RedrawWidgetAsync(services, logger);
+        await RunStepAsync(logger, "the library", () => services.GetRequiredService<LibraryStartup>().StartAsync()).ConfigureAwait(false);
+
+        // Not awaited for the same reason as the import: it waits for the database.
+        _ = RunStepAsync(logger, "the recovery of transfers",
+            () => services.GetRequiredService<PocketMusic.Core.Sources.Imports.AccountTransferService>().RecoverAsync());
+
+        // Lyrics are read from the tags in the background, at a low priority, and again on every library change.
+        _ = RunStepAsync(logger, "the lyrics", () => services.GetRequiredService<LyricsIndexer>().RunAsync());
+        await RunStepAsync(logger, "the nightly backup", () =>
+        {
+            BackupScheduler.EnsureScheduled(services.GetRequiredService<Context>());
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+        await RunStepAsync(logger, "the catch-up backup", () => CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
+    }
+
+    private static async Task RunStepAsync(ILogger logger, string step, Func<Task> run)
+    {
         try
         {
-            try
-            {
-                services.GetRequiredService<PocketMusic.Core.Sources.Imports.HistoryExportCache>().ClearPreviousCopies();
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                logger.LogWarning(exception, "Could not clear previous export copies.");
-            }
-
-            // The watcher follows the collection status: it starts once the folders exist, after any grant or retry.
-            services.GetRequiredService<CollectionWatcher>();
-
-            // The recovery of the import does not wait for the scan (which can take minutes): it waits only for the database. What
-            // another process left is told apart from the files this one is receiving, so files shared during the start are safe.
-            // Not awaited: without a database (a failed migration) it never ends, and the start must go on to its own screens.
-            _ = RecoverImportAsync(services, logger);
-
-            // The journal recovery and the ♥ sets wait for the migrations in the same way, not for the scan or the backups.
-            _ = RecoverJournalAsync(services, logger);
-
-            // Downloads: what a stopped process left is reconciled once the database is migrated, then the queue runs again.
-            _ = StartDownloadsAsync(services, logger);
-
-            // The search index is built in the background once the database is migrated.
-            _ = EnsureSearchIndexAsync(services, logger);
-
-            // The names the app gave to mixes, recaps and the unknown artist follow the interface language.
-            _ = RefreshLocalizedNamesAsync(services, logger);
-
-            // The widget is drawn anew: a force stop has cancelled its buttons.
-            _ = RedrawWidgetAsync(services, logger);
-            await services.GetRequiredService<LibraryStartup>().StartAsync().ConfigureAwait(false);
-            await services.GetRequiredService<PocketMusic.Core.Sources.Imports.AccountTransferService>().RecoverAsync().ConfigureAwait(false);
-
-            // Lyrics are read from the tags in the background, at a low priority, and again on every library change.
-            _ = services.GetRequiredService<LyricsIndexer>().RunAsync();
-            await StartBackupsAsync(services, logger).ConfigureAwait(false);
+            await run().ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            logger.LogError(exception, "Library start failed.");
+            logger.LogError(exception, $"A step of the start failed: {step}.");
         }
     }
 
@@ -1221,7 +1237,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     }
 
     /// <summary>
-    /// Schedules the nightly snapshot and writes a catch-up snapshot when the last one is older than 36 hours. Nothing is
+    /// Writes a catch-up snapshot when the last one is older than 36 hours. Nothing is
     /// written while the first-run restore is offered: a snapshot of the empty library must not hide the owner's copy.
     /// </summary>
     /// <param name="services">
@@ -1233,9 +1249,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     /// <returns>
     /// A task that completes when the catch-up snapshot, if any, is written.
     /// </returns>
-    private static async Task StartBackupsAsync(IServiceProvider services, ILogger logger)
+    private static async Task CatchUpBackupAsync(IServiceProvider services, ILogger logger)
     {
-        BackupScheduler.EnsureScheduled(services.GetRequiredService<Context>());
         if (services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
         {
             return;

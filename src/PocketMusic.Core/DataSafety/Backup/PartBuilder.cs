@@ -90,14 +90,20 @@ public static class PartBuilder
     /// </returns>
     public static bool TakeSettledSnapshot(string sourceDatabase, string snapshot)
     {
+        // The library is asked first: a whole copy of it only to find a file on its way is wasted work.
+        using (var source = Open(sourceDatabase, create: false))
+        {
+            if (!IsSettled(source))
+            {
+                return false;
+            }
+        }
+
         TakeSnapshot(sourceDatabase, snapshot);
         using (var copy = Open(snapshot, create: false))
         {
-            // The copy itself is asked: what it holds cannot change any more.
-            if (copy.Scalar<long>("""
-                SELECT EXISTS (SELECT 1 FROM enrichment_item WHERE write_state IN ('copying', 'swapped'))
-                    OR EXISTS (SELECT 1 FROM album_change WHERE state IN ('installing', 'switched'))
-                """) == 0)
+            // The copy itself is asked too: what it holds cannot change any more.
+            if (IsSettled(copy))
             {
                 return true;
             }
@@ -105,6 +111,14 @@ public static class PartBuilder
 
         DeleteDatabaseFiles(snapshot);
         return false;
+    }
+
+    private static bool IsSettled(SqliteConnection connection)
+    {
+        return connection.Scalar<long>("""
+            SELECT EXISTS (SELECT 1 FROM enrichment_item WHERE write_state IN ('copying', 'swapped'))
+                OR EXISTS (SELECT 1 FROM album_change WHERE state IN ('installing', 'switched'))
+            """) == 0;
     }
 
     /// <summary>

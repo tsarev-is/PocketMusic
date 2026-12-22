@@ -113,6 +113,140 @@ public sealed class M3u8Tests
     }
 
     [Test]
+    public void AFileName_FitsTheDiskInAnyScriptKeepsWholeEmojiAndIsNotHidden()
+    {
+        var chinese = M3u8Exporter.SafeFileName(new string('音', 100));
+        var emoji = M3u8Exporter.SafeFileName(new string('a', 99) + "🎵🎵");
+        Assert.Multiple(() =>
+        {
+            Assert.That(System.Text.Encoding.UTF8.GetByteCount("." + chinese + " (99).m3u8.tmp"), Is.LessThanOrEqualTo(255));
+            Assert.That(chinese, Is.EqualTo(new string('音', 76)));
+            Assert.That(emoji, Is.EqualTo(new string('a', 99)));
+            Assert.That(M3u8Exporter.SafeFileName(new string('a', 98) + "👍🏽"), Is.EqualTo(new string('a', 98)), "a colour of skin is a part of its sign");
+            Assert.That(M3u8Exporter.SafeFileName(new string('a', 95) + "👨‍👩‍👧"), Is.EqualTo(new string('a', 95)), "a family is one sign");
+            Assert.That(M3u8Exporter.SafeFileName(new string('音', 75) + "👨‍👩‍👧"), Is.EqualTo(new string('音', 75)), "also at the limit of bytes");
+            Assert.That(M3u8Exporter.SafeFileName(".hidden"), Is.EqualTo("_hidden"));
+            Assert.That(M3u8Exporter.SafeFileName(new string('ж', 100)), Is.EqualTo(new string('ж', 100)), "names that fit stay as they were");
+        });
+    }
+
+    [Test]
+    public async Task Export_NeverTakesTheNameOfTheOwnersFileAndKeepsTheOldFileUntilTheNewOneIsWritten()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var lib = fixture.Data.Library;
+        string At(string name) => Path.Combine(fixture.PlaylistsDirectory, name);
+        await lib.Writer.ExecuteAsync(c => c.Execute("UPDATE playlist SET name='.Rock' WHERE id=1"));
+        Directory.CreateDirectory(fixture.PlaylistsDirectory);
+        // The earlier version exported it under the hidden name, and the owner has a file of the new one.
+        File.WriteAllText(At(".Rock.m3u8"), "exported before");
+        await lib.AppState.SetAsync("backup.m3u8_names", "1\t.Rock.m3u8");
+        File.WriteAllText(At("_Rock.m3u8"), "the owner's own list");
+
+        fixture.Data.Files.BeforeMove = (_, _) => throw new IOException("the storage is busy");
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That(File.Exists(At(".Rock.m3u8")), Is.True, "the only export stays");
+
+        fixture.Data.Files.BeforeMove = null;
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.ReadAllText(At("_Rock.m3u8")), Is.EqualTo("the owner's own list"));
+            Assert.That(File.ReadAllText(At("_Rock (2).m3u8")), Does.StartWith("#EXTM3U"));
+            Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory, "*.m3u8", new EnumerationOptions { AttributesToSkip = 0 }), Has.Length.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task Export_AFileOfTheOwnerStaysTheirsWhenItSaysTheSame()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var lib = fixture.Data.Library;
+        string At(string name) => Path.Combine(fixture.PlaylistsDirectory, name);
+        await lib.Writer.ExecuteAsync(c => c.Execute("INSERT INTO playlist (id, name, kind) VALUES (3, 'Road', 'manual')"));
+        Directory.CreateDirectory(fixture.PlaylistsDirectory);
+        File.WriteAllText(At("Road.m3u8"), "#EXTM3U\n");
+
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That(File.Exists(At("Road (2).m3u8")), Is.True);
+
+        await lib.Writer.ExecuteAsync(c => c.Execute("DELETE FROM playlist WHERE id = 3"));
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That((File.Exists(At("Road.m3u8")), File.Exists(At("Road (2).m3u8"))), Is.EqualTo((true, false)));
+    }
+
+    [Test]
+    public async Task Export_AfterAReinstallThePlaylistTakesItsOwnFileAgain()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var lib = fixture.Data.Library;
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        var names = await lib.AppState.GetAsync("backup.m3u8_names");
+        Assert.That(File.ReadAllLines(Path.Combine(fixture.PlaylistsDirectory, "Дорога.m3u8")), Has.Length.GreaterThan(1));
+
+        // The restored library knows nothing of the exports of the earlier one.
+        await lib.AppState.SetAsync("backup.m3u8_names", "");
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+
+        Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory).Select(Path.GetFileName), Is.EqualTo(new[] { "Дорога.m3u8" }));
+        Assert.That(await lib.AppState.GetAsync("backup.m3u8_names"), Is.EqualTo(names));
+    }
+
+    [Test]
+    public async Task Export_AFileThatAppearsAtTheLastMomentIsNotOverwritten()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var target = Path.Combine(fixture.PlaylistsDirectory, "Дорога.m3u8");
+        fixture.Data.Files.BeforeMove = (_, to) => { if (to == target) File.WriteAllText(to, "the owner's own list"); };
+        await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        fixture.Data.Files.BeforeMove = null;
+        await fixture.Playlists.ExportAsync(fixture.Data.Library.CollectionRoot);
+
+        Assert.That(File.ReadAllText(target), Is.EqualTo("the owner's own list"));
+        Assert.That(File.ReadAllText(Path.Combine(fixture.PlaylistsDirectory, "Дорога (2).m3u8")), Does.StartWith("#EXTM3U"));
+    }
+
+    [Test]
+    public async Task Export_StorageThatDoesNotAnswerEndsItWithTheFilesAndTheirListAsTheyWere()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var lib = fixture.Data.Library;
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        var names = await lib.AppState.GetAsync("backup.m3u8_names");
+        await lib.Writer.ExecuteAsync(c => c.Execute("UPDATE playlist SET name = 'Road' WHERE id = 1"));
+
+        fixture.Data.Files.FolderUnavailable = fixture.PlaylistsDirectory;
+        Assert.ThrowsAsync<IOException>(() => fixture.Playlists.ExportAsync(lib.CollectionRoot));
+
+        Assert.That(Directory.GetFiles(fixture.PlaylistsDirectory).Select(Path.GetFileName), Is.EqualTo(new[] { "Дорога.m3u8" }));
+        Assert.That(await lib.AppState.GetAsync("backup.m3u8_names"), Is.EqualTo(names));
+    }
+
+    [Test]
+    public async Task Export_AFileListedWithoutItsPlaylistStaysUntilAnExportSucceedsWhole()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var lib = fixture.Data.Library;
+        string At(string name) => Path.Combine(fixture.PlaylistsDirectory, name);
+        await lib.Writer.ExecuteAsync(c => c.Execute("UPDATE playlist SET name = '.Rock' WHERE id = 1; INSERT INTO playlist (id, name, kind) VALUES (3, 'Other', 'manual')"));
+        Directory.CreateDirectory(fixture.PlaylistsDirectory);
+        File.WriteAllText(At(".Rock.m3u8"), "exported before");
+        File.WriteAllText(At("Other.m3u8"), "exported before");
+        await lib.AppState.SetAsync("backup.m3u8_names", ".Rock.m3u8\nOther.m3u8");
+
+        fixture.Data.Files.BeforeMove = (_, to) => { if (to == At("_Rock.m3u8")) throw new IOException("the storage is busy"); };
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That(File.Exists(At(".Rock.m3u8")), Is.True, "the only export stays");
+
+        fixture.Data.Files.BeforeMove = null;
+        await fixture.Playlists.ExportAsync(lib.CollectionRoot);
+        Assert.That((File.Exists(At(".Rock.m3u8")), File.Exists(At("_Rock.m3u8"))), Is.EqualTo((false, true)));
+    }
+
+    [Test]
     public async Task Export_ForbiddenCharactersBecomeUnderscoresAndEqualNamesGetASuffix()
     {
         await using var fixture = await BackupFixture.CreateAsync();

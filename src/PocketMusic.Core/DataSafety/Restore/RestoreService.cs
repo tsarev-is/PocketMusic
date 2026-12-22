@@ -26,10 +26,11 @@ public sealed record RestoreOffer(SnapshotEntry Snapshot, DateTimeOffset Created
 public interface IBackupProbe
 {
     /// <summary>
-    /// The snapshot to offer: the newest good pair, or when there is none the newest whole open part.
+    /// The snapshot to offer: the newest good pair, or when there is none the newest whole open part. A snapshot
+    /// without tracks is not offered; «Настройки» still list it.
     /// </summary>
     /// <returns>
-    /// The offer, or <see langword="null"/> when no snapshot can be restored or the files are not reachable.
+    /// The offer, or <see langword="null"/> when no snapshot is worth a restore or the files are not reachable.
     /// </returns>
     RestoreOffer? Latest();
 }
@@ -65,7 +66,8 @@ public sealed class BackupProbe : IBackupProbe
             return null;
         }
 
-        var preferred = SnapshotCatalog.Preferred(_catalog.Scan(SnapshotCatalog.BackupDirectory(_storage.CollectionRoot)));
+        var entries = _catalog.Scan(SnapshotCatalog.BackupDirectory(_storage.CollectionRoot));
+        var preferred = SnapshotCatalog.Preferred([.. entries.Where(entry => entry.HasTracks)]);
         return preferred?.Open?.Header is { } header ? new RestoreOffer(preferred, header.CreatedAt, header.Tracks) : null;
     }
 }
@@ -153,6 +155,7 @@ public sealed class RestoreService
     {
         return Task.Run(() =>
         {
+            RequireCollection();
             var open = snapshot.Open is { IsOk: true } part ? part : throw new BackupCorruptException("The open part cannot be restored.");
             var header = open.Header!;
             var work = _directories.WorkDirectory;
@@ -165,7 +168,8 @@ public sealed class RestoreService
                 using var connection = PartBuilder.Open(temporary, create: false);
                 var libraryRoot = CollectionPaths.Library(_storage.CollectionRoot);
                 found = connection.Query("SELECT path FROM file", r => r.GetString(0))
-                    .Count(path => _files.FileExists(path) || (FileBinder.Rebase(path, libraryRoot) is { } rebased && _files.FileExists(rebased)));
+                    .Count(path => IsThere(path) || (FileBinder.Rebase(path, libraryRoot) is { } rebased && IsThere(rebased)));
+                RequireCollection();
             }
             finally
             {
@@ -203,6 +207,11 @@ public sealed class RestoreService
     /// </returns>
     public async Task<RestoreStatus> RestoreAsync(SnapshotEntry snapshot, string? password, bool includeHistory, IProgress<RestoreProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        if (!await _switcher.FinishRollbackAsync().ConfigureAwait(false))
+        {
+            return RestoreStatus.Failed;
+        }
+
         var build = await _builder.BuildAsync(snapshot, password, includeHistory, progress, cancellationToken).ConfigureAwait(false);
         if (build.Status != RestoreStatus.Ready)
         {
@@ -220,6 +229,28 @@ public sealed class RestoreService
             {
                 System.Security.Cryptography.CryptographicOperations.ZeroMemory(key);
             }
+        }
+    }
+
+    // Without the collection every file would look missing: that says nothing about the backup.
+    private void RequireCollection()
+    {
+        if (!_storage.HasCollectionAccess || !_storage.IsMounted)
+        {
+            throw new IOException("The collection is not reachable.");
+        }
+    }
+
+    // One file the storage does not answer for counts as not found, as the restore itself takes it.
+    private bool IsThere(string path)
+    {
+        try
+        {
+            return _files.FileExists(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 }

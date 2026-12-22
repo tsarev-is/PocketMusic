@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Search;
 
 namespace PocketMusic.Core.Library.Data;
@@ -10,6 +11,7 @@ namespace PocketMusic.Core.Library.Data;
 public sealed class LibraryDatabase
 {
     private readonly string _connectionString;
+    private readonly string _existingOnly;
 
     /// <summary>
     /// Creates the factory for the database at <paramref name="path"/>; the folder is created when missing.
@@ -26,13 +28,16 @@ public sealed class LibraryDatabase
             Directory.CreateDirectory(directory);
         }
 
-        _connectionString = new SqliteConnectionStringBuilder
+        var settings = new SqliteConnectionStringBuilder
         {
             DataSource = path,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Pooling = true,
             DefaultTimeout = 30,
-        }.ToString();
+        };
+        _connectionString = settings.ToString();
+        settings.Mode = SqliteOpenMode.ReadWrite;
+        _existingOnly = settings.ToString();
     }
 
     /// <summary>
@@ -57,7 +62,8 @@ public sealed class LibraryDatabase
     /// </returns>
     public SqliteConnection OpenConnection()
     {
-        var connection = new SqliteConnection(_connectionString);
+        // While an unfinished restore keeps the library under its other name, a new empty file here would be taken for it.
+        var connection = new SqliteConnection(RestoreSwitcher.IsLibraryAway(Path) ? _existingOnly : _connectionString);
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";

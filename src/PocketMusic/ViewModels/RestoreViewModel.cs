@@ -74,10 +74,11 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
     private bool _isOpen;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRestore), nameof(CanChoose))]
+    [NotifyPropertyChangedFor(nameof(CanRestore), nameof(CanChoose), nameof(IsWorking))]
     private bool _isBusy;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWorking))]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -154,6 +155,11 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
     public bool HasPasswordError => !string.IsNullOrEmpty(PasswordError);
 
     /// <summary>
+    /// Whether the progress is shown: the snapshots are being checked, or a restore runs.
+    /// </summary>
+    public bool IsWorking => IsBusy || IsLoading;
+
+    /// <summary>
     /// Whether «Восстановить» is enabled: a whole open part is selected and nothing is running.
     /// </summary>
     public bool CanRestore => !IsBusy && Selected?.Entry.Open is { IsOk: true } && PreviewMatchesSelection;
@@ -183,22 +189,30 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
 
     public async Task<bool> OpenLatestAsync()
     {
-        var entries = await _service.FindSnapshotsAsync();
-        if (entries.Count == 0) return false;
-        await ShowAsync(SnapshotCatalog.Preferred(entries), entries);
-        return true;
+        if (IsLoading)
+        {
+            // The owner went back while the backups were being checked and is here again: the check goes on.
+            IsOpen = true;
+            return true;
+        }
+
+        await ShowAsync(null);
+        if (Snapshots.Count > 0 || HasError || !IsOpen) return true;
+        IsOpen = false;
+        return false;
     }
 
-    private async Task ShowAsync(SnapshotEntry? preferred, IReadOnlyList<SnapshotEntry>? listed = null)
+    private async Task ShowAsync(SnapshotEntry? preferred)
     {
         IsOpen = true;
         IsLoading = true;
         ErrorText = null;
+        ProgressText = DataSafetyTexts.Checking;
         Selected = null;
         Snapshots.Clear();
         try
         {
-            var entries = listed ?? await _service.FindSnapshotsAsync();
+            var entries = await _service.FindSnapshotsAsync();
             foreach (var entry in entries)
             {
                 Snapshots.Add(new SnapshotItem(entry, item => Selected = item));
@@ -221,6 +235,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
         finally
         {
             IsLoading = false;
+            ProgressText = null;
         }
     }
 
@@ -401,7 +416,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
         if (entry.Open is not { IsOk: true })
         {
             ClearPreview();
-            Warnings.Add(entry.Open?.Status == PartStatus.NewerVersion ? DataSafetyTexts.NewerVersion : DataSafetyTexts.Corrupt);
+            Warnings.Add(DataSafetyTexts.Problem(entry.Open?.Status ?? (entry.Private?.Status == PartStatus.Unreadable ? PartStatus.Unreadable : null)));
             return;
         }
 
@@ -421,7 +436,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
             PrivateText = DataSafetyTexts.PrivatePart(preview.HasPrivatePart);
             if (entry.Private is { IsOk: false } damaged)
             {
-                Warnings.Add(damaged.Status == PartStatus.NewerVersion ? DataSafetyTexts.NewerVersion : DataSafetyTexts.Corrupt);
+                Warnings.Add(damaged.Status == PartStatus.Unreadable ? DataSafetyTexts.PrivateNotReadable : DataSafetyTexts.Problem(damaged.Status));
             }
 
             if (preview.OpenPartOnly)
@@ -443,7 +458,7 @@ public sealed partial class RestoreViewModel : ObservableObject, ISettingsRestor
             }
 
             ClearPreview();
-            Warnings.Add(DataSafetyTexts.Corrupt);
+            Warnings.Add(exception is BackupCorruptException ? DataSafetyTexts.Corrupt : DataSafetyTexts.NotReadable);
         }
     }
 

@@ -134,13 +134,10 @@ public sealed partial class Reconciler : IStartupReconciliation
                 }
             }
 
-            if (_swaps is not null)
-                await _swaps.ReconcileAsync(cancellationToken).ConfigureAwait(false);
-            if (_downloadRepairs is not null)
-                await _downloadRepairs.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+            await SettleReplacementsAsync(cancellationToken).ConfigureAwait(false);
 
             try { await DeleteAbandonedPartsAsync(cancellationToken).ConfigureAwait(false); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
             {
                 _logger.LogWarning(e, "Abandoned publication parts could not be swept.");
             }
@@ -168,16 +165,36 @@ public sealed partial class Reconciler : IStartupReconciliation
         return PartName().IsMatch(fileName);
     }
 
+    // A replacement that cannot be settled keeps its row and its files for the next start: the scan and new publications do not wait for it.
+    private async Task SettleReplacementsAsync(CancellationToken cancellationToken)
+    {
+        Func<CancellationToken, Task>?[] steps = [_swaps is null ? null : _swaps.ReconcileAsync, _downloadRepairs is null ? null : _downloadRepairs.ReconcileAsync];
+        foreach (var settle in steps.OfType<Func<CancellationToken, Task>>())
+        {
+            try
+            {
+                await settle(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+            {
+                _logger.LogError(exception, "Some file replacements are still pending after startup recovery.");
+            }
+        }
+    }
+
     private async Task ReconcileJobAsync(PublishJob job, CancellationToken cancellationToken)
     {
         try
         {
             var expected = job.PartSha256 ?? job.SourceSha256;
-            var action = ReconcileDecision.Decide(
-                job.State,
-                Inspect(job.PartPath, expected),
-                Inspect(job.TargetPath, expected),
-                _files.FileExists(job.SourcePath));
+
+            // A whole final file settles the job, whatever is left of the .part.
+            var final = Inspect(job.TargetPath, expected);
+            var part = final == FileFact.Match ? FileFact.Absent : InspectPart(job, expected);
+
+            // The source matters only when neither copy settles the job; one that cannot be looked at does not hold back a whole copy.
+            var source = final != FileFact.Match && part != FileFact.Match && _files.FileExists(job.SourcePath);
+            var action = ReconcileDecision.Decide(job.State, part, final, source);
             _logger.LogInformation("Reconciling job {Job} ({State}): {Action}", job.Id, job.State, action);
             await _publisher.ContinueAsync(job, action, cancellationToken).ConfigureAwait(false);
         }
@@ -195,12 +212,24 @@ public sealed partial class Reconciler : IStartupReconciliation
             return FileFact.Absent;
         }
 
+        return _files.ComputeSha256(path) == expectedSha256 ? FileFact.Match : FileFact.Mismatch;
+    }
+
+    // A failed read says nothing about the .part. It is given up only for a source that was read and is the recorded one; otherwise it may be
+    // the only copy, and the job waits for the next start.
+    private FileFact InspectPart(PublishJob job, string expectedSha256)
+    {
         try
         {
-            return _files.ComputeSha256(path) == expectedSha256 ? FileFact.Match : FileFact.Mismatch;
+            return Inspect(job.PartPath, expectedSha256);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            if (Inspect(job.SourcePath, job.SourceSha256) != FileFact.Match)
+            {
+                throw;
+            }
+
             return FileFact.Mismatch;
         }
     }

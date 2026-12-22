@@ -89,12 +89,13 @@ public sealed class FileBinder
         if (stillUnresolved.Count > 0)
         {
             var bySize = IndexBySize(libraryRoot, claimed);
+            var hashes = new Dictionary<string, (FileStamp Stamp, string Hash)>(StringComparer.Ordinal);
             foreach (var row in stillUnresolved)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var found = row.Sha is null || !bySize.TryGetValue(row.Size, out var candidates)
                     ? null
-                    : candidates.FirstOrDefault(c => !claimed.Contains(c) && _files.ComputeSha256(c) == row.Sha);
+                    : candidates.FirstOrDefault(c => !claimed.Contains(c) && HashOf(c, hashes) == row.Sha);
                 if (found is not null)
                 {
                     claimed.Add(found);
@@ -143,8 +144,51 @@ public sealed class FileBinder
     private bool IsPlainLibraryFile(string path, long size, string libraryRoot)
     {
         return CollectionPaths.IsInLibrary(path, libraryRoot, checkLinks: true)
-            && _files.GetStamp(path) is { } stamp
+            && StampOf(path) is { } stamp
             && stamp.Size == size;
+    }
+
+    // A file that cannot be read now matches no row: its track is greyed until the next scan, and the other tracks are restored.
+    private FileStamp? StampOf(string path)
+    {
+        try
+        {
+            return _files.GetStamp(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // A hash speaks only for the file it was read from: one changed since then, or while it was read, is read again or matches nothing.
+    private string? HashOf(string path, Dictionary<string, (FileStamp Stamp, string Hash)> known)
+    {
+        if (StampOf(path) is not { } stamp)
+        {
+            return null;
+        }
+
+        if (known.TryGetValue(path, out var read) && read.Stamp == stamp)
+        {
+            return read.Hash;
+        }
+
+        try
+        {
+            var hash = _files.ComputeSha256(path);
+            if (StampOf(path) != stamp)
+            {
+                return null;
+            }
+
+            known[path] = (stamp, hash);
+            return hash;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     internal static string? Rebase(string path, string libraryRoot)
@@ -165,7 +209,7 @@ public sealed class FileBinder
         var index = new Dictionary<long, List<string>>();
         foreach (var path in _files.EnumerateFiles(libraryRoot))
         {
-            if (claimed.Contains(path) || !CollectionPaths.IsInLibrary(path, libraryRoot, checkLinks: true) || _files.GetStamp(path) is not { } stamp)
+            if (claimed.Contains(path) || !CollectionPaths.IsInLibrary(path, libraryRoot, checkLinks: true) || StampOf(path) is not { } stamp)
             {
                 continue;
             }

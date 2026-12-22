@@ -224,22 +224,40 @@ public sealed class BackupService : IBackupService
     public bool PrivateEnabled => _keys.PrivateEnabled;
 
     /// <inheritdoc />
-    public Task<SnapshotResult> RunNowAsync(IProgress<BackupProgress>? progress = null, CancellationToken cancellationToken = default)
+    public async Task<SnapshotResult> RunNowAsync(IProgress<BackupProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        Task<SnapshotResult> running;
-        lock (_lock)
+        while (true)
         {
-            if (_running is { IsCompleted: false })
+            Task<SnapshotResult> running;
+            bool joined;
+            lock (_lock)
             {
-                return _running;
+                joined = _running is { IsCompleted: false };
+                if (!joined)
+                {
+                    _running = Task.Run(() => RunAsync(progress, cancellationToken), CancellationToken.None);
+                    _ = _running.ContinueWith(_ => NotifyStatusChanged(), CancellationToken.None,
+                        TaskContinuationOptions.None, TaskScheduler.Default);
+                }
+
+                running = _running!;
             }
 
-            running = _running = Task.Run(() => RunAsync(progress, cancellationToken), CancellationToken.None);
-            _ = _running.ContinueWith(_ => NotifyStatusChanged(), CancellationToken.None,
-                TaskContinuationOptions.None, TaskScheduler.Default);
+            if (!joined)
+            {
+                NotifyStatusChanged();
+                return await running.ConfigureAwait(false);
+            }
+
+            try
+            {
+                return await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (running.IsCanceled && !cancellationToken.IsCancellationRequested)
+            {
+                // The system stopped the job whose snapshot this call had joined: this caller still wants one.
+            }
         }
-        NotifyStatusChanged();
-        return running;
     }
 
     /// <summary>
@@ -342,6 +360,7 @@ public sealed class BackupService : IBackupService
         var createdAt = new DateTimeOffset(_time.GetUtcNow().UtcDateTime.Ticks / TimeSpan.TicksPerMillisecond * TimeSpan.TicksPerMillisecond, TimeSpan.Zero);
         var id = Guid.CreateVersion7(createdAt).ToString("D");
         var privateOn = _keys.PrivateEnabled;
+        var library = _statuses.Library;
         progress?.Report(new BackupProgress(BackupStage.Preparing, 0));
 
         PartOutcome open;
@@ -351,25 +370,56 @@ public sealed class BackupService : IBackupService
             open = new PartOutcome(false, BackupCodes.NoAccess);
             priv = privateOn ? new PartOutcome(false, BackupCodes.NoAccess) : priv;
         }
+        else if (Restore.RestoreSwitcher.IsUnfinished(_directories))
+        {
+            // Which library is the owner's is not settled, and a good pair would let go of the one an earlier restore replaced.
+            _logger.LogWarning("No snapshot is written: an interrupted restore is still not undone.");
+            open = new PartOutcome(false, BackupCodes.IoError);
+            priv = privateOn ? open : priv;
+        }
         else
         {
             (open, priv) = await Task.Run(() => WriteParts(id, createdAt, privateOn, progress, cancellationToken), CancellationToken.None).ConfigureAwait(false);
         }
 
-        await _statuses.RecordAsync(SnapshotPart.Open, open, id).ConfigureAwait(false);
-        await _statuses.RecordAsync(SnapshotPart.Private, priv, id).ConfigureAwait(false);
         var result = new SnapshotResult(id, open, priv);
-        if (open.Written)
+        if (await RecordAsync(result, library).ConfigureAwait(false) && open.Written)
         {
             progress?.Report(new BackupProgress(BackupStage.Finishing, 0.9));
-            await FinishAsync(result).ConfigureAwait(false);
+            await ExportPlaylistsAsync().ConfigureAwait(false);
         }
 
         progress?.Report(new BackupProgress(BackupStage.Finishing, 1));
         return result;
     }
 
-    private async Task FinishAsync(SnapshotResult result)
+    // A good pair lets go of the library an earlier restore replaced, but only a pair of the library that is in place now.
+    private async Task<bool> RecordAsync(SnapshotResult result, long library)
+    {
+        try
+        {
+            var recorded = await _statuses.RecordAsync(result, library, () =>
+            {
+                if (result.IsGoodPair && !Restore.RestoreSwitcher.IsUnfinished(_directories))
+                {
+                    PartBuilder.DeleteDatabaseFiles(Path.Combine(_directories.DatabaseDirectory, BeforeRestoreName));
+                }
+            }).ConfigureAwait(false);
+            if (!recorded)
+            {
+                _logger.LogInformation($"Snapshot {result.SnapshotId} is one of the library before a restore and is not recorded.");
+            }
+
+            return recorded;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException exception) when (Restore.RestoreSwitcher.IsUnfinished(_directories))
+        {
+            _logger.LogWarning(exception, "The outcome of the snapshot is not recorded: the library is still under its other name.");
+            return false;
+        }
+    }
+
+    private async Task ExportPlaylistsAsync()
     {
         try
         {
@@ -378,11 +428,6 @@ public sealed class BackupService : IBackupService
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning(exception, "The playlist files could not be written.");
-        }
-
-        if (result.IsGoodPair)
-        {
-            PartBuilder.DeleteDatabaseFiles(Path.Combine(_directories.DatabaseDirectory, BeforeRestoreName));
         }
     }
 
@@ -408,14 +453,14 @@ public sealed class BackupService : IBackupService
             PasswordWrapBlock? wrap = null;
             if (privateOn)
             {
-                if (_keys.TryGetKeys() is { } keys)
+                if (_keys.TryGetKeys(out var unavailable) is { } keys)
                 {
                     key = keys.Key;
                     wrap = keys.Block;
                 }
                 else
                 {
-                    privateOutcome = new PartOutcome(false, BackupCodes.NeedPassword);
+                    privateOutcome = new PartOutcome(false, unavailable ? BackupCodes.IoError : BackupCodes.NeedPassword);
                 }
             }
 
@@ -432,6 +477,7 @@ public sealed class BackupService : IBackupService
             for (var tries = 1; !PartBuilder.TakeSettledSnapshot(_database.Path, snapshotDb); tries++)
             {
                 // Files are changing places: the library of this moment is true only together with the journal of this phone, which no backup has.
+                _crash.Reach(CrashSteps.BackupUnsettled);
                 if (tries == SettleTries)
                 {
                     throw new IOException("Files are still changing places; the backup is made later.");

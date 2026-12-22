@@ -1,3 +1,4 @@
+using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.Text;
 using PocketMusic.Resources;
 
@@ -117,6 +118,40 @@ public static class DataSafetyTexts
     /// A snapshot of a newer version.
     /// </summary>
     public static string NewerVersion => Strings.DataSafety_NewerVersion;
+
+    /// <summary>
+    /// A snapshot that could not be read just now: nothing is known about it yet.
+    /// </summary>
+    public static string NotReadable => Strings.DataSafety_NotReadable;
+
+    /// <summary>
+    /// The library of the snapshot is fine, its private part could not be read just now.
+    /// </summary>
+    public static string PrivateNotReadable => Strings.DataSafety_PrivateNotReadable;
+
+    /// <summary>
+    /// Shown while the snapshots are being found and checked.
+    /// </summary>
+    public static string Checking => Strings.ExtractorChecking;
+
+    /// <summary>
+    /// Why a part of a snapshot cannot be used.
+    /// </summary>
+    /// <param name="status">
+    /// Status of the part; <see langword="null"/> when it is missing.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Problem(PartStatus? status)
+    {
+        return status switch
+        {
+            PartStatus.NewerVersion => NewerVersion,
+            PartStatus.Unreadable => NotReadable,
+            _ => Corrupt,
+        };
+    }
 
     /// <summary>
     /// The restore failed and nothing changed.

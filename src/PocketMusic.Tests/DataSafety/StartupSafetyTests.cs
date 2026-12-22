@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.DataSafety.Restore;
@@ -128,7 +129,7 @@ public sealed class StartupSafetyTests
     }
 
     [Test]
-    public async Task Offer_NotWhenTheLibraryHasTracks_ButForAnyFoundSnapshotOfAnEmptyOne()
+    public async Task Offer_NotWhenTheLibraryHasTracks_AndNotOfASnapshotWithoutTracks()
     {
         await using var fixture = await BackupFixture.CreateAsync(tracks: 2);
         await fixture.Service.RunNowAsync();
@@ -142,9 +143,82 @@ public sealed class StartupSafetyTests
         await emptySnapshot.StartAsync();
         Assert.Multiple(() =>
         {
-            Assert.That(emptySnapshot.Status, Is.EqualTo(CollectionStatus.RestoreOffered), "settings, playlists and history can be in a snapshot without tracks");
-            Assert.That(emptySnapshot.Offer!.Tracks, Is.Zero);
+            Assert.That(emptySnapshot.Status, Is.EqualTo(CollectionStatus.Ready), "a snapshot with 0 tracks is nothing to ask about");
+            Assert.That(emptySnapshot.Offer, Is.Null);
         });
+    }
+
+    [Test]
+    public async Task Offer_AnOlderSnapshotWithTracksGoesBeforeANewerEmptyOne()
+    {
+        await using var oldPhone = await BackupFixture.CreateAsync();
+        var real = await oldPhone.Service.RunNowAsync();
+        await using var newPhone = await NewPhoneAsync(oldPhone);
+        newPhone.Data.Library.Time.Advance(TimeSpan.FromDays(1));
+        var empty = await newPhone.Service.RunNowAsync();
+        var entries = newPhone.Catalog.Scan(newPhone.BackupDirectory);
+        Assert.Multiple(() =>
+        {
+            Assert.That(entries.Select(e => (e.Id, e.IsGoodPair, e.Open!.Header!.Tracks)),
+                Is.EqualTo(new[] { (empty.SnapshotId, true, 0L), (real.SnapshotId, true, 3L) }), "both are there, the empty one first");
+            Assert.That(SnapshotCatalog.Preferred(entries)?.Id, Is.EqualTo(empty.SnapshotId), "in the settings the newest whole one is chosen");
+        });
+        using var startup = CreateStartup(newPhone, new MigrationRunner(TestSchema.Migrations()), withProbe: true);
+
+        await startup.StartAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(startup.Status, Is.EqualTo(CollectionStatus.RestoreOffered));
+            Assert.That(startup.Offer?.Snapshot.Id, Is.EqualTo(real.SnapshotId));
+            Assert.That(startup.Offer?.Tracks, Is.EqualTo(3));
+        });
+    }
+
+    [Test]
+    public async Task ALibraryThatCouldNotBePutBack_IsNotReplacedByAnEmptyOne()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var rig = RestoreRig.For(fixture);
+        var before = Path.Combine(rig.DatabaseFolder, RestoreSwitcher.BeforeRestoreName);
+        await fixture.Data.Library.Writer.RunDetachedAsync(() =>
+        {
+            File.Move(rig.LibraryDb, before);
+            return Task.CompletedTask;
+        });
+        File.WriteAllText(rig.RestoreDb, "built, not moved in");
+        File.WriteAllText(Path.Combine(rig.DatabaseFolder, RestoreSwitcher.StateFileName), "switching");
+        Directory.CreateDirectory(Path.Combine(rig.LibraryDb, "in the way"));
+        // The storage answers again right after the attempt: only the unfinished rollback keeps the database from being opened.
+        var switcher = new RestoreSwitcher(fixture.Data.Library.Writer, fixture.Data.Directories, fixture.Keys, [], new Core.Platform.NoCrashPoint(),
+            new ActingLogger<RestoreSwitcher>(() =>
+            {
+                if (Directory.Exists(rig.LibraryDb)) Directory.Delete(rig.LibraryDb, recursive: true);
+            }));
+        using var startup = CreateStartup(fixture, new MigrationRunner(TestSchema.Migrations()), withProbe: true, switcher);
+
+        await startup.StartAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(startup.Status, Is.EqualTo(CollectionStatus.MigrationFailed));
+            Assert.That(File.Exists(before), Is.True);
+        });
+
+        await startup.RetryAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(startup.Status, Is.EqualTo(CollectionStatus.Ready));
+            Assert.That(fixture.Data.TrackCount(), Is.EqualTo(3));
+        });
+    }
+
+    private sealed class ActingLogger<T>(Action act) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => act();
     }
 
     private static async Task<BackupFixture> NewPhoneAsync(BackupFixture oldPhone)
@@ -169,7 +243,7 @@ public sealed class StartupSafetyTests
         return newPhone;
     }
 
-    private static LibraryStartup CreateStartup(BackupFixture fixture, IMigrationRunner runner, bool withProbe)
+    private static LibraryStartup CreateStartup(BackupFixture fixture, IMigrationRunner runner, bool withProbe, RestoreSwitcher? switcher = null)
     {
         var library = fixture.Data.Library;
         var rig = RestoreRig.For(fixture);
@@ -184,7 +258,7 @@ public sealed class StartupSafetyTests
             library.Purger,
             library.Log.For<LibraryStartup>(),
             new SafeMigrator(library.Database, runner, fixture.Data.Files, library.Log.For<SafeMigrator>()),
-            rig.Switcher,
+            switcher ?? rig.Switcher,
             withProbe ? new BackupProbe(fixture.Catalog, library.Storage) : null);
     }
 

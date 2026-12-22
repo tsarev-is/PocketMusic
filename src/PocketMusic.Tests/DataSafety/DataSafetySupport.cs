@@ -83,11 +83,25 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
     public FileStream OpenRead(string path)
     {
         if (ReadFailure?.Invoke(path) is { } exception) throw exception;
-        return File.OpenRead(path);
+        return ShortReads ? new ShortReadStream(path) : File.OpenRead(path);
     }
+
+    /// <summary>
+    /// Every read returns less than it was asked for, as a stream may.
+    /// </summary>
+    public bool ShortReads { get; set; }
+
+    private sealed class ShortReadStream(string path) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
+    {
+        public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(count, 3));
+
+        public override int Read(Span<byte> buffer) => base.Read(buffer[..Math.Min(buffer.Length, 3)]);
+    }
+
     public FileStream OpenWrite(string path, bool truncate = true) => new LocalFileSystem().OpenWrite(path, truncate);
     public bool DirectoryExists(string path) => Directory.Exists(path);
-    public IReadOnlyList<StorageEntry> List(string path) => new LocalFileSystem().List(path);
+    public IReadOnlyList<StorageEntry> List(string path) =>
+        FolderUnavailable == path ? throw new IOException("Listing unavailable.") : new LocalFileSystem().List(path);
 
     private readonly LocalFileSystem _inner = new();
 
@@ -118,6 +132,7 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
 
     public Action<string, string>? AfterMove { get; set; }
     public Action<string>? BeforeFileExists { get; set; }
+    public Action<string>? BeforeGetStamp { get; set; }
 
     /// <summary>
     /// Files the document provider of the collection shows and a plain path does not reach.
@@ -132,6 +147,7 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
 
     public FileStamp? GetStamp(string path)
     {
+        BeforeGetStamp?.Invoke(path);
         return _inner.GetStamp(path);
     }
 
@@ -254,6 +270,7 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
     }
 
     public bool ListingUnavailable { get; set; }
+    public string? FolderUnavailable { get; set; }
     public IEnumerable<string> EnumerateFiles(string folder)
     {
         if (ListingUnavailable) throw new IOException("Listing unavailable.");

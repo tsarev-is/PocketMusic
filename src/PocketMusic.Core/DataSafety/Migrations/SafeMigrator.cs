@@ -137,13 +137,13 @@ public sealed class SafeMigrator
 
         int version;
         bool empty;
-        bool current;
+        IReadOnlyList<Migration> pending;
         try
         {
             using var probe = Open(SqliteOpenMode.ReadOnly);
             version = MigrationRunner.GetVersion(probe);
             empty = probe.Scalar<long>("SELECT COUNT(*) FROM sqlite_master") == 0;
-            current = version == latest && _runner.GetPending(probe).Count == 0;
+            pending = _runner.GetPending(probe);
         }
         catch (SqliteException exception)
         {
@@ -157,7 +157,7 @@ public sealed class SafeMigrator
             return new MigrationResult(MigrationStatus.NewerSchema, version, latest);
         }
 
-        if (current || empty)
+        if ((version == latest && pending.Count == 0) || empty)
         {
             return new MigrationResult(MigrationStatus.Ready, version, latest);
         }
@@ -191,7 +191,7 @@ public sealed class SafeMigrator
         {
             // From here until the update ends the copy is the way back: the marker keeps a restart from replacing it with a
             // copy of a half-updated database.
-            WriteMarker(copy);
+            WriteMarker(copy, pending);
             using (var connection = Open(SqliteOpenMode.ReadWrite))
             {
                 await _runner.ApplyAsync(connection, cancellationToken).ConfigureAwait(false);
@@ -243,14 +243,19 @@ public sealed class SafeMigrator
         DeleteQuietly(copy);
         using var connection = Open(SqliteOpenMode.ReadWrite);
         connection.Execute("VACUUM INTO @path", ("@path", copy));
+
+        // SQLite leaves the copy to the system: it must be on the disk before the marker names it as the way back.
+        using var stream = new FileStream(copy, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        stream.Flush(flushToDisk: true);
     }
 
     private string MarkerPath => _databasePath + ".updating";
 
-    private void WriteMarker(string copy)
+    // The first line names the copy, the others the migrations of this update.
+    private void WriteMarker(string copy, IEnumerable<Migration> pending)
     {
         using var stream = new FileStream(MarkerPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        stream.Write(System.Text.Encoding.UTF8.GetBytes(Path.GetFileName(copy)));
+        stream.Write(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', pending.Select(m => m.Name).Prepend(Path.GetFileName(copy)))));
         stream.Flush(flushToDisk: true);
     }
 
@@ -265,12 +270,24 @@ public sealed class SafeMigrator
             return true;
         }
 
-        var copy = Path.Combine(Path.GetDirectoryName(_databasePath)!, File.ReadAllText(MarkerPath).Trim());
+        var marker = File.ReadAllText(MarkerPath).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var copy = Path.Combine(Path.GetDirectoryName(_databasePath)!, marker.FirstOrDefault() ?? "");
         if (!File.Exists(copy) || !string.Equals(Path.GetDirectoryName(copy), Path.GetDirectoryName(_databasePath), StringComparison.Ordinal))
         {
             // Nothing to go back to: the update had not got as far as the copy, or the copy is gone.
             DeleteQuietly(MarkerPath);
             return true;
+        }
+
+        switch (IsUpdated(copy, marker[1..]))
+        {
+            case true:
+                // The last migration committed and only the removal of the marker was lost: going back would drop all the changes since.
+                DeleteQuietly(MarkerPath);
+                return true;
+            case null:
+                // Nothing is replaced on a guess: the next start looks again.
+                return false;
         }
 
         _logger.LogWarning("An earlier update of the library database did not finish; the database is put back from {Copy}.", copy);
@@ -281,6 +298,34 @@ public sealed class SafeMigrator
 
         DeleteQuietly(MarkerPath);
         return true;
+    }
+
+    // Whether the update that made the copy ended. Its own migrations count, not the schema of this app, which may be newer by now
+    // and may have given them other numbers; the marker of an earlier version names none, and then its target decides.
+    // Null when that cannot be told now.
+    private bool? IsUpdated(string copy, string[] migrations)
+    {
+        var name = Path.GetFileNameWithoutExtension(copy);
+        if (!name.StartsWith(CopyPrefix, StringComparison.Ordinal)
+            || !int.TryParse(name.AsSpan(CopyPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var target))
+        {
+            _logger.LogError($"The marker of an update names an unknown copy: {name}.");
+            return null;
+        }
+
+        try
+        {
+            using var probe = Open(SqliteOpenMode.ReadOnly);
+            var pending = _runner.GetPending(probe);
+            return migrations.Length > 0
+                ? !pending.Any(migration => migrations.Contains(migration.Name))
+                : MigrationRunner.GetVersion(probe) >= target && pending.All(migration => migration.Version > target);
+        }
+        catch (SqliteException exception)
+        {
+            _logger.LogError(exception, "The database of an interrupted update could not be read.");
+            return null;
+        }
     }
 
     /// <summary>

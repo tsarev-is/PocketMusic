@@ -82,10 +82,12 @@ internal static class SettingsText
             ? Size(known.Sum(part => part.SizeBytes.GetValueOrDefault())) : Strings.SettingsSnapshotUnknownSize;
         var tracks = entry.Open?.Header is { } header
             ? Nouns.Track.Count(header.Tracks) : Strings.SettingsSnapshotUnknownTracks;
-        var note = entry.Open?.Status switch
+        var note = (entry.Open?.Status, entry.Private?.Status) switch
         {
-            PartStatus.Corrupt or null => $" ({Texts.DataSafetyTexts.Corrupt})",
-            PartStatus.NewerVersion => $" ({Strings.SettingsNewerSnapshot})",
+            (PartStatus.Unreadable, _) or (null, PartStatus.Unreadable) => $" ({Texts.DataSafetyTexts.NotReadable})",
+            (PartStatus.Ok, PartStatus.Unreadable) => $" ({Texts.DataSafetyTexts.PrivateNotReadable})",
+            (PartStatus.Corrupt or null, _) => $" ({Texts.DataSafetyTexts.Corrupt})",
+            (PartStatus.NewerVersion, _) => $" ({Strings.SettingsNewerSnapshot})",
             _ => "",
         };
         return $"{size} · {tracks}{note}";

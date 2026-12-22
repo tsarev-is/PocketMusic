@@ -132,7 +132,8 @@ public sealed class DownloadFileReplacement(LibraryDbWriter writer, FileSwapServ
                         j => j with { ErrorDetail = result.ErrorCode }).ConfigureAwait(false);
                 }
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or AnalysisEnvironmentException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or AnalysisEnvironmentException
+                || FileSwapService.IsBadRow(exception))
             {
                 logger.LogWarning(exception, "Could not reconcile repaired download {Job}.", job.Id);
             }

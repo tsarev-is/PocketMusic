@@ -82,6 +82,186 @@ public sealed class ReconcilerTests
     }
 
     [Test]
+    public async Task ThePartThatIsTheOnlyCopyAndCannotBeReadNow_WaitsForTheNextStart()
+    {
+        var source = _fx.Stage("Единственный");
+        _fx.Restart(new ThrowingCrashPoint(CrashSteps.Copied));
+        Assert.ThrowsAsync<SimulatedCrash>(() => _fx.Publisher.PublishAsync(_fx.Share(source)));
+        File.Delete(source);
+        var part = _fx.Library.Lib("Кино", "Singles", ".Единственный.mp3.pocketmusic.part");
+
+        _fx.Restart();
+        _fx.Files.HashHook = path => { if (path == part) throw new IOException("the storage is busy"); };
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+        Assert.That(File.Exists(part), Is.True, "a failed read says nothing about the bytes");
+        Assert.That(_fx.JobCount("failed"), Is.Zero);
+
+        _fx.Files.HashHook = null;
+        _fx.Restart();
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+        Assert.That(_fx.LibraryFiles(), Is.EqualTo(new[] { _fx.Library.Lib("Кино", "Singles", "Единственный.mp3") }));
+        Assert.That(_fx.TrackCount(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ThePartThatCannotBeReadNow_IsKeptWhileTheSourceIsAnotherFile()
+    {
+        var source = await KilledAsync("Подменён", CrashSteps.Copied);
+        AudioFiles.Tagged(source, "Другой", "Кто-то");
+        var part = Single(".Подменён.mp3.pocketmusic.part");
+
+        _fx.Restart();
+        _fx.Files.HashHook = path => { if (path == part) throw new IOException("the storage is busy"); };
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+        Assert.That(File.Exists(part), Is.True);
+        Assert.That(_fx.JobCount("copied"), Is.EqualTo(1));
+
+        await NextStartPublishesAsync("Подменён.mp3");
+    }
+
+    [Test]
+    public async Task AWholeFinalFile_IsPublishedWhateverIsLeftOfThePart()
+    {
+        File.Delete(await KilledAsync("Готов", CrashSteps.Renamed));
+        var part = Single(".Готов.mp3.pocketmusic.part");
+        File.WriteAllText(part, "left over");
+
+        _fx.Restart();
+        _fx.Files.HashHook = path => { if (path == part) throw new IOException("the storage is busy"); };
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+
+        Assert.That(_fx.TrackCount(), Is.EqualTo(1));
+        Assert.That(_fx.LibraryFiles(), Is.EqualTo(new[] { Single("Готов.mp3") }));
+    }
+
+    [TestCase(false)]
+    [TestCase(true, Description = "somebody's file has taken the name meanwhile")]
+    public async Task ThePartThatCannotBeRenamedNow_StaysWithItsJobWhenThereIsNoSource(bool occupied)
+    {
+        File.Delete(await KilledAsync("Без исходника", CrashSteps.Copied));
+        if (occupied) AudioFiles.Copy("plain.flac", Single("Без исходника.mp3"));
+
+        _fx.Restart();
+        _fx.Files.BeforeMove = (_, _) => throw new IOException("the storage is busy");
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+        Assert.That(File.Exists(Single(".Без исходника.mp3.pocketmusic.part")), Is.True);
+        Assert.That(_fx.JobCount("copied"), Is.EqualTo(1));
+
+        await NextStartPublishesAsync(occupied ? "Без исходника (2).mp3" : "Без исходника.mp3");
+    }
+
+    [Test]
+    public async Task APublicationWhoseSourceVanishedBeforeTheRename_IsFinishedByTheNextStart()
+    {
+        var source = _fx.Stage("Исчез");
+        _fx.Files.BeforeMove = (_, _) =>
+        {
+            File.Delete(source);
+            throw new IOException("the storage is busy");
+        };
+
+        var result = await _fx.Publisher.PublishAsync(_fx.Share(source));
+
+        Assert.That(result.Outcome, Is.EqualTo(PublishOutcome.Failed));
+        Assert.That(File.Exists(Single(".Исчез.mp3.pocketmusic.part")), Is.True);
+        await NextStartPublishesAsync("Исчез.mp3");
+    }
+
+    [Test]
+    public async Task ACopyThatCannotBeReadBack_StaysWhileTheSourceCannotBeReadEither()
+    {
+        var source = _fx.Stage("Обе");
+        var part = Single(".Обе.mp3.pocketmusic.part");
+        var silent = false;
+        _fx.Files.HashHook = path =>
+        {
+            silent |= path == part;
+            if (silent) throw new IOException("the storage is busy");
+        };
+
+        var result = await _fx.Publisher.PublishAsync(_fx.Share(source));
+
+        Assert.That((result.Outcome, result.ErrorCode), Is.EqualTo((PublishOutcome.Failed, PublishCodes.IoError)));
+        Assert.That(File.Exists(part), Is.True);
+        File.Delete(source);
+        await NextStartPublishesAsync("Обе.mp3");
+    }
+
+    [Test]
+    public async Task ANameAJobIsMovingTo_IsNotGivenToAnotherJob()
+    {
+        var (first, second) = (_fx.Stage("Одно"), _fx.Stage("Одно", album: "Одно"));
+        AudioFiles.Tagged(second, "Одно", "Кино", comment: "other bytes");
+        _fx.Files.BeforeMove = (_, to) =>
+        {
+            if (to == Single("Одно.mp3")) AudioFiles.Copy("plain.flac", to);
+            if (to != Single("Одно (2).mp3")) return;
+
+            // The other job has taken its name and is killed in its copy, before this one is moved.
+            _fx.Files.BeforeMove = null;
+            _fx.Files.CrashMidCopy = true;
+            Assert.ThrowsAsync<SimulatedCrash>(() => _fx.Publisher.PublishAsync(_fx.Share(second)));
+            _fx.Files.CrashMidCopy = false;
+        };
+
+        var result = await _fx.Publisher.PublishAsync(_fx.Share(first));
+
+        Assert.That((result.Outcome, result.TargetPath), Is.EqualTo((PublishOutcome.Published, Single("Одно (2).mp3"))));
+        _fx.Restart();
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+        Assert.That(_fx.Library.Count($"SELECT COUNT(*) FROM file WHERE path = '{Single("Одно (3).mp3")}'"), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AWholeFinalFile_IsPublishedWhenItsSourceCannotBeLookedAt()
+    {
+        var source = await KilledAsync("Закрыт", CrashSteps.Renamed);
+
+        _fx.Restart();
+        _fx.Files.BeforeFileExists = path => { if (path == source) throw new UnauthorizedAccessException("no answer"); };
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+
+        Assert.That(_fx.TrackCount(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AMovedFileWhoseSourceCannotBeLookedAt_IsPublishedAndTheSourceGoesAtTheNextStart()
+    {
+        var source = _fx.External("Переезд");
+        _fx.Files.AfterMove = (_, _) => _fx.Files.BeforeGetStamp = path => { if (path == source) throw new UnauthorizedAccessException("no answer"); };
+
+        var result = await _fx.Publisher.PublishAsync(new PublishRequest(PublishKind.Move, source, RemoveSourceAfterPublish: true));
+
+        Assert.That((result.Outcome, result.Warning), Is.EqualTo((PublishOutcome.Published, PublishCodes.SourceNotRemoved)));
+        _fx.Restart();
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+        Assert.That(File.Exists(source), Is.False);
+    }
+
+    private string Single(string name) => _fx.Library.Lib("Кино", "Singles", name);
+
+    private async Task<string> KilledAsync(string title, string step)
+    {
+        var source = _fx.Stage(title);
+        _fx.Restart(new ThrowingCrashPoint(step));
+        Assert.ThrowsAsync<SimulatedCrash>(() => _fx.Publisher.PublishAsync(_fx.Share(source)));
+        await Task.CompletedTask;
+        return source;
+    }
+
+    private async Task NextStartPublishesAsync(string name)
+    {
+        _fx.Restart();
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_fx.TrackCount(), Is.EqualTo(1));
+            Assert.That(_fx.Library.Count($"SELECT COUNT(*) FROM file WHERE path = '{Single(name)}'"), Is.EqualTo(1));
+            Assert.That(_fx.LibraryFiles().Any(f => Path.GetFileName(f).StartsWith('.')), Is.False);
+        });
+    }
+
+    [Test]
     public async Task KilledInTheMiddleOfTheCopy_PartialPartIsDeletedAndTheFileIsCopiedAgain()
     {
         var source = _fx.Stage("Половина");

@@ -68,6 +68,11 @@ public enum PartStatus
     /// «Копия сделана более новой версией PocketMusic».
     /// </summary>
     NewerVersion,
+
+    /// <summary>
+    /// The storage did not give the file just now: that says nothing about its content.
+    /// </summary>
+    Unreadable,
 }
 
 /// <summary>
@@ -190,6 +195,11 @@ public sealed record SnapshotEntry(string Id, DateTimeOffset CreatedAt, PartInfo
     /// With the private part off, the open part alone is a good pair.
     /// </summary>
     public bool IsGoodPair => Open is { IsOk: true } && (!PrivateExpected || Private is { IsOk: true });
+
+    /// <summary>
+    /// Whether the snapshot holds a collection: the one of an empty library has nothing worth a restore.
+    /// </summary>
+    public bool HasTracks => Open?.Header is { Tracks: > 0 };
 }
 
 /// <summary>

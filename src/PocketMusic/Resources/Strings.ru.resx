@@ -2036,10 +2036,12 @@
   <data name="DataSafety.NewerVersion" xml:space="preserve"><value>Копия сделана более новой версией PocketMusic</value></data>
   <data name="DataSafety.NoSpaceText" xml:space="preserve"><value>Освободите около {0} МБ и повторите.</value></data>
   <data name="DataSafety.NoSpaceTitle" xml:space="preserve"><value>Не хватает места для обновления базы</value></data>
+  <data name="DataSafety.NotReadable" xml:space="preserve"><value>Копия сейчас не читается</value></data>
   <data name="DataSafety.OfferText" xml:space="preserve"><value>Найдена копия от {0}: {1}</value></data>
   <data name="DataSafety.OpenPartOnly" xml:space="preserve"><value>История прослушиваний и поиска не будет восстановлена.</value></data>
   <data name="DataSafety.PasswordHint" xml:space="preserve"><value>Пароль</value></data>
   <data name="DataSafety.PasswordTitle" xml:space="preserve"><value>Пароль закрытой копии</value></data>
+  <data name="DataSafety.PrivateNotReadable" xml:space="preserve"><value>Закрытая часть сейчас не читается</value></data>
   <data name="DataSafety.PrivatePartNo" xml:space="preserve"><value>Закрытая часть (история): нет</value></data>
   <data name="DataSafety.PrivatePartYes" xml:space="preserve"><value>Закрытая часть (история): есть</value></data>
   <data name="DataSafety.ReplacesLibrary" xml:space="preserve"><value>Библиотека этого телефона будет заменена. Прежняя база хранится до следующей копии.</value></data>

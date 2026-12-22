@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Search;
@@ -78,6 +79,42 @@ public sealed class SoulseekViewTests
         {
             window.Close();
         }
+    }
+
+    [AvaloniaTest]
+    public async Task ASignInOrSignOutThatCouldNotBeSavedDoesNotBlameTheNetwork()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        fixture.BuildRunner();
+        fixture.Session.SetForeground(true);
+        var model = new SoulseekSettingsViewModel(fixture.Session, fixture.Coordinator);
+        Task FullPhoneAsync(string change) => fixture.Library.Writer.ExecuteAsync(c => c.Execute(
+            $"CREATE TRIGGER full_phone_{change} BEFORE {change} ON source_account BEGIN SELECT RAISE(ABORT, 'full'); END"));
+
+        await FullPhoneAsync("INSERT");
+        await model.SignInAsync("fake-owner", "secret-password", default);
+        Assert.That(model.Message, Is.EqualTo(PocketMusic.Resources.Strings.SettingsFailed), "sign in");
+
+        await fixture.Library.Writer.ExecuteAsync(c => c.Execute("DROP TRIGGER full_phone_INSERT"));
+        await fixture.SignInAsync();
+        await FullPhoneAsync("UPDATE");
+        await FullPhoneAsync("DELETE");
+        await model.SignOutAsync();
+        Assert.That(model.Message, Is.EqualTo(PocketMusic.Resources.Strings.SettingsFailed), "sign out");
+    }
+
+    [AvaloniaTest]
+    public async Task ALimitThatCouldNotBeSavedDoesNotBlameTheNetwork()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        fixture.BuildRunner();
+        var model = new SoulseekSettingsViewModel(fixture.Session, fixture.Coordinator);
+        await fixture.Library.Writer.ExecuteAsync(c => c.Execute("CREATE TRIGGER full_phone BEFORE UPDATE ON source_account BEGIN SELECT RAISE(ABORT, 'full'); END"));
+
+        await model.LimitsAsync(fixture.Session.Preferences.Slots + 1, 0);
+
+        Assert.That(model.Message, Is.EqualTo(PocketMusic.Resources.Strings.SettingsFailed));
     }
 
     [AvaloniaTest]

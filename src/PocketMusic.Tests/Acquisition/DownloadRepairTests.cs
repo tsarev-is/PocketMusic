@@ -553,6 +553,48 @@ public sealed class DownloadRepairTests
         Assert.That(h.Engine.Units, Is.Empty, "the verified staged copy suffices");
     }
 
+    [TestCase(true, "?")]
+    [TestCase(true, "99999999999")]
+    [TestCase(false, "?")]
+    [TestCase(false, "99999999999")]
+    public async Task ADamagedReplacementRowStopsOnlyItsOwnDownload(bool start, string damage)
+    {
+        await using var h = await DownloadHarness.CreateAsync();
+        await PublishAsync(h, "damaged", damaged: true, number: 1);
+        await PublishAsync(h, "whole", damaged: true, number: 2);
+        await Batches(h).RunAsync(h.WebmCheck(), default);
+        var ids = (await h.Store.GetAllAsync()).Select(j => j.Id).Order().ToList();
+        Assert.That(ids, Has.Count.EqualTo(2));
+        foreach (var id in ids)
+        {
+            var folder = h.StagingOf(id);
+            Directory.CreateDirectory(folder);
+            var staged = AudioFiles.Copy(DownloadContainerTests.CuedWebm, Path.Combine(folder, "repair.webm"));
+            await h.Store.ApplyAsync(id, DownloadTrigger.Start);
+            await h.Store.ApplyAsync(id, DownloadTrigger.Downloaded, update: j => j with { StagedFile = staged });
+            await h.Store.ApplyAsync(id, DownloadTrigger.Verified);
+            Assert.ThrowsAsync<SimulatedCrash>(async () =>
+                await h.RepairPublisher(new ThrowingCrashPoint("file-swap-pending")).PublishAsync(await h.JobAsync(id), staged));
+        }
+        await h.Library.Writer.ExecuteAsync(c => c.Execute(
+            "UPDATE file_swap SET candidate_cutoff_hz=16000, candidate_transcode_confidence=@bad WHERE download_job_id=@id", ("@bad", damage), ("@id", ids[0])));
+
+        if (start)
+        {
+            var reconciler = new Reconciler(h.Safety.Journal, h.Safety.Publisher, h.Safety.Files, h.Library.Storage,
+                h.Library.Log.For<Reconciler>(), downloadRepairs: h.RepairPublisher(), swaps: h.Safety.Swaps());
+            await reconciler.ReconcileAsync(default);
+        }
+        else
+        {
+            h.BuildRunner();
+            await h.Runner.RecoverIfIdleAsync(await h.Store.GetAllAsync(), DownloadTrigger.Recover);
+        }
+
+        Assert.That((await h.JobAsync(ids[0])).State, Is.EqualTo(DownloadState.Publishing), "its row and its files wait");
+        Assert.That((await h.JobAsync(ids[1])).State, Is.EqualTo(DownloadState.Imported));
+    }
+
     [Test]
     public async Task ARepairCancelledWhileWaitingForAccessIsNotSwitchedLaterAndItsCandidateIsRemoved()
     {

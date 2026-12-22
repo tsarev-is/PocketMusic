@@ -21,7 +21,11 @@ public sealed class M3u8Exporter
     public const string FolderName = "Playlists";
 
     private const string NamesKey = "backup.m3u8_names";
+    private const string Header = "#EXTM3U\n";
     private const int MaxNameLength = 100;
+
+    // The hidden copy adds a dot, a number, «.m3u8» and «.tmp», and a file name holds 255 bytes.
+    private const int MaxNameBytes = 230;
 
     private readonly TimeProvider _clock;
     private readonly LibraryDatabase _database;
@@ -116,20 +120,54 @@ public sealed class M3u8Exporter
         // by the recomputed name, as before.
         var legacy = byId.Count == 0;
         _files.CreateDirectory(directory);
-        var used = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        var written = new List<string>();
-        var expected = new List<(long Id, string File)>();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // The files other playlists still have: such a name is free only once its playlist is written under another one.
+        var held = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        if (changedTracks is null)
+            foreach (var playlist in playlists)
+                if (byId.TryGetValue(playlist.Id, out var file)) held[file] = playlist.Id;
+
+        // Every name is chosen from one listing made before the first file is written: storage that does not answer ends the export
+        // here, with the files and their list as they were. What no export has written is the owner's, except a file with the
+        // very text of this playlist: that is its export from before a reinstall.
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (changedTracks is null)
+            foreach (var folder in playlists.Select(p => Path.Combine(directory, p.Folder)).Append(directory).Distinct().Where(_files.DirectoryExists))
+                found.UnionWith(_files.List(folder).Select(e => Path.GetRelativePath(directory, e.Path)));
+        var written = 0;
+        var failed = false;
+        var present = new List<(long? Id, string File)>();
         foreach (var playlist in playlists)
         {
-            if (!used.TryGetValue(playlist.Folder, out var names)) used[playlist.Folder] = names = new(StringComparer.OrdinalIgnoreCase);
-            var filename = Path.Combine(playlist.Folder, UniqueName(playlist.Name, names) + ".m3u8");
+            bool IsTaken(string file) => used.Contains(file) || changedTracks is null
+                && (held.TryGetValue(file, out var holder) ? holder != playlist.Id
+                    : !IsKnown(file) && found.Contains(file) && !HasText(Path.Combine(directory, file), playlist.Content!));
+            bool IsKnown(string file) => previous.Contains(file, StringComparer.OrdinalIgnoreCase);
+            var filename = UniqueName(playlist.Name, name => IsTaken(Path.Combine(playlist.Folder, name + ".m3u8")));
+            filename = Path.Combine(playlist.Folder, filename + ".m3u8");
+            used.Add(filename);
+            void Record()
+            {
+                written++;
+                present.Add((playlist.Id, filename));
+                if (byId.TryGetValue(playlist.Id, out var earlier) && !string.Equals(earlier, filename, StringComparison.OrdinalIgnoreCase)) held.Remove(earlier);
+            }
+
             if (changedTracks is not null)
             {
                 if (playlist.Content is null) continue;
                 if (!legacy) filename = byId.GetValueOrDefault(playlist.Id) ?? "";
-                if (!previous.Contains(filename, StringComparer.OrdinalIgnoreCase)) continue;
+                if (!IsKnown(filename)) continue;
             }
-            expected.Add((playlist.Id, filename));
+
+            if (changedTracks is null && !IsKnown(filename) && found.Contains(filename))
+            {
+                // Nothing to write: the file says the same already.
+                Record();
+                continue;
+            }
+
             var name = filename[..^".m3u8".Length];
             var final = Path.Combine(directory, name + ".m3u8");
             var parent = Path.GetDirectoryName(final)!;
@@ -140,8 +178,9 @@ public sealed class M3u8Exporter
                 if (parent != directory) _files.CreateDirectory(parent);
                 Write(temporary, playlist.Content!);
                 verified = true;
-                _files.Replace(temporary, final);
-                written.Add(name + ".m3u8");
+                if (IsKnown(filename)) _files.Replace(temporary, final);
+                else _files.Move(temporary, final);
+                Record();
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -155,25 +194,45 @@ public sealed class M3u8Exporter
                     _logger.LogWarning(deleteFailure, "{Path} could not be deleted.", temporary);
                 }
                 if (changedTracks is not null) throw;
+
+                // The playlist keeps its earlier file, also under its earlier name.
+                failed = true;
+                if (byId.TryGetValue(playlist.Id, out var earlier)) present.Add((playlist.Id, earlier));
+                else if (IsKnown(filename)) present.Add((playlist.Id, filename));
             }
         }
 
-        if (changedTracks is not null) return written.Count;
+        if (changedTracks is not null) return written;
 
-        // Only files of playlists that no longer exist go: a playlist whose rewrite failed keeps its earlier file.
-        foreach (var old in previous.Where(n => !expected.Any(e => string.Equals(e.File, n, StringComparison.OrdinalIgnoreCase))))
+        // Only files of playlists that no longer exist, or are written under another name by now, go.
+        var leftovers = new List<(long? Id, string File)>();
+        foreach (var (id, old) in exported.Where(o => !present.Any(e => string.Equals(e.File, o.File, StringComparison.OrdinalIgnoreCase))))
         {
-            _files.Delete(Path.Combine(directory, old));
+            if (failed && id is null)
+            {
+                // Without IDs nobody knows which playlist it was written for.
+                leftovers.Add((null, old));
+                continue;
+            }
+
+            try
+            {
+                _files.Delete(Path.Combine(directory, old));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // It stays known as an exported file, so the next export removes it.
+                _logger.LogWarning(exception, $"The earlier playlist file {old} could not be deleted.");
+                leftovers.Add((null, old));
+            }
         }
 
         foreach (var folder in previous.Select(Path.GetDirectoryName).Distinct())
             if (!string.IsNullOrEmpty(folder)) _files.DeleteDirectoryIfEmpty(Path.Combine(directory, folder));
 
-        var present = expected.Where(e => written.Contains(e.File, StringComparer.OrdinalIgnoreCase)
-            || previous.Contains(e.File, StringComparer.OrdinalIgnoreCase));
-        await _state.SetAsync(NamesKey, string.Join('\n',
-            present.Select(e => e.Id.ToString(CultureInfo.InvariantCulture) + "\t" + e.File))).ConfigureAwait(false);
-        return written.Count;
+        await _state.SetAsync(NamesKey, string.Join('\n', present.Concat(leftovers)
+            .Select(e => e.Id is { } id ? id.ToString(CultureInfo.InvariantCulture) + "\t" + e.File : e.File))).ConfigureAwait(false);
+        return written;
     }
 
     /// <summary>
@@ -194,19 +253,33 @@ public sealed class M3u8Exporter
         }
 
         var result = builder.ToString().Trim().TrimEnd('.');
-        if (result.Length > MaxNameLength)
+
+        // Cut only between whole signs: an emoji can be many characters.
+        var end = 0;
+        var bytes = 0;
+        for (var signs = StringInfo.GetTextElementEnumerator(result); signs.MoveNext();)
         {
-            result = result[..MaxNameLength].TrimEnd();
+            var sign = signs.GetTextElement();
+            bytes += Encoding.UTF8.GetByteCount(sign);
+            if (end + sign.Length > MaxNameLength || bytes > MaxNameBytes) break;
+            end += sign.Length;
+        }
+
+        result = result[..end].TrimEnd();
+        if (result.StartsWith('.'))
+        {
+            // A name with a leading dot is hidden from every other player.
+            result = "_" + result[1..];
         }
 
         return result.Length == 0 ? "Playlist" : result;
     }
 
-    private static string UniqueName(string playlistName, HashSet<string> used)
+    private static string UniqueName(string playlistName, Func<string, bool> isTaken)
     {
         var stem = SafeFileName(playlistName);
         var name = stem;
-        for (var n = 2; !used.Add(name); n++)
+        for (var n = 2; isTaken(name); n++)
         {
             name = stem + " (" + n.ToString(CultureInfo.InvariantCulture) + ")";
         }
@@ -222,9 +295,19 @@ public sealed class M3u8Exporter
             stream.Write(bytes);
             stream.Flush(flushToDisk: true);
         }
-        if (_files.ComputeSha256(path) != Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)))
+        if (_files.ComputeSha256(path) != HashOf(bytes))
             throw new IOException("The playlist did not pass verification.");
     }
+
+    // An empty list says nothing about who wrote it, and a file that cannot be read now is not taken for ours.
+    private bool HasText(string path, string content)
+    {
+        if (content == Header) return false;
+        try { return _files.ComputeSha256(path) == HashOf(Encoding.UTF8.GetBytes(content)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static string HashOf(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
 
     // Each line is "<playlist ID>\t<file name>"; a line without an ID was saved by an earlier version.
     private async Task<List<(long? Id, string File)>> ReadNamesAsync()
@@ -265,7 +348,7 @@ public sealed class M3u8Exporter
             .Where(item => changedTracks.Contains(item.Track)).Select(item => item.Playlist).ToHashSet();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var folders = connection.Query("SELECT id,name FROM playlist_folder ORDER BY id", r => (Id: r.GetInt64(0), Name: r.GetString(1)))
-            .ToDictionary(f => f.Id, f => UniqueName(f.Name, used));
+            .ToDictionary(f => f.Id, f => UniqueName(f.Name, name => !used.Add(name)));
         var playlists = connection.Query("SELECT id,name,folder_id,kind,rules_json FROM playlist WHERE kind <> 'generated' ORDER BY id",
             r => (Id: r.GetInt64(0), Name: r.GetString(1), Folder: r.GetInt64OrNull(2), Kind: r.GetString(3), Rules: r.GetStringOrNull(4)));
         foreach (var playlist in playlists)
@@ -309,7 +392,7 @@ public sealed class M3u8Exporter
                 """,
                 r => (Artist: r.GetStringOrNull(0), Path: KnownPath(r.GetString(1), r.GetString(4)), Duration: r.GetInt64OrNull(2), Title: r.GetString(3)),
                 args);
-            var content = new StringBuilder("#EXTM3U\n");
+            var content = new StringBuilder(Header);
             foreach (var item in items)
             {
                 var seconds = item.Duration is { } ms ? (long)Math.Round(ms / 1000.0) : -1;

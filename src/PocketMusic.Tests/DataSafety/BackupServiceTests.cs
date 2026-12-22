@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
+using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 
@@ -53,6 +54,32 @@ public sealed partial class BackupServiceTests
         }));
     }
 
+    [Test]
+    public async Task ASnapshotTakenBeforeARestore_IsNotRecordedForTheRestoredLibraryAndKeepsTheReplacedOne()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Service.RunNowAsync();
+        fixture.Data.Library.Time.Advance(TimeSpan.FromDays(1));
+        var rig = RestoreRig.For(fixture);
+        var restored = RestoreStatus.Failed;
+        var service = fixture.CreateService(new ActingCrashPoint(CrashSteps.BackupSnapshotTaken, () =>
+            restored = rig.Service.RestoreAsync(rig.Latest(), "correct horse", includeHistory: true).GetAwaiter().GetResult()));
+
+        var late = await service.RunNowAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(restored, Is.EqualTo(RestoreStatus.Ready));
+            Assert.That(late.IsGoodPair, Is.True);
+            Assert.That(File.Exists(Path.Combine(rig.DatabaseFolder, RestoreSwitcher.BeforeRestoreName)), Is.True);
+            Assert.That(BackupFixture.Count(rig.LibraryDb, $"SELECT COUNT(*) FROM backup_status WHERE last_snapshot_id = '{late.SnapshotId}'"), Is.Zero);
+        });
+
+        fixture.Data.Library.Time.Advance(TimeSpan.FromDays(1));
+        await fixture.CreateService(null).RunNowAsync();
+        Assert.That(File.Exists(Path.Combine(rig.DatabaseFolder, RestoreSwitcher.BeforeRestoreName)), Is.False, "a good pair of the library in place lets it go");
+    }
+
     // While files change places the library is true only with the journal of the phone, and no backup has it.
     [TestCase("UPDATE enrichment_item SET write_state = 'swapped'", "UPDATE enrichment_item SET write_state = NULL", true)]
     [TestCase("UPDATE enrichment_item SET write_state = 'copying'", "UPDATE enrichment_item SET write_state = NULL", false)]
@@ -66,18 +93,16 @@ public sealed partial class BackupServiceTests
             c.Execute("INSERT OR IGNORE INTO enrichment_item (file_id, outcome, created_at, updated_at) SELECT id, 'kept', 0, 0 FROM file LIMIT 1");
             c.Execute(begin);
         });
-        fixture.Service.SettlePause = TimeSpan.FromMilliseconds(settles ? 100 : 1);
-
-        var backup = Task.Run(() => fixture.Service.RunNowAsync());
-        if (settles)
+        var waits = 0;
+        var service = fixture.CreateService(new ActingCrashPoint(CrashSteps.BackupUnsettled, () =>
         {
-            await Task.Delay(400);
-            Assert.That(backup.IsCompleted, Is.False);
             Assert.That(fixture.Catalog.Scan(fixture.BackupDirectory), Is.Empty);
-            await writer.ExecuteAsync(c => c.Execute(end));
-        }
+            if (++waits == 1 && settles) writer.ExecuteAsync(c => c.Execute(end)).Wait();
+        }));
+        service.SettlePause = TimeSpan.FromMilliseconds(1);
 
-        Assert.That((await backup).IsGoodPair, Is.EqualTo(settles));
+        Assert.That((await service.RunNowAsync()).IsGoodPair, Is.EqualTo(settles));
+        Assert.That(waits, settles ? Is.EqualTo(1) : Is.GreaterThan(1));
         Assert.That(fixture.Catalog.Scan(fixture.BackupDirectory), Has.Count.EqualTo(settles ? 1 : 0));
     }
 
@@ -199,6 +224,91 @@ public sealed partial class BackupServiceTests
         var delete = BackupRetention.FilesToDelete(entries);
 
         Assert.That(delete, Is.EquivalentTo(new[] { "o3", "p3", "o4", "p4", "o5", "p5", "lonely-old.pmenc" }));
+    }
+
+    [Test]
+    public void Retention_AWeekOfEmptySnapshotsKeepsTheLastOneWithTracks()
+    {
+        var t0 = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        SnapshotEntry Good(int day, int tracks) => new("id" + day, t0.AddDays(day),
+            new PartInfo("o" + day, SnapshotPart.Open, PartStatus.Ok, new PartHeader(SnapshotPart.Open, "id" + day, t0.AddDays(day), 1, tracks, 0, 0), t0.AddDays(day)), null);
+        var entries = Enumerable.Range(3, 9).Select(day => Good(day, 0)).Append(Good(2, 5000)).Append(Good(1, 4000))
+            .OrderByDescending(entry => entry.CreatedAt).ToList();
+
+        Assert.That(BackupRetention.FilesToDelete(entries), Is.EquivalentTo(new[] { "o4", "o3", "o1" }));
+    }
+
+    [TestCase(null, Description = "the private part is lost")]
+    [TestCase(PartStatus.Corrupt)]
+    public void Retention_AWeekOfEmptySnapshotsKeepsTheLastOpenPartWithTracksWithoutItsPair(PartStatus? pair)
+    {
+        var t0 = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        SnapshotEntry Entry(int day, int tracks, PartStatus? secret)
+        {
+            var header = new PartHeader(SnapshotPart.Open, "id" + day, t0.AddDays(day), 1, tracks, 0, 0, PrivateExpected: true);
+            return new("id" + day, t0.AddDays(day), new PartInfo("o-" + day, SnapshotPart.Open, PartStatus.Ok, header, t0.AddDays(day)),
+                secret is { } status ? new PartInfo("p-" + day, SnapshotPart.Private, status, header with { Part = SnapshotPart.Private }, t0.AddDays(day)) : null);
+        }
+
+        var entries = Enumerable.Range(3, 8).Select(day => Entry(day, 0, PartStatus.Ok)).Append(Entry(2, 5000, pair)).Append(Entry(1, 4000, pair))
+            .OrderByDescending(entry => entry.CreatedAt).ToList();
+
+        Assert.That(BackupRetention.FilesToDelete(entries), Is.EquivalentTo(pair is null ? new[] { "o-3", "p-3", "o-1" } : ["o-3", "p-3", "o-1", "p-1"]));
+    }
+
+    [TestCase("library-2026-03-01.pmbak")]
+    [TestCase("private-2026-03-01.pmenc")]
+    public async Task Retention_WhatCannotBeReadNowStaysWithItsPairAndIsNotCalledDamaged(string unreadable)
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        for (var day = 0; day < 8; day++)
+        {
+            // The storage fails on the day the retention would let go of the first pair.
+            if (day == 7) fixture.Data.Files.ReadFailure = path => Path.GetFileName(path) == unreadable ? new IOException("the storage is busy") : null;
+            Assert.That((await fixture.Service.RunNowAsync()).IsGoodPair, Is.True);
+            fixture.Data.Library.Time.Advance(TimeSpan.FromDays(1));
+        }
+
+        var names = Directory.GetFiles(fixture.BackupDirectory).Select(Path.GetFileName).ToList();
+        var entries = fixture.Catalog.Scan(fixture.BackupDirectory);
+        var parts = entries.SelectMany(SnapshotCatalog.Parts).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(entries, Has.Count.EqualTo(8), "the two parts are still one snapshot");
+            Assert.That(names, Does.Contain("library-2026-03-01.pmbak").And.Contain("private-2026-03-01.pmenc"));
+            Assert.That(parts.Single(p => Path.GetFileName(p.Path) == unreadable).Status, Is.EqualTo(PartStatus.Unreadable));
+        });
+
+        fixture.Data.Files.ReadFailure = null;
+        Assert.That(fixture.Catalog.Scan(fixture.BackupDirectory).Count(e => e.IsGoodPair), Is.EqualTo(8), "it was whole all the time");
+        await fixture.Service.RunNowAsync();
+        Assert.That(fixture.Catalog.Scan(fixture.BackupDirectory), Has.Count.EqualTo(7));
+    }
+
+    [Test]
+    public async Task ABusyKeyStore_IsAnErrorOfThisTryAndAsksForNoPassword()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Service.RunNowAsync();
+        fixture.Data.Library.Time.Advance(TimeSpan.FromDays(1));
+        fixture.Device.Busy = true;
+
+        var state = fixture.Service.KeyState;
+        var backup = await fixture.Service.RunNowAsync();
+        var rig = RestoreRig.For(fixture);
+        var restore = await rig.Service.RestoreAsync(rig.Latest(), password: null, includeHistory: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(state, Is.EqualTo(BackupKeyState.Unavailable));
+            Assert.That(backup.Open.Written, Is.True);
+            Assert.That(backup.Private.ErrorCode, Is.EqualTo(BackupCodes.IoError));
+            Assert.That(restore, Is.EqualTo(Core.DataSafety.Restore.RestoreStatus.Failed));
+        });
+
+        fixture.Device.Busy = false;
+        fixture.Data.Library.Time.Advance(TimeSpan.FromDays(1));
+        Assert.That((await fixture.Service.RunNowAsync()).IsGoodPair, Is.True);
     }
 
     [Test]
@@ -382,6 +492,33 @@ public sealed partial class BackupServiceTests
     }
 
     [Test]
+    public async Task RunNow_ThatJoinedASnapshotTheSystemStoppedMakesItsOwn()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var writer = fixture.Data.Library.Writer;
+        await writer.ExecuteAsync(c =>
+        {
+            c.Execute("INSERT OR IGNORE INTO enrichment_item (file_id, outcome, created_at, updated_at) SELECT id, 'kept', 0, 0 FROM file LIMIT 1");
+            c.Execute("UPDATE enrichment_item SET write_state = 'swapped'");
+        });
+        using var night = new CancellationTokenSource();
+        BackupService service = null!;
+        Task<SnapshotResult>? owner = null;
+        service = fixture.CreateService(new ActingCrashPoint(CrashSteps.BackupUnsettled, () =>
+        {
+            // «Back up now» comes while the nightly snapshot waits, and then the system stops the nightly job.
+            owner = service.RunNowAsync();
+            writer.ExecuteAsync(c => c.Execute("UPDATE enrichment_item SET write_state = NULL")).Wait();
+            night.Cancel();
+        }));
+
+        Assert.CatchAsync<OperationCanceledException>(() => service.RunNowAsync(cancellationToken: night.Token));
+
+        Assert.That((await owner!).IsGoodPair, Is.True);
+        Assert.That(fixture.Catalog.Scan(fixture.BackupDirectory), Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public async Task RunNow_ReportsProgressThroughTheStages()
     {
         await using var fixture = await BackupFixture.CreateAsync();
@@ -468,6 +605,23 @@ public sealed class CatalogTests
     }
 
     [Test]
+    public void Check_AHeaderWithNullsIsDamagedAndDoesNotThrow()
+    {
+        var json = """{"id":"a","created":"2026-03-01T00:00:00Z","schema":1,"tracks":1,"playlists":0,"files":1,"blockSize":1048576,"noncePrefix":null,"wrap":null}"""u8.ToArray();
+        byte[] bytes = [.. "PMENC"u8, 1, .. BitConverter.GetBytes(json.Length), .. json];
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(path, bytes);
+            Assert.That(PartFile.Check(path, out _, new Core.Platform.LocalFileSystem()), Is.EqualTo(PartStatus.Corrupt));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
     public async Task Scan_ACopyOfANewerVersionIsMarkedAndNotOffered()
     {
         await using var fixture = await BackupFixture.CreateAsync();
@@ -484,6 +638,31 @@ public sealed class CatalogTests
             Assert.That(entries.Single(e => e.Open is not null).Open!.Status, Is.EqualTo(PartStatus.NewerVersion));
             Assert.That(SnapshotCatalog.Preferred(entries), Is.Null);
         });
+    }
+
+    [Test]
+    public async Task Scan_AnImpossibleTimeInANameHidesNoOtherSnapshot()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var whole = await fixture.Service.RunNowAsync();
+        File.WriteAllText(Path.Combine(fixture.BackupDirectory, "library-9999-12-31-9999.pmbak"), "cut");
+
+        var entries = fixture.Catalog.Scan(fixture.BackupDirectory);
+
+        Assert.That(entries, Has.Count.EqualTo(2));
+        Assert.That(SnapshotCatalog.Preferred(entries)?.Id, Is.EqualTo(whole.SnapshotId));
+    }
+
+    [Test]
+    public async Task Scan_AReadThatReturnsLessThanAskedIsNoDamage()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Service.RunNowAsync();
+        fixture.Data.Files.ShortReads = true;
+
+        var entry = fixture.Catalog.Scan(fixture.BackupDirectory).Single();
+
+        Assert.That((entry.Open!.Status, entry.Private!.Status), Is.EqualTo((PartStatus.Ok, PartStatus.Ok)));
     }
 
     [Test]

@@ -397,22 +397,16 @@ public sealed partial class FileSwapService
 
     private async Task RetireOrphansAsync(CancellationToken token)
     {
-        var orphans = await _writer.Database.ReadAsync(c => Read(c, """
+        var orphans = await IdsAsync("""
             state='done' AND previous_removed=0 AND track_id IS NOT NULL AND EXISTS (
                 SELECT 1 FROM file f WHERE f.id=expected_file_id AND f.path=previous_path
                 AND NOT EXISTS (SELECT 1 FROM track_file WHERE file_id=f.id))
-            """), token).ConfigureAwait(false);
-        foreach (var row in orphans)
+            """, token).ConfigureAwait(false);
+        await EachAsync(orphans, async id =>
         {
-            try
-            {
-                await RetireAsync(row, token).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _log.LogWarning(ex, "Unlinked previous copy {Swap} will be retired later.", row.Id);
-            }
-        }
+            var row = await _writer.Database.ReadAsync(c => Read(c, "id=@id", ("@id", id)).Single(), token).ConfigureAwait(false);
+            await RetireAsync(row, token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 
     private sealed record ArchivePlan(FileStamp? Original, FileStamp? Archive);

@@ -106,7 +106,7 @@ public static class PartFile
             return null;
         }
 
-        if (stem.Length >= 23 && int.TryParse(stem[19..23], NumberStyles.None, CultureInfo.InvariantCulture, out var hhmm))
+        if (stem.Length >= 23 && int.TryParse(stem[19..23], NumberStyles.None, CultureInfo.InvariantCulture, out var hhmm) && hhmm < 2400 && hhmm % 100 < 60)
         {
             day = day.AddHours(hhmm / 100).AddMinutes(hhmm % 100);
         }
@@ -188,7 +188,7 @@ public static class PartFile
     public static PartHeader ReadHeader(Stream stream, out byte[] headerBytes, bool allowNewer = false)
     {
         var prefix = new byte[5 + 1 + 4];
-        if (stream.Read(prefix, 0, prefix.Length) != prefix.Length)
+        if (!Fill(stream, prefix))
         {
             throw new BackupCorruptException("The file is too short.");
         }
@@ -213,7 +213,7 @@ public static class PartFile
         }
 
         var json = new byte[length];
-        if (stream.Read(json, 0, json.Length) != json.Length)
+        if (!Fill(stream, json))
         {
             throw new BackupCorruptException("The header is cut short.");
         }
@@ -252,7 +252,7 @@ public static class PartFile
                     Wrap = PasswordWrapBlock.Parse(Convert.FromBase64String(root.GetProperty("wrap").GetString()!)),
                 };
         }
-        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or FormatException or InvalidOperationException or NotSupportedException)
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or FormatException or InvalidOperationException or NotSupportedException or ArgumentException)
         {
             throw new BackupCorruptException("The header is damaged: " + exception.Message);
         }
@@ -300,9 +300,13 @@ public static class PartFile
         {
             return PartStatus.NewerVersion;
         }
-        catch (Exception exception) when (exception is BackupCorruptException or IOException or UnauthorizedAccessException)
+        catch (BackupCorruptException)
         {
             return PartStatus.Corrupt;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return PartStatus.Unreadable;
         }
     }
 
@@ -321,7 +325,7 @@ public static class PartFile
         var any = false;
         while (stream.Position < stream.Length)
         {
-            if (stream.Read(length, 0, 4) != 4)
+            if (!Fill(stream, length))
             {
                 return false;
             }
@@ -338,6 +342,10 @@ public static class PartFile
 
         return any;
     }
+
+    // One read may return less than there is; only the end of the file makes a part too short.
+    private static bool Fill(Stream stream, byte[] buffer) =>
+        stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false) == buffer.Length;
 
     internal static byte[] BlockNonce(byte[] prefix, int index)
     {

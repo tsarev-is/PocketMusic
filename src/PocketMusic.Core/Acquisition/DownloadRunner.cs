@@ -485,6 +485,19 @@ public sealed partial class DownloadRunner
             .ConfigureAwait(false);
     }
 
+    // A download whose replacement cannot be read keeps its state; the others go on.
+    private async Task RecoverOneAsync(DownloadJob job, DownloadTrigger trigger, CancellationToken token)
+    {
+        try
+        {
+            await RecoverAsync(job, trigger, token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (job.IsReplacement && FileSwapService.IsBadRow(exception))
+        {
+            _logger.LogError(exception, $"Download {job.Id} could not be recovered.");
+        }
+    }
+
     /// <summary>
     /// Recovers jobs left in a working state when no executor plans in this process (the reconciliation at start); while one
     /// plans, the jobs are its own and nothing is changed.
@@ -512,7 +525,7 @@ public sealed partial class DownloadRunner
             {
                 if (await _store.GetAsync(job.Id).ConfigureAwait(false) is { } current && DownloadStateMachine.IsActive(current.State))
                 {
-                    await RecoverAsync(current, trigger).ConfigureAwait(false);
+                    await RecoverOneAsync(current, trigger, CancellationToken.None).ConfigureAwait(false);
                 }
             }
 
@@ -559,7 +572,7 @@ public sealed partial class DownloadRunner
                 var jobs = await _store.GetAllAsync(token).ConfigureAwait(false);
                 foreach (var orphan in jobs.Where(j => j is { IsWorkItem: true, RunsAtNight: false } && DownloadStateMachine.IsActive(j.State)))
                 {
-                    await RecoverAsync(orphan, DownloadTrigger.Recover, token).ConfigureAwait(false);
+                    await RecoverOneAsync(orphan, DownloadTrigger.Recover, token).ConfigureAwait(false);
                 }
 
                 _planning = true;

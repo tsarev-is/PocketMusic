@@ -51,6 +51,29 @@ public sealed class FileSwapTests
         Assert.That(fixture.LibraryFiles(), Is.EqualTo(new[] { Primary(fixture, track).Path }));
     }
 
+    [TestCase("CREATE TRIGGER broken_row BEFORE UPDATE ON file_swap WHEN OLD.id={0} BEGIN SELECT RAISE(ABORT, 'damaged'); END")]
+    [TestCase("UPDATE file_swap SET candidate_cutoff_hz=16000, candidate_transcode_confidence='?' WHERE id={0}", Description = "the row does not even read")]
+    [TestCase("UPDATE file_swap SET candidate_cutoff_hz=16000, candidate_transcode_confidence='99999999999' WHERE id={0}", Description = "nor fits a number")]
+    public async Task OneReplacementThatCannotBeSettledHoldsNeitherTheOthersNorTheStart(string damage)
+    {
+        await using var fixture = await DataSafetyFixture.CreateAsync();
+        var swaps = fixture.Swaps(new ThrowingCrashPoint("file-swap-pending"));
+        var stuck = await PrepareAsync(fixture, swaps, "Stuck");
+        var other = await PrepareAsync(fixture, swaps, "Other");
+        Assert.ThrowsAsync<SimulatedCrash>(() => swaps.ReplaceAsync(new(FileSwapKind.Manual, [stuck.Candidate])));
+        Assert.ThrowsAsync<SimulatedCrash>(() => swaps.ReplaceAsync(new(FileSwapKind.Manual, [other.Candidate])));
+        var first = fixture.Library.Read(c => c.Scalar<long>("SELECT MIN(id) FROM file_swap"));
+        await fixture.Library.Writer.ExecuteAsync(c => c.Execute(string.Format(System.Globalization.CultureInfo.InvariantCulture, damage, first)));
+
+        fixture.Restart();
+        var reconciler = Reconciler(fixture, fixture.Swaps());
+        await reconciler.ReconcileAsync(default);
+
+        Assert.That(reconciler.IsComplete, Is.True, "new publications do not wait for the damaged row");
+        Assert.That(Primary(fixture, stuck).Hash, Is.EqualTo(stuck.OldHash));
+        Assert.That(Primary(fixture, other).Hash, Is.EqualTo(other.NewHash));
+    }
+
     [Test]
     public async Task RepeatedReplacementNumbersTheNameFromItsBaseAndKeepsTheOwnersNumber()
     {

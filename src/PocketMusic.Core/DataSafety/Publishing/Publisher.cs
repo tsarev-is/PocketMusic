@@ -237,12 +237,8 @@ public sealed class Publisher
                 return await PublishStepAsync(job).ConfigureAwait(false);
 
             case ReconcileAction.RenamePart:
-                return await RenameStepAsync(job, job.PartPath, cancellationToken).ConfigureAwait(false);
-
             case ReconcileAction.RenamePartToNewName:
-                var partPath = job.PartPath;
-                job = await _journal.RereserveAsync(job).ConfigureAwait(false);
-                return await RenameStepAsync(job, partPath, cancellationToken).ConfigureAwait(false);
+                return await RenameStepAsync(job, recovering: true, cancellationToken).ConfigureAwait(false);
 
             case ReconcileAction.RecopyToNewName:
                 DeleteQuietly(job.PartPath);
@@ -311,7 +307,18 @@ public sealed class Publisher
         }
         else if (job.RemoveSourceAfterPublish && !string.Equals(job.SourcePath, job.TargetPath, StringComparison.Ordinal))
         {
-            var stamp = _files.GetStamp(job.SourcePath);
+            FileStamp? stamp = null;
+            try
+            {
+                stamp = _files.GetStamp(job.SourcePath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(exception, $"{PublishCodes.SourceNotRemoved} The source cannot be looked at now: {job.SourcePath}");
+                warning = PublishCodes.SourceNotRemoved;
+                done = false;
+            }
+
             if (stamp is { } now)
             {
                 if (!SourceIsStillTheTakenFile(job, now))
@@ -488,6 +495,7 @@ public sealed class Publisher
         string? partSha256 = null;
         for (var attempt = 1; attempt <= CopyAttempts && partSha256 is null; attempt++)
         {
+            var copied = false;
             try
             {
                 _files.CreateDirectory(Path.GetDirectoryName(job.TargetPath)!);
@@ -495,6 +503,7 @@ public sealed class Publisher
                 if (actual != job.TargetPath)
                     job = await _journal.RereserveAsync(job, actual).ConfigureAwait(false);
                 _files.Copy(job.SourcePath, job.PartPath, _ => _crash.Reach(CrashSteps.Copying), cancellationToken);
+                copied = true;
                 var hash = _files.ComputeSha256(job.PartPath);
                 if (hash == job.SourceSha256)
                 {
@@ -505,6 +514,12 @@ public sealed class Publisher
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 _logger.LogWarning("{Code} Writing {Path} failed: {Reason}", PublishCodes.IoError, job.PartPath, exception.Message);
+                if (copied && !IsIntact(job.SourcePath, job.SourceSha256, job.SourceSize))
+                {
+                    // Neither copy can be read now, and this one may be the whole one: it stays with its row for the next start.
+                    return new PublishResult(PublishOutcome.Failed, job.Id, PublishCodes.IoError, job.TargetPath);
+                }
+
                 DeleteQuietly(job.PartPath);
                 var code = _files.GetFreeSpace(job.TargetPath) < job.SourceSize ? PublishCodes.NoSpace : PublishCodes.IoError;
                 return await FailAsync(job, code).ConfigureAwait(false);
@@ -531,34 +546,51 @@ public sealed class Publisher
         await _journal.SetStateAsync(job.Id, PublishState.Copied, partSha256).ConfigureAwait(false);
         job = job with { State = PublishState.Copied, PartSha256 = partSha256 };
         _crash.Reach(CrashSteps.Copied);
-        return await RenameStepAsync(job, job.PartPath, cancellationToken).ConfigureAwait(false);
+        return await RenameStepAsync(job, recovering: false, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<PublishResult> RenameStepAsync(PublishJob job, string partPath, CancellationToken cancellationToken)
+    // The row follows the file: until the move succeeds it names the path whose .part is really there, so a stop on the way loses nothing.
+    private async Task<PublishResult> RenameStepAsync(PublishJob job, bool recovering, CancellationToken cancellationToken)
     {
-        for (var attempt = 1; ; attempt++)
+        var target = job.TargetPath;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
+            for (var attempt = 1; ; attempt++)
             {
-                _files.Move(partPath, job.TargetPath);
-                break;
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    _files.Move(job.PartPath, target);
+                    break;
+                }
+                catch (IOException) when (attempt < RenameAttempts && _files.FileExists(target))
+                {
+                    // Somebody put a file at the final path since the reservation: it is not ours, take the next free name.
+                    if (target != job.TargetPath) _journal.Release(target);
+                    target = await _journal.ReserveNextAsync(job).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning($"{PublishCodes.IoError} Renaming {job.PartPath} failed: {exception.Message}");
+                    if (!recovering && IsIntact(job.SourcePath, job.SourceSha256, job.SourceSize))
+                    {
+                        // The source is whole: the owner can try again.
+                        DeleteQuietly(job.PartPath);
+                        return await FailAsync(job, PublishCodes.IoError).ConfigureAwait(false);
+                    }
+
+                    // The .part may be the only copy: it stays with its row, and the next start goes on from here.
+                    return new PublishResult(PublishOutcome.Failed, job.Id, PublishCodes.IoError, job.TargetPath);
+                }
             }
-            catch (IOException) when (attempt < RenameAttempts && _files.FileExists(job.TargetPath))
-            {
-                // Somebody put a file at the final path since the reservation: it is not ours, take the next free name.
-                job = await _journal.RereserveAsync(job).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                _logger.LogWarning("{Code} Renaming {Path} failed: {Reason}", PublishCodes.IoError, partPath, exception.Message);
-                DeleteQuietly(partPath);
-                return await FailAsync(job, PublishCodes.IoError).ConfigureAwait(false);
-            }
+
+            job = await _journal.SetRenamedAsync(job, target).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (target != job.TargetPath) _journal.Release(target);
         }
 
-        await _journal.SetStateAsync(job.Id, PublishState.Renamed).ConfigureAwait(false);
-        job = job with { State = PublishState.Renamed };
         _crash.Reach(CrashSteps.Renamed);
         return await PublishStepAsync(job).ConfigureAwait(false);
     }

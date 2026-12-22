@@ -22,6 +22,11 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
     /// </summary>
     public static readonly TimeSpan QuietPeriod = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// The longest pause between the attempts at a folder that cannot be received, for example on a full phone.
+    /// </summary>
+    internal static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(10);
+
     private readonly ImportService? _import;
     private readonly IPublishRequests _publisher;
     private readonly IPublishFileSystem _files;
@@ -31,6 +36,7 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
     private readonly Lock _lock = new();
     private readonly ITimer _timer;
     private int _polling;
+    private bool _ticking;
 
     /// <summary>
     /// Creates the tracker and starts its timer.
@@ -54,7 +60,7 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
         _files = files;
         _time = time;
         _logger = logger;
-        _timer = time.CreateTimer(_ => Tick(), null, PollInterval, PollInterval);
+        _timer = time.CreateTimer(_ => Tick(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>
@@ -79,8 +85,9 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
         lock (_lock)
         {
             if (_entries.ContainsKey(path)) return;
-            entry = new Entry(null, _time.GetUtcNow());
+            entry = new Entry(_time.GetTimestamp());
             _entries.Add(path, entry);
+            if (!_ticking) SetTimer();
         }
         try
         {
@@ -103,15 +110,32 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
     {
         if (Interlocked.Exchange(ref _polling, 1) != 0) return;
         try { Poll(); }
-        finally { Volatile.Write(ref _polling, 0); }
+        finally
+        {
+            Volatile.Write(ref _polling, 0);
+            lock (_lock) SetTimer();
+        }
     }
+
+    // The timer ticks only while a file waits for quiet: an empty Inbox must not wake the phone, and a folder that failed has its own pause.
+    // Called under the lock.
+    private void SetTimer()
+    {
+        var waiting = _entries.Values.Where(entry => !entry.InFlight).ToArray();
+        var pause = waiting.Length == 0 ? Timeout.InfiniteTimeSpan : waiting.Min(RetryIn);
+        var ticking = waiting.Length > 0 && pause <= PollInterval;
+        if (ticking && _ticking) return;
+        _ticking = ticking;
+        _timer.Change(ticking ? PollInterval : pause, PollInterval);
+    }
+
+    private TimeSpan RetryIn(Entry entry) => entry.Pause - _time.GetElapsedTime(entry.FailedAt);
 
     private void Poll()
     {
         var ready = new List<(string Path, FileStamp Stamp)>();
         KeyValuePair<string, Entry>[] waiting;
-        var pollTime = _time.GetUtcNow();
-        lock (_lock) waiting = _entries.Where(pair => !pair.Value.InFlight && pair.Value.RetryAt <= pollTime).ToArray();
+        lock (_lock) waiting = _entries.Where(pair => !pair.Value.InFlight && RetryIn(pair.Value) <= TimeSpan.Zero).ToArray();
         foreach (var (path, entry) in waiting)
         {
             FileStamp? stamp;
@@ -124,7 +148,6 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
             lock (_lock)
             {
                 if (_entries.GetValueOrDefault(path) != entry) continue;
-                var now = _time.GetUtcNow();
                 if (stamp is null)
                 {
                     _entries.Remove(path);
@@ -134,11 +157,11 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
                 if (stamp != entry.Stamp)
                 {
                     entry.Stamp = stamp;
-                    entry.StableSince = now;
+                    entry.StableSince = _time.GetTimestamp();
                     continue;
                 }
 
-                if (now - entry.StableSince >= QuietPeriod)
+                if (_time.GetElapsedTime(entry.StableSince) >= QuietPeriod)
                 {
                     ready.Add((path, stamp.Value));
                 }
@@ -182,16 +205,20 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _logger.LogWarning(exception, "An Inbox folder could not be staged.");
             lock (_lock)
             {
                 foreach (var (path, _) in entries)
                 {
                     var entry = _entries[path];
                     entry.InFlight = false;
-                    entry.RetryAt = _time.GetUtcNow() + QuietPeriod;
+                    var pause = QuietPeriod * Math.Pow(2, Math.Min(entry.Failures++, 10));
+                    entry.FailedAt = _time.GetTimestamp();
+                    entry.Pause = pause < LongestRetry ? pause : LongestRetry;
                 }
+
+                SetTimer();
             }
+            _logger.LogWarning(exception, "An Inbox folder could not be staged.");
             return;
         }
         foreach (var (path, stamp) in entries)
@@ -237,7 +264,8 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
             {
                 // Changed while it was copied: wait for 10 s of quiet again.
                 entry.Stamp = quietStamp;
-                entry.StableSince = _time.GetUtcNow();
+                entry.StableSince = _time.GetTimestamp();
+                SetTimer();
             }
             else
             {
@@ -247,19 +275,18 @@ public sealed class InboxStabilityTracker : IInboxSink, IDisposable
         }
     }
 
-    private sealed class Entry
+    // The moments are timestamps, not times of day: the owner or the network can set the clock at any time.
+    private sealed class Entry(long now)
     {
-        public Entry(FileStamp? stamp, DateTimeOffset stableSince)
-        {
-            Stamp = stamp;
-            StableSince = stableSince;
-        }
-
         public FileStamp? Stamp { get; set; }
 
-        public DateTimeOffset StableSince { get; set; }
+        public long StableSince { get; set; } = now;
 
-        public DateTimeOffset RetryAt { get; set; }
+        public long FailedAt { get; set; } = now;
+
+        public TimeSpan Pause { get; set; }
+
+        public int Failures { get; set; }
 
         public bool InFlight { get; set; }
     }

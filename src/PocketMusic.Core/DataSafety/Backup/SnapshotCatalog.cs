@@ -48,7 +48,7 @@ public sealed class SnapshotCatalog
 
     /// <summary>
     /// Reads and checks every part file of the folder. Parts with an unreadable header cannot be grouped: each becomes its
-    /// own entry marked as damaged.
+    /// own entry marked as damaged. One the storage did not give just now joins its other part by the time in the name.
     /// </summary>
     /// <param name="backupDirectory">
     /// Absolute path of <c>.backup/</c>.
@@ -99,6 +99,14 @@ public sealed class SnapshotCatalog
 
         foreach (var part in parts.Where(p => p.Header is null))
         {
+            var pair = part.Status != PartStatus.Unreadable ? -1 : entries.FindIndex(e =>
+                (part.Part == SnapshotPart.Open ? e.Open : e.Private) is null && Parts(e).Any(p => TimeInName(p) == TimeInName(part)));
+            if (pair >= 0)
+            {
+                entries[pair] = part.Part == SnapshotPart.Open ? entries[pair] with { Open = part } : entries[pair] with { Private = part };
+                continue;
+            }
+
             entries.Add(new SnapshotEntry(
                 "unreadable:" + Path.GetFileName(part.Path),
                 part.CreatedAt,
@@ -107,6 +115,15 @@ public sealed class SnapshotCatalog
         }
 
         return entries.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id, StringComparer.Ordinal).ToList();
+    }
+
+    internal static IEnumerable<PartInfo> Parts(SnapshotEntry entry) => new[] { entry.Open, entry.Private }.OfType<PartInfo>();
+
+    // «library-2026-03-01-1202.pmbak» and «private-2026-03-01-1202.pmenc» are one snapshot.
+    private static string TimeInName(PartInfo part)
+    {
+        var name = Path.GetFileNameWithoutExtension(part.Path);
+        return name[(name.IndexOf('-') + 1)..];
     }
 
     private long? SizeOf(string path)
@@ -134,7 +151,7 @@ public sealed class SnapshotCatalog
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return priv with { Status = PartStatus.Corrupt };
+            return priv with { Status = PartStatus.Unreadable };
         }
     }
 
@@ -167,7 +184,8 @@ public static class BackupRetention
     /// <summary>
     /// Part files to delete: parts of good pairs beyond the newest <see cref="KeptPairs"/>, and parts that belong to no good
     /// pair and are older than the oldest kept pair. A week of failed private parts therefore deletes no good pair, and a
-    /// broken part newer than the oldest kept pair stays for the owner to look at.
+    /// broken part newer than the oldest kept pair stays for the owner to look at. Whatever their age, the newest good pair and
+    /// the newest whole open part with tracks stay, and so does a snapshot with a part that could not be read just now.
     /// </summary>
     /// <param name="entries">
     /// Snapshots, newest first.
@@ -179,17 +197,27 @@ public static class BackupRetention
     {
         var good = entries.Where(e => e.IsGoodPair).ToList();
         var result = new List<string>();
-        foreach (var entry in good.Skip(KeptPairs))
+
+        // After a reinstall or a loss of the collection a week of empty snapshots must not push out the last real one.
+        // Its open part alone brings the library back too.
+        SnapshotEntry?[] lastWithTracks =
+        [
+            good.FirstOrDefault(e => e.HasTracks),
+            entries.FirstOrDefault(e => e.Open is { IsOk: true } && e.HasTracks),
+        ];
+
+        bool Stays(SnapshotEntry entry) => lastWithTracks.Contains(entry) || SnapshotCatalog.Parts(entry).Any(p => p.Status == PartStatus.Unreadable);
+        foreach (var entry in good.Skip(KeptPairs).Where(e => !Stays(e)))
         {
-            AddPaths(entry, result);
+            result.AddRange(SnapshotCatalog.Parts(entry).Select(p => p.Path));
         }
 
         if (good.Count > 0)
         {
             var oldestKept = good[Math.Min(good.Count, KeptPairs) - 1];
-            foreach (var entry in entries.Where(e => !e.IsGoodPair && IsOlder(e, oldestKept)))
+            foreach (var entry in entries.Where(e => !e.IsGoodPair && IsOlder(e, oldestKept) && !Stays(e)))
             {
-                AddPaths(entry, result);
+                result.AddRange(SnapshotCatalog.Parts(entry).Select(p => p.Path));
             }
         }
 
@@ -200,18 +228,5 @@ public static class BackupRetention
     {
         return entry.CreatedAt < other.CreatedAt
             || (entry.CreatedAt == other.CreatedAt && string.CompareOrdinal(entry.Id, other.Id) < 0);
-    }
-
-    private static void AddPaths(SnapshotEntry entry, List<string> result)
-    {
-        if (entry.Open is not null)
-        {
-            result.Add(entry.Open.Path);
-        }
-
-        if (entry.Private is not null)
-        {
-            result.Add(entry.Private.Path);
-        }
     }
 }

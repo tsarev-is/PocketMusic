@@ -63,7 +63,7 @@
                            IsVisible="{Binding HasError}"
                            Classes="TextBody"
                            TextWrapping="Wrap" />
-                <ds:ProgressIndicator x:Name="Progress" IsVisible="{Binding IsBusy}" />
+                <ds:ProgressIndicator x:Name="Progress" IsVisible="{Binding IsWorking}" />
                 <Button x:Name="RestoreButton"
                         Command="{Binding RestoreCommand}"
                         IsEnabled="{Binding CanRestore}"

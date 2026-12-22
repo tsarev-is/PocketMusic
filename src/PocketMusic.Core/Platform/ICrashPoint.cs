@@ -40,6 +40,11 @@ public static class CrashSteps
     public const string Published = "published";
 
     /// <summary>
+    /// Backup: files are changing places, so the library cannot be copied yet.
+    /// </summary>
+    public const string BackupUnsettled = "backup.unsettled";
+
+    /// <summary>
     /// Backup: the consistent copy of the library is taken, the parts are not derived from it yet.
     /// </summary>
     public const string BackupSnapshotTaken = "backup.snapshot";

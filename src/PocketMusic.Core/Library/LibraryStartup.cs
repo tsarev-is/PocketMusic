@@ -267,7 +267,14 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
             }
             finally { _storage.Changed -= Check; }
         }
-        _restoreSwitcher?.RecoverAtStartup();
+        if (_restoreSwitcher?.RecoverAtStartup() == RecoveryOutcome.RollbackUnfinished && RestoreSwitcher.HasLibrary(_writer.Database.Path) != true)
+        {
+            // The library still lies under its other name: opening the database now would make an empty one in its place.
+            _problem = new MigrationResult(MigrationStatus.Failed, 0, _migrations.LatestVersion, Error: "The library of an interrupted restore could not be put back.");
+            SetStatus(CollectionStatus.MigrationFailed);
+            return;
+        }
+
         if (_safeMigrator is not null)
         {
             var result = await _safeMigrator.MigrateAsync(cancellationToken).ConfigureAwait(false);

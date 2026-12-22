@@ -64,8 +64,19 @@ public sealed class SoulseekSettingsViewModel(SoulseekSession session, DownloadC
 
     internal Task LimitsAsync(int slots, int speed) => ApplyAsync(() => session.SetLimitsAsync(slots, speed));
 
-    internal Task RetryAsync() => ApplyAsync(() => session.RetryAsync());
+    internal Task RetryAsync() => ApplyAsync(async () =>
+    {
+        try
+        {
+            await session.RetryAsync();
+        }
+        catch (IOException)
+        {
+            Message = Strings.Settings_SoulseekUnreachable;
+        }
+    });
 
+    // Only a lost connection is the fault of the network; the sign-in tells one by its result. What throws here failed on the phone.
     private async Task ApplyAsync(Func<Task> action)
     {
         if (Busy)
@@ -81,7 +92,7 @@ public sealed class SoulseekSettingsViewModel(SoulseekSession session, DownloadC
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Message = Strings.Settings_SoulseekUnreachable;
+            Message = Strings.SettingsFailed;
         }
         finally
         {

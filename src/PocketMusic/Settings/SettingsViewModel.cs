@@ -267,7 +267,6 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
 
     private bool _clearing;
     private bool _makingBackup;
-    private bool _openingRestore;
     private int _usageRequest;
     private int _cacheRequest;
     private int _statusRequest;
@@ -633,18 +632,15 @@ public sealed class SettingsViewModel(ISettingsStore settings, IStorageSettings 
     /// </summary>
     public async Task OpenRestoreAsync()
     {
-        if (_openingRestore) return;
         if (!HasAccess)
         {
             RequestAccess();
             return;
         }
-        _openingRestore = true;
         await GuardAsync(async () =>
         {
             if (!await restore.OpenLatestAsync()) messages.Show(new(Strings.SettingsNoSnapshots));
         });
-        _openingRestore = false;
     }
 
     /// <summary>

@@ -303,6 +303,99 @@ public sealed class BackupSettingsViewTests
     }
 
     [AvaloniaTest]
+    public async Task TheRestorePageShowsThatItChecksTheBackupsAndCanBeLeftMeanwhile()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var model = new RestoreViewModel(RestoreRig.For(fixture).Service, NullLogger<RestoreViewModel>.Instance);
+        Assert.That(await model.OpenLatestAsync(), Is.False);
+        Assert.That(model.IsOpen, Is.False, "there is nothing to show");
+
+        await fixture.Service.RunNowAsync();
+        using var storage = new ManualResetEventSlim();
+        fixture.Data.Files.ReadFailure = _ =>
+        {
+            storage.Wait(TimeSpan.FromSeconds(30));
+            return null;
+        };
+        var window = DesignTestApp.Show(new PocketMusic.Views.RestoreView { DataContext = model });
+        try
+        {
+            var opening = model.OpenLatestAsync();
+            Dispatcher.UIThread.RunJobs();
+            var progress = window.GetVisualDescendants().OfType<ProgressIndicator>().Single(p => p.Name == "Progress");
+            Assert.That((model.IsOpen, progress.IsVisible, model.ProgressText), Is.EqualTo((true, true, PocketMusic.Resources.Strings.ExtractorChecking)));
+
+            Assert.That(model.HandleBack(), Is.True);
+            Assert.That(model.IsOpen, Is.False);
+            Assert.That(await model.OpenLatestAsync(), Is.True, "the same check goes on");
+            Assert.That(model.IsOpen, Is.True);
+
+            storage.Set();
+            Assert.That(await opening, Is.True);
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(model.Snapshots, Has.Count.EqualTo(1));
+            Assert.That((progress.IsVisible, model.ProgressText), Is.EqualTo((false, (string?)null)));
+        }
+        finally
+        {
+            storage.Set();
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task ABackupThatCannotBeReadNowIsNotCalledDamaged()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Service.RunNowAsync();
+        var model = new RestoreViewModel(RestoreRig.For(fixture).Service, NullLogger<RestoreViewModel>.Instance);
+        var text = PocketMusic.Resources.Strings.DataSafety_NotReadable;
+
+        fixture.Data.Files.ReadFailure = path => path.EndsWith(".pmbak", StringComparison.Ordinal) ? new IOException("the storage is busy") : null;
+        await model.OpenLatestAsync();
+        Assert.That(model.Warnings, Is.EqualTo(new[] { text }));
+        Assert.That(model.Snapshots.Select(s => s.Label), Has.One.Contains(text));
+        Assert.That(model.CanRestore, Is.False);
+
+        // The access goes after the list was read: the files of the collection cannot be counted, which is no fault of the backup.
+        fixture.Data.Files.ReadFailure = null;
+        await model.OpenLatestAsync();
+        await WaitAsync(() => model.CanRestore);
+        fixture.Data.Library.Storage.HasCollectionAccess = false;
+        var item = model.Selected;
+        model.Selected = null;
+        model.Selected = item;
+        await WaitAsync(() => model.Warnings.Count > 0);
+        Assert.That(model.Warnings, Is.EqualTo(new[] { text }));
+
+        static async Task WaitAsync(Func<bool> done)
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            while (!done()) await Task.Delay(5, limit.Token);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task APrivatePartThatCannotBeReadNowIsNamedAloneAndIsNoDamage()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Service.RunNowAsync();
+        fixture.Data.Files.ReadFailure = path => path.EndsWith(".pmenc", StringComparison.Ordinal) ? new IOException("the storage is busy") : null;
+        var entry = fixture.Catalog.Scan(fixture.BackupDirectory).Single();
+
+        Assert.That(SettingsText.SnapshotDetails(entry), Does.Contain(PocketMusic.Resources.Strings.DataSafety_PrivateNotReadable));
+        Assert.That(SettingsText.SnapshotDetails(entry with { Open = null }), Does.Contain(PocketMusic.Resources.Strings.DataSafety_NotReadable)
+            .And.Not.Contain(PocketMusic.Resources.Strings.DataSafety_Corrupt));
+
+        var model = new RestoreViewModel(RestoreRig.For(fixture).Service, NullLogger<RestoreViewModel>.Instance);
+        await model.OpenLatestAsync();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (!model.CanRestore) await Task.Delay(5, limit.Token);
+        Assert.That(model.Warnings, Does.Contain(PocketMusic.Resources.Strings.DataSafety_PrivateNotReadable));
+        Assert.That(model.Warnings, Does.Not.Contain(PocketMusic.Resources.Strings.DataSafety_NotReadable));
+    }
+
+    [AvaloniaTest]
     public async Task RestoreListPrefersTheNewestGoodPairAndShowsTimeSizeAndTrackCountForEach()
     {
         await using var fixture = await BackupFixture.CreateAsync();

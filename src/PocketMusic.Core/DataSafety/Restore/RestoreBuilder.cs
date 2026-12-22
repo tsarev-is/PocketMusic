@@ -116,7 +116,12 @@ public sealed class RestoreBuilder
     {
         if (snapshot.Open is not { IsOk: true } open)
         {
-            return new RestoreBuildResult(snapshot.Open?.Status == PartStatus.NewerVersion ? RestoreStatus.NewerVersion : RestoreStatus.Corrupt);
+            return new RestoreBuildResult(snapshot.Open?.Status switch
+            {
+                PartStatus.NewerVersion => RestoreStatus.NewerVersion,
+                PartStatus.Unreadable => RestoreStatus.Failed,
+                _ => RestoreStatus.Corrupt,
+            });
         }
 
         if (open.Header!.UserVersion > _migrations.LatestVersion)
@@ -134,10 +139,10 @@ public sealed class RestoreBuilder
         {
             if (wantPrivate && password is null)
             {
-                storedKey = _keys.TryGetDataKey();
+                storedKey = _keys.TryGetDataKey(out var unavailable);
                 if (storedKey is null)
                 {
-                    return new RestoreBuildResult(RestoreStatus.PasswordRequired);
+                    return new RestoreBuildResult(unavailable ? RestoreStatus.Failed : RestoreStatus.PasswordRequired);
                 }
             }
 
@@ -189,6 +194,11 @@ public sealed class RestoreBuilder
                 catch (WrongPasswordException)
                 {
                     return new RestoreBuildResult(RestoreStatus.WrongPassword);
+                }
+                catch (NotSupportedException exception)
+                {
+                    _logger.LogWarning(exception, "The key of the private part is derived in a way this app does not know.");
+                    return new RestoreBuildResult(RestoreStatus.NewerVersion);
                 }
                 catch (SnapshotMismatchException mismatch)
                 {

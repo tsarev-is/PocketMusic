@@ -966,7 +966,8 @@ public sealed class ImportService : IDisposable
             PublishCodes.Unsupported => ImportReasons.UnsupportedFormat,
             _ => ImportReasons.Unreadable,
         };
-        var keepStaging = reason == ImportReasons.NoSpace;
+        // After an error of the storage nobody knows of another whole copy: this one stays, and the next start looks at it again.
+        var keepStaging = result.ErrorCode is PublishCodes.NoSpace or PublishCodes.IoError;
         await _store.SetStateAsync(
             item.Id,
             reason == ImportReasons.UnsupportedFormat ? ImportItemState.Skipped : ImportItemState.Failed,
@@ -1120,9 +1121,16 @@ public sealed class ImportService : IDisposable
     /// </summary>
     private async Task ResolveInWorkAsync()
     {
-        var items = (await _store.GetAllItemsAsync().ConfigureAwait(false))
-            .Where(i => i.State is ImportItemState.Publishing or ImportItemState.WaitingAccess)
-            .ToList();
+        var all = await _store.GetAllItemsAsync().ConfigureAwait(false);
+
+        // A file that failed with its copy still here met an error of the storage: its publication may have ended since, or it is tried again.
+        var kept = all.Where(i => i is { State: ImportItemState.Failed, Reason: ImportReasons.Unreadable, StagingPath: not null }).ToList();
+        foreach (var item in kept)
+        {
+            await _store.ReopenAsync(item.Id).ConfigureAwait(false);
+        }
+
+        var items = all.Where(i => i.State is ImportItemState.Publishing or ImportItemState.WaitingAccess).Concat(kept).ToList();
         foreach (var item in items)
         {
             var fact = item.PublishJobId is { } id

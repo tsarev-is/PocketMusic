@@ -17,6 +17,11 @@ internal sealed class FakeDeviceKeyWrapper : IDeviceKeyWrapper
 
     public bool IsAvailable => _key is not null;
 
+    /// <summary>
+    /// The phone's key store does not answer just now.
+    /// </summary>
+    public bool Busy { get; set; }
+
     public byte[] Wrap(byte[] key)
     {
         _key ??= RandomNumberGenerator.GetBytes(32);
@@ -26,6 +31,7 @@ internal sealed class FakeDeviceKeyWrapper : IDeviceKeyWrapper
 
     public byte[]? Unwrap(byte[] wrapped)
     {
+        if (Busy) throw new CryptographicException("The key store is busy.");
         return _key is null ? null : _cipher.Open(_key, wrapped[..12], wrapped.AsSpan(12), []);
     }
 

@@ -270,6 +270,42 @@ public sealed class ImportServiceTests
         });
     }
 
+    [TestCase(false, Description = "the file could not be copied")]
+    [TestCase(true, Description = "the copy could not be renamed, and the start brings it to its end")]
+    public async Task AnErrorOfTheStorage_KeepsTheReceivedCopyAndTheNextStartGoesOn(bool rename)
+    {
+        if (rename)
+        {
+            _fx.Data.Files.BeforeMove = (from, _) =>
+            {
+                if (!from.EndsWith(".pocketmusic.part", StringComparison.Ordinal)) return;
+                _fx.Data.Files.HashHook = _ => throw new IOException("the storage is busy");
+                throw new IOException("the storage is busy");
+            };
+        }
+        else
+        {
+            _fx.Data.Files.CopyFailure = new IOException("the storage is busy");
+        }
+
+        await _fx.ShareAsync(_fx.Source("a.mp3", _fx.Mp3("Звезда")));
+
+        Assert.That((await _fx.ItemsAsync()).Single().State, Is.EqualTo(ImportItemState.Failed));
+        Assert.That(_fx.StagingFiles(), Has.Count.EqualTo(1));
+
+        _fx.Restart();
+        await _fx.Data.Reconciler.ReconcileAsync(CancellationToken.None);
+        await _fx.Service.ResumeAsync();
+        await _fx.Service.WaitIdleAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_fx.Tracks(), Is.EqualTo(1));
+            Assert.That(_fx.Data.LibraryFiles(), Has.Count.EqualTo(1));
+            Assert.That(_fx.StagingFiles(), Is.Empty);
+            Assert.That(_fx.ItemsAsync().Result.Any(i => i.State == ImportItemState.Failed), Is.False);
+        });
+    }
+
     [Test]
     public async Task Share_PublishedFileKeepsPlayingState_ImportDoesNotTouchOtherRows()
     {

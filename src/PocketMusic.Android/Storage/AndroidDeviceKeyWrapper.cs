@@ -85,15 +85,14 @@ internal sealed class AndroidDeviceKeyWrapper : IDeviceKeyWrapper
             cipher.Init(CipherMode.DecryptMode, secret, new GCMParameterSpec(TagBits, wrapped, 0, IvSize));
             return cipher.DoFinal(wrapped, IvSize, wrapped.Length - IvSize);
         }
-        catch (Exception exception) when (exception is KeyPermanentlyInvalidatedException or UnrecoverableKeyException or BadPaddingException
-            || _alias == BackupAlias && exception is (GeneralSecurityException or Java.IO.IOException))
+        catch (Exception exception) when (exception is KeyPermanentlyInvalidatedException or UnrecoverableKeyException or BadPaddingException)
         {
             // A missing key or rejected authentication tag requires new credentials.
             return null;
         }
         catch (Exception exception) when (exception is GeneralSecurityException or Java.IO.IOException)
         {
-            // Preserve transient failures for mutations. Core read paths can present a sign-in prompt.
+            // A transient failure is told apart: a sign-in prompt is up to the reader, and a backup does not ask for its password.
             throw new System.Security.Cryptography.CryptographicException("Android Keystore is unavailable.", exception);
         }
     }

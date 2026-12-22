@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
@@ -52,6 +53,95 @@ public sealed class ReviewRestoreTests
             Assert.That(Text(database, "SELECT publish_state FROM file WHERE id = 3"), Is.EqualTo("missing"));
             Assert.That(Text(database, "SELECT COUNT(DISTINCT path) FROM file"), Is.EqualTo("3"));
         });
+    }
+
+    [Test]
+    public void AFileThatCannotBeRead_GreysItsTrackAndTheOthersAreStillBound()
+    {
+        var damaged = Write("new/a.mp3", "AAAA");
+        var moved = Write("new/b.mp3", "BBBB");
+        using var database = Database();
+        Insert(database, 1, Path.Combine(_library, "old", "a.mp3"), 4, Sha("AAAA"));
+        Insert(database, 2, Path.Combine(_library, "old", "b.mp3"), 4, Sha("BBBB"));
+        var files = new FaultyFileSystem { HashHook = path => { if (path == damaged) throw new IOException("bad block"); } };
+
+        var result = new FileBinder(files).Bind(database, _library, 100, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.EqualTo(new BindResult(Kept: 0, Moved: 1, Missing: 1)));
+            Assert.That(Text(database, "SELECT path FROM file WHERE id = 2"), Is.EqualTo(moved));
+            Assert.That(files.Hashed, Is.Unique, "a file is hashed once for all rows of its size");
+        });
+    }
+
+    [Test]
+    public void AFileReplacedAfterItWasRead_IsNotBoundByItsOldHash()
+    {
+        Write("new/a.mp3", "AAAA");
+        Write("new/b.mp3", "BBBB");
+        using var database = Database();
+        Insert(database, 1, Path.Combine(_library, "old", "c.mp3"), 4, Sha("CCCC"));
+        Insert(database, 2, Path.Combine(_library, "old", "a.mp3"), 4, Sha("AAAA"));
+        Insert(database, 3, Path.Combine(_library, "old", "b.mp3"), 4, Sha("BBBB"));
+        string? first = null;
+        var files = new FaultyFileSystem
+        {
+            HashHook = path =>
+            {
+                first ??= path;
+                if (path == first || File.ReadAllText(first) == "XXXX") return;
+                File.WriteAllText(first, "XXXX");
+                File.SetLastWriteTimeUtc(first, DateTime.UtcNow.AddHours(1));
+            },
+        };
+
+        var result = new FileBinder(files).Bind(database, _library, 100, CancellationToken.None);
+
+        Assert.That(result, Is.EqualTo(new BindResult(Kept: 0, Moved: 1, Missing: 2)));
+    }
+
+    [Test]
+    public async Task AFileTheStorageDoesNotAnswerFor_IsMissingAndTheOthersAreRestored()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        await fixture.Service.RunNowAsync();
+        var rig = RestoreRig.For(fixture);
+        var silent = fixture.Data.LibraryFiles()[0];
+        Action<string> refuse = path => { if (path == silent) throw new UnauthorizedAccessException("no answer"); };
+        fixture.Data.Files.BeforeFileExists = refuse;
+        fixture.Data.Files.BeforeGetStamp = refuse;
+
+        var preview = await rig.Service.PreviewAsync(rig.Latest());
+
+        Assert.That((preview.FoundOnDisk, preview.Files), Is.EqualTo((2, 3)));
+        Assert.That(await rig.Service.RestoreAsync(rig.Latest(), "correct horse", includeHistory: true), Is.EqualTo(RestoreStatus.Ready));
+        Assert.That(BackupFixture.Count(rig.LibraryDb, "SELECT COUNT(*) FROM file WHERE publish_state = 'missing'"), Is.EqualTo(1));
+        Assert.That(BackupFixture.Count(rig.LibraryDb, "SELECT COUNT(*) FROM file WHERE publish_state = 'published'"), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task APrivatePartWithAnUnknownKeyDerivation_NeedsANewerVersion()
+    {
+        await using var fixture = await BackupFixture.CreateAsync();
+        var rig = RestoreRig.For(fixture);
+        var work = Directory.CreateDirectory(Path.Combine(_folder, "work")).FullName;
+        string At(string name) => Path.Combine(work, name);
+        Assert.That(PartBuilder.TakeSettledSnapshot(rig.LibraryDb, At("snapshot.db")), Is.True);
+        var open = PartBuilder.BuildFromSnapshot(At("snapshot.db"), TableClass.Open, At("open.db"));
+        var secret = PartBuilder.BuildFromSnapshot(At("snapshot.db"), TableClass.Private, At("private.db"));
+        var (key, block) = fixture.Keys.TryGetKeys()!.Value;
+        var later = block with { Kdf = block.Kdf with { Algorithm = "argon3" } };
+        var (id, created) = (Guid.CreateVersion7().ToString(), fixture.Data.Library.Time.GetUtcNow());
+        var files = new LocalFileSystem();
+        Directory.CreateDirectory(fixture.BackupDirectory);
+        var pmenc = Path.Combine(fixture.BackupDirectory, "private-2026-03-01.pmenc");
+        PartBuilder.WritePrivatePart(At("private.db"), pmenc, id, created, secret, key, later, fixture.Keys.Cipher, files);
+        PartBuilder.WriteOpenPart(At("open.db"), Path.Combine(fixture.BackupDirectory, "library-2026-03-01.pmbak"), id, created, open,
+            privateExpected: true, work, files, files.ComputeSha256(pmenc));
+
+        Assert.That(rig.Latest().IsGoodPair, Is.True);
+        Assert.That(await rig.Service.RestoreAsync(rig.Latest(), "correct horse", includeHistory: true), Is.EqualTo(RestoreStatus.NewerVersion));
     }
 
     [Test]

@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Crypto;
 using PocketMusic.Core.Library.Data;
@@ -82,6 +83,44 @@ public sealed class RestoreSwitcher
         return database;
     }
 
+    /// <summary>
+    /// Whether a switch was neither finished nor undone: which database is the library is decided by the rollback only.
+    /// </summary>
+    internal static bool IsUnfinished(IAppDirectories directories) => File.Exists(Path.Combine(directories.DatabaseDirectory, StateFileName));
+
+    /// <summary>
+    /// Whether an unfinished switch left the library under its other name and nothing in its place.
+    /// </summary>
+    internal static bool IsLibraryAway(string database) => !File.Exists(database) && CommittedDatabasePath(database) != database;
+
+    /// <summary>
+    /// Whether the file is a library and not an empty database that somebody opened in its place; null when that cannot be told now.
+    /// </summary>
+    internal static bool? HasLibrary(string database)
+    {
+        if (!File.Exists(database))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var probe = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+            }.ToString());
+            probe.Open();
+            return probe.Scalar<long>("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'track'") > 0;
+        }
+        catch (SqliteException exception)
+        {
+            // SQLITE_NOTADB is an answer, everything else is not.
+            return exception.SqliteErrorCode == 26 ? false : null;
+        }
+    }
+
     private string DatabasePath => _writer.Database.Path;
 
     private string StatePath => Path.Combine(_directories.DatabaseDirectory, StateFileName);
@@ -101,7 +140,27 @@ public sealed class RestoreSwitcher
     /// <see langword="true"/> when the restored database is now <c>library.db</c>; <see langword="false"/> when the switch
     /// failed and the old database is back.
     /// </returns>
-    public async Task<bool> SwitchAsync(RestoreBuildResult build)
+    public Task<bool> SwitchAsync(RestoreBuildResult build) => RunAsync(() => Replace(build));
+
+    /// <summary>
+    /// Finishes a rollback that an earlier start or restore could not end. Nothing may be built or switched before that: the
+    /// files of the two restores would be taken for each other.
+    /// </summary>
+    /// <returns>
+    /// Whether no unfinished switch is left.
+    /// </returns>
+    public async Task<bool> FinishRollbackAsync()
+    {
+        return !IsUnfinished(_directories) || await RunAsync(() =>
+        {
+            if (!RollBack())
+            {
+                throw new IOException("An earlier restore is still not undone.");
+            }
+        }).ConfigureAwait(false);
+    }
+
+    private async Task<bool> RunAsync(Action replace)
     {
         var switched = false;
         var notified = new List<IRestoreParticipant>();
@@ -115,7 +174,7 @@ public sealed class RestoreSwitcher
 
             await _writer.RunDetachedAsync(() =>
             {
-                Replace(build);
+                replace();
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
             switched = true;
@@ -155,8 +214,7 @@ public sealed class RestoreSwitcher
     {
         if (File.Exists(StatePath))
         {
-            RollBack();
-            return RecoveryOutcome.SwitchUndone;
+            return RollBack() ? RecoveryOutcome.SwitchUndone : RecoveryOutcome.RollbackUnfinished;
         }
 
         // A kill between the removal of the state file and the cleanup leaves only the copy of the earlier keys.
@@ -178,6 +236,16 @@ public sealed class RestoreSwitcher
             // The old database is quiet now (publications are paused, the log is merged): this is the moment its phone state is
             // copied, so no job that finished a second ago is lost.
             RestoreBuilder.CarryOverPhoneState(RestorePath, database);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // Nothing is switched yet, so there is nothing to put back: an older replaced database must not be taken for this one's.
+            PartBuilderCleanup(RestorePath);
+            throw;
+        }
+
+        try
+        {
             File.WriteAllText(StatePath, "switching");
             _crash.Reach(CrashSteps.RestoreStateWritten);
             Backup.PartBuilder.DeleteDatabaseFiles(BeforeRestorePath);
@@ -203,7 +271,10 @@ public sealed class RestoreSwitcher
     /// <summary>
     /// Puts the old database and the old keys back, whichever step the switch had reached, and removes the state file.
     /// </summary>
-    private void RollBack()
+    /// <returns>
+    /// Whether that ended; if not, the state file stays and the next start or restore goes on.
+    /// </returns>
+    private bool RollBack()
     {
         try
         {
@@ -211,8 +282,9 @@ public sealed class RestoreSwitcher
             if (File.Exists(RestorePath))
             {
                 // The restored database was not moved in yet: the old one is the live one, or sits under its other name.
-                if (!File.Exists(database) && File.Exists(BeforeRestorePath))
+                if (File.Exists(BeforeRestorePath) && !(HasLibrary(database) ?? throw new IOException("The database could not be read.")))
                 {
+                    Backup.PartBuilder.DeleteDatabaseFiles(database);
                     File.Move(BeforeRestorePath, database);
                 }
             }
@@ -223,13 +295,17 @@ public sealed class RestoreSwitcher
                 File.Move(BeforeRestorePath, database);
             }
 
-            PartBuilderCleanup(RestorePath);
+            // The build goes last: with the state file still there its absence means that it was moved in, and a restart would
+            // put the database replaced by an earlier restore over the live one.
             _keys.RollbackAdopt();
             File.Delete(StatePath);
+            PartBuilderCleanup(RestorePath);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.LogError(exception, "The old database could not be put back; the next start recovers it.");
+            return false;
         }
     }
 
@@ -280,4 +356,9 @@ public enum RecoveryOutcome
     /// The switch was started and killed before it committed: the old database and the old keys are back.
     /// </summary>
     SwitchUndone,
+
+    /// <summary>
+    /// The same, but the old database or the old keys could not be put back yet.
+    /// </summary>
+    RollbackUnfinished,
 }

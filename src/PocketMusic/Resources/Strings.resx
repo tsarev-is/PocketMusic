@@ -2022,10 +2022,12 @@
   <data name="DataSafety.NewerVersion" xml:space="preserve"><value>Backup was made by a newer version of PocketMusic</value></data>
   <data name="DataSafety.NoSpaceText" xml:space="preserve"><value>Free up about {0} MB and try again.</value></data>
   <data name="DataSafety.NoSpaceTitle" xml:space="preserve"><value>Not enough space to update the database</value></data>
+  <data name="DataSafety.NotReadable" xml:space="preserve"><value>Backup can't be read now</value></data>
   <data name="DataSafety.OfferText" xml:space="preserve"><value>Found a backup from {0}: {1}</value></data>
   <data name="DataSafety.OpenPartOnly" xml:space="preserve"><value>Listening and search history won't be restored.</value></data>
   <data name="DataSafety.PasswordHint" xml:space="preserve"><value>Password</value></data>
   <data name="DataSafety.PasswordTitle" xml:space="preserve"><value>Password of the private backup</value></data>
+  <data name="DataSafety.PrivateNotReadable" xml:space="preserve"><value>The private part can't be read now</value></data>
   <data name="DataSafety.PrivatePartNo" xml:space="preserve"><value>Private part (history): no</value></data>
   <data name="DataSafety.PrivatePartYes" xml:space="preserve"><value>Private part (history): yes</value></data>
   <data name="DataSafety.ReplacesLibrary" xml:space="preserve"><value>The library on this phone will be replaced. The previous database is kept until the next backup.</value></data>

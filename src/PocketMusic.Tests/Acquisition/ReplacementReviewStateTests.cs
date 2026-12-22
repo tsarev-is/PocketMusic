@@ -290,8 +290,9 @@ public sealed class ReplacementReviewStateTests
         });
     }
 
-    [Test]
-    public async Task ARejectedCandidateWhoseStagingCouldNotBeDeletedLeavesAtTheNextStart()
+    [TestCase(false)]
+    [TestCase(true, Description = "the replacements cannot be settled: the downloads do not wait for them")]
+    public async Task ARejectedCandidateWhoseStagingCouldNotBeDeletedLeavesAtTheNextStart(bool replacementsFail)
     {
         var decoder = new CopyVerificationStorageTests.Decoder
         {
@@ -315,7 +316,14 @@ public sealed class ReplacementReviewStateTests
 
         h.Files.FailDelete = null;
         h.BuildRunner();
-        await h.RepairPublisher().ReconcileAsync(CancellationToken.None);
+        if (replacementsFail)
+        {
+            var swaps = h.Safety.Swaps();
+            await h.Library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE file_swap RENAME TO file_swap_away"));
+            await new Core.DataSafety.Reconciliation.Reconciler(h.Safety.Journal, h.Safety.Publisher, h.Safety.Files, h.Library.Storage,
+                h.Library.Log.For<Core.DataSafety.Reconciliation.Reconciler>(), downloadRepairs: h.RepairPublisher(), swaps: swaps).ReconcileAsync(default);
+        }
+        else await h.RepairPublisher().ReconcileAsync(CancellationToken.None);
 
         var swept = await h.JobAsync(id);
         Assert.Multiple(() =>

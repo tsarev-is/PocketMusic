@@ -28,6 +28,9 @@ public sealed class PublishJournal : IPathReservations
     private readonly TimeProvider _time;
     private readonly ConcurrentDictionary<string, byte> _reserved = new(StringComparer.Ordinal);
 
+    // Paths a job is moving to while its row still names the old one.
+    private readonly ConcurrentDictionary<string, long> _moving = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Creates the journal over the library database.
     /// </summary>
@@ -379,6 +382,54 @@ public sealed class PublishJournal : IPathReservations
     }
 
     /// <summary>
+    /// Takes the next free path for a job whose final path is occupied. Only this process knows of it: the row changes in
+    /// <see cref="SetRenamedAsync"/>, when the file is there.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <returns>
+    /// The reserved path; the caller releases it when the job does not move there.
+    /// </returns>
+    internal Task<string> ReserveNextAsync(PublishJob job)
+    {
+        return _writer.ExecuteAsync(c =>
+        {
+            var target = LibraryLayout.NextFreePath(job.TargetPath, p => IsTaken(c, p, job.Id));
+            _moving[target] = job.Id;
+            Reserve(target);
+            return target;
+        });
+    }
+
+    /// <summary>
+    /// Records that the <c>.part</c> of a job became its final file.
+    /// </summary>
+    /// <param name="job">
+    /// The job.
+    /// </param>
+    /// <param name="target">
+    /// Where the file is: the path of the job or one from <see cref="ReserveNextAsync"/>.
+    /// </param>
+    /// <returns>
+    /// The job as it is now.
+    /// </returns>
+    internal async Task<PublishJob> SetRenamedAsync(PublishJob job, string target)
+    {
+        var now = Now();
+        await _writer.ExecuteAsync(c => c.Execute(
+            "UPDATE publish_job SET state = @s, target_path = @t, error_code = NULL, updated_at = @now WHERE id = @id",
+            ("@s", StateName(PublishState.Renamed)), ("@t", target), ("@now", now), ("@id", job.Id))).ConfigureAwait(false);
+        _moving.TryRemove(target, out _);
+        if (target != job.TargetPath)
+        {
+            Release(job.TargetPath);
+        }
+
+        return job with { State = PublishState.Renamed, TargetPath = target };
+    }
+
+    /// <summary>
     /// Puts a failed job back to <see cref="PublishState.Copying"/> with a freshly reserved path («Повторить»).
     /// </summary>
     /// <param name="job">
@@ -454,6 +505,11 @@ public sealed class PublishJournal : IPathReservations
 
     private bool IsTaken(SqliteConnection c, string path, long? ownJobId)
     {
+        if (_moving.TryGetValue(path, out var mover) && mover != ownJobId)
+        {
+            return true;
+        }
+
         if (c.Scalar<long>("SELECT COUNT(*) FROM file WHERE path = @p", ("@p", path)) > 0)
         {
             return true;
@@ -477,6 +533,7 @@ public sealed class PublishJournal : IPathReservations
 
     internal void Release(string target)
     {
+        _moving.TryRemove(target, out _);
         _reserved.TryRemove(target, out _);
         _reserved.TryRemove(PublishJob.PartPathOf(target), out _);
     }

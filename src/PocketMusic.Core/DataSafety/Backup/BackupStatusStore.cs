@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 
 namespace PocketMusic.Core.DataSafety.Backup;
@@ -26,40 +27,59 @@ public sealed class BackupStatusStore
     }
 
     /// <summary>
-    /// Records the outcome of one attempt.
+    /// Which library is in place: a restore changes the number.
     /// </summary>
-    /// <param name="part">
-    /// The part.
+    internal long Library => _writer.Generation;
+
+    /// <summary>
+    /// Records the outcome of a snapshot, unless a restore has put another library in place since it began. No restore can come
+    /// between that question and <paramref name="recorded"/>.
+    /// </summary>
+    /// <param name="result">
+    /// The outcome of both parts.
     /// </param>
-    /// <param name="outcome">
-    /// What happened.
+    /// <param name="library">
+    /// <see cref="Library"/> when the snapshot began.
     /// </param>
-    /// <param name="snapshotId">
-    /// ID of the snapshot the attempt belonged to.
+    /// <param name="recorded">
+    /// What belongs to the record.
     /// </param>
     /// <returns>
-    /// A task that completes after the commit.
+    /// Whether the snapshot is one of the library in place.
     /// </returns>
-    public Task RecordAsync(SnapshotPart part, PartOutcome outcome, string snapshotId)
+    internal Task<bool> RecordAsync(SnapshotResult result, long library, Action recorded)
+    {
+        return _writer.ExecuteAsync(connection =>
+        {
+            if (Library != library)
+            {
+                return false;
+            }
+
+            Record(connection, SnapshotPart.Open, result.Open, result.SnapshotId);
+            Record(connection, SnapshotPart.Private, result.Private, result.SnapshotId);
+            recorded();
+            return true;
+        });
+    }
+
+    private void Record(SqliteConnection connection, SnapshotPart part, PartOutcome outcome, string snapshotId)
     {
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var name = NameOf(part);
-        return _writer.ExecuteAsync(connection =>
+        connection.Execute("INSERT OR IGNORE INTO backup_status (part) VALUES (@part)", ("@part", name));
+        if (outcome.Written)
         {
-            connection.Execute("INSERT OR IGNORE INTO backup_status (part) VALUES (@part)", ("@part", name));
-            if (outcome.Written)
-            {
-                connection.Execute(
-                    "UPDATE backup_status SET last_success_at = @now, last_attempt_at = @now, last_error_code = NULL, last_snapshot_id = @id WHERE part = @part",
-                    ("@now", now), ("@id", snapshotId), ("@part", name));
-            }
-            else
-            {
-                connection.Execute(
-                    "UPDATE backup_status SET last_attempt_at = @now, last_error_code = @code WHERE part = @part",
-                    ("@now", now), ("@code", outcome.ErrorCode), ("@part", name));
-            }
-        });
+            connection.Execute(
+                "UPDATE backup_status SET last_success_at = @now, last_attempt_at = @now, last_error_code = NULL, last_snapshot_id = @id WHERE part = @part",
+                ("@now", now), ("@id", snapshotId), ("@part", name));
+        }
+        else
+        {
+            connection.Execute(
+                "UPDATE backup_status SET last_attempt_at = @now, last_error_code = @code WHERE part = @part",
+                ("@now", now), ("@code", outcome.ErrorCode), ("@part", name));
+        }
     }
 
     /// <summary>
