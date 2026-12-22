@@ -86,10 +86,12 @@ internal sealed class EditionData
 
     private const int TasteDays = 28;
     private const int OfferedDays = 28;
-    private const int RefusedDays = 365;
     private const double MonthHalfLifeDays = 10;
     private const int MoodDays = 7;
     private const int SlotDays = 56;
+
+    // After how many days the trace a mix leaves on its tracks falls to 1/e.
+    private const double ShownDays = 4;
 
     internal static readonly double DayMs = TimeSpan.FromDays(1).TotalMilliseconds;
 
@@ -118,11 +120,6 @@ internal sealed class EditionData
     internal bool NetworkTracks { get; init; }
 
     internal required IReadOnlySet<long> Liked { get; init; }
-
-    /// <summary>
-    /// Recordings the owner answered with «Меньше такого»: they stay in the edition they stand in and come into no other.
-    /// </summary>
-    internal required IReadOnlySet<long> Refused { get; init; }
 
     internal required IReadOnlyDictionary<long, long> AddedAt { get; init; }
 
@@ -262,11 +259,6 @@ internal sealed class EditionData
             NetworkTracks = networkTracks,
             Listens = listens,
             Liked = connection.Query("SELECT target_id FROM feedback WHERE target_type = 'recording' AND kind = 'like'", r => r.GetInt64(0)).ToHashSet(),
-            Refused = connection.Query(
-                """
-                SELECT target_id FROM taste_signal s WHERE target_type IN ('recording', 'network_track') AND kind = 'less_like' AND created_at_utc >= @since
-                    AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.target_type = 'recording' AND f.kind = 'like' AND f.target_id = s.target_id AND f.created_at_utc > s.created_at_utc)
-                """, r => r.GetInt64(0), ("@since", Math.Max(reset, now - (long)(RefusedDays * DayMs)))).ToHashSet(),
             AddedAt = connection.Query("SELECT id, added_at FROM track WHERE state = 'active'", r => (Id: r.GetInt64(0), At: r.GetInt64OrNull(1) ?? 0)).ToDictionary(t => t.Id, t => t.At),
             ReleaseTitles = connection.Query("SELECT id, title FROM release", r => (r.GetInt64(0), r.GetString(1))).ToDictionary(r => r.Item1, r => r.Item2),
             TotalListens = TasteEvents.CompletedListens(connection, now),
@@ -309,7 +301,7 @@ internal sealed class EditionData
     private List<TrackCandidate> Pool(IReadOnlyList<TrackCandidate> tracks, IReadOnlySet<long>? without, bool rested)
     {
         var pool = rested ? tracks.ToArray() : tracks.Select(t => t with { LastStartedUtc = null }).ToArray();
-        var except = pool.Where(t => Refused.Contains(t.RecordingId) || without?.Contains(t.RecordingId) == true).Select(t => t.TrackId).ToHashSet();
+        var except = without is null ? null : pool.Where(t => without.Contains(t.RecordingId)).Select(t => t.TrackId).ToHashSet();
         return RecommendationFilter.Apply(pool, Ranking.Never, Preferences, NowUtc, out _, except: except);
     }
 
@@ -324,17 +316,68 @@ internal sealed class EditionData
     /// The rows of the edition right before a moment, as keys of <see cref="TrackKey"/> and of the offers. A day without an edition stands
     /// between two editions like any other: after it the tracks may return. With <paramref name="bySound"/> only an edition by a facet counts: the
     /// mix by the rules of v1 with the same number was another one. Only an edition of the same family counts as well: a mix of another kind of music,
-    /// or one made before the families, was another one.
+    /// or one made before the families, was another one. With <paramref name="again"/> it is the edition of that moment itself, which is about to be
+    /// replaced: the owner wants another one than the one on the screen.
     /// </summary>
-    internal static HashSet<string> PreviousRows(SqliteConnection connection, EditionList list, int slot, DateTime at, bool bySound = false, GenreFamily? family = null) =>
+    internal static HashSet<string> PreviousRows(SqliteConnection connection, EditionList list, int slot, DateTime at, bool bySound = false, GenreFamily? family = null,
+        bool again = false) =>
         connection.Query(
-        """
+        $"""
         SELECT coalesce('track:' || t.recording_id, 'track:' || m.recording_id, o.key) FROM generated_issue_item m LEFT JOIN track t ON t.id = m.track_id LEFT JOIN release_offer o ON o.id = m.offer_id
-        WHERE m.issue_id = (SELECT id FROM (SELECT id, facet_model, family FROM generated_issue WHERE generator = @list AND slot = @slot AND issue_date < @day ORDER BY issue_date DESC LIMIT 1)
-            WHERE (@sound = 0 OR facet_model IS NOT NULL) AND family IS @family)
+        WHERE m.issue_id = {PreviousIssue}
         """,
-        r => r.GetStringOrNull(0) ?? string.Empty, ("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at)), ("@sound", bySound),
-        ("@family", GenreFamilies.Code(family))).ToHashSet(StringComparer.Ordinal);
+        r => r.GetStringOrNull(0) ?? string.Empty, PreviousOf(list, slot, at, bySound, family, again)).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The artists the card of the edition right before a moment named, by the same rules as <see cref="PreviousRows"/>.
+    /// </summary>
+    internal static HashSet<string> PreviousNames(SqliteConnection connection, int slot, DateTime at, bool bySound, GenreFamily? family, bool again) =>
+        (MixSubtitle.Read(connection.Scalar<string?>($"SELECT subtitle FROM generated_issue WHERE id = {PreviousIssue}", PreviousOf(EditionCatalog.Mix, slot, at, bySound, family, again)))
+            ?.Artists ?? []).ToHashSet(StringComparer.Ordinal);
+
+    private const string PreviousIssue =
+        """
+        (SELECT id FROM (SELECT id, facet_model, family FROM generated_issue WHERE generator = @list AND slot = @slot AND (issue_date < @day OR @again AND issue_date = @day)
+            ORDER BY issue_date DESC LIMIT 1) WHERE (@sound = 0 OR facet_model IS NOT NULL) AND family IS @family)
+        """;
+
+    private static (string, object?)[] PreviousOf(EditionList list, int slot, DateTime at, bool bySound, GenreFamily? family, bool again) =>
+        [("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at)), ("@sound", bySound), ("@family", GenreFamilies.Code(family)), ("@again", again)];
+
+    /// <summary>
+    /// What the mixes of the last days held, whether it was played or not: without it the best tracks return as soon as one edition has passed, and two
+    /// editions take turns.
+    /// </summary>
+    /// <param name="connection">
+    /// The library.
+    /// </param>
+    /// <param name="day">
+    /// The day a mix is made for.
+    /// </param>
+    /// <param name="again">
+    /// Whether the mixes of that day are made again. Then they count themselves, with what they replaced the same day and with the ones already made for
+    /// the coming morning.
+    /// </param>
+    /// <returns>
+    /// How recently and how often each recording was in any mix, from 0 to 1, and the recordings that opened one in the last <see cref="ShownDays"/> days.
+    /// </returns>
+    internal static (IReadOnlyDictionary<long, double> Shown, IReadOnlySet<long> Openers) ShownInMixes(SqliteConnection connection, DateOnly day, bool again = false)
+    {
+        var rows = connection.Query(
+            """
+            WITH issue AS (SELECT id, issue_date, replaced_json FROM generated_issue WHERE generator = @list AND issue_date >= @since AND (issue_date < @day OR @again))
+            SELECT coalesce(t.recording_id, m.recording_id) AS recording, i.issue_date, max(m.pos = 0) FROM issue i JOIN generated_issue_item m ON m.issue_id = i.id
+                LEFT JOIN track t ON t.id = m.track_id WHERE recording IS NOT NULL GROUP BY recording, i.issue_date
+            UNION ALL
+            SELECT coalesce(t.recording_id, CAST(r.key AS INTEGER)), i.issue_date, r.value FROM issue i, json_each(i.replaced_json) r
+                LEFT JOIN network_track n ON n.num = -CAST(r.key AS INTEGER) LEFT JOIN track t ON t.id = n.owned_track_id
+            """,
+            r => (Recording: r.GetInt64(0), Day: EditionSchedule.ParseDay(r.GetString(1)), Opener: r.GetBoolean(2)), ("@list", RecommendationSurfaces.Mix),
+            ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))), ("@day", EditionSchedule.Format(day)), ("@again", again));
+        return (rows.GroupBy(r => r.Recording).ToDictionary(g => g.Key,
+                g => Math.Min(1, g.Select(r => r.Day).Distinct().Sum(shown => Math.Exp(-Math.Max(0, day.DayNumber - shown.DayNumber) / ShownDays)))),
+            rows.Where(r => r.Opener && day.DayNumber - r.Day.DayNumber <= ShownDays).Select(r => r.Recording).ToHashSet());
+    }
 
     internal static string TrackKey(long recordingId) => FormattableString.Invariant($"track:{recordingId}");
 
@@ -355,30 +398,32 @@ internal sealed class EditionData
 
     /// <summary>
     /// The artists and the family of the last mix of each number in the days before a day while its editions are shown (<see cref="EditionStore.KeptSlotDays"/>);
-    /// a mix that had no edition on the last day keeps its number. A mix made before the families has none.
+    /// a mix that had no edition on the last day keeps its number. A mix made before the families has none. When the mixes of the day are made again, the
+    /// numbers are the ones they have now.
     /// </summary>
-    internal static Dictionary<int, (HashSet<long> Artists, GenreFamily? Family)> LastMixes(SqliteConnection connection, DateOnly day) => connection.Query(
+    internal static Dictionary<int, (HashSet<long> Artists, GenreFamily? Family)> LastMixes(SqliteConnection connection, DateOnly day, bool again = false) => connection.Query(
         """
         SELECT slot, artists_json, family FROM generated_issue i WHERE generator = @list AND slot > 0 AND issue_date >= @since AND issue_date =
-            (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND issue_date < @day)
+            (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND (issue_date < @day OR @again AND issue_date = @day))
         """,
         r => (Slot: r.GetInt32(0), Artists: r.GetStringOrNull(1), Family: GenreFamilies.Parse(r.GetStringOrNull(2))), ("@list", RecommendationSurfaces.Mix),
-        ("@day", EditionSchedule.Format(day)), ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))))
+        ("@day", EditionSchedule.Format(day)), ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))), ("@again", again))
         .ToDictionary(r => r.Slot, r => ((System.Text.Json.JsonSerializer.Deserialize(r.Artists ?? "[]", Explanations.RecommendationJson.Default.Int64Array) ?? []).ToHashSet(),
             r.Family));
 
     /// <summary>
     /// The middle of the facet and the family of the last mix of each number in the days before a day while its editions are shown
     /// (<see cref="EditionStore.KeptSlotDays"/>); none for a number whose last mix was made by the rules of v1 or cannot be compared with the vectors of
-    /// today. A mix that had no edition on the last day keeps its number. A mix made before the families has none.
+    /// today. A mix that had no edition on the last day keeps its number. A mix made before the families has none. When the mixes of the day are made
+    /// again, the numbers are the ones they have now.
     /// </summary>
-    internal static Dictionary<int, (float[] Center, GenreFamily? Family)> LastFacets(SqliteConnection connection, DateOnly day, Facets.SoundSpace space) => connection.Query(
+    internal static Dictionary<int, (float[] Center, GenreFamily? Family)> LastFacets(SqliteConnection connection, DateOnly day, Facets.SoundSpace space, bool again = false) => connection.Query(
         """
         SELECT slot, facet_model, facet_f16, family FROM generated_issue i WHERE generator = @list AND slot > 0 AND facet_f16 IS NOT NULL AND issue_date >= @since
-            AND issue_date = (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND issue_date < @day)
+            AND issue_date = (SELECT max(issue_date) FROM generated_issue WHERE generator = @list AND slot = i.slot AND (issue_date < @day OR @again AND issue_date = @day))
         """,
         r => (Slot: r.GetInt32(0), Center: space.Adopt(r.GetStringOrNull(1), Analysis.Sound.SoundMath.Unpack((byte[])r[2])), Family: GenreFamilies.Parse(r.GetStringOrNull(3))),
-        ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day)), ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))))
+        ("@list", RecommendationSurfaces.Mix), ("@day", EditionSchedule.Format(day)), ("@since", EditionSchedule.Format(day.AddDays(-EditionStore.KeptSlotDays))), ("@again", again))
         .Where(r => r.Center is not null).ToDictionary(r => r.Slot, r => (r.Center!, r.Family));
 
     // Heard is heard, also in a session that is not counted: what the owner knows is no discovery. How often it sounded is learned only

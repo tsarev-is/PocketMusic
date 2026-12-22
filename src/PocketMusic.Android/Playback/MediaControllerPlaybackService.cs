@@ -198,6 +198,7 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
             args.PutInt("index", state.StartIndex);
             args.PutBoolean("shuffle", state.Shuffle);
             args.PutLong("positionMs", state.StartPositionMs);
+            args.PutBoolean("asWhole", state.AsWhole);
             args.PutString("originSurface", state.OriginSurface);
             if (state.SourceIndices is { } sourceIndices)
             {

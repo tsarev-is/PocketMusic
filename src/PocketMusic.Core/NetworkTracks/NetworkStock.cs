@@ -393,7 +393,7 @@ public sealed class NetworkStock
     private static IReadOnlyList<(string Id, long DurationMs)> Lengths(SqliteConnection connection, IEnumerable<string> ids, string day) => ids.SelectMany(id => connection.Query(
         $"SELECT n.id, n.duration_ms FROM network_track n {NetworkTrackTable.ArtistJoin} WHERE n.id = @id AND {Available}", r => (r.GetString(0), r.GetInt64(1)), ("@id", id), ("@day", day))).ToArray();
 
-    private const string Available = $"n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never} AND NOT (n.failed_day IS @day AND n.failures >= 2)";
+    private const string Available = $"n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never} AND NOT {NetworkTrackTable.Disliked} AND NOT (n.failed_day IS @day AND n.failures >= 2)";
 
     // The search has its own budget and conditions; however it ends, the streams of what is known already are received.
     private async Task FindNewAsync(CancellationToken token)

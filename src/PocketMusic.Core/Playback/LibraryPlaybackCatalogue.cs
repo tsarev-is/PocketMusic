@@ -24,6 +24,9 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
         WHERE t.state <> 'active' OR t.hidden_at IS NOT NULL OR r.hidden_at IS NOT NULL
         """, reader => reader.GetInt64(0)).ToHashSet());
 
+    public IReadOnlySet<long> DislikedTracks() => Read(connection => MigrationRunner.GetVersion(connection) < Recommendations.Control.Dislikes.Version
+        ? [] : Recommendations.Control.Dislikes.Tracks(connection).Keys.ToHashSet());
+
     public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds)
     {
         if (trackIds.Count == 0)

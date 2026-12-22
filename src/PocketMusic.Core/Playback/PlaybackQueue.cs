@@ -77,7 +77,43 @@ public sealed record PlaybackQueue
     /// <summary>
     /// Whether «следующий» has somewhere to go: an entry after the current one, the start of a repeated queue, or a radio that brings more.
     /// </summary>
-    public bool CanSkipNext => Current is null || NextIndices(automatic: false).Any() || Recommendations.Endless.RadioSeed.Of(Source) is not null;
+    public bool CanSkipNext => CanSkipPast(ImmutableHashSet<long>.Empty);
+
+    internal bool CanSkipPast(IReadOnlySet<long> passedOver) => Current is null || NextIndices(automatic: false).Any(index => !passedOver.Contains(Entries[index].EntryId)) ||
+        Recommendations.Endless.RadioSeed.Of(Source) is not null;
+
+    /// <summary>
+    /// Whether the app chose this entry itself: for a radio, for «Автопродолжение», or for one of its lists. A drag to another part of the
+    /// queue does not change it, so the origin of the entry decides and not its part.
+    /// </summary>
+    internal bool IsOffer(QueueEntry entry)
+    {
+        var origin = entry.EffectiveOrigin;
+        // A list of the app keeps its edition wherever it was started: also as a playlist of the library. «Умное перемешивание» gives its list
+        // to the whole album, and the tracks that were there before it have no row in the list.
+        return origin.ListId is not null && origin.ListRow is not -1 || Recommendations.RecommendationSurfaces.IsAutomatic(origin.SurfaceType) || Recommendations.Editions.EditionCatalog.ParseIssueId(origin.SurfaceId) is not null ||
+            origin.SurfaceId is { } list && list == Source?.Id && Recommendations.RecommendationSurfaces.IsAutomatic(Source.Type);
+    }
+
+    /// <summary>
+    /// The entries the queue does not come to by itself: what the app chose and the owner answered with «Меньше такого». Only a press on
+    /// its row plays such a track, once; an album, a playlist of the owner and what was added by hand play as they are.
+    /// </summary>
+    /// <param name="disliked">
+    /// Reads the disliked tracks; asked only when the app chose something in the queue.
+    /// </param>
+    /// <returns>
+    /// The IDs of the entries.
+    /// </returns>
+    internal ImmutableHashSet<long> PassedOver(Func<IReadOnlySet<long>> disliked)
+    {
+        var offers = Entries.Where(IsOffer).ToArray();
+        if (offers.Length == 0)
+            return [];
+        var tracks = disliked();
+        return [.. offers.Where(entry => tracks.Contains(entry.TrackId)).Select(entry => entry.EntryId)];
+    }
+
     internal bool RepeatsSingleEntry => Repeat == RepeatMode.All && Entries.Length == 1;
     /// <summary>
     /// Indicates that the queue has a current entry to include in a playlist.
@@ -315,9 +351,6 @@ public sealed record PlaybackQueue
     }
 
     /// <summary>
-    /// Gets how many upcoming entries stand before the section «Автопродолжение».
-    /// </summary>
-    /// <summary>
     /// A number that changes with everything the next tracks depend on: what plays, what stands after it and how the queue goes on.
     /// </summary>
     public long Revision
@@ -340,6 +373,9 @@ public sealed record PlaybackQueue
         }
     }
 
+    /// <summary>
+    /// Gets how many upcoming entries stand before the section «Автопродолжение».
+    /// </summary>
     internal int OwnUpcoming => Upcoming.TakeWhile(entry => entry.Part != QueuePart.Autoplay).Count();
 
     /// <summary>

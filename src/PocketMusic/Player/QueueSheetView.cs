@@ -441,6 +441,7 @@ public sealed class QueueSheetView : ItemsControl
             };
             face.Place(cover, 0);
             face.Place(labels, 1);
+            if (row.IsPassedOver) face.Opacity = .5;
             if (row.IsNetwork)
             {
                 // The mark stands in the middle of the row, as the time of a track does, not beside the first of its lines.

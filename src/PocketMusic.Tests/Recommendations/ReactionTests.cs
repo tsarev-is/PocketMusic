@@ -54,6 +54,115 @@ public sealed class ReactionTests
     }
 
     [Test]
+    public async Task ADislikeHoldsUntilAHeartTheOtherThumbOrAResetAndTheThumbShowsTheSame()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.TrackAsync("Track", "Band");
+        var copy = await rig.TrackAsync("Track", "Band");
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET recording_id = (SELECT recording_id FROM track WHERE id = @track) WHERE id = @copy", ("@track", track), ("@copy", copy)));
+        async Task<(long[] Tracks, bool Thumb)> StateAsync() =>
+            ([.. rig.Library.Read(Dislikes.Tracks).Keys.Order()], (await rig.Reactions.GivenAsync(track))?.Reaction == TasteReaction.LessLike);
+        async Task HoldsAsync(bool holds, string why)
+        {
+            var (tracks, thumb) = await StateAsync();
+            Assert.That(tracks, Is.EqualTo(holds ? new[] { track, copy } : []), why);
+            Assert.That(thumb, Is.EqualTo(holds), why + ": the thumb");
+            rig.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        await HoldsAsync(false, "nothing was said");
+        await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "mix");
+        await HoldsAsync(true, "every copy of the recording");
+
+        await rig.LikeAsync(track);
+        await HoldsAsync(false, "a heart after it");
+        await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "mix");
+        await HoldsAsync(true, "a new answer after the heart, not the old one taken back");
+
+        await rig.Reactions.ToggleAsync(track, TasteReaction.MoreLike, "mix");
+        await HoldsAsync(false, "the other thumb");
+        await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "mix");
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        await rig.Affinities.ResetAsync();
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        await HoldsAsync(false, "the reset");
+        await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "mix");
+        await HoldsAsync(true, "an answer after the reset");
+    }
+
+    [Test]
+    public async Task TheCopiesOfARecordingShareOneAnswer()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.TrackAsync("Track", "Band");
+        var copy = await rig.TrackAsync("Track", "Band", recording: rig.Recording(track));
+        await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "mix");
+        Assert.That((await rig.Reactions.GivenAsync(copy))?.Reaction, Is.EqualTo(TasteReaction.LessLike));
+
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        await rig.Reactions.ReactAsync(copy, TasteReaction.MoreLike, "mix");
+        Assert.That(rig.Library.Read(Dislikes.Tracks), Is.Empty, "the other answer about a copy takes it back");
+
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        await rig.Reactions.ToggleAsync(copy, TasteReaction.LessLike, "mix");
+        await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "mix");
+        Assert.That(rig.Library.Read(Dislikes.Tracks), Is.Empty, "the same answer about the other copy too");
+    }
+
+    [Test]
+    public async Task TheAnswerStaysWithTheRecordingWhenTheCopyItWasGivenToBecomesAnother()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.TrackAsync("Track", "Band");
+        var copy = await rig.TrackAsync("Track", "Band", recording: rig.Recording(track));
+        var other = await rig.TrackAsync("Other", "Band");
+        await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "mix");
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET recording_id = @new WHERE id = @track", ("@new", rig.Recording(other)), ("@track", track)));
+
+        Assert.That(rig.Library.Read(Dislikes.Tracks).Keys, Is.EqualTo(new[] { copy }));
+        Assert.That((await rig.Reactions.GivenAsync(copy))?.Reaction, Is.EqualTo(TasteReaction.LessLike), "the thumb shows what holds");
+        Assert.That(await rig.Reactions.GivenAsync(track), Is.Null);
+
+        await rig.Reactions.ToggleAsync(copy, TasteReaction.LessLike, "mix");
+        Assert.That(rig.Library.Count("SELECT count(*) FROM taste_signal"), Is.Zero, "and takes it back as a whole");
+    }
+
+    [Test]
+    public async Task ADislikeOfANetworkTrackThatWasTakenBackNoLongerKeepsItOutOfTheStock()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.NetworkTrackAsync("Track", "Band");
+        long Refused() => rig.Library.Count($"SELECT count(*) FROM network_track n WHERE {Core.NetworkTracks.NetworkTrackTable.Disliked}");
+        await rig.Reactions.ToggleAsync(track, TasteReaction.LessLike, "mix");
+        Assert.That(Refused(), Is.EqualTo(1));
+
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        await rig.Affinities.ResetAsync();
+        Assert.That(Refused(), Is.Zero);
+    }
+
+    [Test]
+    public async Task AHeartAndTheResetTellThatTheAnswersChanged()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var hearts = new MemoryFavorites();
+        var reactions = new TasteReactions(rig.Library.Writer, rig.Library.Time, hearts);
+        var (answers, changed) = (0, 0);
+        reactions.AnswersChanged += () => answers++;
+        reactions.Changed += () => changed++;
+
+        await hearts.AddAsync(1, "mix");
+        Assert.That((answers, changed), Is.EqualTo((1, 0)));
+        await new TasteReset(rig.Affinities, rig.Graph, reactions: reactions).ResetAsync();
+        Assert.That((answers, changed), Is.EqualTo((2, 1)));
+
+        // What follows from the reset fails, and the answers are forgotten all the same.
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("CREATE TRIGGER broken BEFORE DELETE ON graph_stale BEGIN SELECT raise(ABORT, 'broken'); END"));
+        Assert.That(async () => await new TasteReset(rig.Affinities, rig.Graph, reactions: reactions).ResetAsync(), Throws.Exception);
+        Assert.That((answers, changed), Is.EqualTo((3, 2)));
+    }
+
+    [Test]
     public async Task LessLikeThisLowersTheTrackMostAndUndoBringsEverythingBack()
     {
         await using var rig = await TasteRig.CreateAsync();

@@ -10,6 +10,9 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 - While there are no mixes, “Mixes” says exactly what a mix needs.
 - Connections to YouTube and SoundCloud now work on more networks.
+- “Mixes” no longer take turns between two sets of the same tracks: a track that was in the mixes of the last days steps back for a while, also when you did not play it, and other tracks of the same taste take its place. Each day a mix begins with another track, and its card names the artists it has most of that day.
+- “Make mixes” in “Background processes”, started by hand, brings mixes with other tracks than the ones on the screen, and pressed again, others still. Before, it compared them with the mixes of the day before and brought nearly the same ones.
+- A track you answered with “Less like this” is no longer played by itself in a mix, the radio or another list the app made: it stays in the list in grey, marked “Disliked”, and is skipped, also when the mix is played again. A tap on its row plays it. It is not put into new mixes and is not suggested again, until you take the answer back in its menu, press the heart or choose “More like this”.
 
 ## [0.20.0] - 2026-12-17
 

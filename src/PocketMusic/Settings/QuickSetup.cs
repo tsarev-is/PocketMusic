@@ -23,8 +23,12 @@ public sealed record QuickSetupRef : NavRef;
 /// «Быстрая настройка»: the few settings worth a choice at the start. It opens by itself once after the first run; who had the app before gets a
 /// card on «Главная», until the page was opened or the card was put away.
 /// </summary>
-/// <param name="settings">Keeps that it was offered.</param>
-/// <param name="navigator">Opens the page.</param>
+/// <param name="settings">
+/// Keeps that it was offered.
+/// </param>
+/// <param name="navigator">
+/// Opens the page.
+/// </param>
 public sealed class QuickSetupViewModel(IAppSettings settings, INavigator navigator)
 {
     /// <summary>

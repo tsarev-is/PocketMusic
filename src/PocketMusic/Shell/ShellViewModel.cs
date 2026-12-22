@@ -95,7 +95,9 @@ public sealed partial class ShellViewModel : ObservableObject, INavigationHost, 
     /// <param name="downloads">
     /// «Загрузки»: what waits for the owner is marked on «Библиотека» before the page was ever opened.
     /// </param>
-    /// <param name="setup">«Быстрая настройка», opened after the first run.</param>
+    /// <param name="setup">
+    /// «Быстрая настройка», opened after the first run.
+    /// </param>
     public ShellViewModel(
         TabRootRegistry roots,
         ShellNavigator navigator,

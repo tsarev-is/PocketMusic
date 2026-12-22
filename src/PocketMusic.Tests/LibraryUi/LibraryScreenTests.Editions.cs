@@ -14,7 +14,9 @@ using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Evaluation;
@@ -85,6 +87,7 @@ public sealed partial class LibraryScreenTests
                 new(library.Writer, services, library.Time), services, [], new FakeNetwork(), library.Time, NullLogger<DiscoveryShelf>.Instance);
             collection.AddSingleton<BackgroundCache>().AddSingleton(typeof(ILogger<>), typeof(NullLogger<>)).AddSingleton(store).AddSingleton(shelf).AddSingleton(services).AddSingleton(library.Events)
                 .AddSingleton<TimeProvider>(library.Time).AddSingleton<INavigator>(shell.Navigator).AddSingleton<IHealthNavigation>(find).AddSingleton(actions.Radio!)
+                .AddSingleton(shell.Session).AddSingleton(shell.Recommendations!.Reactions)
                 .AddSingleton(new OfferActions(offers, shell.Snackbars, shell.Navigator, NullLogger<OfferActions>.Instance));
         });
         EditionPages.Register(h.Navigator.Pages, services!);
@@ -391,6 +394,65 @@ public sealed partial class LibraryScreenTests
         h.Click(Button(page, "Играть"));
         ShellHarness.PumpUntil(() => h.Playback.LastContext is not null);
         Assert.That(h.Playback.LastContext!.TrackIds, Is.EqualTo(new long[] { 1, 3 }));
+    }
+
+    [AvaloniaTest]
+    public async Task ADislikedTrackIsGreyInTheEditionAndOnlyItsOwnRowPlaysIt()
+    {
+        await using var h = StartEditions();
+        await PublishAsync(EditionCatalog.OnRepeat, Day(1), 1, 2, 3);
+        await h.Recommendations!.Reactions.ReactAsync(2, TasteReaction.LessLike, "mix");
+        h.Playback.Catalogue.Disliked.Add(2);
+
+        // The rows learn from the services of the app what plays.
+        var original = App.Services;
+        App.Services = services!;
+        try
+        {
+            await ShowAsync();
+        }
+        finally
+        {
+            App.Services = original;
+        }
+
+        async Task ShowAsync()
+        {
+            var page = Open(h, new EditionRef(EditionCatalog.OnRepeat.Generator));
+            TrackRow Row(int number) => page.GetVisualDescendants().OfType<TrackRow>().Single(r => r.Model.Title == $"Song 00000{number}");
+            Assert.That((Row(2).Opacity, Row(1).Opacity), Is.EqualTo((0.5, 1.0)));
+            Assert.That(Row(2).Model.Subtitle, Does.StartWith("Не нравится · "));
+            Assert.That(Row(2).Model.Speech, Does.Contain("не нравится, пропускается"));
+
+            h.Click(Button(page, "Играть"));
+            ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1);
+            _ = h.Playback.Next();
+            ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 3);
+
+            h.Click(Find<ItemSurface>(Row(2), _ => true)!);
+            ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 2);
+            ShellHarness.PumpUntil(() => Row(2).Opacity == 1);
+            Assert.That((h.Session.Current?.TrackId, Row(2).State, Row(2).Opacity), Is.EqualTo((2L, TrackState.Playing, 1.0)), "the track that plays is no grey one");
+
+            // The menu of the row takes the answer back, and the page follows.
+            await h.Recommendations.ReactAsync(2, TasteReaction.LessLike, "mix");
+            ShellHarness.PumpUntil(() => Row(2).Model.Disliked is null);
+            Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Возвращено"));
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AnEditionOfNothingButDislikedTracksOffersNeitherPlayNorSave()
+    {
+        await using var h = StartEditions();
+        await PublishAsync(EditionCatalog.OnRepeat, Day(1), 1, 2);
+        await h.Recommendations!.Reactions.ReactAsync(1, TasteReaction.LessLike, "mix");
+        var page = Open(h, new EditionRef(EditionCatalog.OnRepeat.Generator));
+        Assert.That((Button(page, "Играть").IsEffectivelyEnabled, Find<Button>(page, b => b.Name == "EditionSave")!.IsEnabled), Is.EqualTo((true, true)));
+
+        await h.Recommendations.Reactions.ReactAsync(2, TasteReaction.LessLike, "mix");
+        ShellHarness.PumpUntil(() => !Find<Button>(page, b => b.Name == "EditionSave")!.IsEnabled);
+        Assert.That((Button(page, "Играть").IsEffectivelyEnabled, Find<Button>(page, b => b.Name == "EditionSave")!.IsEnabled), Is.EqualTo((false, false)));
     }
 
     [AvaloniaTest]

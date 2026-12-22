@@ -15,6 +15,16 @@ public sealed record PlaybackState(
         new(LoudnessBasis.NoData), new(OutputKind.Speaker), null);
 
     /// <summary>
+    /// The entries the queue passes over: the app had chosen them, and the owner answered with «Меньше такого». A press on one plays it.
+    /// </summary>
+    public ImmutableHashSet<long> PassedOver { get; init; } = [];
+
+    /// <summary>
+    /// Whether «следующий» has somewhere to go in the queue (<see cref="PlaybackQueue.CanSkipNext"/>) past the entries it passes over.
+    /// </summary>
+    public bool CanSkipNext => Queue.CanSkipPast(PassedOver);
+
+    /// <summary>
     /// The preview that plays in place of the queue, or <see langword="null"/>. While it is set, <see cref="Queue"/> is the queue to restore.
     /// </summary>
     public PreviewInfo? Preview { get; init; }

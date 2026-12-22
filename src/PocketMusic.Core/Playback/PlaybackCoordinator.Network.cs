@@ -51,6 +51,11 @@ public sealed partial class PlaybackCoordinator
 
     // A radio whose next tracks cannot play any more plays on as soon as its next tracks are chosen anew.
     private bool _waitsForRefill;
+    private long? _waitsSince;
+
+    // How long the music waits for a next track after the owner has disliked the last one of the queue.
+    private static readonly TimeSpan ReactionPatience = TimeSpan.FromSeconds(15);
+
     private Journal.JournalTransitionIntent _waitIntent;
 
     /// <summary>
@@ -107,9 +112,20 @@ public sealed partial class PlaybackCoordinator
     public void OnNetworkTrackAdopted(long from, long to)
     {
         OnMediaTransition();
+        // «Меньше такого» about it goes over to the track of the library, and to its copies in the queue.
+        var answered = ReadDislikes();
         var changed = _queue.Entries.Where(entry => entry.TrackId == from).Select(entry => entry.EntryId).ToHashSet();
         if (changed.Count == 0)
+        {
+            if (answered)
+            {
+                RefreshWindow();
+                Publish();
+            }
+
             return;
+        }
+
         _tracks.Remove(from);
         _tracks.Remove(to);
         _fileAvailability.Remove(to);
@@ -122,18 +138,45 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
-    /// Reads the network tracks of the queue again after the owner answered about one («Никогда», or its undo). The one that plays goes on.
+    /// Reads the answers of the owner about the tracks of the queue again («Меньше такого», «Никогда» about a network track, or their undo).
+    /// The one that plays goes on.
     /// </summary>
-    public void OnNetworkTracksAnswered()
+    public void OnTracksAnswered()
     {
         OnMediaTransition();
-        if (!_queue.Entries.Any(entry => entry.IsNetwork))
+        var changed = ReadDislikes();
+        var network = _queue.Entries.Any(entry => entry.IsNetwork);
+        if (network)
+        {
+            foreach (var id in _queue.Entries.Where(entry => entry.IsNetwork).Select(entry => entry.TrackId).Distinct())
+                _tracks.Remove(id);
+            ClearNetworkIssues();
+        }
+
+        if (!network && !changed)
             return;
-        foreach (var id in _queue.Entries.Where(entry => entry.IsNetwork).Select(entry => entry.TrackId).Distinct())
-            _tracks.Remove(id);
-        ClearNetworkIssues();
         RefreshWindow();
         Publish();
+    }
+
+    /// <summary>
+    /// Reads «Меньше такого» again after something else has taken an answer back: a ♥ does.
+    /// </summary>
+    public void OnDislikesChanged()
+    {
+        OnMediaTransition();
+        if (!ReadDislikes())
+            return;
+        RefreshWindow();
+        Publish();
+    }
+
+    // Whether the queue passes over other entries than before. One without anything the app chose does not ask.
+    private bool ReadDislikes()
+    {
+        var before = PassedOver();
+        _dislikedTracks = null;
+        return !ReferenceEquals(before, PassedOver());
     }
 
     // The stream that should sound now: the stable ID of the network track that plays or the reference of the preview, with the key of its
@@ -298,20 +341,53 @@ public sealed partial class PlaybackCoordinator
             !_queue.Upcoming.Append(_queue.Current!).Any(entry => _issues.GetValueOrDefault(entry.EntryId, PlaybackIssue.FileMissing) == PlaybackIssue.NetworkUnavailable))
             return false;
 
-        _waitsForRefill = play;
-        _waitIntent = intent;
+        // «Следующий» during the wait after an answer changes nothing in it: the player is paused then, but the music is to go on.
+        if (_waitsSince is null)
+            (_waitsForRefill, _waitIntent) = (play, intent);
         _player.Pause();
         _position = 0;
-        if (play)
+        if (_waitsForRefill)
             NoticeOffline();
         return true;
     }
 
+    // The disliked track was the last one the queue had. The music goes on when a track comes soon; one that comes later starts nothing by itself.
+    private bool WaitForRefillAfterReaction()
+    {
+        _waitsForRefill = !_queue.StopAfterCurrent &&
+            (Recommendations.Endless.RadioSeed.Of(_queue.Source) is not null || _queue.Autoplay && _queue.Repeat == RepeatMode.Off);
+        _waitIntent = Journal.JournalTransitionIntent.Reaction;
+        _waitsSince = _waitsForRefill ? _clock.GetTimestamp() : null;
+        return _waitsForRefill;
+    }
+
+    // No track came in time: the music has stopped by itself, as at the end of a queue.
+    private void TickRefill()
+    {
+        if (_waitsSince is not { } since || _clock.GetElapsedTime(since) <= ReactionPatience)
+            return;
+        (_waitsForRefill, _waitsSince) = (false, null);
+        _journal?.Stopped();
+        UpdateTimer(trackEnded: true);
+    }
+
+    // A preview, a station or an episode begins. The queue comes back paused, so a track that was awaited after an answer starts nothing any
+    // more, and the end of the wait has nothing to say about what plays now.
+    private void LeaveRefillWait(long positionMs)
+    {
+        if (_waitsSince is not null)
+            _journal?.Stopped(Journal.StopReason.Stop, positionMs);
+        (_waitsForRefill, _waitsSince) = (false, null);
+    }
+
     private void GoOnAfterRefill()
     {
-        if (!_waitsForRefill || !_queue.NextIndices(automatic: false, wrap: false).Any(index => Resolve(_queue.Entries[index]) is not null))
+        TickRefill();
+        // A sleep timer that has run out since the last tick ends the wait as well.
+        UpdateTimer();
+        if (!_waitsForRefill || !_queue.NextIndices(automatic: false, wrap: false).Any(index => CanFollow(_queue.Entries[index])))
             return;
-        _waitsForRefill = false;
+        (_waitsForRefill, _waitsSince) = (false, null);
         Advance(automatic: false, play: true, intent: _waitIntent);
     }
 }

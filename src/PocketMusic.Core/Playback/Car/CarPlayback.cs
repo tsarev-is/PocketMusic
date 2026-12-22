@@ -105,7 +105,24 @@ public sealed class CarPlayback(CarCatalogue catalogue, IPlaybackCatalogue files
     {
         var request = !string.IsNullOrEmpty(mediaId) ? await ResolveAsync(mediaId, cancellationToken).ConfigureAwait(false)
             : string.IsNullOrWhiteSpace(query) ? Unavailable : await ResolveQueryAsync(query, () => Task.FromResult(false), cancellationToken).ConfigureAwait(false);
-        return request.Queue is not { } queue ? [] : CarMediaId.Parse(mediaId)?.Action == CarAction.Track ? [queue.TrackIds[queue.StartIndex]] : queue.TrackIds;
+        if (request.Queue is not { } queue)
+        {
+            return [];
+        }
+
+        if (CarMediaId.Parse(mediaId)?.Action == CarAction.Track)
+        {
+            return [queue.TrackIds[queue.StartIndex]];
+        }
+
+        if (!RecommendationSurfaces.IsAutomatic(queue.Source.Type))
+        {
+            return queue.TrackIds;
+        }
+
+        // What the app chose comes without the tracks the owner disliked; one of them alone was pressed.
+        var disliked = files.DislikedTracks();
+        return [.. queue.TrackIds.Where(id => !disliked.Contains(id))];
     }
 
     /// <summary>
@@ -196,14 +213,16 @@ public sealed class CarPlayback(CarCatalogue catalogue, IPlaybackCatalogue files
     }
 
     // The library may know a file that is gone from the folder. Starting such a queue would stop the music and lose the queue before it, so
-    // the files are looked for first, as far as the player itself would go: from the first track on, or anywhere in a shuffled list.
+    // the files are looked for first, as far as the player itself would go: from the first track on, or anywhere in a shuffled list. A list
+    // the app made does not begin with a track the owner disliked, unless that row was touched.
     private bool CanPlay(QueueContext queue, CancellationToken cancellationToken)
     {
+        IReadOnlySet<long> disliked = (queue.AsWhole || queue.Shuffle) && RecommendationSurfaces.IsAutomatic(queue.Source.Type) ? files.DislikedTracks() : new HashSet<long>();
         foreach (var chunk in queue.TrackIds.Skip(queue.Shuffle ? 0 : queue.StartIndex).Chunk(100))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var tracks = files.GetTracks(chunk);
-            if (chunk.Any(id => tracks.GetValueOrDefault(id) is { } track && (track.NetworkId is not null ? catalogue.CanStream : track.Path is { } path && files.FileExists(path))))
+            if (chunk.Any(id => !disliked.Contains(id) && tracks.GetValueOrDefault(id) is { } track && (track.NetworkId is not null ? catalogue.CanStream : track.Path is { } path && files.FileExists(path))))
             {
                 return true;
             }
@@ -228,8 +247,8 @@ public sealed class CarPlayback(CarCatalogue catalogue, IPlaybackCatalogue files
         // The surface of a generated list is the one its page on the phone records.
         var shuffle = id.Action == CarAction.Shuffle;
         var queue = new QueueContext(list.Source, list.TrackIds, start, shuffle, OriginSurface: list.IsEdition ? PlaybackSurfaces.Playlist : null,
-            Order: shuffle ? QueueOrder.Owner : QueueOrder.AsListed);
-        return list.IsEdition && CarMediaId.Number(list.Source.Id ?? string.Empty) is { } playlist &&
+            Order: shuffle ? QueueOrder.Owner : QueueOrder.AsListed) { AsWhole = id.Action != CarAction.Track };
+        return list.PlaylistId is { } playlist &&
             await exposures.EditionAsync(playlist, list.TrackIds, cancellationToken).ConfigureAwait(false) is { } places
             ? queue with { ListId = places.ListId, ListRows = places.Rows } : queue;
     }

@@ -16,6 +16,7 @@ public sealed partial class NowPlayingViewModel
 {
     private (long Entry, long Track)? _whyEntry;
     private bool _reacting;
+    private int _reactionRead;
     private string _whySurface = PlaybackSurfaces.NowPlaying;
 
     /// <summary>
@@ -57,7 +58,7 @@ public sealed partial class NowPlayingViewModel
         });
     }
 
-    private void OnReactionsChanged() => ReadReaction();
+    private void OnReactionsChanged() => UiThread.Run(ReadReaction);
 
     private void ReadReaction()
     {
@@ -66,12 +67,14 @@ public sealed partial class NowPlayingViewModel
             return;
         }
 
+        // Two answers can follow each other faster than they are read: the reading that began last knows both.
+        var read = ++_reactionRead;
         recommendations.Run(async () =>
         {
             var given = await recommendations.Reactions.GivenAsync(key.Track);
             UiThread.Run(() =>
             {
-                if (_whyEntry == key)
+                if (_whyEntry == key && _reactionRead == read)
                 {
                     Reaction = given?.Reaction;
                 }

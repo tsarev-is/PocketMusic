@@ -104,8 +104,12 @@ internal sealed class SoulseekSignInForm : StackPanel
     /// <summary>
     /// Creates the form.
     /// </summary>
-    /// <param name="model">The Soulseek settings.</param>
-    /// <param name="takesFocus">Whether the keyboard opens with the page.</param>
+    /// <param name="model">
+    /// The Soulseek settings.
+    /// </param>
+    /// <param name="takesFocus">
+    /// Whether the keyboard opens with the page.
+    /// </param>
     internal SoulseekSignInForm(SoulseekSettingsViewModel model, bool takesFocus)
     {
         _model = model;

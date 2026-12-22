@@ -53,6 +53,11 @@ internal sealed record CarTrackList(QueueSource Source, IReadOnlyList<long> Trac
     internal IReadOnlyList<long>? Entries { get; init; }
 
     /// <summary>
+    /// The playlist that holds the tracks of an edition, while there is one.
+    /// </summary>
+    internal long? PlaylistId { get; init; }
+
+    /// <summary>
     /// Finds a touched row. An entry that is gone falls back to the first place of its track.
     /// </summary>
     /// <returns>
@@ -263,8 +268,7 @@ public sealed class CarCatalogue
             }
 
             var rows = edition.Rows.Where(r => r is { Playable: true, TrackId: not null }).Select(r => r.TrackId!.Value).ToArray();
-            return new CarTrackList(EditionCatalog.Source(edition) with { Id = edition.PlaylistId?.ToString(CultureInfo.InvariantCulture) },
-                await ShownAsync(rows, cancellationToken).ConfigureAwait(false), IsEdition: true);
+            return new CarTrackList(EditionCatalog.Source(edition), await ShownAsync(rows, cancellationToken).ConfigureAwait(false), IsEdition: true) { PlaylistId = edition.PlaylistId };
         }
 
         if (folder.Place == CarPlace.Search)

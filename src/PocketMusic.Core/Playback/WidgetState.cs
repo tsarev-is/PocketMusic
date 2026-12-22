@@ -100,6 +100,6 @@ public sealed record WidgetState(long? TrackId, string? Title, string? Artist, s
         if (track?.TrackId != entry.TrackId)
             track = null;
         return new(entry.TrackId, track?.Title ?? string.Empty, track?.Artist, track?.ArtworkHash,
-            track?.ReleaseId, state.IsPlaying, liked) { CanSkipNext = state.Queue.CanSkipNext };
+            track?.ReleaseId, state.IsPlaying, liked) { CanSkipNext = state.CanSkipNext };
     }
 }

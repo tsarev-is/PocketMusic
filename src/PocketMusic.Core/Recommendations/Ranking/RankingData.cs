@@ -34,6 +34,9 @@ internal sealed class RankingData
     /// </summary>
     internal IReadOnlyDictionary<long, string> NetworkNodes { get; init; } = new Dictionary<long, string>();
 
+    /// <summary>
+    /// What the app offers nowhere: the targets of «Никогда» and the tracks with «Меньше такого» (<see cref="Control.Dislikes"/>).
+    /// </summary>
     internal required NeverList Never { get; init; }
 
     internal required IReadOnlySet<long> HeardArtists { get; init; }
@@ -144,12 +147,13 @@ internal sealed class RankingData
                 };
             });
         var (network, outside) = ReadNetwork(connection, nowUtc, localOffset, sounds, listens, names);
+        var never = ReadNever(connection);
         return new RankingData
         {
             Pool = pool,
             Network = network,
             NetworkNodes = outside,
-            Never = ReadNever(connection),
+            Never = never with { Recordings = never.Recordings.Union(Control.Dislikes.Recordings(connection)).ToHashSet() },
             HeardArtists = listens.Where(l => l.Value.Heard)
                 .SelectMany(l => links.GetValueOrDefault(l.Key, RecordingLinks.None).Artists).Select(a => a.Artist).ToHashSet(),
             ContextFit = ReadFit(connection, nowUtc, localOffset, reset, route, links),

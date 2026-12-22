@@ -79,8 +79,9 @@ public sealed class RecommendationViewTests
     public async Task TheThumbTakesBackEveryEqualAnswerOfTheMenus()
     {
         await using var h = await RadioAsync();
-        await h.Recommendations!.ReactAsync(1, TasteReaction.MoreLike, "test");
-        await h.Recommendations.ReactAsync(1, TasteReaction.MoreLike, "test");
+        // The menus of the versions before wrote an answer more with every press.
+        await h.Recommendations!.Reactions.ReactAsync(1, TasteReaction.MoreLike, "test");
+        await h.Recommendations.Reactions.ReactAsync(1, TasteReaction.MoreLike, "test");
         ShellHarness.PumpUntil(() => Filled(h, "MoreLikeButton"));
 
         h.Click("MoreLikeButton");
@@ -101,7 +102,12 @@ public sealed class RecommendationViewTests
         Assert.That(h.Library.Count("SELECT count(DISTINCT action_id) FROM taste_signal WHERE kind = 'less_like'"), Is.EqualTo(1));
         Assert.That(Filled(h, "LessLikeButton"), Is.False, "the next track has no answer yet");
 
+        h.Playback.Catalogue.Disliked.Add(1);
+        h.Playback.Engine.OnTracksAnswered();
         _ = h.Playback.Previous();
+        Assert.That(h.Session.Current?.TrackId, Is.EqualTo(2), "nothing leads back to the disliked track");
+
+        _ = h.Playback.JumpTo(h.Session.Queue.Entries[0].EntryId);
         ShellHarness.PumpUntil(() => h.Session.Current?.TrackId == 1 && Filled(h, "LessLikeButton"));
     }
 

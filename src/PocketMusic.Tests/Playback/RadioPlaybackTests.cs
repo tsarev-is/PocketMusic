@@ -697,6 +697,7 @@ public sealed class RadioPlaybackTests
         public bool CanReadFiles => true;
 
         public IReadOnlySet<long> ExcludedTracks() => new HashSet<long>();
+        public IReadOnlySet<long> DislikedTracks() => new HashSet<long>();
 
         public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds) =>
             trackIds.Distinct().ToDictionary(id => id, id => new PlaybackTrack(id, $"Track {id}", id.ToString(), ReleaseId: 1));

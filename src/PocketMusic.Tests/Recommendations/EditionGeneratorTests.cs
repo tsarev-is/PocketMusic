@@ -309,10 +309,31 @@ public sealed class EditionGeneratorTests
         Assert.That(EditionRig.Tracks(edition), Does.Contain(tracks[0]));
 
         await rig.Taste.Reactions.ReactAsync(tracks[0], TasteReaction.LessLike, RecommendationSurfaces.OnRepeat);
-        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(edition.Id)), Does.Contain(tracks[0]), "the edition is frozen");
+        var frozen = (await rig.Store.OpenAsync(edition.Id))!;
+        Assert.That(EditionRig.Tracks(frozen), Is.EqualTo(EditionRig.Tracks(edition)), "the edition is frozen");
+        Assert.That(frozen.Rows.Where(r => r.Disliked).Select(r => r.TrackId), Is.EqualTo(new long?[] { tracks[0] }), "its row says so");
 
         rig.At(3, 2, 12);
         Assert.That(EditionRig.Tracks(await rig.MakeAsync(EditionCatalog.OnRepeat)), Is.Not.Empty.And.None.EqualTo(tracks[0]));
+    }
+
+    [Test]
+    public async Task ATrackDislikedBeforeAnEditionThatIsAlreadyMadeComesOutIsNotInIt()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var tracks = await rig.ArtistAsync("А", 2, listens: 3);
+        tracks.AddRange(await rig.ArtistAsync("Б", 2, listens: 3));
+        rig.At(3, 2, 3, 30);
+        await rig.Service.RunDueAsync(ahead: true);
+        var issue = rig.Taste.Library.Read(c => c.Scalar<long>("SELECT id FROM generated_issue WHERE generator = 'on_repeat' ORDER BY issue_date DESC LIMIT 1"));
+        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(issue)), Does.Contain(tracks[0]), "made ahead");
+
+        var said = await rig.Taste.Reactions.ToggleAsync(tracks[0], TasteReaction.LessLike, RecommendationSurfaces.Mix);
+        rig.At(3, 2, 5);
+        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(issue)), Is.Not.Empty.And.None.EqualTo(tracks[0]));
+
+        await rig.Taste.Reactions.UndoAsync(said!);
+        Assert.That((await rig.Store.OpenAsync(issue))!.Rows, Has.One.Matches<EditionRow>(r => r.TrackId == tracks[0] && !r.Disliked), "taken back");
     }
 
     [Test]
@@ -715,6 +736,38 @@ public sealed class EditionGeneratorTests
             Assert.That(mix.Rows[0].Artist, Is.EqualTo("SCHOKK"), "the artist the collection has most of ranks first");
             Assert.That(mix.Rows.Zip(mix.Rows.Skip(1)), Has.None.Matches<(EditionRow A, EditionRow B)>(p => p.A.Artist == p.B.Artist));
         }
+    }
+
+    [Test]
+    public async Task AMixNobodyPlaysDoesNotTakeTurnsWithTheOneOfTwoDaysBefore()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.WarmUpAsync();
+        for (var i = 0; i < 24; i++)
+        {
+            await rig.ArtistAsync("Рокер " + i, 9, i < 16 ? 1 : 0, "рок");
+        }
+
+        var days = new List<(long[] Tracks, string Card)>();
+        for (var day = 2; day <= 6; day++)
+        {
+            rig.At(3, day, 12);
+            var mix = (await rig.MakeAsync(EditionCatalog.Mix, 1))!;
+            Assert.That(mix.Rows, Has.Count.EqualTo(50));
+            var named = mix.Subtitle!.Split(" · ")[1].Split([", ", " и "], StringSplitOptions.None);
+            Assert.That(named, Has.Length.EqualTo(3).And.SubsetOf(mix.Rows.Select(r => r.Artist)), "the card names artists of the edition itself");
+            days.Add((EditionRig.Tracks(mix), mix.Subtitle));
+        }
+
+        for (var i = 2; i < days.Count; i++)
+        {
+            Assert.That(days[i].Tracks.Intersect(days[i - 1].Tracks).Count(), Is.LessThanOrEqualTo(15));
+            Assert.That(days[i].Tracks.Intersect(days[i - 2].Tracks).Count(), Is.LessThanOrEqualTo(25), "the edition before the last one is not forgotten");
+        }
+
+        Assert.That(days.Select(d => d.Tracks[0]).Distinct().ToArray(), Has.Length.EqualTo(days.Count), "each day begins with another track");
+        Assert.That(days.Zip(days.Skip(1)), Has.None.Matches<((long[], string Card) A, (long[], string Card) B)>(p => p.A.Card == p.B.Card));
+        Assert.That(days.SelectMany(d => d.Tracks).Distinct().Count(), Is.GreaterThan(130), "before, 85 tracks took turns");
     }
 
     [Test]

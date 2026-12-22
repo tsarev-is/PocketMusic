@@ -53,6 +53,20 @@ public sealed class CrossfadeCoordinatorTests
     }
 
     [Test]
+    public async Task AMixCrossfadesPastATrackTheOwnerDislikes()
+    {
+        await using var rig = await Rig.CreateAsync(album: false);
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO taste_signal(action_id,kind,target_type,target_id,created_at_utc,surface,context_track_id)
+            SELECT 'a','less_like','recording',recording_id,1,'x',id FROM track WHERE id=@id;
+            """, ("@id", rig.Tracks[1])));
+        rig.Coordinator.SetCrossfade(6);
+        rig.Coordinator.PlayContext(new(new QueueSource(Core.Recommendations.RecommendationSurfaces.Mix, "issue:1"), rig.Tracks) { AsWhole = true });
+
+        Assert.That(rig.Coordinator.Transition, Is.EqualTo(new TransitionPlan(TransitionStyle.Crossfade, 6_000, rig.Entry(0), rig.Entry(2))));
+    }
+
+    [Test]
     public async Task TheJournalCompletesTheOldTrackAndStartsTheNewOneAtTheOverlap()
     {
         await using var rig = await Rig.CreateAsync(album: false);

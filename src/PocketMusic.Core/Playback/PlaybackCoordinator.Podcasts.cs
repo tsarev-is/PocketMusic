@@ -40,6 +40,7 @@ public sealed partial class PlaybackCoordinator
             OnMediaTransition();
             _position = PositionMs;
             _journal?.Stopped(StopReason.Stop, _position);
+            LeaveRefillWait(_position);
             Save(writeQueue: true);
             _window = PlaybackWindow.Empty;
             _reportedSeeks.Clear();
@@ -204,7 +205,7 @@ public sealed partial class PlaybackCoordinator
         Fire(Podcasts?.SessionAsync(null));
         if (restore)
         {
-            StartCurrent(_position, play: false);
+            BringBackPaused();
             Publish();
         }
     }

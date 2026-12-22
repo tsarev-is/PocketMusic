@@ -30,6 +30,9 @@ public sealed partial class PlaybackCoordinator
     private readonly SemaphoreSlim _measurementRefresh = new(1, 1);
     private readonly Dictionary<long, bool> _fileAvailability = [];
     private IReadOnlySet<long>? _excludedTracks;
+    private IReadOnlySet<long>? _dislikedTracks;
+    private (ImmutableArray<QueueEntry> Entries, QueueSource? Source, IReadOnlySet<long>? Disliked) _passedFor;
+    private ImmutableHashSet<long> _passed = [];
     private readonly HashSet<long> _reported = [];
     private readonly Queue<(long EntryId, long TargetPositionMs)> _reportedSeeks = [];
 
@@ -123,13 +126,15 @@ public sealed partial class PlaybackCoordinator
     /// <summary>
     /// Indicates whether playback, an active timer, or a queue write needs periodic attention.
     /// </summary>
-    public bool NeedsTick => _player.WantsPlayback || _timer.Choice != SleepChoice.Off || _radio?.RetryFrom is not null ||
+    public bool NeedsTick => _player.WantsPlayback || _timer.Choice != SleepChoice.Off || _radio?.RetryFrom is not null || _waitsSince is not null ||
         IsQueueActive && (!_queueCheckpoint.IsCompleted || RetryCheckpoint);
 
     private bool RetryCheckpoint => _queueCheckpoint is { IsCompletedSuccessfully: true, Result: false };
     private bool RetryQueueWrite => _queueWrite is { IsCompletedSuccessfully: true, Result: false };
-    private bool NativeRepeatOne => !_queue.StopAfterCurrent &&
-        (_queue.Repeat == RepeatMode.One || _queue.RepeatsSingleEntry);
+    private bool NativeRepeatOne => !_queue.StopAfterCurrent && (_queue.Repeat == RepeatMode.One || _queue.RepeatsSingleEntry) && !LeavesRepeat;
+
+    // «Повтор трека» does not hold a track the owner disliked: it plays to its end, once.
+    private bool LeavesRepeat => _queue.Current is { } current && PassesOver(current);
 
     /// <summary>
     /// Indicates whether the sleep fade needs a shorter interval.
@@ -157,12 +162,14 @@ public sealed partial class PlaybackCoordinator
             .Remove(ExcludedTracks());
         _position = _queue.Current?.EntryId == snapshot.Queue.Current?.EntryId ? snapshot.PositionMs : 0;
         _ended = snapshot.Ended;
+        if (_queue.Current?.EntryId != snapshot.Queue.Current?.EntryId)
+            LeaveDisliked(ref _ended);
         _allMissing = false;
         _repairBlocked = null;
         _queueHasSounded = false;
         _reportedSeeks.Clear();
         PrimeWindow();
-        var window = _catalogue.CanReadFiles ? PlaybackWindow.Create(_queue, Resolve) : PlaybackWindow.Empty;
+        var window = _catalogue.CanReadFiles ? PlaybackWindow.Create(_queue, Resolve, PassesOver) : PlaybackWindow.Empty;
         if (installWindow)
         {
             _player.Pause();
@@ -199,12 +206,20 @@ public sealed partial class PlaybackCoordinator
         if (_repairBlocked?.EntryId == old.EntryId)
             return PlaybackWindow.Empty;
 
+        if (_ended && PassesOver(old))
+        {
+            // As «Играть» after the end: another track begins, or none.
+            if (PastDisliked(_queue, chosen: false) is not { } next)
+                return PlaybackWindow.Empty;
+            (_queue, old) = (next, next.Current!);
+        }
+
         PrimeWindow();
         if (Resolve(old) is null)
         {
             foreach (var index in _queue.NextIndices(automatic: false))
             {
-                if (Resolve(_queue.Entries[index]) is not null)
+                if (CanFollow(_queue.Entries[index]))
                 {
                     _queue = _queue with { CurrentIndex = index, UserSelectedEntryId = null };
                     _position = 0;
@@ -217,7 +232,7 @@ public sealed partial class PlaybackCoordinator
             _position = 0;
         _ended = false;
         PrimeWindow();
-        _window = PlaybackWindow.Create(_queue, Resolve);
+        _window = PlaybackWindow.Create(_queue, Resolve, PassesOver);
         PlanGains(_window);
         _player.SetRepeatOne(NativeRepeatOne);
         if (!_window.Items.IsEmpty)
@@ -238,21 +253,30 @@ public sealed partial class PlaybackCoordinator
         if (next == _queue)
             return;
 
+        var startsAt = next.CurrentIndex;
+        if (context.Shuffle || context.AsWhole)
+        {
+            // A list of nothing but disliked tracks has nothing to begin with: what plays goes on.
+            if (PastDisliked(next, chosen: !context.Shuffle) is not { } eligible)
+                return;
+            next = eligible;
+        }
+
         var outgoingPos = PositionMs;
         if (_queueHasSounded && !_ended)
-            _resumePoints?.OnSnapshotSaved(new PlaybackSnapshot(_queue, outgoingPos, _ended));
+            _resumePoints?.OnSnapshotSaved(new PlaybackSnapshot(_queue, outgoingPos, _ended), PassedOver());
         if (_journal?.HasOpenEvent == true)
             _journal.Transition(next.Current, JournalTransitionIntent.SeekAway, finalPositionMs: outgoingPos);
 
         _undoable.Clear();
         _moved.Clear();
-        Remember(replace ? UndoRecord.Replace(_queue, outgoingPos, _player.WantsPlayback) : null);
+        Remember(replace ? UndoRecord.Replace(_queue, outgoingPos, _player.WantsPlayback, _ended) : null);
         _issues = _issues.Clear();
         _reported.Clear();
         // «Автопродолжение по умолчанию» belongs to every new queue; its switch to this one.
         _queue = next with { Autoplay = _autoplay?.Invoke() == true };
         _queueHasSounded = false;
-        StartCurrent(Math.Max(0, context.StartPositionMs), play);
+        StartCurrent(next.CurrentIndex == startsAt ? Math.Max(0, context.StartPositionMs) : 0, play);
         Save(writeQueue: true);
         if (replace)
             Notify(PlaybackMessageKind.Replaced, token: _undo?.Token);
@@ -398,11 +422,20 @@ public sealed partial class PlaybackCoordinator
     {
         DropPreview();
         OnMediaTransition();
-        if (_journal?.HasOpenEvent == true)
-            _journal.Stopped(StopReason.Stop, PositionMs);
+        // Also without an open event: the session kept out of the recommendations ends with the queue.
+        _journal?.Stopped(StopReason.Stop, PositionMs);
+        (_waitsForRefill, _waitsSince) = (false, null);
         _undo = null;
         _undoable.Clear();
         Restore(PlaybackSnapshot.Empty);
+        // The next queue may come from another database, whose numbers mean other tracks.
+        _excludedTracks = null;
+        _dislikedTracks = null;
+        _tracks.Clear();
+        _fileAvailability.Clear();
+        _issues = _issues.Clear();
+        _reported.Clear();
+        _onSkip = null;
         Save(writeQueue: true, skipResumePoint: true);
     }
 
@@ -449,13 +482,20 @@ public sealed partial class PlaybackCoordinator
             _undo = null;
         // A track hidden meanwhile does not come back with an edit; one in the trash that still plays goes on.
         _queue = queue.Remove(ExcludedTracks(), keep: old.Current?.EntryId);
+        // The track that takes the place of a removed one is none the owner disliked; the one that played before the edit plays on.
+        var ends = false;
+        if (_queue.Current?.EntryId != old.Current?.EntryId && (undo.Original is null || _queue.Current?.EntryId != queue.Current?.EntryId))
+            LeaveDisliked(ref ends);
+        // A queue that had ended with a disliked track comes back ended: «Играть» does not go on with that track.
+        ends |= undo.Ended && _queue.Current is { } restored && PassesOver(restored);
         if (position.HasValue && _queue.Current?.EntryId != queue.Current?.EntryId)
             position = 0;
         if (position.HasValue || _queue.Current?.EntryId != old.Current?.EntryId)
         {
             if (_queue.Current?.EntryId != old.Current?.EntryId)
-                _journal?.Transition(_queue.Current, JournalTransitionIntent.SeekAway, finalPositionMs: oldPos);
-            StartCurrent(position ?? 0, _queue.Current is not null && (undo.PreviousPlayIntent ?? _player.WantsPlayback));
+                _journal?.Transition(ends ? null : _queue.Current, JournalTransitionIntent.SeekAway, finalPositionMs: oldPos);
+            StartCurrent(position ?? 0, !ends && _queue.Current is not null && (undo.PreviousPlayIntent ?? _player.WantsPlayback));
+            _ended |= ends;
         }
         else
             RefreshWindow();
@@ -524,8 +564,22 @@ public sealed partial class PlaybackCoordinator
         if (!IsQueueActive || _queue.Current?.EntryId != entryId)
             return;
         OnMediaTransition();
-        if (_queue.Current?.EntryId == entryId)
-            Skip(JournalTransitionIntent.Reaction);
+        if (_queue.Current?.EntryId != entryId)
+            return;
+        Skip(JournalTransitionIntent.Reaction);
+
+        // Nothing follows in the queue, or nothing that can play now: the answer ends the music as the last track does. A radio or
+        // «Автопродолжение» may still bring a track.
+        if (_queue.Current?.EntryId != entryId || !IsQueueActive)
+            return;
+        var goesOn = (_waitsForRefill || _player.WantsPlayback) && WaitForRefillAfterReaction();
+        _journal?.Transition(null, JournalTransitionIntent.Reaction, finalPositionMs: PositionMs, goesOn: goesOn);
+        _ended = true;
+        _player.Pause();
+        if (!goesOn)
+            UpdateTimer(trackEnded: true);
+        Save(skipResumePoint: true);
+        Publish();
     }
 
     // A radio has told what follows when its track is skipped at once: the successor is chosen before the player gets it, and what the owner
@@ -572,7 +626,7 @@ public sealed partial class PlaybackCoordinator
             for (var index = _queue.CurrentIndex - 1; index >= 0; index--)
             {
                 var entry = _queue.Entries[index];
-                if (Resolve(entry) is not null)
+                if (CanFollow(entry))
                 {
                     SelectQueueIndex(index, _player.WantsPlayback, userSelected: false, JournalTransitionIntent.SkipPrev);
                     return;
@@ -612,10 +666,11 @@ public sealed partial class PlaybackCoordinator
         {
             var fromPos = PositionMs;
             var entryId = CurrentPlayerItem()?.Entry.EntryId ?? _queue.Current?.EntryId;
-            _ended = false;
+            // The end stays behind a track the owner answered with «Меньше такого»: a seek does not bring it back.
+            _ended = _ended && _queue.Current is { } ended && PassesOver(ended);
             _advanceOnPlay = false;
             _position = Math.Clamp(positionMs, 0, _player.DurationMs ?? long.MaxValue);
-            if (_position == 0 && PlaysReplacedCopy())
+            if (_position == 0 && !_ended && PlaysReplacedCopy())
             {
                 if (entryId is { } restarted)
                     _journal?.Discontinuity(fromPos, 0, DiscontinuityKind.Seek, restarted);
@@ -679,6 +734,14 @@ public sealed partial class PlaybackCoordinator
             return;
         }
 
+        // «Играть» after the end begins the last track again, but not one the owner has just answered with «Меньше такого».
+        if (_ended && PassesOver(_queue.Current))
+        {
+            if (PastDisliked(_queue, chosen: false) is not { } next)
+                return;
+            _queue = next;
+        }
+
         if (_ended || _window.Items.IsEmpty)
             StartCurrent(_ended ? 0 : _position, play: true);
         else
@@ -715,7 +778,7 @@ public sealed partial class PlaybackCoordinator
         }
 
         OnMediaTransition();
-        _waitsForRefill = false;
+        (_waitsForRefill, _waitsSince) = (false, null);
         _focus.Observe(false, false);
         _transientFocusLoss = false;
         var pausedAtPos = PositionMs;
@@ -954,7 +1017,7 @@ public sealed partial class PlaybackCoordinator
             {
                 _journal?.Transition(item.Entry, JournalTransitionIntent.Completed, MediaTransitionReason.Repeat,
                     finalPositionMs: outgoingPositionMs ?? item.Track.DurationMs);
-                _resumePoints?.OnEntryCompleted(_queue, item.Entry);
+                _resumePoints?.OnEntryCompleted(_queue, item.Entry, PassedOver());
                 _queue = _queue with { UserSelectedEntryId = null };
                 _reportedSeeks.Clear();
                 // The player has begun the previous copy again: the new file takes its place from the start.
@@ -976,7 +1039,7 @@ public sealed partial class PlaybackCoordinator
             finalPositionMs: outgoingPositionMs ?? (effectiveMediaReason == MediaTransitionReason.Auto ? oldDuration : null));
 
         if (oldEntry is not null && effectiveMediaReason == MediaTransitionReason.Auto)
-            _resumePoints?.OnEntryCompleted(_queue, oldEntry);
+            _resumePoints?.OnEntryCompleted(_queue, oldEntry, PassedOver());
 
         ReportSkippedUntil(index);
         _queue = _queue with { CurrentIndex = index, StopAfterCurrent = false, UserSelectedEntryId = null };
@@ -1078,8 +1141,8 @@ public sealed partial class PlaybackCoordinator
         if (_timer.Choice != SleepChoice.EndOfTrack)
             return;
         if (_queueHasSounded && _queue.Current is { } completed)
-            _resumePoints?.OnEntryCompleted(_queue, completed);
-        _advanceOnPlay = _queue.NextIndices(automatic: false).Any();
+            _resumePoints?.OnEntryCompleted(_queue, completed, PassedOver());
+        _advanceOnPlay = _queue.NextIndices(automatic: false).Any(index => !PassesOver(_queue.Entries[index]));
         _ended = !_advanceOnPlay;
         UpdateTimer(trackEnded: true);
         Save(skipResumePoint: true);
@@ -1278,9 +1341,13 @@ public sealed partial class PlaybackCoordinator
         if (_episode is not null || _preview is not null || _radio is not null)
         {
             // Something else plays now: the queue comes back at the beginning of the track that takes the place.
-            if (_preview is { } preview)
-                _preview = preview with { PositionMs = 0, Ended = preview.Ended || _queue.EndsWithout(hidden) };
+            var over = _queue.EndsWithout(hidden);
             _queue = _queue.Remove(hidden);
+            LeaveDisliked(ref over);
+            if (_preview is { } preview)
+                _preview = preview with { PositionMs = 0, Ended = preview.Ended || over };
+            else
+                _ended |= over && _queue.Current is not null;
             _position = 0;
             Publish();
             return;
@@ -1290,6 +1357,7 @@ public sealed partial class PlaybackCoordinator
         TakeSkipRefill();
         var ends = _queue.EndsWithout(hidden);
         _queue = _queue.Remove(hidden);
+        LeaveDisliked(ref ends);
         _journal?.Transition(ends ? null : _queue.Current, JournalTransitionIntent.Reaction, finalPositionMs: position);
         _skips++;
         StartCurrent(0, !ends && _player.WantsPlayback);
@@ -1316,6 +1384,7 @@ public sealed partial class PlaybackCoordinator
         _tracks.Clear();
         _fileAvailability.Clear();
         _excludedTracks = null;
+        _dislikedTracks = null;
         _issues = _repairBlocked is { } blocked
             ? ImmutableDictionary<long, PlaybackIssue>.Empty.Add(blocked.EntryId, PlaybackIssue.DecodeFailed)
             : _issues.Clear();
@@ -1326,12 +1395,12 @@ public sealed partial class PlaybackCoordinator
             // A preview will restore the queue itself. A later scan must not pause the music again.
             _pausedForAccess = false;
             if (IsQueueActive)
-                StartCurrent(_position, play: false);
+                BringBackPaused();
         }
         else if (IsQueueActive && !_player.IsPlaying && _window.Items.IsEmpty)
         {
             PrimeWindow();
-            Install(PlaybackWindow.Create(_queue, Resolve), _position, reset: true);
+            Install(PlaybackWindow.Create(_queue, Resolve, PassesOver), _position, reset: true);
         }
         else
         {
@@ -1351,6 +1420,7 @@ public sealed partial class PlaybackCoordinator
 
         TickRadio();
         TickNetwork();
+        TickRefill();
         if (_player.IsPlaying) CheckpointEpisode(false);
         if (_player.IsPlaying && IsQueueActive)
         {
@@ -1414,9 +1484,13 @@ public sealed partial class PlaybackCoordinator
         var oldPos = PositionMs;
         var go = play ?? _player.WantsPlayback;
         PrimeWindow();
-        foreach (var index in _queue.NextIndices(automatic))
+        var leavesRepeat = _queue is { Repeat: RepeatMode.One, StopAfterCurrent: false } && LeavesRepeat;
+        foreach (var index in _queue.NextIndices(automatic && !leavesRepeat))
         {
             var entry = _queue.Entries[index];
+            // An answer leads to another track also when the queue would come back to this one.
+            if (PassesOver(entry) || intent == JournalTransitionIntent.Reaction && index == _queue.CurrentIndex)
+                continue;
             if (Resolve(entry) is null)
             {
                 Report(entry);
@@ -1429,7 +1503,7 @@ public sealed partial class PlaybackCoordinator
                 _journal?.Transition(entry, JournalTransitionIntent.Completed, MediaTransitionReason.Auto,
                     finalPositionMs: oldDuration ?? oldPos);
                 if (oldEntry is not null)
-                    _resumePoints?.OnEntryCompleted(_queue, oldEntry);
+                    _resumePoints?.OnEntryCompleted(_queue, oldEntry, PassedOver());
             }
             else
             {
@@ -1471,7 +1545,7 @@ public sealed partial class PlaybackCoordinator
                 var oldDuration = _tracks.GetValueOrDefault(oldEntry.TrackId)?.DurationMs;
                 _journal?.Transition(null, JournalTransitionIntent.Completed, MediaTransitionReason.Auto,
                     finalPositionMs: oldDuration ?? oldPos);
-                _resumePoints?.OnEntryCompleted(_queue, oldEntry);
+                _resumePoints?.OnEntryCompleted(_queue, oldEntry, PassedOver());
             }
 
             _ended = true;
@@ -1479,6 +1553,14 @@ public sealed partial class PlaybackCoordinator
         }
         Save(skipResumePoint: _ended);
         Publish();
+    }
+
+    // The queue comes back paused after a station, an episode or lost access. One that had ended stays so.
+    private void BringBackPaused()
+    {
+        var ended = _ended;
+        StartCurrent(_position, play: false);
+        _ended |= ended && _queue.Current is not null;
     }
 
     private void StartCurrent(long position, bool play)
@@ -1493,7 +1575,7 @@ public sealed partial class PlaybackCoordinator
         _ended = false;
         _advanceOnPlay = false;
         _allMissing = false;
-        _waitsForRefill = false;
+        (_waitsForRefill, _waitsSince) = (false, null);
         _position = position;
         _reportedSeeks.Clear();
         if (_queue.Current is null || !_catalogue.CanReadFiles)
@@ -1513,7 +1595,7 @@ public sealed partial class PlaybackCoordinator
             foreach (var index in _queue.NextIndices(automatic: false))
             {
                 var entry = _queue.Entries[index];
-                if (entry.EntryId == current.EntryId)
+                if (entry.EntryId == current.EntryId || PassesOver(entry))
                     continue;
                 if (Resolve(entry) is not null)
                 {
@@ -1535,7 +1617,7 @@ public sealed partial class PlaybackCoordinator
             }
         }
 
-        var window = PlaybackWindow.Create(_queue, Resolve);
+        var window = PlaybackWindow.Create(_queue, Resolve, PassesOver);
         Install(window, _position, reset: true);
         if (play)
             _player.Play();
@@ -1569,7 +1651,7 @@ public sealed partial class PlaybackCoordinator
 
             if (firstSoundOfQueue)
             {
-                _resumePoints?.OnSnapshotSaved(new PlaybackSnapshot(_queue, PositionMs, _ended));
+                _resumePoints?.OnSnapshotSaved(new PlaybackSnapshot(_queue, PositionMs, _ended), PassedOver());
             }
         }
         else if (!_player.IsPlaying && _journal is { HasOpenEvent: true, IsOpenEventPaused: false })
@@ -1642,7 +1724,7 @@ public sealed partial class PlaybackCoordinator
 
             if (kept?.Entry.EntryId == entry.EntryId) return kept.Track;
             return Resolve(entry);
-        });
+        }, PassesOver);
     }
 
     /// <summary>
@@ -1752,6 +1834,61 @@ public sealed partial class PlaybackCoordinator
 
     private IReadOnlySet<long> ExcludedTracks() => _excludedTracks ??= _catalogue.ExcludedTracks();
 
+    private IReadOnlySet<long> DislikedTracks() => _dislikedTracks ??= _catalogue.DislikedTracks();
+
+    // Whether the queue does not come to an entry by itself. «Меньше такого» holds wherever the app chose the track: in a mix, in a radio, in
+    // «Автопродолжение». Only a press on its row plays it, once; an album, a playlist of the owner and what was added by hand play as they are.
+    private bool PassesOver(QueueEntry entry) => IsDislikedOffer(_queue, entry);
+
+    private bool IsDislikedOffer(PlaybackQueue queue, QueueEntry entry) => queue.IsOffer(entry) && DislikedTracks().Contains(entry.TrackId);
+
+    private bool CanFollow(QueueEntry entry) => !PassesOver(entry) && Resolve(entry) is not null;
+
+    // The queue at the first track that may play, when the one it stands at was not chosen by a press; null when there is none.
+    private PlaybackQueue? PastDisliked(PlaybackQueue queue, bool chosen, bool wrap = true)
+    {
+        var count = queue.Entries.Length;
+        for (var step = 0; step < (wrap ? count : count - queue.CurrentIndex); step++)
+        {
+            var index = (queue.CurrentIndex + step) % count;
+            if (!IsDislikedOffer(queue, queue.Entries[index]))
+                return step == 0 ? queue : queue.Jump(index, chosen);
+        }
+
+        return null;
+    }
+
+    // Another entry has taken the place of a removed current one: it is none the queue passes over. When only such ones follow, the queue
+    // has ended, at the track before them.
+    private void LeaveDisliked(ref bool ended)
+    {
+        if (ended || _queue.Current is null)
+            return;
+        if (PastDisliked(_queue, chosen: false, wrap: _queue.Repeat == RepeatMode.All) is { } next)
+        {
+            _queue = next;
+            return;
+        }
+
+        ended = true;
+        _queue = _queue.Jump(Math.Max(0, _queue.CurrentIndex - 1));
+    }
+
+    private ImmutableHashSet<long> PassedOver()
+    {
+        // A queue may have thousands of entries, and a step to the next one changes none of them.
+        if (_passedFor.Entries != _queue.Entries || _passedFor.Source != _queue.Source || !ReferenceEquals(_passedFor.Disliked, _dislikedTracks))
+        {
+            var passed = _queue.PassedOver(DislikedTracks);
+            _passedFor = (_queue.Entries, _queue.Source, _dislikedTracks);
+            // The same entries stay the same set: a state that says nothing new is not published.
+            if (!passed.SetEquals(_passed))
+                _passed = passed;
+        }
+
+        return _passed;
+    }
+
     private void PrimeWindow()
     {
         var start = Math.Max(0, _queue.CurrentIndex - PlaybackTuning.WindowBehind - 1);
@@ -1833,11 +1970,18 @@ public sealed partial class PlaybackCoordinator
     private void ReportSkippedUntil(int next)
     {
         for (var index = _queue.CurrentIndex + 1; index < _queue.Entries.Length && index != next; index++)
-            Report(_queue.Entries[index]);
+            ReportSkipped(_queue.Entries[index]);
         if (next < _queue.CurrentIndex && _queue.Repeat == RepeatMode.All)
         {
             for (var index = 0; index < next; index++)
-                Report(_queue.Entries[index]);
+                ReportSkipped(_queue.Entries[index]);
+        }
+
+        // A track the owner disliked is not missed.
+        void ReportSkipped(QueueEntry entry)
+        {
+            if (!PassesOver(entry))
+                Report(entry);
         }
     }
 
@@ -1849,9 +1993,11 @@ public sealed partial class PlaybackCoordinator
         if (update.Expired)
         {
             _journal?.Stopped(StopReason.SleepTimer, PositionMs);
-            // A station that waits for its network or a reconnection is paused too: nothing starts after the timer.
+            // A station that waits for its network or a reconnection is paused too, and a queue no longer waits for a track: nothing starts
+            // after the timer.
             if (_player.WantsPlayback || _radio is { Wanted: true })
                 Pause();
+            (_waitsForRefill, _waitsSince) = (false, null);
             _player.SetPauseAtEnd(false);
         }
         if (_volume != update.Volume)
@@ -1868,7 +2014,7 @@ public sealed partial class PlaybackCoordinator
             return; // the saved queue is the one before the preview or the station
         var snapshot = new PlaybackSnapshot(_queue, PositionMs, _ended);
         if (_queueHasSounded && !skipResumePoint && !_ended)
-            _resumePoints?.OnSnapshotSaved(snapshot);
+            _resumePoints?.OnSnapshotSaved(snapshot, PassedOver());
         var updateQueue = writeQueue || RetryQueueWrite;
         // A saved index is useful only if the queue it refers to was also written.
         var write = SaveCore(() => _store.SaveAsync(snapshot, updateQueue), updateQueue ? null : _queueWrite);
@@ -1912,6 +2058,7 @@ public sealed partial class PlaybackCoordinator
             LyricsOffsetMs = IsQueueActive
                 ? _player.CurrentLyricsOffsetMs ?? CurrentPlayerItem()?.Track.LyricsOffsetMs ?? 0 : 0,
             IsLoading = IsLoading,
+            PassedOver = PassedOver(),
         };
         if (State != state)
         {
@@ -1952,7 +2099,11 @@ public sealed partial class PlaybackCoordinator
     private QueueEntry? LogicalNext()
     {
         foreach (var index in _queue.NextIndices(automatic: false))
-            return _queue.Entries[index];
+        {
+            if (!PassesOver(_queue.Entries[index]))
+                return _queue.Entries[index];
+        }
+
         return null;
     }
 

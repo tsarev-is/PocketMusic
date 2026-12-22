@@ -52,6 +52,7 @@ public sealed partial class PlaybackCoordinator
             var playing = _player.WantsPlayback;
             if (_journal?.HasOpenEvent == true)
                 _journal.Stopped(StopReason.Stop, position);
+            LeaveRefillWait(position);
             _position = position;
             Save(writeQueue: true);
             _preview = new PreviewSession(item, position, playing, _queue, _ended);

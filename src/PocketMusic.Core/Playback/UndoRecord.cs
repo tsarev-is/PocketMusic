@@ -7,6 +7,7 @@ public sealed record UndoRecord
     public Guid Token { get; } = Guid.NewGuid();
     internal bool? PreviousPlayIntent { get; private init; }
     internal PlaybackQueue? Original { get; private init; }
+    internal bool Ended { get; private init; }
     private long PositionMs { get; init; }
     private ImmutableArray<long> Added { get; init; } = [];
     private ImmutableArray<QueueEntry> Removed { get; init; } = [];
@@ -17,8 +18,8 @@ public sealed record UndoRecord
     private bool RestoreStop { get; init; }
     private bool StopAfterCurrent { get; init; }
 
-    public static UndoRecord Replace(PlaybackQueue queue, long positionMs, bool? wantsPlayback = null)
-        => new() { Original = queue, PositionMs = positionMs, PreviousPlayIntent = wantsPlayback };
+    public static UndoRecord Replace(PlaybackQueue queue, long positionMs, bool? wantsPlayback = null, bool ended = false)
+        => new() { Original = queue, PositionMs = positionMs, PreviousPlayIntent = wantsPlayback, Ended = ended };
 
     public static UndoRecord Insert(ImmutableArray<long> added, bool stopAfterCurrent)
         => new() { Added = added, RestoreStop = true, StopAfterCurrent = stopAfterCurrent };

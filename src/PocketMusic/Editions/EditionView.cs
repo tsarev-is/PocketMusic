@@ -119,7 +119,7 @@ public sealed class EditionView : UserControl
         header.Children.Add(playback);
         var save = Ui.Button(EditionTexts.Save, Save, "link");
         save.Name = "EditionSave";
-        save.IsEnabled = _model.Edition?.Rows.Any(r => r is { TrackId: not null, NetworkId: null }) == true;
+        save.IsEnabled = item.CanSave;
         var previous = Ui.Button(EditionTexts.Previous, OpenPrevious, "link");
         previous.Name = "EditionPrevious";
         previous.IsVisible = item.HasPrevious;
@@ -147,7 +147,7 @@ public sealed class EditionView : UserControl
         var track = new TrackRow
         {
             Name = "EditionTrack", Tag = row, TrackId = id, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
-            Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing),
+            Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing) { Disliked = SaidOf(row) },
         };
         track.PlayRequested += () => Play(row.Position, false);
         track.MenuRequested += () => _actions.ShowTrackMenu(id, surface);
@@ -175,6 +175,8 @@ public sealed class EditionView : UserControl
         return track;
     }
 
+    private static string? SaidOf(EditionRow row) => row.Disliked ? RecommendationTexts.Disliked : null;
+
     // A track outside the collection: the mark of the network, ♥ and «Скачать»; without a network it is grey and its menu still opens.
     private TrackRow NetworkTrack(TrackItem item)
     {
@@ -182,7 +184,7 @@ public sealed class EditionView : UserControl
         var track = new TrackRow
         {
             Name = "EditionTrack", Tag = row, TrackId = id, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
-            Model = new(row.Title, row.Artist, string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: NetworkTrackTexts.Refusal(item.Refusal)) { FromNetwork = true },
+            Model = new(row.Title, row.Artist, string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: NetworkTrackTexts.Refusal(item.Refusal)) { FromNetwork = true, Disliked = SaidOf(row) },
         };
         void Menu()
         {

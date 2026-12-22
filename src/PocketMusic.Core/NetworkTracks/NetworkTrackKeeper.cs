@@ -164,7 +164,7 @@ public sealed class NetworkTrackKeeper : IDisposable
         JOIN (SELECT network_track_id id, count(*) plays, max(id) last FROM play_event WHERE network_track_id IS NOT NULL AND counted = 1 AND excluded = 0 GROUP BY network_track_id) e
             ON e.id = n.id
         WHERE e.plays >= {Plays} AND n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never}
-            AND NOT EXISTS (SELECT 1 FROM taste_signal s WHERE s.target_type = 'network_track' AND s.target_id = -n.num AND s.kind = 'less_like')
+            AND NOT {NetworkTrackTable.Disliked}
         ORDER BY e.last DESC
         """, r => (r.GetInt64(0), r.GetString(1)));
 

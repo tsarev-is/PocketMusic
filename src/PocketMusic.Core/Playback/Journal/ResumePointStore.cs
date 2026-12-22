@@ -109,7 +109,10 @@ public sealed class ResumePointStore
     /// <param name="snapshot">
     /// Saved playback snapshot.
     /// </param>
-    public void OnSnapshotSaved(PlaybackSnapshot snapshot)
+    /// <param name="passedOver">
+    /// The entries the queue passes over (<see cref="PlaybackState.PassedOver"/>).
+    /// </param>
+    public void OnSnapshotSaved(PlaybackSnapshot snapshot, IReadOnlySet<long>? passedOver = null)
     {
         if (_pausedForRestore)
         {
@@ -124,7 +127,7 @@ public sealed class ResumePointStore
 
         if (snapshot.Ended)
         {
-            OnEntryCompleted(queue, current);
+            OnEntryCompleted(queue, current, passedOver);
             return;
         }
 
@@ -158,7 +161,10 @@ public sealed class ResumePointStore
     /// <param name="completedEntry">
     /// The entry that finished playing.
     /// </param>
-    public void OnEntryCompleted(PlaybackQueue queue, QueueEntry completedEntry)
+    /// <param name="passedOver">
+    /// The entries the queue passes over (<see cref="PlaybackState.PassedOver"/>): nothing goes on from them, and a mix whose last rows they are is finished.
+    /// </param>
+    public void OnEntryCompleted(PlaybackQueue queue, QueueEntry completedEntry, IReadOnlySet<long>? passedOver = null)
     {
         if (_pausedForRestore)
         {
@@ -181,7 +187,7 @@ public sealed class ResumePointStore
         for (var index = completedIndex + 1; index < queue.Entries.Length; index++)
         {
             var candidate = queue.Entries[index];
-            if ((!resolved.HasSourcePart || candidate.Part == QueuePart.Source) && !candidate.IsNetwork)
+            if ((!resolved.HasSourcePart || candidate.Part == QueuePart.Source) && !candidate.IsNetwork && passedOver?.Contains(candidate.EntryId) != true)
             {
                 nextSource = candidate;
                 break;

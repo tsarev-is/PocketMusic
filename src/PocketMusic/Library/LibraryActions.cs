@@ -364,7 +364,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             index = start == null ? 0 : ids.IndexOf(start.Value);
         }
         if (ids.Count == 0 || index < 0) return false;
-        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs), Order: order);
+        var context = new QueueContext(LibraryScreenModel.Source(spec, title), ids, index, shuffle, Math.Max(0, startPositionMs), Order: order) { AsWhole = start is null && startEntry is null };
         if (spec.Playlist is { } list && recommendations is not null && await recommendations.Exposures.EditionAsync(list, ids) is { } edition)
             context = context with { ListId = edition.ListId, ListRows = edition.Rows };
         if (replace) await playback.ReplaceQueue(context);
@@ -404,6 +404,8 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             case Hide:
             case Trash:
                 var ids = track ? [row.Id] : await catalogue.List(spec).IdsAsync(action is Append or Next);
+                if (row is { Kind: Section.Playlists, Status: "generated" } && recommendations is not null)
+                    ids = await recommendations.Reactions.WithoutDislikedAsync(ids);
                 await BatchAsync(action, ids, model, row);
                 return;
             case Like:

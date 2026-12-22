@@ -591,11 +591,15 @@ public sealed class ListeningJournal
     /// <param name="finalPositionMs">
     /// Final playback position reached on the outgoing track before the transition, if known.
     /// </param>
+    /// <param name="goesOn">
+    /// The next entry is still being looked for: the session lasts.
+    /// </param>
     public void Transition(
         QueueEntry? nextEntry,
         JournalTransitionIntent intent = JournalTransitionIntent.None,
         MediaTransitionReason? mediaReason = null,
-        long? finalPositionMs = null)
+        long? finalPositionMs = null,
+        bool goesOn = false)
     {
         CheckPauseTimeout();
         _interrupted = null;
@@ -617,7 +621,7 @@ public sealed class ListeningJournal
         var endReason = ResolveReason(effectiveIntent, mediaReason);
         var ignore = ComputeCloseSignalIgnore(endReason);
         CloseOpen(endReason, ignore, reactionSkip: effectiveIntent == JournalTransitionIntent.Reaction);
-        if (nextEntry is null)
+        if (nextEntry is null && !goesOn)
         {
             // The queue has ended: the music stopped by itself.
             _excluded?.Stopped();

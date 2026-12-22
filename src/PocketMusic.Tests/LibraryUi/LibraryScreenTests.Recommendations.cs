@@ -6,6 +6,7 @@ using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Graph;
 using PocketMusic.DesignSystem.Controls;
@@ -187,6 +188,30 @@ public sealed partial class LibraryScreenTests
 
         await actions.MenuAsync((await actions.ObjectAsync(new PlaylistRef(50)))!, null);
         Assert.That(SheetRows(h), Has.None.EqualTo("Изменить").And.None.EqualTo("Удалить плейлист").And.None.EqualTo("Не учитывать в рекомендациях"));
+    }
+
+    [AvaloniaTest]
+    public async Task AGeneratedListPlayedOrAddedFromTheLibraryLeavesOutDislikedTracks()
+    {
+        await using var h = Start(recommendations: true);
+        await h.Library.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("INSERT INTO playlist(id,name,name_norm,kind,source,created_at,modified_at) VALUES(50,'Микс 1','микс 1','generated',@mix,1,7)", ("@mix", RecommendationSurfaces.Mix));
+            for (var i = 0; i < 4; i++)
+            {
+                c.Execute("INSERT INTO playlist_item(playlist_id,pos,track_id) VALUES(50,@pos,@track)", ("@pos", i), ("@track", i + 1));
+            }
+        });
+        await h.Recommendations!.Reactions.ReactAsync(1, TasteReaction.LessLike, "mix");
+        h.Playback.Catalogue.Disliked.Add(1);
+        var row = (await actions.ObjectAsync(new PlaylistRef(50)))!;
+
+        await actions.ExecuteAsync(LibraryAction.Play, row, null);
+        Assert.That(h.Playback.State.Queue.Current?.TrackId, Is.EqualTo(2));
+        Assert.That(h.Playback.State.Queue.Entries.Select(e => e.TrackId), Is.EqualTo(new long[] { 1, 2, 3, 4 }), "it stays in its place");
+
+        await actions.ExecuteAsync(LibraryAction.Append, row, null);
+        Assert.That(h.Playback.Calls[^1], Is.EqualTo("AddToEnd(2,3,4)"));
     }
 
     [AvaloniaTest]

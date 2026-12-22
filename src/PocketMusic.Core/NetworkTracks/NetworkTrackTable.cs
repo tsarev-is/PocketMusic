@@ -115,6 +115,11 @@ internal static class NetworkTrackTable
     internal const string Never = "(n.refused = 1 OR na.never_at IS NOT NULL OR EXISTS (SELECT 1 FROM feedback nf WHERE nf.target_type = 'artist' AND nf.kind = 'never' AND nf.target_id = la.id))";
 
     /// <summary>
+    /// Whether a row <c>n</c> was answered with «Меньше такого», and the answer still holds.
+    /// </summary>
+    internal const string Disliked = $"-n.num IN (SELECT target FROM ({Recommendations.Control.Dislikes.Latest}))";
+
+    /// <summary>
     /// The signal types that concern a track.
     /// </summary>
     internal const string TrackSignals = "('recording', 'network_track')";

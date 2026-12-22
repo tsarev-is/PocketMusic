@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Health;
 using PocketMusic.Library;
@@ -31,7 +32,7 @@ public static class EditionPages
             services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<EditionsView>>(), services.GetService<RadioActions>(), services.GetService<SoundModelInstaller>()));
         pages.Register<EditionRef>(target => new EditionViewModel(target, services.GetRequiredService<EditionStore>(), services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILogger<EditionViewModel>>(), services.GetService<DiscoveryShelf>(), services.GetService<OfferActions>(), services.GetService<LibraryEvents>(),
-                services.GetService<NetworkTracks.NetworkTrackActions>(), services.GetService<SoundModelInstaller>()),
+                services.GetService<NetworkTracks.NetworkTrackActions>(), services.GetService<SoundModelInstaller>(), services.GetService<TasteReactions>()),
             model => new EditionView((EditionViewModel)model, services.GetRequiredService<LibraryActions>(), services.GetService<IHealthNavigation>()));
     }
 }

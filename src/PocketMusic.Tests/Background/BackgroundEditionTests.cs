@@ -31,6 +31,83 @@ public sealed class BackgroundEditionTests
     }
 
     [Test]
+    public async Task AMixMadeAgainHasOtherTracksEveryTime()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.WarmUpAsync();
+        for (var i = 0; i < 20; i++)
+        {
+            await rig.ArtistAsync("Рокер " + i, 9, i < 14 ? 1 : 0, "рок");
+        }
+
+        // The mix of the day before, the one on the screen, and the one the night has made ready for the morning.
+        rig.At(3, 2, 12);
+        await rig.MakeAsync(EditionCatalog.Mix, 1);
+        rig.At(3, 3, 12);
+        var made = new List<Edition> { (await rig.MakeAsync(EditionCatalog.Mix, 1))! };
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.That(await rig.Service.RemakeAsync(), Is.Positive);
+            made.Add((await rig.ShownAsync(EditionCatalog.Mix, 1))!);
+        }
+
+        Assert.That(made.Select(m => (m.Day, m.Rows.Count)), Is.All.EqualTo((new DateOnly(2026, 3, 3), 50)));
+        Assert.That(Same(made[0], made[1]), Is.LessThanOrEqualTo(15), "it is compared with the one on the screen and not with the one of yesterday");
+        Assert.That(Same(made[1], made[2]), Is.LessThanOrEqualTo(15));
+        Assert.That(Same(made[0], made[2]), Is.LessThanOrEqualTo(25), "the second press does not bring back what the first one replaced");
+        Assert.That(made.Select(m => EditionRig.Tracks(m)[0]).Distinct().ToArray(), Has.Length.EqualTo(3), "each begins with another track");
+
+        static int Same(Edition a, Edition b) => EditionRig.Tracks(a).Intersect(EditionRig.Tracks(b)).Count();
+    }
+
+    [Test]
+    public async Task AMixMadeAgainInTheNightDoesNotTakeTheTracksOfTheNextMorning()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.WarmUpAsync();
+        for (var i = 0; i < 20; i++)
+        {
+            await rig.ArtistAsync("Рокер " + i, 9, i < 14 ? 1 : 0, "рок");
+        }
+
+        rig.At(3, 2, 12);
+        await rig.MakeAsync(EditionCatalog.Mix, 1);
+        rig.At(3, 3, 3, 30);
+        await rig.Service.RunDueAsync(ahead: true);
+        Assert.That(await rig.Service.RemakeAsync(), Is.Positive);
+        var again = (await rig.ShownAsync(EditionCatalog.Mix, 1))!;
+        Assert.That(again.Day, Is.EqualTo(new DateOnly(2026, 3, 2)));
+
+        rig.At(3, 3, 12);
+        var morning = (await rig.ShownAsync(EditionCatalog.Mix, 1))!;
+        Assert.That(morning.Day, Is.EqualTo(new DateOnly(2026, 3, 3)));
+        Assert.That(EditionRig.Tracks(morning).Intersect(EditionRig.Tracks(again)).Count(), Is.LessThanOrEqualTo(25));
+    }
+
+    [Test]
+    public async Task AMixWithoutTracksForAnotherOneStaysWhenTheMixesAreMadeAgain()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.WarmUpAsync();
+
+        // Just enough tracks for a mix: two thirds of them are in it, and what is left makes no other one of the same length.
+        for (var i = 0; i < 6; i++)
+        {
+            await rig.ArtistAsync("Рокер " + i, 5, 1, "рок");
+        }
+
+        rig.At(3, 2, 12);
+        var before = (await rig.MakeAsync(EditionCatalog.Mix, 1))!;
+        Assert.That(before.Rows, Has.Count.LessThan(30));
+
+        Assert.That(await rig.Service.RemakeAsync(), Is.Positive);
+
+        var after = (await rig.ShownAsync(EditionCatalog.Mix, 1))!;
+        Assert.That(after.Day, Is.EqualTo(before.Day), "the mix of today does not give way to an older one");
+        Assert.That(after.Rows, Has.Count.GreaterThanOrEqualTo(EditionGenerators.MixMinimum));
+    }
+
+    [Test]
     public async Task AMixStaysWhenThereIsNothingToMakeItOfAnyMore()
     {
         await using var rig = await CreateAsync();

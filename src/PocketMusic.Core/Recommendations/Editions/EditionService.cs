@@ -102,7 +102,8 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
         !IsOff && (await store.MissingAsync(ahead: false, cancellationToken).ConfigureAwait(false)).Count > 0 && await HasTracksAsync(cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// Makes every edition of now again from what is known at this moment: the owner does not want to wait for the night.
+    /// Makes every edition of now again from what is known at this moment: the owner does not want to wait for the night. A mix comes out with other
+    /// tracks than the one it replaces, as far as its taste has them.
     /// </summary>
     /// <param name="cancellationToken">
     /// Stops the work; an edition that is not made again stays.
@@ -196,7 +197,7 @@ public sealed class EditionService(LibraryDbWriter writer, EditionStore store, A
                 {
                     var drafts = await QuietlyAsync(() => writer.Database.Read(c =>
                     {
-                        var drafts = EditionGenerators.Make(c, data, list, at, cancellationToken);
+                        var drafts = EditionGenerators.Make(c, data, list, at, cancellationToken, remake);
                         return list == EditionCatalog.ReleaseRadar && waitsForFeed && !remake ? drafts.Select(draft => draft with { Provisional = true }).ToArray() : drafts;
                     })).ConfigureAwait(false);
                     made += await store.PublishAsync(drafts, cancellationToken, remake, published).ConfigureAwait(false) ? 1 : 0;

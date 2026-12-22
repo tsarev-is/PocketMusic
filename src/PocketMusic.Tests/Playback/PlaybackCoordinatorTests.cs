@@ -979,6 +979,7 @@ public sealed class PlaybackCoordinatorTests
     private sealed class Catalogue : IPlaybackCatalogue
     {
         public HashSet<long> Excluded { get; } = [];
+        public HashSet<long> Disliked { get; } = [];
         public HashSet<long> Missing { get; } = [];
         public HashSet<long> DownloadedWebm { get; } = [];
         public bool CanReadFiles { get; set; } = true;
@@ -998,6 +999,9 @@ public sealed class PlaybackCoordinatorTests
             ExclusionReads++;
             return Excluded.ToHashSet();
         }
+
+        public IReadOnlySet<long> DislikedTracks() => Disliked.ToHashSet();
+
         public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds)
         {
             OnGetTracks?.Invoke();

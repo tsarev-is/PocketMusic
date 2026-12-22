@@ -1056,6 +1056,7 @@
   <data name="Recommendations.CardReleaseRadarHint" xml:space="preserve"><value>New from your artists</value></data>
   <data name="Recommendations.CardRightNow" xml:space="preserve"><value>Right now</value></data>
   <data name="Recommendations.CardRightNowHint" xml:space="preserve"><value>Fits this time of day</value></data>
+  <data name="Recommendations.Disliked" xml:space="preserve"><value>Disliked</value></data>
   <data name="Recommendations.EditionHint" xml:space="preserve"><value>Mix “{0}”. {1}</value></data>
   <data name="Recommendations.EditionName" xml:space="preserve"><value>Mix “{0}”</value></data>
   <data name="Recommendations.EvidenceExploring" xml:space="preserve"><value>You have hardly played this artist</value></data>
@@ -1419,7 +1420,7 @@
   <data name="Editions.Hint.OfferedRecentlyText" xml:space="preserve"><value>Tracks you didn't play will come back in four weeks. You can download something new</value></data>
   <data name="Editions.Hint.ShortHistoryText" xml:space="preserve"><value>Will appear once there's a few months of history</value></data>
   <data name="Editions.Hint.SmallCollection" xml:space="preserve"><value>No mixes yet</value></data>
-  <data name="Editions.Hint.SmallCollectionText" xml:space="preserve"><value>A mix needs at least 30 tracks by similar artists</value></data>
+  <data name="Editions.Hint.SmallCollectionText" xml:space="preserve"><value>A mix needs at least 30 tracks by three or more similar artists, counting no more than 10 by each</value></data>
   <data name="Editions.Hint.TooEarly" xml:space="preserve"><value>Too early</value></data>
   <data name="Editions.Inserted" xml:space="preserve"><value>Picked by the app</value></data>
   <data name="Editions.Loading" xml:space="preserve"><value>Loading</value></data>

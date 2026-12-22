@@ -29,6 +29,7 @@
   <data name="Speech.Track" xml:space="preserve"><value>Трек „{0}“, исполнитель {1}, {2}</value></data>
   <data name="Speech.Playing" xml:space="preserve"><value>играет сейчас</value></data>
   <data name="Speech.Paused" xml:space="preserve"><value>на паузе</value></data>
+  <data name="Speech.Disliked" xml:space="preserve"><value>не нравится, пропускается</value></data>
   <data name="Speech.FromNetwork" xml:space="preserve"><value>из сети</value></data>
   <data name="Tracks.Untitled" xml:space="preserve"><value>Трек {0}</value></data>
   <data name="Tracks.YouTubeVideo" xml:space="preserve"><value>Видео YouTube · {0}</value></data>

@@ -675,6 +675,30 @@ public sealed class ContinueTests
     }
 
     [Test]
+    public async Task AMixWhoseLastRowsAreDislikedIsFinishedWithTheLastTrackBeforeThem()
+    {
+        using var rig = await CreateRigAsync();
+        var (_, tracks) = await CreateAlbumAsync("Рок", 18);
+        await _library.Writer.ExecuteAsync(c => c.Execute("""
+            INSERT INTO taste_signal(action_id,kind,target_type,target_id,created_at_utc,surface,context_track_id)
+            SELECT 'a'||id,'less_like','recording',recording_id,1,'x',id FROM track WHERE id IN (@a,@b);
+            """, ("@a", tracks[1]), ("@b", tracks[2])));
+        var store = new EditionStore(_library.Writer, _library.Time);
+        var day = DateOnly.FromDateTime(_library.Time.GetLocalNow().DateTime);
+        var rows = tracks.Take(EditionGenerators.MixMinimum).Select(id => new DraftRow(new ExposureEntry("library", 1, null, null, id), id)).ToArray();
+        await store.PublishAsync([new EditionDraft(EditionCatalog.Mix, 1, day, rows)]);
+        var mix = (await store.OpenAsync((await store.StateAsync(EditionCatalog.Mix, 1)).IssueId!.Value))!;
+        await rig.Playback.PlayContext(new(EditionCatalog.Source(mix), tracks.Take(3).ToArray()) { AsWhole = true });
+        rig.AdvancePlaybackSeconds(35);
+
+        rig.Player.PositionMs = 180_000;
+        rig.Coordinator.OnEnded();
+        await rig.FlushAsync();
+
+        Assert.That((await rig.ResumeRepo.GetAsync(ResumeObjectType.Edition, mix.Id))!.Finished, Is.True);
+    }
+
+    [Test]
     public async Task TheTileOfAMixCallsItByTheNumberItsCardHas()
     {
         using var rig = await CreateRigAsync();

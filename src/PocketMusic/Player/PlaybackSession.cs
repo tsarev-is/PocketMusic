@@ -205,7 +205,7 @@ public sealed partial class PlaybackSession : ObservableObject, IDisposable
     /// loads has nothing after it either.
     /// </summary>
     public bool CanSkipNext => _pending is null && (State.Episode is not null || State.Preview is not null
-        || (State.Radio is { } radio ? radio.CanSkip : State.Queue.CanSkipNext));
+        || (State.Radio is { } radio ? radio.CanSkip : State.CanSkipNext));
 
     /// <summary>
     /// Gets whether «предыдущий» does anything.

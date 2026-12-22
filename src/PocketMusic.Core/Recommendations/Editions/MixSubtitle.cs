@@ -14,22 +14,37 @@ internal sealed record MixSubtitle(string? Style, string[] Artists)
 
     internal string Save() => "mix:" + JsonSerializer.Serialize(this, RecommendationJson.Default.MixSubtitle);
 
+    private static bool IsSaved(string saved) => saved.StartsWith("mix:{", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Reads what <see cref="Save"/> wrote.
+    /// </summary>
+    /// <param name="saved">
+    /// The subtitle of a mix.
+    /// </param>
+    /// <returns>
+    /// The subtitle, or <see langword="null"/> for one of an older edition and for a damaged one.
+    /// </returns>
+    internal static MixSubtitle? Read(string? saved)
+    {
+        if (saved is null || !IsSaved(saved))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize(saved.AsSpan(4), RecommendationJson.Default.MixSubtitle);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     internal static string? Display(string? saved)
     {
         if (saved is null)
             return null;
-        if (saved.StartsWith("mix:{", StringComparison.Ordinal))
-        {
-            try
-            {
-                if (JsonSerializer.Deserialize(saved.AsSpan(4), RecommendationJson.Default.MixSubtitle) is { } mix)
-                    return mix.Format();
-            }
-            catch (JsonException)
-            {
-                return saved;
-            }
-        }
+        if (IsSaved(saved))
+            return Read(saved)?.Format() ?? saved;
 
         // Older editions stored the final conjunction in the language that generated the mix.
         var separator = saved.IndexOf(" · ", StringComparison.Ordinal);

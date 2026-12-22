@@ -37,6 +37,9 @@ internal static partial class EditionGenerators
 
     // A mix whose connection with a track outside the collection is weaker than this part of the strongest one is of another taste for that track.
     private const double LeastLink = 0.25;
+
+    // What a track the last mixes held loses, as much as one that has just sounded.
+    private const double ShownWeight = 0.30;
     private const int SilentDays = 60;
     private const int RestDays = 7;
     private const int AddedDays = 7;
@@ -60,15 +63,19 @@ internal static partial class EditionGenerators
     /// <param name="cancellationToken">
     /// Stops the work.
     /// </param>
+    /// <param name="again">
+    /// Whether the owner has the edition of that moment made again: a mix then differs from the one it replaces. The other lists follow their data.
+    /// </param>
     /// <returns>
     /// One edition, or one for each mix; an edition without rows tells why.
     /// </returns>
-    internal static IReadOnlyList<EditionDraft> Make(SqliteConnection connection, EditionData data, EditionList list, DateTime at, CancellationToken cancellationToken)
+    internal static IReadOnlyList<EditionDraft> Make(SqliteConnection connection, EditionData data, EditionList list, DateTime at, CancellationToken cancellationToken,
+        bool again = false)
     {
         var day = DateOnly.FromDateTime(at);
         if (list == EditionCatalog.Mix)
         {
-            return Mixes(connection, data, at, cancellationToken);
+            return Mixes(connection, data, at, again, cancellationToken);
         }
 
         if (list == EditionCatalog.WeeklyMood)
@@ -157,7 +164,7 @@ internal static partial class EditionGenerators
     // A mix to make: of a facet of the taste within a family, by the sound, or of a cluster of artists within a family, by the rules of v1.
     private sealed record MixPlan(GenreFamily Family, TrackCandidate[] Tracks, int? Facet, IReadOnlyList<ClusterArtist>? Members);
 
-    private static IReadOnlyList<EditionDraft> Mixes(SqliteConnection connection, EditionData data, DateTime at, CancellationToken cancellationToken)
+    private static IReadOnlyList<EditionDraft> Mixes(SqliteConnection connection, EditionData data, DateTime at, bool again, CancellationToken cancellationToken)
     {
         var day = DateOnly.FromDateTime(at);
         var pool = data.Pool();
@@ -177,8 +184,8 @@ internal static partial class EditionGenerators
         }
 
         var first = facets.Count > 0 && !EditionStore.HadFacetMixes(connection);
-        var lastFacets = EditionData.LastFacets(connection, day, data.Ranking.Sounds);
-        var lastMixes = EditionData.LastMixes(connection, day);
+        var lastFacets = EditionData.LastFacets(connection, day, data.Ranking.Sounds, again);
+        var lastMixes = EditionData.LastMixes(connection, day, again);
         // A mix by the sound also takes the number of the mix of its family by the rules of v1 that had most of its artists, on the first day by the
         // sound too. The numbers of the other mixes of a family stay theirs while there are free ones; a mix by the rules of v1 of the tracks nobody knows
         // the kind of gives its number away once the mixes follow the sound, which makes none of those.
@@ -191,25 +198,39 @@ internal static partial class EditionGenerators
         var outside = Outside(data, [.. plans.Select(p => ((IReadOnlyList<TrackCandidate>)p.Tracks, p.Family, p.Facet is { } f ? centers[f] : null))]);
         var drafts = new List<EditionDraft>();
         var empty = EditionHint.SmallCollection;
+
+        // The history is one for all mixes of the day.
+        var morning = new Lazy<(IReadOnlyDictionary<long, double>, IReadOnlySet<long>)>(() => EditionData.ShownInMixes(connection, day));
+        var other = again ? new Lazy<(IReadOnlyDictionary<long, double>, IReadOnlySet<long>)>(() => EditionData.ShownInMixes(connection, day, again: true)) : morning;
         for (var i = 0; i < plans.Length; i++)
         {
             ScheduledRun.Check(cancellationToken);
             var plan = plans[i];
-            var (rows, hint) = MixRows(connection, data, plan.Tracks, [.. outside[i]], slots[i], at, plan.Facet, plan.Family, cancellationToken);
+            var remade = again;
+            var (rows, hint) = MixRows(connection, data, plan.Tracks, [.. outside[i]], slots[i], at, plan.Facet, plan.Family, remade, other.Value, cancellationToken);
+            if (remade && rows.Count < MixMinimum)
+            {
+                // Too few tracks for another mix today: it is made as in the morning.
+                remade = false;
+                (rows, hint) = MixRows(connection, data, plan.Tracks, [.. outside[i]], slots[i], at, plan.Facet, plan.Family, remade, morning.Value, cancellationToken);
+            }
+
             if (rows.Count < MixMinimum)
             {
                 empty = hint;
                 continue;
             }
 
+            // The main artists of the whole taste; the card names the ones of the edition.
+            var artists = plan.Members?.Select(a => a.Id).ToArray() ?? [.. plan.Tracks.Where(t => t.ArtistIds.Count > 0).GroupBy(t => t.ArtistIds[0])
+                .OrderByDescending(g => data.ColdStart ? 0 : Loved(data, g.Key)).ThenByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key)];
+            var named = NamedArtists(data, plan.Tracks, rows, artists, EditionData.PreviousNames(connection, slots[i], at, plan.Facet is not null, plan.Family, remade));
             if (plan.Facet is { } facet)
             {
-                var artists = plan.Tracks.Where(t => t.ArtistIds.Count > 0).GroupBy(t => t.ArtistIds[0]).OrderByDescending(g => data.ColdStart ? 0 : Loved(data, g.Key))
-                    .ThenByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).ToArray();
                 drafts.Add(new EditionDraft(EditionCatalog.Mix, slots[i], day, rows)
                 {
                     Hint = hint,
-                    Subtitle = FacetSubtitle(data, plan.Family, plan.Tracks, facets[facet].Label, artists),
+                    Subtitle = FacetSubtitle(data, plan.Family, plan.Tracks, facets[facet].Label, named),
                     Artists = artists,
                     ColdStart = data.ColdStart,
                     Facet = (data.Ranking.Sounds.Model!, centers[facet]),
@@ -222,8 +243,8 @@ internal static partial class EditionGenerators
                 drafts.Add(new EditionDraft(EditionCatalog.Mix, slots[i], day, rows)
                 {
                     Hint = hint,
-                    Subtitle = Subtitle(data, plan.Members!, plan.Tracks, plan.Family),
-                    Artists = plan.Members!.Select(a => a.Id).ToArray(),
+                    Subtitle = Subtitle(data, named, plan.Tracks, plan.Family),
+                    Artists = artists,
                     ColdStart = data.ColdStart,
                     FirstBySound = first,
                     Family = plan.Family,
@@ -380,18 +401,33 @@ internal static partial class EditionGenerators
     }
 
     private static (List<DraftRow> Rows, EditionHint Hint) MixRows(SqliteConnection connection, EditionData data, IReadOnlyList<TrackCandidate> own,
-        IReadOnlyList<TrackCandidate> outside, int slot, DateTime at, int? facet, GenreFamily family, CancellationToken cancellationToken)
+        IReadOnlyList<TrackCandidate> outside, int slot, DateTime at, int? facet, GenreFamily family, bool again,
+        (IReadOnlyDictionary<long, double> Shown, IReadOnlySet<long> Openers) history, CancellationToken cancellationToken)
     {
         // In the first weeks what sounded at all is the familiar, and the rest of the collection the less played.
         var context = data.ColdStart && outside.Count == 0 ? null : data.Ranking.Context(data.Profile, data.Graph, data.Preferences.Novelty, 0.1, facet);
         var ranked = data.ColdStart ? [.. Cold(data, own), .. context is null ? [] : Ranker.Rank(outside, context, cancellationToken)]
             : Ranker.Rank([.. own, .. outside], context!, cancellationToken);
-        Ranker.ChooseOpener(ranked, data.Profile, data.ColdStart);
+
+        // A track that was in the mixes of the last days steps back, also when nobody played it, and gives its place to others of the same taste.
+        ranked = [.. ranked.Select(r => history.Shown.TryGetValue(r.Track.RecordingId, out var part)
+                ? r with { Score = r.Score - ShownWeight * part * Unevenness(r.Track.RecordingId, data.NowUtc), Parts = r.Parts with { Shown = part } } : r)
+            .OrderByDescending(r => r.Score).ThenBy(r => r.Track.TrackId)];
+        Ranker.ChooseOpener(ranked, data.Profile, data.ColdStart, history.Openers);
         var rules = new EditionRules(EditionCatalog.Mix.Size)
         {
             PerArtist = MixPerArtist, Minimum = MixMinimum, LessPlayedShare = data.Preferences.Novelty,
         };
-        return Compose(connection, data, EditionCatalog.Mix, slot, at, ranked, rules, EditionHint.SmallCollection, r => r.Track.Network || !IsFamiliar(r), facet is not null, family);
+        return Compose(connection, data, EditionCatalog.Mix, slot, at, ranked, rules, EditionHint.SmallCollection, r => r.Track.Network || !IsFamiliar(r), facet is not null, family, again);
+
+        // Between 0.5 and 1.5, another one for every track and every edition: where the taste has hardly more tracks than two mixes hold, the tracks of one
+        // edition must not all return together, or two editions would take turns.
+        static double Unevenness(long recording, long now)
+        {
+            var hash = unchecked((ulong)recording * 0x9E3779B97F4A7C15 ^ (ulong)now * 0xBF58476D1CE4E5B9);
+            hash = unchecked((hash ^ hash >> 30) * 0x94D049BB133111EB);
+            return 0.5 + (hash >> 32) / (double)uint.MaxValue;
+        }
 
         bool IsFamiliar(RankedTrack r) => (data.ColdStart || r.Parts.Affinity >= FamiliarAffinity) && data.Listens.GetValueOrDefault(r.Track.RecordingId).Count > 0;
     }
@@ -585,13 +621,23 @@ internal static partial class EditionGenerators
     }
 
     // The style most tracks of the family have, or the name of the family when none of their styles is of it.
-    private static string Subtitle(EditionData data, IReadOnlyList<ClusterArtist> artists, IReadOnlyList<TrackCandidate> tracks, GenreFamily family)
+    private static string Subtitle(EditionData data, IReadOnlyList<long> artists, IReadOnlyList<TrackCandidate> tracks, GenreFamily family)
     {
         var style = tracks.SelectMany(t => t.Styles).Where(s => family == GenreFamily.Unknown || GenreFamilies.OfTag(s)?.Family == family)
             .GroupBy(s => s, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => data.Ranking.StyleNames.GetValueOrDefault(g.Key, g.Key)).FirstOrDefault();
         var label = string.IsNullOrEmpty(style) ? null : char.ToUpper(style[0], CultureInfo.InvariantCulture) + style[1..];
-        return new MixSubtitle(label, Names(data, artists.Select(a => a.Id))) { Family = label is null ? GenreFamilies.Code(family) : null }.Save();
+        return new MixSubtitle(label, Names(data, artists)) { Family = label is null ? GenreFamilies.Code(family) : null }.Save();
+    }
+
+    // The card names the artists the edition itself has most of. One the card before it named counts for half: another artist with nearly as many tracks
+    // goes first, and the card tells that the mix is a new one. With as many tracks they stand in the order of the taste.
+    private static long[] NamedArtists(EditionData data, IReadOnlyList<TrackCandidate> own, IReadOnlyList<DraftRow> rows, long[] taste, HashSet<string> before)
+    {
+        var main = own.Where(t => t.ArtistIds.Count > 0).DistinctBy(t => t.RecordingId).ToDictionary(t => t.RecordingId, t => t.ArtistIds[0]);
+        return [.. rows.Where(r => main.ContainsKey(r.RecordingId)).CountBy(r => main[r.RecordingId])
+            .OrderByDescending(c => before.Contains(data.Ranking.Names[data.Ranking.Nodes[c.Key]]) ? c.Value / 2.0 : c.Value)
+            .ThenBy(c => Array.IndexOf(taste, c.Key)).Select(c => c.Key)];
     }
 
     private static string[] Names(EditionData data, IEnumerable<long> artists) =>
@@ -731,8 +777,8 @@ internal static partial class EditionGenerators
     }
 
     private static (List<DraftRow>, EditionHint) Compose(SqliteConnection connection, EditionData data, EditionList list, int slot, DateTime at, List<RankedTrack> ranked, EditionRules rules, EditionHint empty,
-        Func<RankedTrack, bool>? lessPlayed = null, bool bySound = false, GenreFamily? family = null) =>
-        (EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, list, slot, at, bySound, family), lessPlayed,
+        Func<RankedTrack, bool>? lessPlayed = null, bool bySound = false, GenreFamily? family = null, bool again = false) =>
+        (EditionComposer.Compose(Picks(ranked, EditionData.PreviousRows(connection, list, slot, at, bySound, family, again), lessPlayed,
             open: list == EditionCatalog.Mix || list == EditionCatalog.FavoritesMix), rules, sound: data.Sound), ranked.Count > 0 ? EditionHint.NothingNew : empty);
 
     private static List<EditionPick> Picks(IEnumerable<RankedTrack> ranked, HashSet<string> previous, Func<RankedTrack, bool>? lessPlayed = null, bool open = false) => ranked.Select((r, i) =>

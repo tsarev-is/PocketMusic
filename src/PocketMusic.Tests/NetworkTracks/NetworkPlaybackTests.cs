@@ -1,5 +1,7 @@
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations;
 using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.NetworkTracks;
@@ -87,6 +89,47 @@ public sealed class NetworkPlaybackTests
     }
 
     [Test]
+    public void ARadioWithoutANetworkDoesNotGoBackToATrackTheOwnerDislikes()
+    {
+        var rig = Disliked();
+        rig.Playback.Engine.Play();
+        Assert.That((rig.Current, rig.Playing), Is.Not.EqualTo((1L, true)));
+
+        rig = Disliked();
+        rig.Playback.Clock.Advance(TimeSpan.FromMinutes(1));
+        rig.Playback.Engine.Tick();
+        var queue = rig.Playback.State.Queue;
+        rig.Playback.Engine.Refill(new QueueRefill(QueuePart.Source, queue.Source, queue.Current!.EntryId, [new(4, new QueueOrigin(RecommendationSurfaces.MyRadio, null))], Replace: true));
+        Assert.That(rig.Playing, Is.False, "a track that comes much later starts nothing by itself");
+
+        // «Следующий» while the app still waits for a track does not end the wait.
+        rig = Disliked();
+        rig.Playback.Engine.Next();
+        queue = rig.Playback.State.Queue;
+        rig.Playback.Engine.Refill(new QueueRefill(QueuePart.Source, queue.Source, queue.Current!.EntryId, [new(4, new QueueOrigin(RecommendationSurfaces.MyRadio, null))], Replace: true));
+        Assert.That((rig.Current, rig.Playing), Is.EqualTo((4L, true)));
+
+        rig = Disliked();
+        rig.Playback.Engine.Next();
+        Assert.That(rig.Playback.Engine.NeedsTick, Is.True);
+        rig.Playback.Clock.Advance(TimeSpan.FromMinutes(1));
+        rig.Playback.Engine.Tick();
+        Assert.That(rig.Playback.Engine.NeedsTick, Is.False, "nor does it make the wait longer");
+
+        static Rig Disliked()
+        {
+            var rig = new Rig();
+            rig.Playback.Engine.PlayContext(new QueueContext(RadioSeed.MyRadio.ToSource("Моё радио"), [1, -2, -3], Order: QueueOrder.App));
+            rig.Access.Set(NetworkTrackRefusal.NoNetwork);
+            rig.Playback.Catalogue.Disliked.Add(1);
+            rig.Playback.Engine.OnTracksAnswered();
+            rig.Playback.Engine.SkipForReaction(rig.Playback.State.Queue.Current!.EntryId);
+            Assert.That(rig.Playing, Is.False);
+            return rig;
+        }
+    }
+
+    [Test]
     public void SwitchingTheTracksOffSaysNothing()
     {
         var rig = new Rig();
@@ -165,11 +208,11 @@ public sealed class NetworkPlaybackTests
         rig.Start(1, -2, 3);
 
         rig.Playback.Catalogue.Refused.Add(-2);
-        rig.Playback.Engine.OnNetworkTracksAnswered();
+        rig.Playback.Engine.OnTracksAnswered();
         Assert.That(rig.Playback.Player.Items.Select(i => i.Entry.TrackId), Is.EqualTo(new long[] { 1, 3 }));
 
         rig.Playback.Catalogue.Refused.Clear();
-        rig.Playback.Engine.OnNetworkTracksAnswered();
+        rig.Playback.Engine.OnTracksAnswered();
         Assert.That(rig.Playback.Player.Items.Select(i => i.Entry.TrackId), Is.EqualTo(new long[] { 1, -2, 3 }));
     }
 

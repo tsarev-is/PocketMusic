@@ -401,7 +401,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
     {
         if (_catalogue.CanReadFiles &&
             await _repository.GetAsync(target.ObjectType, target.ObjectId, cancellationToken).ConfigureAwait(false) is { Radio: { } seed, RadioTitle: { } title })
-            return _radio is not null && await _radio.PlayAsync(seed, seed.TitleFor(title), cancellationToken).ConfigureAwait(false) == RecommendationOutcome.Ready;
+            return _radio is not null && await _radio.PlayAsync(seed, seed.TitleFor(title), goesOn: true, cancellationToken).ConfigureAwait(false) == RecommendationOutcome.Ready;
 
         if (await ContextAsync(target, cancellationToken: cancellationToken).ConfigureAwait(false) is not { } context)
         {
@@ -487,6 +487,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                 }
 
                 source = new QueueSource(PlaybackSurfaces.Playlist, target.ObjectId.ToString(CultureInfo.InvariantCulture), playlist.Title);
+                generatedPlaylist = target.ObjectId;
                 allCandidates = await LoadTrackListCandidatesAsync(playlist.TrackIds, cancellationToken).ConfigureAwait(false);
                 break;
             }
@@ -530,7 +531,11 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             }
         }
 
-        if (playableIds.Count == 0)
+        var places = generatedPlaylist is { } playlistId && _exposures is not null
+            ? await _exposures.EditionAsync(playlistId, playableIds, cancellationToken).ConfigureAwait(false) : null;
+
+        // A list the app made does not go on with a track the owner disliked.
+        if (playableIds.Count == 0 || (places is not null || RecommendationSurfaces.IsAutomatic(source.Type)) && _catalogue.DislikedTracks() is { Count: > 0 } disliked && playableIds.All(disliked.Contains))
         {
             return null;
         }
@@ -543,11 +548,10 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             Shuffle: false,
             StartPositionMs: startPositionMs,
             OriginSurface: PlaybackSurfaces.Continue,
-            SourceIndices: playableSourceIndices);
+            SourceIndices: playableSourceIndices) { AsWhole = true };
 
-        if (generatedPlaylist is { } playlistId && _exposures is not null &&
-            await _exposures.EditionAsync(playlistId, playableIds, cancellationToken).ConfigureAwait(false) is { } places)
-            context = context with { ListId = places.ListId, ListRows = places.Rows };
+        if (places is { } listed)
+            context = context with { ListId = listed.ListId, ListRows = listed.Rows };
 
         return context;
     }

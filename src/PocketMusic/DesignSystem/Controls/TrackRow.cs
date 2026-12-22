@@ -485,7 +485,6 @@ public sealed class TrackRow : TemplatedControl
         time.Text = time.IsVisible ? TextFormat.TrackTime(model.Duration) : "";
         number.Text = TextFormat.Number(model.Number);
         artwork.IsVisible = model.Variant != RowVariant.Album;
-        Dim();
         AutomationProperties.SetName(more, string.Format(Strings.More, model.Title));
         ShowState();
     }
@@ -517,12 +516,13 @@ public sealed class TrackRow : TemplatedControl
             titleBrush = title.Bind(TextBlock.ForegroundProperty, title.GetResourceObservable(active ? "Accent" : "Text.Primary"));
             activeTitle = active;
         }
+        Dim();
         UpdatePlayName();
     }
 
     private void Dim()
     {
-        var pale = Model.UnavailableReason != null;
+        var pale = Model.UnavailableReason != null || Model.Disliked != null && State == TrackState.Idle;
         Opacity = pale && !brightAction ? .5 : 1;
         foreach (var visual in new Control[] { title, subtitle, badges, timing, number, sign, artwork })
             visual.Opacity = pale && brightAction ? .5 : 1;

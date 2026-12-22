@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.NetworkTracks;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Text;
@@ -336,7 +337,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// Cancels while waiting for the writer.
     /// </param>
     /// <param name="replace">
-    /// Whether the edition of this day gives way to the new one, unless that one is empty.
+    /// Whether the edition of this day gives way to the new one, unless that one is empty. A mix that was not made again stays, with its number.
     /// </param>
     /// <param name="published">
     /// Gets the numbers of the editions written, or <see langword="null"/>.
@@ -358,6 +359,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var written = await writer.ExecuteAsync(c =>
         {
             issues.Clear();
+            string? replaced = null;
             var (list, at) = (drafts[0].List, drafts[0].At);
             if (replace)
             {
@@ -368,9 +370,15 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
                 }
 
                 var day = EditionSchedule.Key(list, at);
-                RemovePlaylists(c, c.Query("SELECT id, playlist_id FROM generated_issue WHERE generator = @list AND issue_date = @day AND playlist_id IS NOT NULL",
-                    r => (r.GetInt64(0), r.GetInt64(1)), ("@list", list.Generator), ("@day", day)));
-                c.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date = @day", ("@list", list.Generator), ("@day", day));
+                replaced = list == EditionCatalog.Mix ? Recordings(c, day) : null;
+
+                // The line of a day without mixes has the number 0.
+                foreach (var slot in drafts.Select(d => d.Slot).Append(0).Distinct())
+                {
+                    RemovePlaylists(c, c.Query("SELECT id, playlist_id FROM generated_issue WHERE generator = @list AND issue_date = @day AND slot = @slot AND playlist_id IS NOT NULL",
+                        r => (r.GetInt64(0), r.GetInt64(1)), ("@list", list.Generator), ("@day", day), ("@slot", slot)));
+                    c.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date = @day AND slot = @slot", ("@list", list.Generator), ("@day", day), ("@slot", slot));
+                }
             }
             else if (HasEdition(c, list, at))
             {
@@ -387,6 +395,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             foreach (var draft in drafts)
             {
                 issues.Add(Write(c, draft, now));
+            }
+
+            if (replaced is not null)
+            {
+                c.Execute("UPDATE generated_issue SET replaced_json = @replaced WHERE id = @id", ("@replaced", replaced), ("@id", issues[0]));
             }
 
             if (drafts.Any(d => d.Facet is not null && d.Rows.Count > 0))
@@ -550,6 +563,17 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             return null;
         }
     }
+
+    // What the mixes of a day hold and what they replaced that day, each recording with whether it opened a mix: the next ones made the same day must not
+    // bring it back.
+    private static string? Recordings(SqliteConnection connection, string day) => connection.Scalar<string?>(
+        """
+        WITH issue AS (SELECT id, replaced_json FROM generated_issue WHERE generator = @list AND issue_date = @day)
+        SELECT CASE WHEN count(*) > 0 THEN json_group_object(CAST(recording AS TEXT), opened) END FROM (SELECT recording, max(opened) AS opened FROM (
+            SELECT coalesce(t.recording_id, m.recording_id) AS recording, m.pos = 0 AS opened FROM issue i JOIN generated_issue_item m ON m.issue_id = i.id
+                LEFT JOIN track t ON t.id = m.track_id
+            UNION ALL SELECT CAST(r.key AS INTEGER), r.value FROM issue i, json_each(i.replaced_json) r) WHERE recording IS NOT NULL GROUP BY recording)
+        """, ("@list", RecommendationSurfaces.Mix), ("@day", day));
 
     // The number of the edition.
     private long Write(SqliteConnection connection, EditionDraft draft, long now)
@@ -825,11 +849,11 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     {
         var head = connection.Query(
             """
-            SELECT i.generator, i.slot, i.issue_date, i.subtitle, i.cold_start, p.id, i.first_by_sound, i.artists_json FROM generated_issue i
+            SELECT i.generator, i.slot, i.issue_date, i.subtitle, i.cold_start, p.id, i.first_by_sound, i.artists_json, i.visible_utc FROM generated_issue i
             LEFT JOIN playlist p ON p.id = i.playlist_id AND p.kind = 'generated' AND p.created_at = i.created_at WHERE i.id = @id AND i.state = 'ready'
             """,
             r => (Generator: r.GetString(0), Slot: r.GetInt32(1), Day: r.GetString(2), Subtitle: r.GetStringOrNull(3), Cold: r.GetBoolean(4), Playlist: r.GetInt64OrNull(5),
-                First: r.GetBoolean(6), ArtistsJson: r.GetStringOrNull(7)), ("@id", issueId));
+                First: r.GetBoolean(6), ArtistsJson: r.GetStringOrNull(7), OutAt: r.GetInt64(8)), ("@id", issueId));
         if (head.Count == 0 || EditionCatalog.Find(head[0].Generator) is not { } list)
         {
             return null;
@@ -870,6 +894,14 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             {
                 rows.Add(new EditionRow(item.Position, null, offer with { Reason = item.Reason }, item.Reason) { Title = offer.Title ?? offer.Artist, Artist = offer.Artist });
             }
+        }
+
+        // What was disliked before the edition came out is not offered in it: a mix of the morning may have been made before the answer.
+        var disliked = Dislikes.Tracks(connection);
+        if (disliked.Count > 0)
+        {
+            rows = [.. rows.Where(row => row.TrackId is not { } id || !disliked.TryGetValue(id, out var said) || said >= head[0].OutAt)
+                .Select(row => row.TrackId is { } id && disliked.ContainsKey(id) ? row with { Disliked = true } : row)];
         }
 
         var at = EditionSchedule.ParseKey(list, head[0].Day);

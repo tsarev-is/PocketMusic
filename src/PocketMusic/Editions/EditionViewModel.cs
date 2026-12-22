@@ -8,6 +8,7 @@ using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Text;
@@ -45,7 +46,13 @@ public sealed record EditionRef(string Generator, int Slot = 0, long? IssueId = 
 /// </summary>
 internal abstract record EditionItem(string Key);
 
-internal sealed record HeaderItem(string Info, string? Subtitle, bool HasSubtitle, bool CanPlay, bool HasPrevious, bool Loading = false) : EditionItem("header");
+internal sealed record HeaderItem(string Info, string? Subtitle, bool HasSubtitle, bool CanPlay, bool HasPrevious, bool Loading = false) : EditionItem("header")
+{
+    /// <summary>
+    /// Whether a playlist of the owner would have a track.
+    /// </summary>
+    internal bool CanSave { get; init; }
+}
 
 internal sealed record SkeletonItem(int Index) : EditionItem("row." + Index);
 
@@ -90,6 +97,7 @@ public sealed class EditionViewModel : ObservableObject
     private readonly OfferActions? _offers;
     private readonly LibraryEvents? _library;
     private readonly SoundModelInstaller? _soundModel;
+    private readonly TasteReactions? _reactions;
     private long? _issue, _seen;
     private EditionState? _state;
     private Edition? _edition;
@@ -129,7 +137,7 @@ public sealed class EditionViewModel : ObservableObject
     /// Availability of the analysis required by the weekly mood.
     /// </param>
     public EditionViewModel(EditionRef target, EditionStore store, TimeProvider clock, ILogger<EditionViewModel> logger, DiscoveryShelf? shelf = null, OfferActions? offers = null,
-        LibraryEvents? library = null, NetworkTrackActions? network = null, SoundModelInstaller? soundModel = null)
+        LibraryEvents? library = null, NetworkTrackActions? network = null, SoundModelInstaller? soundModel = null, TasteReactions? reactions = null)
     {
         Network = network;
         _target = target;
@@ -140,6 +148,7 @@ public sealed class EditionViewModel : ObservableObject
         _offers = offers;
         _library = library;
         _soundModel = soundModel;
+        _reactions = reactions;
         List = EditionCatalog.Find(target.Generator) ?? EditionCatalog.Mix;
         _timer = new EditionTimer(clock, Refresh);
     }
@@ -226,6 +235,11 @@ public sealed class EditionViewModel : ObservableObject
             _library.Changed += OnLibrary;
         }
 
+        if (_reactions is not null)
+        {
+            _reactions.AnswersChanged += Schedule;
+        }
+
         Refresh();
     }
 
@@ -255,6 +269,11 @@ public sealed class EditionViewModel : ObservableObject
         if (_library is not null)
         {
             _library.Changed -= OnLibrary;
+        }
+
+        if (_reactions is not null)
+        {
+            _reactions.AnswersChanged -= Schedule;
         }
     }
 
@@ -295,11 +314,12 @@ public sealed class EditionViewModel : ObservableObject
         NetworkTrackRefusal refusal = NetworkTrackRefusal.None, NetworkTrackActions? network = null)
     {
         // The tracks of the network stay in the queue without a network: they are passed over, and play again when it returns.
-        if (edition is null || !CanPlay(edition, refusal, network))
+        if (edition is null || !CanPlay(edition, refusal, network, position))
         {
             return null;
         }
 
+        // A disliked track stays in its place and is passed over by the player: it plays only when its own row was pressed.
         var rows = edition.Rows.Where(r => r is { Playable: true, TrackId: not null }).ToArray();
         var start = position is { } at ? Array.FindIndex(rows, r => r.Position == at) : 0;
         if (rows.Length == 0 || start < 0)
@@ -309,7 +329,7 @@ public sealed class EditionViewModel : ObservableObject
 
         var ids = rows.Select(r => r.TrackId!.Value).ToArray();
         var source = EditionCatalog.Source(edition);
-        var context = new QueueContext(source, ids, start, shuffle, OriginSurface: PlaybackSurfaces.Playlist);
+        var context = new QueueContext(source, ids, start, shuffle, OriginSurface: PlaybackSurfaces.Playlist) { AsWhole = position is null };
         return edition.PlaylistId is { } playlist && exposures is not null && await exposures.EditionAsync(playlist, ids) is { } places
             ? context with { ListId = places.ListId, ListRows = places.Rows } : context;
     }
@@ -324,17 +344,19 @@ public sealed class EditionViewModel : ObservableObject
     /// The new playlist, or <see langword="null"/> when the edition has no tracks of the collection.
     /// </returns>
     internal static async Task<long?> SaveAsync(Edition? edition, PlaylistService playlists) =>
-        edition is not null && edition.Rows.Where(r => r is { TrackId: not null, NetworkId: null }).Select(r => r.TrackId!.Value).ToArray() is { Length: > 0 } tracks
+        edition is not null && TracksToSave(edition) is { Length: > 0 } tracks
             ? await playlists.CreateAsync(EditionTexts.PlaylistName(edition), tracks) : null;
+
+    private static long[] TracksToSave(Edition edition) => [.. edition.Rows.Where(r => r is { TrackId: not null, NetworkId: null, Disliked: false }).Select(r => r.TrackId!.Value)];
 
     /// <summary>
     /// Says that an edition was saved, and how many tracks of the network stayed out of the playlist.
     /// </summary>
     internal static string SavedText(Edition? edition) =>
-        edition?.Rows.Count(r => r.NetworkId is not null) is > 0 and var outside ? NetworkTrackTexts.SavedWithout(outside) : EditionTexts.Saved;
+        edition?.Rows.Count(r => r is { NetworkId: not null, Disliked: false }) is > 0 and var outside ? NetworkTrackTexts.SavedWithout(outside) : EditionTexts.Saved;
 
-    private static bool CanPlay(Edition edition, NetworkTrackRefusal refusal, NetworkTrackActions? network) =>
-        edition.Rows.Any(r => r.Playable && RefusalOf(r.NetworkId, refusal, network) == NetworkTrackRefusal.None);
+    private static bool CanPlay(Edition edition, NetworkTrackRefusal refusal, NetworkTrackActions? network, int? pressed = null) =>
+        edition.Rows.Any(r => r.Playable && (!r.Disliked || r.Position == pressed) && RefusalOf(r.NetworkId, refusal, network) == NetworkTrackRefusal.None);
 
     /// <summary>
     /// The offers with these numbers, with the list each stands in.
@@ -569,7 +591,7 @@ public sealed class EditionViewModel : ObservableObject
         }
 
         return new HeaderItem(first + "\n" + (edition.FirstBySound ? EditionTexts.FirstBySound + (edition.ColdStart ? "\n" + EditionTexts.ColdStart : "") : edition.ColdStart ? EditionTexts.ColdStart : " "), subtitle ? edition.Subtitle ?? " " : null, subtitle,
-            CanPlay(edition, refusal, Network), Previous is not null);
+            CanPlay(edition, refusal, Network), Previous is not null) { CanSave = TracksToSave(edition).Length > 0 };
     }
 
     private OfferItem Offer(string key, ReleaseOffer offer, string list)

@@ -44,8 +44,12 @@ internal static class SettingsLayout
     /// <summary>
     /// The answers of a sheet side by side, the main one first; they go one under another only when the width is not enough.
     /// </summary>
-    /// <param name="buttons">The answers.</param>
-    /// <returns>The row of buttons.</returns>
+    /// <param name="buttons">
+    /// The answers.
+    /// </param>
+    /// <returns>
+    /// The row of buttons.
+    /// </returns>
     internal static WrapPanel Answers(params Button[] buttons)
     {
         var row = new WrapPanel { ItemSpacing = 12, LineSpacing = 8 };

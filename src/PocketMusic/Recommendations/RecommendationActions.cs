@@ -100,8 +100,11 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         var current = playback.State.Queue.Current;
         var skip = reaction == TasteReaction.NotNow && current?.TrackId == trackId && playback.State.Preview is null &&
             (RecommendationSurfaces.IsAutomatic(current.EffectiveOrigin.SurfaceType) || await WhyAsync(current) is not null);
-        if (await reactions.ReactAsync(trackId, reaction, surface) is not { } receipt)
+        // A track has one thumb, in the menus as on «Сейчас играет»: the same answer again takes it back.
+        if (await (reaction == TasteReaction.NotNow ? reactions.ReactAsync(trackId, reaction, surface) : reactions.ToggleAsync(trackId, reaction, surface)) is not { } receipt)
         {
+            if (reaction != TasteReaction.NotNow)
+                messages.Show(new(RecommendationTexts.Returned));
             return;
         }
 
@@ -152,7 +155,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         }
 
         host.Show(ActionMenu.Create(RecommendationTexts.LessLike, targets.Track.Name, null,
-            [[Item(RecommendationTexts.LessLike, Icons.Remove, () => ReactAsync(trackId, TasteReaction.LessLike, surface))], Excludable(targets, trackId, surface)],
+            [[Thumb(TasteReaction.LessLike, trackId, surface, (await reactions.GivenAsync(trackId))?.Reaction)], Excludable(targets, trackId, surface)],
             host, messages, PlaceholderOf(trackId, targets)));
     }
 
@@ -178,7 +181,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
             }, State: found.Title);
         }
 
-        host.Show(WhySheet.Create(targets.Track, reason, like, ReactionMenu(host, trackId, targets, surface, returnTo), host, messages), returnTo);
+        host.Show(WhySheet.Create(targets.Track, reason, like, await ReactionMenuAsync(host, trackId, targets, surface, returnTo), host, messages), returnTo);
     }
 
     /// <summary>
@@ -200,12 +203,22 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
     /// The items; none for a track that is gone.
     /// </returns>
     internal async Task<IReadOnlyList<MenuAction>> ReactionItemsAsync(SheetHost host, long trackId, string surface, Avalonia.Controls.Control? returnTo = null) =>
-        await reactions.TargetsAsync(trackId) is { } targets ? ReactionMenu(host, trackId, targets, surface, returnTo) : [];
+        await reactions.TargetsAsync(trackId) is { } targets ? await ReactionMenuAsync(host, trackId, targets, surface, returnTo) : [];
 
-    private MenuAction[] ReactionMenu(SheetHost host, long trackId, ReactionTargets targets, string surface, Avalonia.Controls.Control? returnTo) =>
+    private async Task<MenuAction[]> ReactionMenuAsync(SheetHost host, long trackId, ReactionTargets targets, string surface, Avalonia.Controls.Control? returnTo) =>
+        ReactionMenu(host, trackId, targets, surface, returnTo, (await reactions.GivenAsync(trackId))?.Reaction);
+
+    private MenuAction Thumb(TasteReaction reaction, long trackId, string surface, TasteReaction? given)
+    {
+        var (label, glyph) = reaction == TasteReaction.MoreLike ? (RecommendationTexts.MoreLike, Icons.Add) : (RecommendationTexts.LessLike, Icons.Remove);
+        var item = Item(label, glyph, () => ReactAsync(trackId, reaction, surface));
+        return given == reaction ? item with { Glyph = Icons.Check, State = RecommendationTexts.On } : item;
+    }
+
+    private MenuAction[] ReactionMenu(SheetHost host, long trackId, ReactionTargets targets, string surface, Avalonia.Controls.Control? returnTo, TasteReaction? given) =>
     [
-        Item(RecommendationTexts.MoreLike, Icons.Add, () => ReactAsync(trackId, TasteReaction.MoreLike, surface)),
-        Item(RecommendationTexts.LessLike, Icons.Remove, () => ReactAsync(trackId, TasteReaction.LessLike, surface)),
+        Thumb(TasteReaction.MoreLike, trackId, surface, given),
+        Thumb(TasteReaction.LessLike, trackId, surface, given),
         Item(RecommendationTexts.NotNow, Icons.Timer, () => ReactAsync(trackId, TasteReaction.NotNow, surface)),
         Item(RecommendationTexts.Never, Icons.Block, () =>
         {

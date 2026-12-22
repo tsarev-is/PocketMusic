@@ -95,7 +95,9 @@ public sealed partial class HomeViewModel : ObservableObject, ITabRoot, IDisposa
     /// <param name="soundModel">
     /// Availability of the sound model required by the weekly mood.
     /// </param>
-    /// <param name="setup">The offer of «Быстрая настройка».</param>
+    /// <param name="setup">
+    /// The offer of «Быстрая настройка».
+    /// </param>
     public HomeViewModel(IHomeSource source, INavigator navigator, ImportEntryViewModel? importEntry = null, ILogger<HomeViewModel>? logger = null,
         HistoryImportService? historyImports = null, LibraryActions? library = null, IAppSettings? settings = null,
         AccountTransferService? accountTransfers = null, RecommendationActions? recommendations = null,

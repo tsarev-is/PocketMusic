@@ -681,7 +681,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 var source = new QueueSource(args.GetString("sourceType") ?? "tracks", args.GetString("sourceId"), args.GetString("sourceTitle"));
                 _engine.PlayContext(
                     new(source, tracks, args.GetInt("index"), args.GetBoolean("shuffle"), args.GetLong("positionMs"), args.GetString("originSurface"), args.GetIntArray("sourceIndices"),
-                        args.GetLongArray("exposures"), args.GetString("listId"), args.GetIntArray("listRows"), (QueueOrder)args.GetInt("order"), args.GetIntArray("inserts")),
+                        args.GetLongArray("exposures"), args.GetString("listId"), args.GetIntArray("listRows"), (QueueOrder)args.GetInt("order"), args.GetIntArray("inserts")) { AsWhole = args.GetBoolean("asWhole") },
                     command == PlaybackSessionCommand.ReplaceQueue);
                 break;
             case PlaybackSessionCommand.PlayNext:
@@ -989,7 +989,12 @@ public sealed class PlaybackService : PlaybackLibraryService
     {
         if (!_heart.IsKnown)
             _ = LoadFavoritesAsync();
-        Post(() => ShowButtons(_engine.State));
+        Post(() =>
+        {
+            // A ♥ takes «Меньше такого» back.
+            _engine.OnDislikesChanged();
+            ShowButtons(_engine.State);
+        });
         OnTreeChanged();
     }
 
@@ -1300,7 +1305,7 @@ public sealed class PlaybackService : PlaybackLibraryService
     // «Никогда» about a network track holds for the queue of a mix too.
     private void OnReactions()
     {
-        Post(() => _engine.OnNetworkTracksAnswered());
+        Post(() => _engine.OnTracksAnswered());
         OnTreeChanged();
     }
 

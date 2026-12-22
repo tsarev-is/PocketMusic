@@ -84,6 +84,7 @@ public sealed partial class PlaybackCoordinator
             var position = PositionMs;
             if (_journal?.HasOpenEvent == true)
                 _journal.Stopped(StopReason.Stop, position);
+            LeaveRefillWait(position);
             _position = position;
             Save(writeQueue: true);
             _player.Pause();
@@ -207,7 +208,7 @@ public sealed partial class PlaybackCoordinator
         RadioHost?.Ended();
         if (restore)
         {
-            StartCurrent(_position, play: false);
+            BringBackPaused();
             Save();
         }
         else

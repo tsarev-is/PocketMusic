@@ -28,6 +28,21 @@ public sealed class WidgetStateTests
     }
 
     [Test]
+    public async Task AColdWidgetHasNoNextWhenOnlyDislikedTracksFollow()
+    {
+        var catalogue = new CoordinatorPlayback.FakeCatalogue();
+        var playback = new CoordinatorPlayback();
+        await playback.PlayContext(new(new(Core.Recommendations.RecommendationSurfaces.Mix, "issue:1"), [1, 2], 0));
+        var store = new CoordinatorPlayback.MemorySnapshots();
+        await store.SaveAsync(new(playback.State.Queue, 0), true);
+        var widget = new WidgetContent(store, catalogue, new MemoryFavorites());
+        Assert.That((await widget.ReadAsync()).CanSkipNext, Is.True);
+
+        catalogue.Disliked.Add(2);
+        Assert.That((await widget.ReadAsync()).CanSkipNext, Is.False);
+    }
+
+    [Test]
     public async Task AColdWidgetReadsTheSavedTrackAndSharesFavoritesWithTheSession()
     {
         await using var rig = await TasteRig.CreateAsync();

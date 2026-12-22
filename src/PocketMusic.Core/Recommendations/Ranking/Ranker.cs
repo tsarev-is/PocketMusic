@@ -33,7 +33,11 @@ namespace PocketMusic.Core.Recommendations.Ranking;
 /// <param name="Refused">
 /// The percentile of the closeness of the sound to what the owner refused. Absent without refusals.
 /// </param>
-public sealed record ScoreParts(double Graph, double Style, double Affinity, double Novelty, double Fatigue, double ContextFit, double? Content = null, double? Refused = null)
+/// <param name="Shown">
+/// How recently and how often the mixes of the last days held the track, at most 1. Absent for one they did not hold, and outside the mixes.
+/// </param>
+public sealed record ScoreParts(double Graph, double Style, double Affinity, double Novelty, double Fatigue, double ContextFit, double? Content = null, double? Refused = null,
+    double? Shown = null)
 {
     /// <summary>
     /// Writes the parts for <c>exposure.components_json</c>.
@@ -144,12 +148,17 @@ internal static class Ranker
 
     private const double MaxSeedWeight = 10;
 
-    // Keep the ranking within each group. A heart can let a short track into the list without making it the opener.
-    internal static void ChooseOpener(List<RankedTrack> ranked, TasteProfile profile, bool cold = false)
+    // Keep the ranking within each group. A heart can let a short track into the list without making it the opener. A track that opened a recent edition
+    // gives the place to another one, or a mix with one loved track would begin with it every day: to a loved one first, otherwise to the best of the rest.
+    internal static void ChooseOpener(List<RankedTrack> ranked, TasteProfile profile, bool cold = false, IReadOnlySet<long>? recent = null)
     {
-        var first = ranked.Where(r => !r.Track.Network && !r.Track.Filler)
-            .MaxBy(r => (r.Track.Liked, r.Track.Heard && r.Parts.Affinity >= 0.7,
-                cold ? r.Track.ArtistIds.Select(id => profile.Artist(id).Value).DefaultIfEmpty(0.5).Max() : 0));
+        var first = ranked.Where(r => !r.Track.Network && !r.Track.Filler).MaxBy(r =>
+        {
+            var known = r.Track.Heard && r.Parts.Affinity >= 0.7;
+            var rested = recent?.Contains(r.Track.RecordingId) != true;
+            return (rested && (r.Track.Liked || known), rested, r.Track.Liked, known,
+                cold ? r.Track.ArtistIds.Select(id => profile.Artist(id).Value).DefaultIfEmpty(0.5).Max() : 0);
+        });
         if (first is not null && first != ranked[0])
         {
             ranked.Remove(first);

@@ -9,7 +9,7 @@ public sealed record PlaybackWindow(ImmutableArray<WindowItem> Items, int Curren
 {
     public static PlaybackWindow Empty { get; } = new([], -1);
 
-    internal static PlaybackWindow Create(PlaybackQueue queue, Func<QueueEntry, PlaybackTrack?> resolve)
+    internal static PlaybackWindow Create(PlaybackQueue queue, Func<QueueEntry, PlaybackTrack?> resolve, Func<QueueEntry, bool>? passesOver = null)
     {
         if (queue.Current is not { } current || resolve(current) is not { } currentTrack)
             return Empty;
@@ -18,7 +18,7 @@ public sealed record PlaybackWindow(ImmutableArray<WindowItem> Items, int Curren
         for (var index = queue.CurrentIndex - 1; index >= 0 && behind.Count < PlaybackTuning.WindowBehind; index--)
         {
             var entry = queue.Entries[index];
-            if (resolve(entry) is { } track)
+            if (passesOver?.Invoke(entry) != true && resolve(entry) is { } track)
                 behind.Add(new(entry, track));
         }
 
@@ -33,7 +33,7 @@ public sealed record PlaybackWindow(ImmutableArray<WindowItem> Items, int Curren
                 break;
 
             var entry = queue.Entries[index];
-            if (resolve(entry) is { } track)
+            if (passesOver?.Invoke(entry) != true && resolve(entry) is { } track)
                 items.Add(new(entry, track));
         }
 

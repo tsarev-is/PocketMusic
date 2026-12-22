@@ -101,6 +101,22 @@ public sealed class EndlessQueueTests
     }
 
     [Test]
+    public async Task ARadioTheOwnerGoesOnWithDoesNotBeginWithItsDislikedTrack()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var seed = new RadioSeed(RadioSeedKind.Track, rig.Rock[0]);
+        await rig.Taste.Reactions.ReactAsync(seed.Id, TasteReaction.LessLike, "now_playing");
+
+        await rig.Endless.PlayAsync(seed, "Радио · Песня", goesOn: true);
+        await rig.SettleAsync();
+        Assert.That(rig.Queue.Entries.Select(e => e.TrackId), Is.Not.Empty.And.None.EqualTo(seed.Id));
+        Assert.That(RadioSeed.Of(rig.Queue.Source), Is.EqualTo(seed));
+
+        await rig.Endless.PlayAsync(seed, "Радио · Песня");
+        Assert.That(rig.Queue.Current!.TrackId, Is.EqualTo(seed.Id), "its own menu was asked");
+    }
+
+    [Test]
     public async Task TracksOfTheOwnerStayWhenASkipRebuildsTheRadio()
     {
         await using var rig = await Rig.CreateAsync();
@@ -252,6 +268,22 @@ public sealed class EndlessQueueTests
         await rig.Playback.SetAutoplay(false);
         await rig.SettleAsync();
         Assert.That(rig.Guesses, Is.Empty);
+    }
+
+    [Test]
+    public async Task TracksTheQueuePassesOverAreNoStockOfTheAutoplay()
+    {
+        await using var rig = await Rig.CreateAsync();
+        await rig.Playback.PlayContext(new QueueContext(new QueueSource(PlaybackSurfaces.Album, "7", "Альбом"), rig.Rock.Take(3).ToArray()));
+        await rig.Playback.SetAutoplay(true);
+        await rig.SettleAsync();
+
+        var disliked = rig.Playback.Catalogue.Disliked;
+        disliked.UnionWith(rig.Guesses.Skip(2).Select(e => e.TrackId));
+        rig.Playback.Engine.OnTracksAnswered();
+        await rig.SettleAsync();
+
+        Assert.That(rig.Guesses.Count(e => !disliked.Contains(e.TrackId)), Is.EqualTo(EndlessQueue.AutoplayAhead));
     }
 
     [Test]

@@ -15,7 +15,10 @@ namespace PocketMusic.Core.Recommendations.Control;
 /// <param name="facets">
 /// The facets of the taste, found again in what still counts.
 /// </param>
-public sealed class TasteReset(AffinityStore affinities, Graph.ArtistGraphStore graph, Facets.FacetStore? facets = null)
+/// <param name="reactions">
+/// The answers, which no longer hold.
+/// </param>
+public sealed class TasteReset(AffinityStore affinities, Graph.ArtistGraphStore graph, Facets.FacetStore? facets = null, TasteReactions? reactions = null)
 {
     /// <summary>
     /// Forgets the taste up to now.
@@ -29,10 +32,18 @@ public sealed class TasteReset(AffinityStore affinities, Graph.ArtistGraphStore 
     public async Task ResetAsync(CancellationToken cancellationToken = default)
     {
         await affinities.ResetAsync(cancellationToken).ConfigureAwait(false);
-        await graph.RebuildLocalAsync(cancellationToken).ConfigureAwait(false);
-        if (facets is not null)
+        try
         {
-            await facets.RebuildAsync(cancellationToken).ConfigureAwait(false);
+            await graph.RebuildLocalAsync(cancellationToken).ConfigureAwait(false);
+            if (facets is not null)
+            {
+                await facets.RebuildAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            // The answers are forgotten already, also when what follows from them could not be computed.
+            reactions?.Forgotten();
         }
     }
 }

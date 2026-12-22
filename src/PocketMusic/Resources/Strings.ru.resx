@@ -1062,6 +1062,7 @@
   <data name="Recommendations.CardReleaseRadarHint" xml:space="preserve"><value>Новинки исполнителей</value></data>
   <data name="Recommendations.CardRightNow" xml:space="preserve"><value>Сейчас</value></data>
   <data name="Recommendations.CardRightNowHint" xml:space="preserve"><value>Подходит к этому времени</value></data>
+  <data name="Recommendations.Disliked" xml:space="preserve"><value>Не нравится</value></data>
   <data name="Recommendations.EditionHint" xml:space="preserve"><value>Подборка „{0}“. {1}</value></data>
   <data name="Recommendations.EditionName" xml:space="preserve"><value>Подборка „{0}“</value></data>
   <data name="Recommendations.EvidenceExploring" xml:space="preserve"><value>Этого исполнителя вы почти не слушали</value></data>
@@ -1425,7 +1426,7 @@
   <data name="Editions.Hint.OfferedRecentlyText" xml:space="preserve"><value>Треки, которые вы не включали, вернутся через четыре недели. Можно скачать новое</value></data>
   <data name="Editions.Hint.ShortHistoryText" xml:space="preserve"><value>Появится, когда накопится история за несколько месяцев</value></data>
   <data name="Editions.Hint.SmallCollection" xml:space="preserve"><value>Миксов пока нет</value></data>
-  <data name="Editions.Hint.SmallCollectionText" xml:space="preserve"><value>Для микса нужно хотя бы 30 треков похожих исполнителей</value></data>
+  <data name="Editions.Hint.SmallCollectionText" xml:space="preserve"><value>Для микса нужно хотя бы 30 треков трёх или более похожих исполнителей, от каждого считается не больше 10</value></data>
   <data name="Editions.Hint.TooEarly" xml:space="preserve"><value>Пока рано</value></data>
   <data name="Editions.Inserted" xml:space="preserve"><value>Подобрано приложением</value></data>
   <data name="Editions.Loading" xml:space="preserve"><value>Загрузка</value></data>

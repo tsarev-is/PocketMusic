@@ -2,7 +2,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
+using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Tests.Library;
+using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Journal;
 
@@ -44,6 +47,45 @@ public sealed class ExcludedSessionJournalTests
 
         Assert.That(library.Read(c => c.Query("SELECT track_id, excluded FROM play_event ORDER BY id", r => (r.GetInt64(0), r.GetBoolean(1)))),
             Is.EqualTo(new[] { (1L, true), (2L, true), (3L, true), (1L, false) }));
+    }
+
+    [TestCase(5, true)]
+    [TestCase(60, false)]
+    public async Task TheModeLastsWhileARadioLooksForTheTrackAfterADislikedOne(int seconds, bool lasts)
+    {
+        await using var library = await LibraryAsync();
+        using var session = new ExcludedSession(library.Time);
+        var journal = new ListeningJournal(new PlayEventRepository(library.Writer), library.Time, NullLogger<ListeningJournal>.Instance, excluded: session);
+        await journal.RecoverAsync();
+        var playback = new CoordinatorPlayback(journal: journal);
+        var radio = RadioSeed.MyRadio.ToSource("Моё радио");
+        playback.Engine.PlayContext(new QueueContext(radio, [1], Order: QueueOrder.App));
+        session.Set(true);
+
+        playback.Engine.SkipForReaction(playback.State.Queue.Current!.EntryId);
+        Assert.That((playback.State.IsPlaying, session.IsActive, playback.Engine.NeedsTick), Is.EqualTo((false, true, true)));
+
+        playback.Clock.Advance(TimeSpan.FromSeconds(seconds));
+        playback.Engine.Tick();
+        var current = playback.State.Queue.Current!;
+        playback.Engine.Refill(new QueueRefill(QueuePart.Source, radio, current.EntryId, [new(2, new QueueOrigin(RecommendationSurfaces.MyRadio, null))], Replace: true));
+        Assert.That((playback.State.IsPlaying, session.IsActive, playback.State.Queue.Current!.TrackId), Is.EqualTo((lasts, lasts, lasts ? 2L : 1L)));
+    }
+
+    [Test]
+    public async Task AnotherLibraryEndsTheModeAlsoWhileARadioLooksForATrack()
+    {
+        await using var library = await LibraryAsync();
+        using var session = new ExcludedSession(library.Time);
+        var journal = new ListeningJournal(new PlayEventRepository(library.Writer), library.Time, NullLogger<ListeningJournal>.Instance, excluded: session);
+        await journal.RecoverAsync();
+        var playback = new CoordinatorPlayback(journal: journal);
+        playback.Engine.PlayContext(new QueueContext(RadioSeed.MyRadio.ToSource("Моё радио"), [1], Order: QueueOrder.App));
+        session.Set(true);
+        playback.Engine.SkipForReaction(playback.State.Queue.Current!.EntryId);
+
+        playback.Engine.Reset();
+        Assert.That((session.IsActive, playback.Engine.NeedsTick), Is.EqualTo((false, false)));
     }
 
     [Test]

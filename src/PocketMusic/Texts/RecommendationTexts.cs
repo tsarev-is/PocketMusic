@@ -19,6 +19,7 @@ public static class RecommendationTexts
     internal static string WhyTitle => Strings.Recommendations_WhyTitle;
     internal static string MoreLike => Strings.Recommendations_MoreLike;
     internal static string LessLike => Strings.Recommendations_LessLike;
+    internal static string Disliked => Strings.Recommendations_Disliked;
     internal static string NotNow => Strings.Recommendations_NotNow;
     internal static string Never => Strings.Recommendations_Never;
     internal static string NeverPlay => Strings.Recommendations_NeverPlay;

@@ -191,6 +191,10 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
         public IReadOnlySet<long> ExcludedTracks() => new HashSet<long>();
 
+        public HashSet<long> Disliked { get; } = [];
+
+        public IReadOnlySet<long> DislikedTracks() => Disliked.ToHashSet();
+
         public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds) =>
             trackIds.Distinct().ToDictionary(id => id, Track);
 
@@ -330,7 +334,9 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
         /// </summary>
         public bool SoundsLater { get; set; }
 
-        public void SetRepeatOne(bool enabled) { }
+        public bool RepeatOne { get; private set; }
+
+        public void SetRepeatOne(bool enabled) => RepeatOne = enabled;
         public void SetPauseAtEnd(bool enabled) { }
         public void SetVolume(float volume) { }
         public IReadOnlyDictionary<long, LoudnessInfo> Gains { get; private set; } = new Dictionary<long, LoudnessInfo>();

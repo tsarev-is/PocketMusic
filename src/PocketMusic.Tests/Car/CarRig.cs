@@ -130,6 +130,8 @@ internal sealed class CarRig : IAsyncDisposable
 
         public IReadOnlySet<long> ExcludedTracks() => library.ExcludedTracks();
 
+        public IReadOnlySet<long> DislikedTracks() => library.DislikedTracks();
+
         public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds) => library.GetTracks(trackIds);
 
         // TasteRig names the file of a track after its ID.

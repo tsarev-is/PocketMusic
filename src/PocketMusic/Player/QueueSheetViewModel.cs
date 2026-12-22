@@ -114,8 +114,8 @@ public sealed record QueueRow(QueueRowKind Kind, string Text, string? Secondary 
     /// Gets what the row shows and which track its buttons work on, without its position: a downloaded track keeps its entry and its
     /// title, and still is another track without the mark and the buttons of the network.
     /// </summary>
-    private (string Text, string? Secondary, long? TrackId, bool IsNetwork, bool IsInserted, string? Cover, PlaceholderArt? Placeholder) Content =>
-        (Text, Secondary, Entry?.TrackId, IsNetwork, IsInserted, Cover, Placeholder);
+    private (string Text, string? Secondary, long? TrackId, bool IsNetwork, bool IsInserted, bool IsPassedOver, string? Cover, PlaceholderArt? Placeholder) Content =>
+        (Text, Secondary, Entry?.TrackId, IsNetwork, IsInserted, IsPassedOver, Cover, Placeholder);
 
     /// <summary>
     /// Gets whether one control can show both rows, wherever they stand.
@@ -146,6 +146,11 @@ public sealed record QueueRow(QueueRowKind Kind, string Text, string? Secondary 
     /// Gets the hash of the cover of a track row, if its album has one.
     /// </summary>
     internal string? Cover { get; init; }
+
+    /// <summary>
+    /// The app had chosen the track, and the owner answered with «Меньше такого»: the queue passes over it, a press plays it.
+    /// </summary>
+    internal bool IsPassedOver { get; init; }
 
     /// <summary>
     /// Gets the picture that stands in for the cover.
@@ -203,6 +208,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     private NetworkTrackRefusal _refusal;
     private readonly Dictionary<long, PlaybackTrack> _seen = [];
     private PlaybackQueue? _shown;
+    private System.Collections.Immutable.ImmutableHashSet<long> _passed = [];
     private object? _viewer;
     private bool _loading;
     private bool _loadAgain;
@@ -501,7 +507,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
     {
         // The state comes with every tick of the position; the rows show only the queue.
-        if (e.PropertyName == nameof(PlaybackSession.State) && !ReferenceEquals(_shown, _session.Queue))
+        if (e.PropertyName == nameof(PlaybackSession.State) && (!ReferenceEquals(_shown, _session.Queue) || !ReferenceEquals(_passed, _session.State.PassedOver)))
         {
             Rebuild();
             AnnounceMove(_session.Queue.Upcoming.ToList());
@@ -583,8 +589,16 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
             artist = string.IsNullOrEmpty(artist) ? refusal : artist + " · " + refusal;
         }
 
+        // The one that plays was pressed, or plays to its end.
+        var passed = kind != QueueRowKind.Current && _passed.Contains(entry.EntryId);
+        if (passed)
+        {
+            artist = string.IsNullOrEmpty(artist) ? RecommendationTexts.Disliked : RecommendationTexts.Disliked + " · " + artist;
+        }
+
         return new(kind, track?.Title ?? string.Empty, artist, entry.EntryId)
         {
+            IsPassedOver = passed,
             Entry = entry, UpcomingIndex = upcomingIndex, CanMoveUp = up, CanMoveDown = down,
             Cover = track?.ArtworkHash, Placeholder = track is null ? null : ArtworkPlaceholders.ForTrack(entry.TrackId, track.ReleaseId),
         };
@@ -594,6 +608,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     {
         _refusal = Network?.Refusal ?? NetworkTrackRefusal.None;
         var queue = _shown = _session.Queue;
+        _passed = _session.State.PassedOver;
         var rows = new List<QueueRow>();
         var history = queue.History.ToList();
         if (history.Count > 0)
@@ -651,7 +666,9 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
         KeyedRows.Apply(Rows, rows, row => row.Key, (shown, next) => shown.LooksLike(next), (shown, next) => shown.TakePlaceOf(next));
         IsAutoplayOn = queue.Autoplay;
         CanClear = own > 0;
-        var remaining = queue.Entries.Skip(Math.Max(0, queue.CurrentIndex)).Take(queue.Current is null ? 0 : own + 1).ToList();
+        var passed = _session.State.PassedOver;
+        var remaining = queue.Entries.Skip(Math.Max(0, queue.CurrentIndex)).Take(queue.Current is null ? 0 : own + 1)
+            .Where((entry, i) => i == 0 || !passed.Contains(entry.EntryId)).ToList();
         var duration = TimeSpan.FromMilliseconds(remaining.Sum(entry => Facts(entry.TrackId)?.DurationMs ?? 0));
         TotalText = remaining.Count == 0 ? string.Empty : ShellTexts.QueueTotal(remaining.Count, duration);
         OnPropertyChanged(nameof(CanSave));

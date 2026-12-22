@@ -25,14 +25,19 @@ public sealed record TrackRowModel(string Title, string Artist, string Album, Ti
     public bool FromNetwork { get; init; }
 
     /// <summary>
+    /// What the owner has said about the track, when the list passes over it for that: the row is grey, and a press still plays it.
+    /// </summary>
+    public string? Disliked { get; init; }
+
+    /// <summary>
     /// Gets secondary text for the current placement and availability.
     /// </summary>
     public string Subtitle => Status ?? UnavailableReason ?? (Variant == RowVariant.Album
         ? Artist == AlbumArtist ? "" : Artist
-        : TextFormat.JoinParts(Artist, !FromNetwork ? Album : Duration > TimeSpan.Zero ? TextFormat.TrackTime(Duration) : null));
+        : TextFormat.JoinParts(Disliked, Artist, !FromNetwork ? Album : Duration > TimeSpan.Zero ? TextFormat.TrackTime(Duration) : null));
 
     /// <summary>
     /// Gets the complete accessibility label for the playback action.
     /// </summary>
-    public string Speech => TrackSpeech.Format(Title, Artist, Duration, State, UnavailableReason) + (FromNetwork ? ", " + Resources.CoreStrings.Speech_FromNetwork : "") + (Status is null ? "" : ", " + Status);
+    public string Speech => TrackSpeech.Format(Title, Artist, Duration, State, UnavailableReason) + (Disliked is null ? "" : ", " + (State == TrackState.Idle ? Resources.CoreStrings.Speech_Disliked : Disliked)) + (FromNetwork ? ", " + Resources.CoreStrings.Speech_FromNetwork : "") + (Status is null ? "" : ", " + Status);
 }

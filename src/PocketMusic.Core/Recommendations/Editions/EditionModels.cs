@@ -309,6 +309,11 @@ public sealed record EditionRow(int Position, long? TrackId, ReleaseOffer? Offer
     /// The track has a file, or a stream: «Играть» takes it.
     /// </summary>
     public bool Playable { get; init; }
+
+    /// <summary>
+    /// The owner answered with «Меньше такого» after the edition came out: the row is grey and passed over, and only a press on it plays it.
+    /// </summary>
+    public bool Disliked { get; init; }
 }
 
 /// <summary>

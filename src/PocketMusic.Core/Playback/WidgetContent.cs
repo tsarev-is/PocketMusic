@@ -35,7 +35,7 @@ public sealed class WidgetContent(IPlaybackSnapshotStore store, IPlaybackCatalog
         if (live is null)
         {
             var snapshot = await store.ReadAsync().ConfigureAwait(false);
-            live = WidgetState.From(PlaybackState.Empty with { Queue = snapshot.Queue }, null, null);
+            live = WidgetState.From(PlaybackState.Empty with { Queue = snapshot.Queue, PassedOver = snapshot.Queue.PassedOver(catalogue.DislikedTracks) }, null, null);
         }
 
         if (live.TrackId is not { } id)

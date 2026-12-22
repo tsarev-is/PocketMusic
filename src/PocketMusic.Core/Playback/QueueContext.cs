@@ -54,7 +54,14 @@ public sealed record QueueContext(
     string? ListId = null,
     IReadOnlyList<int>? ListRows = null,
     QueueOrder Order = QueueOrder.Owner,
-    IReadOnlyList<int>? Inserts = null);
+    IReadOnlyList<int>? Inserts = null)
+{
+    /// <summary>
+    /// The list was started as a whole, or goes on where it was left: a track the owner disliked is passed over at its start too. Otherwise
+    /// the first track is the one the owner pressed, and it plays whatever was said about it.
+    /// </summary>
+    public bool AsWhole { get; init; }
+}
 
 /// <summary>
 /// Who chose the first track and the order of a queue.

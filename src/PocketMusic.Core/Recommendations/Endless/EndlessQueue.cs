@@ -172,9 +172,30 @@ public sealed class EndlessQueue : IDisposable
     /// <returns>
     /// <see cref="RecommendationOutcome.Ready"/> when it plays, otherwise why it does not: the queue stays as it was.
     /// </returns>
-    public async Task<RecommendationOutcome> PlayAsync(RadioSeed seed, string title, CancellationToken cancellationToken = default)
+    public Task<RecommendationOutcome> PlayAsync(RadioSeed seed, string title, CancellationToken cancellationToken = default) => PlayAsync(seed, title, goesOn: false, cancellationToken);
+
+    /// <summary>
+    /// Starts a radio, or goes on with one of an earlier day. Reads only the phone.
+    /// </summary>
+    /// <param name="seed">
+    /// What it starts from.
+    /// </param>
+    /// <param name="title">
+    /// The name shown in «Играет из».
+    /// </param>
+    /// <param name="goesOn">
+    /// Whether the owner chose the radio and not the track it starts from: a track disliked since does not begin it then.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Gives up before the queue is changed.
+    /// </param>
+    /// <returns>
+    /// <see cref="RecommendationOutcome.Ready"/> when it plays, otherwise why it does not: the queue stays as it was.
+    /// </returns>
+    public async Task<RecommendationOutcome> PlayAsync(RadioSeed seed, string title, bool goesOn, CancellationToken cancellationToken = default)
     {
-        var (outcome, queue) = await ComposeAsync(seed, title, cancellationToken).ConfigureAwait(false);
+        var withSeed = !(goesOn && seed.Kind == RadioSeedKind.Track && await _reactions.GivenAsync(seed.Id, cancellationToken).ConfigureAwait(false) is { Reaction: TasteReaction.LessLike });
+        var (outcome, queue) = await ComposeAsync(seed, title, withSeed, cancellationToken).ConfigureAwait(false);
         if (queue is not null)
         {
             await _playback.PlayContext(queue).ConfigureAwait(false);
@@ -224,10 +245,13 @@ public sealed class EndlessQueue : IDisposable
     /// <returns>
     /// The queue with <see cref="RecommendationOutcome.Ready"/>, otherwise why there is none.
     /// </returns>
-    public async Task<(RecommendationOutcome Outcome, QueueContext? Queue)> ComposeAsync(RadioSeed seed, string title, CancellationToken cancellationToken = default)
+    public Task<(RecommendationOutcome Outcome, QueueContext? Queue)> ComposeAsync(RadioSeed seed, string title, CancellationToken cancellationToken = default) =>
+        ComposeAsync(seed, title, withSeed: true, cancellationToken);
+
+    private async Task<(RecommendationOutcome Outcome, QueueContext? Queue)> ComposeAsync(RadioSeed seed, string title, bool withSeed, CancellationToken cancellationToken)
     {
         // «Радио по треку» begins with the track itself, which the owner chose; every other radio with what the app chooses.
-        var own = seed.Kind == RadioSeedKind.Track;
+        var own = seed.Kind == RadioSeedKind.Track && withSeed;
         var result = await AskAsync(new RecommendationRequest(seed.Surface, own ? RadioAhead : RadioAhead + 1)
         {
             Seed = seed,
@@ -494,7 +518,8 @@ public sealed class EndlessQueue : IDisposable
 
         if (RadioSeed.Of(queue.Source) is { } seed)
         {
-            var ahead = queue.Upcoming.Count(e => e.Part == QueuePart.Source);
+            // What the queue passes over does not come to its turn: more is brought in its place.
+            var ahead = queue.Upcoming.Count(e => e.Part == QueuePart.Source && !state.PassedOver.Contains(e.EntryId));
 
             // A network track that cannot play any more gives its place to the collection before its turn comes.
             rebuild |= queue.Upcoming.Any(e => e.Part == QueuePart.Source && IsBroken(state, e));
@@ -513,7 +538,7 @@ public sealed class EndlessQueue : IDisposable
             return null;
         }
 
-        var waiting = queue.Upcoming.Count(e => e.Part == QueuePart.Autoplay);
+        var waiting = queue.Upcoming.Count(e => e.Part == QueuePart.Autoplay && !state.PassedOver.Contains(e.EntryId));
         var changed = _autoplayBase is { } known && known != Key(end);
         return rebuild || changed ? new Need(queue, null, AutoplayAhead, true, end) : waiting < AutoplayLow ? new Need(queue, null, AutoplayAhead - waiting, false, end) : null;
     }

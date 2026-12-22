@@ -1,8 +1,10 @@
 using System.Runtime.CompilerServices;
 using PocketMusic.Android.Playback;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Playback.Car;
 using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Signals;
 
@@ -56,10 +58,33 @@ public sealed class CarPlaybackTests
 
         await rig.TouchAsync($"play:mix:{edition.Id}");
 
-        Assert.That(rig.Queue.Source!.Type, Is.EqualTo(RecommendationSurfaces.OnRepeat));
+        Assert.That(rig.Queue.Source, Is.EqualTo(EditionCatalog.Source(edition)), "«Продолжить» knows the edition too");
         Assert.That(rig.Queue.Entries.Select(e => e.TrackId), Is.EqualTo(Recommendations.EditionRig.Tracks(edition)));
         Assert.That(rig.Queue.Current!.Origin!.SurfaceType, Is.EqualTo(PlaybackSurfaces.Playlist));
         Assert.That(rig.Queue.Entries.Select(e => e.Origin!.ListRow).ToArray(), Is.EqualTo(new int?[] { 0, 1, 2 }), "the journal of recommendations knows the places");
+    }
+
+    [Test]
+    public async Task AnEditionOfNothingButDislikedTracksDoesNotStart()
+    {
+        await using var rig = await CarRig.CreateAsync();
+        foreach (var artist in new[] { "Первая", "Вторая" })
+        {
+            await rig.Editions.ArtistAsync(artist, 1, listens: 3);
+        }
+
+        var edition = (await rig.Editions.MakeAsync(EditionCatalog.OnRepeat))!;
+        var tracks = Recommendations.EditionRig.Tracks(edition);
+        await rig.Taste.Reactions.ReactAsync(tracks[0], TasteReaction.LessLike, "test");
+        Assert.That((await rig.Player.ResolveAsync($"play:mix:{edition.Id}")).Queue, Is.Not.Null);
+        Assert.That(await rig.Player.TracksToAddAsync($"play:mix:{edition.Id}", null), Is.EqualTo(tracks.Skip(1)));
+
+        foreach (var track in tracks.Skip(1))
+        {
+            await rig.Taste.Reactions.ReactAsync(track, TasteReaction.LessLike, "test");
+        }
+
+        Assert.That((await rig.Player.ResolveAsync($"play:mix:{edition.Id}")).Queue, Is.Null);
     }
 
     [Test]
