@@ -6,22 +6,28 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ## [Unreleased]
 
+### Added
+
+- Rename a track from the player: hold its title for a second, and a field with the keyboard opens. The new title goes into the library and into the tags of the file, with “Undo”. A network track, a station, an episode or a preview cannot be renamed, and the app says so.
+- “Go to album” in the menu of a network track, in mixes and in the player: finds the album of the track on SoundCloud, Bandcamp or YouTube Music and opens it with all its tracks.
+- “Whole album” on the page of an album with one track or with gaps in its numbers: opens the album as its source has it, and the tracks you do not have can be downloaded there. For a track downloaded from SoundCloud it is the album of the same account.
+- “Correct artist” in the player, by holding the artist for a second or from the menu, and in the menu of an artist: for tracks that came under the name of a SoundCloud account or under a misspelled one. The field offers the name from the title, the account and the artists of the library. It changes one track, with its tags, or all tracks of the artist. If the library already has an artist with the right name, the two become one: new tracks under the old name go there too, search finds the artist by both names, and “Undo” takes it back. Later “Separate artists” in the menu of the artist gives a joined name its own page again.
+
 ### Changed
 
-- While there are no mixes, “Mixes” says exactly what a mix needs.
-- Connections to YouTube and SoundCloud now work on more networks.
 - “Mixes” no longer take turns between two sets of the same tracks: a track that was in the mixes of the last days steps back for a while, also when you did not play it, and other tracks of the same taste take its place. Each day a mix begins with another track, and its card names the artists it has most of that day.
 - “Make mixes” in “Background processes”, started by hand, brings mixes with other tracks than the ones on the screen, and pressed again, others still. Before, it compared them with the mixes of the day before and brought nearly the same ones.
 - A track you answered with “Less like this” is no longer played by itself in a mix, the radio or another list the app made: it stays in the list in grey, marked “Disliked”, and is skipped, also when the mix is played again. A tap on its row plays it. It is not put into new mixes and is not suggested again, until you take the answer back in its menu, press the heart or choose “More like this”.
+- Lyrics LRCLIB does not have are taken from YouTube Music, with time marks when it has them: for a track downloaded from there by its ID, for any other by the artist and the title. “LRCLIB” in “External services” switches the whole search off, and with YouTube Music switched off only LRCLIB is asked.
 - While there are no mixes, “Mixes” says exactly what a mix needs.
-- Connections to YouTube and SoundCloud now work on more networks.
+- Connections to YouTube and SoundCloud now work on more networks, and no longer hang again and again where a connection gets no answer.
 - Large libraries are much faster: adding music, lists of albums, genres in the search, “Library health” and its “No cover” list, “Downloads” with thousands of finished downloads, actions on thousands of tracks, and importing a history or a list.
 - “Continue” shows only the newest edition of a mix or another list the app made, where you last listened to it.
 - “Restore?” no longer offers a backup without tracks: it offers the newest one that has them. The page of the restore opens at once and shows that the backups are being checked, and the list of backups says when only the private part cannot be read now.
 - “Possible duplicates” also offers exact copies that lie in different folders.
 - “Library health” says when the search for covers or lyrics is off and offers “Turn on”. An unfinished search goes on when you come back.
 - Account transfer keeps opened and closed lists as they are after each answer, and the import of a history shows that it is adding to the library.
-- A podcast download that waits or failed can be removed with “Delete download”. “Export OPML” without subscriptions keeps the file saved before.
+- A podcast download that waits or failed can be removed with “Delete download”.
 - Tracks a metadata service did not answer about no longer hold up the others: the ones not looked up yet go first.
 - In the network mode of the search only the chips that filter its results are shown.
 - The explanation on an empty page is shown in full, and its button can be reached with a large font on a low screen.
@@ -37,18 +43,21 @@ Names of screens and buttons are quoted as they read in the English interface.
 - Pages of albums, playlists and mixes open at once, also with a long queue.
 - A mix under “Continue” starts in Android Auto. “Continue” is not offered on a page with nothing left to play, and says so when it cannot start.
 - What you chose last plays: an album or “Continue” pressed before something else no longer takes its place late.
+- New tracks of mixes and the radio from YouTube are received ahead again and start at once. A stream came hardly faster than it plays, so the app got only a few tracks ready in a night; now each takes seconds. And since a December update of yt-dlp each address took about 15 seconds to find, in the background a minute and more.
 - Music starts without a pause when many files next to the track have gone.
 - A preview that is still loading no longer interrupts music, a station or an episode you started meanwhile, and the mini player shows at once what you chose. Previews keep playing over Wi-Fi with the screen off.
 - The sleep timer “End of track” also ends with a preview, and the queue waits at its place.
 - A paused episode moved to its end no longer starts the next one, and a downloaded episode that waits after a streamed one stays when podcast streaming is switched off.
 - Asking by voice for music during a station or an episode returns to your queue, and leaves them playing when the queue cannot play.
 - “Lyrics” no longer follow the position of an episode or a station, and the player no longer shows the format or opens the artist of the previous track.
+- A tap on the artists in the player, and “Go to artist” in its menu, let you choose when a track has several. Before, only the page of the first one opened.
 
 #### Library and tags
 
-- A file that could not be read for a moment no longer disappears from the library, loses its tags or is offered for deletion, and one damaged file no longer stops the scan.
+- A file that could not be read for a moment no longer disappears from the library, loses its tags or is offered for deletion, and one damaged file no longer stops the scan, the adding of music or other downloads.
 - MP3 and FLAC files with two tags in a row appear in the library, and long tags written by old iTunes are read.
 - An embedded cover that cannot be shown no longer replaces the cover of the folder, and a photo from the phone chosen as a cover is no longer turned on its side.
+- Lyrics are looked for in the background for the whole library. Tracks that were copied from a folder long ago, found by a scan or restored from a backup used to be left out until you pressed “Find lyrics”. LRCLIB is asked no faster than it allows now, and a short pause it asks for is waited out instead of ending with “unavailable”.
 - “#” in the letter index leads to the names that begin with a digit or a sign.
 - Tags you edited are no longer lost when the storage is full, when a file cannot be read for a moment, or when you search MusicBrainz again. What you typed or cleared yourself stays when you then choose an edition.
 - A change of the tags that was interrupted is finished before the next one and no longer leaves a second copy of the track, and a track deleted for good meanwhile no longer comes back.
@@ -57,6 +66,8 @@ Names of screens and buttons are quoted as they read in the English interface.
 - A cover the archive refuses no longer pauses the covers of other albums.
 - Import no longer gets stuck on one file, keeps the other shared files when one cannot be read, and says when an original could not be deleted.
 - Sharing an album you already have, with a second file of one track, no longer adds everything as new without asking.
+- A track uploaded to SoundCloud or YouTube as “01. Song - live” or “6. Artist - Song” no longer gets the number and the song in place of its artist. Tracks downloaded from SoundCloud with such names are put right by themselves, and “Library health” can undo it.
+- A new title or artist of a track downloaded by itself no longer renames its album to the name of its folder, and a WebM download, which has no tags of its own, keeps its other names.
 
 #### “Library health”
 
@@ -64,19 +75,23 @@ Names of screens and buttons are quoted as they read in the English interface.
 - “Fix tags” can still be undone when the storage was disconnected right after the change.
 - An interrupted replacement of an album is finished or cancelled instead of waiting forever, and leaves no files behind.
 - One album or track that fails no longer stops “Find covers” or “Find lyrics”.
-- “Edit tags” offers to try again when the tags could not be read.
+- “Edit tags” offers to try again when the tags could not be read, and a number the file had wrong no longer stops the change of another field.
 
 #### Backups and restore
 
 - The last backup with tracks is no longer deleted after a week of backups of an empty library, and a backup that cannot be read for a moment is no longer called damaged or deleted.
 - A restore that failed halfway can no longer bring back the library from before an earlier restore or leave an empty one in its place, and one music file that cannot be read no longer stops it.
 - “Back up now” no longer fails when the system stops the nightly backup at the same time, and a brief error of the key storage of the phone no longer asks for the password of the backups.
-- A track whose adding or replacement was interrupted is no longer lost, and one damaged file no longer stops the scan, the adding of music or other downloads.
+- A track whose adding or replacement was interrupted is no longer lost.
 - Exported playlists get proper names in any script and with emoji, and never overwrite or delete your own files in the folder.
 - One failed step at the start of the app no longer holds up lyrics, downloads and automatic backups.
 
 #### Downloads
 
+- Songs of one album that were downloaded one by one from SoundCloud are one album again. Each of them made an album of its own under the same name; those are put together by themselves.
+- “Clear” in “Downloads” no longer stands there without a use. A better copy that still waits for the other tracks of its album was listed under “Done”, and “Clear” passed it over; now it waits under “Waiting”, and “Clear” is there only when it has something to clear.
+- After you replace the file of a song, the player goes on with the new copy at once, from the same place, also when the song is playing. Before, the old file played on until the song was started again, while the player already showed the quality of the new one. While a copy you approved takes the place of the file, its row says “Replacing the file”.
+- “Replace” of a better copy always leads on. When the owner of the copy on Soulseek is offline, the app looks for another copy at once. A copy of the same recording that is cut a little earlier or later replaces the file without a question, and the lyrics keep their timing. A copy that sounds different is no longer thrown away without a word: the app says that the file is not replaced yet, and under “Needs review” in “Downloads” you can listen to the new copy, press “Replace anyway” or keep the old one. A copy the app itself turned down says why.
 - “Download” on a copy the nightly check of the wishlist has already found starts at once instead of waiting for the night, and so does a shared Bandcamp or Soulseek link. “Retry” on an album the nightly check queued follows “Wi-Fi only” as it is set now.
 - A better copy you choose yourself is downloaded also when an automatic replacement or a nightly find of the same track is waiting.
 - A download the system interrupted, or whose connection broke in the middle, is tried again instead of being shown as unavailable, and the failed tracks of an album are retried together.
@@ -88,12 +103,11 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 #### Sources, import and podcasts
 
-- YouTube and SoundCloud no longer hang again and again on networks where a connection gets no answer.
 - Turning YouTube or automatic updates off during an update of yt-dlp, or a bot check of YouTube, no longer rejects the new version.
 - Soulseek connects again by itself after its server was away for a while, and its settings that could not be saved no longer say that Soulseek is unreachable.
 - Soulseek results such as “U2 - One” keep their artist, albums and tracks with numbers for names, such as “1989” or “4:44”, get the right year and length, and SoundCloud tracks of artists with a dash in the name show the artist and the title.
 - Import reads more lists: files in UTF-16 and Windows-1251, titles with a quote mark, lengths over an hour and dates such as 31.12.2023. It no longer hangs when it cannot be saved or is cancelled, and an import that was saved is no longer reported as failed.
-- A podcast download on a full phone stops and frees its space, an OPML export that fails keeps the file saved before, episodes with an unusual date no longer show 1970, and a podcast whose feed has moved shows “Subscribed” in the search.
+- A podcast download on a full phone stops and frees its space, “Export OPML” that fails or has no subscriptions to save keeps the file saved before, episodes with an unusual date no longer show 1970, and a podcast whose feed has moved shows “Subscribed” in the search.
 - The search of the radio no longer shows “Nothing found” while you type, and finds other servers when the known ones are gone.
 
 #### Mixes and discoveries

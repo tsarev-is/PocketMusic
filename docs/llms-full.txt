@@ -376,7 +376,7 @@ Everything you download lands in Music/PocketMusic/Library in a clear order:
 
 Artist/Year - Album/01 - Title.flac
 
-Tracks without an album go to the artist's Singles folder. After a download the app checks the tags against MusicBrainz, adds a cover from Cover Art Archive and synced lyrics from LRCLIB, when those services are on and have the data. These are ordinary files: copy them to a computer or another player any time.
+Tracks without an album go to the artist's Singles folder. After a download the app checks the tags against MusicBrainz, adds a cover from Cover Art Archive and lyrics from LRCLIB or YouTube Music, when those services are on and have the data. These are ordinary files: copy them to a computer or another player any time.
 
 ### Albums and discographies
 
@@ -394,7 +394,7 @@ The Wi-Fi only switch on the main settings page keeps downloads off mobile data.
 
 ### A better copy
 
-If a song is a weak copy, open Track info and press Find a better copy. For downloaded albums there is the background check Find albums in better quality: once a month it looks for better editions, at most five albums a day. Nothing is downloaded or replaced until you confirm it.
+If a song is a weak copy, open Track info and press Find a better copy. For downloaded albums there is the background check Find albums in better quality: once a month it looks for better editions, at most five albums a day. Nothing is downloaded or replaced until you confirm it. If the copy you chose sounds different from your file, the app keeps the old one and asks: listen to both and decide. After a replacement the player goes on with the new file from the same place.
 
 ### Links from other services
 
@@ -600,7 +600,7 @@ The equalizer is kept separately for the speaker, headphones, Bluetooth and the 
 
 ### Lyrics
 
-Synced lyrics come from the file's tags or from the open LRCLIB database and highlight the line being sung. Tap a line to jump to it. You can select up to five lines.
+Lyrics come from the file's tags, from the open LRCLIB database or from YouTube Music. Synced ones highlight the line being sung. Tap a line to jump to it. You can select up to five lines.
 
 ### Sleep timer and speed
 
@@ -792,11 +792,11 @@ MusicBrainz | Tags of downloaded tracks, an artist name or ID | Accurate tags an
 
 Cover Art Archive | A release ID | Album covers
 
-LRCLIB | Artist, title, album and duration | Synced lyrics
+LRCLIB | Artist, title, album and duration | Lyrics
 
 ListenBrainz and MusicBrainz | Artist IDs only, once a day on Wi-Fi | Similar artists and new releases
 
-YouTube Music | Your search query, a track ID, and artist names when looking for new music | Search, downloads, new music in mixes, covers for albums without one
+YouTube Music | Your search query, a track ID, artist names when looking for new music, artist and title of tracks LRCLIB has no lyrics for | Search, downloads, new music in mixes, covers for albums without one, lyrics
 
 SoundCloud, Bandcamp | Your search query, and artist names when looking for new music | Search and downloads
 

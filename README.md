@@ -52,7 +52,7 @@
 **Library**
 - Artists, albums, folders, playlists and smart playlists
 - Offline search that understands typos and the wrong keyboard layout
-- Covers, tags and lyrics from MusicBrainz, Cover Art Archive and LRCLIB
+- Covers, tags and lyrics from MusicBrainz, Cover Art Archive, LRCLIB and YouTube Music
 - Import of your history and playlists from Spotify, YouTube Music, M3U and CSV
 
 **Discover and download**
