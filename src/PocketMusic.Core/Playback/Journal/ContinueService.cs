@@ -732,8 +732,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                     SELECT coalesce(rel.artwork_id, f.folder_artwork_id, f.artwork_id)
                     FROM track t
                     LEFT JOIN release rel ON rel.id = t.release_id
-                    LEFT JOIN v_track_playable_file p ON p.track_id = t.id
-                    LEFT JOIN file f ON f.id = p.file_id
+                    LEFT JOIN file f ON f.id = (SELECT file_id FROM v_track_playable_file WHERE track_id = t.id)
                     WHERE t.id = @t
                     """,
                     ("@t", artworkTrackId)), cancellationToken).ConfigureAwait(false);

@@ -259,9 +259,8 @@ public sealed class ShellQueries(LibraryDatabase database, TimeProvider? time = 
             LEFT JOIN release rel ON rel.id=t.release_id
             LEFT JOIN provenance p ON p.id=(SELECT pr.id FROM provenance pr WHERE pr.file_id=f.id
                 ORDER BY (pr.source='download') DESC, pr.fetched_at DESC, pr.id DESC LIMIT 1)
-            LEFT JOIN v_track_playable_file pf ON pf.track_id = t.id AND pf.file_id = f.id
             WHERE t.id = @t
-            ORDER BY pf.file_id IS NULL, tf.is_primary DESC, f.id
+            ORDER BY f.id IS NOT (SELECT file_id FROM v_track_playable_file WHERE track_id = t.id), tf.is_primary DESC, f.id
             LIMIT 1
             """,
             r => new TrackFileDetails(

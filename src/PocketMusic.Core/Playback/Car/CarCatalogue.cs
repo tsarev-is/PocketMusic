@@ -399,8 +399,9 @@ public sealed class CarCatalogue
             CarArtworkKind.Playlist => c.Query("SELECT cover_path FROM playlist WHERE id = @id", r => new CarCover(null, r.GetStringOrNull(0), PlaceholderArt.Playlist), id),
             _ => c.Query(
                 """
-                SELECT w.sha256, t.release_id FROM track t LEFT JOIN release r ON r.id = t.release_id LEFT JOIN v_track_playable_file p ON p.track_id = t.id
-                LEFT JOIN file f ON f.id = p.file_id LEFT JOIN artwork w ON w.id = coalesce(r.artwork_id, f.folder_artwork_id, f.artwork_id) WHERE t.id = @id
+                SELECT w.sha256, t.release_id FROM track t LEFT JOIN release r ON r.id = t.release_id
+                LEFT JOIN file f ON f.id = (SELECT file_id FROM v_track_playable_file WHERE track_id = t.id)
+                LEFT JOIN artwork w ON w.id = coalesce(r.artwork_id, f.folder_artwork_id, f.artwork_id) WHERE t.id = @id
                 """, r => new CarCover(r.GetStringOrNull(0), null, ArtworkPlaceholders.ForTrack(artwork.Id, r.GetInt64OrNull(1))), id),
         }, cancellationToken).ConfigureAwait(false);
         if (cover.FirstOrDefault() is not { } found || artwork.Kind != CarArtworkKind.Playlist)

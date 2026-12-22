@@ -107,8 +107,7 @@ public sealed class TrackSharing(LibraryDbWriter writer, NetworkTrackStore netwo
                 FROM track t
                 JOIN recording rec ON rec.id=t.recording_id
                 LEFT JOIN release rel ON rel.id=t.release_id
-                LEFT JOIN v_track_playable_file pf ON pf.track_id=t.id
-                LEFT JOIN file f ON f.id=pf.file_id
+                LEFT JOIN file f ON f.id=(SELECT file_id FROM v_track_playable_file WHERE track_id=t.id)
                 LEFT JOIN provenance p ON p.id=(SELECT pr.id FROM provenance pr WHERE pr.file_id=f.id AND pr.source='download'
                     ORDER BY pr.fetched_at DESC, pr.id DESC LIMIT 1)
                 WHERE t.id=@t

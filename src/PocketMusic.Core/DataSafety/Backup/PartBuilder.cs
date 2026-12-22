@@ -266,6 +266,9 @@ public static class PartBuilder
         }
 
         var counts = Count(copy);
+
+        // The statistics of the queries tell how much there was in the tables of the other part, and a restored library counts its own.
+        copy.Execute("DROP TABLE IF EXISTS sqlite_stat1; DROP TABLE IF EXISTS sqlite_stat4");
         copy.Execute("VACUUM");
         copy.Execute("PRAGMA journal_mode = DELETE");
         return counts;

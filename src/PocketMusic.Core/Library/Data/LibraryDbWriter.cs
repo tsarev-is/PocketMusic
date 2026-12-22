@@ -12,6 +12,9 @@ namespace PocketMusic.Core.Library.Data;
 public sealed class LibraryDbWriter : IAsyncDisposable
 {
     private const int CheckpointAttempts = 3;
+
+    // Changed rows after which the statistics of the queries are looked at again.
+    private const long RowsPerLook = 5_000;
     private static readonly TimeSpan CheckpointRetryDelay = TimeSpan.FromMilliseconds(100);
 
     private readonly LibraryDatabase _database;
@@ -105,6 +108,9 @@ public sealed class LibraryDbWriter : IAsyncDisposable
                 return true;
             }, cancellationToken).ConfigureAwait(false);
             readySource.TrySetResult();
+
+            // The first look at the statistics does not wait for the next change of the library.
+            _queue.Writer.TryWrite(new WriteItem(_ => Task.CompletedTask, _ => { }));
         }
         catch (Exception exception)
         {
@@ -296,6 +302,7 @@ public sealed class LibraryDbWriter : IAsyncDisposable
     private async Task ConsumeAsync()
     {
         SqliteConnection? connection = null;
+        long? looked = null;
         try
         {
             await foreach (var item in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
@@ -311,6 +318,7 @@ public sealed class LibraryDbWriter : IAsyncDisposable
                     }
 
                     connection = CloseForDetach(connection);
+                    looked = null;
                     await item.Run(null!).ConfigureAwait(false);
                     continue;
                 }
@@ -327,11 +335,43 @@ public sealed class LibraryDbWriter : IAsyncDisposable
                 }
 
                 await item.Run(connection).ConfigureAwait(false);
+                if (Ready.IsCompletedSuccessfully)
+                {
+                    looked = RefreshStatistics(connection, looked);
+                }
             }
         }
         finally
         {
             connection?.Dispose();
+        }
+    }
+
+    // After the start and after every few thousand changed rows; the lists read meanwhile only take longer.
+    private long? RefreshStatistics(SqliteConnection connection, long? looked)
+    {
+        var changed = looked ?? 0;
+        try
+        {
+            changed = connection.Scalar<long>("SELECT total_changes()");
+            if (changed - looked < RowsPerLook)
+            {
+                return looked;
+            }
+
+            if (QueryStatistics.Refresh(connection))
+            {
+                _database.ClearPool();
+            }
+
+            return connection.Scalar<long>("SELECT total_changes()");
+        }
+        catch (Exception exception) when (exception is SqliteException or InvalidOperationException)
+        {
+            // Some tables may be counted already. The rest waits for the next look, so that a full disk does not hold up every write.
+            _logger.LogWarning(exception, "The statistics of the library queries could not be refreshed.");
+            _database.ClearPool();
+            return changed;
         }
     }
 

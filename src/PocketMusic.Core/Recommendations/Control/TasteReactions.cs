@@ -230,7 +230,7 @@ public sealed class TasteReactions
         return await _writer.Database.ReadAsync(c => c.Query(
             """
             SELECT t.id, coalesce(t.title_override, r.title), t.release_id, f.path FROM v_track_visible t JOIN recording r ON r.id = t.recording_id
-            LEFT JOIN v_track_playable_file p ON p.track_id = t.id LEFT JOIN file f ON f.id = p.file_id
+            LEFT JOIN file f ON f.id = (SELECT file_id FROM v_track_playable_file WHERE track_id = t.id)
             WHERE t.recording_id = (SELECT recording_id FROM track WHERE id = @id) AND (t.release_id IS NOT NULL OR f.path IS NOT NULL)
             ORDER BY t.id = @id DESC, t.id LIMIT 1
             """,

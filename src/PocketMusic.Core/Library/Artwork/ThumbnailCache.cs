@@ -326,30 +326,7 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
     /// </summary>
     private byte[]? LoadSource(ArtworkRow artwork)
     {
-        var references = _database.Read(c => c.Query(
-            """
-            SELECT 'embedded', path FROM file WHERE artwork_id = @id AND publish_state = 'published'
-            UNION ALL
-            SELECT 'folder', path FROM file WHERE folder_artwork_id = @id AND publish_state = 'published'
-            UNION ALL
-            SELECT 'cover-copy', folder_file FROM cover_origin WHERE artwork_id = @id AND folder_file IS NOT NULL
-            """,
-            r => (Kind: r.GetString(0), Path: r.GetString(1)),
-            ("@id", artwork.Id)));
-        var candidates = new List<(string Kind, string Path)> { (artwork.SourceKind, artwork.SourcePath) };
-        foreach (var reference in references)
-        {
-            if (reference.Kind is "embedded" or "cover-copy")
-            {
-                candidates.Add(reference);
-            }
-            else
-            {
-                candidates.AddRange(FolderImages(Path.GetDirectoryName(reference.Path)).Select(p => ("folder", p)));
-            }
-        }
-
-        foreach (var (kind, path) in candidates.Distinct())
+        foreach (var (kind, path) in Sources(artwork).Distinct())
         {
             try
             {
@@ -371,6 +348,35 @@ public sealed class ThumbnailCache : IArtworkProvider, IThumbnailQueue
         }
 
         return null;
+    }
+
+    // The recorded source nearly always has the cover: the other files are looked for, among all of the library, only when it has not.
+    private IEnumerable<(string Kind, string Path)> Sources(ArtworkRow artwork)
+    {
+        yield return (artwork.SourceKind, artwork.SourcePath);
+        var references = _database.Read(c => c.Query(
+            """
+            SELECT 'embedded', path FROM file WHERE artwork_id = @id AND publish_state = 'published'
+            UNION ALL
+            SELECT 'folder', path FROM file WHERE folder_artwork_id = @id AND publish_state = 'published'
+            UNION ALL
+            SELECT 'cover-copy', folder_file FROM cover_origin WHERE artwork_id = @id AND folder_file IS NOT NULL
+            """,
+            r => (Kind: r.GetString(0), Path: r.GetString(1)),
+            ("@id", artwork.Id)));
+        foreach (var reference in references)
+        {
+            if (reference.Kind is "embedded" or "cover-copy")
+            {
+                yield return reference;
+                continue;
+            }
+
+            foreach (var image in FolderImages(Path.GetDirectoryName(reference.Path)))
+            {
+                yield return ("folder", image);
+            }
+        }
     }
 
     private IEnumerable<string> FolderImages(string? folder)

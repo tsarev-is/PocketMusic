@@ -408,8 +408,7 @@ public sealed class SoundStore(LibraryDbWriter writer, TimeProvider time, Librar
         SELECT v.state, v.bpm, v.moods, v.voice, v.arousal, v.styles_topk,
             x.key,x.mode,x.key_confidence,x.audible_start_ms,x.audible_end_ms,x.outro_start_ms
         FROM track t LEFT JOIN track_vec v ON v.recording_id = t.recording_id
-        LEFT JOIN v_track_playable_file p ON p.track_id=t.id
-        LEFT JOIN track_transition x ON x.file_id=p.file_id
+        LEFT JOIN track_transition x ON x.file_id=(SELECT file_id FROM v_track_playable_file WHERE track_id=t.id)
         WHERE t.id = @track ORDER BY v.state = 'done' DESC, v.model = @active DESC, v.state = 'pending' LIMIT 1
         """, r =>
         {

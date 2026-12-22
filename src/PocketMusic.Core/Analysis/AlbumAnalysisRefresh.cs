@@ -39,9 +39,8 @@ internal sealed class AlbumAnalysisRefresh(ILogger<AlbumAnalysisRefresh> logger)
     {
         var tracks = c.Query("""
             SELECT a.r128_hist,a.true_peak,a.file_id FROM track t
-            LEFT JOIN v_track_playable_file pf ON pf.track_id=t.id
-            LEFT JOIN file_analysis a ON a.file_id=pf.file_id AND a.state='done'
-            WHERE t.release_id=@release AND t.state='active'
+            LEFT JOIN file_analysis a ON a.file_id=(SELECT file_id FROM v_track_playable_file WHERE track_id=t.id) AND a.state='done'
+            WHERE t.release_id=@release AND +t.state='active'
             """, r => (Histogram: r.IsDBNull(0) ? null : (byte[])r[0], Peak: r.GetDoubleOrNull(1), File: r.GetInt64OrNull(2)), ("@release", release));
         bool complete = tracks.Count > 0 && tracks.All(t => t.Histogram != null);
         var bins = new long[AnalysisTuning.HistogramBins];

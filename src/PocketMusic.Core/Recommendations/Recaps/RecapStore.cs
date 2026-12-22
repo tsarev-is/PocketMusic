@@ -540,9 +540,10 @@ public sealed class RecapStore(LibraryDbWriter writer, TimeProvider clock)
     {
         var covers = connection.Query(
             """
-            SELECT t.id, w.sha256 FROM v_track_visible t LEFT JOIN release r ON r.id = t.release_id LEFT JOIN v_track_playable_file p ON p.track_id = t.id
-            LEFT JOIN file f ON f.id = p.file_id JOIN artwork w ON w.id = coalesce(f.artwork_id, r.artwork_id)
-            WHERE EXISTS (SELECT 1 FROM recording_artist ra WHERE ra.recording_id = t.recording_id AND @artist IN (ra.artist_id, ra.credit_id)) ORDER BY t.id
+            SELECT t.id, w.sha256 FROM v_track_visible t LEFT JOIN release r ON r.id = t.release_id
+            LEFT JOIN file f ON f.id = (SELECT file_id FROM v_track_playable_file WHERE track_id = t.id) JOIN artwork w ON w.id = coalesce(f.artwork_id, r.artwork_id)
+            WHERE t.recording_id IN (SELECT recording_id FROM recording_artist WHERE artist_id = @artist UNION SELECT recording_id FROM recording_artist WHERE credit_id = @artist)
+            ORDER BY t.id
             """,
             r => (Track: r.GetInt64(0), Cover: r.GetStringOrNull(1)), ("@artist", artist)).Where(c => c.Cover is not null).ToArray();
         var places = tracks.Select((t, i) => (t.Id, i)).ToDictionary(t => t.Id, t => t.i);

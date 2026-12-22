@@ -119,8 +119,8 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             SELECT {Sql.HomeCover} AS art
             FROM generated_issue_item i LEFT JOIN release_offer o ON o.id = i.offer_id
             JOIN v_track_visible t ON t.id = coalesce(i.track_id, o.owned_track_id)
-            LEFT JOIN release r ON r.id = t.release_id LEFT JOIN v_track_playable_file p ON p.track_id = t.id
-            LEFT JOIN file f ON f.id = p.file_id
+            LEFT JOIN release r ON r.id = t.release_id
+            LEFT JOIN file f ON f.id = (SELECT file_id FROM v_track_playable_file WHERE track_id = t.id)
             WHERE i.issue_id = @id AND art IS NOT NULL GROUP BY art ORDER BY min(i.pos) LIMIT 4
             """, r => r.GetInt64(0), ("@id", issueId)));
 
@@ -938,7 +938,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         SELECT coalesce(t.title_override, c.title), (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id
                 WHERE ra.recording_id = t.recording_id ORDER BY ra.position)), r.title, coalesce(c.duration_ms, f.duration_ms, 0), w.sha256, s.status
         FROM track t JOIN recording c ON c.id = t.recording_id JOIN v_track_status s ON s.track_id = t.id LEFT JOIN release r ON r.id = t.release_id
-        LEFT JOIN v_track_playable_file p ON p.track_id = t.id LEFT JOIN file f ON f.id = p.file_id LEFT JOIN artwork w ON w.id = coalesce(f.artwork_id, r.artwork_id)
+        LEFT JOIN file f ON f.id = (SELECT file_id FROM v_track_playable_file WHERE track_id = t.id) LEFT JOIN artwork w ON w.id = coalesce(f.artwork_id, r.artwork_id)
         WHERE t.id = @id AND s.status <> 'hidden'
         """,
         r => new EditionRow(position, trackId, null, reason)
