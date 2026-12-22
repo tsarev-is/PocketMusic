@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
-## [Unreleased]
+## [0.21.0] - 2026-12-22
 
 ### Added
 

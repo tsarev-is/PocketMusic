@@ -9,7 +9,7 @@ Music player for Android
 
 Pocket Music plays your collection, finds and downloads the songs you are missing, and makes mixes and radio to your taste by itself. No subscription, no ads and no cloud: your listening history never leaves the phone.
 
-Download APKHow to installVersion 0.20.0 · 17 December 2026 · Android 14 or newer, arm64
+Download APKHow to installVersion 0.21.0 · 22 December 2026 · Android 14 or newer, arm64
 
 - Free
 
@@ -142,6 +142,11 @@ Quality | Whatever the service decides | You choose the copy, up to FLAC
 
 The app is updated often and offers a new version by itself. See all changes
 
+### Version 0.21.0
+
+22 December 2026
+- Rename a track from the player: hold its title for a second, and a field with the keyboard opens.
+- “Go to album” in the menu of a network track, in mixes and in the player: finds the album of the track on SoundCloud, Bandcamp or YouTube Music and opens it with all its tracks.
 ### Version 0.20.0
 
 17 December 2026
@@ -151,10 +156,6 @@ The app is updated often and offers a new version by itself. See all changes
 
 16 December 2026
 - After the language of the app is switched, “Now Playing” names the current queue in the new language: “Playing from “Tracks”” no longer stays in the old one.
-### Version 0.19.2
-
-16 December 2026
-- The library no longer empties itself when Android lists the music folders as empty while the files are still there: before a file is marked missing, the app looks it up by its path and keeps it when it opens.
 
 ### Frequent questions
 
@@ -180,7 +181,7 @@ All questions and answers
 
 Download Pocket Music, bring your history from Spotify or YouTube Music, and the app starts building mixes to your taste.
 
-Download APKHow to installVersion 0.20.0 · 17 December 2026 · Android 14 or newer, arm64
+Download APKHow to installVersion 0.21.0 · 22 December 2026 · Android 14 or newer, arm64
 
 ## Pocket Music questions and answers
 
@@ -416,7 +417,7 @@ Pocket Music is distributed through GitHub, not Google Play: the store does not 
 
 ### Install
 
-- Download the APK. Open this site on your phone and press Download APK. You get a file like PocketMusic-0.20.0.apk.
+- Download the APK. Open this site on your phone and press Download APK. You get a file like PocketMusic-0.21.0.apk.
 
 - Open the file. Tap the download notification, or find the file in the Files app, in Downloads.
 

@@ -2,7 +2,7 @@
 
 > Pocket Music is a free, open source (MIT) music player for Android 14 and newer (arm64). It plays the music files kept on the phone, searches and downloads music from YouTube Music, SoundCloud, Bandcamp and Soulseek, and makes recommendations (My Radio, mixes, new releases, weekly discoveries) from the listening history on the phone itself. No ads, no subscription, no server of its own. Interface in English and Russian.
 
-Latest version: 0.20.0 (2026-12-17). Installed from an APK on GitHub releases, not from Google Play; it updates itself from the releases.
+Latest version: 0.21.0 (2026-12-22). Installed from an APK on GitHub releases, not from Google Play; it updates itself from the releases.
 
 ## Pages
 
