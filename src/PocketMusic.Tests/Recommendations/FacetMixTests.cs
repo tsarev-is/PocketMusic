@@ -489,6 +489,49 @@ public sealed class FacetMixTests
     }
 
     [Test]
+    public async Task AMixThatHoldsNearlyAllItsTracksComesOutAgainAfterADayWithoutIt()
+    {
+        // Twenty tracks of each taste: the first editions hold so many of them that the next day has too few for another one.
+        var (rig, tastes) = await CreateSmallAsync();
+        await using var _ = rig;
+        var days = new Dictionary<string, List<int>>();
+        for (var day = 1; day <= 5; day++)
+        {
+            rig.At(3, day, 13);
+            await rig.Service.RunDueAsync(ahead: false);
+            foreach (var state in (await MixesAsync(rig)).Where(s => s.Day == new DateOnly(2026, 3, day)))
+            {
+                var label = state.Subtitle!.Split(" · ")[0];
+                Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(state.IssueId!.Value)), Has.Length.InRange(EditionGenerators.MixMinimum, 20).And.SubsetOf(tastes[label]));
+                (days.TryGetValue(label, out var list) ? list : days[label] = []).Add(day);
+            }
+
+            Assert.That(await MixesAsync(rig), Has.Length.EqualTo(4), "on the day between, a mix shows its last edition");
+        }
+
+        Assert.That(days.Keys, Is.EquivalentTo(tastes.Keys));
+        Assert.That(days.Values, Is.All.EqualTo(new[] { 1, 3, 5 }));
+    }
+
+    [Test]
+    public async Task ADayWithoutThePhoneIsADayWithoutAMix()
+    {
+        var (rig, tastes) = await CreateSmallAsync();
+        await using var _ = rig;
+        rig.At(3, 2, 13);
+        await rig.Service.RunDueAsync(ahead: false);
+        Assert.That(await MixesAsync(rig), Has.Length.EqualTo(4));
+
+        // Nothing ran on Tuesday: on Wednesday the mixes of Monday hold back nothing.
+        rig.At(3, 4, 13);
+        await rig.Service.RunDueAsync(ahead: false);
+
+        var mixes = await MixesAsync(rig);
+        Assert.That(mixes.Select(s => s.Subtitle!.Split(" · ")[0]), Is.EquivalentTo(tastes.Keys));
+        Assert.That(mixes.Select(s => s.Day), Is.All.EqualTo(new DateOnly(2026, 3, 4)));
+    }
+
+    [Test]
     public async Task AnEmptyGenerationDoesNotUseUpTheLineAboutTheChange()
     {
         var (rig, _) = await CreateSmallAsync();

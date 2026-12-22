@@ -107,6 +107,30 @@ public sealed class NetworkCacheTests
     }
 
     [Test]
+    public async Task OfTwoQuickChangesOfTheLimitTheLastOneStays()
+    {
+        var settings = new TestSettingsStore();
+        var cache = new FakeStreamCache();
+        using var limit = new NetworkCacheLimit(settings, cache);
+        await limit.Pending;
+
+        // The second change comes while the first one removes files. It may not overtake it: the wait below ends early only when it does.
+        var second = new TaskCompletionSource<(Task Change, bool Overtook)>();
+        cache.Limiting = () =>
+        {
+            cache.Limiting = null;
+            settings.SetAsync(NetworkTrackSettings.CacheLimit, 1024).GetAwaiter().GetResult();
+            second.SetResult((limit.Pending, limit.Pending.Wait(TimeSpan.FromMilliseconds(500))));
+        };
+        await settings.SetAsync(NetworkTrackSettings.CacheLimit, 250);
+        var (change, overtook) = await second.Task;
+        await change;
+
+        Assert.That(overtook, Is.False);
+        Assert.That(cache.Limit, Is.EqualTo(1024 * Megabyte));
+    }
+
+    [Test]
     public async Task TheCacheOfTheSettingsCountsTheStreamsAndClearingKeepsTheTrackThatPlays()
     {
         await using var library = await TempLibrary.CreateAsync();

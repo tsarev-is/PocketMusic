@@ -34,6 +34,7 @@ public sealed class NetworkLoudness : IDisposable
     private readonly IAudioAnalyzer _analyzer;
     private readonly LibraryDbWriter _writer;
     private readonly IAnalysisConditions? _device;
+    private readonly DecodeGuard? _guard;
     private readonly string _folder;
     private readonly TimeProvider _clock;
     private readonly ILogger<NetworkLoudness> _logger;
@@ -69,10 +70,13 @@ public sealed class NetworkLoudness : IDisposable
     /// <param name="device">
     /// The phone: nothing is measured while it is hot.
     /// </param>
+    /// <param name="guard">
+    /// Knows the streams the app ended on.
+    /// </param>
     public NetworkLoudness(NetworkTrackFiles files, IAudioAnalyzer analyzer, LibraryDbWriter writer, string folder, TimeProvider clock,
-        ILogger<NetworkLoudness> logger, IAnalysisConditions? device = null)
+        ILogger<NetworkLoudness> logger, IAnalysisConditions? device = null, DecodeGuard? guard = null)
     {
-        (_files, _analyzer, _writer, _folder, _clock, _logger, _device) = (files, analyzer, writer, folder, clock, logger, device);
+        (_files, _analyzer, _writer, _folder, _clock, _logger, _device, _guard) = (files, analyzer, writer, folder, clock, logger, device, guard);
         _timer = clock.CreateTimer(_ => _ = TickAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
@@ -182,7 +186,11 @@ public sealed class NetworkLoudness : IDisposable
         var held = false;
         try
         {
+            // One stream is measured at a time: what lies here was left by an app that ended in the middle of it. The guard forgets a held file that is
+            // gone, so such a one stays until its own stream is asked for again and marked below.
             Directory.CreateDirectory(_folder);
+            foreach (var left in Directory.EnumerateFiles(_folder).Where(left => _guard?.IsHeld(left) != true))
+                File.Delete(left);
             path = await _files.TakeAsync(id, _folder, token).ConfigureAwait(false);
             if (path is not null)
                 measured = await Task.Run(() => _analyzer.Analyze(path, token), token).ConfigureAwait(false);
@@ -202,7 +210,7 @@ public sealed class NetworkLoudness : IDisposable
         }
         finally
         {
-            if (path is not null)
+            if (path is not null && !held)
                 File.Delete(path);
         }
 
@@ -210,6 +218,7 @@ public sealed class NetworkLoudness : IDisposable
         {
             var at = _clock.GetUtcNow().ToUnixTimeMilliseconds();
             await _writer.ExecuteAsync(c => NetworkTrackTable.SaveLoudness(c, id, null, null, at), token).ConfigureAwait(false);
+            File.Delete(path!);
             Settle(id);
             return;
         }

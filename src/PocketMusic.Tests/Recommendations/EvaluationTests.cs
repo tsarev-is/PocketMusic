@@ -7,6 +7,7 @@ using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Signals;
+using PocketMusic.Core.Recommendations.Stats;
 using PocketMusic.Tests.Acquisition;
 using PocketMusic.Tests.Search;
 
@@ -360,6 +361,137 @@ public sealed class EvaluationTests
         await rig.Metrics.RunAsync();
 
         Assert.That((await rig.Metrics.LoadAsync()).Single().NewArtists, Is.EqualTo(1));
+    }
+
+    // Shows so many tracks of «Моё радио» at a local time.
+    private static async Task ShowAsync(TasteRig rig, long track, string local, int count)
+    {
+        MoveTo(rig, local);
+        await rig.Exposures.QueuedAsync(local, RecommendationSurfaces.MyRadio, 0, Enumerable.Repeat(new ExposureEntry("library", 1, null, null, track), count).ToArray());
+    }
+
+    private static void MoveTo(TasteRig rig, string local)
+    {
+        var (time, zone) = (DateTime.Parse(local, System.Globalization.CultureInfo.InvariantCulture), rig.Library.Time.LocalTimeZone);
+        rig.Library.Time.Advance(new DateTimeOffset(time, zone.GetUtcOffset(time)) - rig.Now);
+    }
+
+    private static async Task<PocketMusic.Core.Recommendations.Stats.SurfaceMetrics> RadioAsync(TasteRig rig, RecommendationPeriod period) =>
+        (await new StatisticsReader(rig.Library.Writer, rig.Library.Time).RecommendationsAsync(period, default)).Surfaces.Single(s => s.Surface == RecommendationSurface.MyRadio);
+
+    private static async Task<long> ShownAsync(TasteRig rig, RecommendationPeriod period) => (await RadioAsync(rig, period)).Impressions;
+
+    [Test]
+    public async Task ARunBeforeAWeekIsOverNeitherLosesDaysNorCountsThemTwice()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.TrackAsync("Песня", "Группа");
+        await ShowAsync(rig, track, "2026-03-03T12:00", 100);
+        await ShowAsync(rig, track, "2026-03-08T12:00", 30);
+        MoveTo(rig, "2026-03-09T05:00");
+        await rig.Metrics.RunAsync();
+        Assert.That((await ShownAsync(rig, RecommendationPeriod.Week), await ShownAsync(rig, RecommendationPeriod.FourWeeks)), Is.EqualTo((130, 130)));
+
+        // Six days later the next run measures from 8 March on; a week an older version saved shares days with both.
+        await rig.Library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO rec_metric VALUES (@end, 'my_radio', 7000, 0, 0, 0, 0, 0, 0)",
+            ("@end", new DateTimeOffset(2026, 3, 7, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds())));
+        MoveTo(rig, "2026-03-15T05:00");
+        await rig.Metrics.RunAsync();
+
+        Assert.That((await ShownAsync(rig, RecommendationPeriod.Week), await ShownAsync(rig, RecommendationPeriod.FourWeeks)), Is.EqualTo((30, 130)));
+    }
+
+    [Test]
+    public async Task AWeekOlderThanTheFourShownOnesStaysAsItWasSaved()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.TrackAsync("Песня", "Группа");
+        await ShowAsync(rig, track, "2026-03-05T12:00", 10);
+        MoveTo(rig, "2026-04-01T05:00");
+        await rig.Metrics.RunAsync();
+        var saved = (await rig.Metrics.LoadAsync()).Single();
+        Assert.That(await ShownAsync(rig, RecommendationPeriod.FourWeeks), Is.EqualTo(10));
+
+        // The four weeks of this run begin on 10 March, a day before that week ended.
+        MoveTo(rig, "2026-04-07T05:00");
+        await rig.Metrics.RunAsync();
+
+        Assert.That(await rig.Metrics.LoadAsync(), Is.EqualTo(new[] { saved }));
+        Assert.That(await ShownAsync(rig, RecommendationPeriod.FourWeeks), Is.Zero, "it was shown before them");
+    }
+
+    [Test]
+    public async Task AnArtistHeardInTheWeekAfterTheRecommendationStaysNewWhereverTheWeeksEnd()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var track = await rig.TrackAsync("Песня", "Новые");
+        MoveTo(rig, "2026-03-07T23:50");
+        var id = (await rig.Exposures.QueuedAsync("r", RecommendationSurfaces.MyRadio, 0, [new("library", 1, null, null, track)])).Single();
+        MoveTo(rig, "2026-03-08T00:30");
+        await rig.ListenAsync(track, exposure: id, automatic: true, surface: RecommendationSurfaces.MyRadio);
+        await rig.LikeAsync(track);
+        MoveTo(rig, "2026-03-10T05:00");
+        await rig.Metrics.RunAsync();
+        Assert.That((await RadioAsync(rig, RecommendationPeriod.FourWeeks)).NewArtists, Is.EqualTo(1));
+
+        // Now midnight between the recommendation and the listen is the end of a week.
+        MoveTo(rig, "2026-03-15T05:00");
+        await rig.Metrics.RunAsync();
+
+        var radio = await RadioAsync(rig, RecommendationPeriod.FourWeeks);
+        Assert.That((radio.Impressions, radio.NewArtists), Is.EqualTo((1, 1)));
+    }
+
+    [Test]
+    public async Task TwoWeeksOfAnOlderVersionThatShareTheHourOfTheClockAreNotAddedUp()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        rig.Library.Time.SetLocalTimeZone(zone);
+        var track = await rig.TrackAsync("Песня", "Группа");
+        await ShowAsync(rig, track, "2026-03-22T23:30", 10);
+        await rig.Library.Writer.ExecuteAsync(c =>
+        {
+            // Both measured 168 hours; between the two midnights there are 167.
+            foreach (var end in new[] { new DateTime(2026, 3, 23), new DateTime(2026, 3, 30) })
+            {
+                var at = new DateTimeOffset(end, zone.GetUtcOffset(end)).ToUnixTimeMilliseconds();
+                c.Execute("INSERT INTO rec_metric VALUES (@end, 'my_radio', 10, 0, 0, 0, 0, 0, 0); INSERT INTO rec_baseline VALUES (@end, 0, 0, 0, 0)", ("@end", at));
+            }
+        });
+        MoveTo(rig, "2026-03-30T04:00");
+        Assert.That(await ShownAsync(rig, RecommendationPeriod.FourWeeks), Is.EqualTo(10));
+
+        await rig.Metrics.RunAsync();
+        Assert.That((await ShownAsync(rig, RecommendationPeriod.Week), await ShownAsync(rig, RecommendationPeriod.FourWeeks)), Is.EqualTo((0, 10)), "measured again from midnight to midnight");
+    }
+
+    [Test]
+    public async Task TheHourTheClockIsMovedByBelongsToOneWeek()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        rig.Library.Time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+        var track = await rig.TrackAsync("Песня", "Группа");
+        await ShowAsync(rig, track, "2026-03-22T23:30", 10);
+        MoveTo(rig, "2026-03-23T12:00");
+        await rig.Metrics.RunAsync();
+
+        // The clock went forward on 29 March: this week has 167 hours.
+        MoveTo(rig, "2026-03-30T12:00");
+        await rig.Metrics.RunAsync();
+        Assert.That((await ShownAsync(rig, RecommendationPeriod.Week), await ShownAsync(rig, RecommendationPeriod.FourWeeks)), Is.EqualTo((0, 10)));
+    }
+
+    [Test]
+    public async Task OnTheDayTheClockIsMovedTheWeekEndsAtMidnight()
+    {
+        await using var rig = await TasteRig.CreateAsync();
+        rig.Library.Time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+        await ShowAsync(rig, await rig.TrackAsync("Песня", "Группа"), "2026-03-28T23:30", 5);
+        MoveTo(rig, "2026-03-29T12:00");
+        await rig.Metrics.RunAsync();
+
+        Assert.That(await ShownAsync(rig, RecommendationPeriod.Week), Is.EqualTo(5));
     }
 
     [Test]

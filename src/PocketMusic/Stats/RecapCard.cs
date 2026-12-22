@@ -51,6 +51,11 @@ internal enum RecapRowKind
 /// </param>
 internal sealed record RecapRow(RecapRowKind Kind, int? Rank, string Title, string? Detail, long Id = 0, double? Share = null)
 {
+    /// <summary>
+    /// Whether a touch does something. What was heard only by streams has no page in the library and plays only in the radio and the mixes.
+    /// </summary>
+    internal bool Opens => Kind != RecapRowKind.Plain && Id > 0;
+
     internal string Speech => (Rank is { } rank ? rank + ". " : string.Empty) + Title + (Detail is null ? string.Empty : ", " + Detail);
 }
 

@@ -104,6 +104,64 @@ public sealed class NetworkLoudnessTests
     }
 
     [Test]
+    public async Task WhatAnEndedAppLeftInTheFolderGoesWithTheNextStream()
+    {
+        await using var rig = await Rig.CreateAsync();
+        await rig.Taste.NetworkTrackAsync("Песня", "Чужой", id: "abc");
+        rig.Cache.Tracks[Copy] = (Webm, Webm.Length);
+        Directory.CreateDirectory(rig.Folder);
+        await File.WriteAllBytesAsync(Path.Combine(rig.Folder, "other.cache.webm"), Webm);
+        await File.WriteAllBytesAsync(Path.Combine(rig.Folder, "third.cache.part"), Webm);
+
+        rig.Loudness.Watch(Copy, null);
+        await rig.LookAsync();
+
+        Assert.That(rig.Measured, Has.Count.EqualTo(1));
+        Assert.That(Directory.EnumerateFiles(rig.Folder), Is.Empty);
+    }
+
+    [Test]
+    public async Task AStreamTheAppEndedOnIsHeldBackUntilThatIsWrittenDownForItsTrack()
+    {
+        await using var rig = await Rig.CreateAsync();
+        await rig.Taste.NetworkTrackAsync("Песня", "Чужой", id: "abc");
+        await rig.Taste.NetworkTrackAsync("Другая", "Другой", id: "other");
+        rig.Cache.Tracks[Copy] = (Webm, Webm.Length);
+        rig.Cache.Tracks["YouTubeMusic:other"] = (Webm, Webm.Length);
+        var marks = Path.Combine(rig.Taste.Library.Root, "decode-guard");
+        DecodeGuard Start() => new(marks, NullLogger<DecodeGuard>.Instance, path => File.Exists(path));
+        async Task<string[]> RunAsync(DecodeGuard guard, string id)
+        {
+            var analyzer = new Measurer { Guard = guard };
+            using var loudness = new NetworkLoudness(new NetworkTrackFiles(rig.Cache, NullLogger<NetworkTrackFiles>.Instance), analyzer,
+                rig.Taste.Library.Writer, rig.Folder, rig.Clock, NullLogger<NetworkLoudness>.Instance, guard: guard);
+            loudness.Watch(id, null);
+            rig.Clock.Advance(NetworkLoudness.Poll);
+            await loudness.Pending;
+            return [.. analyzer.Paths.Select(path => Path.GetFileName(path))];
+        }
+
+        // The first process dies in the decoder: the file and its mark stay.
+        Directory.CreateDirectory(rig.Folder);
+        var file = Path.Combine(rig.Folder, "abc.cache.webm");
+        await File.WriteAllBytesAsync(file, Webm);
+        _ = Start().Enter("analysis", file);
+
+        // The second one measures another stream and ends before it comes to this one.
+        Assert.That(await RunAsync(Start(), "YouTubeMusic:other"), Is.EqualTo(new[] { "other.cache.webm" }));
+
+        var third = Start();
+        Assert.That(third.Held, Is.EqualTo(new[] { file }));
+        Assert.That(await RunAsync(third, Copy), Is.Empty, "it is not decoded again");
+        Assert.That(rig.Taste.Library.Count("SELECT count(*) FROM network_track WHERE id = 'YouTubeMusic:abc' AND loudness_at IS NOT NULL AND loudness_lufs IS NULL"), Is.EqualTo(1));
+        Assert.That(Directory.EnumerateFiles(rig.Folder), Is.Empty);
+
+        var fourth = Start();
+        Assert.That(fourth.Held, Is.Empty);
+        Assert.That(await RunAsync(fourth, Copy), Is.Empty);
+    }
+
+    [Test]
     public void AnUnmeasuredNetworkTrackIsTakenAsALoudMaster()
     {
         var estimated = LoudnessPlanner.Plan(LoudnessMode.Auto, true, null, null, null, null, preampDb: 1, estimate: true);
@@ -181,9 +239,15 @@ public sealed class NetworkLoudnessTests
         /// </summary>
         internal bool Held { get; set; }
 
+        /// <summary>
+        /// The real guard, as the decoder of the phone asks it.
+        /// </summary>
+        internal DecodeGuard? Guard { get; init; }
+
         public AudioMeasurements Analyze(string path, CancellationToken token)
         {
             Assert.That(File.Exists(path), Is.True);
+            using var mark = Guard?.Enter("analysis", path);
             Paths.Add(path);
             if (Fails)
                 throw new InvalidDataException("No audio track.");

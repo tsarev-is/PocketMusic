@@ -81,6 +81,126 @@ public sealed class ReleaseRadarTests
     }
 
     [Test]
+    public async Task AnArtistExcludedFromThePageOfTheNetworkHasNoNewsInTheRadar()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.Taste.ArtistAsync("Любимый", ArtistGraphTests.Mbid(1));
+        await rig.ArtistAsync("Любимый", 3, listens: 6);
+        foreach (var neighbour in new[] { 7, 8, 9 })
+        {
+            await ArtistGraphTests.EdgeAsync(rig.Taste,
+                new ArtistEdge(ArtistGraph.Node(ArtistGraphTests.Mbid(1)), ArtistGraph.Node(ArtistGraphTests.Mbid(neighbour)), ArtistEdgeKind.Similar, 0.9));
+        }
+
+        await FeedAsync(rig, (7, "Сосед", "Однофамилец"), (8, "Сосед", "Мимо"), (9, "Другой", "Тоже мимо"));
+        await rig.Taste.Reactions.NeverArtistAsync("Сосед", ArtistGraphTests.Mbid(8), null, "artist_page");
+        await rig.Taste.Reactions.NeverArtistAsync("Другой", null, null, "artist_page");
+
+        var offers = (await rig.MakeAsync(EditionCatalog.ReleaseRadar))!.Rows.Where(r => r.Offer is not null);
+
+        Assert.That(offers.Select(r => r.Title), Is.EqualTo(new[] { "Однофамилец" }), "another artist of the same name is not excluded");
+    }
+
+    [Test]
+    public async Task AnArtistExcludedFromThePageOfTheNetworkStaysOutWhenItIsFollowedWithoutTracks()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        await rig.ArtistAsync("Любимый", 3, listens: 6);
+        await rig.Taste.Reactions.NeverArtistAsync("Сосед", ArtistGraphTests.Mbid(8), null, "artist_page");
+        foreach (var (name, mbid) in new[] { ("Сосед", 8), ("Другой", 9) })
+        {
+            // A subscription from the page of the network makes an artist without tracks.
+            var artist = await rig.Taste.ArtistAsync(name, ArtistGraphTests.Mbid(mbid));
+            await rig.Writer.ExecuteAsync(c => c.Execute("UPDATE artist SET followed = 1 WHERE id = @id", ("@id", artist)));
+            await ReleasedAsync(rig, artist, "group-" + mbid, "Альбом " + mbid, Fresh);
+        }
+
+        Assert.That(rig.Count("SELECT count(*) FROM network_artist WHERE never_at IS NOT NULL AND artist_id IS NULL"), Is.EqualTo(1));
+        var offers = (await rig.MakeAsync(EditionCatalog.ReleaseRadar))!.Rows.Where(r => r.Offer is not null);
+
+        Assert.That(offers.Select(r => r.Title), Is.EqualTo(new[] { "Альбом 9" }));
+    }
+
+    [Test]
+    public async Task AJointReleaseWithAnExcludedArtistStaysOutWhoeverElseMadeIt([Values] bool ofTheLibrary)
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var artist = await FollowedAsync(rig, "Подписка", 1);
+        await ReleasedAsync(rig, artist, "joint", "Вместе", Fresh);
+        await ReleasedAsync(rig, artist, "alone", "Один", Fresh);
+        var own = ofTheLibrary ? await FollowedAsync(rig, "Лишний", 8) : (long?)null;
+        await rig.Taste.Reactions.NeverArtistAsync("Лишний", ArtistGraphTests.Mbid(8), own, "artist_page");
+        await rig.Writer.ExecuteAsync(c =>
+        {
+            foreach (var mbid in new[] { 1, 8 })
+            {
+                c.Execute("INSERT INTO fresh_release VALUES ('joint', @mbid, 'Подписка и Лишний', 'Вместе', @date, 'Single')", ("@mbid", ArtistGraphTests.Mbid(mbid)), ("@date", Fresh));
+            }
+        });
+
+        var offers = (await rig.MakeAsync(EditionCatalog.ReleaseRadar))!.Rows.Where(r => r.Offer is not null);
+
+        Assert.That(offers.Select(r => r.Title), Is.EqualTo(new[] { "Один" }));
+    }
+
+    [Test]
+    public async Task AJointReleaseTwoSubscriptionsFoundStaysOutWhenOneOfThemIsExcluded([Values] bool ofTheLibrary)
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var artist = await FollowedAsync(rig, "Подписка", 1);
+        if (!ofTheLibrary)
+        {
+            await rig.Taste.Reactions.NeverArtistAsync("Лишний", ArtistGraphTests.Mbid(8), null, "artist_page");
+        }
+
+        // The common feed knows nothing of the release.
+        var other = await rig.Taste.ArtistAsync("Лишний", ArtistGraphTests.Mbid(8));
+        await rig.Writer.ExecuteAsync(c => c.Execute("UPDATE artist SET followed = 1 WHERE id = @id", ("@id", other)));
+        if (ofTheLibrary)
+        {
+            await rig.Taste.Reactions.NeverArtistAsync("Лишний", ArtistGraphTests.Mbid(8), other, "artist_page");
+        }
+
+        await ReleasedAsync(rig, artist, "joint", "Вместе", Fresh);
+        await ReleasedAsync(rig, other, "joint", "Вместе", Fresh);
+        await ReleasedAsync(rig, artist, "alone", "Один", Fresh);
+
+        var offers = (await rig.MakeAsync(EditionCatalog.ReleaseRadar))!.Rows.Where(r => r.Offer is not null);
+
+        Assert.That(offers.Select(r => r.Title), Is.EqualTo(new[] { "Один" }));
+    }
+
+    [Test]
+    public async Task AJointReleaseWithAnExcludedArtistDoesNotComeBackAsAnAlbumAddedThisWeek([Values] bool byItsGroup)
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var artist = await rig.Taste.ArtistAsync("Любимый", ArtistGraphTests.Mbid(1));
+        await rig.Taste.Reactions.NeverArtistAsync("Лишний", ArtistGraphTests.Mbid(8), null, "artist_page");
+        var (joint, alone) = (await rig.Taste.ReleaseAsync("Вместе", "Любимый"), await rig.Taste.ReleaseAsync("Один", "Любимый"));
+
+        // The track names only the artist the owner likes. The release is found by its group, or by its title when the files do not know the group.
+        await rig.Taste.TrackAsync("Общая", "Любимый", release: joint);
+        await rig.Taste.TrackAsync("Своя", "Любимый", release: alone);
+        await rig.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("UPDATE track SET added_at = @now", ("@now", rig.Taste.Now.ToUnixTimeMilliseconds()));
+            foreach (var mbid in new[] { 1, 8 })
+            {
+                c.Execute("INSERT INTO fresh_release VALUES ('joint', @mbid, 'Любимый и Лишний', @title, @date, 'Album')",
+                    ("@mbid", ArtistGraphTests.Mbid(mbid)), ("@title", byItsGroup ? "Другое издание" : "Вместе"), ("@date", Fresh));
+            }
+
+            if (byItsGroup)
+            {
+                var group = c.Insert("INSERT INTO release_group (mbid, title, artist_id) VALUES ('joint', 'Вместе', @artist)", ("@artist", artist));
+                c.Execute("UPDATE release SET release_group_id = @group WHERE id = @id", ("@group", group), ("@id", joint));
+            }
+        });
+
+        Assert.That((await rig.MakeAsync(EditionCatalog.ReleaseRadar))!.Rows.Select(r => r.Title), Is.EqualTo(new[] { "Своя" }));
+    }
+
+    [Test]
     public async Task WhatWasAddedThisWeekStandsInTheRadarAndNothingNewLeavesAHint()
     {
         await using var rig = await EditionRig.CreateAsync();
@@ -118,10 +238,11 @@ public sealed class ReleaseRadarTests
         {
             c.Execute("INSERT INTO artist (id, mbid, name, name_norm, sort_name) VALUES (1, 'known', 'Свой', 'свой', 'Свой')");
             ArtistGraphStore.Write(c, [new ArtistEdge("mbid:known", "mbid:near", ArtistEdgeKind.Similar, 1)], 1);
+            c.Execute("INSERT INTO network_artist (name, key, mbid, never_at) VALUES ('Лишний', 'лишний', 'refused', 1)");
         });
         rig.Network.Json(u => u.AbsolutePath == ListenBrainzClient.FreshPath, Feed(
             """{"release_group_mbid":"g1","release_name":"Один","artist_credit_name":"Свой","release_date":"2026-02-20","artist_mbids":["known"]}""",
-            """{"release_group_mbid":"g2","release_name":"Два","artist_credit_name":"Сосед","release_date":"2026-02-20","artist_mbids":["near"]}""",
+            """{"release_group_mbid":"g2","release_name":"Два","artist_credit_name":"Сосед","release_date":"2026-02-20","artist_mbids":["near","refused"]}""",
             """{"release_group_mbid":"g3","release_name":"Три","artist_credit_name":"Чужой","release_date":"2026-02-20","artist_mbids":["stranger"]}""",
             """{"release_group_mbid":"g4","release_name":"Сборник","artist_credit_name":"Свой","release_date":"2026-02-20","artist_mbids":["known"],"release_group_secondary_type":"Compilation"}"""));
         var feed = new FreshReleases(rig.Library.Writer, new ListenBrainzClient(rig.Http, rig.Cache, rig.Agent, rig.Library.Time, NullLogger<ListenBrainzClient>.Instance), rig.Services,
@@ -132,7 +253,8 @@ public sealed class ReleaseRadarTests
 
         var request = rig.Network.Requests.Single();
         Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.listenbrainz.org/1/explore/fresh-releases/?days=14&past=true&future=false&sort=release_date"), "the same request for everybody");
-        Assert.That(rig.Library.Read(c => c.Query("SELECT release_group FROM fresh_release ORDER BY 1", r => r.GetString(0))), Is.EqualTo(new[] { "g1", "g2" }));
+        Assert.That(rig.Library.Read(c => c.Query("SELECT release_group FROM fresh_release ORDER BY 1", r => r.GetString(0))), Is.EqualTo(new[] { "g1", "g2", "g2" }),
+            "the radar learns who else made a release from the row of the excluded artist");
         Assert.That((await rig.Journal.ReadAsync()).Select(e => e.Operation), Is.EqualTo(new OutboundOperation?[] { OutboundOperation.NewReleases }));
 
         rig.Library.Time.Advance(TimeSpan.FromDays(1));

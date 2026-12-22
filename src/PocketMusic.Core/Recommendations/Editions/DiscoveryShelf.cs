@@ -602,13 +602,9 @@ public sealed partial class DiscoveryShelf
             var names = data.Nodes.Values.Select(node => TextNormalizer.Normalize(data.Names[node])).ToHashSet(StringComparer.Ordinal);
             var own = data.Nodes.Values.ToHashSet(StringComparer.Ordinal);
             // An artist outside the collection the owner excluded from the page of the network is not offered either.
-            var refused = connection.Query("SELECT name, mbid FROM network_artist WHERE never_at IS NOT NULL",
-                r => (Name: TextNormalizer.Normalize(r.GetString(0)), Node: r.GetStringOrNull(1) is { } mbid ? "mbid:" + mbid : null));
-            var refusedNames = refused.Where(r => r.Node is null).Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
-            var refusedNodes = refused.Select(r => r.Node).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var refused = RefusedArtists.Read(connection);
             var artists = graph.Rank(seeds).Where(r => r.Key.StartsWith("mbid:", StringComparison.Ordinal) && !own.Contains(r.Key) && data.Names.ContainsKey(r.Key) &&
-                    !names.Contains(TextNormalizer.Normalize(data.Names[r.Key])) && !offered.Contains(r.Key) && !refusedNodes.Contains(r.Key) &&
-                    !refusedNames.Contains(TextNormalizer.Normalize(data.Names[r.Key])))
+                    !names.Contains(TextNormalizer.Normalize(data.Names[r.Key])) && !offered.Contains(r.Key) && !refused.Has(r.Key, data.Names[r.Key]))
                 .OrderByDescending(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal).Take(most)
                 .Select(r =>
                 {
@@ -625,7 +621,7 @@ public sealed partial class DiscoveryShelf
             return new Candidates
             {
                 _unwelcome = data.Never.Artists.Where(data.Nodes.ContainsKey).Select(id => TextNormalizer.Normalize(data.Names[data.Nodes[id]]))
-                    .Concat(refused.Select(r => r.Name)).ToHashSet(StringComparer.Ordinal),
+                    .Concat(refused.All).ToHashSet(StringComparer.Ordinal),
                 _owned = connection.Query(
                     """
                     SELECT DISTINCT a.name, r.title FROM v_track_visible t JOIN release r ON r.id = t.release_id

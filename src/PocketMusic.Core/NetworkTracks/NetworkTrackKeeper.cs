@@ -293,13 +293,26 @@ public sealed class NetworkTrackFiles(INetworkTrackCache cache, ILogger<NetworkT
         }
         catch (OperationCanceledException)
         {
-            File.Delete(part);
+            Discard(part);
             throw;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.LogInformation("A cached stream could not be taken ({ErrorType}); the track is downloaded.", exception.GetType().Name);
+            Discard(part);
             return null;
+        }
+    }
+
+    // Nobody asks for the copy again when it could not be read or named. That it cannot be deleted either changes nothing about how the taking ended.
+    private static void Discard(string part)
+    {
+        try
+        {
+            File.Delete(part);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
         }
     }
 

@@ -131,6 +131,54 @@ public sealed class NetworkTrackKeepTests
     }
 
     [Test]
+    public async Task ACopyThatCannotGetItsNameLeavesNothingInStaging()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Tracks[Id] = rig.Whole();
+        var files = new NetworkTrackFiles(rig.Cache, NullLogger<NetworkTrackFiles>.Instance);
+        var folder = Directory.CreateTempSubdirectory("pm-copy").FullName;
+        try
+        {
+            // A folder with something in it stands where the file should be.
+            var taken = (await files.TakeAsync(Id, folder, default))!;
+            File.Delete(taken);
+            Directory.CreateDirectory(Path.Combine(taken, "inside"));
+
+            Assert.That(await files.TakeAsync(Id, folder, default), Is.Null);
+            Assert.That(Directory.GetFiles(folder), Is.Empty);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Test]
+    public async Task ACopyThatIsStoppedEndsAsStoppedAlsoWhenItCannotBeDeleted()
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Tracks[Id] = rig.Whole();
+        using var stop = new CancellationTokenSource();
+        var folder = Directory.CreateTempSubdirectory("pm-copy").FullName;
+        rig.Cache.Copied = () =>
+        {
+            var part = Directory.GetFiles(folder).Single();
+            File.Delete(part);
+            Directory.CreateDirectory(Path.Combine(part, "inside"));
+            stop.Cancel();
+        };
+        try
+        {
+            Assert.That(async () => await new NetworkTrackFiles(rig.Cache, NullLogger<NetworkTrackFiles>.Instance).TakeAsync(Id, folder, stop.Token),
+                Throws.InstanceOf<OperationCanceledException>());
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Test]
     public async Task APartOfATrackIsNoFileAndTheUsualDownloadRuns()
     {
         await using var rig = await Rig.CreateAsync();

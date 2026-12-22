@@ -330,7 +330,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// <summary>
     /// Writes the editions of a list in one transaction: an interrupted run leaves nothing of them.
     /// </summary>
-    /// <param name="drafts">
+    /// <param name="chosen">
     /// The editions of one list and one day: one, or one for each mix.
     /// </param>
     /// <param name="cancellationToken">
@@ -344,12 +344,12 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// </param>
     /// <returns>
     /// <see langword="false"/> when the list already has an edition of this day or a later one, and it is no provisional one that still
-    /// waits for its hour.
+    /// waits for its hour; also when too few of the chosen tracks are still there.
     /// </returns>
-    internal async Task<bool> PublishAsync(IReadOnlyList<EditionDraft> drafts, CancellationToken cancellationToken = default, bool replace = false,
+    internal async Task<bool> PublishAsync(IReadOnlyList<EditionDraft> chosen, CancellationToken cancellationToken = default, bool replace = false,
         ICollection<long>? published = null)
     {
-        if (drafts.Count == 0)
+        if (chosen.Count == 0)
         {
             return false;
         }
@@ -359,6 +359,12 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var written = await writer.ExecuteAsync(c =>
         {
             issues.Clear();
+            var drafts = Present(c, chosen);
+            if (drafts.Length == 0)
+            {
+                return false;
+            }
+
             string? replaced = null;
             var (list, at) = (drafts[0].List, drafts[0].At);
             if (replace)
@@ -575,6 +581,25 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             UNION ALL SELECT CAST(r.key AS INTEGER), r.value FROM issue i, json_each(i.replaced_json) r) WHERE recording IS NOT NULL GROUP BY recording)
         """, ("@list", RecommendationSurfaces.Mix), ("@day", day));
 
+    // Between the choice and the writing the owner may hide, exclude or dislike a track, and the night search clears its store: only what Open would
+    // show comes out. An edition that has too few without the others is not written: the one before it stays, and the next run chooses again.
+    private EditionDraft[] Present(SqliteConnection connection, IReadOnlyList<EditionDraft> drafts)
+    {
+        var chosen = drafts.SelectMany(d => d.Rows).Select(r => r.Entry.TrackId).OfType<long>().ToHashSet();
+        var network = NetworkTrackTable.Read(connection, chosen).ToDictionary(t => t.TrackId);
+        var (list, parameters) = Sql.InList(chosen.Concat(network.Values.Select(t => t.OwnedTrackId).OfType<long>()).Where(id => !NetworkTrackIds.IsNetwork(id)).Distinct().ToArray());
+        var local = connection.Query($"SELECT track_id FROM v_track_status WHERE status <> 'hidden' AND track_id IN {list}", r => r.GetInt64(0), parameters).ToHashSet();
+        var disliked = Dislikes.Tracks(connection);
+        return [.. drafts.Select(draft => (Draft: draft, Rows: draft.Rows.Where(r => r.Entry.TrackId is not { } id || Shows(id, OutAt(draft))).ToArray()))
+            .Where(d => d.Rows.Length == d.Draft.Rows.Count || d.Rows.Length >= (d.Draft.List == EditionCatalog.Mix ? EditionGenerators.MixMinimum : 1))
+            .Select(d => d.Draft with { Rows = d.Rows })];
+
+        bool Shows(long id, long outAt) => !(disliked.TryGetValue(id, out var said) && said < outAt) &&
+            (!NetworkTrackIds.IsNetwork(id) ? local.Contains(id) : network.TryGetValue(id, out var track) && (track.OwnedTrackId is { } own ? local.Contains(own) : !track.Refused));
+    }
+
+    private long OutAt(EditionDraft draft) => EditionSchedule.ToUtc(draft.At, clock.LocalTimeZone).ToUnixTimeMilliseconds();
+
     // The number of the edition.
     private long Write(SqliteConnection connection, EditionDraft draft, long now)
     {
@@ -596,7 +621,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             VALUES (@list, @slot, @day, @from, @utc, @provisional, @state, @hint, @playlist, @subtitle, @artists, @cold, @now, @model, @center, @first, @family)
             """,
             ("@list", draft.List.Generator), ("@slot", draft.Slot), ("@day", EditionSchedule.Key(draft.List, visible)), ("@from", EditionSchedule.Format(visible)),
-            ("@utc", EditionSchedule.ToUtc(visible, clock.LocalTimeZone).ToUnixTimeMilliseconds()), ("@provisional", draft.Provisional), ("@state", draft.Rows.Count > 0 ? "ready" : "empty"),
+            ("@utc", OutAt(draft)), ("@provisional", draft.Provisional), ("@state", draft.Rows.Count > 0 ? "ready" : "empty"),
             ("@hint", draft.Rows.Count > 0 ? null : (draft.Hint ?? EditionHint.NotReady).ToString()), ("@playlist", playlist), ("@subtitle", draft.Subtitle),
             ("@artists", JsonSerializer.Serialize(draft.Artists.ToArray(), RecommendationJson.Default.Int64Array)), ("@cold", draft.ColdStart), ("@now", now),
             ("@model", draft.Facet?.Model), ("@center", draft.Facet is { } facet ? Analysis.Sound.SoundMath.Pack(facet.Center) : null), ("@first", draft.FirstBySound),

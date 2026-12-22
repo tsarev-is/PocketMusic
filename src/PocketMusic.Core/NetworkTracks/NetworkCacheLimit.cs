@@ -9,6 +9,7 @@ public sealed class NetworkCacheLimit : IDisposable
 {
     private readonly ISettingsStore _settings;
     private readonly INetworkTrackCache _cache;
+    private readonly Lock _lock = new();
 
     /// <summary>
     /// Applies the limit and begins to follow the setting.
@@ -50,9 +51,12 @@ public sealed class NetworkCacheLimit : IDisposable
         }
     }
 
-    private Task ApplyAsync()
+    // Of two quick changes the second may come first: each applies what is set when its turn comes, so the last one always wins.
+    private Task ApplyAsync() => Task.Run(() =>
     {
-        var bytes = _settings.Get(NetworkTrackSettings.CacheLimit) * 1024L * 1024;
-        return Task.Run(() => _cache.SetLimit(bytes));
-    }
+        lock (_lock)
+        {
+            _cache.SetLimit(_settings.Get(NetworkTrackSettings.CacheLimit) * 1024L * 1024);
+        }
+    });
 }

@@ -69,6 +69,7 @@ public sealed class StatisticsReader(LibraryDbWriter writer, TimeProvider clock)
         const long margin = 14 * TimeSpan.MillisecondsPerHour;
 
         // Group before joining credits so collaborations never multiply listening time or album plays.
+        // «Unknown artist» and «Various artists» are no artists, here as in the recaps: their plays count in the totals and in the tracks.
         var rows = db.Query($"""
             WITH plays AS MATERIALIZED (
                 SELECT coalesce(track_id, recording_id) track_id, recording_id, sum(played_ms) ms, sum(counted) n
@@ -80,7 +81,8 @@ public sealed class StatisticsReader(LibraryDbWriter writer, TimeProvider clock)
                 UNION ALL SELECT -n.num, -n.num, NULL, n.title, pm_norm(n.title), sum(p.n) FROM plays p JOIN network_track n ON n.num = -p.recording_id
                 WHERE p.n > 0 AND p.recording_id < 0 GROUP BY n.num
             ), credits AS (
-                SELECT v.id, ra.artist_id, v.n FROM visible v JOIN recording_artist ra ON ra.recording_id = v.recording_id GROUP BY v.id, ra.artist_id
+                SELECT v.id, ra.artist_id, v.n FROM visible v JOIN recording_artist ra ON ra.recording_id = v.recording_id
+                JOIN artist k ON k.id = ra.artist_id AND k.kind = 'normal' GROUP BY v.id, ra.artist_id
                 UNION ALL SELECT v.id, {NetworkTracks.NetworkTrackTable.ArtistNumber}, v.n FROM visible v JOIN network_track n ON n.num = -v.id {NetworkTracks.NetworkTrackTable.ArtistJoin} WHERE v.id < 0
             ), artists AS (
                 SELECT c.artist_id id, coalesce(a.name, o.name) name, coalesce(a.sort_name, o.name) sort_name, sum(c.n) n FROM credits c
@@ -93,7 +95,8 @@ public sealed class StatisticsReader(LibraryDbWriter writer, TimeProvider clock)
                 SELECT id, name, sort_key, n, recording_id, release_id FROM visible ORDER BY n DESC, sort_key, id LIMIT 10
             )
             SELECT 0 kind, 0 id, '' name, coalesce(sum(n), 0) n, coalesce(sum(ms), 0) played_ms,
-                (SELECT count(DISTINCT artist_id) FROM (SELECT ra.artist_id FROM plays p JOIN recording_artist ra ON ra.recording_id = p.recording_id WHERE p.n > 0
+                (SELECT count(DISTINCT artist_id) FROM (SELECT ra.artist_id FROM plays p JOIN recording_artist ra ON ra.recording_id = p.recording_id
+                    JOIN artist k ON k.id = ra.artist_id AND k.kind = 'normal' WHERE p.n > 0
                     UNION ALL SELECT artist_id FROM credits WHERE id < 0)) artists, '' sort_key, '' artist, NULL artwork, NULL release_id FROM plays
             UNION ALL SELECT 1, id, name, n, 0, 0, sort_name, '', NULL, NULL FROM artists
             UNION ALL SELECT 2, l.id, l.title, l.n, 0, 0, l.sort_key, coalesce(a.name, ''), r.artwork_id, l.id

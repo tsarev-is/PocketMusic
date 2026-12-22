@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Media;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.Recommendations.Editions;
@@ -34,6 +35,7 @@ public sealed class EditionsView : UserControl
     private readonly RadioActions? _radio;
     private readonly SoundModelInstaller? _soundModel;
     private readonly ObservableCollection<Item> _items = [];
+    private readonly ErrorState _error;
     private int _version;
 
     /// <summary>
@@ -69,7 +71,11 @@ public sealed class EditionsView : UserControl
         // The press of a row runs from edge to edge, its content keeps the margins of the page.
         list.SetValue(SettingsRow.InsetProperty, 16d);
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
-        Content = SettingsLayout.PageWithContent(EditionTexts.Title, list);
+        _error = new ErrorState(EditionTexts.Failed, Strings.Editions_ReadFailed, "", new RelayCommand(() => Pending = LoadAsync()))
+        {
+            Name = "EditionsFailed", Margin = new Thickness(24, 32), IsVisible = false,
+        };
+        Content = SettingsLayout.PageWithContent(EditionTexts.Title, new Panel { Children = { list, _error } });
         var timer = new EditionTimer(clock, () => Pending = LoadAsync());
         ViewLifetime.While(this, () =>
         {
@@ -124,10 +130,13 @@ public sealed class EditionsView : UserControl
             }
 
             KeyedRows.Apply(_items, items, item => item.Key);
+            _error.IsVisible = false;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning(exception, "The generated lists could not be read.");
+            // Rows that are on the screen already stay there.
+            _error.IsVisible = _items.Count == 0;
         }
     }
 

@@ -170,6 +170,11 @@ public sealed class NetworkCachePolicy(long limit, TimeProvider clock)
         lock (_lock)
         {
             var over = _tracks.Values.Sum(t => t.Bytes) + bytes - _limit;
+            if (over <= 0)
+            {
+                return [];
+            }
+
             var result = new List<string>();
             foreach (var (id, track) in _tracks.Where(t => !_held.Contains(t.Key)).OrderBy(t => _kept.Contains(t.Key)).ThenBy(t => t.Value.UsedAt).ThenBy(t => t.Key, StringComparer.Ordinal))
             {

@@ -304,6 +304,7 @@ internal sealed class Explainer
     private readonly RankingContext _context;
     private readonly IReadOnlyDictionary<string, double> _seeds;
     private readonly IReadOnlyDictionary<string, double> _rank;
+    private readonly Dictionary<string, Explanation?> _neighbours = new(StringComparer.Ordinal);
 
     internal Explainer(RankingContext context, IReadOnlyDictionary<string, double> seeds, IReadOnlyDictionary<string, double> rank)
     {
@@ -371,8 +372,12 @@ internal sealed class Explainer
     private string? StyleArtist(string style, string? self) =>
         (_context.StyleArtists.TryGetValue(style, out var artists) ? artists : []).FirstOrDefault(a => a.Node != self).Name;
 
+    // The same for every track of an artist; asked once, because the neighbours are sorted each time.
+    private Explanation? Neighbour(string node, string artist) =>
+        _neighbours.TryGetValue(node, out var known) ? known : _neighbours[node] = FindNeighbour(node, artist);
+
     // The connection through which most of the walk came.
-    private Explanation? Neighbour(string node, string artist)
+    private Explanation? FindNeighbour(string node, string artist)
     {
         var from = _context.Graph.Neighbours(node)
             .Where(n => _seeds.ContainsKey(n.Node) && _context.Names.ContainsKey(n.Node))

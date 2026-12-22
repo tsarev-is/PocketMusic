@@ -407,7 +407,8 @@ public sealed class RecommendationService(LibraryDbWriter writer, AffinityStore 
 
     private static IEnumerable<int?> FacetsOf(IReadOnlyList<long> tracks, RankingData data, SoundTaste taste)
     {
-        var recordings = data.Pool.Where(t => tracks.Contains(t.TrackId)).ToDictionary(t => t.TrackId, t => t.RecordingId);
+        var asked = tracks.ToHashSet();
+        var recordings = data.Pool.Where(t => asked.Contains(t.TrackId)).ToDictionary(t => t.TrackId, t => t.RecordingId);
         return tracks.Select(id => recordings.TryGetValue(id, out var recording) ? taste.FacetOf(recording) : null).ToArray();
     }
 

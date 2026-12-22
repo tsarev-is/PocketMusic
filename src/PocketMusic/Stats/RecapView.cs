@@ -246,7 +246,7 @@ public sealed class RecapView : UserControl
             Grid.SetColumnSpan(labels, 2);
         }
 
-        if (row.Kind != RecapRowKind.Plain)
+        if (row.Opens)
         {
             return new ItemRow(row.Speech, () => _model.Open(row), face) { Name = "RecapRow", Tag = row };
         }

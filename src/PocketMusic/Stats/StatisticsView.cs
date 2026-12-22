@@ -226,7 +226,13 @@ public sealed class StatisticsView : UserControl
         face.Place(rank, 0);
         face.Place(Picture(entry), 1);
         face.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { titleText, detail } }, 2);
-        return new ItemRow(entry.Speech, entry.Activate, face) { MinHeight = 64 };
+        if (entry.Activate is { } activate) return new ItemRow(entry.Speech, activate, face) { MinHeight = 64 };
+
+        // Nothing opens here: no button, and TalkBack reads the row as one text.
+        AutomationProperties.SetAccessibilityView(titleText, AccessibilityView.Content);
+        AutomationProperties.SetName(titleText, entry.Speech);
+        face.MinHeight = 64;
+        return face;
     }
 
     private static Artwork Picture(RankedItem entry)

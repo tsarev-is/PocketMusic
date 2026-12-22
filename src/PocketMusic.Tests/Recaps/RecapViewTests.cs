@@ -9,12 +9,14 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation.Color;
 using PocketMusic.Core.Recommendations.Recaps;
 using PocketMusic.Core.Recommendations.Stats;
+using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Home;
@@ -267,6 +269,31 @@ public sealed class RecapViewTests
         Assert.That(queue.Source, Is.EqualTo(new QueueSource(PlaybackSurfaces.Playlist, playlist.ToString(), "Итоги февраля")));
         shell.Click("RecapPlaylist");
         Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new PlaylistRef(playlist)));
+    }
+
+    [AvaloniaTest]
+    public async Task WhatWasHeardOnlyByStreamsIsReadAndNotPressed()
+    {
+        await using var rig = Rig.Create();
+        var network = Task.Run(() => rig.Shell.Library.Writer.ExecuteAsync(c =>
+        {
+            NetworkTrackTable.Add(c, new PoolTrack(new RawResult(RawKind.Track, "YouTubeMusic", "abc", "Поток", ["Из сети"], null, 240_000, 1), "Поток", "Из сети", "original", []),
+                NetworkTrackTable.ArtistNum(c, "Из сети", null), 1);
+            return -c.Scalar<long>("SELECT num FROM network_track");
+        })).GetAwaiter().GetResult();
+        rig.Play((int)network, "2026-02-11T10:00", 40);
+        rig.February();
+        foreach (var (title, name) in new[] { ("Исполнители", "1. Из сети, 40 прослушиваний"), ("Треки", "1. Поток, Из сети · 40 прослушиваний") })
+        {
+            var index = rig.Model.Cards.ToList().FindIndex(c => c.Title == title);
+            Assert.That(rig.Model.Cards[index].Rows[0].Id, Is.Negative);
+            rig.View.Pager.Show(index);
+            rig.Settle();
+            var card = rig.View.Pager.Current!;
+
+            Assert.That(card.GetVisualDescendants().OfType<TextBlock>().Select(AutomationProperties.GetName), Has.One.EqualTo(name));
+            Assert.That(card.GetVisualDescendants().OfType<ItemSurface>().Select(AutomationProperties.GetName), Is.Not.Empty.And.None.Contain(name[3..9]));
+        }
     }
 
     [AvaloniaTest]

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Background;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Facets;
@@ -651,12 +652,35 @@ internal static partial class EditionGenerators
         var lovedNodes = loved.Where(data.Ranking.Nodes.ContainsKey).ToDictionary(id => data.Ranking.Nodes[id], id => id, StringComparer.Ordinal);
         var neverNames = data.Ranking.Never.Artists.Where(data.Ranking.Nodes.ContainsKey).Select(id => TextNormalizer.Normalize(data.Ranking.Names[data.Ranking.Nodes[id]]))
             .ToHashSet(StringComparer.Ordinal);
+        var refused = RefusedArtists.Read(connection);
+
+        // A joint release has a row for each artist of it that is known: one excluded artist is enough to leave it out, whoever stands for it in the list.
+        var never = data.Ranking.Never.Artists.Where(data.Ranking.Nodes.ContainsKey).Select(id => data.Ranking.Nodes[id]).ToHashSet(StringComparer.Ordinal);
+        var credits = connection.Query(
+            """
+            SELECT release_group, artist, title, artist_mbid, NULL FROM fresh_release
+            UNION ALL SELECT f.release_key, a.name, f.title, a.mbid, a.id FROM follow_release f JOIN artist a ON a.id = f.artist_id
+            """, r => new ReleaseOffer(0, ReleaseOffer.ReleaseGroupPrefix + r.GetString(0), r.GetString(1), r.GetString(2)) { ArtistMbid = r.GetStringOrNull(3), ArtistId = r.GetInt64OrNull(4) })
+            .ToLookup(c => c.ReleaseGroup!, StringComparer.Ordinal);
+        var refusedGroups = credits.Where(group => group.Any(c => c.ArtistMbid is { } mbid && Graph.ArtistGraph.Node(mbid) is var node && (refused.Has(node) || never.Contains(node)) ||
+            c.ArtistId is { } id && data.Ranking.Never.Artists.Contains(id))).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         var groups = new List<(double Rank, List<EditionPick> Picks)>();
         var shownAlbums = new HashSet<long>();
         var similar = 0;
+
+        // Such a release does not come back as an album that was added lately either. Files that do not know the group are found by the title of a new one.
+        if (refusedGroups.Count > 0)
+        {
+            shownAlbums.UnionWith(connection.Query("SELECT r.id, g.mbid FROM release r JOIN release_group g ON g.id = r.release_group_id WHERE g.mbid IS NOT NULL",
+                r => (Id: r.GetInt64(0), Group: r.GetString(1))).Where(r => refusedGroups.Contains(r.Group)).Select(r => r.Id));
+            shownAlbums.UnionWith(data.NewReleases.Where(r => refusedGroups.Contains(r.Group)).SelectMany(r => credits[r.Group]).Select(Owned).OfType<long>());
+        }
+
         foreach (var release in data.NewReleases)
         {
-            if (release.ArtistId is { } id && data.Ranking.Never.Artists.Contains(id) || neverNames.Contains(TextNormalizer.Normalize(release.Artist)) || OutOfYears(release.Date))
+            if (release.ArtistId is { } id && data.Ranking.Never.Artists.Contains(id) || neverNames.Contains(TextNormalizer.Normalize(release.Artist)) || OutOfYears(release.Date) ||
+                refusedGroups.Contains(release.Group) ||
+                release is { ArtistId: null, ArtistMbid: { } outside } && refused.Has(Graph.ArtistGraph.Node(outside), release.Artist))
             {
                 continue;
             }
@@ -676,8 +700,7 @@ internal static partial class EditionGenerators
                 continue;
             }
 
-            var owned = EditionStore.OwnedTrack(connection, offer) is { } track ? pool.FirstOrDefault(t => t.TrackId == track)?.ReleaseId : null;
-            if (owned is { } album)
+            if (Owned(offer) is { } album)
             {
                 if (shownAlbums.Add(album))
                 {
@@ -715,6 +738,8 @@ internal static partial class EditionGenerators
         return (EditionComposer.Compose(picks, new EditionRules(EditionCatalog.ReleaseRadar.Size) { KeepForNext = false }), EditionHint.NoReleases);
 
         double Affinity(TrackCandidate track) => data.Profile.Track(track.RecordingId, track.ArtistIds).Value;
+
+        long? Owned(ReleaseOffer offer) => EditionStore.OwnedTrack(connection, offer) is { } track ? pool.FirstOrDefault(t => t.TrackId == track)?.ReleaseId : null;
 
         bool OutOfYears(string? date) => int.TryParse(date.AsSpan(0, Math.Min(4, date?.Length ?? 0)), NumberStyles.None, CultureInfo.InvariantCulture, out var year) &&
             (year < data.Preferences.YearFrom || year > data.Preferences.YearTo);

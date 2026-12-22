@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Recommendations.Evaluation;
 
 namespace PocketMusic.Core.Recommendations.Stats;
 
@@ -34,21 +35,23 @@ internal static class RecommendationQueries
 
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
         const long week = 7L * TimeSpan.MillisecondsPerDay;
-        var end = sources.Contains("rec_metric")
-            ? db.Scalar<long?>("SELECT max(week_end) FROM rec_metric WHERE week_end <= @now AND week_end > @from",
-                ("@now", now), ("@from", now - week)) ?? now
+        // The comparison is written by every run of the job, also after a week in which nothing was shown. The system may wait nearly two weeks
+        // between two runs.
+        var end = sources.Contains("rec_baseline")
+            ? db.Scalar<long?>("SELECT max(week_end) FROM rec_baseline WHERE week_end <= @now AND week_end > @from",
+                ("@now", now), ("@from", now - 2 * week)) ?? now
             : now;
-        var start = end - (int)period * week;
+        var start = RecommendationMetrics.DaysBefore(DateTimeOffset.FromUnixTimeMilliseconds(end), 7 * (int)period, clock.LocalTimeZone).ToUnixTimeMilliseconds();
         var metrics = new Dictionary<string, SurfaceMetrics>();
         if (sources.Contains("rec_metric"))
         {
-            var rows = db.Query("""
+            var (weeks, parameters) = Sql.InList(WeeksOf(db, start, end));
+            var rows = db.Query($"""
                 SELECT surface, sum(shown), sum(played), sum(early_skips), sum(finished), sum(saved),
                     sum(disliked), sum(new_artists)
-                FROM rec_metric WHERE week_end > @start AND week_end <= @end GROUP BY surface
+                FROM rec_metric WHERE week_end IN {weeks} GROUP BY surface
                 """, r => (Key: r.GetString(0), Shown: r.GetInt64(1), Played: r.GetInt64(2), Skips: r.GetInt64(3),
-                    Finished: r.GetInt64(4), Saved: r.GetInt64(5), Disliked: r.GetInt64(6), Artists: r.GetInt64(7)),
-                ("@start", start), ("@end", end));
+                    Finished: r.GetInt64(4), Saved: r.GetInt64(5), Disliked: r.GetInt64(6), Artists: r.GetInt64(7)), parameters);
             foreach (var row in rows)
                 if (Surfaces.TryGetValue(row.Key, out var surface))
                     metrics.Add(row.Key, new(surface, row.Shown, row.Played, row.Skips, row.Finished, row.Saved, row.Disliked, row.Artists));
@@ -64,6 +67,25 @@ internal static class RecommendationQueries
         var popularity = sources.Contains("exposure") ? ReadPopularity(db, start, end) : null;
         return new(Surfaces.Select(s => metrics.GetValueOrDefault(s.Key) ?? new SurfaceMetrics(s.Value)).ToArray(),
             comparison, popularity);
+    }
+
+    // Weeks of runs that were no seven days apart share days: from the end back, only weeks that do not are added up. A week of an older version has
+    // 168 hours. One that was measured from midnight to midnight may have an hour less, and midnight moves with the zone, but never by half a day.
+    private static long[] WeeksOf(SqliteConnection db, long start, long end)
+    {
+        var weeks = new List<long>();
+        var calendar = db.Scalar<long?>("SELECT value FROM taste_state WHERE key = @key", ("@key", RecommendationMetrics.CalendarWeeksKey)) ?? long.MaxValue;
+        var next = end;
+        foreach (var week in db.Query("SELECT DISTINCT week_end FROM rec_metric WHERE week_end >= @first AND week_end <= @end ORDER BY week_end DESC",
+            r => r.GetInt64(0), ("@first", start + (long)(6.5 * TimeSpan.MillisecondsPerDay)), ("@end", end)))
+        {
+            if (week == end || next - week >= (next >= calendar ? 6.5 : 7) * TimeSpan.MillisecondsPerDay)
+            {
+                weeks.Add(next = week);
+            }
+        }
+
+        return [.. weeks];
     }
 
     private static Popularity? ReadPopularity(SqliteConnection db, long start, long end)

@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using PocketMusic.Core.DataSafety;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
@@ -374,6 +375,98 @@ public sealed class EditionStoreTests
 
         rig.At(3, 2, 4);
         Assert.That((await ShownMixesAsync(rig, home: true)).Keys, Is.EqualTo(new[] { 1, 4 }));
+    }
+
+    [Test]
+    public async Task ATrackThatLeftTheStoreOfTheNetworkSinceItWasChosenStaysOutOfTheEdition()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var kept = await rig.Taste.NetworkTrackAsync("Осталась", "Чужой");
+        var gone = await rig.Taste.NetworkTrackAsync("Ушла", "Чужой");
+        var own = await rig.Taste.TrackAsync("Своя", "Свой");
+        DraftRow Row(long track, long recording) => new(new ExposureEntry("library", 1, null, null, track), recording);
+        var draft = new EditionDraft(EditionCatalog.OnRepeat, 0, new DateOnly(2026, 3, 1), [Row(kept, kept), Row(gone, gone), Row(own, own)]);
+        await rig.Writer.ExecuteAsync(c => c.Execute("DELETE FROM network_track WHERE num = -@gone", ("@gone", gone)));
+
+        Assert.That(await rig.Store.PublishAsync([draft]), Is.True);
+
+        Assert.That((await rig.ShownAsync(EditionCatalog.OnRepeat))!.Rows.Select(r => (r.Position, r.Title)), Is.EqualTo(new[] { (0, "Осталась"), (1, "Своя") }));
+    }
+
+    [Test]
+    public async Task AMixThatFellBelowItsMinimumSinceItWasChosenLeavesTheOneBeforeIt()
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var gone = await rig.Taste.NetworkTrackAsync("Ушла", "Чужой");
+        var rows = new List<DraftRow> { new(new ExposureEntry("network", 1, null, null, gone), gone) };
+        for (var i = 0; i < 20; i++)
+        {
+            var track = await rig.Taste.TrackAsync("Трек " + i, "Исполнитель " + i % 8);
+            rows.Add(new(new ExposureEntry("library", 1, null, null, track), rig.Count("SELECT recording_id FROM track WHERE id = @id", ("@id", track))));
+        }
+
+        await rig.Writer.ExecuteAsync(c => c.Execute("DELETE FROM network_track WHERE num = -@gone", ("@gone", gone)));
+        EditionDraft Mix(int slot, IEnumerable<DraftRow> tracks) =>
+            new(EditionCatalog.Mix, slot, new DateOnly(2026, 3, 1), [.. tracks]) { Subtitle = "Рэп · " + slot, Facet = ("model", [1, 0]) };
+
+        Assert.That(await rig.Store.PublishAsync([Mix(1, rows.Take(EditionGenerators.MixMinimum))]), Is.False);
+        Assert.That(rig.Count("SELECT (SELECT count(*) FROM generated_issue) + (SELECT count(*) FROM playlist WHERE kind = 'generated')"), Is.Zero);
+        Assert.That(rig.Taste.Library.Read(EditionStore.HadFacetMixes), Is.False, "nobody has seen a mix by the sound yet");
+
+        Assert.That(await rig.Store.PublishAsync([Mix(1, rows.Skip(1)), Mix(2, rows.Skip(1))]), Is.True);
+        var before = await ShownMixesAsync(rig, home: false);
+        var playlist = rig.Count("SELECT playlist_id FROM generated_issue WHERE id = @id", ("@id", before[1]));
+
+        // «Собрать миксы»: the first one has fourteen tracks left, the second one fifteen.
+        Assert.That(await rig.Store.PublishAsync([Mix(1, rows.Take(EditionGenerators.MixMinimum)), Mix(2, rows.Take(EditionGenerators.MixMinimum + 1))], replace: true), Is.True);
+        var after = await ShownMixesAsync(rig, home: false);
+        Assert.That(after[1], Is.EqualTo(before[1]).And.Not.Null);
+        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(after[1]!.Value)), Has.Length.EqualTo(20));
+        Assert.That(rig.Count("SELECT count(*) FROM playlist WHERE id = @id", ("@id", playlist)), Is.EqualTo(1));
+        Assert.That(after[2], Is.Not.EqualTo(before[2]).And.Not.Null);
+        Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(after[2]!.Value)), Has.Length.EqualTo(EditionGenerators.MixMinimum).And.None.EqualTo(gone));
+    }
+
+    [Test]
+    public async Task AMixCountsOnlyTheTracksItWillShow([Values("refused", "hidden", "disliked", "hidden after its download")] string change)
+    {
+        await using var rig = await EditionRig.CreateAsync();
+        var rows = new List<DraftRow>();
+        for (var i = 0; i < 20; i++)
+        {
+            var track = await rig.Taste.TrackAsync("Трек " + i, "Исполнитель " + i % 8);
+            rows.Add(new(new ExposureEntry("library", 1, null, null, track), rig.Count("SELECT recording_id FROM track WHERE id = @id", ("@id", track))));
+        }
+
+        var network = await rig.Taste.NetworkTrackAsync("Поток", "Чужой");
+        var stream = new DraftRow(new ExposureEntry("network", 1, null, null, network), network);
+        var (own, owned) = (rows[0].Entry.TrackId!.Value, rows[19].Entry.TrackId!.Value);
+
+        // Made in the evening for the morning.
+        EditionDraft Mix(IEnumerable<DraftRow> tracks) => new(EditionCatalog.Mix, 1, new DateOnly(2026, 3, 2), [.. tracks]) { Subtitle = "Рэп · 1" };
+        Assert.That(await rig.Store.PublishAsync([Mix(rows)]), Is.True);
+        var before = rig.Count("SELECT id FROM generated_issue WHERE generator = 'mix'");
+        if (change == "disliked")
+        {
+            await rig.Taste.Reactions.ReactAsync(own, TasteReaction.LessLike, "menu");
+        }
+        else
+        {
+            await rig.Writer.ExecuteAsync(c => c.Execute(change switch
+            {
+                "refused" => "UPDATE network_track SET refused = 1 WHERE num = @network",
+                "hidden" => "UPDATE track SET hidden_at = 1 WHERE id = @own",
+                _ => "UPDATE network_track SET owned_track_id = @owned WHERE num = @network; UPDATE track SET hidden_at = 1 WHERE id = @owned",
+            }, ("@network", -network), ("@own", own), ("@owned", owned)));
+        }
+
+        // Fifteen with the one that is gone, then sixteen.
+        Assert.That(await rig.Store.PublishAsync([Mix([stream, .. rows.Take(14)])], replace: true), Is.False);
+        Assert.That(rig.Count("SELECT id FROM generated_issue WHERE generator = 'mix'"), Is.EqualTo(before));
+        Assert.That(await rig.Store.PublishAsync([Mix([stream, .. rows.Take(15)])], replace: true), Is.True);
+        rig.At(3, 2, 12);
+        Assert.That(EditionRig.Tracks(await rig.ShownAsync(EditionCatalog.Mix, 1)), Has.Length.EqualTo(EditionGenerators.MixMinimum));
+        Assert.That(rig.Count("SELECT count(*) FROM generated_issue_item"), Is.EqualTo(EditionGenerators.MixMinimum));
     }
 
     [Test]

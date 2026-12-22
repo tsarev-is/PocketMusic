@@ -173,6 +173,26 @@ public sealed class StatisticsReaderTests
     }
 
     [Test]
+    public async Task UnknownAndVariousArtistsAreNoArtistsOfTheReport()
+    {
+        await _library.Writer.ExecuteAsync(db =>
+        {
+            for (var track = 1; track <= 3; track++) Play(db, track);
+            db.Execute("""
+                INSERT INTO artist(id,name,name_norm,sort_name,kind) VALUES(901,'Неизвестный исполнитель','неизвестный','неизвестный','unknown'),
+                    (902,'Разные исполнители','разные','разные','various'),(903,'Группа','группа','группа','normal');
+                DELETE FROM recording_artist WHERE recording_id IN (1,2,3);
+                INSERT INTO recording_artist(recording_id,artist_id,position) VALUES(1,901,0),(2,902,0),(3,903,0);
+                """);
+        });
+
+        var report = await _reader.ListeningAsync(ListeningPeriod.Month, default);
+
+        Assert.That((report.Artists, report.Plays, report.TopTracks.Count), Is.EqualTo((1L, 3L, 3)), "their plays count");
+        Assert.That(report.TopArtists.Select(a => a.Name), Is.EqualTo(new[] { "Группа" }));
+    }
+
+    [Test]
     public async Task LargeJournalUsesAnIndependentReaderEvenWhileTheWriterIsBusy()
     {
         await _library.Writer.ExecuteAsync(db => db.Execute("""
@@ -288,6 +308,22 @@ public sealed class StatisticsReaderTests
         await _library.Writer.ExecuteAsync(db => db.Execute("INSERT INTO rec_baseline VALUES (@now,0,0,0,0)",
             ("@now", TempLibrary.Start.ToUnixTimeMilliseconds())));
         Assert.That((await _reader.RecommendationsAsync(RecommendationPeriod.Week, default)).Comparison, Is.Null);
+    }
+
+    [Test]
+    public async Task OfSavedWeeksThatShareDaysOnlyOneIsCounted()
+    {
+        await SeedRecommendations();
+        var end = TempLibrary.Start.AddDays(-1);
+        await _library.Writer.ExecuteAsync(db =>
+        {
+            // Older versions measured seven days at every run, whenever the run before was.
+            foreach (var (at, shown) in new[] { (end.AddDays(-2), 5000), (end.AddDays(-7), 100), (end.AddDays(-9), 7000) })
+                db.Execute("INSERT INTO rec_metric VALUES (@at,'my_radio',@shown,0,0,0,0,0,0)", ("@at", at.ToUnixTimeMilliseconds()), ("@shown", shown));
+        });
+
+        Assert.That((await _reader.RecommendationsAsync(RecommendationPeriod.Week, default)).Surfaces[0].Impressions, Is.EqualTo(30));
+        Assert.That((await _reader.RecommendationsAsync(RecommendationPeriod.FourWeeks, default)).Surfaces[0].Impressions, Is.EqualTo(300), "30, 100 and the 170 of the fourth week");
     }
 
     [Test]

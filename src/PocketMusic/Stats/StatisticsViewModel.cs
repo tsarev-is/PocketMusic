@@ -24,7 +24,7 @@ internal enum ReportState { Pending, Skeleton, Empty, EmptyPeriod, Error, Ready 
 internal abstract record StatsRow;
 internal sealed record SectionHeading(string Title) : StatsRow;
 internal sealed record Readout(string Title, string Detail, string Speech, bool Summary = false) : StatsRow;
-internal sealed record RankedItem(int Rank, string Name, string Detail, string Speech, PlaceholderArt Fallback, long? Artwork, bool Round, Action Activate) : StatsRow;
+internal sealed record RankedItem(int Rank, string Name, string Detail, string Speech, PlaceholderArt Fallback, long? Artwork, bool Round, Action? Activate) : StatsRow;
 
 /// <summary>
 /// Remembers the selected periods, reads the current report and supplies accessible rows and playback actions.
@@ -141,11 +141,7 @@ public sealed class StatisticsViewModel(
     private List<StatsRow> ListeningRows(ListeningReport report)
     {
         List<StatsRow> rows = [StatsText.Totals(report)];
-        Add(Strings.Stats_Artists, Strings.Stats_Artist, report.TopArtists, entry => ArtworkPlaceholders.ForArtist(entry.Name), i =>
-        {
-            // An artist heard only by streams has no page in the library.
-            if (report.TopArtists[i].Id > 0) navigator.Open(new ArtistRef(report.TopArtists[i].Id));
-        });
+        Add(Strings.Stats_Artists, Strings.Stats_Artist, report.TopArtists, entry => ArtworkPlaceholders.ForArtist(entry.Name), i => navigator.Open(new ArtistRef(report.TopArtists[i].Id)));
         Add(Strings.Stats_Albums, Strings.Stats_Album, report.TopAlbums, entry => ArtworkPlaceholders.ForRelease(entry.Id), i => navigator.Open(new AlbumRef(report.TopAlbums[i].Id)));
         Add(Strings.Stats_Tracks, Strings.Stats_Track, report.TopTracks, entry => ArtworkPlaceholders.ForTrack(entry.Id, entry.Release), i => _ = PlayAsync(report.TopTracks, i));
         return rows;
@@ -161,15 +157,15 @@ public sealed class StatisticsViewModel(
                 var count = StatsText.Plays.Count(entry.Plays);
                 rows.Add(new RankedItem(i + 1, entry.Name, TextFormat.JoinParts(entry.Artist, count),
                     Loc.Format(Strings.Stats_RankedName, i + 1, kind, entry.Name, entry.Artist.Length == 0 ? count : entry.Artist + ", " + count),
-                    fallback(entry), entry.Artwork, ReferenceEquals(items, report.TopArtists), () => open(i)));
+                    fallback(entry), entry.Artwork, ReferenceEquals(items, report.TopArtists),
+                    // What was heard only by streams has no page in the library and plays only in the radio and the mixes.
+                    entry.Id > 0 ? () => open(i) : null));
             }
         }
     }
 
     private async Task PlayAsync(IReadOnlyList<TopEntry> items, int index)
     {
-        // Tracks outside the collection play only in the radio and the mixes.
-        if (items[index].Id < 0) return;
         try
         {
             await playback.PlayContext(new QueueContext(new QueueSource(PlaybackSurfaces.Tracks, "stats", Strings.Stats_TopTracks),

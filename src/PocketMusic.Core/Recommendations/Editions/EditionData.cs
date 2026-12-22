@@ -335,14 +335,18 @@ internal sealed class EditionData
         (MixSubtitle.Read(connection.Scalar<string?>($"SELECT subtitle FROM generated_issue WHERE id = {PreviousIssue}", PreviousOf(EditionCatalog.Mix, slot, at, bySound, family, again)))
             ?.Artists ?? []).ToHashSet(StringComparer.Ordinal);
 
+    // A mix is compared with its edition of the day before and no older one. Otherwise a mix of so few tracks that they all stand in its last edition
+    // would never come out again, whether the day between had no such mix or the phone was off.
     private const string PreviousIssue =
         """
         (SELECT id FROM (SELECT id, facet_model, family FROM generated_issue WHERE generator = @list AND slot = @slot AND (issue_date < @day OR @again AND issue_date = @day)
+            AND issue_date >= @since
             ORDER BY issue_date DESC LIMIT 1) WHERE (@sound = 0 OR facet_model IS NOT NULL) AND family IS @family)
         """;
 
     private static (string, object?)[] PreviousOf(EditionList list, int slot, DateTime at, bool bySound, GenreFamily? family, bool again) =>
-        [("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at)), ("@sound", bySound), ("@family", GenreFamilies.Code(family)), ("@again", again)];
+        [("@list", list.Generator), ("@slot", slot), ("@day", EditionSchedule.Key(list, at)),
+            ("@since", list == EditionCatalog.Mix ? EditionSchedule.Format(DateOnly.FromDateTime(at).AddDays(-1)) : string.Empty), ("@sound", bySound), ("@family", GenreFamilies.Code(family)), ("@again", again)];
 
     /// <summary>
     /// What the mixes of the last days held, whether it was played or not: without it the best tracks return as soon as one edition has passed, and two

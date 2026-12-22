@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Ranking;
+using PocketMusic.Core.Recommendations.Stats;
 using PocketMusic.Core.Recommendations.Taste;
 
 namespace PocketMusic.Core.Recommendations.Evaluation;
@@ -110,11 +111,18 @@ public sealed class RecommendationMetrics(LibraryDbWriter writer, Recommendation
     private const int Best = 10;
     private const int MaxTargets = 200;
 
+    // The longest period of the statistics.
+    private const int KeptWeeks = (int)RecommendationPeriod.FourWeeks;
+
+    /// <summary>
+    /// The end of the first week measured from midnight to midnight, in <c>taste_state</c>. A week saved before it has 168 hours, whatever the clock did.
+    /// </summary>
+    internal const string CalendarWeeksKey = "calendar_weeks_from";
+
     // Enough for ten that remain when everything that sounded within four hours is left out.
     private const int Kept = 300;
     private const double LikedArtist = 0.6;
 
-    private static readonly TimeSpan Week = TimeSpan.FromDays(7);
     private static readonly TimeSpan BaselineWindow = TimeSpan.FromDays(28);
 
     // The daily work waits for the battery: an order two days old still says what the ranking thought.
@@ -160,24 +168,31 @@ public sealed class RecommendationMetrics(LibraryDbWriter writer, Recommendation
     }
 
     /// <summary>
-    /// Computes the week that ended with the last local midnight.
+    /// Computes the four weeks that ended with the last local midnight, the ones the statistics show. The system runs the job once in every seven
+    /// days, not seven days after the last time, so weeks of earlier runs may overlap with these: the new ones take the place of those that began in the
+    /// same four weeks. An older week stays as it was saved.
     /// </summary>
     /// <param name="cancellationToken">
     /// Cancels the calculation.
     /// </param>
     /// <returns>
-    /// A task that completes with the week saved.
+    /// A task that completes with the weeks saved.
     /// </returns>
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
         await writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var now = clock.GetUtcNow();
-        var offset = clock.LocalTimeZone.GetUtcOffset(now);
-        var end = new DateTimeOffset(now.ToOffset(offset).Date, offset);
-        var (surfaces, comparison) = await writer.Database.ReadAsync(c => (Measure(c, end), Compare(c, end)), cancellationToken).ConfigureAwait(false);
+        var today = clock.GetLocalNow().Date;
+        var end = new DateTimeOffset(today, clock.LocalTimeZone.GetUtcOffset(today));
+        // A week begins where the one before it ends, also when the clock was changed in between.
+        var bounds = Enumerable.Range(0, KeptWeeks + 1).Select(weeks => DaysBefore(end, 7 * weeks, clock.LocalTimeZone)).ToArray();
+        var (surfaces, comparison) = await writer.Database.ReadAsync(
+            c => (Measure(c, [.. bounds.Select(bound => bound.ToUnixTimeMilliseconds())], cancellationToken), Compare(c, bounds[1], end)),
+            cancellationToken).ConfigureAwait(false);
         await writer.ExecuteAsync(c =>
         {
-            c.Execute("DELETE FROM rec_metric WHERE week_end = @end", ("@end", end.ToUnixTimeMilliseconds()));
+            var first = bounds[^2].ToUnixTimeMilliseconds();
+            c.Execute("INSERT OR IGNORE INTO taste_state VALUES (@key, @first)", ("@key", CalendarWeeksKey), ("@first", first));
+            c.Execute("DELETE FROM rec_metric WHERE week_end >= @first", ("@first", first));
             foreach (var surface in surfaces)
             {
                 c.Execute("INSERT INTO rec_metric VALUES (@end, @surface, @shown, @played, @skips, @finished, @saved, @disliked, @artists)",
@@ -188,7 +203,7 @@ public sealed class RecommendationMetrics(LibraryDbWriter writer, Recommendation
             c.Execute("INSERT OR REPLACE INTO rec_baseline VALUES (@end, @enough, @targets, @v1, @baseline)", ("@end", comparison.WeekEndUtc),
                 ("@enough", comparison.Enough), ("@targets", comparison.Targets), ("@v1", comparison.HitsV1), ("@baseline", comparison.HitsBaseline));
         }, cancellationToken).ConfigureAwait(false);
-        logger.LogInformation("The weekly measures were saved: {Surfaces} surfaces, {Targets} guessed tracks.", surfaces.Count, comparison.Targets);
+        logger.LogInformation("The weekly measures were saved: {Surfaces} surfaces, {Targets} guessed tracks.", surfaces.Count(s => s.WeekEndUtc == comparison.WeekEndUtc), comparison.Targets);
     }
 
     /// <summary>
@@ -226,58 +241,105 @@ public sealed class RecommendationMetrics(LibraryDbWriter writer, Recommendation
             r => new BaselineComparison(r.GetInt64(0), r.GetBoolean(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4))), cancellationToken).ConfigureAwait(false);
     }
 
-    private static List<SurfaceMetrics> Measure(SqliteConnection connection, DateTimeOffset weekEnd)
+    /// <summary>
+    /// The same time of the day a number of days earlier: 23 or 25 hours a day when the clock was changed.
+    /// </summary>
+    /// <param name="at">
+    /// The moment to count from.
+    /// </param>
+    /// <param name="days">
+    /// The number of days.
+    /// </param>
+    /// <param name="zone">
+    /// The zone of the owner.
+    /// </param>
+    /// <returns>
+    /// The earlier moment.
+    /// </returns>
+    internal static DateTimeOffset DaysBefore(DateTimeOffset at, int days, TimeZoneInfo zone)
     {
-        var (from, to) = ((weekEnd - Week).ToUnixTimeMilliseconds(), weekEnd.ToUnixTimeMilliseconds());
-        var artists = NewArtists(connection, from, to);
-        return connection.Query(
-            """
-            SELECT surface, count(*), count(played_at), coalesce(sum(outcome = 'early_skip'), 0), coalesce(sum(outcome IN ('finished', 'repeat')), 0), count(saved_at),
-                sum(less_like_at IS NOT NULL OR never_at IS NOT NULL)
-            FROM exposure x WHERE excluded = 0 AND shown_at >= @from AND shown_at < @to
-                AND NOT EXISTS (SELECT 1 FROM playlist p WHERE p.exclude_from_recs = 1 AND x.list_id LIKE 'playlist:' || p.id || ':%')
-            GROUP BY surface ORDER BY surface
-            """,
-            r => new SurfaceMetrics(to, r.GetString(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6),
-                artists.GetValueOrDefault(r.GetString(0))), ("@from", from), ("@to", to));
+        var local = TimeZoneInfo.ConvertTime(at, zone).DateTime.AddDays(-days);
+        return new DateTimeOffset(local, zone.GetUtcOffset(local));
     }
 
-    private static Dictionary<string, int> NewArtists(SqliteConnection connection, long from, long to)
+    // The weeks between the bounds, the last one first.
+    private static List<SurfaceMetrics> Measure(SqliteConnection connection, long[] bounds, CancellationToken cancellationToken)
+    {
+        var artists = NewArtists(connection, bounds, cancellationToken);
+        var result = new List<SurfaceMetrics>();
+        for (var week = 0; week < artists.Length; week++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (from, to, heard) = (bounds[week + 1], bounds[week], artists[week]);
+            result.AddRange(connection.Query(
+                """
+                SELECT surface, count(*), count(played_at), coalesce(sum(outcome = 'early_skip'), 0), coalesce(sum(outcome IN ('finished', 'repeat')), 0), count(saved_at),
+                    sum(less_like_at IS NOT NULL OR never_at IS NOT NULL)
+                FROM exposure x WHERE excluded = 0 AND shown_at >= @from AND shown_at < @to
+                    AND NOT EXISTS (SELECT 1 FROM playlist p WHERE p.exclude_from_recs = 1 AND x.list_id LIKE 'playlist:' || p.id || ':%')
+                GROUP BY surface ORDER BY surface
+                """,
+                r => new SurfaceMetrics(to, r.GetString(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetInt32(5), r.GetInt32(6),
+                    heard.Remove(r.GetString(0), out var count) ? count : 0), ("@from", from), ("@to", to)));
+
+            // Recommended before the week began and first heard in it.
+            result.AddRange(heard.Select(h => new SurfaceMetrics(to, h.Key, 0, 0, 0, 0, 0, 0, h.Value)));
+        }
+
+        return result;
+    }
+
+    // For each week between the bounds, how many artists every surface made known.
+    private static Dictionary<string, int>[] NewArtists(SqliteConnection connection, long[] bounds, CancellationToken cancellationToken)
     {
         // A listen that is not counted does not make an artist known: the next one that is counted is the first.
         var first = connection.Query(
             $"""
-            SELECT artist_id, surface FROM (
+            SELECT artist_id, surface, started_at_utc FROM (
                 SELECT ra.artist_id, x.surface, e.started_at_utc, row_number() OVER (PARTITION BY ra.artist_id ORDER BY e.started_at_utc, e.id) number
                 FROM play_event e JOIN recording_artist ra ON ra.recording_id = e.recording_id AND ra.role = 'primary'
                 JOIN artist a ON a.id = ra.artist_id AND a.kind = 'normal' LEFT JOIN exposure x ON x.id = e.exposure_id AND x.excluded = 0
                 WHERE (e.counted = 1 OR e.surface_type = 'import') AND {TasteEvents.EligibleListen})
             WHERE number = 1 AND surface IS NOT NULL AND started_at_utc >= @from AND started_at_utc < @to
             """,
-            r => (Artist: r.GetInt64(0), Surface: r.GetString(1)), ("@from", from), ("@to", to));
+            r => (Artist: r.GetInt64(0), Surface: r.GetString(1), At: r.GetInt64(2)), ("@from", bounds[^1]), ("@to", bounds[0]));
+        var result = Enumerable.Range(1, bounds.Length - 1).Select(_ => new Dictionary<string, int>(StringComparer.Ordinal)).ToArray();
         if (first.Count == 0)
         {
-            return [];
+            return result;
         }
 
-        var profile = ProfileAt(connection, to);
-        return first.Where(f => profile.Artist(f.Artist).Value > LikedArtist).GroupBy(f => f.Surface, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-    }
-
-    private static TasteProfile ProfileAt(SqliteConnection connection, long at)
-    {
+        cancellationToken.ThrowIfCancellationRequested();
         var reset = AffinityStore.ResetAt(connection);
-        var signals = TasteEvents.Read(connection, reset);
-        return new TasteProfile(at, TasteProfile.Sum(signals, at), AffinityStore.ReadLinks(connection),
-            signals.Where(s => s.AtUtc <= at && s.AtUtc >= at - (long)TasteTuning.ShortWindow.TotalMilliseconds),
-            AffinityStore.ReadArtistSignals(connection, reset), AffinityStore.ReadStyleSignals(connection, reset));
+        var (signals, links) = (TasteEvents.Read(connection, reset), AffinityStore.ReadLinks(connection));
+        var (artists, styles) = (AffinityStore.ReadArtistSignals(connection, reset), AffinityStore.ReadStyleSignals(connection, reset));
+        for (var week = 0; week < result.Length; week++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (from, to) = (bounds[week + 1], bounds[week]);
+            var heard = first.Where(f => f.At >= from && f.At < to).ToArray();
+            if (heard.Length == 0)
+            {
+                continue;
+            }
+
+            // The taste as it was when the week ended.
+            var profile = new TasteProfile(to, TasteProfile.Sum(signals, to), links,
+                signals.Where(s => s.AtUtc <= to && s.AtUtc >= to - (long)TasteTuning.ShortWindow.TotalMilliseconds), artists, styles);
+            foreach (var (surface, count) in heard.Where(f => profile.Artist(f.Artist).Value > LikedArtist).CountBy(f => f.Surface, StringComparer.Ordinal))
+            {
+                result[week][surface] = count;
+            }
+        }
+
+        return result;
     }
 
     // Every finished listen is compared with the newest order that was written before it. What was written then stays: the library, the
     // settings, «Никогда» and the graph of today say nothing about what the ranking would have chosen.
-    private static BaselineComparison Compare(SqliteConnection connection, DateTimeOffset end)
+    private static BaselineComparison Compare(SqliteConnection connection, DateTimeOffset start, DateTimeOffset end)
     {
-        var (from, to) = ((end - Week).ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds());
+        var (from, to) = (start.ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds());
         var first = connection.Scalar<long?>("SELECT min(started_at_utc) FROM play_event WHERE surface_type <> 'import'");
         if (first is null || first > (end - BaselineWindow).ToUnixTimeMilliseconds())
         {

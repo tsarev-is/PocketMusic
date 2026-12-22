@@ -226,7 +226,16 @@ internal sealed class FakeStreamCache : INetworkTrackCache, INetworkPrefetcher, 
         return before - Size();
     }
 
-    public void SetLimit(long bytes) => Limit = bytes;
+    /// <summary>
+    /// Called before a limit is applied.
+    /// </summary>
+    internal Action? Limiting { get; set; }
+
+    public void SetLimit(long bytes)
+    {
+        Limiting?.Invoke();
+        Limit = bytes;
+    }
 
     public void Start(string id, long bytes) => Started.Add((id, bytes));
 

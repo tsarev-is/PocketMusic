@@ -564,6 +564,28 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task ListsThatCannotBeReadSaySoAndAreReadAgain()
+    {
+        await using var h = StartEditions();
+        await PublishAsync(EditionCatalog.ReleaseRadar, Day(27, 2), 5);
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE generated_issue RENAME TO broken"));
+        var view = new EditionsView(offers.Store, h.Navigator, h.Library.Time, NullLogger<EditionsView>.Instance);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            ShellHarness.PumpUntil(() => Find<ErrorState>(view, state => state.IsVisible) is not null);
+            await h.Library.Writer.ExecuteAsync(c => c.Execute("ALTER TABLE broken RENAME TO generated_issue"));
+            Find<Button>(view, button => button.Content as string == "Повторить")!.Command!.Execute(null);
+            ShellHarness.PumpUntil(() => Find<SettingsRow>(view, r => r.Name == "Edition.release_radar.0") is not null);
+            Assert.That(Find<ErrorState>(view, state => state.IsVisible), Is.Null);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task AReleaseTheOwnerRefusedStaysInTheEditionWithoutButtons()
     {
         await using var h = StartEditions();

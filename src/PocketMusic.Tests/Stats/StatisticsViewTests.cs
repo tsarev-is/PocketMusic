@@ -256,6 +256,21 @@ public sealed class StatisticsViewTests
     }
 
     [AvaloniaTest]
+    public async Task WhatWasHeardOnlyByStreamsIsNoButton()
+    {
+        await using var shell = ShellHarness.Create(height: 1100);
+        var report = Sample with { TopArtists = [new(-5, "Из сети", 3), new(2, "Земфира", 2)], TopTracks = [new(-7, "Поток", 3, "Из сети"), new(1, "Второй", 1)] };
+        Open(shell, new Source { Listen = (_, _) => Task.FromResult(report) });
+
+        Assert.That(Controls<ItemSurface>(shell).Select(row => AutomationProperties.GetName(row)!), Has.Exactly(3).Items.And.None.Contain("Из сети"));
+        var names = Controls<TextBlock>(shell).Select(AutomationProperties.GetName).ToArray();
+        Assert.That(names, Does.Contain("1. Исполнитель „Из сети“, 3 прослушивания").And.Contain("1. Трек „Поток“, Из сети, 3 прослушивания"));
+        var row = Controls<ItemSurface>(shell).Single(b => AutomationProperties.GetName(b)!.Contains("Второй"));
+        shell.Tap(row);
+        Assert.That((shell.Playback.LastContext!.TrackIds, shell.Playback.LastContext.StartIndex), Is.EqualTo((new long[] { 1 }, 0)));
+    }
+
+    [AvaloniaTest]
     public async Task MetricsSpeakOnceAndWrapAtDoubleScale()
     {
         await using var shell = ShellHarness.Create(width: 360, height: 1300, fontScale: 2);
