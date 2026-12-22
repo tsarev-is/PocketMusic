@@ -161,6 +161,24 @@ public sealed class LibraryListTests
     }
 
     [Test]
+    public async Task AnAlbumWithOneTrackOrWithGapsInItsNumbersIsPartial()
+    {
+        await UiCollection.Seed(lib, 12, 3);
+        async Task<bool> With(string sql)
+        {
+            await lib.Writer.ExecuteAsync(c => c.Execute(sql));
+            return (await catalog.AlbumFactsAsync(1)).Partial;
+        }
+
+        Assert.That(await With("UPDATE track SET disc_no=1, track_no=(id+2)/3 WHERE release_id=1"), Is.False, "1, 2, 3, 4");
+        Assert.That(await With("UPDATE track SET track_no=5 WHERE id=10"), Is.True, "there is no 4");
+        Assert.That(await With("UPDATE track SET track_no=100+(id+2)/3 WHERE release_id=1"), Is.False, "101 is the first track of the first disc");
+        Assert.That(await With("UPDATE track SET track_no=NULL WHERE release_id=1"), Is.False, "nothing is known");
+        await lib.Commands.TrashTracksAsync([4, 7, 10]);
+        Assert.That((await catalog.AlbumFactsAsync(1)).Partial, Is.True, "one track");
+    }
+
+    [Test]
     public async Task TheRadioOfAPlaylistDoesNotStartFromItsHiddenTracks()
     {
         await UiCollection.Seed(lib, 4, 1);

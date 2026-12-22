@@ -2778,6 +2778,12 @@
   <data name="Shell.AcoustIdMismatch" xml:space="preserve"><value>AcoustID did not confirm the recording</value></data>
   <data name="Shell.AcoustIdVerified" xml:space="preserve"><value>Verified by AcoustID</value></data>
   <data name="Shell.ActionNotAvailable" xml:space="preserve"><value>Not available in this version</value></data>
+  <data name="Shell.AlbumNotFound" xml:space="preserve"><value>The album of this track was not found</value></data>
+  <data name="Shell.AlbumUnavailable" xml:space="preserve"><value>The album can't be looked up now</value></data>
+  <data name="Shell.AllTracksOf" xml:space="preserve"><value>All tracks by “{0}”</value></data>
+  <data name="Shell.ArtistCorrected" xml:space="preserve"><value>“{0}” is now “{1}”</value></data>
+  <data name="Shell.ArtistRequired" xml:space="preserve"><value>Enter the artist</value></data>
+  <data name="Shell.ArtistSeparated" xml:space="preserve"><value>“{0}” is a separate artist again</value></data>
   <data name="Shell.BandLimit" xml:space="preserve"><value>Cut at {0} kHz. Possibly from {1} kbps</value></data>
   <data name="Shell.CancelSelection" xml:space="preserve"><value>Cancel selection</value></data>
   <data name="Shell.Channels.One" xml:space="preserve"><value>channel</value></data>
@@ -2788,6 +2794,12 @@
   <data name="Shell.Collapse" xml:space="preserve"><value>Collapse</value></data>
   <data name="Shell.CompleteAlbum" xml:space="preserve"><value>Complete album</value></data>
   <data name="Shell.Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Shell.CorrectAllScope" xml:space="preserve"><value>{0}. If the library already has an artist with this name, the two become one. New tracks under the old name go there too, and the files stay as they are</value></data>
+  <data name="Shell.CorrectArtist" xml:space="preserve"><value>Correct artist</value></data>
+  <data name="Shell.CorrectArtistRefused" xml:space="preserve"><value>All tracks can only have one artist here</value></data>
+  <data name="Shell.CorrectOneScope" xml:space="preserve"><value>Only this track changes, in the library and in the tags of its file</value></data>
+  <data name="Shell.CorrectOwnOnly" xml:space="preserve"><value>Only the artist of a track in your collection can be corrected</value></data>
+  <data name="Shell.CorrectUndoLate" xml:space="preserve"><value>The artist has changed since then. “Separate artists” in its menu takes them apart</value></data>
   <data name="Shell.CreditComposer" xml:space="preserve"><value>music</value></data>
   <data name="Shell.CreditLyricist" xml:space="preserve"><value>lyrics</value></data>
   <data name="Shell.CreditMastering" xml:space="preserve"><value>mastering</value></data>
@@ -2850,6 +2862,7 @@
   <data name="Shell.InstrumentViolin" xml:space="preserve"><value>violin</value></data>
   <data name="Shell.Library" xml:space="preserve"><value>Library</value></data>
   <data name="Shell.LoadCredits" xml:space="preserve"><value>Load credits</value></data>
+  <data name="Shell.LookingForAlbum" xml:space="preserve"><value>Looking for the album…</value></data>
   <data name="Shell.LoudnessAlbum" xml:space="preserve"><value>By album, {0}</value></data>
   <data name="Shell.LoudnessNoData" xml:space="preserve"><value>No data, no gain applied</value></data>
   <data name="Shell.LoudnessOff" xml:space="preserve"><value>Off</value></data>
@@ -2931,6 +2944,8 @@
   <data name="Shell.ReceivedLabel" xml:space="preserve"><value>Received</value></data>
   <data name="Shell.RecentlyAdded" xml:space="preserve"><value>Recently added</value></data>
   <data name="Shell.Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Shell.RenameOwnOnly" xml:space="preserve"><value>Only a track in your collection can be renamed</value></data>
+  <data name="Shell.RenameTrack" xml:space="preserve"><value>Rename track</value></data>
   <data name="Shell.ReturnToLine" xml:space="preserve"><value>Back to line</value></data>
   <data name="Shell.Save" xml:space="preserve"><value>Save</value></data>
   <data name="Shell.SaveAsPlaylist" xml:space="preserve"><value>Save as playlist</value></data>
@@ -2943,6 +2958,7 @@
   <data name="Shell.SelectLinesPrompt" xml:space="preserve"><value>Tap the lines you want</value></data>
   <data name="Shell.SelectedLines" xml:space="preserve"><value>{0} selected</value></data>
   <data name="Shell.SelectionLimit" xml:space="preserve"><value>You can select up to 5 lines</value></data>
+  <data name="Shell.SeparateArtists" xml:space="preserve"><value>Separate artists</value></data>
   <data name="Shell.Settings" xml:space="preserve"><value>Settings</value></data>
   <data name="Share.SoulseekOff" xml:space="preserve"><value>Turn on Soulseek to share this track</value></data>
   <data name="Share.SharingOff" xml:space="preserve"><value>Turn on “Share collection” in the Soulseek settings to share this track</value></data>
@@ -2974,6 +2990,7 @@
   <data name="Shell.UnknownSource" xml:space="preserve"><value>Unknown source · found in the collection folder on {0}</value></data>
   <data name="Shell.Upcoming" xml:space="preserve"><value>Up next</value></data>
   <data name="Shell.VerificationLabel" xml:space="preserve"><value>Check</value></data>
+  <data name="Shell.WholeAlbum" xml:space="preserve"><value>Whole album</value></data>
   <data name="AlbumQuality.AlbumButton" xml:space="preserve"><value>Better copy available: {0}</value></data>
   <data name="AlbumQuality.Found" xml:space="preserve"><value>Better copies found</value></data>
   <data name="AlbumQuality.Goal" xml:space="preserve"><value>Good enough quality</value></data>
@@ -2984,7 +3001,7 @@
   <data name="AlbumQuality.GoalLosslessChoice" xml:space="preserve"><value>Lossless: FLAC and other lossless only</value></data>
   <data name="AlbumQuality.GoalStandard" xml:space="preserve"><value>Standard</value></data>
   <data name="AlbumQuality.GoalStandardChoice" xml:space="preserve"><value>Standard: Opus 128, MP3 and AAC 256</value></data>
-  <data name="AlbumQuality.LooksForAnother" xml:space="preserve"><value>The owner of this copy is offline. Looking for another one</value></data>
+  <data name="AlbumQuality.LooksForAnother" xml:space="preserve"><value>This copy can't be had now. Looking for another one</value></data>
   <data name="AlbumQuality.Never" xml:space="preserve"><value>Plays, ♥ marks and search history are never sent.</value></data>
   <data name="AlbumQuality.Offer" xml:space="preserve"><value>{0} · {1} instead of {2}</value></data>
   <data name="AlbumQuality.Operation" xml:space="preserve"><value>Album and track quality check</value></data>
@@ -3002,7 +3019,7 @@
   <data name="AlbumQuality.ServiceConnects" xml:space="preserve"><value>used, the app connects to it by itself for the search</value></data>
   <data name="AlbumQuality.Switch" xml:space="preserve"><value>Find music in better quality</value></data>
   <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Once a month for albums and tracks below the chosen quality</value></data>
-  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>The owner of this copy is offline or no longer shares it. “Replace” looks for another one.</value></data>
+  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>This copy can't be had now. “Replace” looks for another one.</value></data>
   <data name="AlbumQuality.When" xml:space="preserve"><value>Each album and track about once a month, at most {0} albums and {0} tracks a day: on unmetered Wi-Fi, while the app is not on the screen and no music is playing.</value></data>
   <data name="AlbumQuality.WhenFound" xml:space="preserve"><value>When a better copy is found</value></data>
   <data name="AlbumQuality.WhenFoundHint" xml:space="preserve"><value>Offers wait in “Downloads”; a sure copy can also replace the files by itself</value></data>

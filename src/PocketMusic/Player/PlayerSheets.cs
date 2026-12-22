@@ -63,6 +63,36 @@ internal static class PlayerSheets
     }
 
     /// <summary>
+    /// Shows a sheet with a row for each choice; a choice closes the sheet first.
+    /// </summary>
+    /// <param name="sheets">
+    /// The sheet host.
+    /// </param>
+    /// <param name="title">
+    /// The title.
+    /// </param>
+    /// <param name="choices">
+    /// The labels and what they do.
+    /// </param>
+    /// <param name="source">
+    /// The control that gets the focus back.
+    /// </param>
+    internal static void Choices(SheetHost sheets, string title, IEnumerable<(string Label, Action Choose)> choices, Control? source = null)
+    {
+        var panel = new StackPanel();
+        foreach (var (label, choose) in choices)
+        {
+            panel.Children.Add(Row(label, () =>
+            {
+                sheets.TryCloseTop();
+                choose();
+            }));
+        }
+
+        sheets.Show(new BottomSheet(Header(title), panel), source);
+    }
+
+    /// <summary>
     /// The sleep timer: «15 мин» ... «До конца трека», and «Выключить таймер» while it runs.
     /// </summary>
     /// <param name="model">

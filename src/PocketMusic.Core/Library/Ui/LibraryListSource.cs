@@ -280,7 +280,7 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
     /// <summary>
     /// Reads disc count, common format and record label for an edition.
     /// </summary>
-    public Task<(int Discs, string Format, string? Label)> AlbumFactsAsync(long id) => database.ReadAsync(c =>
+    public Task<(int Discs, string Format, string? Label, bool Partial)> AlbumFactsAsync(long id) => database.ReadAsync(c =>
     {
         var formats = c.Query("""
             SELECT DISTINCT f.codec,f.bitrate FROM v_track_visible t JOIN v_track_playable_file pf ON t.id=pf.track_id
@@ -288,7 +288,13 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
             """, r => Presentation.FormatLabel.Of(r.GetString(0), r.GetInt32OrNull(1)), ("@id", id)).Distinct().ToList();
         // Hiding the tracks of one disc does not take the headings of the discs away.
         return (c.Scalar<int>("SELECT count(distinct coalesce(disc_no,1)) FROM track WHERE release_id=@id AND state='active'", ("@id", id)),
-            formats.Count == 1 ? formats[0] : "", c.Scalar<string>("SELECT label FROM release WHERE id=@id", ("@id", id)));
+            formats.Count == 1 ? formats[0] : "", c.Scalar<string>("SELECT label FROM release WHERE id=@id", ("@id", id)),
+            // One track, or a number without its track. Numbers from 101 carry the disc in them and say nothing about gaps.
+            c.Scalar<int>("""
+                SELECT (SELECT count(*) FROM track WHERE release_id=@id AND state='active')=1 OR EXISTS (
+                    SELECT 1 FROM track WHERE release_id=@id AND state='active' AND track_no>0 GROUP BY coalesce(disc_no,1)
+                    HAVING max(track_no)>count(DISTINCT track_no) AND max(track_no)<100)
+                """, ("@id", id)) == 1);
     });
 
     /// <summary>

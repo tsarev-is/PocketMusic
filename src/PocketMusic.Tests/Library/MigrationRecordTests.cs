@@ -64,7 +64,7 @@ public sealed class MigrationRecordTests
     private static readonly (int Version, string Name)[] PodcastScripts = [(52, "podcasts")];
     private static readonly (int Version, string Name)[] NetworkTrackScripts = [(53, "network_tracks"), (54, "network_search")];
     private static readonly (int Version, string Name)[] JointCreditScripts = [(55, "joint_credits"), (56, "album_quality_check")];
-    private static readonly (int Version, string Name)[] LoudnessAndOfferScripts = [(57, "network_loudness"), (58, "mix_family"), (59, "quality_offers"), (60, "quality_replacement"), (61, "copy_edition"), (62, "tidy_names"), (63, "album_changes"), (64, "mix_replaced")];
+    private static readonly (int Version, string Name)[] LoudnessAndOfferScripts = [(57, "network_loudness"), (58, "mix_family"), (59, "quality_offers"), (60, "quality_replacement"), (61, "copy_edition"), (62, "tidy_names"), (63, "album_changes"), (64, "mix_replaced"), (65, "artist_joins")];
 
     [SetUp]
     public void Create()

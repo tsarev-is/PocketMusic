@@ -35,13 +35,20 @@ internal sealed class NetworkUi
         Playback = new FakeNetworkPlayback(Access);
         Actions = new NetworkTrackActions(tracks, new NetworkTrackKeeper(tracks, downloads, library.Writer, NullLogger<NetworkTrackKeeper>.Instance), Jobs, Access, favorites,
             new WishlistStore(library.Writer, library.Time), navigator, messages, library.Time, NullLogger<NetworkTrackActions>.Instance, recommendations,
-            network: Playback, share: sharing, covers: covers);
+            network: Playback, share: sharing, covers: covers,
+            albums: new SongAlbumFlow(new(library.Writer, tracks, Songs, null, (_, _) => Task.FromResult(1), NullLogger<Core.Acquisition.Discography.SongAlbums>.Instance), navigator, messages,
+                library.Time, NullLogger<SongAlbumFlow>.Instance));
     }
 
     /// <summary>
     /// The streams of the player: the marks of the starts and the addresses asked for ahead.
     /// </summary>
     internal FakeNetworkPlayback Playback { get; }
+
+    /// <summary>
+    /// The search of songs that names the album of a track.
+    /// </summary>
+    internal Discography.AlbumSource Songs { get; } = new();
 
     internal TempLibrary Library { get; }
 

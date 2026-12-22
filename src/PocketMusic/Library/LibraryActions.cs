@@ -250,6 +250,9 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         }
         if (row.Kind == Section.Artists && Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
             items.Insert(1, [await FollowItemAsync(follows, row)]);
+        if (row is { Kind: Section.Artists, Id: > 0 } && Ui.Service<ArtistCorrectionFlow>() is { } corrections && Sheets is { } artistHost
+            && await corrections.MenuAsync(artistHost, row.Id) is { Count: > 0 } correct)
+            items.Insert(items.Count > 1 && items[^1].Exists(item => item.IsDestructive || item.Label == LibraryLabels.Action(Never)) ? items.Count - 1 : items.Count, [.. correct]);
         if (extra?.Count > 0) items[0].InsertRange(0, extra);
         // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
         var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);
@@ -619,11 +622,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
 
     internal void Choices(string title, IEnumerable<(string Label, Action Choose)> choices)
     {
-        if (Sheets is not { } sheets) return;
-        var panel = new StackPanel();
-        foreach (var choice in choices)
-            panel.Children.Add(PlayerSheets.Row(choice.Label, () => { sheets.TryCloseTop(); choice.Choose(); }));
-        sheets.Show(new BottomSheet(PlayerSheets.Header(title), panel));
+        if (Sheets is { } sheets) PlayerSheets.Choices(sheets, title, choices);
     }
 
 }

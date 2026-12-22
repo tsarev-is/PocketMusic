@@ -19,7 +19,7 @@ public sealed partial class LibraryScreen
     // What the header of an album is built of. The counts are not here: they change with every hidden or downloaded track, and the header
     // built anew would blink with its cover.
     private sealed record AlbumHeaderState(ListRow Album, SavedPlace? Saved, bool Compact, string? Color, string Sources, string? Edition, int Missing,
-        string? BetterCopy);
+        string? BetterCopy, bool Partial);
 
     private async Task AddAlbumHeader(PagedItems items, AlbumRef album, ListTotals total, ListRow info)
     {
@@ -40,7 +40,7 @@ public sealed partial class LibraryScreen
         // With every track hidden the page keeps its header: the album is the same one.
         var state = new AlbumHeaderState(ShownPart(info) with { Status = "visible" }, saved, CompactPlayback,
             info.Cover ?? (await actions.Catalogue.CoversAsync(info.Id, info.Kind)).FirstOrDefault(), string.Join('|', sources), known?.Edition.Id, known?.Missing ?? 0,
-            offers is null ? null : (await offers.FindAsync(album.ReleaseId))?.Quality);
+            offers is null ? null : (await offers.FindAsync(album.ReleaseId))?.Quality, facts.Partial);
         var header = (LibraryHeader)Keep("album", state, () => AlbumHeader(info, state, sources, known?.Download));
         items.Add(header);
         items.WhenShown(() =>
@@ -70,6 +70,8 @@ public sealed partial class LibraryScreen
             header.Children.Add(Ui.Text(AccountTransferTexts.SavedIn(source), "Subhead"));
         if (download is not null)
             header.Children.Add(Ui.Button(Loc.Format(Strings.Library_DownloadMissing, TextFormat.Number(state.Missing)), download));
+        if (state.Partial && Ui.Service<NetworkTracks.SongAlbumFlow>() is { } whole)
+            header.Children.Add(WholeAlbumButton(info.Id, whole));
         if (state.BetterCopy is { } quality)
         {
             var better = Settings.SettingsLayout.Button(AlbumQualityTexts.AlbumButton(quality), () => Ui.Service<IAlbumFileActions>()?.FindBetterCopy(info.Id));
@@ -79,6 +81,28 @@ public sealed partial class LibraryScreen
 
         ApplyHeaderColor(header, state.Color);
         return header;
+    }
+
+    // The page of the whole album in the network: the tracks the collection lacks are gray rows with «Скачать».
+    private Button WholeAlbumButton(long release, NetworkTracks.SongAlbumFlow albums)
+    {
+        Button button = null!;
+        button = Settings.SettingsLayout.Button(ShellTexts.WholeAlbum, () => actions.Run(async () =>
+        {
+            button.IsEnabled = false;
+            button.Content = ShellTexts.LookingForAlbum;
+            try
+            {
+                await albums.OpenOfReleaseAsync(release, () => button is { IsLoaded: true, IsEffectivelyVisible: true }, () => Ui.Service<IAlbumFileActions>()?.Complete(release));
+            }
+            finally
+            {
+                button.IsEnabled = true;
+                button.Content = ShellTexts.WholeAlbum;
+            }
+        }));
+        button.Name = "AlbumWhole";
+        return button;
     }
 
     // «Скрыто: N» after the tracks of the album: closed at first, its rows are read only while it is open.

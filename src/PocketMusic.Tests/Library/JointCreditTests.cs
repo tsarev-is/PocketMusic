@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Scanning;
@@ -71,6 +72,7 @@ public sealed class JointCreditTests
             Assert.That(await Artists(), Is.EqualTo(Sorted("Goldroom", "Chela")));
             Assert.That((await Row(track)).Subtitle, Is.EqualTo(credit), "the track shows what is written");
             Assert.That(await OfTrack(track), Is.EqualTo(new[] { "Goldroom", "Chela" }));
+            Assert.That((await new ShellQueries(_lib.Database).GetArtistsAsync(track)).Select(a => a.Name), Is.EqualTo(new[] { "Goldroom", "Chela" }), "in the player too");
             Assert.That(_lib.Count($"SELECT count(*) FROM recording_artist WHERE role = 'feat' AND artist_id = {Id("Chela")}"), Is.EqualTo(1));
         });
     }

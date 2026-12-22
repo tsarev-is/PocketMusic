@@ -2809,6 +2809,12 @@
   <data name="Shell.AcoustIdMismatch" xml:space="preserve"><value>AcoustID не подтвердил запись</value></data>
   <data name="Shell.AcoustIdVerified" xml:space="preserve"><value>Проверено AcoustID</value></data>
   <data name="Shell.ActionNotAvailable" xml:space="preserve"><value>Недоступно в этой версии</value></data>
+  <data name="Shell.AlbumNotFound" xml:space="preserve"><value>Альбом этого трека не найден</value></data>
+  <data name="Shell.AlbumUnavailable" xml:space="preserve"><value>Сейчас не получается найти альбом</value></data>
+  <data name="Shell.AllTracksOf" xml:space="preserve"><value>Все треки «{0}»</value></data>
+  <data name="Shell.ArtistCorrected" xml:space="preserve"><value>«{0}» теперь «{1}»</value></data>
+  <data name="Shell.ArtistRequired" xml:space="preserve"><value>Введите исполнителя</value></data>
+  <data name="Shell.ArtistSeparated" xml:space="preserve"><value>«{0}» снова отдельный исполнитель</value></data>
   <data name="Shell.BandLimit" xml:space="preserve"><value>Срез на {0} кГц. Возможно, из {1} кбит/с</value></data>
   <data name="Shell.CancelSelection" xml:space="preserve"><value>Отменить выбор</value></data>
   <data name="Shell.Channels.Few" xml:space="preserve"><value>канала</value></data>
@@ -2820,6 +2826,12 @@
   <data name="Shell.Collapse" xml:space="preserve"><value>Свернуть</value></data>
   <data name="Shell.CompleteAlbum" xml:space="preserve"><value>Дополнить альбом</value></data>
   <data name="Shell.Continue" xml:space="preserve"><value>Продолжить</value></data>
+  <data name="Shell.CorrectAllScope" xml:space="preserve"><value>{0}. Если такой исполнитель уже есть в медиатеке, они станут одним. Новые треки со старым именем попадут туда же, файлы не меняются</value></data>
+  <data name="Shell.CorrectArtist" xml:space="preserve"><value>Исправить исполнителя</value></data>
+  <data name="Shell.CorrectArtistRefused" xml:space="preserve"><value>Для всех треков можно указать только одного исполнителя</value></data>
+  <data name="Shell.CorrectOneScope" xml:space="preserve"><value>Изменится только этот трек: в медиатеке и в тегах файла</value></data>
+  <data name="Shell.CorrectOwnOnly" xml:space="preserve"><value>Исправить исполнителя можно только у трека из коллекции</value></data>
+  <data name="Shell.CorrectUndoLate" xml:space="preserve"><value>Исполнитель с тех пор изменился. Разделить можно в его меню: «Разъединить исполнителей»</value></data>
   <data name="Shell.CreditComposer" xml:space="preserve"><value>музыка</value></data>
   <data name="Shell.CreditLyricist" xml:space="preserve"><value>слова</value></data>
   <data name="Shell.CreditMastering" xml:space="preserve"><value>мастеринг</value></data>
@@ -2882,6 +2894,7 @@
   <data name="Shell.InstrumentViolin" xml:space="preserve"><value>скрипка</value></data>
   <data name="Shell.Library" xml:space="preserve"><value>Библиотека</value></data>
   <data name="Shell.LoadCredits" xml:space="preserve"><value>Загрузить кредиты</value></data>
+  <data name="Shell.LookingForAlbum" xml:space="preserve"><value>Ищем альбом…</value></data>
   <data name="Shell.LoudnessAlbum" xml:space="preserve"><value>По альбому, {0}</value></data>
   <data name="Shell.LoudnessNoData" xml:space="preserve"><value>Нет данных, усиление не применяется</value></data>
   <data name="Shell.LoudnessOff" xml:space="preserve"><value>Выключено</value></data>
@@ -2963,6 +2976,8 @@
   <data name="Shell.ReceivedLabel" xml:space="preserve"><value>Получен</value></data>
   <data name="Shell.RecentlyAdded" xml:space="preserve"><value>Недавно добавлено</value></data>
   <data name="Shell.Remove" xml:space="preserve"><value>Убрать</value></data>
+  <data name="Shell.RenameOwnOnly" xml:space="preserve"><value>Переименовать можно только трек из коллекции</value></data>
+  <data name="Shell.RenameTrack" xml:space="preserve"><value>Переименовать трек</value></data>
   <data name="Shell.ReturnToLine" xml:space="preserve"><value>Вернуться</value></data>
   <data name="Shell.Save" xml:space="preserve"><value>Сохранить</value></data>
   <data name="Shell.SaveAsPlaylist" xml:space="preserve"><value>Сохранить как плейлист</value></data>
@@ -2975,6 +2990,7 @@
   <data name="Shell.SelectLinesPrompt" xml:space="preserve"><value>Коснитесь нужных строк</value></data>
   <data name="Shell.SelectedLines" xml:space="preserve"><value>Выбрано {0}</value></data>
   <data name="Shell.SelectionLimit" xml:space="preserve"><value>Можно выбрать до 5 строк</value></data>
+  <data name="Shell.SeparateArtists" xml:space="preserve"><value>Разъединить исполнителей</value></data>
   <data name="Shell.Settings" xml:space="preserve"><value>Настройки</value></data>
   <data name="Share.SoulseekOff" xml:space="preserve"><value>Активируйте Soulseek, чтобы поделиться этим треком</value></data>
   <data name="Share.SharingOff" xml:space="preserve"><value>Включите «Раздавать коллекцию» в настройках Soulseek, чтобы поделиться этим треком</value></data>
@@ -3006,6 +3022,7 @@
   <data name="Shell.UnknownSource" xml:space="preserve"><value>Источник неизвестен · найден в папке коллекции {0}</value></data>
   <data name="Shell.Upcoming" xml:space="preserve"><value>Далее</value></data>
   <data name="Shell.VerificationLabel" xml:space="preserve"><value>Проверка</value></data>
+  <data name="Shell.WholeAlbum" xml:space="preserve"><value>Весь альбом</value></data>
   <data name="AlbumQuality.AlbumButton" xml:space="preserve"><value>Есть копия лучше: {0}</value></data>
   <data name="AlbumQuality.Found" xml:space="preserve"><value>Есть копии лучше</value></data>
   <data name="AlbumQuality.Goal" xml:space="preserve"><value>Достаточное качество</value></data>
@@ -3016,7 +3033,7 @@
   <data name="AlbumQuality.GoalLosslessChoice" xml:space="preserve"><value>Без потерь: только FLAC и другие форматы без потерь</value></data>
   <data name="AlbumQuality.GoalStandard" xml:space="preserve"><value>Обычное</value></data>
   <data name="AlbumQuality.GoalStandardChoice" xml:space="preserve"><value>Обычное: Opus 128, MP3 и AAC 256</value></data>
-  <data name="AlbumQuality.LooksForAnother" xml:space="preserve"><value>Владелец этой копии не в сети. Ищем другую</value></data>
+  <data name="AlbumQuality.LooksForAnother" xml:space="preserve"><value>Эту копию сейчас не получить. Ищем другую</value></data>
   <data name="AlbumQuality.Never" xml:space="preserve"><value>Прослушивания, отметки ♥ и история поиска не отправляются никогда.</value></data>
   <data name="AlbumQuality.Offer" xml:space="preserve"><value>{0} · {1} вместо {2}</value></data>
   <data name="AlbumQuality.Operation" xml:space="preserve"><value>Проверка качества альбомов и треков</value></data>
@@ -3034,7 +3051,7 @@
   <data name="AlbumQuality.ServiceConnects" xml:space="preserve"><value>используется, приложение само подключается к нему на время поиска</value></data>
   <data name="AlbumQuality.Switch" xml:space="preserve"><value>Искать музыку в лучшем качестве</value></data>
   <data name="AlbumQuality.SwitchHint" xml:space="preserve"><value>Раз в месяц для альбомов и треков ниже выбранного качества</value></data>
-  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>Владелец этой копии не в сети или больше ею не делится. «Заменить» поищет другую.</value></data>
+  <data name="AlbumQuality.Unavailable" xml:space="preserve"><value>Эту копию сейчас не получить. «Заменить» поищет другую.</value></data>
   <data name="AlbumQuality.When" xml:space="preserve"><value>Каждый альбом и трек примерно раз в месяц, не больше {0} альбомов и {0} треков в день: на Wi-Fi без тарификации, пока приложение не на экране и не играет музыка.</value></data>
   <data name="AlbumQuality.WhenFound" xml:space="preserve"><value>Когда найдена копия лучше</value></data>
   <data name="AlbumQuality.WhenFoundHint" xml:space="preserve"><value>Предложения ждут в «Загрузках»; надёжная копия может и сама заменить файлы</value></data>

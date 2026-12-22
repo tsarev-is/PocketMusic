@@ -84,6 +84,91 @@ public static class ShellTexts
     public static string Output => Strings.Shell_Output;
 
     /// <summary>
+    /// Title of the sheet that renames the track of the player.
+    /// </summary>
+    public static string RenameTrack => Strings.Shell_RenameTrack;
+
+    /// <summary>
+    /// Why the title that was held is not renamed: a network track, a station, an episode or a preview.
+    /// </summary>
+    public static string RenameOwnOnly => Strings.Shell_RenameOwnOnly;
+
+    /// <summary>
+    /// The action and the title of the sheet that give a track or an artist the right name of the artist.
+    /// </summary>
+    public static string CorrectArtist => Strings.Shell_CorrectArtist;
+
+    /// <summary>
+    /// Why the artist that was held is not corrected: a network track.
+    /// </summary>
+    public static string CorrectOwnOnly => Strings.Shell_CorrectOwnOnly;
+
+    /// <summary>
+    /// The field of the artist is empty.
+    /// </summary>
+    public static string ArtistRequired => Strings.Shell_ArtistRequired;
+
+    /// <summary>
+    /// The switch of the sheet: every track of {0}, not only the one that plays.
+    /// </summary>
+    public static string AllTracksOf => Strings.Shell_AllTracksOf;
+
+    /// <summary>
+    /// What happens to every track; {0}: how many.
+    /// </summary>
+    public static string CorrectAllScope => Strings.Shell_CorrectAllScope;
+
+    /// <summary>
+    /// What happens to one track.
+    /// </summary>
+    public static string CorrectOneScope => Strings.Shell_CorrectOneScope;
+
+    /// <summary>
+    /// The typed name cannot be the artist of every track.
+    /// </summary>
+    public static string CorrectArtistRefused => Strings.Shell_CorrectArtistRefused;
+
+    /// <summary>
+    /// The correction cannot be undone any more, and what helps instead.
+    /// </summary>
+    public static string CorrectUndoLate => Strings.Shell_CorrectUndoLate;
+
+    /// <summary>
+    /// The artist {0} is {1} now.
+    /// </summary>
+    public static string ArtistCorrected => Strings.Shell_ArtistCorrected;
+
+    /// <summary>
+    /// The action and the title of the sheet with the names that were joined to an artist.
+    /// </summary>
+    public static string SeparateArtists => Strings.Shell_SeparateArtists;
+
+    /// <summary>
+    /// The name {0} is an artist of its own again.
+    /// </summary>
+    public static string ArtistSeparated => Strings.Shell_ArtistSeparated;
+
+    /// <summary>
+    /// The album of a track is being looked up.
+    /// </summary>
+    public static string LookingForAlbum => Strings.Shell_LookingForAlbum;
+
+    /// <summary>
+    /// No source knows the album of a track.
+    /// </summary>
+    public static string AlbumNotFound => Strings.Shell_AlbumNotFound;
+
+    /// <summary>
+    /// The sources that could know the album of a track do not answer.
+    /// </summary>
+    public static string AlbumUnavailable => Strings.Shell_AlbumUnavailable;
+
+    /// <summary>
+    /// The button of an album with one track or with gaps: every track the album has.
+    /// </summary>
+    public static string WholeAlbum => Strings.Shell_WholeAlbum;
+
+    /// <summary>
     /// Title of the sheet «О треке».
     /// </summary>
     public static string AboutTrack => Strings.Shell_AboutTrack;

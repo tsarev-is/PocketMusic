@@ -11,6 +11,7 @@ using PocketMusic.Core.Platform;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem.Motion;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Tests.Shell;
 
@@ -254,7 +255,7 @@ public sealed class ShellViewTests
     public async Task OpeningFromNowPlaying_ClosesTheLayerFirst_AndPushesIntoTheCurrentTab()
     {
         await using var shell = ShellHarness.Create();
-        shell.Facts.Artists[1] = 42;
+        shell.Facts.Artists[1] = [new(42, "Artist")];
         shell.StartAlbum();
         shell.OpenNowPlaying();
         ShellHarness.PumpUntil(() => shell.NowPlaying.CanOpenArtist);
@@ -267,11 +268,54 @@ public sealed class ShellViewTests
         Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new ArtistRef(42)));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    [AvaloniaTest]
+    public async Task ATrackOfTwoArtistsAsksWhichOfThemToOpen(bool fromTheMenu)
+    {
+        await using var shell = ShellHarness.Create();
+        shell.Facts.Artists[1] = [new(4, "K.R.A"), new(121, "Dessar")];
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.CanOpenArtist);
+
+        if (fromTheMenu)
+        {
+            shell.Click("NowPlayingMenuButton");
+            Press(ShellTexts.ToArtist);
+        }
+        else
+        {
+            shell.Click("ArtistButton");
+            shell.Pump();
+        }
+
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.True, "nothing opens before the choice");
+        Assert.That(Rows(), Is.EqualTo(new[] { "K.R.A", "Dessar" }));
+
+        Press("Dessar");
+        Settle(shell);
+
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.False);
+        Assert.That(shell.Shell.SelectedTab.Stack.Top.Target, Is.EqualTo(new ArtistRef(121)));
+
+        void Press(string label)
+        {
+            shell.Pump();
+            shell.Click(shell.Window.GetVisualDescendants().OfType<BottomSheet>().Last().GetVisualDescendants().OfType<Button>()
+                .Single(button => button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label)));
+            shell.Pump();
+        }
+
+        IEnumerable<string?> Rows() => shell.Window.GetVisualDescendants().OfType<BottomSheet>().Last().GetVisualDescendants().OfType<Button>()
+            .Select(button => button.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text).Where(text => text is "K.R.A" or "Dessar");
+    }
+
     [AvaloniaTest]
     public async Task TheFactsOfThePreviousTrackGoAtOnceAndDoNotComeBackWhenTheNewOnesCannotBeRead()
     {
         await using var shell = ShellHarness.Create();
-        shell.Facts.Artists[1] = 42;
+        shell.Facts.Artists[1] = [new(42, "Artist")];
         shell.Facts.Details[1] = new(1, "/music/A/01.flac", 1024, 1, "share", "flac", "FLAC", 900, 44100, 16, 2, null, null);
         shell.StartAlbum();
         shell.OpenNowPlaying();
@@ -283,12 +327,12 @@ public sealed class ShellViewTests
         shell.Playback.Engine.Next();
         ShellHarness.PumpUntil(() => shell.Session.Current?.TrackId == 2);
         shell.Pump();
-        Assert.That((shell.NowPlaying.CanOpenArtist, shell.NowPlaying.ArtistId, shell.NowPlaying.FormatText), Is.EqualTo((false, (long?)null, string.Empty)), "while they are read");
+        Assert.That((shell.NowPlaying.CanOpenArtist, shell.NowPlaying.Artists.Count, shell.NowPlaying.FormatText), Is.EqualTo((false, 0, string.Empty)), "while they are read");
 
         shell.Facts.LyricsFail = true;
         gate.SetResult();
         shell.Pump();
-        Assert.That((shell.NowPlaying.CanOpenArtist, shell.NowPlaying.ArtistId, shell.NowPlaying.FormatText), Is.EqualTo((false, (long?)null, string.Empty)));
+        Assert.That((shell.NowPlaying.CanOpenArtist, shell.NowPlaying.Artists.Count, shell.NowPlaying.FormatText), Is.EqualTo((false, 0, string.Empty)));
     }
 
     [AvaloniaTest]

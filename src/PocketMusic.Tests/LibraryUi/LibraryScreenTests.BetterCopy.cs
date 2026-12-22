@@ -80,9 +80,9 @@ public sealed partial class LibraryScreenTests
 
         public void FindBetterCopy(long releaseId) => Found.Add(releaseId);
 
-        public void Complete(long releaseId)
-        {
-        }
+        public List<long> Completed { get; } = [];
+
+        public void Complete(long releaseId) => Completed.Add(releaseId);
 
         public void EditTags(long releaseId)
         {

@@ -782,7 +782,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@r", id));
         }
 
-        // «Никогда» outlives the files: a recording or an artist that returns is still excluded.
+        // «Никогда» outlives the files: a recording or an artist that returns is still excluded. So does what the owner joined to an artist.
         var reactions = HasFeedback(c);
         string Kept(string type) => reactions
             ? $" AND NOT EXISTS (SELECT 1 FROM feedback WHERE kind = 'never' AND target_type = '{type}' AND target_id = {type}.id)" : string.Empty;
@@ -824,6 +824,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 AND NOT EXISTS (SELECT 1 FROM release_group WHERE artist_id = artist.id)
                 {(JointCredits.Available(c) ? "AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE credit_id = artist.id) AND NOT EXISTS (SELECT 1 FROM credit_part WHERE artist_id = artist.id)" : "")}
                 {Kept("artist")}
+                {(ArtistMerge.Joins(c) ? "AND NOT EXISTS (SELECT 1 FROM artist_name WHERE artist_id = artist.id AND (joined_at IS NOT NULL OR separated_at IS NOT NULL))" : "")}
             """);
 
         // Artist IDs can be reused by the next insert: the next artist must not get what belonged to the one that is gone.

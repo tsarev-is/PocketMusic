@@ -521,6 +521,14 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             sp.GetRequiredService<INetworkTrackCache>()));
         services.AddSingleton<PocketMusic.Core.Sharing.TrackSharing>();
         services.AddSingleton<PocketMusic.Sharing.TrackShareActions>();
+        services.AddSingleton(sp => new PocketMusic.Core.Acquisition.Discography.SongAlbums(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<NetworkTrackStore>(),
+            sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeMusicSearch>(), sp.GetRequiredService<PocketMusic.Core.Sources.SoundCloud.SoundCloudCatalog>(),
+            async (album, token) => (await sp.GetRequiredService<PocketMusic.Core.Acquisition.Discography.DiscographyCatalog>().EditionsAsync(new(album.Artist ?? ""),
+                new(album.Id, album.Title, PocketMusic.Core.Acquisition.Discography.ReleaseTypes.None), null, true, token).ConfigureAwait(false)).Select(e => e.Tracks.Count).FirstOrDefault(),
+            sp.GetRequiredService<ILogger<PocketMusic.Core.Acquisition.Discography.SongAlbums>>()));
+        services.AddSingleton<PocketMusic.NetworkTracks.SongAlbumFlow>();
+        services.AddSingleton<PocketMusic.Core.Library.Indexing.ArtistJoins>();
+        services.AddSingleton<PocketMusic.Library.ArtistCorrectionFlow>();
         services.AddSingleton<PocketMusic.NetworkTracks.NetworkTrackActions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReactions>();
         services.AddSingleton<PocketMusic.Core.Recommendations.Control.TasteReset>();
@@ -582,6 +590,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<MiniPlayerViewModel>();
         services.AddSingleton<QueueSheetViewModel>();
         services.AddSingleton<ITrackSoundSource, LibraryTrackSound>();
+        services.AddSingleton<Func<PocketMusic.Health.TagEditorViewModel>>(sp => sp.GetRequiredService<PocketMusic.Health.TagEditorViewModel>);
         services.AddSingleton<NowPlayingViewModel>();
         services.AddSingleton<ITrackDetailsPresenter>(sp => sp.GetRequiredService<NowPlayingViewModel>());
         services.AddSingleton<PlaybackMessagePresenter>();

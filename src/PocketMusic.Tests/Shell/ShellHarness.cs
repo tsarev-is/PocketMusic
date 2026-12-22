@@ -133,6 +133,11 @@ internal sealed class ShellHarness : IAsyncDisposable
     public NowPlayingViewModel NowPlaying { get; private set; } = null!;
 
     /// <summary>
+    /// The editor that saves the new title of the track of «Сейчас играет», when the test gave one.
+    /// </summary>
+    internal Func<PocketMusic.Health.TagEditorViewModel>? TagEditor { get; set; }
+
+    /// <summary>
     /// The home tab model; a test that registers its own home root sets it, so that the start waits for the home on screen.
     /// </summary>
     public HomeViewModel Home { get; set; } = null!;
@@ -561,7 +566,8 @@ internal sealed class ShellHarness : IAsyncDisposable
             Equalizer = new PocketMusic.Settings.EqualizerViewModel(EqualizerStore, EqualizerState, Announcer);
         Radio = new PocketMusic.InternetRadio.RadioActions(Playback, new PocketMusic.Core.Acquisition.WishlistStore(Library.Writer, Library.Time), Snackbars);
         NowPlaying = new NowPlayingViewModel(Session, favorite, Navigator, Queue, Facts, Haptics, Menu, Announcer, lyricsFinder: Finder, credits: Credits,
-            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio, network: Network?.Actions, share: Sharing);
+            clock: Playback.Clock, recommendations: Recommendations, equalizer: Equalizer, radio: Radio, network: Network?.Actions, share: Sharing,
+            tagEditor: () => TagEditor?.Invoke()!);
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
         QuickSetup = _withQuickSetup ? new PocketMusic.Settings.QuickSetupViewModel(Settings, Navigator) : null;
         Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations, setup: QuickSetup);

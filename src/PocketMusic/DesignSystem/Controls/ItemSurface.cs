@@ -110,6 +110,8 @@ public class ItemSurface : Button
     private void OnRelease(PointerReleasedEventArgs e)
     {
         if (e.Pointer == pointer) StopHold();
+        // A lifted finger gives the focus to what it had pressed, and would take it from the field that this hold opened.
+        if (held && HoldAfter is not null) e.Handled = true;
         if (held) Dispatcher.UIThread.Post(() => held = false, DispatcherPriority.Input);
     }
 

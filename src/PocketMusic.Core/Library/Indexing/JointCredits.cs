@@ -56,8 +56,19 @@ internal static class JointCredits
     /// </returns>
     internal static long Resolve(SqliteConnection c, ArtistRef credit)
     {
+        if (ArtistMerge.IsJoined(c, credit.NameNorm))
+        {
+            return ArtistMerge.Resolve(c, credit);
+        }
+
         if (credit.Parts.Count > 1)
         {
+            // «North & South» the owner made one artist, whatever the source of a later track says.
+            if (c.Scalar<long?>("SELECT artist_id FROM artist_name WHERE name_norm = @n", ("@n", credit.NameNorm)) is { } whole && ArtistMerge.IsChosen(c, whole))
+            {
+                return whole;
+            }
+
             var id = Named(c, credit);
             var guests = GuestNames(credit.Name);
             Apply(c, id, [.. credit.Parts.Select((part, i) => new Part(part.Name, i > 0 && guests.Contains(NameNormalizer.Normalize(part.Name)), Structured, part.Mbid))], null);
@@ -356,10 +367,41 @@ internal static class JointCredits
             """, ("@to", to));
     }
 
+    /// <summary>
+    /// A joint credit that names the artist by a spelling names the artist this spelling was given to: its tracks go to that one too.
+    /// </summary>
+    /// <param name="c">
+    /// The writer's connection, inside a transaction.
+    /// </param>
+    /// <param name="from">
+    /// The artist that had the spelling.
+    /// </param>
+    /// <param name="to">
+    /// The artist that has it now.
+    /// </param>
+    /// <param name="norm">
+    /// The spelling.
+    /// </param>
+    internal static void AfterSplit(SqliteConnection c, long from, long to, string norm)
+    {
+        foreach (var credit in c.Query("SELECT DISTINCT credit_id FROM credit_part WHERE artist_id = @from AND name_norm = @n AND credit_id <> @to", r => r.GetInt64(0), ("@from", from), ("@n", norm), ("@to", to)))
+        {
+            c.Execute("UPDATE credit_part SET artist_id = @to WHERE credit_id = @credit AND artist_id = @from AND name_norm = @n", ("@to", to), ("@credit", credit), ("@from", from), ("@n", norm));
+            Rewrite(c, credit, null);
+        }
+    }
+
     // Keeps the names a credit may hold. Before joint credits were known, an identifier of one artist could make the credit a spelling of
     // that artist: such a spelling gets its own row back.
     private static bool Remember(SqliteConnection c, long id)
     {
+        // What the owner put together is one artist, whatever names its name and its spellings hold.
+        if (ArtistMerge.IsChosen(c, id))
+        {
+            c.Execute("DELETE FROM credit_name WHERE credit_id = @id", ("@id", id));
+            return false;
+        }
+
         var names = c.Query(
             """
             SELECT n.name, n.name_norm FROM artist_name n JOIN artist a ON a.id = n.artist_id WHERE a.id = @id AND a.kind = 'normal'
@@ -413,7 +455,7 @@ internal static class JointCredits
     {
         var artist = c.Query("SELECT name, name_norm, mbid FROM artist WHERE id = @id AND kind = 'normal'",
             r => (Name: r.GetString(0), Norm: r.GetString(1), Mbid: r.GetStringOrNull(2)), ("@id", id)).FirstOrDefault();
-        if (artist.Name is null || c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM credit_part WHERE credit_id = @id AND basis = 'structured')", ("@id", id)) != 0)
+        if (artist.Name is null || ArtistMerge.IsChosen(c, id) || c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM credit_part WHERE credit_id = @id AND basis = 'structured')", ("@id", id)) != 0)
         {
             return;
         }
@@ -497,11 +539,11 @@ internal static class JointCredits
         ORDER BY a.id LIMIT 1
         """, ("@n", norm));
 
-    // One artist for sure: it has an identifier, or a source that names the artists separately gives this name to one of them.
+    // One artist for sure: it has an identifier, the owner chose its name, or a source that names the artists separately gives this name to one of them.
     private static bool IsSingle(SqliteConnection c, string norm) => c.Scalar<long>(
-        """
+        $"""
         SELECT EXISTS (SELECT 1 FROM artist_spelling n JOIN artist a ON a.id = n.artist_id WHERE n.name_norm = @n AND a.kind = 'normal' AND
-            (a.mbid IS NOT NULL OR EXISTS (SELECT 1 FROM credit_part p WHERE p.artist_id = a.id AND p.name_norm = @n AND p.basis = 'structured')))
+            (a.mbid IS NOT NULL {(ArtistMerge.Joins(c) ? "OR EXISTS (SELECT 1 FROM artist_name j WHERE j.artist_id = a.id AND j.joined_at IS NOT NULL)" : "")} OR EXISTS (SELECT 1 FROM credit_part p WHERE p.artist_id = a.id AND p.name_norm = @n AND p.basis = 'structured')))
         """, ("@n", norm)) != 0;
 
     private static bool HasAlbum(SqliteConnection c, string norm) => c.Scalar<long>(AlbumTracks, ("@n", norm)) > 1;

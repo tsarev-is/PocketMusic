@@ -175,6 +175,17 @@ public sealed record TrackFileDetails(
 public sealed record TrackPlaylist(long Id, string Name);
 
 /// <summary>
+/// An artist of a track, with a page of its own.
+/// </summary>
+/// <param name="Id">
+/// Artist ID.
+/// </param>
+/// <param name="Name">
+/// Its name.
+/// </param>
+public sealed record TrackArtist(long Id, string Name);
+
+/// <summary>
 /// Reads for the app shell: the home screen and the sheet «О треке».
 /// </summary>
 public sealed class ShellQueries(LibraryDatabase database, TimeProvider? time = null)
@@ -309,21 +320,21 @@ public sealed class ShellQueries(LibraryDatabase database, TimeProvider? time = 
     }
 
     /// <summary>
-    /// Finds the first artist of a track's recording, for «К исполнителю».
+    /// Reads the artists of a track's recording in the order of its credit, for «К исполнителю».
     /// </summary>
     /// <param name="trackId">
     /// Track ID.
     /// </param>
     /// <returns>
-    /// The artist ID, or <see langword="null"/>.
+    /// The artists, each once.
     /// </returns>
-    public Task<long?> GetArtistIdAsync(long trackId)
+    public Task<IReadOnlyList<TrackArtist>> GetArtistsAsync(long trackId)
     {
-        return database.ReadAsync(c => c.Scalar<long?>(
+        return database.ReadAsync(c => (IReadOnlyList<TrackArtist>)c.Query(
             """
-            SELECT ra.artist_id FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id
-            WHERE t.id = @t ORDER BY ra.position LIMIT 1
+            SELECT a.id, a.name FROM track t JOIN recording_artist ra ON ra.recording_id = t.recording_id JOIN artist a ON a.id = ra.artist_id
+            WHERE t.id = @t GROUP BY a.id ORDER BY min(ra.position), a.id
             """,
-            ("@t", trackId)));
+            r => new TrackArtist(r.GetInt64(0), r.GetString(1)), ("@t", trackId)));
     }
 }

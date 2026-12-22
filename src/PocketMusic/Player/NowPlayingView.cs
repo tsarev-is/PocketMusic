@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -38,6 +39,11 @@ public sealed class NowPlayingView : Grid
     public static readonly TimeSpan TitleTipDuration = TimeSpan.FromSeconds(3);
 
     /// <summary>
+    /// How long the finger rests on the title to rename the track, and on the artist to correct it.
+    /// </summary>
+    internal static readonly TimeSpan HoldToRename = TimeSpan.FromSeconds(1);
+
+    /// <summary>
     /// How long the heart of a double tap stays.
     /// </summary>
     public static readonly TimeSpan HeartDuration = TimeSpan.FromMilliseconds(600);
@@ -65,8 +71,9 @@ public sealed class NowPlayingView : Grid
     private readonly TextBlock _title = Ui.Text(string.Empty, "Title2", 2);
     private readonly Border _titleTip = new() { Name = "TitleTip", IsVisible = false, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(8) };
     private readonly TextBlock _titleTipText = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _titleButton = new() { Name = "TitleButton" };
-    private readonly Button _artist = new() { Name = "ArtistButton" };
+    private readonly ItemSurface _titleButton = new() { Name = "TitleButton", HoldAfter = HoldToRename };
+    private long? _heldTrack;
+    private readonly ItemSurface _artist = new() { Name = "ArtistButton", HoldAfter = HoldToRename };
 
     // The texts stay the same elements for the page's life: a playback update that changes nothing must not tell the screen
     // reader that a subtree changed.
@@ -183,6 +190,7 @@ public sealed class NowPlayingView : Grid
         };
 
         // Title with ♥, artist.
+        _titleButton.Classes.Remove("row");
         _titleButton.Classes.Add("link");
         _titleButton.HorizontalAlignment = HorizontalAlignment.Stretch;
         _titleButton.Content = _title;
@@ -191,6 +199,8 @@ public sealed class NowPlayingView : Grid
         // two lines read as one block.
         _titleButton.VerticalContentAlignment = VerticalAlignment.Bottom;
         _titleButton.Click += (_, _) => model.ShowTitleTip();
+        _titleButton.AddHandler(PointerPressedEvent, (_, _) => _heldTrack = model.RenamedTrack, RoutingStrategies.Tunnel);
+        _titleButton.MenuRequested += Rename;
         _favorite.Classes.Add("icon");
         _favorite.Content = _favoriteIcon;
         _favorite.Click += (_, _) => _ = model.Favorite.ToggleAsync();
@@ -207,10 +217,20 @@ public sealed class NowPlayingView : Grid
         titleRow.Place(_download, 2);
         titleRow.Place(_favorite, 3);
         _layout.Place(titleRow, 0, 2);
+        _artist.Classes.Remove("row");
         _artist.Classes.Add("link");
         _artist.HorizontalAlignment = HorizontalAlignment.Left;
         _artist.VerticalContentAlignment = VerticalAlignment.Top;
-        _artist.Click += (_, _) => model.OpenArtist();
+        _artist.Click += (_, _) => OpenArtist(_artist);
+        _artist.AddHandler(PointerPressedEvent, (_, _) => _heldTrack = model.RenamedTrack, RoutingStrategies.Tunnel);
+        _artist.MenuRequested += () =>
+        {
+            // The next track may have begun under the finger: the owner meant the one before.
+            if (_model.RenamedTrack == _heldTrack)
+            {
+                CorrectArtist(_heldTrack, _artist);
+            }
+        };
         // A track the app chose takes an answer right here: it fits, or it does not. Why it was chosen is told in the menu.
         _lessLike = Ui.IconButton(Icons.ThumbDown, RecommendationTexts.LessLike, () => model.React(TasteReaction.LessLike));
         _lessLike.Name = "LessLikeButton";
@@ -574,9 +594,10 @@ public sealed class NowPlayingView : Grid
             _repeatDot.IsVisible = _model.Repeat != CoreRepeat.Off;
         }
 
-        if (property is null or nameof(NowPlayingViewModel.ArtistId) or nameof(NowPlayingViewModel.CanOpenArtist))
+        if (property is null or nameof(NowPlayingViewModel.Artists) or nameof(NowPlayingViewModel.CanOpenArtist))
         {
-            _artist.IsHitTestVisible = _model.CanOpenArtist;
+            // A track of an unknown artist has no page to open, and its artist can be given.
+            _artist.IsHitTestVisible = _model.CanOpenArtist || _model.RenamedTrack is not null;
         }
     }
 
@@ -962,6 +983,58 @@ public sealed class NowPlayingView : Grid
             Timeout.InfiniteTimeSpan);
     }
 
+    // The keyboard opens at once: the owner held the title for long enough to mean it.
+    private void Rename()
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } sheets || (Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } messages)
+        {
+            return;
+        }
+
+        // The next track may have begun under the finger: the owner meant the one before.
+        if (_model.RenamedTrack != _heldTrack)
+        {
+            return;
+        }
+
+        if (_model.RenamedTrack is not { } track || _model.NewTagEditor?.Invoke() is not { } editor)
+        {
+            messages.Show(new(ShellTexts.RenameOwnOnly));
+            return;
+        }
+
+        _titleTip.IsVisible = false;
+        _ = RenameTrackSheet.ShowAsync(sheets, messages, editor, track);
+    }
+
+    private void CorrectArtist(long? track, Control source)
+    {
+        if (this.FindAncestorOfType<SheetHost>() is not { } sheets)
+        {
+            return;
+        }
+
+        if (track is not { } own)
+        {
+            (Snackbars ?? Ui.Service<SnackbarQueue>())?.Show(new(ShellTexts.CorrectOwnOnly));
+            return;
+        }
+
+        Ui.Service<Library.ArtistCorrectionFlow>()?.OfTrack(sheets, own, source);
+    }
+
+    // Each of several artists has a page of its own: the owner says which one.
+    private void OpenArtist(Control source)
+    {
+        if (_model is { CanOpenArtist: true, Artists: { Count: > 1 } artists } && this.FindAncestorOfType<SheetHost>() is { } sheets)
+        {
+            PlayerSheets.Choices(sheets, ShellTexts.ToArtist, artists.Select(artist => (artist.Name, (Action)(() => _model.OpenArtist(artist)))), source);
+            return;
+        }
+
+        _model.OpenArtist();
+    }
+
     private void ShowWhy()
     {
         if (this.FindAncestorOfType<SheetHost>() is { } sheets)
@@ -1019,7 +1092,11 @@ public sealed class NowPlayingView : Grid
         MenuAction[] own =
         [
             Go(ShellTexts.ToAlbum, Icons.Album, model.OpenAlbum, model.CanOpenAlbum),
-            Go(ShellTexts.ToArtist, Icons.Person, model.OpenArtist, model.CanOpenArtist),
+            Go(ShellTexts.ToArtist, Icons.Person, () => OpenArtist(MenuButton), model.CanOpenArtist),
+            // The next track may begin while the menu is open: it stays the menu of this one.
+            .. model.RenamedTrack is { } corrected && Ui.Service<Library.ArtistCorrectionFlow>() is not null
+                ? [Go(ShellTexts.CorrectArtist, Icons.Edit, () => CorrectArtist(corrected, MenuButton), true)]
+                : Array.Empty<MenuAction>(),
             .. model.Session is { IsPreview: false, Current: { TrackId: > 0 } track } &&
                 this.FindAncestorOfType<ShellView>()?.DataContext is ShellViewModel shell
                 ? [FindElsewhere.Action(SearchIntent.Track(track.Artist, track.Title), shell, online: false)]

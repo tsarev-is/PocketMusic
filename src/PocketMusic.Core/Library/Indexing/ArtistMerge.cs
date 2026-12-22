@@ -17,6 +17,28 @@ internal static class ArtistMerge
     internal static bool Available(SqliteConnection c) =>
         c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='artist_name')") != 0;
 
+    /// <summary>
+    /// Whether this schema knows the spellings the owner joined to another artist.
+    /// </summary>
+    internal static bool Joins(SqliteConnection c) =>
+        c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM pragma_table_info('artist_name') WHERE name='joined_at')") != 0;
+
+    /// <summary>
+    /// Whether the owner said whose spelling this is.
+    /// </summary>
+    internal static bool IsJoined(SqliteConnection c, string norm) => Joins(c)
+        && c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM artist_name WHERE name_norm=@n AND joined_at IS NOT NULL)", ("@n", norm)) != 0;
+
+    // Whether the owner took this spelling out of an artist: no identifier brings it back there.
+    private static bool IsSeparated(SqliteConnection c, string norm) => Joins(c)
+        && c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM artist_name WHERE name_norm=@n AND separated_at IS NOT NULL)", ("@n", norm)) != 0;
+
+    /// <summary>
+    /// Whether the owner put this artist together and chose its name: a guess of the app neither divides it nor gives it another name.
+    /// </summary>
+    internal static bool IsChosen(SqliteConnection c, long id) => Joins(c)
+        && c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM artist_name WHERE artist_id=@id AND joined_at IS NOT NULL)", ("@id", id)) != 0;
+
     internal static long Resolve(SqliteConnection c, ArtistRef credit)
     {
         var norm = credit.NameNorm;
@@ -28,12 +50,24 @@ internal static class ArtistMerge
 
         if (exact.Basis != null)
         {
-            if (credit.Mbid is null) return exact.Id;
+            if (credit.Mbid is null || IsJoined(c, norm)) return exact.Id;
+            if (byId is { } former && former != exact.Id && IsSeparated(c, norm)) return exact.Id;
             if (exact.Mbid is null)
             {
-                // It can be the minority spelling that acquired the first MBID.
-                Promote(c, exact.Id, norm, credit.Name);
-                if (byId is { } target)
+                if (!IsChosen(c, exact.Id))
+                {
+                    // It can be the minority spelling that acquired the first MBID.
+                    Promote(c, exact.Id, norm, credit.Name);
+                }
+                else if (exact.Basis is "translit" or "alias")
+                    return Split(c, exact.Id, norm, credit.Name, credit.Mbid, byId);
+
+                if (byId is not null && IsChosen(c, exact.Id))
+                {
+                    // The other one may have been given to the album of this very file: it goes when the transaction ends, with the match by identifier.
+                    c.Execute("INSERT OR IGNORE INTO search_dirty(kind,id) VALUES('artist-match',@id)", ("@id", exact.Id));
+                }
+                else if (byId is { } target)
                 {
                     Merge(c, exact.Id, target, "mbid", credit.Mbid);
                     c.Execute("INSERT OR IGNORE INTO search_dirty(kind,id) VALUES('artist-match',@id)", ("@id", target));
@@ -108,6 +142,7 @@ internal static class ArtistMerge
             var mbid = c.Scalar<string>("SELECT mbid FROM artist WHERE id=@id AND kind='normal'", ("@id", id));
             if (mbid is null) continue;
             var same = c.Query("SELECT id FROM artist WHERE mbid=@m AND kind='normal' ORDER BY id", r => r.GetInt64(0), ("@m", mbid));
+            if (same.Count > 1) same = [.. same.OrderByDescending(artist => IsChosen(c, artist))];
             var keep = same[0];
             foreach (var other in same.Skip(1)) Merge(c, other, keep, "mbid", mbid);
             MoveNode(c, keep, keep, mbid);
@@ -127,12 +162,14 @@ internal static class ArtistMerge
             }
         }
 
+        var joins = Joins(c);
+
         // Include previously indexed spellings when a new MBID appears with aliases already on the phone.
-        var candidates = c.Query("""
+        var candidates = c.Query($"""
             SELECT n.artist_id,n.name_norm,a.id,a.name_norm,a.mbid,n.name
             FROM artist_name n JOIN artist local ON local.id=n.artist_id
             JOIN artist_alias al ON al.name_norm=n.name_norm JOIN artist a ON a.mbid=al.mbid
-            WHERE local.mbid IS NULL AND a.kind='normal' AND n.artist_id IN
+            WHERE local.mbid IS NULL AND a.kind='normal' {(joins ? "AND n.separated_at IS NULL AND NOT EXISTS(SELECT 1 FROM artist_name j WHERE j.artist_id=n.artist_id AND j.joined_at IS NOT NULL)" : "")} AND n.artist_id IN
                 (SELECT id FROM search_dirty WHERE kind='artist-match'
                  UNION SELECT n2.artist_id FROM artist_name n2 JOIN artist_alias al2 ON al2.name_norm=n2.name_norm
                  JOIN artist a2 ON a2.mbid=al2.mbid WHERE a2.id IN (SELECT id FROM search_dirty WHERE kind='artist-match'))
@@ -153,9 +190,9 @@ internal static class ArtistMerge
 
         foreach (var key in keys)
         {
-            var names = c.Query("""
+            var names = c.Query($"""
                 SELECT n.artist_id,n.name_norm,n.name,n.basis FROM artist_name n JOIN artist a ON a.id=n.artist_id
-                WHERE n.translit_key=@key AND a.mbid IS NULL ORDER BY n.artist_id,n.rowid
+                WHERE n.translit_key=@key AND a.mbid IS NULL {(joins ? "AND n.separated_at IS NULL" : "")} ORDER BY n.artist_id,n.rowid
                 """, r => (Id: r.GetInt64(0), Norm: r.GetString(1), Name: r.GetString(2), Basis: r.GetString(3)), ("@key", key));
             if (names.Count > 2)
             {
@@ -172,9 +209,12 @@ internal static class ArtistMerge
                 WHERE ra.artist_id IN (@a,@b) AND ra.credit_norm=@n AND t.state='active'
                 """, ("@a", first.Id), ("@b", second.Id), ("@n", norm));
             var difference = Tracks(second.Norm) - Tracks(first.Norm);
-            if (difference > 0) (first, second) = (second, first);
+            var (chosen, other) = (IsChosen(c, first.Id), IsChosen(c, second.Id));
+            // The owner named both, so the two alphabets are no reason to make them one.
+            if (chosen && other && first.Id != second.Id) continue;
+            if (chosen == other ? difference > 0 : other) (first, second) = (second, first);
             if (first.Id != second.Id) Merge(c, second.Id, first.Id, "translit", null);
-            else if (first.Basis == "translit") Promote(c, first.Id, first.Norm, first.Name);
+            else if (first.Basis == "translit" && !chosen) Promote(c, first.Id, first.Norm, first.Name);
         }
 
         c.Execute("DELETE FROM search_dirty WHERE kind='artist-match'");
@@ -184,8 +224,8 @@ internal static class ArtistMerge
 
     private static void Promote(SqliteConnection c, long id, string norm, string name)
     {
-        c.Execute("""
-            UPDATE artist_name SET basis=CASE WHEN name_norm=@n THEN 'own' ELSE 'translit' END WHERE artist_id=@id;
+        c.Execute($"""
+            UPDATE artist_name SET basis=CASE WHEN name_norm=@n THEN 'own' {(Joins(c) ? "WHEN joined_at IS NOT NULL THEN basis" : "")} ELSE 'translit' END WHERE artist_id=@id;
             UPDATE artist SET name=@name,name_norm=@n,sort_name=@sort WHERE id=@id AND name_norm<>@n;
             """, ("@id", id), ("@n", norm), ("@name", name), ("@sort", SortName.Compute(name)));
     }
@@ -203,6 +243,7 @@ internal static class ArtistMerge
             """, ("@from", from), ("@to", to), ("@n", norm), ("@name", name), ("@key", TranslitKey.Compute(norm)));
         ArtistAlbums.Separate(c, from, to, norm);
         MoveCredits(c, from, to, norm);
+        if (JointCredits.Available(c)) JointCredits.AfterSplit(c, from, to, norm);
         MoveSignals(c, from, to, before);
         return to;
     }

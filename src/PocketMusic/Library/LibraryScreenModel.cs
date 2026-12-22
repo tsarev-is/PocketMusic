@@ -18,7 +18,10 @@ public sealed record GenreRef(string Genre) : NavRef;
 public sealed class LibraryScreenModel(LibraryActions actions, NavRef? target = null) : ObservableObject, ITabRoot
 {
     internal LibraryActions Actions => actions;
-    public NavRef? Target => target;
+    /// <summary>
+    /// What the page shows. The page of an artist that became one with another goes over to that one.
+    /// </summary>
+    public NavRef? Target { get; internal set; } = target;
     public Section? RootSection { get; internal set; }
     public bool FavoriteAlbums { get; internal set; }
     /// <summary>

@@ -25,15 +25,15 @@ public interface ITrackFacts
     Task<TrackFileDetails?> GetDetailsAsync(long trackId);
 
     /// <summary>
-    /// Finds the artist of a track.
+    /// Finds the artists of a track.
     /// </summary>
     /// <param name="trackId">
     /// Track ID.
     /// </param>
     /// <returns>
-    /// The artist ID, or <see langword="null"/>.
+    /// The artists in the order of the credit.
     /// </returns>
-    Task<long?> GetArtistIdAsync(long trackId);
+    Task<IReadOnlyList<TrackArtist>> GetArtistsAsync(long trackId);
 
     /// <summary>
     /// Reads the lyrics of a track.
@@ -104,7 +104,7 @@ public sealed class LibraryTrackFacts : ITrackFacts, IDisposable
     public Task<TrackFileDetails?> GetDetailsAsync(long trackId) => _queries.GetTrackDetailsAsync(trackId);
 
     /// <inheritdoc />
-    public Task<long?> GetArtistIdAsync(long trackId) => _queries.GetArtistIdAsync(trackId);
+    public Task<IReadOnlyList<TrackArtist>> GetArtistsAsync(long trackId) => _queries.GetArtistsAsync(trackId);
 
     /// <inheritdoc />
     public Task<LyricsText?> GetLyricsAsync(long trackId) => _lyrics.GetAsync(trackId);

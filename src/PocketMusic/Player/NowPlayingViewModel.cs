@@ -71,6 +71,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     private readonly TimeProvider? _clock;
     private long _factsGeneration;
     private long? _boundTrack;
+    private PlaybackTrack? _shown;
     private long _lyricsRequest;
     private TimeProvider? _lyricsClock;
     private IShareText? _lyricsShare;
@@ -88,7 +89,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     private bool _hasLyrics;
 
     [ObservableProperty]
-    private long? _artistId;
+    private IReadOnlyList<TrackArtist> _artists = [];
 
     [ObservableProperty]
     private bool _isLyricsOpen;
@@ -145,9 +146,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         InternetRadio.RadioActions? radio = null,
         ITrackSoundSource? sound = null,
         NetworkTracks.NetworkTrackActions? network = null,
-        Sharing.TrackShareActions? share = null)
+        Sharing.TrackShareActions? share = null,
+        Func<Health.TagEditorViewModel>? tagEditor = null)
     {
         _share = share;
+        NewTagEditor = tagEditor;
         Network = network;
         _radio = radio;
         _sound = sound;
@@ -249,12 +252,22 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// <summary>
     /// Gets whether «К исполнителю» can open.
     /// </summary>
-    public bool CanOpenArtist => NetworkTrack is not null ? Network is not null : !IsRadio && Session.State.Episode is null && ArtistId is { } id && _navigator.CanOpen(new ArtistRef(id));
+    public bool CanOpenArtist => NetworkTrack is not null ? Network is not null : !IsRadio && Session.State.Episode is null && Artists is [var first, ..] && _navigator.CanOpen(new ArtistRef(first.Id));
 
     /// <summary>
     /// Gets whether «В плейлист...» can open.
     /// </summary>
     public bool CanAddToPlaylist => NetworkTrack is null && !IsRadio && Session.State.Episode is null && _menu is not null;
+
+    /// <summary>
+    /// Gets the track whose title the owner may change: the current one, when it is a track of the collection and nothing else plays instead of it.
+    /// </summary>
+    internal long? RenamedTrack => !IsRadio && Session is { IsPreview: false, IsPreviewPending: false, State.Episode: null, Current.TrackId: > 0 and var id } ? id : null;
+
+    /// <summary>
+    /// Makes the editor that saves the new title.
+    /// </summary>
+    internal Func<Health.TagEditorViewModel>? NewTagEditor { get; }
 
     /// <summary>
     /// The actions of the tracks outside the collection.
@@ -461,7 +474,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
-    /// «К исполнителю» and a touch on the artist.
+    /// «К исполнителю» and a touch on the artist: the only one of the track, or the first of several.
     /// </summary>
     public void OpenArtist()
     {
@@ -471,11 +484,19 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             return;
         }
 
-        if (CanOpenArtist && ArtistId is { } id)
+        if (CanOpenArtist)
         {
-            _navigator.Open(new ArtistRef(id));
+            OpenArtist(Artists[0]);
         }
     }
+
+    /// <summary>
+    /// Opens one of the artists of the track.
+    /// </summary>
+    /// <param name="artist">
+    /// The artist.
+    /// </param>
+    public void OpenArtist(TrackArtist artist) => _navigator.Open(new ArtistRef(artist.Id));
 
     /// <summary>
     /// «К альбому».
@@ -815,6 +836,14 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             case nameof(PlaybackSession.Current):
                 OnPropertyChanged(nameof(CanOpenAlbum));
                 OnPropertyChanged(nameof(AlbumColor));
+                // The same track under another artist: the pages of its artists are other ones too.
+                var (shown, current) = (_shown, Session.Current);
+                _shown = current;
+                if (shown is not null && current is not null && shown.TrackId == current.TrackId && shown.Artist != current.Artist)
+                {
+                    Bind();
+                }
+
                 break;
             case nameof(PlaybackSession.Mixes):
                 OnPropertyChanged(nameof(PlayingFrom));
@@ -840,7 +869,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
             _boundTrack = trackId;
             FormatText = string.Empty;
             HasLyrics = false;
-            ArtistId = null;
+            Artists = [];
             OnPropertyChanged(nameof(CanOpenArtist));
         }
 
@@ -848,7 +877,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         {
             FormatText = string.Empty;
             HasLyrics = false;
-            ArtistId = null;
+            Artists = [];
             return;
         }
 
@@ -861,7 +890,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         {
             var details = await _facts!.GetDetailsAsync(trackId).ConfigureAwait(false);
             var lyrics = await _facts.GetLyricsAsync(trackId).ConfigureAwait(false);
-            var artist = await _facts.GetArtistIdAsync(trackId).ConfigureAwait(false);
+            var artists = await _facts.GetArtistsAsync(trackId).ConfigureAwait(false);
             UiThread.Run(() =>
             {
                 if (Interlocked.Read(ref _factsGeneration) != generation)
@@ -871,7 +900,7 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
 
                 FormatText = details is null ? string.Empty : FormatLabel.Of(details.Codec, details.BitrateKbps);
                 HasLyrics = lyrics is { Exists: true };
-                ArtistId = artist;
+                Artists = artists;
                 OnPropertyChanged(nameof(CanOpenArtist));
             });
         }

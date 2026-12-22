@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
@@ -17,6 +18,7 @@ using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem.Motion;
 using PocketMusic.Player;
 using PocketMusic.Shell;
+using PocketMusic.Texts;
 using CoreRepeat = PocketMusic.Core.Playback.RepeatMode;
 
 namespace PocketMusic.Tests.Shell;
@@ -197,7 +199,7 @@ public sealed class NowPlayingViewTests
         shell.Click("NowPlayingMenuButton");
         ShellHarness.PumpUntil(() => shell.View.Sheets.IsOpen || view.FindAncestorOfType<SheetHost>()?.IsOpen == true);
         var menu = shell.Window.GetVisualDescendants().OfType<BottomSheet>().SelectMany(s => s.GetVisualDescendants()).OfType<Button>().Select(AutomationProperties.GetName).ToArray();
-        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К исполнителю", "Больше такого", "Никогда" }).And.None.EqualTo("К альбому"));
+        Assert.That(menu, Is.SupersetOf(new[] { "Скачать", "В желаемое", "К альбому", "К исполнителю", "Больше такого", "Никогда" }));
         Assert.That(shell.View.HandleBack(), Is.True);
         Settle(shell);
 
@@ -655,6 +657,168 @@ public sealed class NowPlayingViewTests
         shell.Playback.Clock.Advance(TimeSpan.FromMilliseconds(100));
         ShellHarness.PumpUntil(() => !tip.IsVisible);
         Assert.That(tip.IsVisible, Is.False);
+    }
+
+    private static void HoldTitle(ShellHarness shell, Func<bool> until, string button = "TitleButton")
+    {
+        var title = shell.Get<ItemSurface>(button);
+        Assert.That(title.HoldAfter, Is.EqualTo(TimeSpan.FromSeconds(1)));
+        title.HoldAfter = TimeSpan.FromMilliseconds(40);
+        var at = shell.BoundsInWindow(title).Center;
+        // A finger, not a mouse: the control under it takes the focus when the finger is lifted.
+        using (var finger = shell.Window.TouchBegin(at))
+        {
+            ShellHarness.PumpUntil(until);
+            shell.Window.TouchEnd(finger, at);
+        }
+
+        shell.Pump();
+        title.HoldAfter = NowPlayingView.HoldToRename;
+    }
+
+    [AvaloniaTest]
+    public async Task HoldingTheTitle_OpensTheKeyboardOnIt_AndTheNewTitleGoesIntoTheLibraryAndTheFile()
+    {
+        await using var rig = await Metadata.MetadataRig.CreateAsync();
+        var (file, track, _) = await rig.ImportAsync("live", "01. Change", album: "Live");
+        Assert.That(track, Is.EqualTo(1));
+        await using var shell = ShellHarness.Create();
+        shell.TagEditor = () => new(new(rig.Library.Writer, rig.Rewriter, rig.Library.Tags, rig.Files, rig.Library.Storage, Path.Combine(rig.Library.Root, "covers"), rig.Library.Time,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Core.Metadata.Enrichment.OwnerTagEditor>.Instance), null!, shell.Snackbars,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PocketMusic.Health.TagEditorViewModel>.Instance);
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        Settle(shell);
+        // The file is named after its title and moves with it.
+        Core.Library.Tags.TagSnapshot Written() => rig.TagsOf(rig.Library.Read(c => c.Scalar<string>("SELECT path FROM file WHERE id = @f", ("@f", file)))!);
+        TextBox? Field() => shell.Window.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(b => b.Name == "RenameTrackTitle");
+
+        HoldTitle(shell, () => Field()?.IsFocused == true);
+
+        var field = Field()!;
+        Assert.That((field.Text, field.IsFocused, field.CaretIndex), Is.EqualTo(("live", true, 4)));
+        Assert.That(shell.Get<Border>("TitleTip").IsVisible, Is.False, "the same finger does not ask for the tip");
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
+        var save = shell.Get<Button>("RenameTrackSave");
+        field.Text = " ";
+        shell.Pump();
+        Assert.That(save.IsEnabled, Is.False);
+
+        field.Text = "Change - live";
+        shell.Pump();
+        shell.Click(save);
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo(HealthTexts.TagsChanged));
+        Assert.That(rig.Library.Read(c => Core.Library.Data.Sql.Query(c, "SELECT coalesce(t.title_override, r.title) FROM track t JOIN recording r ON r.id = t.recording_id", r => r.GetString(0))),
+            Is.EqualTo(new[] { "Change - live" }));
+        Assert.That((Written().Title, Written().Artists.Single(), Written().Album), Is.EqualTo(("Change - live", "01. Change", "Live")));
+
+        // «Отменить» puts the former title back.
+        shell.Snackbars.Activate(shell.Snackbars.Current);
+        string? Title() => rig.Library.Read(c => c.Scalar<string>("SELECT coalesce(t.title_override, r.title) FROM track t JOIN recording r ON r.id = t.recording_id"));
+        ShellHarness.PumpUntil(() => Title() == "live");
+        Assert.That(Title(), Is.EqualTo("live"));
+    }
+
+    [AvaloniaTest]
+    public async Task ATrackThatBeganUnderTheFingerIsNotRenamed()
+    {
+        await using var shell = ShellHarness.Create();
+        var opened = 0;
+        shell.TagEditor = () =>
+        {
+            opened++;
+            throw new InvalidOperationException("nothing to edit");
+        };
+        shell.StartAlbum();
+        shell.OpenNowPlaying();
+        Settle(shell);
+        var title = shell.Get<ItemSurface>("TitleButton");
+        var held = 0;
+        title.MenuRequested += () => held++;
+        title.HoldAfter = TimeSpan.FromMilliseconds(400);
+        var before = shell.NowPlaying.RenamedTrack;
+        shell.Window.MouseDown(shell.BoundsInWindow(title).Center, MouseButton.Left);
+        await shell.Playback.Next();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.RenamedTrack != before);
+
+        ShellHarness.PumpUntil(() => held == 1);
+
+        Assert.That((opened, shell.Snackbars.Current is null), Is.EqualTo((0, true)));
+        shell.Window.MouseUp(shell.BoundsInWindow(title).Center, MouseButton.Left);
+    }
+
+    [AvaloniaTest]
+    public async Task ATrackOutsideTheCollectionAndAStationAreNotRenamed()
+    {
+        await using var shell = ShellHarness.Create(network: true);
+        shell.TagEditor = () => throw new InvalidOperationException("nothing to edit");
+        shell.Network!.Add("Stream", "Artist");
+        await shell.Playback.PlayContext(new(new(PlaybackSurfaces.Tracks), [-1]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+
+        HoldTitle(shell, () => shell.Snackbars.Current is not null);
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Переименовать можно только трек из коллекции"));
+
+        shell.Snackbars.Dismiss(shell.Snackbars.Current);
+        HoldTitle(shell, () => shell.Snackbars.Current is not null, "ArtistButton");
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Исправить исполнителя можно только у трека из коллекции"));
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
+
+        shell.Snackbars.Dismiss(shell.Snackbars.Current);
+        await shell.Playback.StartRadio(new Core.InternetRadio.RadioStation(Core.InternetRadio.RadioSource.Url, null, "Станция", "https://example.com/stream"));
+        ShellHarness.PumpUntil(() => shell.NowPlaying.IsRadio);
+        shell.Pump();
+        HoldTitle(shell, () => shell.Snackbars.Current is not null);
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo(ShellTexts.RenameOwnOnly));
+    }
+
+    [AvaloniaTest]
+    public async Task ToAlbum_OfATrackOfTheNetwork_FindsTheAlbumAndOpensItsPage()
+    {
+        await using var shell = ShellHarness.Create(network: true);
+        shell.Network!.Add("Numb", "Linkin Park");
+        await shell.Playback.PlayContext(new(new(PlaybackSurfaces.Tracks), [-1]));
+        shell.OpenNowPlaying();
+        Settle(shell);
+        var opened = new List<NavRef>();
+        shell.Navigator.Pages.Register<PocketMusic.Search.NetworkAlbumRef>(target =>
+        {
+            opened.Add(target);
+            return target;
+        }, _ => new Panel());
+        void Choose()
+        {
+            // The sheet of the former choice leaves with a motion.
+            ShellHarness.PumpUntil(() => !MenuRows(shell, "К альбому").Any());
+            shell.Click("NowPlayingMenuButton");
+            ShellHarness.PumpUntil(() => MenuRows(shell, "К альбому").Any());
+            shell.Pump();
+            shell.Click(MenuRows(shell, "К альбому").Single());
+            Settle(shell);
+        }
+
+        Choose();
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Альбом этого трека не найден"));
+        shell.Snackbars.Dismiss(shell.Snackbars.Current);
+
+        // A slow answer is announced, and the announcement goes with it.
+        shell.Network.Songs.Gate = new();
+        shell.Network.Songs.Found = [new(Core.Sources.RawKind.Track, "YouTubeMusic", "Numb", "Numb", ["Linkin Park"], "Meteora", 200_000, 1) { AlbumId = "MPREb_meteora" }];
+        Choose();
+        ShellHarness.PumpUntil(() => shell.Network.Songs.Asked.Count == 2);
+        shell.Library.Time.Advance(TimeSpan.FromMilliseconds(400));
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Ищем альбом…"));
+        shell.Network.Songs.Gate.SetResult();
+        ShellHarness.PumpUntil(() => opened.Count == 1);
+        Settle(shell);
+
+        Assert.That(opened.Single(), Is.EqualTo(new PocketMusic.Search.NetworkAlbumRef("MPREb_meteora", "Meteora", "Linkin Park", "YouTubeMusic")));
+        Assert.That((shell.Shell.IsNowPlayingOpen, shell.Snackbars.Current), Is.EqualTo((false, (PocketMusic.DesignSystem.SnackbarMessage?)null)));
     }
 
     [AvaloniaTest]

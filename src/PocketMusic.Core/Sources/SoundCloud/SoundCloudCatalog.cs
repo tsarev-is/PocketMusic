@@ -218,6 +218,77 @@ public sealed class SoundCloudCatalog(SoundCloudClient client, ExternalServices 
     /// </returns>
     public static bool Available(SoundCloudTrack track) => !track.IsStub && track.Restriction == SourceRestriction.None && track.BestStream is not null;
 
+    /// <summary>
+    /// Tells which account uploaded a track.
+    /// </summary>
+    /// <param name="trackId">
+    /// The ID of the track.
+    /// </param>
+    /// <param name="intent">
+    /// The label of the request.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the request.
+    /// </param>
+    /// <returns>
+    /// The ID of the account, or <see langword="null"/> for a track SoundCloud no longer has.
+    /// </returns>
+    internal Task<string?> UploaderAsync(string trackId, OutboundIntent intent, CancellationToken token)
+    {
+        var id = Check(trackId);
+        return RecordAsync(async () => SoundCloudParser.Tracks(await client.GetAsync("tracks?ids=" + id, intent, client.Deadline(client.Tuning.LongTime), token)
+            .ConfigureAwait(false)).FirstOrDefault()?.User?.Id.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Finds the sets of an account that hold a track and others. The pages are read until one has such a set.
+    /// </summary>
+    /// <param name="accountId">
+    /// The ID of the account.
+    /// </param>
+    /// <param name="trackId">
+    /// The ID of the track.
+    /// </param>
+    /// <param name="albums">
+    /// Whether the albums are read; otherwise the plain playlists.
+    /// </param>
+    /// <param name="intent">
+    /// The label of the requests.
+    /// </param>
+    /// <param name="token">
+    /// Cancels the requests.
+    /// </param>
+    /// <returns>
+    /// The sets of that page; none when the account has no such set or is gone.
+    /// </returns>
+    internal async Task<IReadOnlyList<SoundCloudPlaylist>> SetsWithAsync(string accountId, string trackId, bool albums, OutboundIntent intent, CancellationToken token)
+    {
+        var (account, track) = (Check(accountId), long.Parse(Check(trackId), CultureInfo.InvariantCulture));
+        return await RecordAsync(async () =>
+        {
+            var deadline = client.Deadline(client.Tuning.LongTime);
+            var next = $"users/{account}/{(albums ? "albums" : "playlists_without_albums")}?limit={client.Tuning.PageSize}&offset=0&linked_partitioning=1";
+            for (var page = 0; next is not null && page < MaxReleasePages; page++)
+            {
+                SoundCloudPage<SoundCloudPlaylist> answer;
+                try
+                {
+                    answer = SoundCloudParser.Page(await client.GetAsync(next, intent, deadline, token).ConfigureAwait(false), SoundCloudParser.Playlist);
+                }
+                catch (SoundCloudException exception) when (exception.Error == SoundCloudError.NotFound)
+                {
+                    break;
+                }
+
+                if (answer.Items.Where(set => set.TrackCount > 1 && set.Tracks.Any(item => item.Id == track)).ToList() is { Count: > 0 } found)
+                    return found;
+                next = answer.HasMore ? answer.NextHref : null;
+            }
+
+            return (IReadOnlyList<SoundCloudPlaylist>)[];
+        }).ConfigureAwait(false);
+    }
+
     private async Task<IReadOnlyList<SoundCloudPlaylist>> WholeAsync(IReadOnlyList<SoundCloudPlaylist> releases, OutboundIntent intent,
         DateTimeOffset deadline, CancellationToken token)
     {

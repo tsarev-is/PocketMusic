@@ -454,7 +454,7 @@ internal sealed class MemoryTrackFacts : ITrackFacts
 {
     public Dictionary<long, TrackFileDetails> Details { get; } = [];
 
-    public Dictionary<long, long> Artists { get; } = [];
+    public Dictionary<long, IReadOnlyList<TrackArtist>> Artists { get; } = [];
 
     public Dictionary<long, LyricsText> Lyrics { get; } = [];
 
@@ -492,7 +492,7 @@ internal sealed class MemoryTrackFacts : ITrackFacts
     /// </summary>
     public TaskCompletionSource? DetailsGate { get; set; }
 
-    public Task<long?> GetArtistIdAsync(long trackId) => Task.FromResult(Artists.TryGetValue(trackId, out var id) ? id : (long?)null);
+    public Task<IReadOnlyList<TrackArtist>> GetArtistsAsync(long trackId) => Task.FromResult(Artists.GetValueOrDefault(trackId, []));
 
     /// <summary>
     /// Gets or sets a gate the next reads of lyrics wait for.
