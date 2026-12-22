@@ -25,9 +25,12 @@ public sealed class FederatedQueryTests
     {
         public int Loads { get; private set; }
 
+        public Action? Loading { get; init; }
+
         public Task<ArtistNames> LoadAsync(CancellationToken token)
         {
             Loads++;
+            Loading?.Invoke();
             return Task.FromResult(names);
         }
     }
@@ -128,6 +131,25 @@ public sealed class FederatedQueryTests
         Assert.That(results.Tracks, Has.Count.EqualTo(2), "the same results of three variants are one list without doubles");
         Assert.That(results.Sources.Single().Found, Is.EqualTo(2));
         Assert.That(aliases.Loads, Is.EqualTo(1), "the names are read once for the search");
+    }
+
+    [Test]
+    public async Task ASourceSwitchedOffWhileTheNamesAreRead_IsNotAskedAndDoesNotSearchForEver()
+    {
+        var off = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud", Provider = OutboundProvider.SoundCloud };
+        var on = new FakeSource { Results = _ => [Raws.Track("a", "Романс", "Сплин")] };
+        var search = OnlineRig.Create(_library, [off, on], aliases: new FixedAliases(Splean) { Loading = () => off.IsEnabled = false });
+
+        var results = await OnlineRig.RunAsync(search, "Сплин Романс");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(off.Calls, Is.Empty);
+            Assert.That(results.Searching, Is.False);
+            Assert.That(results.Sources.Single(s => s.Id == "SoundCloud"), Has.Property(nameof(SourceState.Status)).EqualTo(SourceStatus.Failed)
+                .And.Property(nameof(SourceState.Failure)).EqualTo(SourceFailure.Disabled));
+            Assert.That(results.Tracks, Has.Count.EqualTo(1), "the other source is asked as usual");
+        });
     }
 
     [Test]

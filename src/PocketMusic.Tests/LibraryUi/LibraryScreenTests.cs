@@ -99,7 +99,7 @@ public sealed partial class LibraryScreenTests
             LibraryPages.Register(h.Navigator.Pages, services);
             LibraryPages.Root(roots, actions);
             h.Home = new HomeViewModel(h.HomeSource, h.Navigator, library: actions, recommendations: h.Recommendations);
-            ShellRoots.Register(roots, h.Home, null);
+            ShellRoots.Register(roots, h.Home);
             configureRoots?.Invoke(h, roots);
         });
         shell.Shell.SelectTab(TabId.Library);

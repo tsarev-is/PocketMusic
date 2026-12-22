@@ -78,6 +78,13 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
     private bool _loadingMore;
     private readonly ILogger<SearchViewModel> _logger;
     private CancellationTokenSource? _searchCancellation;
+    // The search that reads now. A change of the library waits for its end: reads of a long list never run beside each other.
+    private CancellationTokenSource? _searchRunning;
+    private bool _refreshWaits;
+    // The longest list that was asked for, for one query and chip: the next page and a refresh run at the same time and end in either order.
+    private (string Query, SearchChip Chip, int Count) _wanted;
+    private Task? _recentLoading;
+    private bool _recentAgain;
     private CancellationTokenSource? _voiceCancellation;
     private string _query = "";
     private SearchChip _collectionChip;
@@ -201,6 +208,7 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
                 return;
             // Both modes edit the same field. Invalidate before any observer can save the new text.
             InvalidateOnline();
+            _wanted = default;
             SetProperty(ref _query, value);
         }
     }
@@ -215,8 +223,8 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         {
             if (InOnline)
                 SetProperty(ref _onlineChip, value);
-            else
-                SetProperty(ref _collectionChip, value);
+            else if (SetProperty(ref _collectionChip, value))
+                _wanted = default;
         }
     }
 
@@ -807,12 +815,29 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         }
 
         _loadingMore = true;
+        if (_wanted.Query == shown.Query && _wanted.Chip == shown.Chip)
+        {
+            _wanted.Count = Math.Max(_wanted.Count, Loaded(shown) + SearchTuning.ChipPage);
+        }
+
         try
         {
-            var page = await _service.QueryAsync(shown.Query, shown.Chip, default, Loaded(shown));
-            if (ReferenceEquals(Results, shown))
+            while (true)
             {
-                Results = shown.Append(page);
+                var page = await _service.QueryAsync(shown.Query, shown.Chip, default, Loaded(shown));
+                if (ReferenceEquals(Results, shown))
+                {
+                    Results = shown.Append(page);
+                    return;
+                }
+
+                // A refresh ended meanwhile. It has read this page too, unless it was already done when the page was asked for.
+                if (Results is not { } fresh || fresh.Query != shown.Query || fresh.Chip != shown.Chip || Loaded(fresh) > Loaded(shown) || !HasMore(fresh))
+                {
+                    return;
+                }
+
+                shown = fresh;
             }
         }
         catch (SearchFailedException exception)
@@ -889,19 +914,62 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         QueryReplaced?.Invoke(text);
     }
 
-    private async Task LoadRecentAsync()
+    // One reading at a time: a change that comes while the lists are read has them read once more.
+    private Task LoadRecentAsync()
+    {
+        if (_recentLoading is { IsCompleted: false } running)
+        {
+            _recentAgain = true;
+            return running;
+        }
+
+        return _recentLoading = LoadAsync();
+
+        async Task LoadAsync()
+        {
+            do
+            {
+                _recentAgain = false;
+                await ReadRecentAsync();
+            }
+            while (_recentAgain);
+        }
+    }
+
+    private async Task ReadRecentAsync()
     {
         try
         {
-            RecentQueries = await _history.QueriesAsync();
-            RecentObjects = await _history.ObjectsAsync();
-            Genres = await _history.GenresAsync();
+            // A scan changes the library several times a second, and a new list builds the page anew: a row under the finger would lose
+            // its press. A list that reads the same keeps its rows.
+            var queries = await _history.QueriesAsync();
+            if (!queries.SequenceEqual(RecentQueries))
+            {
+                RecentQueries = queries;
+            }
+
+            var objects = await _history.ObjectsAsync();
+            if (!objects.SequenceEqual(RecentObjects))
+            {
+                RecentObjects = objects;
+            }
+
+            var genres = await _history.GenresAsync();
+            if (!SameGenres(genres, Genres))
+            {
+                Genres = genres;
+            }
         }
         catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException)
         {
             _logger.LogWarning(exception, "The recent lists of the search could not be read.");
         }
     }
+
+    private static bool SameGenres(IReadOnlyList<SearchGenre> first, IReadOnlyList<SearchGenre> second) =>
+        first.Count == second.Count
+        && first.Zip(second).All(pair => pair.First.Name == pair.Second.Name && pair.First.Tracks == pair.Second.Tracks
+            && pair.First.Covers.SequenceEqual(pair.Second.Covers));
 
     private async Task SearchAsync()
     {
@@ -930,10 +998,17 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
             return;
         }
 
+        // The same list read again after a change of the library: the pages the owner scrolled through come back with it.
+        var chip = _collectionChip;
+        var loaded = Results is { } shown && shown.Query == query && shown.Chip == chip && chip != SearchChip.All ? Loaded(shown) : 0;
+        // An index that is built again answers with nothing for a while: the list is as long as before when it is ready.
+        var kept = _wanted.Query == query && _wanted.Chip == chip && (loaded > 0 || Results is { IndexBuilding: true });
+        _wanted = (query, chip, kept ? Math.Max(_wanted.Count, loaded) : loaded);
+        _searchRunning = cancellation;
+        _refreshWaits = false;
         try
         {
-            var results = await _loading.RunAsync(
-                _service.QueryAsync(query, _collectionChip, cancellation.Token), show => ShowSkeleton = show, cancellation.Token);
+            var results = await _loading.RunAsync(ReadAsync(), show => ShowSkeleton = show, cancellation.Token);
             if (cancellation.IsCancellationRequested || !_service.IsLatest(results.Sequence))
             {
                 return;
@@ -950,6 +1025,32 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
             _logger.LogWarning(exception, "The search failed.");
             ShowSkeleton = false;
             State = SearchScreenState.Error;
+        }
+        finally
+        {
+            if (_searchRunning == cancellation)
+            {
+                _searchRunning = null;
+                if (_refreshWaits)
+                {
+                    _refreshWaits = false;
+                    ScheduleRefresh();
+                }
+            }
+        }
+
+        // The owner may ask for the next page while the list is read again: the list then grows by it, not back to what it was.
+        async Task<SearchResults> ReadAsync()
+        {
+            while (true)
+            {
+                var asked = _wanted.Count;
+                var results = await _service.QueryAsync(query, chip, cancellation.Token, count: asked);
+                if (cancellation.IsCancellationRequested || _wanted.Count <= Math.Max(asked, Loaded(results)) || !HasMore(results))
+                {
+                    return results;
+                }
+            }
         }
     }
 
@@ -1049,6 +1150,10 @@ public sealed partial class SearchViewModel : ObservableObject, IFindAndDownload
         if (InOnline)
         {
             _ = LoadRecentAsync();
+        }
+        else if (_searchRunning is not null)
+        {
+            _refreshWaits = true;
         }
         else if (Query.Length > 0 && State is not SearchScreenState.Recent)
         {

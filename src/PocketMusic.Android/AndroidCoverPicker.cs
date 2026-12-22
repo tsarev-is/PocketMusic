@@ -11,12 +11,14 @@ internal sealed class AndroidCoverPicker(ILogger<AndroidCoverPicker> logger) : I
 {
     internal const int Request = 10473;
     private TaskCompletionSource<global::Android.Net.Uri?>? pending;
+    private MainActivity? owner;
 
     public async Task<string?> PickCoverAsync(long playlist)
     {
         if (MainActivity.Current is not { } activity || pending != null) return null;
         var result = new TaskCompletionSource<global::Android.Net.Uri?>(TaskCreationOptions.RunContinuationsAsynchronously);
         pending = result;
+        owner = activity;
         try
         {
             using var intent = new Intent("android.provider.action.PICK_IMAGES");
@@ -27,7 +29,7 @@ internal sealed class AndroidCoverPicker(ILogger<AndroidCoverPicker> logger) : I
             var context = activity.ApplicationContext!;
             return await Task.Run(() => Copy(context, uri, playlist));
         }
-        finally { pending = null; }
+        finally { pending = null; owner = null; }
     }
 
     public async Task<byte[]?> PickImageBytesAsync(int maxBytes)
@@ -35,6 +37,7 @@ internal sealed class AndroidCoverPicker(ILogger<AndroidCoverPicker> logger) : I
         if (MainActivity.Current is not { } activity || pending != null) return null;
         var result = new TaskCompletionSource<global::Android.Net.Uri?>(TaskCreationOptions.RunContinuationsAsynchronously);
         pending = result;
+        owner = activity;
         try
         {
             using var intent = new Intent("android.provider.action.PICK_IMAGES");
@@ -63,10 +66,18 @@ internal sealed class AndroidCoverPicker(ILogger<AndroidCoverPicker> logger) : I
             logger.LogWarning(exception, "The chosen picture could not be read.");
             return null;
         }
-        finally { pending = null; }
+        finally { pending = null; owner = null; }
     }
 
     internal void Complete(global::Android.Net.Uri? uri) => pending?.TrySetResult(uri);
+
+    /// <summary>
+    /// Ends the choice the activity that goes was asked for: its answer comes to no other one.
+    /// </summary>
+    internal void Destroy(MainActivity activity)
+    {
+        if (owner == activity) Complete(null);
+    }
 
     private string Copy(Context context, global::Android.Net.Uri uri, long playlist)
     {

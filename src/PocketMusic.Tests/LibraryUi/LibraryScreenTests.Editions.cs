@@ -74,7 +74,7 @@ public sealed partial class LibraryScreenTests
                 editions: offers.Store, affinities: new(library.Writer, library.Time, library.Log.For<AffinityStore>()), clock: library.Time,
                 artwork: new(shell.HomeSource, services.GetRequiredService<BackgroundCache>(), library.Log.For<Home.HomeArtwork>()),
                 soundModel: services.GetService<SoundModelInstaller>());
-            ShellRoots.Register(roots, shell.Home, null);
+            ShellRoots.Register(roots, shell.Home);
         }, register: (shell, collection) =>
         {
             var library = shell.Library;
@@ -510,6 +510,27 @@ public sealed partial class LibraryScreenTests
         {
             window.Close();
             await slow.DisposeAsync();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AMixThatCannotBeRead_HasItsRetryInReachAtTheLargestFont()
+    {
+        await using var h = StartEditions();
+        var closed = new LibraryDbWriter(new LibraryDatabase(Path.Combine(h.Library.Root, "files", "db", "library.db")), NullLogger<LibraryDbWriter>.Instance);
+        await closed.DisposeAsync();
+        var model = new EditionViewModel(new EditionRef(EditionCatalog.OnRepeat.Generator), new EditionStore(closed, h.Library.Time), h.Library.Time, NullLogger<EditionViewModel>.Instance);
+        var view = new EditionView(model, actions);
+        var window = DesignTestApp.Show(view, font: new DesignControlTests.Font(2));
+        window.Height = 320;
+        try
+        {
+            ShellHarness.PumpUntil(() => Find<Control>(view, c => c.Name == "EditionFailed") is not null);
+            DesignTestApp.AssertReachable(window, Find<Control>(view, c => c.Name == "EditionFailed")!.GetVisualDescendants().OfType<Button>().First());
+        }
+        finally
+        {
+            window.Close();
         }
     }
 

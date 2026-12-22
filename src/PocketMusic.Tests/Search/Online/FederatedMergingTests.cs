@@ -340,11 +340,11 @@ public sealed class FederatedMergingTests
         var result = Artist("YouTubeMusic", "UC1", "Nirvana");
         builder.Add(result);
         builder.SetArtistCards(result.Ref, OnlineSearch.ArtistCards(result, [],
-            [new("mb-us", "группа, US, 1987–1994"), new("mb-gb", "группа, GB, 1965–1971")]));
+            [new("mb-us", "US, 1987–1994", "Group"), new("mb-gb", "GB, 1965–1971", "Group")]));
 
         var artists = builder.Publish().Artists;
 
-        Assert.That(artists.Select(a => a.Detail), Is.EqualTo(new[] { "группа, US, 1987–1994", "группа, GB, 1965–1971" }));
+        Assert.That(artists.Select(a => a.Note), Is.EqualTo(new[] { "группа, US, 1987–1994", "группа, GB, 1965–1971" }));
         Assert.That(artists.Select(a => a.Key).Distinct().Count(), Is.EqualTo(2));
         Assert.That(artists.Select(a => a.Mbid), Is.EqualTo(new[] { "mb-us", "mb-gb" }));
     }

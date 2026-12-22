@@ -24,6 +24,10 @@ public sealed class TextFormatterTests
     }
 
     [Test]
+    public void APercentHasASpaceOnlyInRussian() =>
+        Assert.That((En.Percent(45), Ru.Percent(45)), Is.EqualTo(("45%", "45\u00a0%")));
+
+    [Test]
     public void RussianFormsFollowUnitsExceptInTheTeens()
     {
         (long N, int Form)[] cases = [(0, 2), (1, 0), (2, 1), (4, 1), (5, 2), (11, 2), (12, 2), (14, 2), (21, 0),

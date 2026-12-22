@@ -282,21 +282,24 @@ public sealed class ImportService : IDisposable
     /// <param name="cancellationToken">
     /// Stops the copying.
     /// </param>
+    /// <param name="settled">
+    /// Told the address of a file as soon as the app has its copy, or has recorded that it could not be read.
+    /// </param>
     /// <returns>
     /// The batch ID; 0 when there was nothing to take.
     /// </returns>
-    public async Task<long> ReceiveAsync(ImportOrigin origin, IReadOnlyList<ImportSource> sources, CancellationToken cancellationToken = default)
+    public async Task<long> ReceiveAsync(ImportOrigin origin, IReadOnlyList<ImportSource> sources, CancellationToken cancellationToken = default, Action<string>? settled = null)
     {
         await EnterReceiveAsync().ConfigureAwait(false);
         try
         {
             if (origin == ImportOrigin.Share && _storage.AwaitingUpgradeGrant && _deferredShares is not null)
             {
-                await _deferredShares.SaveAsync(sources, cancellationToken).ConfigureAwait(false);
+                await _deferredShares.SaveAsync(sources, cancellationToken, settled).ConfigureAwait(false);
                 if (!_storage.AwaitingUpgradeGrant) Kick();
                 return 0;
             }
-            var result = await _intake.ReceiveAsync(origin, sources, cancellationToken).ConfigureAwait(false);
+            var result = await _intake.ReceiveAsync(origin, sources, cancellationToken, settled).ConfigureAwait(false);
             if (result.BatchId != 0)
             {
                 Kick();

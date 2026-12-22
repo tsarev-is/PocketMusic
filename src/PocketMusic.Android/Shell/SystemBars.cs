@@ -32,6 +32,42 @@ internal static class SystemBars
     }
 
     /// <summary>
+    /// Applies the bars again whenever the drawing surface is made. Avalonia then writes the bar theme it read from the window at the
+    /// start, and on a slow first start that came after the page had set its own: a dark page kept a black clock.
+    /// </summary>
+    /// <param name="activity">
+    /// The activity, with its view set.
+    /// </param>
+    public static void KeepAfterSurface(global::Android.App.Activity activity)
+    {
+        if (activity.Window is { } window && FindSurface(window.DecorView) is { Holder: { } holder })
+        {
+            holder.AddCallback(new SurfaceListener(window));
+        }
+    }
+
+    private static SurfaceView? FindSurface(View view)
+    {
+        if (view is SurfaceView surface)
+        {
+            return surface;
+        }
+
+        if (view is ViewGroup group)
+        {
+            for (var i = 0; i < group.ChildCount; i++)
+            {
+                if (group.GetChildAt(i) is { } child && FindSurface(child) is { } found)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Before Android 15 Avalonia draws behind the bars with the old translucent flags, and the system then lays grey scrims over
     /// both bars. The flags give way to transparent bar colours; the window keeps drawing behind the bars. Android 15 and later
     /// draw edge to edge on their own, and there only the contrast scrim of the navigation bar is switched off.
@@ -60,6 +96,20 @@ internal static class SystemBars
         if (OperatingSystem.IsAndroidVersionAtLeast(29))
         {
             window.NavigationBarContrastEnforced = false;
+        }
+    }
+
+    private sealed class SurfaceListener(Window window) : Java.Lang.Object, ISurfaceHolderCallback
+    {
+        // Posted, so that it runs after everything Avalonia does for the same surface.
+        public void SurfaceCreated(ISurfaceHolder holder) => window.DecorView.Post(() => Apply(window));
+
+        public void SurfaceChanged(ISurfaceHolder holder, [global::Android.Runtime.GeneratedEnum] Format format, int width, int height)
+        {
+        }
+
+        public void SurfaceDestroyed(ISurfaceHolder holder)
+        {
         }
     }
 }

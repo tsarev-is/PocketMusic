@@ -82,7 +82,6 @@
     <data name="LibraryScanFinishedMany" xml:space="preserve"><value>Сканирование завершено, добавлено {0}</value></data>
     <data name="LibraryEmptyTitle" xml:space="preserve"><value>Библиотека пуста</value></data>
     <data name="LibraryEmptyText" xml:space="preserve"><value>Положите музыку в папку Music/&#x2060;PocketMusic/Library, и она появится здесь.</value></data>
-    <data name="LibrarySummary" xml:space="preserve"><value>{0} · {1}</value></data>
     <data name="FavoriteAddAction" xml:space="preserve"><value>Добавить в любимое</value></data>
     <data name="FavoriteRemoveAction" xml:space="preserve"><value>Убрать из любимого</value></data>
     <data name="FavoriteStateOn" xml:space="preserve"><value>В любимом</value></data>
@@ -1303,7 +1302,7 @@
   <data name="Discography.DownloadMissingCount" xml:space="preserve"><value>Скачать недостающие треки ({0})</value></data>
   <data name="Discography.DownloadTrack" xml:space="preserve"><value>Скачать трек</value></data>
   <data name="Discography.Downloading" xml:space="preserve"><value>Скачивается</value></data>
-  <data name="Discography.DownloadingPercent" xml:space="preserve"><value>Скачивается · {0}%</value></data>
+  <data name="Discography.DownloadingPercent" xml:space="preserve"><value>Скачивается · {0}</value></data>
   <data name="Discography.DurationsAgree" xml:space="preserve"><value>Длительности совпали · {0}/{1}</value></data>
   <data name="Discography.DurationsMatched" xml:space="preserve"><value>длительности {0}/{1}</value></data>
   <data name="Discography.EditionLoadFailed" xml:space="preserve"><value>Не удалось загрузить издание</value></data>
@@ -1547,7 +1546,7 @@
   <data name="Health.HiddenFromReport" xml:space="preserve"><value>Скрыто из отчёта</value></data>
   <data name="Health.Hide" xml:space="preserve"><value>Не показывать</value></data>
   <data name="Health.HideForFile" xml:space="preserve"><value>Не показывать для этого файла</value></data>
-  <data name="Health.Hint.BelowTarget" xml:space="preserve"><value>Хуже цели качества</value></data>
+  <data name="Health.Hint.BelowTarget" xml:space="preserve"><value>Хуже, чем «Достаточное качество» в настройках</value></data>
   <data name="Health.Hint.Broken" xml:space="preserve"><value>Файлы не читаются</value></data>
   <data name="Health.Hint.Duplicates" xml:space="preserve"><value>Одна запись в нескольких файлах</value></data>
   <data name="Health.Hint.LegacyTags" xml:space="preserve"><value>Другие плееры могут показать названия нечитаемыми</value></data>
@@ -1891,6 +1890,7 @@
   <data name="Search.OnlineFreeSlot" xml:space="preserve"><value>свободный слот</value></data>
   <data name="Search.OnlineHigherQuality" xml:space="preserve"><value>качество выше</value></data>
   <data name="Search.OnlineHint" xml:space="preserve"><value>Введите от 3 символов или нажмите «Найти»</value></data>
+  <data name="Search.OnlineInterrupted" xml:space="preserve"><value>Поиск прервался</value></data>
   <data name="Search.OnlineKindAlbum" xml:space="preserve"><value>Альбом</value></data>
   <data name="Search.OnlineKindCompilation" xml:space="preserve"><value>Сборник</value></data>
   <data name="Search.OnlineKindPlaylist" xml:space="preserve"><value>Плейлист</value></data>
@@ -2008,6 +2008,7 @@
   <data name="Search.SpeakLabel" xml:space="preserve"><value>Лейбл {0}</value></data>
   <data name="Search.SpeakLyricsHit" xml:space="preserve"><value>Трек „{0}“, {1}, в тексте: „{2}“</value></data>
   <data name="Search.SpeakPlaylist" xml:space="preserve"><value>Плейлист {0}, {1}</value></data>
+  <data name="Search.SpeakPlaylistName" xml:space="preserve"><value>Плейлист {0}</value></data>
   <data name="Search.Voice" xml:space="preserve"><value>Голосовой ввод</value></data>
   <data name="Search.VoiceUnavailable" xml:space="preserve"><value>Голосовой ввод недоступен без офлайн-распознавания</value></data>
   <data name="Soulseek.Download" xml:space="preserve"><value>Скачать</value></data>
@@ -2157,8 +2158,6 @@
   <data name="Import.FoldersTitle" xml:space="preserve"><value>Где музыка</value></data>
   <data name="Import.FoundHint" xml:space="preserve"><value>Выберите, что сделать с каждой папкой.</value></data>
   <data name="Import.Leave" xml:space="preserve"><value>Оставить как есть</value></data>
-  <data name="Import.MenuTitle" xml:space="preserve"><value>Добавить музыку</value></data>
-  <data name="Import.More" xml:space="preserve"><value>Ещё</value></data>
   <data name="Import.MoreRows" xml:space="preserve"><value>И ещё {0}</value></data>
   <data name="Import.Move" xml:space="preserve"><value>Перенести в коллекцию</value></data>
   <data name="Import.NoSpaceResend" xml:space="preserve"><value>Не хватает места. Освободите место и отправьте файл ещё раз</value></data>
@@ -2471,7 +2470,7 @@
   <data name="Downloads.ReasonAlbumWaiting" xml:space="preserve"><value>Ждёт остальные треки альбома</value></data>
   <data name="Downloads.ReasonAlreadyThisCopy" xml:space="preserve"><value>Уже эта копия</value></data>
   <data name="Downloads.ReasonAwaitingReview" xml:space="preserve"><value>Ждёт проверки</value></data>
-  <data name="Downloads.ReasonBandcamp" xml:space="preserve"><value>Найдите трек или альбом в Bandcamp через «Найти и скачать»</value></data>
+  <data name="Downloads.ReasonBandcamp" xml:space="preserve"><value>Музыку с Bandcamp найдите в поиске</value></data>
   <data name="Downloads.ReasonBandcampOff" xml:space="preserve"><value>Источник Bandcamp выключен</value></data>
   <data name="Downloads.ReasonBlocked" xml:space="preserve"><value>{0} недоступен из текущей сети. Попробуйте позже или выберите другой источник.</value></data>
   <data name="Downloads.ReasonChannel" xml:space="preserve"><value>Скачать канал по ссылке нельзя</value></data>

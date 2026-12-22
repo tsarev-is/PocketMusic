@@ -32,7 +32,7 @@ public sealed class RecapsView : UserControl
     private readonly TimeProvider _clock;
     private readonly ILogger<RecapsView> _logger;
     private readonly ObservableCollection<Item> _items = [];
-    private readonly Control _empty, _error;
+    private readonly EmptyState _empty, _error;
     private readonly RowListBox _list;
     private int _version;
 
@@ -80,7 +80,7 @@ public sealed class RecapsView : UserControl
         {
             Name = "RecapsFailed", Margin = new Thickness(24, 32), IsVisible = false,
         };
-        Content = SettingsLayout.PageWithContent(RecapTexts.Shelf, new Panel { Children = { _list, _empty, _error } });
+        Content = SettingsLayout.PageWithContent(RecapTexts.Shelf, new Panel { Children = { _list, _empty.InPage(), _error.InPage() } });
         ViewLifetime.While(this, () =>
         {
             store.Changed += OnChanged;

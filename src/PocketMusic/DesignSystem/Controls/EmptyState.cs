@@ -1,6 +1,8 @@
 using System.Windows.Input;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -27,20 +29,33 @@ public class EmptyState : StackPanel
         };
         icon.Role(Border.BackgroundProperty, "Surface2");
         Children.Add(icon);
-        if (!string.IsNullOrEmpty(title)) AddText(title, "Headline", 2);
-        if (!string.IsNullOrEmpty(explanation)) AddText(explanation, "Body", 3);
+        if (!string.IsNullOrEmpty(title)) AddText(Ui.Text(title, "Headline", 2));
+        if (!string.IsNullOrEmpty(explanation)) AddText(Ui.Paragraph(explanation));
         if (command != null && actionLabel != null)
         {
             AddAction(actionLabel, command, "primary");
         }
     }
 
-    // The sign, the texts and the buttons stand on one axis, also when a text takes several lines.
-    private void AddText(string text, string style, int lines)
+    // The sign, the texts and the buttons stand on one axis, also when a text takes several lines. The explanation is never cut: at a
+    // large font three lines hold only its beginning.
+    private void AddText(TextBlock label)
     {
-        var label = Ui.Text(text, style, lines);
         label.TextAlignment = TextAlignment.Center;
         Children.Add(label);
+    }
+
+    /// <summary>
+    /// Places the state on a page that does not scroll by itself: with a large font in a low window its button is reached by scrolling.
+    /// </summary>
+    /// <returns>
+    /// The scroller, shown and hidden with the state. A state inside a list or a page that scrolls needs none.
+    /// </returns>
+    internal ScrollViewer InPage()
+    {
+        var page = new ScrollViewer { Content = this, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        page.Bind(IsVisibleProperty, this.GetObservable(IsVisibleProperty));
+        return page;
     }
 
     internal Button AddAction(string label, ICommand command, string style = "secondary")

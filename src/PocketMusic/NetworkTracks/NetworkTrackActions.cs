@@ -9,6 +9,7 @@ using PocketMusic.Core.Search.Online;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Library;
+using PocketMusic.Player;
 using PocketMusic.Recommendations;
 using PocketMusic.Search;
 using PocketMusic.Shell;
@@ -37,6 +38,7 @@ public sealed class NetworkTrackActions : IDisposable
     private readonly INetworkPlayback? _network;
     private readonly Downloads.MobileDownloadPrompt? _mobile;
     private readonly Sharing.TrackShareActions? _share;
+    private readonly ITrackInfoSource? _covers;
     private readonly Dictionary<long, int> _watched = [];
     private IReadOnlyDictionary<long, NetworkDownloadState> _states = new Dictionary<long, NetworkDownloadState>();
     private bool _reading, _again;
@@ -89,12 +91,15 @@ public sealed class NetworkTrackActions : IDisposable
     /// <param name="share">
     /// «Поделиться» of the menu.
     /// </param>
+    /// <param name="covers">
+    /// The picture of the menu.
+    /// </param>
     public NetworkTrackActions(NetworkTrackStore tracks, NetworkTrackKeeper keeper, DownloadJobStore jobs, INetworkTrackAccess access, IFavoritesService favorites,
         WishlistStore wishlist, INavigator navigator, SnackbarQueue messages, TimeProvider clock, ILogger<NetworkTrackActions> logger,
         RecommendationActions? recommendations = null, IHaptics? haptics = null, INetworkPlayback? network = null,
-        Downloads.MobileDownloadPrompt? mobile = null, Sharing.TrackShareActions? share = null)
+        Downloads.MobileDownloadPrompt? mobile = null, Sharing.TrackShareActions? share = null, ITrackInfoSource? covers = null)
     {
-        _share = share;
+        (_share, _covers) = (share, covers);
         (_tracks, _keeper, _jobs, _access, _favorites, _wishlist) = (tracks, keeper, jobs, access, favorites, wishlist);
         (_navigator, _messages, _clock, _logger, _recommendations, _haptics, _network, _mobile) = (navigator, messages, clock, logger, recommendations, haptics, network, mobile);
         _access.Changed += OnAccess;
@@ -253,7 +258,7 @@ public sealed class NetworkTrackActions : IDisposable
         {
             Intend(track);
             host.Show(ActionMenu.Create(track.Title, track.Artist + ", " + NetworkTrackTexts.FromNetwork, null, await MenuAsync(host, track, surface, why, returnTo), host, _messages,
-                Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, null)), returnTo);
+                Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, null), art => NetworkThumbnail.Bind(art, _covers, NetworkCovers.KeyOf(track))), returnTo);
         }
     }
 

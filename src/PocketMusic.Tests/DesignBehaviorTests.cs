@@ -50,6 +50,27 @@ public sealed class DesignBehaviorTests
     }
 
     [Test]
+    public void TheSameWordsAgainDoNotStandInLineBehindThemselves()
+    {
+        var clock = new FakeTimeProvider();
+        using var queue = new SnackbarQueue(clock, new Timeout());
+        for (var i = 0; i < 10; i++)
+            queue.Show(new SnackbarMessage("Не получилось"));
+        var other = new SnackbarMessage("Готово");
+        queue.Show(other);
+        queue.Show(new SnackbarMessage("Готово"));
+        var action = new SnackbarMessage("Готово", ActionLabel: "Открыть", Action: () => { });
+        queue.Show(action);
+
+        clock.Advance(TimeSpan.FromSeconds(3));
+        Assert.That(queue.Current, Is.SameAs(other));
+        clock.Advance(TimeSpan.FromSeconds(3));
+        Assert.That(queue.Current, Is.SameAs(action), "a message with a button is never dropped");
+        clock.Advance(TimeSpan.FromSeconds(3));
+        Assert.That(queue.Current, Is.Null);
+    }
+
+    [Test]
     public void InterruptedInformationResumesBeforeWaitingMessages()
     {
         var clock = new FakeTimeProvider();

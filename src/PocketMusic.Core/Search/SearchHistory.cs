@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Search.Index;
 using PocketMusic.Core.Search.Text;
 
@@ -35,12 +36,16 @@ public sealed record RecentQuery(long Id, string Query);
 /// Second line: the album artist, the track count or the folder name.
 /// </param>
 /// <param name="Cover">
-/// Hash of the cover, or <see langword="null"/>.
+/// Hash of the cover, the path of a playlist's own cover, or <see langword="null"/>.
 /// </param>
 /// <param name="ArtistMbid">
 /// The MusicBrainz ID when this is an artist and the ID is known.
 /// </param>
-public sealed record RecentObject(SearchKind Kind, long Id, string? Path, string Title, string Subtitle, string? Cover, string? ArtistMbid = null);
+/// <param name="Mosaic">
+/// The hashes of the covers a playlist without its own cover is drawn from: the row is drawn anew when they change.
+/// </param>
+public sealed record RecentObject(SearchKind Kind, long Id, string? Path, string Title, string Subtitle, string? Cover, string? ArtistMbid = null,
+    string? Mosaic = null);
 
 /// <summary>
 /// A genre of the collection.
@@ -236,23 +241,32 @@ public sealed class SearchHistory
     }
 
     /// <summary>
-    /// Reads the genres of the collection by the number of tracks.
+    /// Reads the genres of the collection by the number of tracks, each with up to three covers: the newest tracks first.
     /// </summary>
     /// <returns>
     /// The genres of visible tracks, the biggest first.
     /// </returns>
     public Task<IReadOnlyList<SearchGenre>> GenresAsync()
     {
+        // The key of a genre is computed once per row, not once more for every genre: the list is read after every change of the library.
+        // A genre shows the covers of its tracks that were added last. A cover counts once, by its newest track; covers of the same time go
+        // by their hash, so the tiles keep their pictures from one reading to the next.
         return ReadAsync<IReadOnlyList<SearchGenre>>(c => c.Query(
             """
-            SELECT min(g.genre), count(DISTINCT t.id),
-                (SELECT group_concat(sha, ',') FROM (
-                    SELECT DISTINCT art.sha256 AS sha FROM track_genre g2 JOIN v_track_visible t2 ON t2.id = g2.track_id
-                    JOIN release r ON r.id = t2.release_id JOIN artwork art ON art.id = r.artwork_id
-                    WHERE pm_norm(g2.genre) = pm_norm(g.genre) AND art.sha256 IS NOT NULL ORDER BY t2.added_at DESC LIMIT 3))
-            FROM track_genre g JOIN v_track_visible t ON t.id = g.track_id
-            WHERE pm_norm(g.genre) <> ''
-            GROUP BY pm_norm(g.genre) ORDER BY 2 DESC, pm_norm(g.genre)
+            WITH tagged AS MATERIALIZED (
+                SELECT pm_norm(g.genre) AS key, g.genre AS genre, t.id AS track, t.added_at AS added, art.sha256 AS sha
+                FROM track_genre g JOIN v_track_visible t ON t.id = g.track_id
+                LEFT JOIN release r ON r.id = t.release_id LEFT JOIN artwork art ON art.id = r.artwork_id),
+            covers AS MATERIALIZED (
+                SELECT key, sha, place FROM (
+                    SELECT key, sha, row_number() OVER (PARTITION BY key ORDER BY max(added) DESC, sha) AS place
+                    FROM tagged WHERE sha IS NOT NULL GROUP BY key, sha)
+                WHERE place <= 3)
+            SELECT min(g.genre), count(DISTINCT g.track),
+                (SELECT group_concat(sha, ',') FROM (SELECT c.sha AS sha FROM covers c WHERE c.key = g.key ORDER BY c.place))
+            FROM tagged g
+            WHERE g.key <> ''
+            GROUP BY g.key ORDER BY 2 DESC, g.key
             """,
             r => new SearchGenre(r.GetString(0).Trim(), r.GetInt32(1), (r.GetStringOrNull(2) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))));
     }
@@ -284,8 +298,10 @@ public sealed class SearchHistory
                     r => (Title: r.GetString(0), Artist: r.GetString(1), Cover: r.GetStringOrNull(2), Tracks: r.GetInt32(3)), ("@id", id))
                     .Where(a => a.Tracks > 0).Select(a => new RecentObject(SearchKind.Album, id, null, a.Title, a.Artist, a.Cover)).FirstOrDefault();
             case "playlist" when long.TryParse(key, out var id):
-                return c.Query("SELECT name FROM playlist WHERE id = @id AND kind IN ('manual','imported','smart')", r => r.GetString(0), ("@id", id))
-                    .Select(name => new RecentObject(SearchKind.Playlist, id, null, name, "", null)).FirstOrDefault();
+                return c.Query("SELECT name, cover_path FROM playlist WHERE id = @id AND kind IN ('manual','imported','smart')",
+                        r => (Name: r.GetString(0), Cover: r.GetStringOrNull(1)), ("@id", id))
+                    .Select(p => new RecentObject(SearchKind.Playlist, id, null, p.Name, "", p.Cover,
+                        Mosaic: p.Cover is null ? string.Join('/', LibraryCatalogue.PlaylistCovers(c, id)) : null)).FirstOrDefault();
             case "folder":
                 var visible = c.Scalar<long>(
                     """

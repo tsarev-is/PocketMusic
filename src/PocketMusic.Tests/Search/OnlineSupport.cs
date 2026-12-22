@@ -24,7 +24,12 @@ internal sealed class FakeSource : ISearchSource
 
     public bool CanPreview { get; init; } = true;
 
-    public SourceQueryStyle QueryStyle { get; init; } = SourceQueryStyle.Text;
+    public SourceQueryStyle QueryStyle { get => Broken is { } broken ? throw broken : field; init; } = SourceQueryStyle.Text;
+
+    /// <summary>
+    /// Breaks the search itself before any source is asked.
+    /// </summary>
+    public Exception? Broken { get; set; }
 
     public bool PlansOwnVariants { get; init; }
 
@@ -59,6 +64,11 @@ internal sealed class FakeSource : ISearchSource
     public IReadOnlyList<RawResult> Partial { get; set; } = [];
 
     /// <summary>
+    /// Keeps the source busy after its results until the test lets it end.
+    /// </summary>
+    public Task? AfterResults { get; set; }
+
+    /// <summary>
     /// Holds the answer until the test lets it go.
     /// </summary>
     public TaskCompletionSource? Gate { get; set; }
@@ -76,6 +86,8 @@ internal sealed class FakeSource : ISearchSource
             throw new SourceSearchException(failure, Refusal);
         foreach (var result in Results(query))
             yield return result;
+        if (AfterResults is { } after)
+            await after.WaitAsync(token);
     }
 }
 

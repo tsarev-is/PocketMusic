@@ -232,9 +232,25 @@ public class MainActivity : AvaloniaMainActivity
         _ = MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().ConnectAsync();
         MainApplication.Services.GetRequiredService<AndroidSystemGestureInsets>().Attach(this);
         HeadingAccessibility.Attach(this);
-        ReceiveFiles(Intent);
-        OpenDownloads(Intent);
-        OpenWidget(Intent);
+        SystemBars.KeepAfterSurface(this);
+        MainApplication.Services.GetRequiredService<AndroidCarAccess>().Follow(this);
+
+        // The mark that an intent was handled lives with the process. When the system has ended it and the app is opened again from
+        // «Недавние», the first intent comes once more: the shared link or the tap on a notification is an old one then. Shared files are
+        // taken again when they were not received before the process ended.
+        var listed = s_sharedFiles.Value.Open(savedInstanceState?.GetString(PendingListState));
+        if (savedInstanceState is null && Intent?.Flags.HasFlag(global::Android.Content.ActivityFlags.LaunchedFromHistory) != true)
+        {
+            ReceiveFiles(Intent);
+            OpenDownloads(Intent);
+            OpenWidget(Intent);
+        }
+        else
+        {
+            var left = s_sharedFiles.Value.Again(savedInstanceState?.GetStringArrayList(PendingFilesState)?.ToList() ?? listed, SharedFiles(Intent).Select(uri => uri.ToString()!));
+            TakeFiles(left.Select(address => global::Android.Net.Uri.Parse(address)!).ToList());
+        }
+
         CleanSharedImages(recreated: savedInstanceState is not null);
         NetworkStartDebug.Handle(Intent);
 #if DEBUG
@@ -248,6 +264,22 @@ public class MainActivity : AvaloniaMainActivity
 #if DEBUG || SOUND_MEASURE
         PocketMusic.Android.Work.SoundDebug.Handle(Intent);
 #endif
+    }
+
+    private const string PendingFilesState = "pm.import.pending";
+    private const string PendingListState = "pm.import.pending.list";
+
+    private static readonly Lazy<PocketMusic.Core.Sources.Imports.SharedFileLedger> s_sharedFiles = new(() => new(System.IO.Path.Combine(
+        MainApplication.Services.GetRequiredService<PocketMusic.Core.Platform.IAppDirectories>().NoBackupDirectory, "shared-files")));
+
+    protected override void OnSaveInstanceState(Bundle outState)
+    {
+        base.OnSaveInstanceState(outState);
+        var saved = s_sharedFiles.Value.Save();
+        if (saved.Addresses is { } pending)
+            outState.PutStringArrayList(PendingFilesState, [.. pending]);
+        else if (saved.FileName is { } name)
+            outState.PutString(PendingListState, name);
     }
 
     private static bool s_opened;
@@ -342,6 +374,28 @@ public class MainActivity : AvaloniaMainActivity
         }
 
         intent?.PutExtra(ReceivedExtra, true);
+        TakeFiles(uris);
+    }
+
+    // The files of a share; none for a link, which is not a file.
+    private static IReadOnlyList<global::Android.Net.Uri> SharedFiles(global::Android.Content.Intent? intent)
+    {
+        if (PocketMusic.Core.Sources.Imports.ShareIntake.IsHttpView(intent?.Action, intent?.Data?.Scheme) ||
+            PocketMusic.Core.Sources.Imports.ShareIntake.IsAppLinkView(intent?.Action, intent?.Data?.Scheme))
+            return [];
+        var uris = ImportIntentReader.Read(intent);
+        return PocketMusic.Core.Sources.Imports.ShareIntake.IsPlainTextLink(intent?.Action, intent?.Type, uris.Count > 0) ? [] : uris;
+    }
+
+    private void TakeFiles(IReadOnlyList<global::Android.Net.Uri> uris)
+    {
+        if (uris.Count == 0)
+        {
+            return;
+        }
+
+        var addresses = uris.Select(uri => uri.ToString()!).ToList();
+        s_sharedFiles.Value.Take(addresses);
         var import = MainApplication.Services.GetRequiredService<ImportService>();
         var logger = MainApplication.Services.GetRequiredService<ILogger<MainActivity>>();
         var context = ApplicationContext ?? this;
@@ -354,7 +408,10 @@ public class MainActivity : AvaloniaMainActivity
                     try
                     {
                         if (await TryHistoryImportAsync(context, uris[0]).ConfigureAwait(false))
+                        {
+                            s_sharedFiles.Value.Receive(addresses);
                             return;
+                        }
                     }
                     catch (Exception exception) when (exception is not OutOfMemoryException)
                     {
@@ -363,7 +420,8 @@ public class MainActivity : AvaloniaMainActivity
                 }
 
                 var sources = uris.Select(uri => ImportIntentReader.Describe(context, uri)).ToList();
-                await import.ReceiveAsync(ImportOrigin.Share, sources).ConfigureAwait(false);
+                await import.ReceiveAsync(ImportOrigin.Share, sources, settled: address => s_sharedFiles.Value.Receive([address])).ConfigureAwait(false);
+                s_sharedFiles.Value.Receive(addresses);
             }
             catch (Exception exception)
             {
@@ -551,6 +609,13 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnStop()
     {
+        // The system may open a new activity before it ends this one: the app stays in front then.
+        if (Current is not null && Current != this)
+        {
+            base.OnStop();
+            return;
+        }
+
         MainApplication.Services.GetRequiredService<PocketMusic.Core.Sources.Soulseek.SoulseekSession>().SetForeground(false);
         // Listening does not go on in the background.
         MainApplication.Services.GetService<PocketMusic.Android.Search.AndroidSpeechInput>()?.CancelAttempt();
@@ -562,10 +627,10 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnDestroy()
     {
         MainApplication.Services.GetRequiredService<Import.AndroidPhoneMusic>().Destroy(this);
+        ((AndroidCoverPicker)MainApplication.Services.GetRequiredService<PocketMusic.Library.IImagePicker>()).Destroy(this);
+        MainApplication.Services.GetRequiredService<AndroidCarAccess>().Destroy(this);
         if (Current == this)
         {
-            ((AndroidCoverPicker)MainApplication.Services.GetRequiredService<PocketMusic.Library.IImagePicker>()).Complete(null);
-            MainApplication.Services.GetRequiredService<AndroidCarAccess>().Complete(false);
             Current = null;
             MainApplication.Services.GetRequiredService<MediaControllerPlaybackService>().Disconnect();
         }

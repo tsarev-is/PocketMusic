@@ -4,8 +4,9 @@
              xmlns:ds="using:PocketMusic.DesignSystem.Controls"
              x:Class="PocketMusic.Views.RestoreView"
              x:DataType="vm:RestoreViewModel"
-             IsVisible="{Binding IsOpen}">
-    <Grid x:Name="Page" Background="{DynamicResource Bg.Base}">
+             IsVisible="{Binding IsOpen}"
+             Background="{DynamicResource Bg.Base}">
+    <Grid x:Name="Page">
         <ScrollViewer>
             <!-- Reading order equals the visual order: heading, snapshots, preview, warnings, progress or error, actions. -->
             <StackPanel Margin="{StaticResource Space.M}" Spacing="{StaticResource Space.12}">

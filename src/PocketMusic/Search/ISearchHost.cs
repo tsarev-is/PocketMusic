@@ -135,10 +135,13 @@ public interface ISearchHost
     /// <param name="size">
     /// Size in pixels.
     /// </param>
+    /// <param name="covers">
+    /// The hashes of the covers when they are known already.
+    /// </param>
     /// <returns>
     /// The image, or <see langword="null"/> when its tracks have no covers.
     /// </returns>
-    Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size) => Task.FromResult<Bitmap?>(null);
+    Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size, IReadOnlyList<string>? covers = null) => Task.FromResult<Bitmap?>(null);
 
     /// <summary>
     /// Shows a message in the snackbar.

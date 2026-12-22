@@ -39,6 +39,7 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
 
     public Core.Acquisition.Discography.DiscographyEdition? Edition { get; set; }
     public TaskCompletionSource? EditionGate { get; set; }
+    public Exception? EditionFailure { get; set; }
     public CancellationToken EditionToken { get; private set; }
 
     public Core.Metadata.Outbound.OutboundIntent? EditionIntent { get; private set; }
@@ -49,6 +50,8 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
         EditionIntent = Core.Metadata.Outbound.OutboundIntent.ArtistDiscography;
         if (EditionGate is { } gate)
             await gate.Task.WaitAsync(token);
+        if (EditionFailure is { } failure)
+            throw failure;
         return Edition;
     }
 
@@ -96,8 +99,11 @@ internal sealed class TestSearchHost(ShellHarness harness) : ISearchHost
 
     public List<long> PlaylistArtRequests { get; } = [];
 
-    public Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size)
+    public IReadOnlyList<string>? PlaylistArtCovers { get; private set; }
+
+    public Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size, IReadOnlyList<string>? covers = null)
     {
+        PlaylistArtCovers = covers;
         PlaylistArtRequests.Add(playlistId);
         return Task.FromResult(PlaylistArt(playlistId));
     }
@@ -183,9 +189,27 @@ internal sealed class ControlledSearch(LibraryDatabase database, ISearchIndexSta
 
     public bool Fail { get; set; }
 
-    public override async Task<SearchResults> QueryAsync(string text, SearchChip chip, CancellationToken cancellationToken = default, int offset = 0)
+    /// <summary>
+    /// Every request: where its list starts and how many rows it wants again.
+    /// </summary>
+    public List<(int Offset, int Count)> Calls { get; } = [];
+
+    /// <summary>
+    /// Holds the answer of one request (by its offset), after the rows were read.
+    /// </summary>
+    public Func<int, Task?>? Hold { get; set; }
+
+    public override async Task<SearchResults> QueryAsync(string text, SearchChip chip, CancellationToken cancellationToken = default, int offset = 0, int count = 0)
     {
-        var results = base.QueryAsync(text, chip, cancellationToken, offset);
+        Calls.Add((offset, count));
+        if (Hold?.Invoke(offset) is { } held)
+        {
+            var read = await base.QueryAsync(text, chip, cancellationToken, offset, count);
+            await held;
+            return read;
+        }
+
+        var results = base.QueryAsync(text, chip, cancellationToken, offset, count);
         if (Gate is { } gate)
         {
             await gate.Task;

@@ -63,6 +63,17 @@ public interface ITextFormatter
     string Number(decimal number);
 
     /// <summary>
+    /// A share in percent.
+    /// </summary>
+    /// <param name="percent">
+    /// The whole percents.
+    /// </param>
+    /// <returns>
+    /// «45%», «45 %».
+    /// </returns>
+    string Percent(int percent);
+
+    /// <summary>
     /// A size in decimal (SI) units.
     /// </summary>
     /// <param name="bytes">

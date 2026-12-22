@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
 
 namespace PocketMusic.ViewModels;
@@ -15,24 +16,17 @@ public sealed partial class ImportEntryViewModel
     private readonly IImportPicker _picker;
     private readonly FolderStepViewModel _folders;
     private readonly ILogger<ImportEntryViewModel> _logger;
+    private readonly SnackbarQueue? _messages;
 
-    public ImportEntryViewModel(ImportService import, IImportPicker picker, FolderStepViewModel folders, ILogger<ImportEntryViewModel> logger)
+    public ImportEntryViewModel(ImportService import, IImportPicker picker, FolderStepViewModel folders, ILogger<ImportEntryViewModel> logger,
+        SnackbarQueue? messages = null)
     {
+        _messages = messages;
         _import = import;
         _picker = picker;
         _folders = folders;
         _logger = logger;
     }
-
-    /// <summary>
-    /// Text of «Добавить файлы».
-    /// </summary>
-    public string AddFilesText => ImportTexts.AddFiles;
-
-    /// <summary>
-    /// Text of «Найти музыку на телефоне».
-    /// </summary>
-    public string FindMusicText => ImportTexts.FindMusic;
 
     [RelayCommand]
     private async Task AddFilesAsync()
@@ -53,6 +47,7 @@ public sealed partial class ImportEntryViewModel
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogError(exception, "The chosen files could not be taken.");
+            UiThread.Run(() => _messages?.Show(new(Resources.Strings.LibActionFailed)));
         }
     }
 

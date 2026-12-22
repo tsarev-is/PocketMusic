@@ -277,6 +277,32 @@ public sealed class AccountTransferViewTests
     }
 
     [AvaloniaTest]
+    public async Task ASharedArchiveThatWentWithItsWindowLeavesAPageThatOffersAnother()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var path = Zip(library, "shared.zip", ("YourLibrary.json", Fixture("spotify-albums.json")));
+        var target = new AccountTransferRef(File: new("shared.zip", path), SharedChoice: true);
+        var model = Model(Service(library));
+        model.Initialize(target);
+        var page = new AccountTransferView(model, target, new Navigator());
+        var first = new SheetHost { Page = page };
+        var window = DesignTestApp.Show(first);
+        first.Page = null;
+        window.Close();
+
+        var next = DesignTestApp.Show(new SheetHost { Page = page });
+        try
+        {
+            Assert.That(model.Choice, Is.Null);
+            Assert.That(FindRow(next, AccountTransferTexts.Spotify), Is.Not.Null);
+        }
+        finally
+        {
+            next.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task FailedRemovalPreviewSetsAnErrorMessage()
     {
         await using var library = await HistoryLibrary.Create();
@@ -285,6 +311,25 @@ public sealed class AccountTransferViewTests
         await library.Writer.ExecuteAsync(c => c.Execute("DROP TABLE transfer_entry"));
         Assert.That(await model.PreviewRemovalAsync("example"), Is.Null);
         Assert.That(model.Message, Is.EqualTo("Не удалось показать, что будет удалено"));
+    }
+
+    [AvaloniaTest]
+    public async Task TheButtonOfTheEmptyListIsInReachAtTheLargestFont()
+    {
+        await using var library = await HistoryLibrary.Create();
+        var model = new TransferredArtistsViewModel(Service(library), new ArtistFollows(library.Writer, TimeProvider.System), new TestLog().For<TransferredArtistsViewModel>());
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        var window = DesignTestApp.Show(new SheetHost { Page = new TransferredArtistsView(model, new Navigator(), messages) }, font: new DesignControlTests.Font(2));
+        window.Height = 320;
+        try
+        {
+            Assert.That(await WaitFor(() => TextPresent(window, "Пока пусто")), Is.True);
+            DesignTestApp.AssertReachable(window, FindButton(window, AccountTransferTexts.Transfer)!);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaTest]

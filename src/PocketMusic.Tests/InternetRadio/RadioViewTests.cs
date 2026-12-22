@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -290,6 +291,81 @@ public sealed class RadioViewTests
         var row = scene.Rows().Single();
         row.Surface.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ShellHarness.PumpUntil(() => scene.Playback.Calls.Contains("StartRadio(Моя станция)"));
+    }
+
+    [AvaloniaTest]
+    public async Task AtTheLargestFontInALowWindow_TheButtonsOfThePageWithoutStationsAreInReach()
+    {
+        await using (var off = await Scene.CreateAsync(consent: false, font: new DesignControlTests.Font(2)))
+        {
+            off.Window.Height = 360;
+            DesignTestApp.AssertReachable(off.Window, off.Get<Button>("RadioTurnOn"));
+        }
+
+        await using var scene = await Scene.CreateAsync(font: new DesignControlTests.Font(2));
+        scene.Window.Height = 360;
+        scene.Transport.Failing.Add("de1.api.radio-browser.info");
+        await scene.Model.SelectGenreAsync("jazz");
+        scene.Settle();
+        DesignTestApp.AssertReachable(scene.Window, scene.Get<Control>("RadioCatalogUnavailable").GetVisualDescendants().OfType<Button>()
+            .Single(b => AutomationProperties.GetName(b) == RadioTexts.Retry));
+
+        scene.Transport.Failing.Clear();
+        await scene.Model.SelectGenreAsync("jazz");
+        scene.Settle();
+        Assert.That(scene.Model.Results, Has.Count.EqualTo(4));
+        ScrollToTheEnd(scene);
+        DesignTestApp.AssertReachable(scene.Window, scene.Rows().Single(r => r.Name == "RadioStation." + scene.Model.Results[^1].Key));
+    }
+
+    [AvaloniaTest]
+    public async Task AtTheLargestFontInALowWindow_TheNoticeAndTheFavouriteUnderItAreBothInReach()
+    {
+        await using var scene = await Scene.CreateAsync(true, new DesignControlTests.Font(2), "/json/countries");
+        scene.Window.Height = 360;
+        await scene.Stations.AddFavoriteAsync(Favourite);
+        ShellHarness.PumpUntil(() => scene.Model.Favorites.Count == 1);
+        scene.Settle();
+
+        DesignTestApp.AssertReachable(scene.Window, scene.Get<Control>("RadioCatalogUnavailable").GetVisualDescendants().OfType<Button>()
+            .Single(b => AutomationProperties.GetName(b) == RadioTexts.Retry));
+        ScrollToTheEnd(scene);
+        DesignTestApp.AssertReachable(scene.Window, scene.Rows().Single());
+    }
+
+    [AvaloniaTest]
+    public async Task ALongListScrollsWithThePage_MakesOnlyTheRowsInView_AndShowsAFailedNextPageAtItsEnd()
+    {
+        await using var scene = await Scene.CreateAsync();
+        scene.Transport.SearchFixture = "stations-jazz-ru-page-raw.json";
+        await scene.Model.SelectGenreAsync("rock");
+        scene.Settle();
+        Assert.That(scene.Model.Results, Has.Count.EqualTo(45));
+        Assert.That(scene.Rows().Count, Is.InRange(1, 30));
+        Assert.That(scene.Transport.Requests.Count(r => r.AbsolutePath == "/json/stations/search"), Is.EqualTo(1), "the next page waits for the end of the list");
+
+        var last = "RadioStation." + scene.Model.Results[^1].Key;
+        scene.Transport.Failing.Add("de1.api.radio-browser.info");
+        ScrollToTheEnd(scene);
+        ShellHarness.PumpUntil(() => scene.Model.IsCatalogUnavailable);
+        scene.Settle();
+        Assert.That(scene.Rows().Count, Is.InRange(1, 30));
+        DesignTestApp.AssertReachable(scene.Window, scene.Rows().Single(r => r.Name == last));
+        var notice = scene.Get<Control>("RadioCatalogUnavailable");
+        DesignTestApp.AssertReachable(scene.Window, notice.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == RadioTexts.Retry));
+        Assert.That(notice.TranslatePoint(default, scene.Window)!.Value.Y,
+            Is.GreaterThan(scene.Rows().Single(r => r.Name == last).TranslatePoint(default, scene.Window)!.Value.Y));
+    }
+
+    // The height of the rows that were not made yet is a guess: the end moves while they are made.
+    private static void ScrollToTheEnd(Scene scene)
+    {
+        var page = scene.Get<ScrollViewer>("RadioPage");
+        for (var i = 0; i < 6; i++)
+        {
+            page.Offset = new Vector(0, page.Extent.Height);
+            scene.Settle();
+        }
     }
 
     [AvaloniaTest]

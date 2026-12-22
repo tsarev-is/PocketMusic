@@ -33,7 +33,7 @@ public sealed class EditionView : UserControl
     private readonly RowWatcher _watcher;
     private readonly KeptRowsList _list;
     private readonly SharedCovers _covers;
-    private readonly Control _error;
+    private readonly EmptyState _error;
     private bool _canResume;
 
     /// <summary>
@@ -61,7 +61,7 @@ public sealed class EditionView : UserControl
         _covers = new(_list, actions.Artwork);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _error = new ErrorState(EditionTexts.Failed, Strings.Editions_ReadFailed, "", new RelayCommand(model.Refresh)) { Name = "EditionFailed", IsVisible = false };
-        var page = (Panel)SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _list, _error } });
+        var page = (Panel)SettingsLayout.PageWithContent(model.Title, new Panel { Children = { _list, _error.InPage() } });
         Content = page;
         // A page opened before its edition is read may learn the number of its mix only then.
         var title = page.Children.OfType<RootHeader>().Single().Title;

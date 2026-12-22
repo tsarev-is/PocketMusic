@@ -101,7 +101,6 @@ public sealed class ShellView : UserControl, IShellSurface
         // The shell pads itself (InsetsHost): Avalonia reads this switch on the main view as well as on the top level, and
         // left on it pads the whole shell, so the backgrounds stop short of the bars and the safe area counts twice.
         TopLevel.SetAutoSafeAreaPadding(this, false);
-        Ui.Service<SheetPresenter>()?.Attach(_sheets);
 
         // On Android every text that is a control element becomes a stop of its own for TalkBack, and a touch on the title of the
         // mini player focuses the title, not the button. The button already speaks its text in its name: the texts inside it
@@ -275,8 +274,9 @@ public sealed class ShellView : UserControl, IShellSurface
         ActualThemeVariantChanged += OnBarsThemeChanged;
         ApplySystemBars();
         if ((Application.Current as App)?.Theme is { } theme) theme.AccentChanged += TintMiniPlayer;
-        (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Attach(_topLevel);
-        (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Attach(_topLevel);
+        Ui.Service<SheetPresenter>()?.Attach(_sheets);
+        (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Window.Attach(_topLevel);
+        (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Window.Attach(_topLevel);
         Connect();
     }
 
@@ -285,13 +285,13 @@ public sealed class ShellView : UserControl, IShellSurface
     {
         ActualThemeVariantChanged -= OnBarsThemeChanged;
         if ((Application.Current as App)?.Theme is { } theme) theme.AccentChanged -= TintMiniPlayer;
-        FollowPageColors(null);
         Disconnect();
+        Ui.Service<SheetPresenter>()?.Detach(_sheets);
         if (_topLevel is not null)
         {
             _topLevel.BackRequested -= OnBackRequested;
-            (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Attach(null);
-            (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Attach(null);
+            (Ui.Service<IImportPicker>() as AvaloniaImportPicker)?.Window.Detach(_topLevel);
+            (Ui.Service<PocketMusic.Imports.IHistoryFilePicker>() as AvaloniaHistoryFilePicker)?.Window.Detach(_topLevel);
             _insets.Attach(null);
             _topLevel = null;
         }
@@ -602,7 +602,11 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        // Android may open the next activity before it ends the last one: the shell of that one stops listening here, or both would
+        // answer the same change and take the pages from each other.
+        var previous = model.Surface as ShellView;
         model.Surface = this;
+        if (previous != this) previous?.Disconnect();
         model.PropertyChanged += OnModelChanged;
         model.ScrollToTopRequested += OnScrollToTopRequested;
         foreach (var tab in model.Tabs)
@@ -665,9 +669,18 @@ public sealed class ShellView : UserControl, IShellSurface
 
         _layerRequest++;
         FinishTransitions();
+        if (_colored is { } colored)
+        {
+            colored.PropertyChanged -= OnPagePropertyChanged;
+            _colored = null;
+        }
+
+        // The header of a page lives on in the next shell, which brings strips of its own.
+        (_statusSlot.Parent as Panel)?.Children.Remove(_statusSlot);
         if (ReferenceEquals(model.Surface, this))
         {
             model.Surface = null;
+            Ui.Ambient?.SetPage(null);
         }
 
         if (model.CarMode is { } car)
@@ -949,8 +962,11 @@ public sealed class ShellView : UserControl, IShellSurface
         if (e.Property == AmbientBackground.PageColorsProperty) FollowPageColors(_colored);
     }
 
+    // The theme is that of the window: taken out of it, the shell itself turns light for a moment, and the shell of an activity that goes
+    // would paint the clock black over the dark page of the next one.
     private void ApplySystemBars() =>
-        Ui.Service<HostAppearance>()?.ApplyBars(_model?.IsNowPlayingOpen == true || _fullScreen || ActualThemeVariant == ThemeVariant.Dark);
+        Ui.Service<HostAppearance>()?.ApplyBars(_model?.IsNowPlayingOpen == true || _fullScreen
+            || (_topLevel?.ActualThemeVariant ?? ActualThemeVariant) == ThemeVariant.Dark);
 
     private void ToggleNowPlaying()
     {
@@ -1019,6 +1035,7 @@ public sealed class ShellView : UserControl, IShellSurface
             _gateDownloads.IsVisible = !covered && gated && !under && model.SelectedTab.Id == TabId.Library;
         }
         Grid.SetRowSpan(_gate, model.AccessGate.Mode == AccessGateMode.FirstRun ? 3 : 1);
+        PadGate(_insets.SafeArea);
         _nowPlayingLayer.IsVisible = (model.IsNowPlayingOpen || moving) && !covered;
         _coverLayer.IsVisible = !covered;
         UpdateCarMode();
@@ -1042,6 +1059,12 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private void ApplyInsets()
     {
+        // The window of an activity that goes may still change; the pages follow the window of the next one by then.
+        if (_model?.Surface is { } shown && shown != this)
+        {
+            return;
+        }
+
         var safe = _insets.SafeArea;
 
         // The keyboard covers the mini player and the tab bar first; whatever it covers above them the tab content gives up.
@@ -1057,18 +1080,21 @@ public sealed class ShellView : UserControl, IShellSurface
         }
         _miniSlot.Margin = new Thickness(safe.Left, 0, safe.Right, 0);
         _tabBar.Padding = new Thickness(safe.Left, 0, safe.Right, safe.Bottom);
-        foreach (var overlay in new Control?[] { _safety, _folders })
+
+        // These pages keep their content off the bars themselves: their own background goes on below them, not a strip of the page beneath.
+        foreach (var overlay in (_safety?.Children.OfType<UserControl>() ?? []).Append(_folders))
         {
-            if (overlay is not null)
+            if (overlay is RestoreView restore)
             {
-                overlay.Margin = safe;
+                restore.SetInsets(safe, keyboard);
+            }
+            else if (overlay is not null)
+            {
+                overlay.Padding = safe;
             }
         }
 
-        if (_gate is not null)
-        {
-            _gate.Margin = _model?.AccessGate.Mode == AccessGateMode.FirstRun ? safe : new Thickness(safe.Left, safe.Top, safe.Right, 0);
-        }
+        PadGate(safe);
 
         foreach (var corner in new Control?[] { _gateSettings, _gateDownloads })
         {
@@ -1089,6 +1115,15 @@ public sealed class ShellView : UserControl, IShellSurface
         _rowSheets.SafeArea = safe;
         UpdateSnackbarSlot();
         BringFocusIntoView();
+    }
+
+    // On the first run the page takes the whole window; otherwise the tab bar below it covers the bottom inset.
+    private void PadGate(Thickness safe)
+    {
+        if (_gate is not null)
+        {
+            _gate.Padding = _model?.AccessGate.Mode == AccessGateMode.FirstRun ? safe : new Thickness(safe.Left, safe.Top, safe.Right, 0);
+        }
     }
 
     /// <summary>
@@ -1285,6 +1320,13 @@ public sealed class ShellView : UserControl, IShellSurface
                 return;
             }
 
+            // Another activity may have come meanwhile: the page belongs over its player.
+            if (_model.Surface != this)
+            {
+                (_model.Surface as ShellView)?.SyncLyrics();
+                return;
+            }
+
             ShowLyrics(lyrics);
 
             TransitionLyrics(true);
@@ -1292,6 +1334,7 @@ public sealed class ShellView : UserControl, IShellSurface
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(exception, "The lyrics page could not be opened.");
+            if (_model?.IsNowPlayingOpen == true) _model.Snackbars?.Show(new(Strings.LibActionFailed));
         }
     }
 
@@ -1429,6 +1472,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 catch (Exception exception) when (exception is not OutOfMemoryException)
                 {
                     Ui.Service<ILoggerFactory>()?.CreateLogger<ShellView>().LogWarning(exception, "The track info sheet could not be opened.");
+                    if (request == _layerRequest) _model?.Snackbars?.Show(new(Strings.LibActionFailed));
                 }
 
                 break;
@@ -1466,7 +1510,8 @@ public sealed class ShellView : UserControl, IShellSurface
                 return null;
             }, row.HasReason && nowPlaying.Recommendations is not null),
         };
-        var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions, .. more], _rowSheets, snackbars);
+        var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions, .. more], _rowSheets, snackbars, row.Placeholder,
+            art => Search.NetworkThumbnail.Bind(art, queue.Covers, row.Cover));
         sheet.Name = "QueueRowActions";
         var names = new Dictionary<string, string>
         {

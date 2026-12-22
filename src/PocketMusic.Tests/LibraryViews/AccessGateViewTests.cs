@@ -241,8 +241,7 @@ public sealed class AccessGateViewTests
         _status.Status = CollectionStatus.Ready;
         var gate = new AccessGateViewModel(_library.Storage, _status, _library.AppState, NullLogger<AccessGateViewModel>.Instance);
         WaitFor(gate.Initialization);
-        var overview = new LibraryOverviewViewModel(_library.Queries, _library.Events, _library.Progress, _library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
-        var root = new ShellView { DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_library.Progress, new SilentAnnouncer()), gate, overview) };
+        var root = new ShellView { DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_library.Progress, new SilentAnnouncer()), gate) };
         var window = new Window { Content = root, Width = 400, Height = 800 };
         window.Show();
         Dispatcher.UIThread.RunJobs();

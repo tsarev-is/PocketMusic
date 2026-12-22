@@ -319,6 +319,9 @@ public sealed class OnlineResultsBuilder
 /// The MBID.
 /// </param>
 /// <param name="Detail">
-/// The disambiguation the row shows: the type, the country and the years.
+/// The disambiguation the row shows after the type: the country, the years and the note.
 /// </param>
-public sealed record ArtistIdentityChoice(string Mbid, string Detail);
+/// <param name="Type">
+/// The type as MusicBrainz names it; the row shows it in the language of the interface.
+/// </param>
+public sealed record ArtistIdentityChoice(string Mbid, string Detail, string? Type = null);

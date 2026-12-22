@@ -26,7 +26,6 @@ public sealed class ScanStatusStripViewTests
     private ScanProgressReporter _progress = null!;
     private RecordingAnnouncer _announcer = null!;
     private TempLibrary _library = null!;
-    private LibraryOverviewViewModel _overview = null!;
     private ShellViewModel _shell = null!;
     private ShellView _root = null!;
     private Window _window = null!;
@@ -43,9 +42,7 @@ public sealed class ScanStatusStripViewTests
         Dispatcher.UIThread.RunJobs();
 
         // The synthetic scan drives the strip without starting a library refresh on scan completion.
-        _overview = new LibraryOverviewViewModel(_library.Queries, _library.Events, _library.Progress, _library.Thumbnails,
-            NullLogger<LibraryOverviewViewModel>.Instance);
-        _shell = ShellSupport.Model(new ScanStatusStripViewModel(_progress, _announcer), gate, _overview);
+        _shell = ShellSupport.Model(new ScanStatusStripViewModel(_progress, _announcer), gate);
         _root = new ShellView { DataContext = _shell };
         _window = DesignTestApp.Show(_root, width: 400);
         Dispatcher.UIThread.RunJobs();
@@ -58,7 +55,6 @@ public sealed class ScanStatusStripViewTests
         _shell.Dispose();
         _shell.AccessGate.Dispose();
         _shell.ScanStatus.Dispose();
-        _overview.Dispose();
         await _library.DisposeAsync();
     }
 

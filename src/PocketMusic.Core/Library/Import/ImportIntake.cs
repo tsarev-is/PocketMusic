@@ -95,10 +95,13 @@ public sealed class ImportIntake
     /// <param name="cancellationToken">
     /// Stops the copying; the items that were not copied stay <see cref="ImportItemState.Receiving"/> and fail at the next start.
     /// </param>
+    /// <param name="settled">
+    /// Told the address of a file as soon as it is staged, or as its failure is recorded.
+    /// </param>
     /// <returns>
     /// The batch and its items; the items that were received are <see cref="ImportItemState.Staged"/>.
     /// </returns>
-    public async Task<IntakeResult> ReceiveAsync(ImportOrigin origin, IReadOnlyList<ImportSource> sources, CancellationToken cancellationToken = default)
+    public async Task<IntakeResult> ReceiveAsync(ImportOrigin origin, IReadOnlyList<ImportSource> sources, CancellationToken cancellationToken = default, Action<string>? settled = null)
     {
         if (sources.Count == 0)
         {
@@ -112,6 +115,7 @@ public sealed class ImportIntake
         {
             cancellationToken.ThrowIfCancellationRequested();
             await ReceiveOneAsync(batchId, itemIds[i], sources[i], cancellationToken).ConfigureAwait(false);
+            settled?.Invoke(sources[i].Reference);
         }
 
         return new IntakeResult(batchId, itemIds);

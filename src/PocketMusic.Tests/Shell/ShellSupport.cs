@@ -12,16 +12,13 @@ namespace PocketMusic.Tests.Shell;
 internal static class ShellSupport
 {
     /// <summary>
-    /// Creates the shell view model with the overview of the collection as the root of «Библиотека».
+    /// Creates the shell view model. Its tabs are empty: these tests look at what lies around them.
     /// </summary>
     /// <param name="scanStatus">
     /// The scan strip.
     /// </param>
     /// <param name="gate">
     /// The access screen.
-    /// </param>
-    /// <param name="overview">
-    /// The overview of the collection.
     /// </param>
     /// <param name="safety">
     /// The data safety screens.
@@ -56,7 +53,6 @@ internal static class ShellSupport
     public static ShellViewModel Model(
         ScanStatusStripViewModel scanStatus,
         AccessGateViewModel gate,
-        LibraryOverviewViewModel overview,
         SafetyOverlaysViewModel? safety = null,
         ImportStatusStripViewModel? importStatus = null,
         FolderStepViewModel? folderStep = null,
@@ -67,7 +63,7 @@ internal static class ShellSupport
         IAppLifecycle? lifecycle = null,
         bool firstRunDone = true)
     {
-        var roots = ShellRoots.Register(new TabRootRegistry(), null, new LibraryRootViewModel(overview, importEntry));
+        var roots = ShellRoots.Register(new TabRootRegistry(), null);
         // These shells test the screens, not where the first run ends: it is over unless the test says otherwise.
         var settings = new MemorySettings();
         if (firstRunDone)

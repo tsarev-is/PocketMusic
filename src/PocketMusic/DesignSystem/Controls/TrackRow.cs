@@ -216,7 +216,8 @@ public sealed class TrackRow : TemplatedControl
             if (suppressClick) { suppressClick = false; return; }
             if (Model.UnavailableReason != null) MenuRequested?.Invoke(); else PlayRequested?.Invoke();
         };
-        number.Width = 32;
+        // Three digits at a large font are wider than the usual place.
+        number.MinWidth = 32;
         number.TextAlignment = TextAlignment.Center;
         title.FontWeight = FontWeight.Medium;
         time.Margin = new Thickness(8, 0);
@@ -498,14 +499,14 @@ public sealed class TrackRow : TemplatedControl
         ShowState();
     }
 
-    // The sign takes the place of the number, or lies over the cover on a shade that keeps it readable.
+    // The sign stands in the place of the number, or lies over the cover on a shade that keeps it readable.
     private void ShowState()
     {
         var overCover = artwork.IsVisible;
         bool active = State != TrackState.Idle;
-        number.IsVisible = !overCover && !active;
+        number.IsVisible = !overCover;
         sign.IsVisible = active;
-        sign.Width = overCover ? artwork.Width : number.Width;
+        sign.Width = overCover ? artwork.Width : double.NaN;
         sign.Height = overCover ? artwork.Height : double.NaN;
         sign.Background = overCover ? CoverShade : null;
         equalizer.OverCover = overCover;
@@ -526,6 +527,8 @@ public sealed class TrackRow : TemplatedControl
         Opacity = pale && !brightAction ? .5 : 1;
         foreach (var visual in new Control[] { title, subtitle, badges, timing, number, sign, artwork })
             visual.Opacity = pale && brightAction ? .5 : 1;
+        // Under the sign the number keeps its place, so the title does not move when the track starts.
+        if (State != TrackState.Idle) number.Opacity = 0;
     }
 
     private static readonly IBrush CoverShade = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)).ToImmutable();

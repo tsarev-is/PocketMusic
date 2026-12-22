@@ -32,6 +32,9 @@ public sealed class SnackbarQueue(TimeProvider clock, IAccessibilityTimeouts tim
         {
             if (current != null && message.Operation == null)
             {
+                // The same words again (a button that fails, pressed several times) would stand in line behind themselves.
+                if (message.Action == null && (waiting.Last?.Value ?? current) is { Operation: null, Action: null } last && last.Text == message.Text)
+                    return;
                 waiting.AddLast(message);
                 return;
             }

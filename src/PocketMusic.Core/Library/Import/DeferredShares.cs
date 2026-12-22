@@ -30,7 +30,7 @@ public sealed class DeferredShares(IAppDirectories directories, IImportStreams s
     /// Copies each shared stream into private storage before the sending activity returns. A source that cannot be read does not stop the
     /// others: they are only readable now. Its error is thrown at the end.
     /// </summary>
-    public async Task SaveAsync(IReadOnlyList<ImportSource> sources, CancellationToken token)
+    public async Task SaveAsync(IReadOnlyList<ImportSource> sources, CancellationToken token, Action<string>? settled = null)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -59,6 +59,7 @@ public sealed class DeferredShares(IAppDirectories directories, IImportStreams s
                     failure ??= exception;
                     continue;
                 }
+                settled?.Invoke(source.Reference);
                 Changed?.Invoke(this, EventArgs.Empty);
             }
             if (failure is not null) ExceptionDispatchInfo.Throw(failure);

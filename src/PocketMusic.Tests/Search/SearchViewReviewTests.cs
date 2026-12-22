@@ -207,6 +207,239 @@ public sealed class SearchViewReviewTests
     // Обновление
 
     [AvaloniaTest]
+    public async Task AChangeOfTheLibrary_KeepsThePagesTheOwnerScrolledThrough()
+    {
+        await using var h = new Disposer(LongList(260));
+        var rig = h.Rig;
+        Show(rig, "paged");
+        await rig.Model.SelectChipAsync(SearchChip.Tracks);
+        await rig.Model.LoadMoreAsync();
+        var before = rig.Model.Results!;
+        Assert.That(before.Tracks, Has.Count.EqualTo(200));
+
+        rig.Host.RaiseLibraryChanged();
+        rig.Harness.Playback.Clock.Advance(TimeSpan.FromMilliseconds(400));
+        Await(rig, () => !ReferenceEquals(rig.Model.Results, before));
+
+        Assert.That(rig.Model.Results!.Tracks.Select(t => t.Id), Is.EqualTo(before.Tracks.Select(t => t.Id)));
+        Assert.That(SearchViewModel.HasMore(rig.Model.Results), Is.True);
+        await rig.Model.LoadMoreAsync();
+        Assert.That(rig.Model.Results!.Tracks.Select(t => t.Id).Distinct().Count(), Is.EqualTo(260));
+    }
+
+    [AvaloniaTest]
+    public async Task AnIndexBuiltAgain_GivesBackThePagesOfTheSameQuery()
+    {
+        await using var h = new Disposer(LongList(260));
+        var rig = h.Rig;
+        Show(rig, "paged");
+        await rig.Model.SelectChipAsync(SearchChip.Tracks);
+        await rig.Model.LoadMoreAsync();
+        await rig.Model.LoadMoreAsync();
+        Assert.That(rig.Model.Results!.Tracks, Has.Count.EqualTo(260));
+
+        Task Mark(string state) => rig.Harness.Library.Writer.ExecuteAsync(c => PocketMusic.Core.Search.Index.SearchIndexWriter.SetMeta(c, "build_state", state));
+        async Task Refresh(string state)
+        {
+            await Mark(state);
+            var before = rig.Model.Results;
+            rig.Host.RaiseLibraryChanged();
+            rig.Harness.Playback.Clock.Advance(TimeSpan.FromMilliseconds(400));
+            Await(rig, () => !ReferenceEquals(rig.Model.Results, before));
+        }
+
+        await Refresh("stale");
+        Assert.That((rig.Model.Results!.IndexBuilding, rig.Model.Results.Tracks.Count), Is.EqualTo((true, 0)));
+        await Refresh("stale");
+        await Refresh("ready");
+        Assert.That(rig.Model.Results!.Tracks, Has.Count.EqualTo(260));
+
+        await Refresh("stale");
+        await rig.Model.SetQueryAsync("", SearchInput.Pasted);
+        await Mark("ready");
+        await rig.Model.SetQueryAsync("paged", SearchInput.Pasted);
+        Await(rig, () => rig.Model.Results is { Tracks.Count: > 0 });
+        Assert.That(rig.Model.Results!.Tracks, Has.Count.EqualTo(100), "a query typed again starts from its first page");
+    }
+
+    [AvaloniaTest]
+    public async Task TheNextPageAndARefreshAtTheSameTime_LeaveTheLongerList([Values] bool pageFirst)
+    {
+        await using var h = new Disposer(LongList(260));
+        var rig = h.Rig;
+        Show(rig, "paged");
+        await rig.Model.SelectChipAsync(SearchChip.Tracks);
+        TaskCompletionSource refresh = new(TaskCreationOptions.RunContinuationsAsynchronously), next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Search.Calls.Clear();
+        rig.Search.Hold = offset => offset == 0 ? refresh.Task : next.Task;
+
+        rig.Host.RaiseLibraryChanged();
+        rig.Harness.Playback.Clock.Advance(TimeSpan.FromMilliseconds(400));
+        Await(rig, () => rig.Search.Calls.Count == 1);
+        var more = rig.Model.LoadMoreAsync();
+        Assert.That(rig.Search.Calls, Is.EqualTo(new[] { (0, 100), (100, 0) }));
+
+        (pageFirst ? next : refresh).SetResult();
+        Await(rig, () => rig.Model.Results!.Tracks.Count == 200);
+        var shown = rig.Model.Results;
+        (pageFirst ? refresh : next).SetResult();
+        ShellHarness.PumpUntil(() => more.IsCompleted);
+        if (pageFirst)
+            Await(rig, () => !ReferenceEquals(rig.Model.Results, shown));
+        rig.Harness.Pump();
+
+        Assert.That(rig.Model.Results!.Tracks.Select(t => t.Id).Distinct().Count(), Is.EqualTo(200));
+        Assert.That(rig.Model.Results.Tracks, Has.Count.EqualTo(200));
+        rig.Search.Hold = null;
+        await rig.Model.LoadMoreAsync();
+        Assert.That(rig.Model.Results.Tracks.Select(t => t.Id).Distinct().Count(), Is.EqualTo(260));
+    }
+
+    [AvaloniaTest]
+    public async Task ChangesOfTheLibraryDuringARefresh_WaitForItsEnd()
+    {
+        await using var h = new Disposer(LongList(260));
+        var rig = h.Rig;
+        Show(rig, "paged");
+        await rig.Model.SelectChipAsync(SearchChip.Tracks);
+        var refresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Search.Calls.Clear();
+        rig.Search.Hold = _ => refresh.Task;
+        for (var i = 0; i < 4; i++)
+        {
+            rig.Host.RaiseLibraryChanged();
+            rig.Harness.Playback.Clock.Advance(TimeSpan.FromMilliseconds(400));
+            Await(rig, () => rig.Search.Calls.Count > 0);
+            ShellHarness.Wait(TimeSpan.FromMilliseconds(30));
+        }
+
+        Assert.That(rig.Search.Calls, Has.Count.EqualTo(1), "one reading of the list at a time");
+        var before = rig.Model.Results;
+        refresh.SetResult();
+        Await(rig, () => !ReferenceEquals(rig.Model.Results, before));
+        ShellHarness.RunUntil(() =>
+        {
+            rig.Harness.Playback.Clock.Advance(TimeSpan.FromMilliseconds(400));
+            return rig.Search.Calls.Count == 2;
+        });
+        Assert.That(rig.Search.Calls, Has.Count.EqualTo(2), "what changed meanwhile is read once more");
+    }
+
+    [AvaloniaTest]
+    public async Task AGenreThatGrowsUnderAPress_LeavesThePressedRecentQueryInItsPlace()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        await rig.History.RecordQueryAsync("radiohead");
+        await rig.Model.RefreshAsync();
+        Await(rig, () => HasText(rig, "radiohead") && Find<Control>(rig, c => c.Name == "GenreTiles") is not null);
+        var genres = rig.Model.Genres;
+        var tiles = Find<Control>(rig, c => c.Name == "GenreTiles");
+        var point = rig.Harness.BoundsInWindow(Find<TextBlock>(rig, t => t.Text == "radiohead")!).Center;
+
+        rig.Harness.Window.MouseDown(point, MouseButton.Left);
+        await rig.Harness.Library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c,
+            "INSERT OR IGNORE INTO track_genre(track_id, genre) SELECT id, @g FROM track", ("@g", genres[^1].Name)));
+        await rig.Model.RefreshAsync();
+        Await(rig, () => !ReferenceEquals(rig.Model.Genres, genres) && !ReferenceEquals(Find<Control>(rig, c => c.Name == "GenreTiles"), tiles));
+        rig.Harness.Window.MouseUp(point, MouseButton.Left);
+
+        Await(rig, () => rig.Model.Query == "radiohead");
+    }
+
+    [AvaloniaTest]
+    public async Task ARecentPlaylistWhoseTracksChanged_IsDrawnAnew()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        var library = rig.Harness.Library;
+        var playlists = new PlaylistService(library.Writer, library.Time);
+        var id = await Task.Run(() => playlists.CreateAsync("Вечер"));
+        await rig.History.RecordObjectAsync(SearchKind.Playlist, id);
+        await rig.Model.RefreshAsync();
+        Await(rig, () => rig.Host.PlaylistArtRequests.Count == 1);
+
+        await library.Writer.ExecuteAsync(c =>
+        {
+            PocketMusic.Core.Library.Data.Sql.Execute(c, "INSERT INTO artwork(id, sha256, source_kind, source_path, mime) VALUES (9200, 'mosaic', 'embedded', '', 'image/jpeg')");
+            PocketMusic.Core.Library.Data.Sql.Execute(c, "UPDATE release SET artwork_id = 9200");
+            PocketMusic.Core.Library.Data.Sql.Execute(c, "INSERT INTO playlist_item(playlist_id, track_id, pos) SELECT @p, min(id), 1 FROM track WHERE release_id IS NOT NULL", ("@p", id));
+        });
+        await rig.Model.RefreshAsync();
+
+        Await(rig, () => rig.Host.PlaylistArtRequests.Count == 2);
+        Assert.That(rig.Host.PlaylistArtCovers, Is.EqualTo(new[] { "mosaic" }), "what was read for the row is not read again for its picture");
+    }
+
+    [AvaloniaTest]
+    public async Task ALibraryChangeThatLeavesTheRecentListsAlone_KeepsTheirRowsUnderTheFinger()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        await rig.History.RecordQueryAsync("radiohead");
+        await rig.Model.RefreshAsync();
+        Await(rig, () => HasText(rig, "radiohead") && Find<Control>(rig, c => c.Name == "GenreTiles") is not null);
+        var genres = Find<Control>(rig, c => c.Name == "GenreTiles");
+        var queries = Find<Control>(rig, c => c.Name == "RecentQueries");
+
+        await rig.Model.RefreshAsync();
+        rig.Harness.Pump();
+
+        Assert.That(Find<Control>(rig, c => c.Name == "GenreTiles"), Is.SameAs(genres));
+        Assert.That(Find<Control>(rig, c => c.Name == "RecentQueries"), Is.SameAs(queries));
+        await rig.History.RecordQueryAsync("muse");
+        Await(rig, () => HasText(rig, "muse"));
+    }
+
+    [AvaloniaTest]
+    public async Task TheOwnCoverOfAPlaylist_IsReadAtTheSizeOfTheRow_AndADamagedOneSaysNothing()
+    {
+        await using var h = new Disposer(SearchRig.Start(arrange: lib =>
+        {
+            var wide = Path.Combine(lib.Root, "wide.png");
+            using (var picture = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(1600, 1600)))
+                picture.Save(wide, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            var damaged = Path.Combine(lib.Root, "damaged.png");
+            File.WriteAllText(damaged, "not a picture");
+            var playlists = new PlaylistService(lib.Writer, lib.Time);
+            Task.Run(async () =>
+            {
+                var first = await playlists.CreateAsync("Обложка один");
+                var second = await playlists.CreateAsync("Обложка два");
+                await lib.Writer.ExecuteAsync(c =>
+                {
+                    PocketMusic.Core.Library.Data.Sql.Execute(c, "UPDATE playlist SET cover_path = @p WHERE id = @i", ("@p", damaged), ("@i", first));
+                    PocketMusic.Core.Library.Data.Sql.Execute(c, "UPDATE playlist SET cover_path = @p WHERE id = @i", ("@p", wide), ("@i", second));
+                });
+            }).GetAwaiter().GetResult();
+        }));
+        var rig = h.Rig;
+        Show(rig, "обложка");
+        Assert.That(rig.Model.Results!.Playlists.Count(p => p.CoverPath is not null), Is.EqualTo(2));
+
+        // Both pictures have been read before anything is said about them: the damaged one may be the later.
+        Await(rig, () => rig.View.PicturesLoading == 0 && All<Artwork>(rig).Any(a => a.Source is Avalonia.Media.Imaging.Bitmap));
+        Artwork Of(string title) => All<TextBlock>(rig).First(t => t.Text == title).GetVisualAncestors()
+            .Select(a => a.GetVisualDescendants().OfType<Artwork>().FirstOrDefault()).First(a => a is not null)!;
+        Assert.That(((Avalonia.Media.Imaging.Bitmap)Of("Обложка два").Source!).PixelSize.Width, Is.LessThan(800));
+        Assert.That(Of("Обложка один").Source, Is.Null, "the placeholder stays");
+        Assert.That(rig.Host.Messages, Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public async Task ARecentPlaylistWithACommaInItsName_IsReadInFull()
+    {
+        await using var h = new Disposer(SearchRig.Start());
+        var rig = h.Rig;
+        var playlists = new PlaylistService(rig.Harness.Library.Writer, rig.Harness.Library.Time);
+        var id = await Task.Run(() => playlists.CreateAsync("Зима, вечер"));
+        await rig.History.RecordObjectAsync(SearchKind.Playlist, id);
+        await rig.Model.RefreshAsync();
+
+        Await(rig, () => Find<Button>(rig, b => AutomationProperties.GetName(b) == "Плейлист Зима, вечер") is not null);
+    }
+
+    [AvaloniaTest]
     public async Task HiddenTrack_LeavesTheShownResultsAndAnOpenedPlaylistLeavesTheRecentList()
     {
         await using var h = new Disposer(SearchRig.Start());

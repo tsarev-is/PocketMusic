@@ -544,7 +544,7 @@ public sealed class LyricsView : Grid
         };
     }
 
-    private Control State(string name, string title, string text, string? action = null, Action? run = null, bool enabled = true)
+    private ScrollViewer State(string name, string title, string text, string? action = null, Action? run = null, bool enabled = true)
     {
         var state = new EmptyState(Icons.Lyrics, title, text, action, run is null ? null : new RelayCommand(run, () => enabled && _model.CanFind || name == "LyricsDisabled"))
         {
@@ -573,7 +573,7 @@ public sealed class LyricsView : Grid
             }
         }
 
-        return state;
+        return state.InPage();
     }
 
     /// <summary>

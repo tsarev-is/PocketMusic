@@ -138,6 +138,11 @@ public static class SearchTuning
     public const int LyricsRankedLines = 1000;
 
     /// <summary>
+    /// The fewest tracks whose visibility is looked up at once for a common word in the lyrics.
+    /// </summary>
+    public const int LyricsSmallBatch = 10;
+
+    /// <summary>
     /// Objects of one type loaded at a time under a chip; the list goes on page by page.
     /// </summary>
     public const int ChipPage = 100;

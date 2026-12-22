@@ -99,7 +99,7 @@ internal sealed class EqualizerPanel : StackPanel
         _shared.Name = "EqualizerShared";
         _shared.Description = EqualizerTexts.SharedHint;
 
-        _segmentPanel = new AdaptiveGridPanel { Name = "EqualizerSegments" };
+        _segmentPanel = new AdaptiveGridPanel { Name = "EqualizerSegments", ColumnSpacing = 8, RowSpacing = 8 };
         AutomationProperties.SetName(_segmentPanel, EqualizerTexts.Outputs);
         foreach (var profile in Enum.GetValues<EqualizerProfile>())
         {

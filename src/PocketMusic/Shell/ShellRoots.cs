@@ -3,12 +3,12 @@ using PocketMusic.Home;
 namespace PocketMusic.Shell;
 
 /// <summary>
-/// The roots the app has today: «Главная» and the overview of «Библиотека». «Поиск» keeps its title until the local search.
+/// The roots registered from the start: «Главная». «Библиотека» and «Поиск» register their own.
 /// </summary>
 public static class ShellRoots
 {
     /// <summary>
-    /// Registers the roots.
+    /// Registers the root of «Главная».
     /// </summary>
     /// <param name="roots">
     /// The registry.
@@ -16,22 +16,14 @@ public static class ShellRoots
     /// <param name="home">
     /// The root of «Главная».
     /// </param>
-    /// <param name="library">
-    /// The root of «Библиотека».
-    /// </param>
     /// <returns>
     /// The registry.
     /// </returns>
-    public static TabRootRegistry Register(TabRootRegistry roots, HomeViewModel? home, LibraryRootViewModel? library)
+    public static TabRootRegistry Register(TabRootRegistry roots, HomeViewModel? home)
     {
         if (home is not null)
         {
             roots.Register(TabId.Home, () => new ShellPage(home, model => new HomeView((HomeViewModel)model)));
-        }
-
-        if (library is not null)
-        {
-            roots.Register(TabId.Library, () => new ShellPage(library, model => new LibraryRootView((LibraryRootViewModel)model)));
         }
 
         return roots;

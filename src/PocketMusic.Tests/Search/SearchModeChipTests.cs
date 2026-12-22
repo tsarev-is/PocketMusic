@@ -1,4 +1,6 @@
 using Avalonia.Headless.NUnit;
+using Avalonia.VisualTree;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Online;
@@ -10,6 +12,34 @@ namespace PocketMusic.Tests.Search;
 
 public sealed class SearchModeChipTests
 {
+    [AvaloniaTest]
+    public async Task TheNetworkModeOffersOnlyTheChipsThatFilterItsResults()
+    {
+        var source = new FakeSource { Results = _ => [Raws.Album("MPREb_okcomputer", "OK Computer", "Radiohead")] };
+        var settings = new MemorySettings();
+        settings.Set(SearchViewModel.ModeKey, nameof(SearchMode.FindAndDownload));
+        var rig = SearchRig.Start(golden: false, online: lib => OnlineRig.Create(lib, [source], new FakeNetwork { IsConnected = true }), settings: settings,
+            session: lib =>
+            {
+                // A session an earlier version saved under a chip that changes nothing here.
+                var store = new SearchSessionStore(lib.Writer, lib.Time);
+                Task.Run(() => store.SaveAsync(new SearchSession("radiohead", nameof(SearchChip.Lyrics), 0, null))).GetAwaiter().GetResult();
+                return store;
+            });
+        await using var harness = rig.Harness;
+        ShellHarness.PumpUntil(() => rig.Model.Query == "radiohead");
+        Assert.That(rig.Model.Chip, Is.EqualTo(SearchChip.All));
+        await rig.Model.SubmitAsync();
+        harness.Pump();
+        string[] Shown() => [.. rig.View.GetVisualDescendants().OfType<Chip>().Where(c => c.IsEffectivelyVisible && c.Name?.StartsWith("Chip", StringComparison.Ordinal) == true)
+            .Select(c => c.Name!)];
+        Assert.That(Shown(), Is.EqualTo(new[] { "ChipAll", "ChipArtists", "ChipAlbums", "ChipTracks" }));
+
+        await rig.Model.SelectModeAsync(SearchMode.Collection);
+        harness.Pump();
+        Assert.That(Shown(), Does.Contain("ChipLyrics").And.Contain("ChipPlaylists"));
+    }
+
     [AvaloniaTest]
     public async Task EachModeKeepsItsOwnChipAndOnlyTheOnlineChipSurvivesRestart()
     {

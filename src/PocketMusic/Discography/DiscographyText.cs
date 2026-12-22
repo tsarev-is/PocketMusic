@@ -41,7 +41,7 @@ internal static class DiscographyText
     internal static (string Text, bool Owned) Mark(DiscographyRow row) => row.Job switch
     {
         { State: DownloadState.Downloading } job => job.Discography is { EstimatedBytes: > 0 } plan
-            ? ($"{Math.Clamp(job.BytesDone * 100.0 / plan.EstimatedBytes, 0, 99):0} %", false) : (Strings.Discography_Downloading, false),
+            ? (TextFormat.Percent((int)Math.Clamp(job.BytesDone * 100.0 / plan.EstimatedBytes, 0, 99)), false) : (Strings.Discography_Downloading, false),
         { State: DownloadState.WaitingForUser, Reason: DownloadReason.ChoiceRequired } => (Strings.Discography_ChoiceRequired, false),
         { State: DownloadState.Queued or DownloadState.WaitingForNetwork } => (Strings.Discography_Queued, false),
         { State: DownloadState.Paused } => (Strings.Discography_Paused, false),

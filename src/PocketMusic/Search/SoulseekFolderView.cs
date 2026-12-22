@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.Soulseek;
@@ -82,6 +83,19 @@ internal sealed class SoulseekFolderView : UserControl
             lifetime = null;
         };
 
+        async Task DownloadAsync(SoulseekFile file)
+        {
+            try
+            {
+                await model.DownloadAsync(file);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Ui.Service<ILoggerFactory>()?.CreateLogger<SoulseekFolderView>().LogWarning(exception, "The file could not be put into the queue.");
+                Ui.Service<SnackbarQueue>()?.Show(new(Strings.LibActionFailed));
+            }
+        }
+
         void RenderChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => Render();
 
         void Render()
@@ -111,7 +125,7 @@ internal sealed class SoulseekFolderView : UserControl
 
                         var parsed = SoulseekPaths.Parse(file);
                         var title = parsed.Number is { } number ? $"{number}. {parsed.Title}" : parsed.Title;
-                        body.Children.Add(new SettingsRow(title, activate: () => _ = model.DownloadAsync(file))
+                        body.Children.Add(new SettingsRow(title, activate: () => _ = DownloadAsync(file))
                         {
                             Description = TextFormat.JoinParts(parsed.Quality, TextFormat.Size(file.Size)),
                             Value = Strings.Soulseek_Download,

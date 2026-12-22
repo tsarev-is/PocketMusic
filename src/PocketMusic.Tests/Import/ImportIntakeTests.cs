@@ -42,6 +42,30 @@ public sealed class ImportIntakeTests
     }
 
     [Test]
+    public async Task Receive_TellsOfEachFileAsSoonAsItIsSettled()
+    {
+        var good = _fx.Source("a.mp3", _fx.Mp3("Звезда"));
+        var broken = _fx.Source("b.mp3", _fx.Mp3("Кукушка"));
+        var other = _fx.Source("c.mp3", _fx.Mp3("Печаль"));
+        _fx.Streams.Failing.Add(broken.Reference);
+        _fx.Library.Storage.HasCollectionAccess = false;
+        var told = new List<string>();
+        var states = new List<ImportItemState[]>();
+
+        await _fx.Service.ReceiveAsync(ImportOrigin.Share, [good, broken, other], settled: address =>
+        {
+            told.Add(address);
+            states.Add(_fx.Library.Read(c => PocketMusic.Core.Library.Data.Sql.Query(c, "SELECT state FROM import_item ORDER BY id", r => r.GetString(0)))
+                .Select(state => Enum.Parse<ImportItemState>(state.Replace("_", ""), ignoreCase: true)).ToArray());
+        });
+        await _fx.Service.WaitIdleAsync();
+
+        Assert.That(told, Is.EqualTo(new[] { good.Reference, broken.Reference, other.Reference }));
+        Assert.That(states[0], Is.EqualTo(new[] { ImportItemState.Staged, ImportItemState.Receiving, ImportItemState.Receiving }), "not at the end of the batch");
+        Assert.That(states[1], Is.EqualTo(new[] { ImportItemState.Staged, ImportItemState.Failed, ImportItemState.Receiving }));
+    }
+
+    [Test]
     public async Task Receive_ComputesTheHashOfTheBytesItWrote()
     {
         var bytes = _fx.Mp3("Звезда");

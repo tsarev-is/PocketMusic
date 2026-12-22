@@ -9,6 +9,7 @@ using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Online;
 using PocketMusic.Core.Sources;
+using PocketMusic.Core.Text;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Downloads;
@@ -49,7 +50,7 @@ internal sealed partial class DiscographyAlbumView
         row.Tag = state;
         var status = owned ? null : closed ? Restriction(edition, track) : job switch
         {
-            _ when percent.HasValue => Loc.Format(Strings.Discography_DownloadingPercent, percent),
+            _ when percent is { } done => Loc.Format(Strings.Discography_DownloadingPercent, TextFormat.Percent(done)),
             { Reason: DownloadReason.NoMatchingCopy } => DiscographyText.NoSource,
             null or { State: DownloadState.Cancelled or DownloadState.Imported } => null,
             _ => DownloadTexts.Status(job),

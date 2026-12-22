@@ -492,18 +492,34 @@ public sealed class OnlineRowViewTests
         {
             SQLitePCL.raw.sqlite3_trace(reader.Handle, (object _, string sql) =>
             {
-                if (sql.Contains("FROM download_job", StringComparison.OrdinalIgnoreCase)) reads.Enqueue(sql);
+                // Only reads of known jobs, as the search asks: «Загрузки» lists the jobs too, on a timer of its own.
+                if (sql.Contains("FROM download_job WHERE id ", StringComparison.OrdinalIgnoreCase)) reads.Enqueue(sql);
             }, null);
         }
+        Settle();
         await downloads.Store.ApplyAsync(one, DownloadTrigger.AlreadyImported, update: j => j with { TrackId = 4242 });
         scene.Until(() => scene.Actions.StateOf(first).Phase == NetworkPhase.Done);
         Assert.That(reads, Has.Count.EqualTo(1));
         Assert.That(scene.Actions.JobOf(first), Is.Null);
-        reads.Clear();
+        Settle();
         await downloads.Store.ApplyAsync(two, DownloadTrigger.WaitForUser, DownloadReason.LowSpace);
         scene.Until(() => scene.Actions.StateOf(second).Phase == NetworkPhase.Blocked);
         Assert.That(reads, Has.Count.EqualTo(1));
         Assert.That(scene.Actions.StateOf(first).TrackId, Is.EqualTo(4242));
+
+        // The refresh a change before asked for may still run: it is not one of the reads that are counted.
+        void Settle()
+        {
+            int before;
+            do
+            {
+                before = reads.Count;
+                var quiet = System.Diagnostics.Stopwatch.StartNew();
+                scene.Until(() => quiet.ElapsedMilliseconds > 150);
+            }
+            while (reads.Count != before);
+            reads.Clear();
+        }
     }
 
     [AvaloniaTest]

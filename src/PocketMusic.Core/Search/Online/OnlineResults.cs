@@ -169,9 +169,21 @@ public sealed record ArtistCard(RawResult Raw, OwnedMark Owned)
     public string? Mbid { get; init; }
 
     /// <summary>
-    /// The disambiguation of the row («группа, Великобритания, 1985»), when the name has several artists in MusicBrainz.
+    /// The country, the years and the note of the row («GB, 1985»), when the name has several artists in MusicBrainz.
     /// </summary>
     public string? Detail { get; init; }
+
+    /// <summary>
+    /// The type of that artist as MusicBrainz names it. The results stay on the screen and in the session when the language changes, so the
+    /// word for it is chosen by <see cref="Note"/> when the row is shown.
+    /// </summary>
+    public string? ArtistType { get; init; }
+
+    /// <summary>
+    /// The disambiguation of the row in the language of the interface: «группа, GB, 1985».
+    /// </summary>
+    [JsonIgnore]
+    public string Note => string.Join(", ", new[] { CachedRecordingIdentity.TypeName(ArtistType), Detail ?? "" }.Where(p => p.Length > 0));
 
     /// <summary>
     /// The fallback selected when the card first appears, saved with the search results.
@@ -332,6 +344,25 @@ public sealed record OnlineResults(
     public OnlineResults Settled() => this with
     {
         Sources = Sources.Select(s => s.Status == SourceStatus.Searching ? s with { Status = SourceStatus.Done } : s).ToList(),
+    };
+
+    /// <summary>
+    /// Whether the search itself broke off in the app before every source had answered. No source is to blame for that.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Interrupted { get; init; }
+
+    /// <summary>
+    /// Gets the same results after the search itself broke off.
+    /// </summary>
+    /// <returns>
+    /// The cards that were found, and the sources that answered or found something: the others said nothing.
+    /// </returns>
+    public OnlineResults BrokenOff() => this with
+    {
+        Interrupted = true,
+        Sources = Sources.Where(s => s.Status != SourceStatus.Searching || s.Found > 0)
+            .Select(s => s.Status == SourceStatus.Searching ? s with { Status = SourceStatus.Done } : s).ToList(),
     };
 }
 

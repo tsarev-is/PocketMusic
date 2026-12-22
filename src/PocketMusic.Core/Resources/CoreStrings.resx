@@ -123,4 +123,8 @@
   <data name="Radio.MoodRun" xml:space="preserve"><value>Running</value></data>
   <data name="Radio.MoodSad" xml:space="preserve"><value>Sad</value></data>
   <data name="Radio.Seed" xml:space="preserve"><value>Radio</value></data>
+  <data name="Search.ArtistChoir" xml:space="preserve"><value>choir</value></data>
+  <data name="Search.ArtistGroup" xml:space="preserve"><value>group</value></data>
+  <data name="Search.ArtistOrchestra" xml:space="preserve"><value>orchestra</value></data>
+  <data name="Search.ArtistPerson" xml:space="preserve"><value>artist</value></data>
 </root>

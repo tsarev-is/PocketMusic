@@ -312,7 +312,6 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<CollectionWatcher>();
         services.AddSingleton<ScanStatusStripViewModel>();
         services.AddSingleton<AccessGateViewModel>();
-        services.AddSingleton<LibraryOverviewViewModel>();
 
         services.AddSingleton<PlaybackFileLeases>();
         services.AddSingleton<IPlaybackSnapshotStore, PlaybackSnapshotStore>();
@@ -616,7 +615,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
                 sp.GetRequiredService<PocketMusic.Core.Metadata.MetadataUserAgent>(), sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ILogger<PocketMusic.Core.Sources.Links.MusicLinkResolver>>()));
         services.AddSingleton<PocketMusic.Search.SearchViewModel>();
-        services.AddSingleton(sp => PocketMusic.Search.SearchPages.Root(PocketMusic.Library.LibraryPages.Root(ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>(), null), sp.GetRequiredService<PocketMusic.Library.LibraryActions>()), sp));
+        services.AddSingleton(sp => PocketMusic.Search.SearchPages.Root(PocketMusic.Library.LibraryPages.Root(ShellRoots.Register(new TabRootRegistry(), sp.GetRequiredService<HomeViewModel>()), sp.GetRequiredService<PocketMusic.Library.LibraryActions>()), sp));
         services.AddSingleton<ShellViewModel>();
 
         // Settings and local diagnostics.
@@ -1090,17 +1089,30 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
             var index = services.GetRequiredService<PocketMusic.Core.Search.Index.SearchIndexMaintainer>();
-            await index.EnsureAsync().ConfigureAwait(false);
 
-            // After a restore the database is another file: its index is built again once the collection is ready.
+            // After a restore the database is another file: its index is built again once the collection is ready. This is followed before
+            // the first check, which may fail or take long.
             var status = services.GetRequiredService<ICollectionStatus>();
             status.StatusChanged += (_, _) =>
             {
                 if (status.Status == CollectionStatus.Ready)
                 {
-                    _ = index.EnsureAsync();
+                    _ = CheckAsync();
                 }
             };
+            await CheckAsync().ConfigureAwait(false);
+
+            async Task CheckAsync()
+            {
+                try
+                {
+                    await index.EnsureAsync().ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    logger.LogError(exception, "The search index could not be built.");
+                }
+            }
         }
         catch (Exception exception)
         {

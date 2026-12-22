@@ -133,6 +133,11 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Control.Outline}" />
         <Setter Property="BorderThickness" Value="1" />
     </Style>
+    <!-- The chosen chip keeps the room of the outline: it stays as tall as its neighbors, and nothing moves with the choice. -->
+    <Style Selector="Button.chip.selected, Button.chip.primary">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
     <!-- On a sheet the outline tells the control from the surface, and the fill stays quiet. -->
     <Style Selector="c|BottomSheet Button.chip:not(.selected):not(.primary), c|BottomSheet Button.secondary:not(.primary):not(.selected)">
         <Setter Property="BorderBrush" Value="{DynamicResource Surface.OnSheet.Border}" />

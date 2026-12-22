@@ -352,7 +352,7 @@ public sealed class SearchScreenFindingsTests
         var initial = attempts[^1];
         scroll.Offset = new Vector(0, scroll.Extent.Height);
         ShellHarness.RunUntil(() => initial.IsCancellationRequested);
-        Assert.That(row.IsAttachedToVisualTree(), Is.False, "a row far away is no control");
+        Assert.That(row.IsEffectivelyVisible, Is.False, "a row far away is put aside");
 
         scroll.Offset = default;
         ShellHarness.RunUntil(() => attempts.Count > 1 && !attempts[^1].IsCancellationRequested);

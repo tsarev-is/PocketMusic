@@ -36,6 +36,7 @@ public sealed partial class LibraryScreen : Grid
     private Discography.DiscographySection? discographySection;
     private Control? artistSongs;
     private const int MostWholeRows = 80;
+    private const int RecentAlbums = 50;
     // The pictures of the rows that left last: two or three screens of albums, under eight megabytes.
     private const int SpareCovers = 64;
     private ITemplate<Panel?>? wholePanel;

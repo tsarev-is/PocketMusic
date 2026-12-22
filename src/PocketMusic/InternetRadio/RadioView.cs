@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
@@ -116,7 +117,11 @@ internal sealed class RadioView : UserControl
         _search.Box.FocusOnOpen(_on);
         _on.Children.Add(top);
         _on.Children.Add(area);
-        Content = SettingsLayout.PageWithContent(RadioTexts.Section, new Panel { Children = { _off, _on } });
+        // One scroll area: with a large font the search, the filters and the notice may take the whole page, so they scroll with the
+        // stations. The list does not scroll by itself and makes only the rows in the visible part of the page.
+        ScrollViewer.SetVerticalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+        var page = new ScrollViewer { Name = "RadioPage", Content = new Panel { Children = { _off, _on } }, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Content = SettingsLayout.PageWithContent(RadioTexts.Section, page);
 
         AttachedToVisualTree += (_, _) =>
         {
@@ -183,6 +188,8 @@ internal sealed class RadioView : UserControl
         _list.IsVisible = shown.Count > 0;
         _loading.IsVisible = _model.IsLoading;
         _unavailable.IsVisible = _model.IsSearching && _model.IsCatalogUnavailable || _model.AreFiltersUnavailable;
+        // When the next page did not come, the notice stands where it was expected, not above everything that was scrolled through.
+        Grid.SetRow(_unavailable, _model.IsSearching && _model.IsCatalogUnavailable && shown.Count > 0 ? 2 : 0);
         var empty = shown.Count == 0 && !_model.IsLoading && !(_model.IsSearching && _model.IsCatalogUnavailable);
         _empty.IsVisible = empty;
         if (empty)

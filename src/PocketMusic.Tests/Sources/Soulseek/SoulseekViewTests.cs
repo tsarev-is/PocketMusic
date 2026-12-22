@@ -6,8 +6,10 @@ using Avalonia.Input;
 using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Sources.Soulseek;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Search;
 using PocketMusic.Settings;
@@ -218,6 +220,34 @@ public sealed class SoulseekViewTests
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task AFileThatCannotBeQueued_SaysSo()
+    {
+        await using var fixture = await SoulseekFixture.CreateAsync();
+        await fixture.SignInAsync();
+        var hit = SoulseekFixture.Hit();
+        fixture.Wire.Folder = (_, _, _) => Task.FromResult<IReadOnlyList<SoulseekFile>>([hit.File]);
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        await using var services = new ServiceCollection().AddSingleton(messages).BuildServiceProvider();
+        var original = App.Services;
+        App.Services = services;
+        // Without the actions of the downloads every press fails.
+        var view = new SoulseekFolderView(new SoulseekFolderViewModel(hit, fixture.Search, null!));
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await DownloadHarness.WaitUntilAsync(() => view.GetVisualDescendants().OfType<SettingsRow>().Any(), "the file");
+            Click((Button)view.GetVisualDescendants().OfType<SettingsRow>().Single().FocusTarget);
+            await DownloadHarness.WaitUntilAsync(() => messages.Current is not null, "the message");
+            Assert.That(messages.Current!.Text, Is.EqualTo(PocketMusic.Resources.Strings.LibActionFailed));
+        }
+        finally
+        {
+            window.Close();
+            App.Services = original;
         }
     }
 

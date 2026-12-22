@@ -165,6 +165,80 @@ public sealed class SearchHistoryTests
     }
 
     [Test]
+    public async Task AGenre_ShowsTheThreeNewestOfItsOwnCovers()
+    {
+        await _lib.Writer.ExecuteAsync(c =>
+        {
+            for (var i = 1; i <= 5; i++)
+            {
+                c.Execute("INSERT INTO artwork(id, sha256, source_kind, source_path, mime) VALUES (@a, @s, 'embedded', '', 'image/jpeg')", ("@a", 9000 + i), ("@s", "cover" + i));
+                c.Execute("INSERT INTO release(id, title, title_norm, album_artist_id, artwork_id, created_at) VALUES (@a, @s, @s, (SELECT min(id) FROM artist), @a, 1)", ("@a", 9000 + i), ("@s", "album" + i));
+                c.Execute("INSERT INTO recording(id, title) VALUES (@a, 'x')", ("@a", 9000 + i));
+                c.Execute("INSERT INTO track(id, recording_id, release_id, title_norm, added_at) VALUES (@a, @a, @a, 'x', @t)", ("@a", 9000 + i), ("@t", i));
+                c.Execute("INSERT INTO track_genre(track_id, genre) VALUES (@a, @g)", ("@a", 9000 + i), ("@g", i == 5 ? "Polka" : i % 2 == 0 ? "ZOUK" : "Zouk"));
+            }
+        });
+
+        var genres = await _history.GenresAsync();
+
+        Assert.Multiple(() =>
+        {
+            var zouk = genres.Single(g => string.Equals(g.Name, "zouk", StringComparison.OrdinalIgnoreCase));
+            Assert.That(zouk.Tracks, Is.EqualTo(4));
+            Assert.That(zouk.Covers, Is.EqualTo(new[] { "cover4", "cover3", "cover2" }));
+            Assert.That(genres.Single(g => g.Name == "Polka").Covers, Is.EqualTo(new[] { "cover5" }));
+        });
+    }
+
+    [Test]
+    public async Task ACoverOfAGenreCountsOnce_ByItsNewestTrack_AndCoversOfOneTimeGoByTheirHash()
+    {
+        // Releases 1 and 5 share the picture «d»: its newest track is the newest of all. «c», «a» and «b» came at one time.
+        (string Cover, int Added)[] releases = [("d", 1), ("c", 5), ("a", 5), ("b", 5), ("d", 9)];
+        await _lib.Writer.ExecuteAsync(c =>
+        {
+            for (var i = 0; i < releases.Length; i++)
+            {
+                var id = 9100 + i;
+                c.Execute("INSERT OR IGNORE INTO artwork(id, sha256, source_kind, source_path, mime) VALUES (@a, @s, 'embedded', '', 'image/jpeg')", ("@a", id), ("@s", releases[i].Cover));
+                c.Execute("INSERT INTO release(id, title, title_norm, album_artist_id, artwork_id, created_at) VALUES (@a, @t, @t, (SELECT min(id) FROM artist), (SELECT id FROM artwork WHERE sha256 = @s), 1)",
+                    ("@a", id), ("@t", "album" + i), ("@s", releases[i].Cover));
+                c.Execute("INSERT INTO recording(id, title) VALUES (@a, 'x')", ("@a", id));
+                c.Execute("INSERT INTO track(id, recording_id, release_id, title_norm, added_at) VALUES (@a, @a, @a, 'x', @t)", ("@a", id), ("@t", releases[i].Added));
+                c.Execute("INSERT INTO track_genre(track_id, genre) VALUES (@a, 'Zouk')", ("@a", id));
+            }
+        });
+
+        Assert.That((await _history.GenresAsync()).Single(g => g.Name == "Zouk").Covers, Is.EqualTo(new[] { "d", "a", "b" }));
+    }
+
+    [Test]
+    public async Task ARecentPlaylist_KnowsItsOwnCover_AndWhatItsMosaicIsMadeOf()
+    {
+        var playlists = new PocketMusic.Core.Library.Ui.PlaylistService(_lib.Writer, _lib.Time);
+        var id = await playlists.CreateAsync("Вечер");
+        await _history.RecordObjectAsync(SearchKind.Playlist, id);
+        async Task<RecentObject> Read() => (await _history.ObjectsAsync()).Single(o => o.Kind == SearchKind.Playlist);
+        var empty = await Read();
+
+        await _lib.Writer.ExecuteAsync(c =>
+        {
+            c.Execute("INSERT INTO artwork(id, sha256, source_kind, source_path, mime) VALUES (9200, 'mosaic', 'embedded', '', 'image/jpeg')");
+            c.Execute("UPDATE release SET artwork_id = 9200");
+        });
+        await playlists.AddAsync(id, [_lib.Read(c => c.Scalar<long>("SELECT min(id) FROM track WHERE release_id IS NOT NULL"))]);
+        var filled = await Read();
+        Assert.That(filled, Is.Not.EqualTo(empty), "the row is drawn anew");
+        Assert.That(filled.Cover, Is.Null);
+        Assert.That(filled.Mosaic, Is.EqualTo("mosaic"));
+
+        await _lib.Writer.ExecuteAsync(c => c.Execute("UPDATE playlist SET cover_path = '/own.png' WHERE id = @i", ("@i", id)));
+        var own = await Read();
+        Assert.That(own.Cover, Is.EqualTo("/own.png"));
+        Assert.That(own.Mosaic, Is.Null, "the covers of its tracks are not looked up for nothing");
+    }
+
+    [Test]
     public async Task HistoryIsPrivate_NotInTheOpenPartOfABackup()
     {
         var album = (await _lib.Search.QueryAsync("OK Computer", SearchChip.Albums)).Albums[0];

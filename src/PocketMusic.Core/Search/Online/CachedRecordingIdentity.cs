@@ -1,4 +1,5 @@
 using PocketMusic.Core.Metadata.MusicBrainz;
+using PocketMusic.Core.Resources;
 using PocketMusic.Core.Search.Matching;
 
 namespace PocketMusic.Core.Search.Online;
@@ -61,31 +62,41 @@ public sealed class CachedRecordingIdentity(MusicBrainzClient musicBrainz) : IRe
     {
         var remembered = await musicBrainz.TryGetRememberedArtistsAsync(name, token).ConfigureAwait(false);
         var exact = remembered?.Where(a => PocketMusic.Core.Text.NameNormalizer.Normalize(a.Name) == PocketMusic.Core.Text.NameNormalizer.Normalize(name)).ToList() ?? [];
-        return exact.Select(a => new ArtistIdentityChoice(a.Id, ArtistDetail(a))).ToList();
+        return exact.Select(a => new ArtistIdentityChoice(a.Id, ArtistDetail(a), a.Type)).ToList();
     }
 
     /// <summary>
-    /// Gets the disambiguation of an artist: the type, the country, the years and the note of MusicBrainz.
+    /// Gets the name of a type of artist in the language of the interface.
+    /// </summary>
+    /// <param name="type">
+    /// The type as MusicBrainz names it.
+    /// </param>
+    /// <returns>
+    /// «группа», or nothing for a type without a word of its own.
+    /// </returns>
+    internal static string TypeName(string? type) => type switch
+    {
+        "Group" => CoreStrings.Search_ArtistGroup,
+        "Person" => CoreStrings.Search_ArtistPerson,
+        "Orchestra" => CoreStrings.Search_ArtistOrchestra,
+        "Choir" => CoreStrings.Search_ArtistChoir,
+        _ => "",
+    };
+
+    /// <summary>
+    /// Gets the disambiguation of an artist without its type: the country, the years and the note of MusicBrainz.
     /// </summary>
     /// <param name="artist">
     /// The artist.
     /// </param>
     /// <returns>
-    /// «группа, GB, 1985», or the note alone.
+    /// «GB, 1985», or the note alone.
     /// </returns>
     public static string ArtistDetail(MbArtist artist)
     {
-        var type = artist.Type switch
-        {
-            "Group" => "группа",
-            "Person" => "исполнитель",
-            "Orchestra" => "оркестр",
-            "Choir" => "хор",
-            _ => "",
-        };
         var begin = artist.Begin is { Length: >= 4 } b ? b[..4] : "";
         var end = artist.End is { Length: >= 4 } e ? e[..4] : "";
         var years = begin.Length > 0 ? end.Length > 0 ? begin + "–" + end : begin : "";
-        return string.Join(", ", new[] { type, artist.Country ?? "", years, artist.Disambiguation ?? "" }.Where(p => p.Length > 0));
+        return string.Join(", ", new[] { artist.Country ?? "", years, artist.Disambiguation ?? "" }.Where(p => p.Length > 0));
     }
 }

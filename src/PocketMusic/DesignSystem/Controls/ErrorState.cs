@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using PocketMusic.Resources;
 
 namespace PocketMusic.DesignSystem.Controls;
@@ -16,10 +17,12 @@ public sealed class ErrorState : EmptyState
         string? remedyLabel = null, ICommand? remedy = null)
         : base(Icons.Error, title, explanation, remedyLabel, remedy)
     {
-        if (retryCommand != null) Children.Add(new Button { Content = Strings.Retry, Command = retryCommand });
+        if (retryCommand != null) Children.Add(new Button { Content = Strings.Retry, Command = retryCommand, HorizontalAlignment = HorizontalAlignment.Center });
         if (string.IsNullOrEmpty(details)) return;
         var technical = new TextBlock { Text = details, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
-        Children.Add(Ui.Button(Strings.Details, () => technical.IsVisible = !technical.IsVisible));
+        var toggle = Ui.Button(Strings.Details, () => technical.IsVisible = !technical.IsVisible);
+        toggle.HorizontalAlignment = HorizontalAlignment.Center;
+        Children.Add(toggle);
         Children.Add(technical);
     }
 }

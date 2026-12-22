@@ -473,6 +473,7 @@ public sealed class QueueSheetViewTests
     public async Task TheRowMenu_IsTheActionMenuSheet_WithTheTrackOnTopAndOneRowPerAction()
     {
         await using var shell = ShellHarness.Create(tracks: 6);
+        shell.Playback.Catalogue.WithArtwork = true;
         shell.StartAlbum();
         OpenQueue(shell);
         var row = shell.Queue.Rows.Where(r => r.IsUpcoming).ElementAt(1);
@@ -485,10 +486,14 @@ public sealed class QueueSheetViewTests
         Assert.That(menu.IsEffectivelyVisible, Is.True);
         Assert.That(shell.View.Sheets.IsOpen, Is.True, "the queue stays under the menu");
         Assert.That(menu.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain(row.Text), "the track heads the menu");
+        ShellHarness.PumpUntil(() => Art()?.Source is not null);
+        Assert.That(Art()?.Source, Is.Not.Null, "with its cover");
         Assert.That(items.Select(b => b.Left).Distinct().Count(), Is.EqualTo(1), "rows, not side by side");
         Assert.That(items.Zip(items.Skip(1), (a, b) => b.Top >= a.Bottom - .5), Is.All.True);
         Assert.That(items.Select(b => b.Height), Is.All.GreaterThanOrEqualTo(48));
         Assert.That(MenuButtons(shell).Select(b => b.GetLogicalDescendants().OfType<PmIcon>().Count()), Is.All.EqualTo(1), "an icon on each row");
+
+        Artwork? Art() => menu.GetLogicalDescendants().OfType<Artwork>().SingleOrDefault(a => a.Name == "ActionMenuArtwork");
     }
 
     [AvaloniaTest]

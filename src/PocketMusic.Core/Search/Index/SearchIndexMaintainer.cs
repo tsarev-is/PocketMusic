@@ -379,14 +379,29 @@ public sealed class SearchIndexMaintainer : ISearchIndexStatus, IDisposable
                 AfterBatch?.Invoke();
             }
 
-            await _writer.ExecuteAsync(c =>
+            var complete = await _writer.ExecuteAsync(c =>
             {
+                // A change of the library whose entries could not be written during the build marked the index stale. It stays so, and the
+                // next search builds it again; «ready» would leave that change out of the results for good.
+                if (SearchIndexWriter.Meta(c, StateKey) != "building")
+                {
+                    return false;
+                }
+
                 // The names are complete only now: readers that cached an earlier (empty or partial) list drop it with the new token.
                 SearchIndexWriter.SetMeta(c, "names_token", Guid.NewGuid().ToString("N"));
                 SearchIndexWriter.SetMeta(c, VersionKey, SearchSchema.IndexVersion.ToString());
                 SearchIndexWriter.SetMeta(c, StateKey, "ready");
+                return true;
             }, cancellationToken).ConfigureAwait(false);
-            _incomplete = false;
+            if (complete)
+            {
+                _incomplete = false;
+            }
+            else
+            {
+                _logger.LogWarning("The search index missed a change of the library while it was built and stays marked for a rebuild.");
+            }
         }
         finally
         {

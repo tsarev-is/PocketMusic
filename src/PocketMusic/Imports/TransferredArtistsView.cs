@@ -44,7 +44,7 @@ public sealed class TransferredArtistsView : UserControl
         DockPanel.SetDock(progress, Dock.Top);
         var panel = new DockPanel
         {
-            Children = { message, progress, new Panel { Children = { rows, empty } } },
+            Children = { message, progress, new Panel { Children = { rows, empty.InPage() } } },
         };
         Content = SettingsLayout.PageWithContent(AccountTransferTexts.ImportedArtists, panel);
         model.PropertyChanged += (_, _) => Update();

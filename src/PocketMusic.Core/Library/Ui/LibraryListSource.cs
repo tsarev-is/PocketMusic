@@ -256,14 +256,16 @@ public sealed class LibraryCatalogue(LibraryDatabase database, TimeProvider? tim
             r => (r.GetString(0), r.GetInt32(1)), query.Parameters);
     });
 
+    internal static List<string> PlaylistCovers(SqliteConnection c, long id) => c.Query("""
+        SELECT a.sha256 FROM playlist_item pi JOIN v_track_visible t ON t.id=pi.track_id JOIN release r ON r.id=t.release_id
+        JOIN artwork a ON a.id=r.artwork_id WHERE pi.playlist_id=@id GROUP BY a.id ORDER BY min(pi.pos) LIMIT 4
+        """, r => r.GetString(0), ("@id", id));
+
     /// <summary>
     /// Returns up to four distinct artwork hashes in playlist or release order.
     /// </summary>
     public Task<List<string>> CoversAsync(long id, Section section) => database.ReadAsync(c =>
-        c.Query(section == Section.Playlists ? """
-            SELECT a.sha256 FROM playlist_item pi JOIN v_track_visible t ON t.id=pi.track_id JOIN release r ON r.id=t.release_id
-            JOIN artwork a ON a.id=r.artwork_id WHERE pi.playlist_id=@id GROUP BY a.id ORDER BY min(pi.pos) LIMIT 4
-            """ : """
+        section == Section.Playlists ? PlaylistCovers(c, id) : c.Query("""
             SELECT a.sha256 FROM release r JOIN artwork a ON a.id=r.artwork_id
             WHERE (r.album_artist_id=@id OR r.album_artist_id IN (SELECT credit_id FROM credit_part WHERE artist_id=@id))
             AND EXISTS(SELECT 1 FROM v_track_visible t WHERE t.release_id=r.id) GROUP BY a.id ORDER BY max(r.date) DESC LIMIT 4

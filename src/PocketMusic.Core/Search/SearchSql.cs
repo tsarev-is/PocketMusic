@@ -90,10 +90,13 @@ internal static class SearchSql
         }
 
         var json = builder.Append(']').ToString();
-        if (snapshot.Results.Count < 64)
+        if (snapshot.Results.Count >= 64)
         {
-            snapshot.Results[text] = json;
+            // The texts of earlier queries make room: without it nothing more is remembered until the names of the library change.
+            snapshot.Results.Clear();
         }
+
+        snapshot.Results[text] = json;
 
         return json;
     }

@@ -227,6 +227,75 @@ public sealed class MusicLinkViewTests
     }
 
     [AvaloniaTest]
+    public async Task ASearchThatBreaksOff_KeepsItsCardsAndSaysSoBesideRetry([Values] bool cancelledInside)
+    {
+        await using var screen = new Screen();
+        screen.Source.Results = _ => [Raws.Album("MPREb_a", "OK Computer", "Radiohead")];
+        var later = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        screen.Source.AfterResults = later.Task;
+        // A time limit inside the app ends with a cancellation too, though nobody cancelled this search.
+        screen.Rig.Host.EditionFailure = cancelledInside ? new TaskCanceledException() : new InvalidOperationException("The database is closed.");
+
+        await screen.Model.ShareMusicLinkAsync(MusicLinks.Parse(Album)!, Album);
+
+        Assert.That(screen.Model.Online!.Searching, Is.False);
+        Assert.That(screen.Model.Online.Sources.Single().Status, Is.EqualTo(SourceStatus.Done), "the source is not to blame");
+        Assert.That(screen.Model.Online.HasCards, Is.True, "what was found stays");
+        screen.Wait(() => Text(screen, "OnlineInterruptedText") == "Поиск прервался");
+        Assert.That(screen.Rig.View.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == "OK Computer"), Is.True);
+
+        later.SetResult();
+        screen.Rig.Host.EditionFailure = null;
+        var asked = screen.Source.Calls.Count;
+        screen.Shell.Tap(screen.Rig.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "OnlineInterruptedRetry"));
+        screen.Wait(() => screen.Source.Calls.Count > asked && screen.Model.Online is { Searching: false, Interrupted: false, HasCards: true });
+        Assert.That(Text(screen, "OnlineInterruptedText"), Is.Null);
+    }
+
+    [AvaloniaTest]
+    public async Task ALinkedAlbumThatFailsAfterEverySourceAnswered_IsAnInterruptedSearchToo()
+    {
+        await using var screen = new Screen();
+        screen.Source.Results = _ => [Raws.Album("MPREb_a", "OK Computer", "Radiohead")];
+        screen.Rig.Host.EditionGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        screen.Rig.Host.EditionFailure = new InvalidOperationException("The database is closed.");
+
+        var run = screen.Model.ShareMusicLinkAsync(MusicLinks.Parse(Album)!, Album);
+        screen.Wait(() => screen.Rig.Host.EditionToken != default);
+        Assert.That(screen.Model.Online, Has.Property("Searching").False.And.Property("HasCards").True, "the last answer is on the screen");
+        screen.Rig.Host.EditionGate.SetResult();
+        ShellHarness.PumpUntil(() => run.IsCompleted);
+
+        screen.Wait(() => Text(screen, "OnlineInterruptedText") == "Поиск прервался");
+        Assert.That(screen.Model.Online!.HasCards, Is.True, "what was found stays");
+        Assert.That(screen.Rig.View.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "OnlineInterruptedRetry" && b.IsEffectivelyVisible), Is.True);
+        SearchSession? saved = null;
+        screen.Wait(() => (saved = screen.Store.LoadAsync().GetAwaiter().GetResult())?.Results is { Interrupted: true });
+        Assert.That(saved!.Results!.HasCards, Is.True, "the session of the last answer does not replace the interrupted one");
+    }
+
+    [AvaloniaTest]
+    public async Task ASearchThatBreaksOffBeforeAnythingWasFound_SaysSoAndCanBeRepeated()
+    {
+        await using var screen = new Screen();
+        screen.Source.Broken = new InvalidOperationException("test");
+        await screen.Model.SetQueryAsync("radiohead creep", SearchInput.Pasted);
+        await screen.Model.SubmitAsync();
+
+        screen.Wait(() => screen.Model.OnlineState == OnlineScreenState.Interrupted);
+        var notice = screen.Rig.View.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "OnlineInterrupted");
+        Assert.That(notice.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("Поиск прервался"));
+        Assert.That(screen.Model.Online!.Sources, Is.Empty, "a source that said nothing is not named as failed");
+
+        screen.Source.Broken = null;
+        screen.Shell.Tap(notice.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible));
+        screen.Wait(() => screen.Model.Online is { Searching: false, HasCards: true });
+    }
+
+    private static string? Text(Screen screen, string name) =>
+        screen.Rig.View.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == name && t.IsEffectivelyVisible)?.Text;
+
+    [AvaloniaTest]
     public async Task AnAlbumWithoutACountUsesItsTracklistAndPassesItToThePage()
     {
         await using var screen = new Screen();

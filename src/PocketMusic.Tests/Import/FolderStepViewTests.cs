@@ -7,6 +7,7 @@ using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
@@ -57,6 +58,47 @@ public sealed class FolderStepViewTests
         Assert.That(step.IsVisible, Is.True);
         Assert.That(view.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && Equals(b.Content, "Добавить файлы")), Is.True);
         Assert.That(view.FindControl<Button>("SkipButton")!.IsEffectivelyVisible, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task APickerThatFails_LeavesTheStepOpenInsteadOfEndingTheApp()
+    {
+        var picker = new FakePicker { Failure = new InvalidOperationException("No app can open the documents.") };
+        using var messages = new SnackbarQueue(_fx.Library.Time, new DesignBehaviorTests.Timeout());
+        var step = NewStep(new PhoneMusicStub { Granted = false }, picker, messages);
+        PumpUntil(() => step.IsVisible);
+
+        await step.PickFilesCommand.ExecuteAsync(null);
+        PumpUntil(() => messages.Current is not null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(picker.Asked, Is.EqualTo(1));
+            Assert.That(step.IsVisible, Is.True, "the other ways on stay");
+            Assert.That(IsDone(), Is.False);
+            Assert.That(messages.Current?.Text, Is.EqualTo(PocketMusic.Resources.Strings.LibActionFailed));
+        });
+    }
+
+    [AvaloniaTest]
+    public async Task FoldersThatCannotBeQueued_LeaveTheStepOpenAndSaySo()
+    {
+        Put("Album", 2);
+        using var messages = new SnackbarQueue(_fx.Library.Time, new DesignBehaviorTests.Timeout());
+        var step = NewStep(messages: messages);
+        PumpUntil(() => step.AwaitingSearch || step.Folders.Count > 0);
+        if (step.AwaitingSearch) step.FindMusicCommand.Execute(null);
+        PumpUntil(() => step.Folders.Count > 0 && !step.IsSearching);
+        step.Folders.Single().IsCopy = true;
+        PumpUntil(() => step.CanStart);
+        await _fx.Library.Writer.ExecuteAsync(c => Sql.Execute(c, "ALTER TABLE import_batch RENAME TO import_batch_gone"));
+
+        await step.StartCommand.ExecuteAsync(null);
+        PumpUntil(() => messages.Current is not null);
+
+        Assert.That(messages.Current?.Text, Is.EqualTo(PocketMusic.Resources.Strings.LibActionFailed));
+        Assert.That(step.IsVisible, Is.True);
+        Assert.That(IsDone(), Is.False);
     }
 
     [AvaloniaTest]
@@ -344,7 +386,7 @@ public sealed class FolderStepViewTests
             Assert.That(warning.CanStart, Is.False);
             Assert.That(warning.Item3, Is.True);
             Assert.That(step.SpaceWarning, Is.Empty, "a move needs only the largest file");
-            Assert.That(step.CanStart, Is.True);
+            PumpUntil(() => step.CanStart);
         });
     }
 
@@ -508,7 +550,7 @@ public sealed class FolderStepViewTests
         }
     }
 
-    private FolderStepViewModel NewStep(IPhoneMusic? phone = null)
+    private FolderStepViewModel NewStep(IPhoneMusic? phone = null, PocketMusic.Core.Platform.IImportPicker? picker = null, SnackbarQueue? messages = null)
     {
         return new FolderStepViewModel(
             _status,
@@ -517,17 +559,16 @@ public sealed class FolderStepViewTests
             _fx.Service,
             _fx.Library.Storage,
             _fx.Data.Files,
-            NullLogger<FolderStepViewModel>.Instance);
+            NullLogger<FolderStepViewModel>.Instance,
+            picker: picker, messages: messages);
     }
 
     private ShellViewModel MainModel(FolderStepViewModel step, IAppLifecycle? lifecycle = null)
     {
         var gate = new AccessGateViewModel(_fx.Library.Storage, _status, _fx.Library.AppState, NullLogger<AccessGateViewModel>.Instance, _fx.Progress);
         Run(gate.Initialization);
-        var overview = new LibraryOverviewViewModel(
-            _fx.Library.Queries, _fx.Library.Events, _fx.Library.Progress, _fx.Library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
         return ShellSupport.Model(
-            new ScanStatusStripViewModel(_fx.Library.Progress, new RecordingAnnouncer()), gate, overview, folderStep: step, lifecycle: lifecycle,
+            new ScanStatusStripViewModel(_fx.Library.Progress, new RecordingAnnouncer()), gate, folderStep: step, lifecycle: lifecycle,
             firstRunDone: false);
     }
 

@@ -1,3 +1,4 @@
+using PocketMusic.Views;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
@@ -34,12 +35,14 @@ public sealed class ShellPathTests
     public async Task FirstRun_GrantedAccess_MovesOnWithoutATouch()
     {
         await using var shell = ShellHarness.Create(firstRunDone: false, access: false);
+        shell.View.Insets.Override(new Thickness(0, 24, 0, 48));
         ShellHarness.PumpUntil(() => shell.Gate.Mode == AccessGateMode.FirstRun);
         shell.Pump();
 
         Assert.That(shell.Shell.IsOnboardingStep, Is.True);
         Assert.That(shell.Get<Control>("AccessGate").IsEffectivelyVisible, Is.True);
         Assert.That(Grid.GetRowSpan(shell.Get<Control>("AccessGate")), Is.EqualTo(3), "the first step covers the tab bar");
+        Assert.That(shell.Get<AccessGateView>("AccessGate").Padding, Is.EqualTo(new Thickness(0, 24, 0, 48)), "and keeps off the navigation bar");
         Assert.That(shell.Get<Border>("TabBar").IsVisible, Is.False);
 
         // The owner comes back from the system screen with the access granted.
@@ -51,6 +54,7 @@ public sealed class ShellPathTests
 
         Assert.That(shell.Shell.IsOnboardingStep, Is.False);
         Assert.That(shell.Get<Border>("TabBar").IsVisible, Is.True);
+        Assert.That(shell.Get<AccessGateView>("AccessGate").Padding.Bottom, Is.Zero, "the tab bar has the bottom inset now");
         Assert.That(shell.Library.Storage.RequestCount, Is.Zero, "no touch was needed");
         Assert.That(shell.Shell.Onboarding.IsActive, Is.False);
         Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Library), "the first run ends in «Библиотека»");

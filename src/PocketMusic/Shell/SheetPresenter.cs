@@ -39,4 +39,15 @@ public sealed class SheetPresenter
     /// The sheets.
     /// </param>
     internal void Attach(SheetHost host) => Host = host;
+
+    /// <summary>
+    /// Forgets the sheets of a shell that goes, unless the next shell has given its own already.
+    /// </summary>
+    /// <param name="host">
+    /// The sheets.
+    /// </param>
+    internal void Detach(SheetHost host)
+    {
+        if (ReferenceEquals(Host, host)) Host = null;
+    }
 }

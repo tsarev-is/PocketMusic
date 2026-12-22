@@ -64,11 +64,17 @@ public sealed class AccountTransferView : UserControl
         };
         AttachedToVisualTree += (_, _) =>
         {
+            model.ShownBy = this;
             model.AttachPicker(TopLevel.GetTopLevel(this));
             if (model.Phase == AccountTransferPhase.Intro)
                 _ = model.LoadPastAsync();
             if (_initialized)
+            {
+                // The shared file went with the last window: the page offers to choose one instead of staying empty.
+                if (target.SharedChoice && model.Phase == AccountTransferPhase.Intro)
+                    Render();
                 return;
+            }
             _initialized = true;
             if (!target.SharedChoice && model.Choice is { } file)
                 _ = model.ReadAsync(file);
@@ -81,6 +87,9 @@ public sealed class AccountTransferView : UserControl
         };
         DetachedFromVisualTree += (_, _) =>
         {
+            // The page was built again for the next window, which goes on with the file.
+            if (model.ShownBy != this)
+                return;
             if (model.Phase == AccountTransferPhase.Reading)
                 model.Cancel();
             else if (model.Phase != AccountTransferPhase.Applying)
@@ -183,9 +192,9 @@ public sealed class AccountTransferView : UserControl
             }));
         if (_model.Message.Length > 0)
             _body.Children.Add(SettingsLayout.Text(_model.Message));
-        if (!_sharedChoiceMade && _target.SharedChoice)
+        if (!_sharedChoiceMade && _target.SharedChoice && _model.Choice is { } shared)
         {
-            if (Sheets is null && _model.Choice is { } shared)
+            if (Sheets is null)
                 _body.Children.Add(SharedActions(shared, () => { }));
             return;
         }

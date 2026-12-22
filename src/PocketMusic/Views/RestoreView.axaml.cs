@@ -56,6 +56,23 @@ public partial class RestoreView : UserControl
         return _viewModel?.HandleBack() ?? false;
     }
 
+    /// <summary>
+    /// Keeps the page off the system bars. The password sheet reaches to the edge of the window and keeps its own content off them.
+    /// </summary>
+    /// <param name="safe">
+    /// The area the bars and the cutout take.
+    /// </param>
+    /// <param name="keyboard">
+    /// The height the keyboard covers.
+    /// </param>
+    public void SetInsets(Thickness safe, double keyboard)
+    {
+        Page.Margin = safe;
+        _sheets.SafeArea = safe;
+        _sheets.BottomInset = safe.Bottom;
+        _sheets.KeyboardInset = keyboard;
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);

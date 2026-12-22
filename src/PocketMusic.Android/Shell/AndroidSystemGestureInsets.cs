@@ -22,7 +22,9 @@ public sealed class AndroidSystemGestureInsets : ISystemGestureInsets
     /// </param>
     public void Refresh(global::Android.App.Activity activity)
     {
-        if (activity.Window?.DecorView is not { } decor || decor.RootWindowInsets is not { } insets)
+        // The window of an activity that goes is still laid out for a moment after the next one has come.
+        if ((MainActivity.Current is { } current && current != activity)
+            || activity.Window?.DecorView is not { } decor || decor.RootWindowInsets is not { } insets)
         {
             return;
         }
@@ -30,14 +32,14 @@ public sealed class AndroidSystemGestureInsets : ISystemGestureInsets
         var gestures = insets.GetInsets(WindowInsets.Type.SystemGestures());
         var mandatory = insets.GetInsets(WindowInsets.Type.MandatorySystemGestures());
         var density = activity.Resources?.DisplayMetrics?.Density ?? 1;
-        var current = new GestureInsets(
+        var areas = new GestureInsets(
             Math.Max(gestures.Left, mandatory.Left) / density,
             Math.Max(gestures.Top, mandatory.Top) / density,
             Math.Max(gestures.Right, mandatory.Right) / density,
             Math.Max(gestures.Bottom, mandatory.Bottom) / density);
-        if (current != Current)
+        if (areas != Current)
         {
-            Current = current;
+            Current = areas;
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }

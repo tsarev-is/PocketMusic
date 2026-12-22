@@ -6,6 +6,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Platform;
+using PocketMusic.DesignSystem;
 using PocketMusic.Texts;
 
 namespace PocketMusic.ViewModels;
@@ -25,6 +26,7 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     private readonly ILogger<FolderStepViewModel> _logger;
     private CancellationTokenSource? _search;
     private readonly IImportPicker? _picker;
+    private readonly SnackbarQueue? _messages;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowNothingFound), nameof(ShowDone))]
@@ -76,8 +78,9 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
         IStorageAccess storage,
         IPublishFileSystem files,
         ILogger<FolderStepViewModel> logger,
-        bool watchFirstRun = true, IImportPicker? picker = null)
+        bool watchFirstRun = true, IImportPicker? picker = null, SnackbarQueue? messages = null)
     {
+        _messages = messages;
         _status = status;
         _appState = appState;
         _picker = picker;
@@ -216,9 +219,20 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
     private async Task PickFilesAsync()
     {
         if (_picker is null) return;
-        var picked = await _picker.PickAsync();
-        if (picked.Count == 0) return;
-        await _import.ReceiveAsync(ImportOrigin.Picker, picked.Select(p => new ImportSource(p.Reference, p.DisplayName, p.Size)).ToList());
+        try
+        {
+            var picked = await _picker.PickAsync();
+            if (picked.Count == 0) return;
+            await _import.ReceiveAsync(ImportOrigin.Picker, picked.Select(p => new ImportSource(p.Reference, p.DisplayName, p.Size)).ToList());
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // A phone without a file picker, or a file that cannot be taken: the step stays, with its other ways on.
+            _logger.LogError(exception, "The chosen files could not be taken.");
+            SayFailed();
+            return;
+        }
+
         await FinishAsync();
     }
 
@@ -241,12 +255,15 @@ public sealed partial class FolderStepViewModel : ObservableObject, IDisposable
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 _logger.LogError(exception, "The folders could not be queued for import.");
+                SayFailed();
                 return;
             }
         }
 
         await FinishAsync().ConfigureAwait(false);
     }
+
+    private void SayFailed() => UiThread.Run(() => _messages?.Show(new(Resources.Strings.LibActionFailed)));
 
     private void OnStatusChanged(object? sender, EventArgs e)
     {

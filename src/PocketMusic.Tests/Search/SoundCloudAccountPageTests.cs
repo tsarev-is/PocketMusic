@@ -115,6 +115,23 @@ public sealed class SoundCloudAccountPageTests
     }
 
     [AvaloniaTest]
+    public async Task TheHeadingOfTheTracks_FollowsTheLanguageOfTheInterface()
+    {
+        foreach (var language in new[] { "ru", "en" })
+        {
+            using var _ = TestLanguage.Use(language);
+            var model = Model();
+            var view = new SoundCloudAccountView(model, new ServiceCollection().BuildServiceProvider());
+            var window = new Window { Content = view, Width = 400, Height = 2000 };
+            window.Show();
+            await Settle(model);
+
+            Assert.That(view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain(language == "ru" ? "Треки" : "Tracks"));
+            window.Close();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task AccountMenusSearchByTheAlbumAndTrackShown()
     {
         var source = new FakeSource { Id = "SoundCloud", DisplayName = "SoundCloud", Provider = OutboundProvider.SoundCloud, PlansOwnVariants = true };

@@ -1,4 +1,3 @@
-using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using PocketMusic.Core.Platform;
 using PocketMusic.Resources;
@@ -16,29 +15,15 @@ public sealed class AvaloniaImportPicker : IImportPicker
         Patterns = ["*.mp3", "*.m4a", "*.aac", "*.flac", "*.ogg", "*.opus", "*.webm", "*.zip"],
     };
 
-    private TopLevel? _top;
-
     /// <summary>
-    /// Tells the picker which top level opens the system window; the main screen does it when it is shown.
+    /// Gets the window the system picker is opened from; the main screen gives its own when it is shown.
     /// </summary>
-    /// <param name="top">
-    /// The top level, or <see langword="null"/> when the screen is gone.
-    /// </param>
-    public void Attach(TopLevel? top)
-    {
-        _top = top;
-    }
+    internal PickerWindow Window { get; } = new();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PickedFile>> PickAsync()
     {
-        var storage = _top?.StorageProvider;
-        if (storage is null || !storage.CanOpen)
-        {
-            return [];
-        }
-
-        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await Window.OpenAsync(new FilePickerOpenOptions
         {
             AllowMultiple = true,
             FileTypeFilter = [Music],

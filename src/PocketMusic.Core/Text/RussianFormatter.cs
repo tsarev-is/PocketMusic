@@ -57,6 +57,9 @@ public sealed class RussianFormatter : ITextFormatter
     public string Number(decimal number) => number.ToString("#,0.############################", Numbers);
 
     /// <inheritdoc />
+    public string Percent(int percent) => percent.ToString(Numbers) + "\u00a0%";
+
+    /// <inheritdoc />
     public string Size(long bytes, bool preciseGigabytes = false)
     {
         var (value, unit) = SiSize.Split(bytes, preciseGigabytes, Units.Length);

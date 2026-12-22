@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Sources;
 using PocketMusic.DesignSystem.Controls;
@@ -23,6 +25,15 @@ internal static class NetworkThumbnail
 
         Bind(target, sizeDp, (size, _, token) => DecodeAsync(source.LoadAsync(intent, url, size, token), size, token),
             image => target.Source = image, lifetime: lifetime);
+    }
+
+    // The cover of a track by its key, small, as in its row: also of a track from the network. The picture comes when it is read.
+    internal static void Bind(Artwork target, Player.ITrackInfoSource? source, string? cover)
+    {
+        if (source is null || cover is null)
+            return;
+
+        Bind(target, target.Width, (_, _, _) => source.LoadCoverAsync(cover, ThumbnailSizes.Small), image => target.Source = image);
     }
 
     internal static async Task<Bitmap?> DecodeAsync(Task<byte[]?> request, int width, CancellationToken token, Func<byte[], byte[]>? prepare = null)
@@ -134,7 +145,11 @@ internal static class NetworkThumbnail
                     loading?.Cancel();
                     return;
                 }
-                TryLoad();
+                // A row put aside learns its place in the same layout that shows it again, a moment before it is visible: no other event follows.
+                if (visual.IsEffectivelyVisible)
+                    TryLoad();
+                else
+                    Dispatcher.UIThread.Post(() => TryLoad());
             };
         }
 

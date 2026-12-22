@@ -544,7 +544,7 @@ public static class DownloadTexts
     /// The text, or an empty one when the size is unknown.
     /// </returns>
     public static string Percent(long done, long? total) =>
-        total is > 0 ? Math.Clamp((int)(done * 100 / total.Value), 0, 100).ToString(CultureInfo.InvariantCulture) + " %" : "";
+        total is > 0 ? TextFormat.Percent(Math.Clamp((int)(done * 100 / total.Value), 0, 100)) : "";
 
     /// <summary>
     /// The line of an expanded row: «12,4 / 31 МБ · 1,2 МБ/с · ~20 с», or «12,4 МБ · 1,2 МБ/с · размер неизвестен».

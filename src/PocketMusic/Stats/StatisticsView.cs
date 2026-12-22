@@ -57,7 +57,7 @@ public sealed class StatisticsView : UserControl
         _model = model;
         _listening = Ui.Segment(Strings.Stats_Listening, "StatsListening", () => model.SelectSegment(false));
         _recommendations = Ui.Segment(Strings.Stats_Recommendations, "StatsRecommendations", () => model.SelectSegment(true));
-        var segments = new AdaptiveGridPanel { Margin = new Thickness(16, 0), MaxWidth = 448, Children = { _listening, _recommendations } };
+        var segments = new AdaptiveGridPanel { ColumnSpacing = 8, RowSpacing = 8, Margin = new Thickness(16, 0), MaxWidth = 448, Children = { _listening, _recommendations } };
         _days = new()
         {
             [ListeningPeriod.Week] = Period(Strings.Stats_Days7, () => model.SelectPeriod(ListeningPeriod.Week)),

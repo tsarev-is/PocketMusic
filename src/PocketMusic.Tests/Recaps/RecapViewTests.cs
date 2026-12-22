@@ -698,6 +698,25 @@ public sealed class RecapViewTests
         Assert.That(RecapTexts.Title(RecapPeriod.Month(new DateOnly(2026, 2, 1)), new DateOnly(2027, 3, 1)), Is.EqualTo("Итоги февраля 2026"), "one of a year ago tells its year");
     }
 
+    [AvaloniaTest]
+    public async Task RecapsThatCannotBeRead_HaveTheirRetryInReachAtTheLargestFont()
+    {
+        await using var rig = Rig.Create(height: 360, fontScale: 2);
+        var shell = rig.Shell;
+        await shell.Library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c, "ALTER TABLE recap RENAME TO recap_gone"));
+        shell.Navigator.Open(new RecapsRef());
+        shell.View.FinishTransitions();
+        ShellHarness.RunUntil(() => shell.Find<Control>("RecapsFailed")?.IsVisible == true);
+        shell.Pump();
+
+        var retry = shell.Get<Control>("RecapsFailed").GetVisualDescendants().OfType<Button>().First();
+        DesignTestApp.AssertReachable(shell.Window, retry);
+        await shell.Library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c, "ALTER TABLE recap_gone RENAME TO recap"));
+        shell.Tap(retry);
+        ShellHarness.RunUntil(() => shell.Find<Control>("RecapsEmpty")?.IsVisible == true);
+        Assert.That(shell.Get<Control>("RecapsFailed").IsVisible, Is.False);
+    }
+
     private static Rgb Of(IBrush? brush)
     {
         var color = ((ISolidColorBrush)brush!).Color;

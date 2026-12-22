@@ -21,7 +21,7 @@ namespace PocketMusic.Tests.NetworkTracks;
 internal sealed class NetworkUi
 {
     internal NetworkUi(TempLibrary library, INavigator navigator, SnackbarQueue messages, RecommendationActions? recommendations, IFavoritesService favorites,
-        PocketMusic.Sharing.TrackShareActions? sharing = null)
+        PocketMusic.Sharing.TrackShareActions? sharing = null, PocketMusic.Player.ITrackInfoSource? covers = null)
     {
         Library = library;
         Jobs = new DownloadJobStore(library.Writer, library.Time, library.Log.For<DownloadJobStore>());
@@ -35,7 +35,7 @@ internal sealed class NetworkUi
         Playback = new FakeNetworkPlayback(Access);
         Actions = new NetworkTrackActions(tracks, new NetworkTrackKeeper(tracks, downloads, library.Writer, NullLogger<NetworkTrackKeeper>.Instance), Jobs, Access, favorites,
             new WishlistStore(library.Writer, library.Time), navigator, messages, library.Time, NullLogger<NetworkTrackActions>.Instance, recommendations,
-            network: Playback, share: sharing);
+            network: Playback, share: sharing, covers: covers);
     }
 
     /// <summary>
@@ -58,7 +58,7 @@ internal sealed class NetworkUi
     /// </summary>
     internal long Add(string title, string artist) => Task.Run(() => Library.Writer.ExecuteAsync(c =>
     {
-        NetworkTrackTable.Add(c, new PoolTrack(new RawResult(RawKind.Track, "YouTubeMusic", title, title, [artist], null, 225_000, 1), title, artist, "original", ["рок"]),
+        NetworkTrackTable.Add(c, new PoolTrack(new RawResult(RawKind.Track, "YouTubeMusic", title, title, [artist], null, 225_000, 1) { ThumbnailUrl = "https://pictures.invalid/" + Uri.EscapeDataString(title) }, title, artist, "original", ["рок"]),
             NetworkTrackTable.ArtistNum(c, artist, null), s_found);
         return -c.Scalar<long>("SELECT num FROM network_track WHERE title = @title", ("@title", title));
     })).GetAwaiter().GetResult();

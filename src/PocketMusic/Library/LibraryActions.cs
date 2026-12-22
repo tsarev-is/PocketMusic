@@ -51,10 +51,11 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     /// <summary>
     /// The picture of a playlist without its own cover, as the library shows it: the mosaic of four covers of its tracks, or the one
     /// cover when there are fewer; <see langword="null"/> when its tracks have none (the playlist placeholder is shown).
+    /// The hashes are read here unless the caller knows them.
     /// </summary>
-    internal async Task<Avalonia.Media.Imaging.Bitmap?> LoadPlaylistArtAsync(long playlistId, int size)
+    internal async Task<Avalonia.Media.Imaging.Bitmap?> LoadPlaylistArtAsync(long playlistId, int size, IReadOnlyList<string>? known = null)
     {
-        var covers = await catalogue.CoversAsync(playlistId, Section.Playlists).ConfigureAwait(false);
+        var covers = known ?? await catalogue.CoversAsync(playlistId, Section.Playlists).ConfigureAwait(false);
         if (covers.Count >= 4 && Mosaics is { } mosaics)
             return await mosaics.LoadAsync(covers).ConfigureAwait(false);
         return covers.Count > 0 ? await artwork.LoadCoverAsync(covers[0], size).ConfigureAwait(false) : null;

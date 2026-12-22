@@ -55,17 +55,7 @@ public static class ImportTexts
     public static string AllAlreadyInLibrary => Strings.Import_AllAlreadyInLibrary;
 
     /// <summary>
-    /// Name of the menu button of the main screen.
-    /// </summary>
-    public static string More => Strings.Import_More;
-
-    /// <summary>
-    /// Title of the menu that opens from it.
-    /// </summary>
-    public static string MenuTitle => Strings.Import_MenuTitle;
-
-    /// <summary>
-    /// The «Добавить файлы» entry of the menu and the empty state.
+    /// The «Добавить файлы» button of the empty state.
     /// </summary>
     public static string AddFiles => Strings.Import_AddFiles;
 

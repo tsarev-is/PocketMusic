@@ -82,7 +82,6 @@
   <data name="LibraryScanFinishedMany" xml:space="preserve"><value>Scan finished, {0} added</value></data>
   <data name="LibraryEmptyTitle" xml:space="preserve"><value>Library is empty</value></data>
   <data name="LibraryEmptyText" xml:space="preserve"><value>Put music in the Music/⁠PocketMusic/Library folder and it will show up here.</value></data>
-  <data name="LibrarySummary" xml:space="preserve"><value>{0} · {1}</value></data>
   <data name="FavoriteAddAction" xml:space="preserve"><value>Add to Liked</value></data>
   <data name="FavoriteRemoveAction" xml:space="preserve"><value>Remove from Liked</value></data>
   <data name="FavoriteStateOn" xml:space="preserve"><value>Liked</value></data>
@@ -1297,7 +1296,7 @@
   <data name="Discography.DownloadMissingCount" xml:space="preserve"><value>Download missing tracks ({0})</value></data>
   <data name="Discography.DownloadTrack" xml:space="preserve"><value>Download track</value></data>
   <data name="Discography.Downloading" xml:space="preserve"><value>Downloading</value></data>
-  <data name="Discography.DownloadingPercent" xml:space="preserve"><value>Downloading · {0}%</value></data>
+  <data name="Discography.DownloadingPercent" xml:space="preserve"><value>Downloading · {0}</value></data>
   <data name="Discography.DurationsAgree" xml:space="preserve"><value>Durations match · {0}/{1}</value></data>
   <data name="Discography.DurationsMatched" xml:space="preserve"><value>durations {0}/{1}</value></data>
   <data name="Discography.EditionLoadFailed" xml:space="preserve"><value>Couldn't load the edition</value></data>
@@ -1539,7 +1538,7 @@
   <data name="Health.HiddenFromReport" xml:space="preserve"><value>Hidden from the report</value></data>
   <data name="Health.Hide" xml:space="preserve"><value>Don't show</value></data>
   <data name="Health.HideForFile" xml:space="preserve"><value>Don't show for this file</value></data>
-  <data name="Health.Hint.BelowTarget" xml:space="preserve"><value>Below the quality target</value></data>
+  <data name="Health.Hint.BelowTarget" xml:space="preserve"><value>Worse than “Good enough quality” in settings</value></data>
   <data name="Health.Hint.Broken" xml:space="preserve"><value>The files can't be read</value></data>
   <data name="Health.Hint.Duplicates" xml:space="preserve"><value>One recording in several files</value></data>
   <data name="Health.Hint.LegacyTags" xml:space="preserve"><value>Other players may show the titles garbled</value></data>
@@ -1877,6 +1876,7 @@
   <data name="Search.OnlineFreeSlot" xml:space="preserve"><value>free slot</value></data>
   <data name="Search.OnlineHigherQuality" xml:space="preserve"><value>higher quality</value></data>
   <data name="Search.OnlineHint" xml:space="preserve"><value>Type at least 3 characters or tap “Find”</value></data>
+  <data name="Search.OnlineInterrupted" xml:space="preserve"><value>The search was interrupted</value></data>
   <data name="Search.OnlineKindAlbum" xml:space="preserve"><value>Album</value></data>
   <data name="Search.OnlineKindCompilation" xml:space="preserve"><value>Compilation</value></data>
   <data name="Search.OnlineKindPlaylist" xml:space="preserve"><value>Playlist</value></data>
@@ -1994,6 +1994,7 @@
   <data name="Search.SpeakLabel" xml:space="preserve"><value>Label {0}</value></data>
   <data name="Search.SpeakLyricsHit" xml:space="preserve"><value>Track “{0}”, {1}, in lyrics: “{2}”</value></data>
   <data name="Search.SpeakPlaylist" xml:space="preserve"><value>Playlist {0}, {1}</value></data>
+  <data name="Search.SpeakPlaylistName" xml:space="preserve"><value>Playlist {0}</value></data>
   <data name="Search.Voice" xml:space="preserve"><value>Voice input</value></data>
   <data name="Search.VoiceUnavailable" xml:space="preserve"><value>Voice input is unavailable without offline recognition</value></data>
   <data name="Soulseek.Download" xml:space="preserve"><value>Download</value></data>
@@ -2138,8 +2139,6 @@
   <data name="Import.FoldersTitle" xml:space="preserve"><value>Where the music is</value></data>
   <data name="Import.FoundHint" xml:space="preserve"><value>Choose what to do with each folder.</value></data>
   <data name="Import.Leave" xml:space="preserve"><value>Leave as is</value></data>
-  <data name="Import.MenuTitle" xml:space="preserve"><value>Add music</value></data>
-  <data name="Import.More" xml:space="preserve"><value>More</value></data>
   <data name="Import.MoreRows" xml:space="preserve"><value>And {0} more</value></data>
   <data name="Import.Move" xml:space="preserve"><value>Move to collection</value></data>
   <data name="Import.NoSpaceResend" xml:space="preserve"><value>Not enough space. Free up space and send the file again</value></data>
@@ -2443,7 +2442,7 @@
   <data name="Downloads.ReasonAlbumWaiting" xml:space="preserve"><value>Waiting for the rest of the album</value></data>
   <data name="Downloads.ReasonAlreadyThisCopy" xml:space="preserve"><value>Already this copy</value></data>
   <data name="Downloads.ReasonAwaitingReview" xml:space="preserve"><value>Awaiting review</value></data>
-  <data name="Downloads.ReasonBandcamp" xml:space="preserve"><value>Find the track or album on Bandcamp with “Find and download”</value></data>
+  <data name="Downloads.ReasonBandcamp" xml:space="preserve"><value>Find Bandcamp music in the search</value></data>
   <data name="Downloads.ReasonBandcampOff" xml:space="preserve"><value>Bandcamp source is off</value></data>
   <data name="Downloads.ReasonBlocked" xml:space="preserve"><value>{0} is unavailable from this network. Try later or choose another source.</value></data>
   <data name="Downloads.ReasonChannel" xml:space="preserve"><value>A channel can't be downloaded by link</value></data>
@@ -2519,7 +2518,7 @@
   <data name="Downloads.StoppedBanner" xml:space="preserve"><value>Downloads paused</value></data>
   <data name="Downloads.Stream" xml:space="preserve"><value>stream</value></data>
   <data name="Downloads.SubmitArtist" xml:space="preserve"><value>Tap “Find” to search by name</value></data>
-  <data name="Downloads.SuccessShare" xml:space="preserve"><value>{0} % successful in the last day</value></data>
+  <data name="Downloads.SuccessShare" xml:space="preserve"><value>{0}% successful in the last day</value></data>
   <data name="Downloads.SystemStopped" xml:space="preserve"><value>Paused by the system, will resume on its own</value></data>
   <data name="Downloads.TitleStatus" xml:space="preserve"><value>“{0}”: {1}</value></data>
   <data name="Downloads.Unavailable" xml:space="preserve"><value>Unavailable</value></data>
@@ -2637,7 +2636,7 @@
   <data name="Recheck.Today" xml:space="preserve"><value>today</value></data>
   <data name="Recheck.Traffic" xml:space="preserve"><value>traffic {0}</value></data>
   <data name="Recheck.TurnOn" xml:space="preserve"><value>Turn on</value></data>
-  <data name="Recheck.When" xml:space="preserve"><value>At night from 01:00 to 06:00: on unmetered Wi-Fi, while no music is playing. The phone is charging, or has more than 30 % battery with battery saver off and “Work on battery” on.</value></data>
+  <data name="Recheck.When" xml:space="preserve"><value>At night from 01:00 to 06:00: on unmetered Wi-Fi, while no music is playing. The phone is charging, or has more than 30% battery with battery saver off and “Work on battery” on.</value></data>
   <data name="Recheck.Where" xml:space="preserve"><value>Where</value></data>
   <data name="Recheck.Yesterday" xml:space="preserve"><value>yesterday</value></data>
   <data name="Wishlist.AtNight" xml:space="preserve"><value>at night</value></data>
@@ -2993,7 +2992,7 @@
   <data name="AlbumQuality.ReplaceDownloads" xml:space="preserve"><value>When the check finds a copy that is surely the same music in better quality, Pocket Music downloads it from that source by itself. It replaces the files only when the comparison of the sound confirms the copy; otherwise the copy waits for you in “Needs review”. An album is replaced whole or not at all.</value></data>
   <data name="AlbumQuality.ReplaceKept" xml:space="preserve"><value>The previous files are kept for 30 days: “Restore previous” in “Downloads” brings them back. A copy that does not download stays an offer.</value></data>
   <data name="AlbumQuality.ReplaceTitle" xml:space="preserve"><value>Replace automatically?</value></data>
-  <data name="AlbumQuality.ReplaceWhen" xml:space="preserve"><value>Only on unmetered Wi-Fi while the phone is not in use, at most {0} tracks and {1} a day. The phone is charging, or has more than 30 % battery with battery saver off and “Work on battery” on.</value></data>
+  <data name="AlbumQuality.ReplaceWhen" xml:space="preserve"><value>Only on unmetered Wi-Fi while the phone is not in use, at most {0} tracks and {1} a day. The phone is charging, or has more than 30% battery with battery saver off and “Work on battery” on.</value></data>
   <data name="AlbumQuality.Replaced" xml:space="preserve"><value>Replaced automatically</value></data>
   <data name="AlbumQuality.ReplacementOperation" xml:space="preserve"><value>Automatic replacement of copies</value></data>
   <data name="AlbumQuality.Restore" xml:space="preserve"><value>Restore previous</value></data>
@@ -3078,7 +3077,7 @@
   <data name="Background.Title" xml:space="preserve"><value>Background processes</value></data>
   <data name="Background.Hint" xml:space="preserve"><value>What the app does by itself</value></data>
   <data name="Background.Battery" xml:space="preserve"><value>Work on battery</value></data>
-  <data name="Background.BatteryHint" xml:space="preserve"><value>When the battery has more than 30 % and battery saver is off. Otherwise background work waits for charging.</value></data>
+  <data name="Background.BatteryHint" xml:space="preserve"><value>When the battery has more than 30% and battery saver is off. Otherwise background work waits for charging.</value></data>
   <data name="Background.SectionMixes" xml:space="preserve"><value>Mixes and recommendations</value></data>
   <data name="Background.SectionCollection" xml:space="preserve"><value>Collection</value></data>
   <data name="Background.SectionUpdates" xml:space="preserve"><value>Updates</value></data>

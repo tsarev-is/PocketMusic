@@ -60,7 +60,7 @@ public sealed partial class LibraryScreen
         if (overview)
         {
             await AddPins(items);
-            await AddShelf(items, Strings.LibRecentlyAdded, new(Section.Albums, SortCatalog.Default(Section.Albums), Limit: LibraryOverviewViewModel.MaxAlbums), new RecentlyAddedRef());
+            await AddShelf(items, Strings.LibRecentlyAdded, new(Section.Albums, SortCatalog.Default(Section.Albums), Limit: RecentAlbums), new RecentlyAddedRef());
             await AddShelf(items, Strings.LibSectionHistory, new(Section.History, new(ListSort.LastPlayed, true)), new RecentlyPlayedRef());
         }
         items.Add(Keep("playlist heading", "", PlaylistHeading));

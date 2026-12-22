@@ -20,9 +20,9 @@ public sealed class LyricsScreenTests
 {
     private const string Synced = "[00:05.00]Первая\n[00:10.00]Вторая\n[00:15.00]Третья\n[00:20.00]Четвёртая\n[00:25.00]Пятая\n[00:30.00]Шестая\n[00:35.00]Седьмая";
 
-    private static ShellHarness Playing(LyricsText? lyrics = null)
+    private static ShellHarness Playing(LyricsText? lyrics = null, double height = 800, double fontScale = 1)
     {
-        var shell = ShellHarness.Create();
+        var shell = ShellHarness.Create(height: height, fontScale: fontScale);
         if (lyrics is not null)
         {
             shell.Facts.Lyrics[1] = lyrics;
@@ -93,6 +93,22 @@ public sealed class LyricsScreenTests
             Assert.That(AutomationProperties.GetName(shell.Get<TextBlock>("LyricsTitle")), Is.EqualTo("Текст: Трек 1"));
             Assert.That(shell.Finder.Asked, Is.Empty, "opening the screen and playing the track ask nothing");
         });
+    }
+
+    [AvaloniaTest]
+    public async Task RetryUnderALongExplanationIsInReachAtTheLargestFontInALowWindow()
+    {
+        await using var shell = Playing(height: 300, fontScale: 2);
+        shell.Finder.Result = LyricsFindResult.Offline;
+        shell.Click("LyricsButton");
+        ShellHarness.PumpUntil(() => shell.Find<Control>("LyricsEmpty") is not null);
+        shell.View.FinishTransitions();
+        Press(shell, "LyricsEmptyAction");
+        ShellHarness.PumpUntil(() => shell.Find<Control>("LyricsOffline") is not null);
+        shell.Pump();
+        var page = shell.Get<Control>("LyricsOffline").FindAncestorOfType<ScrollViewer>()!;
+        Assert.That(page.Extent.Height, Is.GreaterThan(page.Viewport.Height), "the state is taller than its place");
+        DesignTestApp.AssertReachable(shell.Window, shell.Get<Button>("LyricsOfflineAction"));
     }
 
     [AvaloniaTest]

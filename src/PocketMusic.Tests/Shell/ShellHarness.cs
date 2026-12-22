@@ -17,6 +17,7 @@ using PocketMusic.Onboarding;
 using PocketMusic.Player;
 using PocketMusic.Shell;
 using PocketMusic.Tests.Library;
+using PocketMusic.Texts;
 using PocketMusic.ViewModels;
 
 namespace PocketMusic.Tests.Shell;
@@ -472,13 +473,29 @@ internal sealed class ShellHarness : IAsyncDisposable
     /// </param>
     public void Tap(Control control)
     {
-        Pump();
-        var point = BoundsInWindow(control).Center;
-        var hit = Window.GetVisualsAt(point, v => v is Avalonia.Input.InputElement { IsHitTestVisible: true }).FirstOrDefault();
-        Assert.That(hit is not null && (hit == control || control.IsVisualAncestorOf(hit)), Is.True, $"{control.Name} is under {hit}");
+        Point point = default;
+        Visual? hit = null;
+
+        // What lies under a point is known once the last frame is drawn, on a busy computer some moments after the layout.
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            Pump();
+            point = BoundsInWindow(control).Center;
+            hit = Window.GetVisualsAt(point, v => v is Avalonia.Input.InputElement { IsHitTestVisible: true }).FirstOrDefault();
+            if (Reaches())
+            {
+                break;
+            }
+
+            Thread.Sleep(10);
+        }
+
+        Assert.That(Reaches(), Is.True, $"{control.Name} is under {hit}");
         Window.MouseDown(point, Avalonia.Input.MouseButton.Left);
         Window.MouseUp(point, Avalonia.Input.MouseButton.Left);
         Pump();
+
+        bool Reaches() => hit is not null && (hit == control || control.IsVisualAncestorOf(hit));
     }
 
     /// <summary>
@@ -533,7 +550,7 @@ internal sealed class ShellHarness : IAsyncDisposable
 
         if (_withNetwork)
         {
-            Network = new(Library, Navigator, Snackbars, Recommendations, Favorites, Sharing);
+            Network = new(Library, Navigator, Snackbars, Recommendations, Favorites, Sharing, TrackInfo);
             Playback.Engine.Network = Network.Playback;
         }
 
@@ -548,9 +565,14 @@ internal sealed class ShellHarness : IAsyncDisposable
         var messages = new PlaybackMessagePresenter(Session, Snackbars, Mini, NowPlaying);
         QuickSetup = _withQuickSetup ? new PocketMusic.Settings.QuickSetupViewModel(Settings, Navigator) : null;
         Home = new HomeViewModel(HomeSource, Navigator, recommendations: Recommendations, setup: QuickSetup);
-        var overview = new LibraryOverviewViewModel(Library.Queries, Library.Events, Library.Progress, Library.Thumbnails,
-            NullLogger<LibraryOverviewViewModel>.Instance);
-        var roots = ShellRoots.Register(new TabRootRegistry(), Home, new LibraryRootViewModel(overview, null));
+        var roots = ShellRoots.Register(new TabRootRegistry(), Home);
+        // A header over something to scroll stands in for the library screen; a test that needs the real one registers it over this.
+        roots.Register(TabId.Library, () => new ShellPage(this, _ =>
+        {
+            var header = new RootHeader(ShellTexts.Library, "HeaderText");
+            DockPanel.SetDock(header, Dock.Top);
+            return new DockPanel { Children = { header, new ScrollViewer { Content = new StackPanel() } } };
+        }));
         configureRoots?.Invoke(this, roots);
         if (search is not null)
         {

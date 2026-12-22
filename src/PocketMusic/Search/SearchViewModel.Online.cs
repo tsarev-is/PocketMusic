@@ -96,6 +96,11 @@ public enum OnlineScreenState
     Broken,
 
     /// <summary>
+    /// The search broke off in the app before anything was found.
+    /// </summary>
+    Interrupted,
+
+    /// <summary>
     /// Cards came, but the chosen filters hide every one: «Под фильтры ничего не подходит».
     /// </summary>
     FilteredOut,
@@ -145,6 +150,8 @@ public sealed partial class SearchViewModel
     /// <see langword="true"/> while the screen is in the mode «Найти и скачать».
     /// </summary>
     public bool InOnline => _mode == SearchMode.FindAndDownload && OnlineAvailable;
+
+    internal static bool IsOnlineChip(SearchChip chip) => chip is SearchChip.All or SearchChip.Artists or SearchChip.Albums or SearchChip.Tracks;
 
     internal bool ShowOnlineChips => _searchIntent is not null ||
         OnlineState is OnlineScreenState.Searching or OnlineScreenState.Results or OnlineScreenState.FilteredOut;
@@ -229,6 +236,11 @@ public sealed partial class SearchViewModel
             if (results.Searching)
             {
                 return OnlineScreenState.Searching;
+            }
+
+            if (results.Interrupted)
+            {
+                return OnlineScreenState.Interrupted;
             }
 
             if (results.Sources.FirstOrDefault(s => s.Status == SourceStatus.Failed) is { Failure: { } failure })
@@ -633,6 +645,7 @@ public sealed partial class SearchViewModel
         using var opening = _albumOpening = target?.Kind == MusicLinkKind.Album
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token) : null;
         NotifyOnline();
+        var matching = false;
         try
         {
             var checkedAlbums = new HashSet<string>(StringComparer.Ordinal);
@@ -654,6 +667,7 @@ public sealed partial class SearchViewModel
                 if (target?.Kind == MusicLinkKind.Album && opening is not null && _albumOpening == opening && Music is { } music)
                 {
                     NetworkAlbumRef? page;
+                    matching = true;
                     try
                     {
                         page = await MatchingAlbumAsync(target, snapshot, checkedAlbums, intent, opening.Token);
@@ -662,6 +676,7 @@ public sealed partial class SearchViewModel
                     {
                         page = null;
                     }
+                    matching = false;
                     if (cancellation.IsCancellationRequested)
                         return;
                     if (!opening.IsCancellationRequested && (page is not null || !snapshot.Searching))
@@ -686,13 +701,22 @@ public sealed partial class SearchViewModel
             // A caller reopening a completed search must be able to read its final snapshot.
             await saved;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             // A newer search or the end of the screen.
         }
         catch (Exception exception) when (!cancellation.IsCancellationRequested)
         {
             _logger.LogWarning(exception, "The network search failed.");
+            // The album of a link may be looked up when every source has answered: that is a part of the search too.
+            if (_online is { } unfinished && (unfinished.Searching || matching && opening is { IsCancellationRequested: false }) && cancellation == _onlineCancellation)
+            {
+                // Nothing more comes: the sources stop here, and the screen says so beside «Повторить» instead of searching for ever.
+                cancellation.Cancel();
+                _online = unfinished.BrokenOff();
+                NotifyOnline();
+                SaveSession();
+            }
         }
         finally
         {
@@ -720,7 +744,7 @@ public sealed partial class SearchViewModel
                 return;
             }
 
-            if (_onlineChip == SearchChip.All && Enum.TryParse<SearchChip>(saved.Chip, out var chip))
+            if (_onlineChip == SearchChip.All && Enum.TryParse<SearchChip>(saved.Chip, out var chip) && IsOnlineChip(chip))
                 Chip = chip;
             var results = ResultsFor(saved.Query, saved.Results);
             if (results is not null && _onlineSearch is { } search)

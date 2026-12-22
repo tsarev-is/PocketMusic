@@ -46,6 +46,17 @@ public static class TextFormat
     public static string Number(decimal number) => Current.Number(number);
 
     /// <summary>
+    /// A share in percent in the interface language.
+    /// </summary>
+    /// <param name="percent">
+    /// The whole percents.
+    /// </param>
+    /// <returns>
+    /// The text.
+    /// </returns>
+    public static string Percent(int percent) => Current.Percent(percent);
+
+    /// <summary>
     /// A size in the interface language.
     /// </summary>
     /// <param name="bytes">

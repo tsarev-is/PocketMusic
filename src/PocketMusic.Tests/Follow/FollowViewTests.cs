@@ -34,12 +34,12 @@ public sealed class FollowViewTests
         private readonly ServiceProvider _provider;
         private readonly IServiceProvider? _original = App.Services;
 
-        internal Screen(DiscographyRig rig)
+        internal Screen(DiscographyRig rig, double height = 800, double fontScale = 1)
         {
             var library = rig.Work.Library;
             Follows = new ArtistFollows(library.Writer, library.Time, rig.Metadata.Client);
             DownloadsViewModel? downloadModel = null;
-            Shell = ShellHarness.Create(configureRoots: (h, roots) =>
+            Shell = ShellHarness.Create(height: height, fontScale: fontScale, configureRoots: (h, roots) =>
             {
                 downloadModel = new DownloadsViewModel(rig.Work.Coordinator, h.Navigator, h.Settings, library.Storage,
                     announcer: h.Announcer, time: library.Time, wishlist: new WishlistSink(rig.Wishlist, library.Time),
@@ -331,6 +331,24 @@ public sealed class FollowViewTests
         view.WaitFor(() => view.HasText("Подписки (1)"));
         view.Shell.Snackbars.Activate(view.Shell.Snackbars.Current!);
         view.WaitFor(() => view.HasText("Подписки (2)"));
+    }
+
+    [AvaloniaTest]
+    public async Task SubscriptionsWithoutRows_ScrollWithTheirNoticeAtTheLargestFont()
+    {
+        await using var rig = await DiscographyRig.CreateAsync();
+        rig.Metadata.Services.SetNewReleasesEnabled(false);
+        await using var view = new Screen(rig, height: 480, fontScale: 2);
+        view.Shell.Navigator.Open(new FollowedArtistsRef());
+        view.WaitFor(() => view.Named<EmptyState>("FollowedArtistsEmpty") is not null);
+
+        foreach (var name in new[] { "Исполнители", "Включить" })
+            DesignTestApp.AssertReachable(view.Shell.Window, view.Controls<Button>().Single(b => b.FindAncestorOfType<FollowedArtistsView>() is not null && b.Content as string == name));
+
+        await view.Follows.FollowAsync(new FollowTarget("Zeta"), FollowMode.RadarOnly);
+        view.WaitFor(() => view.Named<RowListBox>("FollowedArtists") is not null);
+        view.WaitFor(() => view.Controls<ScrollViewer>().Count(s => s.FindAncestorOfType<FollowedArtistsView>() is not null
+            && s.VerticalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled && s.FindAncestorOfType<TextBox>() is null) == 1);
     }
 
     [AvaloniaTest]

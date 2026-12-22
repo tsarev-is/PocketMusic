@@ -1,4 +1,3 @@
-using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Imports;
@@ -17,29 +16,15 @@ public sealed class AvaloniaHistoryFilePicker(HistoryExportCache cache) : IHisto
         Patterns = ["*.zip", "*.json", "*.csv", "*.txt", "*.m3u", "*.m3u8"],
     };
 
-    private TopLevel? _top;
-
     /// <summary>
-    /// Tells the picker which top level opens the system window.
+    /// Gets the window the system picker is opened from; the main screen gives its own when it is shown.
     /// </summary>
-    /// <param name="top">
-    /// The top level, or <see langword="null"/> when the screen is gone.
-    /// </param>
-    public void Attach(TopLevel? top)
-    {
-        _top = top;
-    }
+    internal PickerWindow Window { get; } = new();
 
     /// <inheritdoc />
     public async Task<HistoryFileChoice?> PickAsync()
     {
-        var storage = _top?.StorageProvider;
-        if (storage is null || !storage.CanOpen)
-        {
-            return null;
-        }
-
-        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await Window.OpenAsync(new FilePickerOpenOptions
         {
             AllowMultiple = false,
             FileTypeFilter = [Exports],

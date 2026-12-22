@@ -841,6 +841,81 @@ public sealed class DesignControlTests
     }
 
     [AvaloniaTest]
+    public void AStateOnAPage_ScrollsToItsButtonInALowWindow_AndGoesWithItsPage()
+    {
+        var state = new ErrorState("Заголовок", string.Join(' ', Enumerable.Repeat("Здесь появятся исполнители", 4)), "", new CommunityToolkit.Mvvm.Input.RelayCommand(() => { }));
+        var page = state.InPage();
+        var window = DesignTestApp.Show(new Panel { Children = { page } }, font: new Font(2));
+        window.Height = 320;
+        try
+        {
+            DesignTestApp.AssertReachable(window, state.Children.OfType<Button>().Single());
+            state.IsVisible = false;
+            Assert.That(page.IsVisible, Is.False, "a hidden state leaves the touches to the rows under it");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void AThreeDigitNumberOfATrackIsWholeAtTheLargestFont_AndThePlayingSignMovesNothing([Values(1, 2)] int font)
+    {
+        TrackRow Row(int track) => new() { Model = new("Трек", "Исполнитель", "Альбом", TimeSpan.FromMinutes(3)) { Variant = RowVariant.Album, AlbumArtist = "Исполнитель", Number = track } };
+        TrackRow first = Row(7), last = Row(188);
+        var window = DesignTestApp.Show(new StackPanel { Children = { first, last } }, font: new Font(font));
+        try
+        {
+            TextBlock Label(TrackRow row, string text) => row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == text);
+            double Left(TrackRow row) => Label(row, "Трек").TranslatePoint(default, window)!.Value.X;
+            var number = Label(last, "188");
+            Assert.That(number.TextLayout.TextLines, Has.Count.EqualTo(1));
+            var free = new TextBlock { Text = "188", FontSize = number.FontSize, FontFamily = number.FontFamily, FontWeight = number.FontWeight };
+            free.Measure(Size.Infinity);
+            Assert.That(number.Bounds.Width, Is.GreaterThanOrEqualTo(free.DesiredSize.Width));
+            Assert.That(Label(first, "7").Bounds.Width, Is.EqualTo(32), "the usual place");
+
+            var before = Left(last);
+            last.Model = last.Model with { State = TrackState.Playing };
+            window.UpdateLayout();
+            Assert.That(Left(last), Is.EqualTo(before));
+            Assert.That(number.Opacity, Is.Zero, "the sign takes its place");
+            last.Model = last.Model with { State = TrackState.Idle };
+            window.UpdateLayout();
+            Assert.That(number.Opacity, Is.EqualTo(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TheButtonsOfAnErrorStandUnderItsTexts()
+    {
+        var state = new ErrorState("Заголовок", "Короткий текст", "EIO", new CommunityToolkit.Mvvm.Input.RelayCommand(() => { }));
+        var window = DesignTestApp.Show(state);
+        try
+        {
+            var buttons = state.Children.OfType<Button>().ToList();
+            Assert.That(buttons, Has.Count.EqualTo(2));
+            Assert.That(buttons.Select(b => b.Bounds.Center.X), Has.All.EqualTo(state.Bounds.Width / 2).Within(1));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public void TheExplanationOfAnEmptyStateIsReadToItsEndAtTheLargestFont()
+    {
+        var text = string.Join(' ', Enumerable.Repeat("Здесь появятся исполнители", 4));
+        var state = new EmptyState(Icons.Search, "Заголовок", text);
+        var window = DesignTestApp.Show(state, font: new Font(2));
+        try
+        {
+            var lines = state.Children.OfType<TextBlock>().Last().TextLayout.TextLines;
+            Assert.That(lines, Has.Count.GreaterThan(3));
+            Assert.That(lines.Any(line => line.HasCollapsed), Is.False);
+            Assert.That(lines.Sum(line => line.Length), Is.GreaterThanOrEqualTo(text.Length));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
     public void GalleryGridReflowsInPlaceAndUsesOneColumnAtLargeScale()
     {
         var grid = new AdaptiveGridPanel

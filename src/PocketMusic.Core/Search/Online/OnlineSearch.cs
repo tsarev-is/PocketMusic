@@ -257,10 +257,11 @@ public sealed class OnlineSearch(
         var channel = Channel.CreateUnbounded<Signal>();
         // A source the owner switched off is not in the line of the sources while another one searches; when every source is off, the
         // line says so, without Bandcamp, which is never listed while it is off.
-        var anyEnabled = _sources.Any(s => s.IsEnabled);
-        foreach (var source in _sources.Where(s => s.IsEnabled || !anyEnabled && s.Provider is not (OutboundProvider.Bandcamp or OutboundProvider.Soulseek)))
+        var asked = _sources.Where(s => s.IsEnabled).ToList();
+        var anyEnabled = asked.Count > 0;
+        foreach (var source in _sources.Where(s => asked.Contains(s) || !anyEnabled && s.Provider is not (OutboundProvider.Bandcamp or OutboundProvider.Soulseek)))
         {
-            builder.SetSource(source.IsEnabled
+            builder.SetSource(asked.Contains(source)
                 ? new SourceState(source.DisplayName, SourceStatus.Searching, null, 0) { Id = source.Id }
                 : new SourceState(source.DisplayName, SourceStatus.Failed, SourceFailure.Disabled, 0) { Id = source.Id });
         }
@@ -272,9 +273,16 @@ public sealed class OnlineSearch(
             ? await SafeAsync(() => aliases.LoadAsync(token), ArtistNames.None).ConfigureAwait(false)
             : null;
         var pumps = new List<Task>();
-        foreach (var source in _sources.Where(s => s.IsEnabled))
+        foreach (var source in asked)
         {
             running++;
+            // Switched off while the names were read: it is not asked any more, and its place in the line says so.
+            if (!source.IsEnabled)
+            {
+                channel.Writer.TryWrite(new Finished(sequence, source, SourceFailure.Disabled));
+                continue;
+            }
+
             var variants = SourceQueryPlanner.Variants(query, source.QueryStyle, source.PlansOwnVariants, names);
             pumps.Add(Pump(sequence, source, variants, intent, channel.Writer, token));
         }
@@ -399,7 +407,7 @@ public sealed class OnlineSearch(
     {
         var card = new ArtistCard(raw, OwnedMark.None);
         return choices.Count > 1
-            ? choices.Select(choice => ResolveArtistCard(card with { Mbid = choice.Mbid, Detail = choice.Detail }, local)).ToList()
+            ? choices.Select(choice => ResolveArtistCard(card with { Mbid = choice.Mbid, Detail = choice.Detail, ArtistType = choice.Type }, local)).ToList()
             : [ResolveArtistCard(card, local, choices.FirstOrDefault()?.Mbid)];
     }
 

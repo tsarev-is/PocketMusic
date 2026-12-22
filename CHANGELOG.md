@@ -13,6 +13,112 @@ Names of screens and buttons are quoted as they read in the English interface.
 - “Mixes” no longer take turns between two sets of the same tracks: a track that was in the mixes of the last days steps back for a while, also when you did not play it, and other tracks of the same taste take its place. Each day a mix begins with another track, and its card names the artists it has most of that day.
 - “Make mixes” in “Background processes”, started by hand, brings mixes with other tracks than the ones on the screen, and pressed again, others still. Before, it compared them with the mixes of the day before and brought nearly the same ones.
 - A track you answered with “Less like this” is no longer played by itself in a mix, the radio or another list the app made: it stays in the list in grey, marked “Disliked”, and is skipped, also when the mix is played again. A tap on its row plays it. It is not put into new mixes and is not suggested again, until you take the answer back in its menu, press the heart or choose “More like this”.
+- While there are no mixes, “Mixes” says exactly what a mix needs.
+- Connections to YouTube and SoundCloud now work on more networks.
+- Large libraries are much faster: adding music, lists of albums, genres in the search, “Library health” and its “No cover” list, “Downloads” with thousands of finished downloads, actions on thousands of tracks, and importing a history or a list.
+- “Continue” shows only the newest edition of a mix or another list the app made, where you last listened to it.
+- “Restore?” no longer offers a backup without tracks: it offers the newest one that has them. The page of the restore opens at once and shows that the backups are being checked, and the list of backups says when only the private part cannot be read now.
+- “Possible duplicates” also offers exact copies that lie in different folders.
+- “Library health” says when the search for covers or lyrics is off and offers “Turn on”. An unfinished search goes on when you come back.
+- Account transfer keeps opened and closed lists as they are after each answer, and the import of a history shows that it is adding to the library.
+- A podcast download that waits or failed can be removed with “Delete download”. “Export OPML” without subscriptions keeps the file saved before.
+- Tracks a metadata service did not answer about no longer hold up the others: the ones not looked up yet go first.
+- In the network mode of the search only the chips that filter its results are shown.
+- The explanation on an empty page is shown in full, and its button can be reached with a large font on a low screen.
+- “Statistics” no longer counts “Unknown artist” and “Various artists” as artists, and artists and tracks heard only by streams no longer look like buttons there and in the recaps.
+- An answer that is on, such as “Less like this”, has a check mark in the menu of the track.
+- The app no longer wakes the phone every two seconds to look at an empty “Inbox”.
+- An action that fails, such as adding files, saving the queue as a playlist or a button of “Downloads”, now says so.
+
+### Fixed
+
+#### Playback
+
+- Pages of albums, playlists and mixes open at once, also with a long queue.
+- A mix under “Continue” starts in Android Auto. “Continue” is not offered on a page with nothing left to play, and says so when it cannot start.
+- What you chose last plays: an album or “Continue” pressed before something else no longer takes its place late.
+- Music starts without a pause when many files next to the track have gone.
+- A preview that is still loading no longer interrupts music, a station or an episode you started meanwhile, and the mini player shows at once what you chose. Previews keep playing over Wi-Fi with the screen off.
+- The sleep timer “End of track” also ends with a preview, and the queue waits at its place.
+- A paused episode moved to its end no longer starts the next one, and a downloaded episode that waits after a streamed one stays when podcast streaming is switched off.
+- Asking by voice for music during a station or an episode returns to your queue, and leaves them playing when the queue cannot play.
+- “Lyrics” no longer follow the position of an episode or a station, and the player no longer shows the format or opens the artist of the previous track.
+
+#### Library and tags
+
+- A file that could not be read for a moment no longer disappears from the library, loses its tags or is offered for deletion, and one damaged file no longer stops the scan.
+- MP3 and FLAC files with two tags in a row appear in the library, and long tags written by old iTunes are read.
+- An embedded cover that cannot be shown no longer replaces the cover of the folder, and a photo from the phone chosen as a cover is no longer turned on its side.
+- “#” in the letter index leads to the names that begin with a digit or a sign.
+- Tags you edited are no longer lost when the storage is full, when a file cannot be read for a moment, or when you search MusicBrainz again. What you typed or cleared yourself stays when you then choose an edition.
+- A change of the tags that was interrupted is finished before the next one and no longer leaves a second copy of the track, and a track deleted for good meanwhile no longer comes back.
+- Undoing a change of the tags or of a cover brings back what was there before, goes on when one file fails, and says when not everything was put back.
+- Lyrics with a time for every word show without the times, and sign-in pages of Wi-Fi networks are no longer taken for lyrics, covers or answers about a track.
+- A cover the archive refuses no longer pauses the covers of other albums.
+- Import no longer gets stuck on one file, keeps the other shared files when one cannot be read, and says when an original could not be deleted.
+- Sharing an album you already have, with a second file of one track, no longer adds everything as new without asking.
+
+#### “Library health”
+
+- Undoing a move to the trash never overwrites another file, and a file that could not be put back is tried again at the next start.
+- “Fix tags” can still be undone when the storage was disconnected right after the change.
+- An interrupted replacement of an album is finished or cancelled instead of waiting forever, and leaves no files behind.
+- One album or track that fails no longer stops “Find covers” or “Find lyrics”.
+- “Edit tags” offers to try again when the tags could not be read.
+
+#### Backups and restore
+
+- The last backup with tracks is no longer deleted after a week of backups of an empty library, and a backup that cannot be read for a moment is no longer called damaged or deleted.
+- A restore that failed halfway can no longer bring back the library from before an earlier restore or leave an empty one in its place, and one music file that cannot be read no longer stops it.
+- “Back up now” no longer fails when the system stops the nightly backup at the same time, and a brief error of the key storage of the phone no longer asks for the password of the backups.
+- A track whose adding or replacement was interrupted is no longer lost, and one damaged file no longer stops the scan, the adding of music or other downloads.
+- Exported playlists get proper names in any script and with emoji, and never overwrite or delete your own files in the folder.
+- One failed step at the start of the app no longer holds up lyrics, downloads and automatic backups.
+
+#### Downloads
+
+- “Download” on a copy the nightly check of the wishlist has already found starts at once instead of waiting for the night, and so does a shared Bandcamp or Soulseek link. “Retry” on an album the nightly check queued follows “Wi-Fi only” as it is set now.
+- A better copy you choose yourself is downloaded also when an automatic replacement or a nightly find of the same track is waiting.
+- A download the system interrupted, or whose connection broke in the middle, is tried again instead of being shown as unavailable, and the failed tracks of an album are retried together.
+- A downloaded file is no longer lost when the download process breaks while the file is checked, and downloads no longer stay stopped until a restart when their first check fails.
+- A track saved from the radio or a mix is downloaded from the network when its stored copy cannot be used.
+- A video blocked in your country says “Unavailable in your region”, and a Bandcamp track blocked there no longer stops the rest of its album.
+- “Undo” after removing a track from “Wishlist” keeps its running download, and “Retry” on a cancelled album or playlist keeps the covers.
+- When several links are shared at once, one that fails does not stop the others.
+
+#### Sources, import and podcasts
+
+- YouTube and SoundCloud no longer hang again and again on networks where a connection gets no answer.
+- Turning YouTube or automatic updates off during an update of yt-dlp, or a bot check of YouTube, no longer rejects the new version.
+- Soulseek connects again by itself after its server was away for a while, and its settings that could not be saved no longer say that Soulseek is unreachable.
+- Soulseek results such as “U2 - One” keep their artist, albums and tracks with numbers for names, such as “1989” or “4:44”, get the right year and length, and SoundCloud tracks of artists with a dash in the name show the artist and the title.
+- Import reads more lists: files in UTF-16 and Windows-1251, titles with a quote mark, lengths over an hour and dates such as 31.12.2023. It no longer hangs when it cannot be saved or is cancelled, and an import that was saved is no longer reported as failed.
+- A podcast download on a full phone stops and frees its space, an OPML export that fails keeps the file saved before, episodes with an unusual date no longer show 1970, and a podcast whose feed has moved shows “Subscribed” in the search.
+- The search of the radio no longer shows “Nothing found” while you type, and finds other servers when the known ones are gone.
+
+#### Mixes and discoveries
+
+- A small mix comes out again after a day's break, not only once, and the mixes are no longer stopped or cut short by a track that is removed, hidden or excluded while they are made.
+- “New Releases” no longer offers releases of an artist you excluded, including joint ones.
+- The list of mixes shows an error with “Retry” when it cannot be read.
+- Copies of streams no longer stay in the storage of the phone after the app was closed in the middle of measuring, and after two quick changes of the limit of the stream cache the last one applies.
+
+#### Search and interface
+
+- Covers in the network results no longer stay empty after a jump back to the top of the list.
+- A change of the library made while the search index is being built no longer stays out of the results, and a long list of results keeps its length when the library changes.
+- A network search that breaks off keeps what it found, says “The search was interrupted” and offers “Retry”, and a source switched off at its start no longer keeps it searching.
+- Opening the app from the recent apps no longer repeats an old shared link or an old tap on a notification or the widget, and shared files that were not received yet are taken again.
+- The app no longer closes when the file picker of the system fails in the step that adds music.
+- A recent playlist in the search shows its own cover, follows changes of its tracks and is read by its full name by the screen reader, and a press on a recent query is no longer lost while the library is being scanned.
+- Notes about artists in the search and the heading of the tracks of a SoundCloud account follow the language of the interface.
+- The menu of a track from the network, or of one in the queue, shows its cover, and the buttons “Listening” and “Recommendations” of “Statistics” stand apart.
+- The clock and the icons of the status bar no longer stay black on a dark page after a slow start or when the system opens the app a second time, and no strip of the page beneath shows above “Restore from backup”.
+- After the system opens the app a second time, “Add files” opens the picker, the app does not count as being in the background, car mode keeps the screen on, and the strips of a scan and an import are shown once.
+- “Download now” on a mobile network allows only the downloads its question was about.
+- On the page of the radio the search, the filters and the stations scroll together.
+- With a large font track numbers of three digits, long MusicBrainz lines and the chosen chip are shown in full.
+- The same message no longer appears several times in a row after repeated taps.
 
 ## [0.20.0] - 2026-12-17
 

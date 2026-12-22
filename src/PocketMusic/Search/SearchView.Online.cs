@@ -44,7 +44,12 @@ public sealed partial class SearchView
         _modeBar!.IsVisible = _model.OnlineAvailable;
         Ui.SelectSegment(_modeCollection!, !_model.InOnline);
         Ui.SelectSegment(_modeNetwork!, _model.InOnline);
-        _chips[4].IsVisible = !_model.InOnline;
+        for (var i = 0; i < _chips.Length; i++)
+        {
+            // The network finds artists, albums and tracks: a chip of anything else would be chosen and change nothing.
+            _chips[i].IsVisible = !_model.InOnline || SearchViewModel.IsOnlineChip(ChipKinds[i]);
+        }
+
         _field.SetMode(_model.InOnline);
     }
 
@@ -152,9 +157,16 @@ public sealed partial class SearchView
                     OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
                 AddSourcesSummary();
                 break;
+            case OnlineScreenState.Interrupted:
+                _content.Children.Add(NetworkPageParts.Notice("OnlineInterrupted", Icons.Error, Strings.Search_OnlineInterrupted, "",
+                    OnlineSearchTexts.Retry, () => Run(_model.RetryAsync)));
+                AddSourcesSummary();
+                break;
             case OnlineScreenState.FilteredOut:
                 // The filters hide every card that came: the chips stay, so the owner sees what is chosen, and «Сбросить» clears them.
                 _content.Children.Add(OnlineFilters(_model.Online!));
+                if (_model.Online!.Interrupted)
+                    _content.Children.Add(InterruptedLine());
                 _content.Children.Add(NetworkPageParts.Notice("OnlineFilteredOut", Icons.FilterList, OnlineSearchTexts.FilteredOut, OnlineSearchTexts.FilteredOutText,
                     OnlineSearchTexts.FilterReset, _model.ResetFilter));
                 break;
@@ -267,6 +279,10 @@ public sealed partial class SearchView
         var chip = _model.Chip;
         var all = chip is not (SearchChip.Artists or SearchChip.Albums or SearchChip.Tracks);
 
+        // What was found before the search broke off stays: the line above it says that there may be more.
+        if (results.Interrupted)
+            desired.Add(Keep(used, "interrupted", Strings.Search_OnlineInterrupted, InterruptedLine));
+
         // The filters of what came: «Источник», «Формат», «Только полный альбом» and «Сбросить» when something is chosen.
         if (_model.Online is { } all0)
         {
@@ -278,7 +294,7 @@ public sealed partial class SearchView
         {
             var shown = all ? results.Artists.Take(OnlineArtistsInAll).ToList() : results.Artists;
             desired.Add(OnlineSection(OnlineSearchTexts.Artists, shown.Select(card => new WindowedRow("artist:" + card.Key,
-                $"{card.Raw.Title}|{card.Owned.State}|{card.Others.Count}|{card.Detail}", () => OnlineArtistRow(card))), used, all,
+                $"{card.Raw.Title}|{card.Owned.State}|{card.Others.Count}|{card.Note}", () => OnlineArtistRow(card))), used, all,
                 SearchChip.Artists, all && results.Artists.Count > shown.Count));
         }
 
@@ -369,6 +385,18 @@ public sealed partial class SearchView
         NetworkThumbnail.Bind(row, 48, (size, cacheOnly, token) => LoadTrackCoverAsync(card, size, cacheOnly, token),
             image => row.Cover.Source = image, _model, cancelOutsideViewport: true);
         return row;
+    }
+
+    private Control InterruptedLine()
+    {
+        var text = Ui.Paragraph(Strings.Search_OnlineInterrupted, "Body");
+        text.Name = "OnlineInterruptedText";
+        text.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
+        var retry = Ui.Button(OnlineSearchTexts.Retry, () => Run(_model.RetryAsync), "secondary");
+        retry.Name = "OnlineInterruptedRetry";
+        // At a large font the button goes under the text.
+        return new WrapPanel { Name = "OnlineInterrupted", Margin = new Thickness(16, 0), ItemSpacing = 12, LineSpacing = 4, Children = { text, retry } };
     }
 
     private IReadOnlyList<SourceState>? _shownSourceStates;
@@ -831,8 +859,8 @@ public sealed partial class SearchView
         var raw = card.Raw;
         // One artist of several sources is one row that names them; one of several artists of MusicBrainz with the name says which.
         var source = string.Join(", ", card.AllSources.Select(r => OnlineSearchTexts.SourceLabel(r.Source)).Distinct());
-        if (card.Detail is { Length: > 0 } detail)
-            source = detail + " · " + source;
+        if (card.Note is { Length: > 0 } note)
+            source = note + " · " + source;
         var mark = raw.IsLabel ? Loc.Format(Strings.Search_LabelMark, source) : source;
         var phrase = (raw.IsLabel ? Loc.Format(Strings.Search_SpeakLabel, raw.Title) : SearchTexts.SpeakArtist(raw.Title)) + ", " + source;
         if (card.Owned.State != OwnedState.No)

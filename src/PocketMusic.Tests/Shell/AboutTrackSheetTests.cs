@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Metadata.Credits;
 using PocketMusic.Core.Metadata.Enrichment;
@@ -148,6 +149,27 @@ public sealed class AboutTrackSheetTests
         gate.SetResult();
         ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
 
+        Assert.That(shell.View.Sheets.IsOpen, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task ASheetThatCannotBeOpened_SaysSo()
+    {
+        await using var shell = Playing();
+        var original = App.Services;
+        await using var broken = new ServiceCollection().AddSingleton<LibraryEvents>(_ => throw new InvalidOperationException("test")).BuildServiceProvider();
+        App.Services = broken;
+        try
+        {
+            shell.Click("FormatButton");
+            ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
+        }
+        finally
+        {
+            App.Services = original;
+        }
+
+        Assert.That(shell.Snackbars.Current?.Text, Is.EqualTo(PocketMusic.Resources.Strings.LibActionFailed));
         Assert.That(shell.View.Sheets.IsOpen, Is.False);
     }
 

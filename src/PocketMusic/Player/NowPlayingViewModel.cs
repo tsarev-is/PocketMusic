@@ -532,8 +532,11 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     /// </param>
     /// <returns>
     /// The page's view model: the lyrics of the current track, or the state that says why it has none («Текста нет» with «Найти
-    /// текст», «Инструментальный трек»). <see langword="null"/> when nothing plays or the lyrics could not be read.
+    /// текст», «Инструментальный трек»). <see langword="null"/> when nothing plays or another request came meanwhile.
     /// </returns>
+    /// <exception cref="IOException">
+    /// The lyrics could not be read.
+    /// </exception>
     public async Task<LyricsViewModel?> OpenLyricsAsync(TimeProvider clock, IShareText? share)
     {
         if (_facts is null || Session.Queue.Current is not { } current)
@@ -544,11 +547,12 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
         // A later request, «назад» or another track while the file is read make this one stale.
         var request = ++_lyricsRequest;
         var state = await ReadLyricsAsync(current.TrackId);
-        if (request != _lyricsRequest || Session.Queue.Current?.TrackId != current.TrackId || state is null)
+        if (request != _lyricsRequest || Session.Queue.Current?.TrackId != current.TrackId)
         {
             return null;
         }
 
+        if (state is null) throw new IOException("The lyrics could not be read.");
         _lyricsClock = clock;
         _lyricsShare = share;
         Lyrics?.Dispose();

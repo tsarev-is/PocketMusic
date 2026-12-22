@@ -59,6 +59,25 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task TheMenuOfATrackOfTheNetworkOpensAtOnceAndThenShowsItsPicture()
+    {
+        await using var h = StartEditions(network: true);
+        h.Playback.Catalogue.WithArtwork = true;
+        var page = await MixAsync(h);
+        var row = NetworkRow(page, "Из сети 1");
+        var gate = h.TrackInfo.CoverGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        h.Click(row.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Ещё: „Из сети 1“"));
+        ShellHarness.PumpUntil(() => h.View.Sheets.IsOpen);
+        var art = Find<Artwork>(h.View.Sheets, a => a.Name == "ActionMenuArtwork")!;
+        Assert.That(art.Source, Is.Null, "the sheet does not wait for the picture");
+
+        gate.SetResult();
+        ShellHarness.PumpUntil(() => art.Source is not null);
+        Assert.That(art.Source, Is.Not.Null);
+    }
+
+    [AvaloniaTest]
     public async Task WithoutANetworkItsRowIsGreyAndTheCollectionPlays()
     {
         await using var h = StartEditions(network: true);

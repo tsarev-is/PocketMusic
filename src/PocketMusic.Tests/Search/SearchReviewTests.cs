@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Library.Ui;
+using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
 using PocketMusic.Core.Search.Text;
@@ -282,6 +283,124 @@ public sealed class SearchReviewTests
             Assert.That(after.IndexBuilding, Is.False);
             Assert.That(after.Tracks, Has.Count.EqualTo(12));
         });
+    }
+
+    [Test]
+    public void ALongList_IsReadPageByPage_AndStopsWhenItIsNotWantedAnyMore()
+    {
+        var keys = Enumerable.Range(0, 250).ToList();
+        var pages = new List<int>();
+        var rows = SearchService.InPortions(keys, page => { pages.Add(page.Length); return page; }, CancellationToken.None);
+        Assert.That(rows, Is.EqualTo(keys));
+        Assert.That(pages, Is.EqualTo(new[] { 100, 100, 50 }));
+
+        pages.Clear();
+        using var replaced = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() => SearchService.InPortions(keys, page =>
+        {
+            pages.Add(page.Length);
+            replaced.Cancel();
+            return page;
+        }, replaced.Token));
+        Assert.That(pages, Is.EqualTo(new[] { 100 }));
+    }
+
+    [Test]
+    public async Task ALongListOfLyricsReadAtOnce_IsTheSameAsItsPages()
+    {
+        await Seed(130, i => "song " + i);
+        await _lib.Writer.ExecuteAsync(c =>
+        {
+            foreach (var id in c.Query("SELECT id FROM recording ORDER BY id", r => r.GetInt64(0)))
+            {
+                var text = new LyricsText(null, $"[00:05.00]First line\n[00:{10 + id % 40}.00]a word of silver {id}\n[00:55.00]Last line");
+                LyricsRepository.SaveLookup(c, id, LyricsOutcome.Synced, text, "query", 1, null);
+            }
+        });
+
+        var first = await _lib.Search.QueryAsync("silver", SearchChip.Lyrics);
+        var second = await _lib.Search.QueryAsync("silver", SearchChip.Lyrics, default, first.Lyrics.Count);
+        var whole = await _lib.Search.QueryAsync("silver", SearchChip.Lyrics, count: 130);
+
+        static (long, string, int, long?) Row(SearchLyricsHit hit) => (hit.Track.Id, hit.Line, hit.LineIndex, hit.TimeMs);
+        Assert.That(first.Lyrics, Has.Count.EqualTo(100));
+        Assert.That(whole.Lyrics.Select(Row), Is.EqualTo(first.Lyrics.Concat(second.Lyrics).Select(Row)));
+        Assert.That(whole.Lyrics, Has.Count.EqualTo(130).And.All.Matches<SearchLyricsHit>(hit => hit.LineIndex == 1 && hit.Line.StartsWith("a word of silver", StringComparison.Ordinal)));
+        Assert.That(whole.MoreLyrics, Is.False);
+    }
+
+    [Test, NonParallelizable]
+    public async Task ACommonWordInTheLyrics_LooksUpTheVisibleTracksInBatches_AndCanBeStoppedBetweenThem()
+    {
+        await Seed(400, i => "song " + i);
+        await _lib.Writer.ExecuteAsync(c =>
+        {
+            foreach (var id in c.Query("SELECT id FROM recording ORDER BY id", r => r.GetInt64(0)))
+            {
+                var text = new LyricsText(null, $"[00:05.00]a word of silver\n[00:10.00]silver {id}\n[00:55.00]more silver");
+                LyricsRepository.SaveLookup(c, id, LyricsOutcome.Synced, text, "query", 1, null);
+            }
+
+            c.Execute("UPDATE track SET hidden_at = 1 WHERE id % 7 = 0");
+        });
+        var pages = new List<long>();
+        for (var page = await _lib.Search.QueryAsync("silver", SearchChip.Lyrics); page.Lyrics.Count > 0;
+             page = await _lib.Search.QueryAsync("silver", SearchChip.Lyrics, default, pages.Count))
+        {
+            pages.AddRange(page.Lyrics.Select(hit => hit.Track.Id));
+        }
+
+        var reads = 0;
+        Action? onRead = null;
+        _lib.Database.ClearPool();
+        using (var reader = _lib.Database.OpenConnection())
+            SQLitePCL.raw.sqlite3_trace(reader.Handle, (object _, string sql) =>
+            {
+                if (sql.Contains("CROSS JOIN track e ON e.id = j.value", StringComparison.Ordinal) || sql.Contains("EXISTS (SELECT 1 FROM track e", StringComparison.Ordinal))
+                {
+                    Interlocked.Increment(ref reads);
+                    onRead?.Invoke();
+                }
+            }, null);
+
+        var whole = await _lib.Search.QueryAsync("silver", SearchChip.Lyrics, count: 400);
+        Assert.That(whole.Lyrics.Select(hit => hit.Track.Id), Is.EqualTo(pages));
+        Assert.That(pages, Has.Count.EqualTo(400 - 57).And.Unique.And.None.Matches<long>(id => id % 7 == 0));
+        Assert.That(reads, Is.InRange(1, 8), "one query for a batch, not for a track");
+
+        reads = 0;
+        using var cancel = new CancellationTokenSource();
+        onRead = cancel.Cancel;
+        Assert.That(async () => await _lib.Search.QueryAsync("silver", SearchChip.Lyrics, cancel.Token, count: 400), Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(reads, Is.EqualTo(1), "nothing more is read for a query nobody waits for");
+    }
+
+    [Test]
+    public async Task AnIndexMarkedStaleDuringItsBuild_IsBuiltAgainInsteadOfBeingCalledReady()
+    {
+        await Seed(12, i => "song " + i);
+        await _lib.Writer.ExecuteAsync(c => SearchIndexWriter.SetMeta(c, "build_state", "pending"));
+        var maintainer = new SearchIndexMaintainer(_lib.Writer, _lib.Database, _lib.Storage, null, _lib.Log.For<SearchIndexMaintainer>()) { BatchSize = 5 };
+        // What the writer does when the entries of a change cannot be written.
+        maintainer.AfterBatch = () =>
+        {
+            maintainer.AfterBatch = null;
+            _lib.Writer.ExecuteAsync(c => SearchIndexWriter.SetMeta(c, "build_state", "stale")).GetAwaiter().GetResult();
+        };
+
+        await maintainer.EnsureAsync();
+
+        var index = new FakeIndexStatus();
+        var results = await new SearchService(_lib.Database, index, _lib.Log.For<SearchService>()).QueryAsync("song", SearchChip.Tracks);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_lib.Read(c => SearchIndexWriter.Meta(c, "build_state")), Is.EqualTo("stale"));
+            Assert.That(results.IndexBuilding, Is.True);
+            Assert.That(index.Recoveries, Is.EqualTo(1), "the next search asks for the rebuild");
+        });
+
+        await maintainer.EnsureAsync();
+        Assert.That(maintainer.Current.IsBuilding, Is.False);
     }
 
     [Test]

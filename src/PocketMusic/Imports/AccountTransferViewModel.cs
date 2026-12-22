@@ -53,10 +53,15 @@ public sealed partial class AccountTransferViewModel(AccountTransferService serv
         OnPropertyChanged(nameof(Message));
     }
 
+    /// <summary>
+    /// Gets or sets the page that shows this transfer; only that one ends it when it goes.
+    /// </summary>
+    internal Avalonia.Controls.Control? ShownBy { get; set; }
+
     internal void AttachPicker(Avalonia.Controls.TopLevel? top)
     {
         if (picker is AvaloniaHistoryFilePicker avalonia)
-            avalonia.Attach(top);
+            avalonia.Window.Attach(top);
     }
 
     internal void Initialize(AccountTransferRef target)

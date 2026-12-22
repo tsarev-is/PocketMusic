@@ -8,14 +8,17 @@ using Avalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Playback;
+using PocketMusic.Core.Presentation.Color;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
 using PocketMusic.Texts;
 using PocketMusic.Shell;
 using PocketMusic.Tests.LibraryUi;
 using PocketMusic.Tests.Shell;
+using PocketMusic.Views;
 
 namespace PocketMusic.Tests.Localization;
 
@@ -118,6 +121,96 @@ public sealed class ShellLanguageSwitchTests
         {
             App.Services = previous;
         }
+    }
+
+    [AvaloniaTest]
+    public async Task AnActivityThatEndsAfterTheNextOneOpenedLeavesItsBarsPickersAndColorsAlone()
+    {
+        await using var harness = ShellHarness.Create(theme: ThemeVariant.Dark);
+        var previous = App.Services;
+        var requested = new List<bool>();
+        var host = new HostAppearance(_ => { }, requested.Add, () => null, () => TimeSpan.FromMilliseconds(400));
+        var files = new AvaloniaImportPicker();
+        var exports = new AvaloniaHistoryFilePicker(null!);
+        var sheets = new SheetPresenter();
+        using var services = new ServiceCollection().AddSingleton(harness.Shell).AddSingleton(host).AddSingleton(sheets)
+            .AddSingleton<PocketMusic.Core.Platform.IImportPicker>(files).AddSingleton<PocketMusic.Imports.IHistoryFilePicker>(exports).BuildServiceProvider();
+        App.Services = services;
+        var app = (App)Application.Current!;
+        var next = new Window { Width = 360, Height = 800, RequestedThemeVariant = ThemeVariant.Dark };
+        var colors = new ArtworkPalette(new Swatch(new(1, 0, 0), 1));
+        try
+        {
+            harness.Window.Content = app.CreateActivityView(host);
+            harness.Pump();
+            harness.Shell.SelectedTab.Stack.Top.GetOrCreateView().SetValue(AmbientBackground.PageColorsProperty, colors);
+            next.Content = app.CreateActivityView(host);
+            next.Show();
+            harness.Pump();
+            var backdrop = app.Theme.Ambient.Backdrop;
+            var shown = sheets.Host;
+
+            harness.Navigator.Open(new AlbumRef(1));
+            harness.Pump();
+            var album = harness.Shell.SelectedTab.Stack.Top.GetOrCreateView();
+            Assert.That(album.GetVisualAncestors(), Does.Contain(next.Content), "only the new shell answers a new page");
+            harness.Shell.HandleBack();
+            harness.Pump();
+
+            Assert.That(Strips(next), Is.EqualTo(1), "the strips of the first shell do not stay in the header of the page");
+
+            harness.Window.Content = null;
+            harness.Pump();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(requested, Is.Not.Empty.And.All.True, "the clock stays white over the dark page");
+                Assert.That(files.Window.Top, Is.SameAs(next));
+                Assert.That(exports.Window.Top, Is.SameAs(next));
+                Assert.That(sheets.Host, Is.SameAs(shown).And.Not.Null);
+                Assert.That(app.Theme.Ambient.Backdrop, Is.EqualTo(backdrop), "the page keeps the colors of its cover");
+                Assert.That(harness.Shell.Surface, Is.SameAs(next.Content));
+            });
+
+            next.Content = null;
+            harness.Pump();
+            Assert.Multiple(() =>
+            {
+                Assert.That(files.Window.Top, Is.Null);
+                Assert.That(exports.Window.Top, Is.Null);
+                Assert.That(sheets.Host, Is.Null, "a question is not shown on a shell that is gone");
+                Assert.That(app.Theme.Ambient.Backdrop, Is.Not.EqualTo(backdrop), "nothing is left of the page that is gone");
+            });
+
+            // The process went on without a window, and the app is opened again.
+            next.Content = app.CreateActivityView(host);
+            harness.Pump();
+            Assert.That(Strips(next), Is.EqualTo(1));
+        }
+        finally
+        {
+            next.Close();
+            App.Services = previous;
+        }
+
+        static int Strips(Window window) => window.GetVisualDescendants().OfType<Control>().Count(control => control.Name == "ScanStatus");
+    }
+
+    [AvaloniaTest]
+    public async Task AChoiceOfFilesEndsWithTheWindowItWasOpenedFrom()
+    {
+        var window = new PickerWindow();
+        var first = new Window();
+        window.Attach(first);
+        var never = new TaskCompletionSource<IReadOnlyList<Avalonia.Platform.Storage.IStorageFile>>();
+        var waiting = window.WaitAsync(never.Task);
+        window.Attach(first);
+        window.Detach(new Window());
+        Assert.That(waiting.IsCompleted, Is.False);
+
+        window.Detach(first);
+
+        Assert.That(await waiting.WaitAsync(TimeSpan.FromSeconds(5)), Is.Empty);
     }
 
     [AvaloniaTest]

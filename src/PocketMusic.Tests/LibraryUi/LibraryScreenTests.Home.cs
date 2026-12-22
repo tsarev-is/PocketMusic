@@ -474,6 +474,7 @@ public sealed partial class LibraryScreenTests
         h.Pump();
         TextBlock Album() => Find<TextBlock>(h.Get<Shelf>("RecentShelf"), t => t.Text == "A long album title")!;
         TextBlock Artist() => Find<TextBlock>(h.Get<ArtistCard>("ArtistRadioCard"), t => t.Text == "Pearl Jam")!;
+        ShellHarness.RunUntil(() => h.Find<ArtistCard>("ArtistRadioCard") is not null && h.Find<Shelf>("RecentShelf") is not null && Album() is not null && Artist() is not null);
         Assert.That((Album().MaxLines, Artist().MaxLines), Is.EqualTo((1, 1)));
 
         home.Resources["Font.Scale"] = 1.5;

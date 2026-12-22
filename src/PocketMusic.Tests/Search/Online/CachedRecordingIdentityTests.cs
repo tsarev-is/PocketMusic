@@ -26,6 +26,22 @@ public sealed class CachedRecordingIdentityTests
     private static NormalizedCopy Copy(string title, string artist, string? album = "OK Computer", long? durationMs = 261_000) =>
         ResultNormalizer.Normalize(Raws.Track("vid00000001", title, artist, album, durationMs));
 
+    [Test, SetUICulture("en-US")]
+    public void TheNoteOfAnArtistFollowsTheLanguageOfTheInterface_AlsoInResultsFoundEarlier()
+    {
+        var artist = new MbArtist("id", "Radiohead", null, "Group", "GB", null, "1985", null, null);
+        var choice = new ArtistIdentityChoice(artist.Id, CachedRecordingIdentity.ArtistDetail(artist), artist.Type);
+        var card = OnlineSearch.ArtistCards(Raws.Artist("UC1", "Radiohead"), [], [choice, new("other", "US", "Person")])[0];
+        Assert.That(card.Note, Is.EqualTo("group, GB, 1985"));
+
+        var saved = System.Text.Json.JsonSerializer.Serialize(card);
+        Assert.That(saved, Does.Not.Contain("group"), "the word of one language is not kept with the session");
+        var restored = System.Text.Json.JsonSerializer.Deserialize<ArtistCard>(saved)!;
+        // The culture is of this test only: the runner puts it back.
+        System.Globalization.CultureInfo.CurrentUICulture = TestLanguage.Russian;
+        Assert.That((card.Note, restored.Note), Is.EqualTo(("группа, GB, 1985", "группа, GB, 1985")));
+    }
+
     [Test]
     public async Task ARememberedAnswerGivesTheMbidWithoutANewRequest()
     {

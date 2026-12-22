@@ -281,8 +281,16 @@ public sealed partial class SearchView : Grid
             return;
         }
 
+        if (!_model.InOnline && !_model.ShowSkeleton && _model.State == SearchScreenState.Recent && _recentLists is not null)
+        {
+            BuildRecent();
+            return;
+        }
+
         _onlineResultsShown = false;
         _quiet = true;
+        _recentLists = null;
+        Array.Clear(_recentSections);
         _collectionRows = null;
         _shownCollection = null;
         _genreGrid = null;
@@ -600,12 +608,12 @@ public sealed partial class SearchView : Grid
 
     private Control ObjectRow(string title, string subtitle, string phrase, string? cover, bool round, Action open, string? glyph = null,
         string? networkCover = null, string? badge = null, PlaceholderArt? fallback = null, long? playlistId = null, Action? menu = null,
-        bool wrapSubtitle = false)
+        bool wrapSubtitle = false, IReadOnlyList<string>? covers = null)
     {
         var art = Picture(title, cover, round ? 56 : 48, round ? 28 : 8, fallback, glyph);
         if (playlistId is { } id)
         {
-            LoadPlaylistArt(art, id, 160);
+            LoadPlaylistArt(art, id, 160, covers);
         }
 
         if (networkCover is not null)
@@ -744,12 +752,31 @@ public sealed partial class SearchView : Grid
     // Covers load while the row is on screen and are released when it leaves.
     private void LoadCover(Control visual, string cover, int size, Action<Bitmap?> set) =>
         LoadArt(visual, () => Path.IsPathRooted(cover)
-            ? Task.Run(() => File.Exists(cover) ? new Bitmap(cover) : null)
+            ? Task.Run(() => ReadCoverFile(cover, size))
             : _model.Host.LoadCoverAsync(cover, size), set);
 
+    // The owner's own cover of a playlist is a file of any size, and it can be damaged or gone: the row keeps its placeholder then.
+    private static Bitmap? ReadCoverFile(string path, int size)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(stream, size);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
     // A playlist without its own cover: the mosaic or the cover of its tracks, as in the library; the playlist picture without them.
-    private void LoadPlaylistArt(Artwork art, long playlistId, int size) =>
-        LoadArt(art, () => _model.Host.LoadPlaylistArtAsync(playlistId, size), image => art.Source = image);
+    private void LoadPlaylistArt(Artwork art, long playlistId, int size, IReadOnlyList<string>? covers = null) =>
+        LoadArt(art, () => _model.Host.LoadPlaylistArtAsync(playlistId, size, covers), image => art.Source = image);
+
+    /// <summary>
+    /// The pictures being read, for the tests.
+    /// </summary>
+    internal int PicturesLoading { get; private set; }
 
     private void LoadArt(Control visual, Func<Task<Bitmap?>> read, Action<Bitmap?> set)
     {
@@ -759,7 +786,17 @@ public sealed partial class SearchView : Grid
         async Task Load()
         {
             var current = ++version;
-            var image = await read();
+            Bitmap? image;
+            PicturesLoading++;
+            try
+            {
+                image = await read();
+            }
+            finally
+            {
+                PicturesLoading--;
+            }
+
             if (current != version)
             {
                 image?.Dispose();
@@ -782,71 +819,108 @@ public sealed partial class SearchView : Grid
 
     // The empty query
 
+    // The sections in their places: the queries, the objects, the genres and the button. Only a section whose list changed is built anew: a
+    // scan changes the counts of the genres all the time, and a press on a recent query must survive that.
+    private readonly Control?[] _recentSections = new Control?[4];
+    private (IReadOnlyList<RecentQuery> Queries, IReadOnlyList<RecentObject> Objects, IReadOnlyList<SearchGenre> Genres)? _recentLists;
+
     private void BuildRecent()
     {
-        if (_model.RecentQueries.Count > 0)
+        var shown = _recentLists;
+        _recentLists = (_model.RecentQueries, _model.RecentObjects, _model.Genres);
+        if (!ReferenceEquals(shown?.Queries, _model.RecentQueries))
+            Put(0, RecentQueriesSection());
+        if (!ReferenceEquals(shown?.Objects, _model.RecentObjects))
+            Put(1, RecentObjectsSection());
+        if (!ReferenceEquals(shown?.Genres, _model.Genres))
+            Put(2, GenresSection());
+        var history = _model.RecentQueries.Count > 0 || _model.RecentObjects.Count > 0;
+        if (history != (_recentSections[3] is not null))
+            Put(3, history ? ClearHistoryButton() : null);
+
+        void Put(int place, Control? section)
         {
-            var section = new StackPanel { Name = "RecentQueries", Spacing = 0 };
-            section.Children.Add(Heading(SearchTexts.RecentQueries));
-            foreach (var recent in _model.RecentQueries)
+            if (_recentSections[place] is { } old)
+                _content.Children.Remove(old);
+            _recentSections[place] = section;
+            if (section is not null)
+                _content.Children.Insert(_recentSections.Take(place).Count(s => s is not null), section);
+        }
+    }
+
+    private Control? RecentQueriesSection()
+    {
+        if (_model.RecentQueries.Count == 0)
+            return null;
+
+        var section = new StackPanel { Name = "RecentQueries", Spacing = 0 };
+        section.Children.Add(Heading(SearchTexts.RecentQueries));
+        foreach (var recent in _model.RecentQueries)
+        {
+            section.Children.Add(RecentQueryRow(recent));
+        }
+
+        return section;
+    }
+
+    private Control? RecentObjectsSection()
+    {
+        if (_model.RecentObjects.Count == 0)
+            return null;
+
+        var section = new StackPanel { Name = "RecentObjects", Spacing = 0 };
+        section.Children.Add(Heading(SearchTexts.RecentObjects));
+        foreach (var item in _model.RecentObjects)
+        {
+            var recent = item;
+            var phrase = recent.Kind switch
             {
-                section.Children.Add(RecentQueryRow(recent));
-            }
-
-            _content.Children.Add(section);
-        }
-
-        if (_model.RecentObjects.Count > 0)
-        {
-            var section = new StackPanel { Name = "RecentObjects", Spacing = 0 };
-            section.Children.Add(Heading(SearchTexts.RecentObjects));
-            foreach (var item in _model.RecentObjects)
+                SearchKind.Artist => SearchTexts.SpeakArtist(recent.Title),
+                SearchKind.Album => SearchTexts.SpeakAlbum(recent.Title, recent.Subtitle),
+                SearchKind.Playlist => Loc.Format(Strings.Search_SpeakPlaylistName, recent.Title),
+                _ => Loc.Format(Strings.Search_SpeakFolderName, recent.Title),
+            };
+            var fallback = recent.Kind switch
             {
-                var recent = item;
-                var phrase = recent.Kind switch
-                {
-                    SearchKind.Artist => SearchTexts.SpeakArtist(recent.Title),
-                    SearchKind.Album => SearchTexts.SpeakAlbum(recent.Title, recent.Subtitle),
-                    SearchKind.Playlist => SearchTexts.SpeakPlaylist(recent.Title, 0).Split(',')[0],
-                    _ => Loc.Format(Strings.Search_SpeakFolderName, recent.Title),
-                };
-                var fallback = recent.Kind switch
-                {
-                    SearchKind.Artist => ArtworkPlaceholders.ForArtist(recent.Title, recent.ArtistMbid),
-                    SearchKind.Album => ArtworkPlaceholders.ForRelease(recent.Id),
-                    SearchKind.Playlist => PlaceholderArt.Playlist,
-                    _ => (PlaceholderArt?)null,
-                };
-                section.Children.Add(ObjectRow(recent.Title, recent.Subtitle, phrase, recent.Cover, recent.Kind == SearchKind.Artist,
-                    () => Run(() => _model.OpenRecentAsync(recent)), recent.Kind == SearchKind.Folder ? Icons.Folder : recent.Kind == SearchKind.Playlist ? Icons.PlaylistPlay : null,
-                    fallback: fallback, playlistId: recent is { Kind: SearchKind.Playlist, Cover: null } ? recent.Id : null));
-            }
-
-            _content.Children.Add(section);
+                SearchKind.Artist => ArtworkPlaceholders.ForArtist(recent.Title, recent.ArtistMbid),
+                SearchKind.Album => ArtworkPlaceholders.ForRelease(recent.Id),
+                SearchKind.Playlist => PlaceholderArt.Playlist,
+                _ => (PlaceholderArt?)null,
+            };
+            section.Children.Add(ObjectRow(recent.Title, recent.Subtitle, phrase, recent.Cover, recent.Kind == SearchKind.Artist,
+                () => Run(() => _model.OpenRecentAsync(recent)), recent.Kind == SearchKind.Folder ? Icons.Folder : recent.Kind == SearchKind.Playlist ? Icons.PlaylistPlay : null,
+                fallback: fallback, playlistId: recent is { Kind: SearchKind.Playlist, Cover: null } ? recent.Id : null,
+                covers: recent.Mosaic?.Split('/', StringSplitOptions.RemoveEmptyEntries)));
         }
 
-        if (_model.Genres.Count > 0)
+        return section;
+    }
+
+    private Control? GenresSection()
+    {
+        _genreGrid = null;
+        if (_model.Genres.Count == 0)
+            return null;
+
+        var section = new StackPanel { Name = "Genres", Spacing = 12 };
+        section.Children.Add(Heading(SearchTexts.Genres));
+        _genreGrid = new UniformGrid { Name = "GenreTiles", Columns = _fontScale >= 1.5 ? 1 : 2, Margin = new Thickness(12, 0) };
+        foreach (var genre in _model.Genres)
         {
-            var section = new StackPanel { Name = "Genres", Spacing = 12 };
-            section.Children.Add(Heading(SearchTexts.Genres));
-            _genreGrid = new UniformGrid { Name = "GenreTiles", Columns = _fontScale >= 1.5 ? 1 : 2, Margin = new Thickness(12, 0) };
-            foreach (var genre in _model.Genres)
-            {
-                _genreGrid.Children.Add(GenreTile(genre));
-            }
-
-            section.Children.Add(_genreGrid);
-            _content.Children.Add(section);
+            _genreGrid.Children.Add(GenreTile(genre));
         }
 
-        if (_model.RecentQueries.Count > 0 || _model.RecentObjects.Count > 0)
-        {
-            var clear = Ui.Button(SearchTexts.ClearHistory, () => Run(_model.ClearHistoryAsync), "secondary");
-            clear.Name = "ClearHistory";
-            clear.HorizontalAlignment = HorizontalAlignment.Center;
-            AutomationProperties.SetName(clear, SearchTexts.ClearHistory);
-            _content.Children.Add(clear);
-        }
+        section.Children.Add(_genreGrid);
+        return section;
+    }
+
+    private Button ClearHistoryButton()
+    {
+        var clear = Ui.Button(SearchTexts.ClearHistory, () => Run(_model.ClearHistoryAsync), "secondary");
+        clear.Name = "ClearHistory";
+        clear.HorizontalAlignment = HorizontalAlignment.Center;
+        AutomationProperties.SetName(clear, SearchTexts.ClearHistory);
+        return clear;
     }
 
     private Control RecentQueryRow(RecentQuery recent)

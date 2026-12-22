@@ -107,13 +107,17 @@ public sealed class MobileDownloadPromptTests
     public async Task AnActivityMadeAnewAsksAgain()
     {
         await using var s = Scene.Create();
-        await s.DownloadAsync("one");
+        var first = await s.DownloadAsync("one");
         var next = new SheetHost { Page = new Border() };
         var window = DesignTestApp.Show(next);
         s.Sheets.Attach(next);
 
-        await s.DownloadAsync("two");
+        var second = await s.DownloadAsync("two");
         Assert.That(next.Current?.Name, Is.EqualTo("MobileDownloadSheet"));
+        window.UpdateLayout();
+        next.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MobileDownloadNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ShellHarness.PumpUntil(() => s.Downloads.Store.GetAsync(second).GetAwaiter().GetResult() is { WifiOnly: false });
+        Assert.That((await s.Downloads.Store.GetAsync(first))!.WifiOnly, Is.True, "nobody has allowed the first one on a mobile network");
         window.Close();
     }
 

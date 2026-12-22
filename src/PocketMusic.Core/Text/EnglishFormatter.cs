@@ -44,6 +44,9 @@ public sealed class EnglishFormatter : ITextFormatter
     public string Number(decimal number) => number.ToString("#,0.############################", Numbers);
 
     /// <inheritdoc />
+    public string Percent(int percent) => percent.ToString(Numbers) + "%";
+
+    /// <inheritdoc />
     public string Size(long bytes, bool preciseGigabytes = false)
     {
         var (value, unit) = SiSize.Split(bytes, preciseGigabytes, Units.Length);

@@ -48,9 +48,13 @@ internal sealed class FakePicker : IImportPicker
 
     public int Asked { get; private set; }
 
+    public Exception? Failure { get; set; }
+
     public Task<IReadOnlyList<PickedFile>> PickAsync()
     {
         Asked++;
+        if (Failure is { } failure)
+            return Task.FromException<IReadOnlyList<PickedFile>>(failure);
         return Task.FromResult<IReadOnlyList<PickedFile>>(Files.ToList());
     }
 }
@@ -627,41 +631,6 @@ public sealed class ImportViewTests
     }
 
     [AvaloniaTest]
-    public void MainScreen_TheMenuButtonIsCenteredOnTheTitle()
-    {
-        var (_, view, window) = ShowMain();
-        window.UpdateLayout();
-        var title = ShellHarness.Find<TextBlock>(view, "HeaderText")!;
-        var button = ShellHarness.Find<Button>(view, "MenuButton")!;
-
-        var titleCenter = ((Visual)title).TranslatePoint(new Point(0, title.Bounds.Height / 2), window)!.Value.Y;
-        var buttonCenter = ((Visual)button).TranslatePoint(new Point(0, button.Bounds.Height / 2), window)!.Value.Y;
-
-        Assert.That(buttonCenter, Is.EqualTo(titleCenter).Within(1));
-    }
-
-    [AvaloniaTest]
-    public void EntryPoints_AddFilesAndFindMusicAreInTheMenu_AddFilesIsInTheEmptyState()
-    {
-        var (_, view, window) = ShowMain();
-        var menuButton = ShellHarness.Find<Button>(view, "MenuButton")!;
-
-        menuButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Pump();
-        var rows = window.GetVisualDescendants().OfType<Button>().Where(b => b.Name is "AddFilesRow" or "FindMusicRow").Select(b => b.Content).ToList();
-        var empty = (EmptyState)ShellHarness.Find<LibraryOverviewView>(view, "Overview")!.FindControl<ContentControl>("EmptyHost")!.Content!;
-        var emptyAction = empty.Children.OfType<Button>().First();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(menuButton.IsEffectivelyVisible, Is.True);
-            Assert.That(AutomationProperties.GetName(menuButton), Is.EqualTo("Ещё"));
-            Assert.That(rows, Is.EqualTo(new object[] { "Добавить файлы", "Найти музыку на телефоне" }));
-            Assert.That(emptyAction.Content, Is.EqualTo("Добавить файлы"));
-        });
-    }
-
-    [AvaloniaTest]
     public void AddFiles_ACancelledChoiceCreatesNoBatchAndSaysNothing()
     {
         var (model, _, _) = ShowMain();
@@ -744,18 +713,28 @@ public sealed class ImportViewTests
         return new ImportSummaryPresenter(_fx.Service, _snackbars, sheet, _navigator);
     }
 
+    [AvaloniaTest]
+    public async Task APickerThatFails_SaysSoOnTheMainScreen()
+    {
+        _picker.Failure = new InvalidOperationException("No app can open the documents.");
+        var entry = new ImportEntryViewModel(_fx.Service, _picker, Folders(), NullLogger<ImportEntryViewModel>.Instance, _snackbars);
+
+        await entry.AddFilesCommand.ExecuteAsync(null);
+        ShellHarness.PumpUntil(() => _snackbars.Current is not null);
+
+        Assert.That(_snackbars.Current?.Text, Is.EqualTo(PocketMusic.Resources.Strings.LibActionFailed));
+    }
+
     private (ShellViewModel Model, ShellView View, Window Window) ShowMain()
     {
         var gate = new AccessGateViewModel(_fx.Library.Storage, _status, _fx.Library.AppState, NullLogger<AccessGateViewModel>.Instance, _fx.Progress);
         Run(gate.Initialization);
-        var overview = new LibraryOverviewViewModel(
-            _fx.Library.Queries, _fx.Library.Events, _fx.Library.Progress, _fx.Library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
         var (strip, sheet) = Strips();
         var folders = Folders();
         var entry = new ImportEntryViewModel(_fx.Service, _picker, folders, NullLogger<ImportEntryViewModel>.Instance);
         var presenter = Presenter(sheet);
         var model = ShellSupport.Model(
-            new ScanStatusStripViewModel(_fx.Library.Progress, _announcer), gate, overview, null, strip, folders, entry, presenter, _snackbars, onLibrary: true);
+            new ScanStatusStripViewModel(_fx.Library.Progress, _announcer), gate, null, strip, folders, entry, presenter, _snackbars, onLibrary: true);
         var view = new ShellView { DataContext = model };
         var window = new Window { Content = view, Width = 400, Height = 800 };
         window.Show();

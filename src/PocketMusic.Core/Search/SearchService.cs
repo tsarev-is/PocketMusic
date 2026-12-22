@@ -76,10 +76,13 @@ public class SearchService
     /// The type filter.
     /// </param>
     /// <param name="cancellationToken">
-    /// Cancels the request before it starts.
+    /// Cancels the request: before it starts and between the portions of what it reads.
     /// </param>
     /// <param name="offset">
     /// For a type chip: how many of the ranked objects the caller already has; the result then holds the next page.
+    /// </param>
+    /// <param name="count">
+    /// For a type chip: how many objects the caller shows and wants again; a page is never smaller than usual.
     /// </param>
     /// <returns>
     /// The results, numbered with the request.
@@ -87,7 +90,7 @@ public class SearchService
     /// <exception cref="SearchFailedException">
     /// The search failed and the index is not damaged.
     /// </exception>
-    public virtual async Task<SearchResults> QueryAsync(string text, SearchChip chip, CancellationToken cancellationToken = default, int offset = 0)
+    public virtual async Task<SearchResults> QueryAsync(string text, SearchChip chip, CancellationToken cancellationToken = default, int offset = 0, int count = 0)
     {
         // A page of an earlier answer is not a new request, so it never makes a newer answer stale.
         var sequence = offset > 0 ? Interlocked.Read(ref _sequence) : Interlocked.Increment(ref _sequence);
@@ -101,7 +104,7 @@ public class SearchService
         try
         {
             var state = _index.Current;
-            var results = await _database.ReadAsync(c => Run(c, plan, text, chip, sequence, offset), cancellationToken).ConfigureAwait(false);
+            var results = await _database.ReadAsync(c => Run(c, plan, text, chip, sequence, offset, Math.Max(SearchTuning.ChipPage, count), cancellationToken), cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("PM_PERF search {ElapsedMs:F1} ms chars={Length}", watch.Elapsed.TotalMilliseconds, plan.Normalized.Length);
             return state.IsBuilding ? Building(results, state) : results;
         }
@@ -127,7 +130,7 @@ public class SearchService
         IndexBuilding = true, IndexProgress = state.Progress,
     };
 
-    private SearchResults Run(SqliteConnection connection, QueryPlan plan, string text, SearchChip chip, long sequence, int offset)
+    private SearchResults Run(SqliteConnection connection, QueryPlan plan, string text, SearchChip chip, long sequence, int offset, int page, CancellationToken token)
     {
         var buildState = SearchIndexWriter.Meta(connection, "build_state");
         if (buildState == "stale")
@@ -145,57 +148,58 @@ public class SearchService
 
         var all = chip == SearchChip.All;
         var skip = all ? 0 : offset;
-        var artists = all || chip == SearchChip.Artists ? Rank(connection, SearchKind.Artist, plan, skip, Take(all, SearchTuning.ArtistSection)) : [];
-        var albums = all || chip == SearchChip.Albums ? Rank(connection, SearchKind.Album, plan, skip, Take(all, SearchTuning.AlbumSection)) : [];
-        var tracks = all || chip == SearchChip.Tracks ? Rank(connection, SearchKind.Track, plan, skip, Take(all, SearchTuning.TrackSection)) : [];
-        var playlists = all || chip == SearchChip.Playlists ? Rank(connection, SearchKind.Playlist, plan, skip, Take(all, SearchTuning.PlaylistSection)) : [];
-        var folders = all || chip == SearchChip.Folders ? Rank(connection, SearchKind.Folder, plan, skip, Take(all, SearchTuning.FolderSection)) : [];
-        var lyrics = all || chip == SearchChip.Lyrics ? RankLyrics(connection, plan, skip, Take(all, SearchTuning.LyricsSection)) : [];
+        var artists = all || chip == SearchChip.Artists ? Rank(connection, SearchKind.Artist, plan, skip, Take(all, SearchTuning.ArtistSection, page)) : [];
+        var albums = all || chip == SearchChip.Albums ? Rank(connection, SearchKind.Album, plan, skip, Take(all, SearchTuning.AlbumSection, page)) : [];
+        var tracks = all || chip == SearchChip.Tracks ? Rank(connection, SearchKind.Track, plan, skip, Take(all, SearchTuning.TrackSection, page)) : [];
+        var playlists = all || chip == SearchChip.Playlists ? Rank(connection, SearchKind.Playlist, plan, skip, Take(all, SearchTuning.PlaylistSection, page)) : [];
+        var folders = all || chip == SearchChip.Folders ? Rank(connection, SearchKind.Folder, plan, skip, Take(all, SearchTuning.FolderSection, page)) : [];
+        var lyrics = all || chip == SearchChip.Lyrics ? RankLyrics(connection, plan, skip, Take(all, SearchTuning.LyricsSection, page), token) : [];
+        token.ThrowIfCancellationRequested();
 
         var best = all ? PickBest((SearchKind.Artist, artists), (SearchKind.Album, albums), (SearchKind.Track, tracks), (SearchKind.Playlist, playlists), (SearchKind.Folder, folders)) : null;
-        var artistItems = Artists(connection, Shown(artists, all, SearchTuning.ArtistSection));
-        var albumItems = Albums(connection, Shown(albums, all, SearchTuning.AlbumSection));
-        var trackItems = Tracks(connection, Shown(tracks, all, SearchTuning.TrackSection));
-        var playlistItems = Playlists(connection, Shown(playlists, all, SearchTuning.PlaylistSection));
-        var folderItems = Folders(connection, Shown(folders, all, SearchTuning.FolderSection));
+        var artistItems = Artists(connection, Shown(artists, all, SearchTuning.ArtistSection, page), token);
+        var albumItems = Albums(connection, Shown(albums, all, SearchTuning.AlbumSection, page), token);
+        var trackItems = Tracks(connection, Shown(tracks, all, SearchTuning.TrackSection, page), token);
+        var playlistItems = Playlists(connection, Shown(playlists, all, SearchTuning.PlaylistSection, page), token);
+        var folderItems = Folders(connection, Shown(folders, all, SearchTuning.FolderSection, page), token);
 
         SearchBest? bestItem = null;
         if (best is var (kind, picked))
         {
             bestItem = new SearchBest(kind, kind switch
             {
-                SearchKind.Artist => Artists(connection, [picked.Id])[0],
-                SearchKind.Album => Albums(connection, [picked.Id])[0],
-                SearchKind.Track => Tracks(connection, [picked.Id])[0],
-                SearchKind.Playlist => Playlists(connection, [picked.Id])[0],
-                _ => Folders(connection, [picked.Id])[0],
+                SearchKind.Artist => Artists(connection, [picked.Id], token)[0],
+                SearchKind.Album => Albums(connection, [picked.Id], token)[0],
+                SearchKind.Track => Tracks(connection, [picked.Id], token)[0],
+                SearchKind.Playlist => Playlists(connection, [picked.Id], token)[0],
+                _ => Folders(connection, [picked.Id], token)[0],
             });
         }
 
         return new SearchResults
         {
             Sequence = sequence, Query = text, Chip = chip, Best = bestItem,
-            Artists = artistItems, MoreArtists = More(artists, all, SearchTuning.ArtistSection),
-            Albums = albumItems, MoreAlbums = More(albums, all, SearchTuning.AlbumSection),
-            Tracks = trackItems, MoreTracks = More(tracks, all, SearchTuning.TrackSection),
-            Playlists = playlistItems, MorePlaylists = More(playlists, all, SearchTuning.PlaylistSection),
-            Folders = folderItems, MoreFolders = More(folders, all, SearchTuning.FolderSection),
-            Lyrics = LyricsHits(connection, lyrics.Take(all ? SearchTuning.LyricsSection : SearchTuning.ChipPage).ToList()),
-            MoreLyrics = lyrics.Count > (all ? SearchTuning.LyricsSection : SearchTuning.ChipPage),
+            Artists = artistItems, MoreArtists = More(artists, all, SearchTuning.ArtistSection, page),
+            Albums = albumItems, MoreAlbums = More(albums, all, SearchTuning.AlbumSection, page),
+            Tracks = trackItems, MoreTracks = More(tracks, all, SearchTuning.TrackSection, page),
+            Playlists = playlistItems, MorePlaylists = More(playlists, all, SearchTuning.PlaylistSection, page),
+            Folders = folderItems, MoreFolders = More(folders, all, SearchTuning.FolderSection, page),
+            Lyrics = LyricsHits(connection, lyrics.Take(all ? SearchTuning.LyricsSection : page).ToList(), token),
+            MoreLyrics = lyrics.Count > (all ? SearchTuning.LyricsSection : page),
             CollectionEmpty = connection.Scalar<long>("SELECT NOT EXISTS (SELECT 1 FROM track WHERE state <> 'deleted')") == 1,
             IndexBuilding = incomplete,
         };
     }
 
     // One more than is shown tells whether there is more.
-    private static int Take(bool all, int section) => (all ? section : SearchTuning.ChipPage) + 1;
+    private static int Take(bool all, int section, int page) => (all ? section : page) + 1;
 
-    private static List<long> Shown(List<Ranked> ranked, bool all, int section)
+    private static List<long> Shown(List<Ranked> ranked, bool all, int section, int page)
     {
-        return ranked.Take(all ? section : SearchTuning.ChipPage).Select(r => r.Id).ToList();
+        return ranked.Take(all ? section : page).Select(r => r.Id).ToList();
     }
 
-    private static bool More(List<Ranked> ranked, bool all, int section) => ranked.Count > (all ? section : SearchTuning.ChipPage);
+    private static bool More(List<Ranked> ranked, bool all, int section, int page) => ranked.Count > (all ? section : page);
 
     // «Лучший результат»: a match of the original query beats a fuzzy one (translit, word form, layout, typo, substring), then the
     // name bonus (exact, then prefix) decides; equal candidates go by type: artist, album, track, playlist, folder.
@@ -334,7 +338,7 @@ public class SearchService
     // The tracks that have a line of lyrics with the query, best expression first (the words in a row, the same in the other
     // keyboard layout, then the words of one line in any order); within one expression the tracks follow one fixed order (LyricsOf).
     // The order is the same for every page: a later expression adds tracks only after the earlier one has given all of its own.
-    private static List<LyricsRow> RankLyrics(SqliteConnection connection, QueryPlan plan, int skip, int take)
+    private static List<LyricsRow> RankLyrics(SqliteConnection connection, QueryPlan plan, int skip, int take, CancellationToken token)
     {
         var need = skip + take;
         var found = new List<LyricsRow>();
@@ -346,7 +350,7 @@ public class SearchService
                 break;
             }
 
-            found.AddRange(LyricsOf(connection, match, seen, need - found.Count));
+            found.AddRange(LyricsOf(connection, match, seen, need - found.Count, token));
         }
 
         return found.Skip(skip).Take(take).ToList();
@@ -357,8 +361,9 @@ public class SearchService
     // A common word matches tens of thousands of lines, and looking at each costs more than the whole budget of a request: its tracks
     // go in the order of the library, and reading stops when the page is full. The index decides which of the two it is, so the pages
     // of one query always follow the same order.
-    private static List<LyricsRow> LyricsOf(SqliteConnection connection, string match, HashSet<long> seen, int need)
+    private static List<LyricsRow> LyricsOf(SqliteConnection connection, string match, HashSet<long> seen, int need, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         using var lines = connection.CreateCommand();
         lines.CommandText = $"SELECT rowid FROM {SearchSchema.LyricsTable} WHERE {SearchSchema.LyricsTable} MATCH @match ORDER BY rowid";
         lines.Parameters.AddWithValue("@match", match);
@@ -405,62 +410,74 @@ public class SearchService
                 ORDER BY e.sort_key, e.id
                 LIMIT @limit
                 """,
-                r => r.GetInt64(0), ("@tracks", "[" + string.Join(',', rowOf.Keys.Select(id => id.ToString(CultureInfo.InvariantCulture))) + "]"), ("@limit", need))
+                r => r.GetInt64(0), ("@tracks", JsonList(rowOf.Keys)), ("@limit", need))
                 .Select(id => new LyricsRow(id, rowOf[id], match)).ToList();
         }
         else
         {
-            using var visible = connection.CreateCommand();
-            visible.CommandText = $"SELECT EXISTS (SELECT 1 FROM track e WHERE e.id = @id AND {TrackVisible})";
-            var id = visible.Parameters.Add("@id", SqliteType.Integer);
-            void Take(long track, long rowId)
+            // The visible ones of a batch are looked up at once: a query for each of thousands of tracks builds the set of hidden albums
+            // every time and cannot be stopped. A short section asks for few, so it does not read lines it will not show.
+            using var candidates = Candidates().GetEnumerator();
+            while (rows.Count < need)
             {
-                id.Value = track;
-                if (Convert.ToInt64(visible.ExecuteScalar(), CultureInfo.InvariantCulture) == 1)
+                token.ThrowIfCancellationRequested();
+                var batch = new List<(long Track, long RowId)>();
+                var size = Math.Clamp(need - rows.Count, SearchTuning.LyricsSmallBatch, SearchTuning.ChipPage);
+                while (batch.Count < size && candidates.MoveNext())
                 {
-                    rows.Add(new LyricsRow(track, rowId, match));
+                    batch.Add(candidates.Current);
                 }
-            }
 
-            foreach (var (track, rowId) in first)
-            {
-                if (rows.Count >= need)
+                if (batch.Count == 0)
                 {
                     break;
                 }
 
-                Take(track, rowId);
-            }
-
-            while (rows.Count < need && reader.Read())
-            {
-                if (Next(out var track, out var rowId))
-                {
-                    Take(track, rowId);
-                }
+                var visible = connection.Query(
+                    $"SELECT e.id FROM json_each(@tracks) j CROSS JOIN track e ON e.id = j.value WHERE {TrackVisible}",
+                    r => r.GetInt64(0), ("@tracks", JsonList(batch.Select(line => line.Track)))).ToHashSet();
+                rows.AddRange(batch.Where(line => visible.Contains(line.Track)).Take(need - rows.Count).Select(line => new LyricsRow(line.Track, line.RowId, match)));
             }
         }
 
         seen.UnionWith(rows.Select(row => row.Track));
         return rows;
+
+        IEnumerable<(long Track, long RowId)> Candidates()
+        {
+            foreach (var line in first)
+            {
+                yield return line;
+            }
+
+            while (reader.Read())
+            {
+                if (Next(out var track, out var rowId))
+                {
+                    yield return (track, rowId);
+                }
+            }
+        }
     }
+
+    private static string JsonList(IEnumerable<long> ids) => "[" + string.Join(',', ids.Select(id => id.ToString(CultureInfo.InvariantCulture))) + "]";
 
     // The found line as it is written, with the matched words marked: highlight() marks them in the normalised line of the index,
     // and the marks are carried over word by word.
-    private static List<SearchLyricsHit> LyricsHits(SqliteConnection connection, IReadOnlyList<LyricsRow> ranked)
-    {
-        if (ranked.Count == 0)
-        {
-            return [];
-        }
+    private static List<SearchLyricsHit> LyricsHits(SqliteConnection connection, IReadOnlyList<LyricsRow> ranked, CancellationToken token) =>
+        InPortions(ranked, portion => LyricsHits(connection, portion), token);
 
+    private static List<SearchLyricsHit> LyricsHits(SqliteConnection connection, LyricsRow[] ranked)
+    {
         var ids = ranked.Select(r => r.Track).ToList();
-        var tracks = Tracks(connection, ids).ToDictionary(t => t.Id);
+        var tracks = Tracks(connection, ids, CancellationToken.None).ToDictionary(t => t.Id);
+        // A song is cut into lines for the one line its row shows; the others are not kept.
+        var lineOf = ranked.ToDictionary(r => r.Track, r => (int)((r.RowId - SearchSchema.LyricsRowBase) % SearchSchema.LyricsLinesPerTrack));
         var (trackList, trackParameters) = Sql.InList(ids, "t");
         var lyrics = connection.Query(
             $"SELECT t.id, l.plain, l.synced_lrc FROM track t JOIN lyrics l ON l.recording_id = t.recording_id WHERE t.id IN {trackList}",
-            r => (Id: r.GetInt64(0), Lines: LyricsLines.From(new LyricsText(r.GetStringOrNull(1), r.GetStringOrNull(2)))), trackParameters)
-            .ToDictionary(row => row.Id, row => row.Lines);
+            r => (Id: r.GetInt64(0), Line: LyricsLines.From(new LyricsText(r.GetStringOrNull(1), r.GetStringOrNull(2))).ElementAtOrDefault(lineOf[r.GetInt64(0)])), trackParameters)
+            .ToDictionary(row => row.Id, row => row.Line);
         // One pass over the matches of each expression. The plus keeps the list of rows out of the index plan: with it the index would
         // run the expression again for every row, and an unfinished word makes each run collect all of its matches.
         var marked = new Dictionary<long, string>();
@@ -482,12 +499,10 @@ public class SearchService
         var hits = new List<SearchLyricsHit>();
         foreach (var row in ranked)
         {
-            var index = (int)((row.RowId - SearchSchema.LyricsRowBase) % SearchSchema.LyricsLinesPerTrack);
-            if (tracks.TryGetValue(row.Track, out var track) && lyrics.TryGetValue(row.Track, out var lines) && index < lines.Count
+            if (tracks.TryGetValue(row.Track, out var track) && lyrics.GetValueOrDefault(row.Track) is { } line
                 && marked.TryGetValue(row.RowId, out var text))
             {
-                var line = lines[index];
-                hits.Add(new SearchLyricsHit(track, line.Text, LyricsMatch.Ranges(line.Text, text), index, (long?)line.Time?.TotalMilliseconds));
+                hits.Add(new SearchLyricsHit(track, line.Text, LyricsMatch.Ranges(line.Text, text), lineOf[row.Track], (long?)line.Time?.TotalMilliseconds));
             }
         }
 
@@ -496,30 +511,30 @@ public class SearchService
 
     private sealed record LyricsRow(long Track, long RowId, string Match);
 
-    private static List<SearchArtist> Artists(SqliteConnection connection, IReadOnlyList<long> ids)
+    private static List<SearchArtist> Artists(SqliteConnection connection, IReadOnlyList<long> ids, CancellationToken token)
     {
-        return Ordered(connection, ids, a => a.Id, list => connection.Query(
+        return Ordered(ids, a => a.Id, list => connection.Query(
             $"""
             SELECT a.id, a.name, {SearchVisibility.ArtistTrackCount("a.id")}, {SearchVisibility.ArtistAlbumCount("a.id")}, a.mbid
             FROM artist a WHERE a.id IN {list.List}
             """,
-            r => new SearchArtist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetStringOrNull(4)), list.Parameters));
+            r => new SearchArtist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetStringOrNull(4)), list.Parameters), token);
     }
 
-    private static List<SearchAlbum> Albums(SqliteConnection connection, IReadOnlyList<long> ids)
+    private static List<SearchAlbum> Albums(SqliteConnection connection, IReadOnlyList<long> ids, CancellationToken token)
     {
-        return Ordered(connection, ids, a => a.Id, list => connection.Query(
+        return Ordered(ids, a => a.Id, list => connection.Query(
             $"""
             SELECT r.id, r.title, coalesce(aa.name, ''), art.sha256, {SearchVisibility.AlbumTrackCount("r.id")}, r.date
             FROM release r LEFT JOIN artist aa ON aa.id = r.album_artist_id LEFT JOIN artwork art ON art.id = r.artwork_id
             WHERE r.id IN {list.List}
             """,
-            r => new SearchAlbum(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetStringOrNull(3), r.GetInt32(4), r.GetStringOrNull(5)), list.Parameters));
+            r => new SearchAlbum(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetStringOrNull(3), r.GetInt32(4), r.GetStringOrNull(5)), list.Parameters), token);
     }
 
-    private static List<SearchTrack> Tracks(SqliteConnection connection, IReadOnlyList<long> ids)
+    private static List<SearchTrack> Tracks(SqliteConnection connection, IReadOnlyList<long> ids, CancellationToken token)
     {
-        return Ordered(connection, ids, t => t.Id, list => connection.Query(
+        return Ordered(ids, t => t.Id, list => connection.Query(
             $"""
             SELECT t.id, coalesce(t.title_override, rec.title),
                 coalesce((SELECT group_concat(name, ', ') FROM (SELECT a.name FROM recording_credit ra JOIN artist a ON a.id = ra.artist_id
@@ -534,47 +549,77 @@ public class SearchService
             WHERE t.id IN {list.List}
             """,
             r => new SearchTrack(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt64(4), r.GetStringOrNull(5),
-                r.GetString(6) == "missing", r.GetInt64OrNull(7)), list.Parameters));
+                r.GetString(6) == "missing", r.GetInt64OrNull(7)), list.Parameters), token);
     }
 
-    private List<SearchPlaylist> Playlists(SqliteConnection connection, IReadOnlyList<long> ids)
+    private List<SearchPlaylist> Playlists(SqliteConnection connection, IReadOnlyList<long> ids, CancellationToken token)
     {
-        var rows = Ordered(connection, ids, p => p.Id, list => connection.Query(
+        var rows = Ordered(ids, p => p.Id, list => connection.Query(
             $"""
             SELECT p.id, p.name,
                 (SELECT count(*) FROM playlist_item pi JOIN v_track_status st ON st.track_id = pi.track_id
                     WHERE pi.playlist_id = p.id AND st.status IN ('visible', 'missing')), p.cover_path,p.kind
             FROM playlist p WHERE p.id IN {list.List}
             """,
-            r => new SearchPlaylist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetStringOrNull(3)) { Smart = r.GetString(4) == "smart" }, list.Parameters));
+            r => new SearchPlaylist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetStringOrNull(3)) { Smart = r.GetString(4) == "smart" }, list.Parameters), token);
         for (int i = 0; i < rows.Count; i++)
             if (rows[i].Smart)
                 rows[i] = rows[i] with { Tracks = SmartPlaylistService.Count(connection, rows[i].Id, _clock, _smartLists) };
         return rows;
     }
 
-    private static List<SearchFolder> Folders(SqliteConnection connection, IReadOnlyList<long> ids)
+    private static List<SearchFolder> Folders(SqliteConnection connection, IReadOnlyList<long> ids, CancellationToken token)
     {
-        return Ordered(connection, ids, f => f.Id, list => connection.Query(
+        return Ordered(ids, f => f.Id, list => connection.Query(
             $"""
             SELECT sf.id, sf.path,
                 (SELECT count(DISTINCT v.id) FROM file f JOIN track_file tf ON tf.file_id = f.id JOIN v_track_visible v ON v.id = tf.track_id
                     WHERE f.path >= sf.path || '/' AND f.path < sf.path || '0')
             FROM search_folder sf WHERE sf.id IN {list.List}
             """,
-            r => new SearchFolder(r.GetInt64(0), r.GetString(1), r.GetString(1)[(r.GetString(1).LastIndexOf('/') + 1)..], r.GetInt32(2)), list.Parameters));
+            r => new SearchFolder(r.GetInt64(0), r.GetString(1), r.GetString(1)[(r.GetString(1).LastIndexOf('/') + 1)..], r.GetInt32(2)), list.Parameters), token);
     }
 
     // Reads the rows of the IDs and returns them in the order of the IDs.
-    private static List<T> Ordered<T>(SqliteConnection connection, IReadOnlyList<long> ids, Func<T, long> id, Func<(string List, (string Name, object? Value)[] Parameters), List<T>> read)
-    {
-        if (ids.Count == 0)
+    private static List<T> Ordered<T>(IReadOnlyList<long> ids, Func<T, long> id, Func<(string List, (string Name, object? Value)[] Parameters), List<T>> read,
+        CancellationToken token) => InPortions(ids, portion =>
         {
-            return [];
+            var rows = read(Sql.InList(portion)).ToDictionary(id);
+            return portion.Where(rows.ContainsKey).Select(i => rows[i]);
+        }, token);
+
+    /// <summary>
+    /// Reads the details of a long list page by page: a list of thousands of rows is never one query, and a request that was replaced
+    /// stops after the page it reads.
+    /// </summary>
+    /// <typeparam name="TKey">
+    /// What a row is read by.
+    /// </typeparam>
+    /// <typeparam name="T">
+    /// The row.
+    /// </typeparam>
+    /// <param name="keys">
+    /// The rows to read, in their order.
+    /// </param>
+    /// <param name="read">
+    /// Reads one page.
+    /// </param>
+    /// <param name="token">
+    /// Stops the reading between the pages.
+    /// </param>
+    /// <returns>
+    /// The rows of every page.
+    /// </returns>
+    internal static List<T> InPortions<TKey, T>(IReadOnlyList<TKey> keys, Func<TKey[], IEnumerable<T>> read, CancellationToken token)
+    {
+        var result = new List<T>(keys.Count);
+        foreach (var portion in keys.Chunk(SearchTuning.ChipPage))
+        {
+            token.ThrowIfCancellationRequested();
+            result.AddRange(read(portion));
         }
 
-        var rows = read(Sql.InList(ids)).ToDictionary(id);
-        return ids.Where(rows.ContainsKey).Select(i => rows[i]).ToList();
+        return result;
     }
 
     private static string Number(double value) => value.ToString("0.0###", CultureInfo.InvariantCulture);

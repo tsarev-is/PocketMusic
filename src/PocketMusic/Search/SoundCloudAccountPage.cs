@@ -377,8 +377,6 @@ public sealed class SoundCloudAccountView : Grid
 
     private sealed record NoticeRow(SoundCloudAccountState State);
 
-    private static readonly HeadingRow TracksHeading = new(Tracks);
-
     private readonly SoundCloudAccountViewModel _model;
     private readonly NetworkSearchActions? _actions;
     private readonly IArtworkSource? _artwork;
@@ -436,8 +434,8 @@ public sealed class SoundCloudAccountView : Grid
                 return;
             if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add && e.NewItems is { } added)
             {
-                if (!_rows.Contains(TracksHeading))
-                    _rows.Add(TracksHeading);
+                if (!_rows.Contains(new HeadingRow(Tracks)))
+                    _rows.Add(new HeadingRow(Tracks));
                 _rows.AddRange(added.OfType<TrackCard>());
             }
             else
@@ -483,7 +481,7 @@ public sealed class SoundCloudAccountView : Grid
                 rows.Add(new ShelfRow(Playlists, "SoundCloudPlaylists", [.. _model.Playlists]));
             if (_model.Tracks.Count > 0)
             {
-                rows.Add(TracksHeading);
+                rows.Add(new HeadingRow(Tracks));
                 rows.AddRange(_model.Tracks);
             }
         }

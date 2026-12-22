@@ -116,7 +116,7 @@ public sealed class SearchHost : ISearchHost
         _pages?.Catalog.FindAlbumCoverAsync(artist, album, artworkIntent, token) ?? Task.FromResult<string?>(null);
 
     /// <inheritdoc />
-    public Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size) => _actions.LoadPlaylistArtAsync(playlistId, size);
+    public Task<Bitmap?> LoadPlaylistArtAsync(long playlistId, int size, IReadOnlyList<string>? covers = null) => _actions.LoadPlaylistArtAsync(playlistId, size, covers);
 
     /// <inheritdoc />
     public void ShowMessage(string text) => _messages.Show(new SnackbarMessage(text));

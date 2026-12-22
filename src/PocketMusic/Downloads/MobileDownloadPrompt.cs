@@ -23,7 +23,8 @@ public sealed class MobileDownloadPrompt : IDisposable
     private readonly AppPresence _presence;
     private readonly INetworkStatus _network;
     private readonly ILogger<MobileDownloadPrompt> _logger;
-    private readonly HashSet<long> _asked = [];
+    // The downloads the open question is about; every question has a set of its own.
+    private HashSet<long> _asked = [];
     private BottomSheet? _sheet;
     private SheetHost? _host;
     private bool _waits;
@@ -121,14 +122,17 @@ public sealed class MobileDownloadPrompt : IDisposable
             return;
         }
 
-        // An activity made anew has sheets of its own; the question of the old one went away without an answer.
+        // An activity made anew has sheets of its own; the question of the old one went away without an answer, and the next answer is
+        // not about its downloads.
         if (_host != host)
         {
             _host = host;
             _sheet = null;
+            _asked = [];
         }
 
-        _asked.Add(id);
+        var asked = _asked;
+        asked.Add(id);
         if (_sheet is not null)
         {
             return;
@@ -138,7 +142,7 @@ public sealed class MobileDownloadPrompt : IDisposable
         AutomationProperties.SetHeadingLevel(heading, 1);
         var text = Ui.Paragraph(Strings.Downloads_MobileText, "Body");
         text.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-        var now = Choice("MobileDownloadNow", Strings.Downloads_MobileNow, "primary", () => Allow([.. _asked]));
+        var now = Choice("MobileDownloadNow", Strings.Downloads_MobileNow, "primary", () => Allow([.. asked]));
         var wait = Choice("MobileDownloadWait", Strings.Downloads_MobileWait, "secondary", () => _waits = true);
         var always = Choice("MobileDownloadAlways", Strings.Downloads_MobileAlways, "text", () => Run(() => _downloads.SetWifiOnlyAsync(false)));
         var sheet = new BottomSheet(heading, new StackPanel { Spacing = 8, Children = { text, now, wait, always } }) { Name = "MobileDownloadSheet" };
@@ -151,7 +155,7 @@ public sealed class MobileDownloadPrompt : IDisposable
                 if (ReferenceEquals(_sheet, sheet))
                 {
                     _sheet = null;
-                    _asked.Clear();
+                    _asked = [];
                 }
             }
         }

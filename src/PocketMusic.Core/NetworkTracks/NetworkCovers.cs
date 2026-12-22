@@ -25,7 +25,7 @@ public sealed class NetworkCovers(IArtworkSource pictures, INetworkTrackAccess a
     /// <returns>
     /// The key, or <see langword="null"/> when the track came without a picture.
     /// </returns>
-    internal static string? KeyOf(NetworkTrack track)
+    public static string? KeyOf(NetworkTrack track)
     {
         if (track.Copy?.ThumbnailUrl is not { Length: > 0 } url || !Uri.TryCreate(url, UriKind.Absolute, out _))
         {

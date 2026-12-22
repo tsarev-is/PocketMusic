@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
@@ -40,6 +41,7 @@ internal sealed class FollowedArtistsView : UserControl
     private readonly RowListBox _rows;
     private readonly EmptyState _empty;
     private readonly StackPanel _off;
+    private readonly ScrollViewer _page;
     private bool _scheduled;
     private int _version;
 
@@ -70,7 +72,9 @@ internal sealed class FollowedArtistsView : UserControl
         DockPanel.SetDock(_off, Dock.Top);
         panel.Children.Add(_off);
         panel.Children.Add(new Panel { Children = { _rows, _empty } });
-        Content = SettingsLayout.PageWithContent(FollowTexts.Title, panel);
+        // The rows scroll by themselves; without them the notice and the empty state scroll together.
+        _page = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Content = SettingsLayout.PageWithContent(FollowTexts.Title, _page);
         void OnToggled(object? sender, EventArgs args) => Schedule();
         AttachedToVisualTree += (_, _) =>
         {
@@ -124,6 +128,7 @@ internal sealed class FollowedArtistsView : UserControl
         _off.IsVisible = _services?.IsOperationEnabled(OutboundOperation.NewReleases) == false;
         _empty.IsVisible = artists.Count == 0;
         _rows.IsVisible = artists.Count > 0;
+        _page.VerticalScrollBarVisibility = artists.Count > 0 ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         var next = new List<FollowItem>();
         if (artists.Count > 0)
         {

@@ -659,7 +659,7 @@ public sealed class DiscographyViewTests
         await rig.Work.Store.ApplyAsync(id, DownloadTrigger.NetworkBack);
         await rig.Work.Store.ApplyAsync(id, DownloadTrigger.Start);
         await rig.Work.Store.ApplyAsync(id, DownloadTrigger.Resolved, update: j => j with { BytesDone = 25, BytesTotal = 100 });
-        WaitForMark("Скачивается · 25%");
+        WaitForMark("Скачивается · 25\u00a0%");
         await rig.Work.Store.ApplyAsync(id, DownloadTrigger.Fail, DownloadReason.Other);
         WaitForMark(PocketMusic.Texts.DownloadTexts.Reason(DownloadReason.Other));
         Action("Повторить");

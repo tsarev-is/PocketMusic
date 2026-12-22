@@ -639,7 +639,7 @@ public sealed class HomeAndLyricsViewTests
     }
 
     [AvaloniaTest]
-    public async Task AFailedReadOfTheLyrics_LeavesNowPlayingAsItWas()
+    public async Task AFailedReadOfTheLyrics_LeavesNowPlayingAsItWas_AndSaysSo()
     {
         await using var shell = ShellHarness.Create();
         shell.Facts.Lyrics[1] = new LyricsText("Строка", null);
@@ -649,8 +649,9 @@ public sealed class HomeAndLyricsViewTests
         shell.Facts.LyricsFail = true;
 
         shell.Click("LyricsButton");
-        ShellHarness.Wait(TimeSpan.FromMilliseconds(100));
+        ShellHarness.PumpUntil(() => shell.Snackbars.Current is not null);
 
+        Assert.That(shell.Snackbars.Current?.Text, Is.EqualTo(PocketMusic.Resources.Strings.LibActionFailed));
         Assert.That(shell.NowPlaying.IsLyricsOpen, Is.False);
         Assert.That(shell.Shell.IsNowPlayingOpen, Is.True);
     }

@@ -1,5 +1,6 @@
 using PocketMusic.Shell;
 using PocketMusic.Tests.Shell;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
@@ -577,10 +578,9 @@ public sealed class RestoreViewTests
             NewViewModel());
         var gate = new AccessGateViewModel(_newPhone.Data.Library.Storage, new FakeCollectionStatus(), _newPhone.Data.Library.AppState, NullLogger<AccessGateViewModel>.Instance);
         WaitFor(() => gate.Initialization.IsCompleted);
-        var overview = new LibraryOverviewViewModel(_newPhone.Data.Library.Queries, _newPhone.Data.Library.Events, _newPhone.Data.Library.Progress, _newPhone.Data.Library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
         var root = new ShellView
         {
-            DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_newPhone.Data.Library.Progress, new SilentAnnouncer()), gate, overview, overlays),
+            DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_newPhone.Data.Library.Progress, new SilentAnnouncer()), gate, overlays),
         };
         _window = new Window { Content = root, Width = 400, Height = 800 };
         _window.Show();
@@ -589,6 +589,16 @@ public sealed class RestoreViewTests
         WaitFor(() => overlays.Restore.IsOpen && !overlays.Restore.IsLoading && overlays.Restore.Preview is not null);
         overlays.Restore.RestoreCommand.Execute(null);
         WaitFor(() => overlays.Restore.IsPasswordSheetOpen);
+
+        // The password sheet stands on the edge of the window, and on the keyboard while it is open.
+        var buttons = root.GetVisualDescendants().OfType<BottomSheet>().Single();
+        root.Insets.Override(new Thickness(0, 24, 0, 16));
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(Bottom(buttons), Is.EqualTo(800));
+        root.Insets.Override(new Thickness(0, 24, 0, 16), keyboard: 300);
+        Dispatcher.UIThread.RunJobs();
+        Assert.That(Bottom(buttons), Is.EqualTo(500));
+        root.Insets.Override(default, keyboard: 0);
 
         // The event the Android host raises on the back gesture, on the top level of the window.
         var first = RaiseBack();
@@ -607,6 +617,8 @@ public sealed class RestoreViewTests
         });
 
         Assert.That(RaiseBack(), Is.False, "with nothing open the gesture goes on to the system");
+
+        double Bottom(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height), root)!.Value.Y;
 
         bool RaiseBack()
         {
@@ -712,10 +724,9 @@ public sealed class RestoreViewTests
             NewViewModel());
         var gate = new AccessGateViewModel(_newPhone.Data.Library.Storage, new FakeCollectionStatus(), _newPhone.Data.Library.AppState, NullLogger<AccessGateViewModel>.Instance);
         WaitFor(() => gate.Initialization.IsCompleted);
-        var overview = new LibraryOverviewViewModel(_newPhone.Data.Library.Queries, _newPhone.Data.Library.Events, _newPhone.Data.Library.Progress, _newPhone.Data.Library.Thumbnails, NullLogger<LibraryOverviewViewModel>.Instance);
         var root = new ShellView
         {
-            DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_newPhone.Data.Library.Progress, new SilentAnnouncer()), gate, overview, overlays),
+            DataContext = ShellSupport.Model(new ScanStatusStripViewModel(_newPhone.Data.Library.Progress, new SilentAnnouncer()), gate, overlays),
         };
         _window = new Window { Content = root, Width = 400, Height = 800 };
         _window.Show();
@@ -729,6 +740,19 @@ public sealed class RestoreViewTests
         Assert.Multiple(() =>
         {
             Assert.That(below.IsVisible, Is.False, "the content under the restore screen is out of reach");
+        });
+
+        // The page goes on below the system bars, and what stands on it stays off them.
+        root.Insets.Override(new Thickness(0, 24, 0, 16));
+        Dispatcher.UIThread.RunJobs();
+        var restore = root.GetVisualDescendants().OfType<RestoreView>().Single();
+        var scroller = restore.GetVisualDescendants().OfType<ScrollViewer>().First();
+        Assert.Multiple(() =>
+        {
+            Assert.That(restore.Bounds, Is.EqualTo(new Rect(0, 0, 400, 800)));
+            Assert.That(scroller.TranslatePoint(default, root), Is.EqualTo(new Point(0, 24)));
+            Assert.That(scroller.Bounds.Height, Is.EqualTo(760));
+            Assert.That(restore.GetVisualDescendants().OfType<SheetHost>().Single().Bounds.Height, Is.EqualTo(800), "the password sheet reaches the edge");
         });
 
         overlays.HandleBack();
