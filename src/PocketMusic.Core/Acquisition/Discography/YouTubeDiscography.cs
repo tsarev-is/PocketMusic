@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Extractor;
@@ -17,6 +18,8 @@ namespace PocketMusic.Core.Acquisition.Discography;
 public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectories directories, YouTubeMusicSearch search,
     YouTubeAlbums albums, MetadataCache cache, TimeProvider time, ILogger<YouTubeDiscography> logger)
 {
+    private readonly YouTubeListing _listing = new(runtime, directories, "discography");
+
     internal async Task<IReadOnlyList<CatalogRelease>> CatalogAsync(string artist, OutboundIntent intent, CancellationToken token)
     {
         var searchUrl = "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(artist) + "&sp=EgIQAg%3D%3D";
@@ -260,32 +263,19 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
     private async Task<IReadOnlyList<JsonElement>> InspectAsync(IReadOnlyList<string> urls, OutboundIntent intent,
         OutboundProvider provider, CancellationToken token, IReadOnlyList<string>? options = null)
     {
-        await runtime.EnsureReadyAsync(token).ConfigureAwait(false);
         var started = Stopwatch.GetTimestamp();
-        var output = new List<JsonElement>();
-        var staging = Path.Combine(directories.StagingDirectory, "discography");
-        Directory.CreateDirectory(staging);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(35));
-        try
+        var answer = await _listing.ReadAsync(urls, intent, provider, TimeSpan.FromSeconds(35), token, options).ConfigureAwait(false);
+        if (answer.Failure is { } failure)
         {
-            await foreach (var line in runtime.RunAsync(intent, provider,
-                ["--flat-playlist", "--dump-single-json", "--ignore-errors", "--socket-timeout", "8",
-                    "--retries", "1", "--extractor-retries", "1", .. options ?? [], "--", .. urls], staging, runtime.ActiveVersion.Id, limit.Token).ConfigureAwait(false))
+            if (answer.Pages.Count == 0)
             {
-                if (line.Stream == ExtractorStream.Stdout && line.Text.StartsWith('{'))
-                {
-                    using var doc = JsonDocument.Parse(line.Text);
-                    output.Add(doc.RootElement.Clone());
-                }
+                if (failure is ExtractorProcessException)
+                    ExceptionDispatchInfo.Throw(failure);
+                throw new IOException("Listing timed out.", failure);
             }
+            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Catalog, provider == OutboundProvider.YouTube ? "channel" : "album-page", failure, started);
         }
-        catch (Exception ex) when (ex is OperationCanceledException && !token.IsCancellationRequested || ex is ExtractorProcessException && output.Count > 0)
-        {
-            if (output.Count == 0) throw new IOException("Listing timed out.", ex);
-            YouTubeDiagnostics.Write(logger, YouTubeDiagnostics.Catalog, provider == OutboundProvider.YouTube ? "channel" : "album-page", ex, started);
-        }
-        return output.Count > 0 ? output : throw new IOException("The YouTube listing did not answer.");
+        return answer.Pages.Count > 0 ? answer.Pages : throw new IOException("The YouTube listing did not answer.");
     }
 
     private static IEnumerable<JsonElement> Entries(JsonElement page) =>

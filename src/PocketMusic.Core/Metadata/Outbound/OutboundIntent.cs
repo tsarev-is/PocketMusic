@@ -184,10 +184,28 @@ public sealed class OutboundIntent
     internal OutboundIntent? AdditionalGrant { get; init; }
     internal bool Cover { get; init; }
 
-    internal OutboundIntent ForPodcastCover(Uri address) =>
+    /// <summary>
+    /// Whether the podcast is a channel or a playlist of YouTube: its requests go to YouTube and nowhere else, and need YouTube switched on.
+    /// </summary>
+    internal bool Videos { get; init; }
+
+    internal OutboundIntent ForPodcastCover(Uri address) => ForPodcast(address, cover: true);
+
+    /// <summary>
+    /// The same operation for another feed of the same podcast.
+    /// </summary>
+    /// <param name="address">
+    /// The address of the feed.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    internal OutboundIntent ForPodcastFeed(Uri address) => ForPodcast(address, cover: false);
+
+    private OutboundIntent ForPodcast(Uri address, bool cover) =>
         new(Operation, WifiOnly, Automatic)
         {
-            PodcastAddress = address, StreamHost = StreamHost, Cover = true,
+            PodcastAddress = address, StreamHost = StreamHost, Cover = cover, Videos = Videos, Interactive = Interactive,
             GrantEpoch = GrantEpoch, AdditionalGrant = AdditionalGrant,
             OwnerCancellation = OwnerCancellation, MayDispatch = MayDispatch,
             TariffFreeOnly = TariffFreeOnly, RunId = RunId,

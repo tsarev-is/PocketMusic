@@ -157,7 +157,8 @@ public sealed partial class OutboundHttpClientFactory(OutboundBoundary boundary,
             {
                 for (var hop = 0; ; hop++)
                 {
-                    var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models, boundary.Radio, intent?.PodcastAddress);
+                    var provider = OutboundRegistry.HttpProvider(intent?.Operation, uri, request.Method, hop != 0, models, boundary.Radio,
+                        intent?.PodcastAddress, intent?.Videos == true);
                     if (intent is null || provider is null || request.Headers.Host is not null || request.Method == HttpMethod.Get && request.Content is not null ||
                         intent.Operation is OutboundOperation.MusicLinkResolve or OutboundOperation.PodcastSearch && request.Headers.Any(h => h.Key != "User-Agent") ||
                         origin is not null && origin != provider ||

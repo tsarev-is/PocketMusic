@@ -53,6 +53,45 @@ public sealed class ExternalServices
     public OperationGrant PodcastSearch { get; }
     public OperationGrant PodcastNightRefresh { get; }
 
+    /// <summary>
+    /// Labels a request for a channel or a playlist of YouTube among the podcasts. It needs the podcasts allowed and YouTube switched on.
+    /// </summary>
+    /// <param name="operation">
+    /// The purpose.
+    /// </param>
+    /// <param name="address">
+    /// The feed that is asked for, or <see langword="null"/>.
+    /// </param>
+    /// <param name="night">
+    /// The conditions of the refresh at night, or <see langword="null"/>.
+    /// </param>
+    /// <param name="wifi">
+    /// Whether the request waits for Wi-Fi.
+    /// </param>
+    /// <param name="interactive">
+    /// Whether the owner waits for the answer.
+    /// </param>
+    /// <returns>
+    /// The label.
+    /// </returns>
+    internal OutboundIntent VideoRequest(OutboundOperation operation, Uri? address = null, Func<bool>? night = null, bool wifi = false, bool interactive = false)
+    {
+        if (!AreVideosAllowed || night is not null && operation == OutboundOperation.PodcastChannelSearch)
+            throw new OutboundServiceDisabledException();
+        var primary = Podcasts.Start(operation) ?? throw new OutboundServiceDisabledException();
+        var extra = night is null ? null : PodcastNightRefresh.Start(operation) ?? throw new OutboundServiceDisabledException();
+        return new OutboundIntent(operation, wifiOnly: wifi || night is not null, automatic: night is not null)
+        {
+            GrantEpoch = primary.GrantEpoch, OwnerCancellation = primary.OwnerCancellation, AdditionalGrant = extra,
+            PodcastAddress = address, Videos = true, MayDispatch = night, TariffFreeOnly = night is not null, Interactive = interactive && night is null,
+        };
+    }
+
+    /// <summary>
+    /// Whether channels of YouTube may be asked for as podcasts: the podcasts are allowed and YouTube is switched on.
+    /// </summary>
+    public bool AreVideosAllowed => Podcasts.Enabled && IsEnabled(OutboundProvider.YouTube);
+
     internal OutboundIntent PodcastRequest(OutboundOperation operation, Uri address, Func<bool>? night = null, bool wifi = false)
     {
         if (operation == OutboundOperation.PodcastSearch && (night is not null || OutboundIntent.CurrentAutomatic is not null))
@@ -104,6 +143,7 @@ public sealed class ExternalServices
     {
         OutboundOperation.PodcastSearch => !intent.Automatic && OutboundIntent.CurrentAutomatic is null && Podcasts.IsCurrent(intent)
             && intent.AdditionalGrant is { } search && PodcastSearch.IsCurrent(search),
+        OutboundOperation.PodcastChannelSearch => !intent.Automatic && OutboundIntent.CurrentAutomatic is null && Podcasts.IsCurrent(intent),
         OutboundOperation.PodcastFeed or OutboundOperation.PodcastEpisode => Podcasts.IsCurrent(intent)
             && (!intent.Automatic && OutboundIntent.CurrentAutomatic is null ||
                 intent is { Automatic: true, WifiOnly: true, TariffFreeOnly: true, MayDispatch: not null, AdditionalGrant: { } night }

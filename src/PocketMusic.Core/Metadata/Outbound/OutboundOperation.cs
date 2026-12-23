@@ -154,4 +154,10 @@ public enum OutboundOperation
     /// nothing.
     /// </summary>
     QualityReplacement,
+
+    /// <summary>
+    /// The search of channels of YouTube for the podcasts: the text the owner entered, when they press «Найти»; under «Подкасты» and with YouTube
+    /// switched on.
+    /// </summary>
+    PodcastChannelSearch,
 }

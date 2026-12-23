@@ -26,7 +26,7 @@ public sealed class SearchField : Border
 
     private readonly Button _clear;
     private readonly Button? _voice;
-    private readonly string? _placeholder;
+    private string? _placeholder;
     private bool _listening;
     private bool _online;
     private readonly TextBlock _hint = Ui.Text("");
@@ -281,6 +281,19 @@ public sealed class SearchField : Border
         {
             return await data.TryGetTextAsync();
         }
+    }
+
+    /// <summary>
+    /// Changes what the field asks for.
+    /// </summary>
+    /// <param name="text">
+    /// The text, also the spoken name of the field.
+    /// </param>
+    internal void SetPlaceholder(string text)
+    {
+        _placeholder = text;
+        UpdatePlaceholder();
+        AutomationProperties.SetName(_box, text);
     }
 
     private void UpdatePlaceholder()

@@ -192,7 +192,7 @@ public sealed class RecommendationViewTests
         ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
         Button Snack(string name) => h.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
         h.Pump();
-        Assert.That((Snack("SnackbarAction").Content, Snack("SnackbarOffer").Content), Is.EqualTo(("Отменить", "Исключить исполнителя")));
+        Assert.That((Snack("SnackbarAction").Content, Snack("SnackbarOffer").Content), Is.EqualTo(("Отменить", "Исключить: Pearl Jam")));
         Assert.That(Snack("SnackbarAction").IsEffectivelyVisible && Snack("SnackbarOffer").IsEffectivelyVisible, Is.True);
 
         h.Click(Snack("SnackbarOffer"));

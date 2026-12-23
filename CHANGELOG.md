@@ -9,6 +9,8 @@ Names of screens and buttons are quoted as they read in the English interface.
 ### Added
 
 - “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and after a thumb down in the player: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
+- Podcasts from YouTube: subscribe to a channel or a playlist in “Add by link” or with “Find a YouTube channel”. “Subscriptions” shows how many new videos there are since you last looked, and you listen to their audio or download the ones you choose, several at once with “Choose episodes to download”. Nothing is downloaded by itself, and YouTube has to be on in “Sources”.
+- A link to a YouTube channel shared to the app offers “Subscribe” as well.
 
 ### Changed
 
@@ -18,6 +20,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 - An excluded artist no longer comes back in joint tracks, under another name, in “Similar artists”, among the artist radios on Home or in new releases.
 - A song you disliked no longer comes back as another copy of the same recording.
+- After you remove a podcast, the episode that plays goes on to its end and no further episodes of it start.
 
 ## [0.21.0] - 2026-12-22
 

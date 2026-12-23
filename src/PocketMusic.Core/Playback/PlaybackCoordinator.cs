@@ -1216,10 +1216,7 @@ public sealed partial class PlaybackCoordinator
     {
         if (_episode is not null)
         {
-            CloseEpisode();
-            _player.Pause();
-            Publish();
-            Notify(issue == PlaybackIssue.NetworkLost ? PlaybackMessageKind.EpisodeOffline : PlaybackMessageKind.EpisodeFailed);
+            OnEpisodeError(issue);
             return;
         }
         if (_radio is not null)

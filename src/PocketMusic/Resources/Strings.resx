@@ -669,15 +669,15 @@
   <data name="Podcasts.Downloads" xml:space="preserve"><value>Podcast downloads</value></data>
   <data name="Podcasts.EmptyContinue" xml:space="preserve"><value>Start listening to an episode. You can resume it here.</value></data>
   <data name="Podcasts.EmptyNew" xml:space="preserve"><value>No new episodes yet. Pull down to check for new ones.</value></data>
-  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>Find a podcast by name or add its feed link to subscribe.</value></data>
+  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>To subscribe, find a podcast or a YouTube channel by name or add it by link.</value></data>
   <data name="Podcasts.Enable" xml:space="preserve"><value>Turn on</value></data>
   <data name="Podcasts.EnablePodcasts" xml:space="preserve"><value>Turn on podcasts</value></data>
   <data name="Podcasts.Intro" xml:space="preserve"><value>Follow podcasts, download episodes for offline listening and pick up where you left off.</value></data>
-  <data name="Podcasts.Explanation" xml:space="preserve"><value>Feeds, covers and episodes are requested from the servers of authors and download counters. They see the phone's address and the chosen episodes. Music listening history and the collection are not sent. Night refresh is turned on separately.</value></data>
+  <data name="Podcasts.Explanation" xml:space="preserve"><value>Feeds, covers and episodes are requested from the servers of authors and download counters. They see the phone's address and the chosen episodes. YouTube channels are requested from YouTube, only while it is on in “Sources”: it sees the phone's address, the channels you follow and the chosen videos. Music listening history and the collection are not sent. Night refresh is turned on separately.</value></data>
   <data name="Podcasts.ExportFailed" xml:space="preserve"><value>Couldn't save the OPML file</value></data>
   <data name="Podcasts.ExportOpml" xml:space="preserve"><value>Export OPML</value></data>
   <data name="Podcasts.Exported" xml:space="preserve"><value>Subscriptions saved to Playlists/podcasts.opml</value></data>
-  <data name="Podcasts.FeedAddress" xml:space="preserve"><value>RSS feed address</value></data>
+  <data name="Podcasts.FeedAddress" xml:space="preserve"><value>RSS feed or YouTube address</value></data>
   <data name="Podcasts.FeedUnavailable" xml:space="preserve"><value>Feed unavailable</value></data>
   <data name="Podcasts.Find" xml:space="preserve"><value>Find</value></data>
   <data name="Podcasts.FindFailed" xml:space="preserve"><value>Couldn't search, check the network</value></data>
@@ -688,7 +688,7 @@
   <data name="Podcasts.ImportedPartly" xml:space="preserve"><value>Subscriptions added, some feeds couldn't be refreshed</value></data>
   <data name="Podcasts.InDownloads" xml:space="preserve"><value>In downloads</value></data>
   <data name="Podcasts.KeepPlayed" xml:space="preserve"><value>Never</value></data>
-  <data name="Podcasts.MainHint" xml:space="preserve"><value>Feeds, covers and episodes from the authors' servers</value></data>
+  <data name="Podcasts.MainHint" xml:space="preserve"><value>Feeds, covers and episodes from the authors' servers, and from YouTube for its channels</value></data>
   <data name="Podcasts.MarkFailed" xml:space="preserve"><value>Couldn't mark the episode</value></data>
   <data name="Podcasts.MarkPlayed" xml:space="preserve"><value>Mark as played</value></data>
   <data name="Podcasts.MinutesLeft" xml:space="preserve"><value>{0} min left</value></data>
@@ -1074,6 +1074,7 @@
   <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Sounds like what you often play</value></data>
   <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>Based on your plays at these hours over eight weeks</value></data>
   <data name="Recommendations.ExcludeArtist" xml:space="preserve"><value>Exclude artist</value></data>
+  <data name="Recommendations.ExcludeNamed" xml:space="preserve"><value>Exclude: {0}</value></data>
   <data name="Recommendations.Excluded" xml:space="preserve"><value>Excluded</value></data>
   <data name="Recommendations.ExcludePlaylist" xml:space="preserve"><value>Don't count in recommendations</value></data>
   <data name="Recommendations.ExcludePlaylistHint" xml:space="preserve"><value>Plays and track order don't affect your taste</value></data>
@@ -3185,4 +3186,43 @@
   <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Recommended: some names, covers or album folders can be put in order. At night it is done by itself, as the library analysis reaches the tracks</value></data>
   <data name="Health.TidyOk" xml:space="preserve"><value>Names, covers and album folders are in order, ready for Soulseek</value></data>
   <data name="Health.TidyStart" xml:space="preserve"><value>Tidy now</value></data>
+  <data name="Podcasts.YouTubeChannel" xml:space="preserve"><value>YouTube channel</value></data>
+  <data name="Podcasts.YouTubePlaylist" xml:space="preserve"><value>YouTube playlist</value></data>
+  <data name="Podcasts.NewVideos.One" xml:space="preserve"><value>new video</value></data>
+  <data name="Podcasts.NewVideos.Other" xml:space="preserve"><value>new videos</value></data>
+  <data name="Podcasts.NewVideosMore" xml:space="preserve"><value>{0}+ new videos</value></data>
+  <data name="Podcasts.NewVideo" xml:space="preserve"><value>New</value></data>
+  <data name="Podcasts.VideosUnavailable" xml:space="preserve"><value>No longer available on YouTube</value></data>
+  <data name="Podcasts.VideosOff" xml:space="preserve"><value>YouTube is off in “Sources”. Turn it on to see new videos and listen to the ones you haven't downloaded.</value></data>
+  <data name="Podcasts.OpenSources" xml:space="preserve"><value>Open “Sources”</value></data>
+  <data name="Podcasts.OlderVideos" xml:space="preserve"><value>Show older videos</value></data>
+  <data name="Podcasts.OlderLoading" xml:space="preserve"><value>Loading older videos</value></data>
+  <data name="Podcasts.OlderFailed" xml:space="preserve"><value>Couldn't load older videos, check the network</value></data>
+  <data name="Podcasts.FindChannel" xml:space="preserve"><value>Find a YouTube channel</value></data>
+  <data name="Podcasts.ChannelName" xml:space="preserve"><value>Channel name</value></data>
+  <data name="Podcasts.Channels" xml:space="preserve"><value>YouTube channels</value></data>
+  <data name="Podcasts.FindChannelHint" xml:space="preserve"><value>The text goes to YouTube when you tap “Find”</value></data>
+  <data name="Podcasts.ChannelsUnavailable" xml:space="preserve"><value>YouTube search is unavailable now, you can add a channel by link</value></data>
+  <data name="Podcasts.LinkHint" xml:space="preserve"><value>An RSS feed of a podcast, or a YouTube channel, playlist or video. A video adds its channel.</value></data>
+  <data name="Podcasts.ChooseEpisodes" xml:space="preserve"><value>Choose episodes to download</value></data>
+  <data name="Podcasts.DownloadChosen" xml:space="preserve"><value>Download {0}</value></data>
+  <data name="Podcasts.Episode.One" xml:space="preserve"><value>episode</value></data>
+  <data name="Podcasts.Episode.Other" xml:space="preserve"><value>episodes</value></data>
+  <data name="Podcasts.Chosen" xml:space="preserve"><value>Chosen</value></data>
+  <data name="Podcasts.RoughDate" xml:space="preserve"><value>about {0}</value></data>
+  <data name="Podcasts.ChannelGone" xml:space="preserve"><value>There is no such channel or playlist on YouTube</value></data>
+  <data name="Podcasts.VideoGone" xml:space="preserve"><value>The video is no longer on YouTube</value></data>
+  <data name="Podcasts.VideoPrivate" xml:space="preserve"><value>The video is private</value></data>
+  <data name="Podcasts.VideoAge" xml:space="preserve"><value>YouTube gives this video only to adults who have signed in</value></data>
+  <data name="Podcasts.VideoRegion" xml:space="preserve"><value>The video isn't available in your country</value></data>
+  <data name="Podcasts.VideoMembers" xml:space="preserve"><value>The video is only for members of the channel</value></data>
+  <data name="Podcasts.VideoNotOver" xml:space="preserve"><value>The stream isn't over yet</value></data>
+  <data name="Podcasts.VideoRefused" xml:space="preserve"><value>YouTube is refusing requests now, try again later</value></data>
+  <data name="Podcasts.VideoUnclear" xml:space="preserve"><value>YouTube gave an unclear answer, try again later</value></data>
+  <data name="Podcasts.NoVideos" xml:space="preserve"><value>There are no videos to listen to on this channel</value></data>
+  <data name="Playback.VideosOff" xml:space="preserve"><value>YouTube is off in “Sources”</value></data>
+  <data name="Outbound.PodcastChannelSearch" xml:space="preserve"><value>Search for YouTube channels</value></data>
+  <data name="Downloads.ChannelAsPodcast" xml:space="preserve"><value>Listen to this channel as a podcast</value></data>
+  <data name="Podcasts.ImportNeedsYouTube" xml:space="preserve"><value>Left out because YouTube is off: {0}</value></data>
+  <data name="Podcasts.ImportNotFound" xml:space="preserve"><value>Channels that couldn't be added: {0}</value></data>
 </root>

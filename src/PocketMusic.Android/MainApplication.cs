@@ -229,7 +229,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(sp =>
         {
             var external = sp.GetRequiredService<ExternalServices>();
-            return new PocketMusic.Core.Settings.StreamingConsents(external.Podcasts, external.InternetRadio);
+            return new PocketMusic.Core.Settings.StreamingConsents(external.Podcasts, external.InternetRadio, new VideoPodcastConsent(external));
         });
         services.AddTransient<ExternalServicesViewModel>();
         services.AddTransient<OutboundLogViewModel>();
@@ -770,13 +770,24 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             var podcasts = new PodcastDownloads(sp.GetRequiredService<PodcastStore>(),
                 sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(), sp.GetRequiredService<ExternalServices>(),
-                sp.GetRequiredService<IAppSettings>(), sp.GetRequiredService<ILogger<PodcastDownloads>>(), sp.GetRequiredService<IBackgroundWork>());
+                sp.GetRequiredService<IAppSettings>(), sp.GetRequiredService<ILogger<PodcastDownloads>>(), sp.GetRequiredService<IBackgroundWork>(),
+                sp.GetRequiredService<VideoAudio>());
             sp.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>().WifiOnlyChanged += podcasts.FollowWifiRule;
             return podcasts;
         });
+        services.AddSingleton<VideoAudio>();
+        services.AddSingleton(sp =>
+        {
+            var outbound = sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>();
+            return new VideoPodcasts(sp.GetRequiredService<PodcastStore>(), outbound.CreateClient(), outbound, sp.GetRequiredService<ExternalServices>(),
+                sp.GetRequiredService<PocketMusic.Core.Platform.IExtractorRuntime>(), sp.GetRequiredService<IAppDirectories>(),
+                sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeVideoChannels>(), sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<VideoPodcasts>>());
+        });
         services.AddSingleton(sp => new PodcastRefresh(sp.GetRequiredService<PodcastStore>(),
             sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(), sp.GetRequiredService<ExternalServices>(),
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<PodcastDownloads>(), sp.GetRequiredService<ILogger<PodcastRefresh>>()));
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<PodcastDownloads>(), sp.GetRequiredService<ILogger<PodcastRefresh>>(),
+            sp.GetRequiredService<VideoPodcasts>()));
         services.AddSingleton(sp => new PodcastSearchClient(sp.GetRequiredService<Core.Networking.OutboundHttpClientFactory>().CreateClient(),
             sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<PocketMusic.Podcasts.PodcastConsent>();

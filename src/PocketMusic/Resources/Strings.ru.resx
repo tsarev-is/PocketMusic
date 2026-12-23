@@ -669,15 +669,15 @@
   <data name="Podcasts.Downloads" xml:space="preserve"><value>Загрузки подкастов</value></data>
   <data name="Podcasts.EmptyContinue" xml:space="preserve"><value>Начните слушать эпизод. Здесь можно будет продолжить с того же места.</value></data>
   <data name="Podcasts.EmptyNew" xml:space="preserve"><value>Новых эпизодов пока нет. Потяните список вниз, чтобы проверить ещё раз.</value></data>
-  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>Чтобы подписаться, найдите подкаст по названию или добавьте его по ссылке.</value></data>
+  <data name="Podcasts.EmptySubscriptions" xml:space="preserve"><value>Чтобы подписаться, найдите подкаст или канал YouTube по названию либо добавьте его по ссылке.</value></data>
   <data name="Podcasts.Enable" xml:space="preserve"><value>Включить</value></data>
   <data name="Podcasts.EnablePodcasts" xml:space="preserve"><value>Включить подкасты</value></data>
   <data name="Podcasts.Intro" xml:space="preserve"><value>Подписывайтесь на подкасты, скачивайте эпизоды и слушайте без интернета. Плеер запомнит, где вы остановились.</value></data>
-  <data name="Podcasts.Explanation" xml:space="preserve"><value>Ленты, обложки и эпизоды запрашиваются с серверов авторов и счётчиков скачиваний. Они видят адрес телефона и выбранные эпизоды. История прослушиваний музыки и коллекция не отправляются. Ночное обновление включается отдельно.</value></data>
+  <data name="Podcasts.Explanation" xml:space="preserve"><value>Ленты, обложки и эпизоды запрашиваются с серверов авторов и счётчиков скачиваний. Они видят адрес телефона и выбранные эпизоды. Каналы YouTube запрашиваются у YouTube, только пока он включён в «Источниках»: он видит адрес телефона, каналы из подписок и выбранные видео. История прослушиваний музыки и коллекция не отправляются. Ночное обновление включается отдельно.</value></data>
   <data name="Podcasts.ExportFailed" xml:space="preserve"><value>Не удалось сохранить файл OPML</value></data>
   <data name="Podcasts.ExportOpml" xml:space="preserve"><value>Выгрузить OPML</value></data>
   <data name="Podcasts.Exported" xml:space="preserve"><value>Подписки сохранены в Playlists/podcasts.opml</value></data>
-  <data name="Podcasts.FeedAddress" xml:space="preserve"><value>Адрес RSS-ленты</value></data>
+  <data name="Podcasts.FeedAddress" xml:space="preserve"><value>Адрес RSS-ленты или YouTube</value></data>
   <data name="Podcasts.FeedUnavailable" xml:space="preserve"><value>Лента недоступна</value></data>
   <data name="Podcasts.Find" xml:space="preserve"><value>Найти</value></data>
   <data name="Podcasts.FindFailed" xml:space="preserve"><value>Не удалось найти, проверьте сеть</value></data>
@@ -688,7 +688,7 @@
   <data name="Podcasts.ImportedPartly" xml:space="preserve"><value>Подписки добавлены, часть лент не удалось обновить</value></data>
   <data name="Podcasts.InDownloads" xml:space="preserve"><value>В загрузках</value></data>
   <data name="Podcasts.KeepPlayed" xml:space="preserve"><value>Не удалять</value></data>
-  <data name="Podcasts.MainHint" xml:space="preserve"><value>Ленты, обложки и эпизоды с серверов авторов</value></data>
+  <data name="Podcasts.MainHint" xml:space="preserve"><value>Ленты, обложки и эпизоды с серверов авторов, а для каналов YouTube с YouTube</value></data>
   <data name="Podcasts.MarkFailed" xml:space="preserve"><value>Не удалось отметить эпизод</value></data>
   <data name="Podcasts.MarkPlayed" xml:space="preserve"><value>Отметить прослушанным</value></data>
   <data name="Podcasts.MinutesLeft" xml:space="preserve"><value>осталось {0} мин</value></data>
@@ -1080,6 +1080,7 @@
   <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Звучит как то, что вы часто слушаете</value></data>
   <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>По вашим прослушиваниям в эти часы за восемь недель</value></data>
   <data name="Recommendations.ExcludeArtist" xml:space="preserve"><value>Исключить исполнителя</value></data>
+  <data name="Recommendations.ExcludeNamed" xml:space="preserve"><value>Исключить: {0}</value></data>
   <data name="Recommendations.Excluded" xml:space="preserve"><value>Исключён</value></data>
   <data name="Recommendations.ExcludePlaylist" xml:space="preserve"><value>Не учитывать в рекомендациях</value></data>
   <data name="Recommendations.ExcludePlaylistHint" xml:space="preserve"><value>Прослушивания и порядок треков не влияют на ваш вкус</value></data>
@@ -3217,4 +3218,45 @@
   <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Ночью это делается само, по мере анализа библиотеки</value></data>
   <data name="Health.TidyOk" xml:space="preserve"><value>Названия, обложки и папки альбомов в порядке, можно отдавать в Soulseek</value></data>
   <data name="Health.TidyStart" xml:space="preserve"><value>Разобрать</value></data>
+  <data name="Podcasts.YouTubeChannel" xml:space="preserve"><value>Канал YouTube</value></data>
+  <data name="Podcasts.YouTubePlaylist" xml:space="preserve"><value>Плейлист YouTube</value></data>
+  <data name="Podcasts.NewVideos.Few" xml:space="preserve"><value>новых видео</value></data>
+  <data name="Podcasts.NewVideos.Many" xml:space="preserve"><value>новых видео</value></data>
+  <data name="Podcasts.NewVideos.One" xml:space="preserve"><value>новое видео</value></data>
+  <data name="Podcasts.NewVideosMore" xml:space="preserve"><value>{0}+ новых видео</value></data>
+  <data name="Podcasts.NewVideo" xml:space="preserve"><value>Новое</value></data>
+  <data name="Podcasts.VideosUnavailable" xml:space="preserve"><value>Больше недоступно на YouTube</value></data>
+  <data name="Podcasts.VideosOff" xml:space="preserve"><value>YouTube выключен в «Источниках». Включите его, чтобы видеть новые видео и слушать нескачанные.</value></data>
+  <data name="Podcasts.OpenSources" xml:space="preserve"><value>Открыть «Источники»</value></data>
+  <data name="Podcasts.OlderVideos" xml:space="preserve"><value>Показать более старые видео</value></data>
+  <data name="Podcasts.OlderLoading" xml:space="preserve"><value>Загружаем более старые видео</value></data>
+  <data name="Podcasts.OlderFailed" xml:space="preserve"><value>Не удалось загрузить более старые видео, проверьте сеть</value></data>
+  <data name="Podcasts.FindChannel" xml:space="preserve"><value>Найти канал YouTube</value></data>
+  <data name="Podcasts.ChannelName" xml:space="preserve"><value>Название канала</value></data>
+  <data name="Podcasts.Channels" xml:space="preserve"><value>Каналы YouTube</value></data>
+  <data name="Podcasts.FindChannelHint" xml:space="preserve"><value>Текст уходит в YouTube по нажатию «Найти»</value></data>
+  <data name="Podcasts.ChannelsUnavailable" xml:space="preserve"><value>Поиск YouTube сейчас недоступен, канал можно добавить по ссылке</value></data>
+  <data name="Podcasts.LinkHint" xml:space="preserve"><value>RSS-лента подкаста либо канал, плейлист или видео на YouTube. По видео добавится его канал.</value></data>
+  <data name="Podcasts.ChooseEpisodes" xml:space="preserve"><value>Выбрать эпизоды для загрузки</value></data>
+  <data name="Podcasts.DownloadChosen" xml:space="preserve"><value>Скачать {0}</value></data>
+  <data name="Podcasts.Episode.Few" xml:space="preserve"><value>эпизода</value></data>
+  <data name="Podcasts.Episode.Many" xml:space="preserve"><value>эпизодов</value></data>
+  <data name="Podcasts.Episode.One" xml:space="preserve"><value>эпизод</value></data>
+  <data name="Podcasts.Chosen" xml:space="preserve"><value>Выбрано</value></data>
+  <data name="Podcasts.RoughDate" xml:space="preserve"><value>примерно {0}</value></data>
+  <data name="Podcasts.ChannelGone" xml:space="preserve"><value>Такого канала или плейлиста нет на YouTube</value></data>
+  <data name="Podcasts.VideoGone" xml:space="preserve"><value>Этого видео больше нет на YouTube</value></data>
+  <data name="Podcasts.VideoPrivate" xml:space="preserve"><value>Автор закрыл доступ к видео</value></data>
+  <data name="Podcasts.VideoAge" xml:space="preserve"><value>YouTube даёт это видео только взрослым со входом в аккаунт</value></data>
+  <data name="Podcasts.VideoRegion" xml:space="preserve"><value>Видео недоступно в вашей стране</value></data>
+  <data name="Podcasts.VideoMembers" xml:space="preserve"><value>Видео доступно только спонсорам канала</value></data>
+  <data name="Podcasts.VideoNotOver" xml:space="preserve"><value>Трансляция ещё не закончилась</value></data>
+  <data name="Podcasts.VideoRefused" xml:space="preserve"><value>YouTube сейчас отклоняет запросы, попробуйте позже</value></data>
+  <data name="Podcasts.VideoUnclear" xml:space="preserve"><value>YouTube ответил непонятно, попробуйте позже</value></data>
+  <data name="Podcasts.NoVideos" xml:space="preserve"><value>На этом канале нет видео, которые можно слушать</value></data>
+  <data name="Playback.VideosOff" xml:space="preserve"><value>YouTube выключен в «Источниках»</value></data>
+  <data name="Outbound.PodcastChannelSearch" xml:space="preserve"><value>Поиск каналов YouTube</value></data>
+  <data name="Downloads.ChannelAsPodcast" xml:space="preserve"><value>Слушать канал как подкаст</value></data>
+  <data name="Podcasts.ImportNeedsYouTube" xml:space="preserve"><value>Не добавлены, потому что YouTube выключен: {0}</value></data>
+  <data name="Podcasts.ImportNotFound" xml:space="preserve"><value>Не удалось добавить каналы: {0}</value></data>
 </root>

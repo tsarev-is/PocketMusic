@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
@@ -50,6 +51,8 @@ public sealed class SnackbarHost : Border
         offer.Role(Button.ForegroundProperty, "Accent.Inverse");
         offer.Name = "SnackbarOffer";
         offer.HorizontalAlignment = HorizontalAlignment.Right;
+        // A long name in it ends with an ellipsis: the row does not grow, and the undo keeps its size.
+        offer.ContentTemplate = new FuncDataTemplate<string>((text, _) => OfferLabel(text));
         grid = new Grid { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8 };
         grid.Place(message, 0); grid.Place(action, 1);
         Grid.SetRow(offer, 1);
@@ -75,6 +78,15 @@ public sealed class SnackbarHost : Border
     /// </summary>
     public void SetSlot(double bottomPanelHeight, double miniPlayerHeight = 0, double systemInset = 0) =>
         Margin = new Thickness(8, 0, 8, 8 + systemInset + bottomPanelHeight + miniPlayerHeight);
+
+    private static TextBlock OfferLabel(string? text)
+    {
+        var label = Ui.Text(text ?? "");
+        label.MaxLines = 1;
+        label.TextWrapping = Avalonia.Media.TextWrapping.NoWrap;
+        label.Role(TextBlock.ForegroundProperty, "Accent.Inverse");
+        return label;
+    }
 
     private void Changed()
     {

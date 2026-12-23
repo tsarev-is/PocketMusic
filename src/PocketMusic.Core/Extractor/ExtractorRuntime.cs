@@ -180,6 +180,8 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         if (operation is null || operation.Operation is OutboundOperation.CoverFromSources or OutboundOperation.ExtractorUpdate ||
+            // An ordinary podcast has nothing for the extractor.
+            operation.Operation is OutboundOperation.PodcastFeed or OutboundOperation.PodcastEpisode && !operation.Videos ||
             !OutboundRegistry.AllowsProcess(operation.Operation, provider))
             throw await _boundary.BlockedAsync(operation, provider, cancellationToken).ConfigureAwait(false);
 
@@ -285,6 +287,7 @@ internal sealed partial class ExtractorRuntime : IExtractorRuntime
                 else if (output.StartsWith("PMMETA\t", StringComparison.Ordinal) && resultHosts.ReadPair(output[7..]) is null ||
                          output.StartsWith("PMPLAYLIST\t", StringComparison.Ordinal) && !resultHosts.AllowsListing(output[11..]) ||
                          output.StartsWith('{') && (operation.Operation is OutboundOperation.Preview or OutboundOperation.DiscoveryCandidates or OutboundOperation.NetworkTrackStream
+                             or OutboundOperation.PodcastEpisode
                              ? resultHosts.ReadPair(output) is null : !resultHosts.AllowsListing(output)))
                     throw new OutboundBlockedException();
             }

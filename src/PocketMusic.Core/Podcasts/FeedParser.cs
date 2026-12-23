@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -27,6 +28,30 @@ public static partial class FeedParser
             IgnoreWhitespace = true, IgnoreComments = true, CloseInput = true,
         });
     }
+
+    /// <summary>
+    /// Brings a description to plain text: many feeds write it in HTML.
+    /// </summary>
+    /// <param name="text">
+    /// The description as the feed has it.
+    /// </param>
+    /// <returns>
+    /// The text without tags, a paragraph on a line of its own.
+    /// </returns>
+    public static string PlainText(string text)
+    {
+        // In HTML the lines of the source mean nothing; in a plain text they are the paragraphs.
+        if (LineTag().IsMatch(text))
+            text = LineTag().Replace(Regex.Replace(text, @"\s+", " "), "\n");
+        text = WebUtility.HtmlDecode(Tag().Replace(text, ""));
+        return string.Join('\n', text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [GeneratedRegex("<(?:br|/?(?:p|div|li|ul|ol|h[1-6]|blockquote))(?:\\s[^<>]*)?/?>", RegexOptions.IgnoreCase)]
+    private static partial Regex LineTag();
+
+    [GeneratedRegex("</?[a-z][^<>]*>|<!--.*?-->", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex Tag();
 
     public static PodcastFeed Parse(byte[] bytes, CancellationToken token = default)
     {

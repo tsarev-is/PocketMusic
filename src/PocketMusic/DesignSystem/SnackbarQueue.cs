@@ -52,7 +52,7 @@ public sealed class SnackbarQueue(TimeProvider clock, IAccessibilityTimeouts tim
         timer = null;
         current = message;
         if (message == null) return;
-        var normal = TimeSpan.FromSeconds(message.Operation == null ? 3 : message.Action == null ? 5 : 8);
+        var normal = TimeSpan.FromSeconds(message.IsLong ? 8 : message.Operation == null ? 3 : message.Action == null ? 5 : 8);
         var extended = timeouts.Recommended(normal);
         timer = clock.CreateTimer(_ =>
         {

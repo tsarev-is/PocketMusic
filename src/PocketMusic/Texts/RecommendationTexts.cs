@@ -22,6 +22,12 @@ public static class RecommendationTexts
     internal static string Disliked => Strings.Recommendations_Disliked;
     internal static string ExcludedMark => Strings.Recommendations_Excluded;
     internal static string ExcludeArtist => Strings.Recommendations_ExcludeArtist;
+
+    /// <summary>
+    /// The exclusion away from the track: it names the artist, and several of them are chosen from after the press.
+    /// </summary>
+    internal static string ExcludeNamed(IReadOnlyList<NeverTarget> artists) =>
+        artists is [var only] ? Loc.Format(Strings.Recommendations_ExcludeNamed, only.Name) : ExcludeArtist;
     internal static string ReturnArtist => Strings.Recommendations_ReturnArtist;
     internal static string NotNow => Strings.Recommendations_NotNow;
     internal static string Never => Strings.Recommendations_Never;

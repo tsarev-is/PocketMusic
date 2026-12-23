@@ -237,6 +237,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         _episodeDownloads = services.GetRequiredService<PodcastDownloads>();
         _episodeDownloads.Changed += OnEpisodeDownloads;
         _consents.Podcasts.Changed += OnPodcastConsent;
+        _consents.VideoPodcasts.Changed += OnVideoConsent;
+        _podcasts.Removed += OnPodcastRemoved;
         _consents.InternetRadio.Changed += OnRadioConsent;
         _radioStations.Changed += OnRadioStations;
         _ = RefreshRadioFavoritesAsync();
@@ -510,7 +512,11 @@ public sealed class PlaybackService : PlaybackLibraryService
         _log.LogInformation("The app was closed from the recent apps: the music stops.");
         _fader.Drop();
         if (_restored)
+        {
             _engine.Pause();
+            // A car may keep the service, which would go on looking for the address of an episode.
+            _engine.SuspendEpisode();
+        }
         PauseAllPlayersAndStopSelf();
     }
 
@@ -553,6 +559,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         _downloads.NetworkTrackAdopted -= OnNetworkTrackAdopted;
         _episodeDownloads.Changed -= OnEpisodeDownloads;
         _consents.Podcasts.Changed -= OnPodcastConsent;
+        _consents.VideoPodcasts.Changed -= OnVideoConsent;
+        _podcasts.Removed -= OnPodcastRemoved;
         _consents.InternetRadio.Changed -= OnRadioConsent;
         _radioStations.Changed -= OnRadioStations;
         _radioGuard.Close();
@@ -571,6 +579,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             _engine.Pause();
             _ = _widget.Updates.UpdateAsync(null);
         }
+        _adapter.EndEpisodeRequests();
         _session?.Release();
         foreach (var player in _decks.Players)
             player.Release();
@@ -750,11 +759,11 @@ public sealed class PlaybackService : PlaybackLibraryService
                 await OnMain(() =>
                 {
                     if (!selection.IsCancellationRequested && episodes.FirstOrDefault(e => e.Id == episodeId) is { } selected &&
-                        (_consents.Podcasts.Enabled || selected.Downloaded))
+                        (MayStream(selected) || selected.Downloaded))
                     {
                         _fader.Drop();
                         _engine.StartEpisode(selected, EpisodeQueue.For(episodes, segment, selected.PodcastId)
-                            .SkipWhile(e => e.Id != episodeId).Skip(1).Where(e => _consents.Podcasts.Enabled || e.Downloaded));
+                            .SkipWhile(e => e.Id != episodeId).Skip(1).Where(e => MayStream(e) || e.Downloaded));
                     }
                     return true;
                 }).ConfigureAwait(false);
@@ -1061,7 +1070,7 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _restored = true;
                 _engine.Restore(snapshot, installWindow);
                 // A process that ended while a station played: the station comes back paused, its stream is not opened by itself.
-                if (episode is not null && (_consents.Podcasts.Enabled || episode.Downloaded))
+                if (episode is not null && (MayStream(episode) || episode.Downloaded))
                     _engine.StartEpisode(episode, restore: true);
                 else if (radio.Station is { } station)
                     _engine.RestoreRadio(station, radio.Favorites);
@@ -1324,6 +1333,17 @@ public sealed class PlaybackService : PlaybackLibraryService
         }
         catch (Exception ex) { _log.LogWarning("Cannot refresh podcast files ({Type}).", ex.GetType().Name); }
     }
+
+    private bool MayStream(Episode episode) => (episode.Video is null ? _consents.Podcasts : _consents.VideoPodcasts).Enabled;
+
+    // YouTube switched off: a video that plays from the network stops, the episodes of the feeds go on.
+    private void OnVideoConsent(object? sender, EventArgs args)
+    {
+        if (!_consents.VideoPodcasts.Enabled)
+            Post(() => _engine.RevokePodcasts(videosOnly: true));
+    }
+
+    private void OnPodcastRemoved(long show) => Post(() => _engine.PodcastRemoved(show));
 
     private void OnPodcastConsent(object? sender, EventArgs args)
     {

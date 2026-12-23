@@ -18,4 +18,6 @@ public enum PlaybackMessageKind
     EpisodeOffline, EpisodeFailed,
     // «Нет сети. Играем из коллекции»: the radio or a mix goes on without its network tracks.
     NetworkTracksOffline,
+    // A video among the podcasts, and why YouTube does not give its audio; the last one: YouTube is switched off.
+    VideoGone, VideoPrivate, VideoAgeRestricted, VideoRegionRestricted, VideoMembersOnly, VideoNotOver, VideoRefused, VideosOff,
 }

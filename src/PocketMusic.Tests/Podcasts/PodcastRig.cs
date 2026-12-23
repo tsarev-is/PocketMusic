@@ -1,12 +1,16 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using PocketMusic.Core.Metadata;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Podcasts;
+using PocketMusic.Core.Sources.YouTube;
 using PocketMusic.Podcasts;
+using PocketMusic.Shell;
+using PocketMusic.Tests.Discography;
 using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Metadata;
 
@@ -29,7 +33,11 @@ internal sealed class PodcastRig : IAsyncDisposable
     internal FullPhone Files { get; } = new();
     internal EpisodeStream Stream { get; }
     internal Transport Http { get; } = new();
+    internal Pages Navigation { get; } = new();
+    internal DiscographyRig.CatalogRuntime Runtime { get; } = new();
+    internal VideoPodcasts Videos { get; private set; }
     private readonly HttpClient _client;
+    private readonly Func<VideoPodcasts> _videos;
 
     internal static byte[] Fixture(string name) =>
         File.ReadAllBytes(RepositoryPaths.File("src", "PocketMusic.Tests", "Podcasts", "Fixtures", name));
@@ -41,11 +49,18 @@ internal sealed class PodcastRig : IAsyncDisposable
         Services = new ExternalServices(settings, library.Writer);
         Journal = new OutboundJournal(library.Writer, library.Time);
         var boundary = new OutboundBoundary(Journal, Services, () => true, library.Log.For<OutboundBoundary>());
-        _client = new OutboundHttpClientFactory(boundary).CreateClient(Http);
+        var outbound = new OutboundHttpClientFactory(boundary);
+        _client = outbound.CreateClient(Http);
         Store = new PodcastStore(library.Writer, library.Time, Path.Combine(library.Root, "files", "podcasts"));
-        Stream = new EpisodeStream(boundary, Services, Journal, library.Log.For<EpisodeStream>());
+        var directories = new AppDirectories(Path.Combine(library.Root, "app-files"), Path.Combine(library.Root, "app-nobackup"));
+        var audio = new VideoAudio(new YouTubeStreamResolver(Runtime, directories, outbound, _ => Http), library.Time);
+        var channels = new YouTubeVideoChannels(new YouTubeMusicClient(outbound, new YouTubeHealth(library.Writer, library.Time), _ => Http),
+            new MetadataCache(library.Writer, library.Time, library.Log.For<MetadataCache>()), library.Log.For<YouTubeVideoChannels>());
+        _videos = () => new VideoPodcasts(Store, _client, outbound, Services, Runtime, directories, channels, library.Time, library.Log.For<VideoPodcasts>());
+        Videos = _videos();
+        Stream = new EpisodeStream(boundary, Services, Journal, library.Log.For<EpisodeStream>(), audio);
         Search = new PodcastSearchClient(_client, Services, library.Time);
-        Downloads = new PodcastDownloads(Store, _client, Services, settings, library.Log.For<PodcastDownloads>(), Work);
+        Downloads = new PodcastDownloads(Store, _client, Services, settings, library.Log.For<PodcastDownloads>(), Work, videos: audio);
         Refresh = NewRefresh();
         Model = NewModel();
     }
@@ -55,14 +70,15 @@ internal sealed class PodcastRig : IAsyncDisposable
     /// </summary>
     internal void Restart()
     {
+        Videos = _videos();
         Refresh = NewRefresh();
         Model = NewModel();
     }
 
-    private PodcastRefresh NewRefresh() => new(Store, _client, Services, Library.Time, Downloads, Library.Log.For<PodcastRefresh>());
+    private PodcastRefresh NewRefresh() => new(Store, _client, Services, Library.Time, Downloads, Library.Log.For<PodcastRefresh>(), Videos);
 
     private PodcastViewModel NewModel() => new(Store, Refresh, Downloads, Search, new PodcastConsent(Services, Library.Log.For<PodcastConsent>()),
-        Library.Time, Library.Log.For<PodcastViewModel>(), access: Library.Storage, files: Files);
+        Library.Time, Library.Log.For<PodcastViewModel>(), Navigation, access: Library.Storage, files: Files, videos: Videos);
 
     internal static async Task<PodcastRig> CreateAsync(bool enabled = true, bool search = false)
     {
@@ -157,6 +173,20 @@ internal sealed class PodcastRig : IAsyncDisposable
                 "audio.example" => Reply("abcdef"u8.ToArray(), "audio/mpeg"),
                 _ => Reply(Feed(Items, Cover)),
             });
+        }
+    }
+
+    /// <summary>
+    /// The pages a press has opened.
+    /// </summary>
+    internal sealed class Pages : INavigator
+    {
+        internal List<NavRef> Opened { get; } = [];
+        public bool CanOpen(NavRef target) => true;
+        public bool Open(NavRef target)
+        {
+            Opened.Add(target);
+            return true;
         }
     }
 

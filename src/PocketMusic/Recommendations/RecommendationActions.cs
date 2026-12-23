@@ -118,7 +118,8 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
 
     /// <summary>
     /// A thumb on «Сейчас играет». The same thumb again takes the answer back; the other one replaces it. Thumb down also starts the
-    /// next track: the app put this one on, and it does not fit. Beside «Отменить» it offers to exclude the artist.
+    /// next track: the app put this one on, and it does not fit. Beside «Отменить» it offers to exclude the artist, by name: the player
+    /// already shows another one.
     /// </summary>
     internal async Task ToggleAsync(QueueEntry entry, TasteReaction reaction, string surface, SheetHost? host = null)
     {
@@ -133,7 +134,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         }
 
         var offer = reaction == TasteReaction.LessLike && host is not null && await reactions.TargetsAsync(entry.TrackId) is { Allowed.Count: > 0 } targets
-            ? ExcludeItem(host, entry.TrackId, targets, surface, null) : null;
+            ? ExcludeItem(host, entry.TrackId, targets, surface, null) with { Label = RecommendationTexts.ExcludeNamed(targets.Allowed) } : null;
         Say(RecommendationTexts.Noted, receipt, offer);
     }
 

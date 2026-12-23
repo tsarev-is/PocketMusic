@@ -1,7 +1,10 @@
 using Avalonia.Headless.NUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Tests.Shell;
 
@@ -85,5 +88,59 @@ public sealed class SnackbarInsetTests
         // The page goes away with the message still on it (the app closes, or the activity is destroyed).
         await shell.DisposeAsync();
         Assert.That(Settles(), Is.True, "no work keeps posting itself after the shell is gone");
+    }
+
+    /// <summary>
+    /// The offer to subscribe to a shared channel is read whole, and the name of an artist to exclude never costs the undo its size.
+    /// </summary>
+    [AvaloniaTest]
+    public void OffersFitANarrowScreenWithALargeFont([Values("ru", "en")] string language, [Values(1.3, 2)] double scale)
+    {
+        using var _ = TestLanguage.Use(language);
+        using var messages = new SnackbarQueue(TimeProvider.System, new DesignBehaviorTests.Timeout());
+        var snack = new SnackbarHost(messages);
+        var window = DesignTestApp.Show(new Avalonia.Controls.Grid { Children = { snack } }, font: new DesignControlTests.Font(scale));
+        try
+        {
+            var channel = new SnackbarMessage(Strings.Downloads_ChannelAsPodcast, ActionLabel: Strings.Podcasts_Subscribe, Action: () => { });
+            messages.Show(channel);
+            Pump();
+            var text = Texts().Single(label => label.Text == channel.Text);
+            if (scale < 2)
+                Assert.That((IsCut(text), text.TextLayout.TextLines.Count), Is.EqualTo((false, 2)));
+            Assert.That(IsCut(Texts().Single(label => label.Text == channel.ActionLabel)), Is.False);
+            messages.Dismiss(channel);
+
+            foreach (var (name, isLong) in new[] { ("ABBA", false), ("The Presidents of the United States of America", true) })
+            {
+                var offer = new SnackbarMessage(Strings.Recommendations_Noted, new DesignBehaviorTests.UndoAction(() => { }),
+                    Loc.Format(Strings.Recommendations_ExcludeNamed, name), () => { });
+                messages.Show(offer);
+                Pump();
+                var label = Texts().Single(label => label.Text == offer.ActionLabel);
+                Assert.That((IsCut(label), label.TextLayout.TextLines.Count), Is.EqualTo((isLong, 1)));
+                Assert.That(Texts().Where(other => other != label).Select(IsCut), Has.Exactly(2).False);
+                Assert.That(Texts().Single(other => other.Text == Strings.Undo).TextLayout.TextLines, Has.Count.EqualTo(1));
+                var row = snack.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(button => button.Name == "SnackbarOffer");
+                Assert.That(row.Bounds.Height, Is.EqualTo(48));
+                Assert.That(row.Bounds.Right, Is.LessThanOrEqualTo(snack.Bounds.Width));
+                messages.Dismiss(offer);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        IEnumerable<Avalonia.Controls.TextBlock> Texts() =>
+            snack.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().Where(label => label.IsEffectivelyVisible);
+
+        static bool IsCut(Avalonia.Controls.TextBlock label) => label.TextLayout.TextLines.Any(line => line.HasCollapsed);
+
+        void Pump()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
     }
 }

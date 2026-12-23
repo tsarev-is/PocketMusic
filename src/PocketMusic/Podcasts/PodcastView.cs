@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Podcasts;
@@ -32,6 +33,9 @@ internal sealed class PodcastView : UserControl
     private readonly ProgressIndicator _loading = new() { Name = "PodcastLoading" };
     private readonly TextBlock _message = Ui.Paragraph("");
     private PodcastSegment? _segment = PodcastSegment.New;
+    // The episodes chosen to be downloaded; null while none are being chosen.
+    private Dictionary<string, Episode>? _chosen;
+    private string? _link;
     private SheetHost? Host => this.FindAncestorOfType<SheetHost>();
 
     internal PodcastView(PodcastViewModel model, NavRef page)
@@ -39,6 +43,9 @@ internal sealed class PodcastView : UserControl
         _model = model;
         model.SearchPage = page is PodcastSearchRef;
         model.Show = (page as PodcastRef)?.Id;
+        _link = (page as PodcastsRef)?.Link;
+        if (page is PodcastSearchRef { Channels: true })
+            model.SearchFor(true);
         if (model.Show is not null)
             _segment = PodcastSegment.Show;
         _message.Name = "PodcastMessage";
@@ -52,6 +59,7 @@ internal sealed class PodcastView : UserControl
             Podcast show => ShowRow(show),
             PodcastHit hit => HitRow(hit),
             EpisodeLine line => EpisodeRow(line),
+            OlderLine line => new OlderRow(model, line),
             Control control => control,
             _ => null,
         });
@@ -75,12 +83,16 @@ internal sealed class PodcastView : UserControl
         {
             model.PropertyChanged += Changed;
             model.EpisodeChanged += UpdateEpisode;
+            model.OlderChanged += UpdateOlder;
             _ = model.EnterAsync();
+            OfferLink();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             model.PropertyChanged -= Changed;
             model.EpisodeChanged -= UpdateEpisode;
+            model.OlderChanged -= UpdateOlder;
+            _chosen = null;
             model.Leave();
             _query.SetText("");
             _list.ItemsSource = null;
@@ -109,7 +121,11 @@ internal sealed class PodcastView : UserControl
         }
         else if (model.SearchPage)
         {
-            if (!model.SearchingAllowed)
+            top.Add(new ChipStrip([Kind(Strings.Podcasts_Title, false), Kind(Strings.Podcasts_Channels, true)]));
+            _query.SetPlaceholder(model.SearchChannels ? Strings.Podcasts_ChannelName : Strings.Podcasts_QueryName);
+            if (model.SearchChannels && !model.AreVideosAllowed)
+                _query.SetText("");
+            else if (!model.SearchingAllowed)
             {
                 _query.SetText("");
                 rows.Add(Inset(SettingsLayout.Button(Strings.Podcasts_FindPodcast, AskSearch)));
@@ -118,16 +134,21 @@ internal sealed class PodcastView : UserControl
             {
                 _find.IsEnabled = !model.Busy;
                 top.AddRange([_query, _find]);
+                if (model.SearchChannels)
+                    top.Add(Ui.Paragraph(Strings.Podcasts_FindChannelHint, "Subhead"));
                 rows.AddRange(model.Results);
             }
         }
         else if (model.Show is { } id)
         {
-            if (model.Shows.FirstOrDefault(s => s.Id == id) is { } show)
+            if (model.Current is { } show)
             {
                 rows.Add(ShowRow(show, details: true));
-                rows.Add(Inset(Ui.Paragraph(show.Description, "Subhead")));
-                rows.Add(new SettingsRow(Strings.Podcasts_DownloadNew, Strings.SettingsSwitch,
+                var description = show.IsVideos ? show.Description : FeedParser.PlainText(show.Description);
+                if (!show.IsVideos || description.Length > 0)
+                    rows.Add(Inset(Ui.Paragraph(description, "Subhead")));
+                // Nothing of YouTube is downloaded by itself: the owner chooses.
+                rows.Add(show.IsVideos ? new SettingsRow(Strings.Podcasts_ChooseEpisodes, Strings.SettingsOpen, Choose) { Name = "PodcastChoose" } : new SettingsRow(Strings.Podcasts_DownloadNew, Strings.SettingsSwitch,
                     () => _ = model.RunAsync(_ => model.Store.AutomaticAsync(id, !show.Automatic), Strings.Podcasts_SettingFailed), Strings.SettingsOn, Strings.SettingsOff)
                 {
                     IsOn = show.Automatic, Description = Strings.Podcasts_DownloadNewHint,
@@ -135,6 +156,8 @@ internal sealed class PodcastView : UserControl
                 rows.Add(Remove(show));
                 _segment = PodcastSegment.Show;
                 rows.AddRange(EpisodeQueue.For(model.Episodes, PodcastSegment.Show, id));
+                if (model.HasOlder)
+                    rows.Add(new OlderLine());
             }
             else if (!model.Busy)
                 rows.Add(Inset(Ui.Paragraph(Strings.Podcasts_Unsubscribed)));
@@ -147,7 +170,9 @@ internal sealed class PodcastView : UserControl
                 Segment(Strings.Podcasts_Subscriptions, null)]));
             rows.Add(Inset(new SettingsCard(
                 new SettingsRow(Strings.Podcasts_FindPodcast, Strings.SettingsOpen, AskSearch) { Name = "PodcastSearch", Icon = Icons.Search },
-                new SettingsRow(Strings.Podcasts_AddByLink, Strings.SettingsOpen, AddLink) { Name = "PodcastLink", Icon = Icons.Add },
+                new SettingsRow(Strings.Podcasts_FindChannel, Strings.SettingsOpen, () => model.Open(new PodcastSearchRef(Channels: true)))
+                    { Name = "PodcastChannelSearch", Icon = Icons.Search },
+                new SettingsRow(Strings.Podcasts_AddByLink, Strings.SettingsOpen, () => AddLink()) { Name = "PodcastLink", Icon = Icons.Add },
                 new SettingsRow(Strings.Podcasts_Opml, Strings.SettingsOpen, Transfer) { Name = "PodcastOpml", Icon = Icons.UploadFile })));
             var before = rows.Count;
             if (_segment is { } segment)
@@ -158,12 +183,147 @@ internal sealed class PodcastView : UserControl
                 rows.Add(EmptySegment());
         }
 
+        if (model.Consent.Main.Enabled && !model.AreVideosAllowed &&
+            (model.NeedsYouTube || (model.SearchPage ? model.SearchChannels : model.Current is { IsVideos: true })))
+            top.Add(YouTubeOff());
+        if (_chosen is not null)
+            top.Add(_choice);
         _message.Text = model.Message;
         _message.IsVisible = model.Message.Length > 0;
         _loading.IsVisible = model.Busy;
         top.AddRange([_message, _loading]);
         _top.SetChildren(top);
         _list.ItemsSource = new ObservableCollection<object>(rows.Select(item => item is Episode e ? new EpisodeLine(e) : item));
+    }
+
+    private StackPanel YouTubeOff()
+    {
+        var open = SettingsLayout.Button(Strings.Podcasts_OpenSources, () => _model.Open(new SettingsSourcesRef()));
+        open.Name = "PodcastOpenSources";
+        return new StackPanel { Name = "PodcastYouTubeOff", Children = { Ui.Paragraph(Strings.Podcasts_VideosOff), open } };
+    }
+
+    private readonly StackPanel _choice = new() { Name = "PodcastChoice" };
+
+    // Begins choosing the episodes to download, or gives it up.
+    private void Choose()
+    {
+        _chosen = _chosen is null ? new(StringComparer.Ordinal) : null;
+        ShowChoice();
+        Render();
+    }
+
+    private void ShowChoice()
+    {
+        if (_chosen is not { } chosen)
+            return;
+        var download = SettingsLayout.Button(Loc.Format(Strings.Podcasts_DownloadChosen, Loc.Count("Podcasts.Episode", chosen.Count)), () =>
+        {
+            _chosen = null;
+            _ = _model.DownloadAsync([.. chosen.Values.OrderByDescending(item => item.Published)]);
+        }, "primary");
+        download.Name = "PodcastDownloadChosen";
+        download.IsEnabled = chosen.Count > 0;
+        var cancel = SettingsLayout.Button(Strings.Podcasts_Cancel, Choose);
+        cancel.Name = "PodcastChoiceCancel";
+        _choice.SetChildren([SettingsLayout.Answers(download, cancel)]);
+    }
+
+    private static bool CanDownload(Episode item) => !item.Downloaded && !item.Pending;
+
+    // Whether the touch chose the episode instead of playing it.
+    private bool IsChoice(EpisodeLine line)
+    {
+        if (_chosen is not { } chosen)
+            return false;
+        if (!chosen.Remove(line.Value.Id) && CanDownload(line.Value))
+            chosen.Add(line.Value.Id, line.Value);
+        ShowChoice();
+        line.Update?.Invoke();
+        return true;
+    }
+
+    private void OfferLink()
+    {
+        if (_link is not { } link)
+            return;
+        // Once: coming back to the page does not ask again.
+        _link = null;
+        _model.Consent.Main.Ready.ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+        {
+            if (TopLevel.GetTopLevel(this) is not null)
+                _model.Consent.Ask(this, _model.Consent.Main, () => AddLink(link));
+        }), TaskScheduler.Default);
+    }
+
+    // The rows that are there stay as they are, and so does the place the owner has scrolled to.
+    private void UpdateOlder()
+    {
+        if (_model.Show is not { } show || _list.ItemsSource is not ObservableCollection<object> rows || rows.LastOrDefault() is not OlderLine older)
+            return;
+        older.Update?.Invoke();
+        if (_model.IsLoadingOlder)
+            return;
+        var at = 0;
+        while (at < rows.Count && rows[at] is not EpisodeLine && rows[at] is not OlderLine)
+            at++;
+        foreach (var item in EpisodeQueue.For(_model.Episodes, PodcastSegment.Show, show))
+        {
+            if (at == rows.Count || rows[at] is not EpisodeLine line || line.Value.Id != item.Id)
+                rows.Insert(at, new EpisodeLine(item));
+            at++;
+        }
+        if (!_model.HasOlder)
+            rows.Remove(older);
+    }
+
+    // The place of the row at the end. The row itself is made anew each time it comes into sight: one that changes while the list takes it
+    // away would come back without the styles of the app.
+    private sealed class OlderLine
+    {
+        internal Action? Update { get; set; }
+    }
+
+    /// <summary>
+    /// The end of the list of a channel: coming into sight, it loads older videos.
+    /// </summary>
+    private sealed class OlderRow : Border
+    {
+        private readonly PodcastViewModel _model;
+        private readonly TextBlock _failure = Ui.Paragraph("");
+        private readonly Button _more;
+        private readonly ProgressIndicator _progress = new();
+
+        internal OlderRow(PodcastViewModel model, OlderLine line)
+        {
+            _model = model;
+            Name = "PodcastOlder";
+            Padding = new Thickness(16, 8);
+            _more = SettingsLayout.Button(Strings.Podcasts_OlderVideos, () => _ = model.OlderAsync());
+            _more.Name = "PodcastOlderMore";
+            AutomationProperties.SetName(_progress, Strings.Podcasts_OlderLoading);
+            Child = new StackPanel { Spacing = 4, Children = { _failure, _more, _progress } };
+            AttachedToVisualTree += (_, _) =>
+            {
+                line.Update = Update;
+                Update();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    // After a failure the owner asks again.
+                    if (TopLevel.GetTopLevel(this) is not null && !model.Busy && model.OlderMessage.Length == 0)
+                        _ = model.OlderAsync();
+                });
+            };
+            DetachedFromVisualTree += (_, _) => line.Update = null;
+        }
+
+        private void Update()
+        {
+            _failure.Text = _model.OlderMessage;
+            _failure.IsVisible = _model.OlderMessage.Length > 0;
+            _more.IsVisible = !_model.IsLoadingOlder;
+            _progress.IsVisible = _model.IsLoadingOlder;
+        }
     }
 
     private Border EmptySegment()
@@ -220,6 +380,13 @@ internal sealed class PodcastView : UserControl
         return chip;
     }
 
+    private Chip Kind(string label, bool channels)
+    {
+        var chip = new Chip(label, _model.SearchChannels == channels);
+        chip.SelectionChanged += _ => _model.SearchFor(channels);
+        return chip;
+    }
+
     private void AskSearch() => _model.Consent.Ask(this, _model.Consent.Search, () =>
     {
         if (!_model.SearchPage && TopLevel.GetTopLevel(this) is not null)
@@ -232,13 +399,14 @@ internal sealed class PodcastView : UserControl
     {
         var subscribed = _model.IsSubscribed(hit);
         var action = subscribed ? Strings.Podcasts_Subscribed : Strings.Podcasts_Subscribe;
+        var place = YouTubeFeed.Is(hit.Feed) ? Strings.Podcasts_YouTubeChannel : hit.Feed.IdnHost;
         var labels = new StackPanel
         {
             Margin = new Thickness(16, 8), Spacing = 4,
             Children = { Ui.Paragraph(hit.Title, "Headline"), Ui.Paragraph(hit.Author, "Subhead"),
-                Ui.Paragraph(hit.Feed.IdnHost, "Subhead"), Ui.Paragraph(action) },
+                Ui.Paragraph(place, "Subhead"), Ui.Paragraph(action) },
         };
-        return new ItemRow($"{hit.Title}, {hit.Author}, {hit.Feed.IdnHost}, {action}", () =>
+        return new ItemRow($"{hit.Title}, {hit.Author}, {place}, {action}", () =>
         {
             if (!subscribed)
                 _ = _model.SubscribeAsync(hit.Feed.AbsoluteUri);
@@ -285,7 +453,9 @@ internal sealed class PodcastView : UserControl
         };
         art.DetachedFromVisualTree += (_, _) => { (art.Source as Bitmap)?.Dispose(); art.Source = null; };
         var unavailable = show.Failures >= 3;
-        var line = unavailable ? Strings.Podcasts_FeedUnavailable : show.Author;
+        var line = !show.IsVideos ? unavailable ? Strings.Podcasts_FeedUnavailable : show.Author
+            : unavailable ? Strings.Podcasts_VideosUnavailable
+            : Join(" · ", details || show.Fresh == 0 ? "" : VideoTexts.New(show.Fresh), show.IsChannel ? Strings.Podcasts_YouTubeChannel : Strings.Podcasts_YouTubePlaylist);
         return new ItemRow($"{show.Title}, {line}", () =>
         {
             if (!details)
@@ -297,17 +467,25 @@ internal sealed class PodcastView : UserControl
     {
         var item = line.Value;
         // A feed may leave the date out: it is saved as zero.
-        var date = item.Published == 0 ? "" : new RelativeDate(_model.Time, _model.Time.LocalTimeZone).Format(DateTimeOffset.FromUnixTimeMilliseconds(item.Published));
+        var date = item.Published == 0 ? "" : item.IsDateRough ? VideoTexts.RoughDate(DateTimeOffset.FromUnixTimeMilliseconds(item.Published), _model.Time.GetUtcNow())
+            : new RelativeDate(_model.Time, _model.Time.LocalTimeZone).Format(DateTimeOffset.FromUnixTimeMilliseconds(item.Published));
         var metadata = Ui.Paragraph("", "Subhead");
         var status = Ui.Paragraph("", "Subhead");
         var state = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
         if (item.Downloaded)
             state.Children.Add(new PmIcon { Text = Icons.Download, FontSize = 18 });
         state.Children.Add(status);
-        var face = new StackPanel { Margin = new Thickness(16, 8), Spacing = 4,
-            Children = { Ui.Paragraph(item.Title, "Headline"), metadata, state } };
+        var check = new PmIcon { Text = Icons.CheckCircle, FontSize = 24, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, IsVisible = false };
+        var labels = new StackPanel { Spacing = 4, Children = { Ui.Paragraph(item.Title, "Headline"), metadata, state } };
+        var face = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(16, 8) };
+        face.Place(labels, 0);
+        face.Place(check, 1);
         var more = Ui.IconButton(Icons.MoreVert, Loc.Format(Strings.Podcasts_Actions, item.Title), () => Menu(line.Value));
-        var row = new ItemRow(item.Title, () => _ = _model.PlayAsync(line.Value, _segment ?? PodcastSegment.Show), face, more)
+        var row = new ItemRow(item.Title, () =>
+            {
+                if (!IsChoice(line))
+                    _ = _model.PlayAsync(line.Value, _segment ?? PodcastSegment.Show);
+            }, face, more)
             { Name = "PodcastEpisode" };
         void Update()
         {
@@ -316,18 +494,22 @@ internal sealed class PodcastView : UserControl
             var minutes = Math.Max(0, (episode.Duration - episode.Position + 59999) / 60000);
             var remaining = episode.Played ? Strings.Podcasts_Played : episode.Duration > 0 ? Loc.Format(Strings.Podcasts_MinutesLeft, minutes) : "";
             var spoken = episode.Played || episode.Duration <= 0 ? remaining : Loc.Format(Strings.Podcasts_SpokenLeft, Nouns.Minute.Count(minutes));
-            var file = episode.Downloaded ? Strings.Podcasts_Downloaded : episode.Failed ? Strings.Podcasts_DownloadError : episode.Pending ? Strings.Podcasts_InDownloads : "";
+            var file = episode.Downloaded ? Strings.Podcasts_Downloaded : episode.Failed ? episode.Failure is { } reason ? VideoTexts.Failure(reason) : Strings.Podcasts_DownloadError
+                : episode.Pending ? Strings.Podcasts_InDownloads : "";
             metadata.Text = Join(" · ", episode.Show, date, duration);
-            status.Text = Join(" · ", remaining, file);
+            var fresh = _model.IsFresh(episode) ? Strings.Podcasts_NewVideo : "";
+            check.IsVisible = _chosen?.ContainsKey(episode.Id) == true;
+            status.Text = Join(" · ", fresh, remaining, file);
             state.IsVisible = status.Text.Length > 0;
-            AutomationProperties.SetName(row.Surface, Join(", ", episode.Title, episode.Show, date, duration, spoken, file));
+            AutomationProperties.SetName(row.Surface, Join(", ", check.IsVisible ? Strings.Podcasts_Chosen : "", episode.Title, episode.Show, date,
+                duration, fresh, spoken, file));
         }
         row.AttachedToVisualTree += (_, _) => { line.Update = Update; Update(); };
         row.DetachedFromVisualTree += (_, _) => line.Update = null;
         return row;
-
-        static string Join(string separator, params string[] values) => string.Join(separator, values.Where(s => s.Length > 0));
     }
+
+    private static string Join(string separator, params string[] values) => string.Join(separator, values.Where(s => s.Length > 0));
 
     private void Menu(Episode episode)
     {
@@ -349,11 +531,11 @@ internal sealed class PodcastView : UserControl
         host.Show(new BottomSheet(SettingsLayout.Heading(episode.Title), menu));
     }
 
-    private void AddLink()
+    private void AddLink(string address = "")
     {
         if (Host is not { } host)
             return;
-        var link = new TextBox { Name = "PodcastAddress", PlaceholderText = Strings.Podcasts_FeedAddress };
+        var link = new TextBox { Name = "PodcastAddress", PlaceholderText = Strings.Podcasts_FeedAddress, Text = address };
         AutomationProperties.SetName(link, Strings.Podcasts_FeedAddress);
         var add = SettingsLayout.Button(Strings.Podcasts_Subscribe, () =>
         {
@@ -362,7 +544,7 @@ internal sealed class PodcastView : UserControl
             _ = _model.SubscribeAsync(link.Text ?? "");
         }, "primary");
         link.SubmitWith(add);
-        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_AddByLink), link, add));
+        host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Podcasts_AddByLink), new StackPanel { Spacing = 8, Children = { SettingsLayout.Text(Strings.Podcasts_LinkHint), link } }, add));
         link.Focus();
     }
 

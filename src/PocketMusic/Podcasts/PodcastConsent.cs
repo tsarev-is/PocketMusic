@@ -19,6 +19,20 @@ public sealed class PodcastConsent(ExternalServices services, ILogger<PodcastCon
     internal OperationGrant Search => services.PodcastSearch;
     internal OperationGrant Night => services.PodcastNightRefresh;
 
+    /// <summary>
+    /// Whether YouTube may be asked about its channels: podcasts are allowed and YouTube is on in «Источники».
+    /// </summary>
+    internal bool AreVideosAllowed => services.AreVideosAllowed;
+
+    /// <summary>
+    /// A source is switched on or off.
+    /// </summary>
+    internal event EventHandler<ServiceToggledEventArgs>? SourceToggled
+    {
+        add => services.Toggled += value;
+        remove => services.Toggled -= value;
+    }
+
     internal void Ask(Control source, OperationGrant grant, Action? accepted = null)
     {
         if (grant.Enabled)
