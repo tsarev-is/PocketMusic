@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Evaluation;
 using PocketMusic.Core.Recommendations.Explanations;
 using PocketMusic.Core.Recommendations.Facets;
@@ -650,20 +651,16 @@ internal static partial class EditionGenerators
         var pool = data.Pool();
         var loved = data.Profile.Artists.Where(id => data.Profile.Artist(id) is { Value: > LovedAffinity, Weight: >= LovedWeight }).ToHashSet();
         var lovedNodes = loved.Where(data.Ranking.Nodes.ContainsKey).ToDictionary(id => data.Ranking.Nodes[id], id => id, StringComparer.Ordinal);
-        var neverNames = data.Ranking.Never.Artists.Where(data.Ranking.Nodes.ContainsKey).Select(id => TextNormalizer.Normalize(data.Ranking.Names[data.Ranking.Nodes[id]]))
-            .ToHashSet(StringComparer.Ordinal);
-        var refused = RefusedArtists.Read(connection);
+        var excluded = ExcludedArtists.Read(connection);
 
         // A joint release has a row for each artist of it that is known: one excluded artist is enough to leave it out, whoever stands for it in the list.
-        var never = data.Ranking.Never.Artists.Where(data.Ranking.Nodes.ContainsKey).Select(id => data.Ranking.Nodes[id]).ToHashSet(StringComparer.Ordinal);
         var credits = connection.Query(
             """
             SELECT release_group, artist, title, artist_mbid, NULL FROM fresh_release
             UNION ALL SELECT f.release_key, a.name, f.title, a.mbid, a.id FROM follow_release f JOIN artist a ON a.id = f.artist_id
             """, r => new ReleaseOffer(0, ReleaseOffer.ReleaseGroupPrefix + r.GetString(0), r.GetString(1), r.GetString(2)) { ArtistMbid = r.GetStringOrNull(3), ArtistId = r.GetInt64OrNull(4) })
             .ToLookup(c => c.ReleaseGroup!, StringComparer.Ordinal);
-        var refusedGroups = credits.Where(group => group.Any(c => c.ArtistMbid is { } mbid && Graph.ArtistGraph.Node(mbid) is var node && (refused.Has(node) || never.Contains(node)) ||
-            c.ArtistId is { } id && data.Ranking.Never.Artists.Contains(id))).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        var refusedGroups = credits.Where(group => group.Any(excluded.Has)).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         var groups = new List<(double Rank, List<EditionPick> Picks)>();
         var shownAlbums = new HashSet<long>();
         var similar = 0;
@@ -678,9 +675,7 @@ internal static partial class EditionGenerators
 
         foreach (var release in data.NewReleases)
         {
-            if (release.ArtistId is { } id && data.Ranking.Never.Artists.Contains(id) || neverNames.Contains(TextNormalizer.Normalize(release.Artist)) || OutOfYears(release.Date) ||
-                refusedGroups.Contains(release.Group) ||
-                release is { ArtistId: null, ArtistMbid: { } outside } && refused.Has(Graph.ArtistGraph.Node(outside), release.Artist))
+            if (OutOfYears(release.Date) || refusedGroups.Contains(release.Group))
             {
                 continue;
             }

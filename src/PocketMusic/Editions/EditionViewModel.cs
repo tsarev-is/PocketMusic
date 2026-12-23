@@ -72,6 +72,16 @@ internal sealed record NoteItem(string Text) : EditionItem("note");
 
 internal sealed record OfferItem(string Key, string Title, string Detail, string? Status, OfferStatus State, bool Busy, ReleaseOffer Offer, string ListId) : EditionItem(Key)
 {
+    /// <summary>
+    /// The owner excluded its artist after the edition came out.
+    /// </summary>
+    internal bool Excluded { get; init; }
+
+    /// <summary>
+    /// The owner wants nothing of it: the row stays and asks for nothing more.
+    /// </summary>
+    internal bool Refused => Excluded || State == OfferStatus.Dismissed;
+
     // The copy inside an offer is read anew every time: what the row shows decides.
     public bool Equals(OfferItem? other) => other is not null && (Key, Title, Detail, Status, State, Busy) == (other.Key, other.Title, other.Detail, other.Status, other.State, other.Busy);
 
@@ -347,16 +357,16 @@ public sealed class EditionViewModel : ObservableObject
         edition is not null && TracksToSave(edition) is { Length: > 0 } tracks
             ? await playlists.CreateAsync(EditionTexts.PlaylistName(edition), tracks) : null;
 
-    private static long[] TracksToSave(Edition edition) => [.. edition.Rows.Where(r => r is { TrackId: not null, NetworkId: null, Disliked: false }).Select(r => r.TrackId!.Value)];
+    private static long[] TracksToSave(Edition edition) => [.. edition.Rows.Where(r => r is { TrackId: not null, NetworkId: null, PassedOver: false }).Select(r => r.TrackId!.Value)];
 
     /// <summary>
     /// Says that an edition was saved, and how many tracks of the network stayed out of the playlist.
     /// </summary>
     internal static string SavedText(Edition? edition) =>
-        edition?.Rows.Count(r => r is { NetworkId: not null, Disliked: false }) is > 0 and var outside ? NetworkTrackTexts.SavedWithout(outside) : EditionTexts.Saved;
+        edition?.Rows.Count(r => r is { NetworkId: not null, PassedOver: false }) is > 0 and var outside ? NetworkTrackTexts.SavedWithout(outside) : EditionTexts.Saved;
 
     private static bool CanPlay(Edition edition, NetworkTrackRefusal refusal, NetworkTrackActions? network, int? pressed = null) =>
-        edition.Rows.Any(r => r.Playable && (!r.Disliked || r.Position == pressed) && RefusalOf(r.NetworkId, refusal, network) == NetworkTrackRefusal.None);
+        edition.Rows.Any(r => r.Playable && (!r.PassedOver || r.Position == pressed) && RefusalOf(r.NetworkId, refusal, network) == NetworkTrackRefusal.None);
 
     /// <summary>
     /// The offers with these numbers, with the list each stands in.
@@ -409,7 +419,7 @@ public sealed class EditionViewModel : ObservableObject
                     {
                         Schedule();
                     }
-                    else if (Items.IndexOf(item) is >= 0 and var index && Offer(item.Key, item.Offer, item.ListId) is var row && !row.Equals(item))
+                    else if (Items.IndexOf(item) is >= 0 and var index && Offer(item.Key, item.Offer, item.ListId, item.Excluded) is var row && !row.Equals(item))
                     {
                         Items[index] = row;
                     }
@@ -538,7 +548,7 @@ public sealed class EditionViewModel : ObservableObject
         {
             items.Add(Header(edition, refusal));
             items.AddRange(edition.Rows.Select(row => row.Offer is { } offer && row.TrackId is null
-                ? Offer("row." + row.Position, offer, "issue:" + edition.Id) : (EditionItem)new TrackItem(row) { Refusal = RefusalOf(row.NetworkId, refusal, Network) }));
+                ? Offer("row." + row.Position, offer, "issue:" + edition.Id, row.Excluded) : (EditionItem)new TrackItem(row) { Refusal = RefusalOf(row.NetworkId, refusal, Network) }));
         }
         else
         {
@@ -594,11 +604,13 @@ public sealed class EditionViewModel : ObservableObject
             CanPlay(edition, refusal, Network), Previous is not null) { CanSave = TracksToSave(edition).Length > 0 };
     }
 
-    private OfferItem Offer(string key, ReleaseOffer offer, string list)
+    private OfferItem Offer(string key, ReleaseOffer offer, string list, bool excluded = false)
     {
+        // What the owner has asked for already goes on.
+        excluded &= offer.Status == OfferStatus.Offered;
         var busy = _offers?.BusyWith(offer);
         var reason = offer.Reason is { } why ? RecommendationTexts.Reason(why) : EditionTexts.NotInCollection;
         return new OfferItem(key, offer.Title ?? offer.Artist, offer.Title is null ? reason : TextFormat.JoinParts(offer.Artist, reason),
-            busy ?? EditionTexts.Status(offer, offer.JobId is long id ? _jobs.GetValueOrDefault(id) : null), offer.Status, busy is not null, offer, list);
+            busy ?? (excluded ? RecommendationTexts.ArtistExcluded : EditionTexts.Status(offer, offer.JobId is long id ? _jobs.GetValueOrDefault(id) : null)), offer.Status, busy is not null, offer, list) { Excluded = excluded };
     }
 }

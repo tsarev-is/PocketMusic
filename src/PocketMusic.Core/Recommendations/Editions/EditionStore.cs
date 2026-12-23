@@ -590,11 +590,13 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         var (list, parameters) = Sql.InList(chosen.Concat(network.Values.Select(t => t.OwnedTrackId).OfType<long>()).Where(id => !NetworkTrackIds.IsNetwork(id)).Distinct().ToArray());
         var local = connection.Query($"SELECT track_id FROM v_track_status WHERE status <> 'hidden' AND track_id IN {list}", r => r.GetInt64(0), parameters).ToHashSet();
         var disliked = Dislikes.Tracks(connection);
-        return [.. drafts.Select(draft => (Draft: draft, Rows: draft.Rows.Where(r => r.Entry.TrackId is not { } id || Shows(id, OutAt(draft))).ToArray()))
+        var excluded = ExcludedArtists.Tracks(connection);
+        var artists = ExcludedArtists.Read(connection);
+        return [.. drafts.Select(draft => (Draft: draft, Rows: draft.Rows.Where(r => r.Entry.TrackId is { } id ? Shows(id, OutAt(draft)) : r.Offer is not { } offer || !artists.Has(offer)).ToArray()))
             .Where(d => d.Rows.Length == d.Draft.Rows.Count || d.Rows.Length >= (d.Draft.List == EditionCatalog.Mix ? EditionGenerators.MixMinimum : 1))
             .Select(d => d.Draft with { Rows = d.Rows })];
 
-        bool Shows(long id, long outAt) => !(disliked.TryGetValue(id, out var said) && said < outAt) &&
+        bool Shows(long id, long outAt) => !(disliked.TryGetValue(id, out var said) && said < outAt) && !(excluded.TryGetValue(id, out said) && said < outAt) &&
             (!NetworkTrackIds.IsNetwork(id) ? local.Contains(id) : network.TryGetValue(id, out var track) && (track.OwnedTrackId is { } own ? local.Contains(own) : !track.Refused));
     }
 
@@ -886,9 +888,8 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
 
         var items = connection.Query(
             $"""
-            SELECT i.pos, coalesce(i.track_id, n.owned_track_id), i.reason_json, i.offer_id, i.offer_json, {OfferColumns}, i.network_track_id, i.network_json, -n.num, coalesce({NetworkTracks.NetworkTrackTable.Never}, 0) FROM generated_issue_item i
+            SELECT i.pos, coalesce(i.track_id, n.owned_track_id), i.reason_json, i.offer_id, i.offer_json, {OfferColumns}, i.network_track_id, i.network_json, -n.num, coalesce(n.refused, 0) FROM generated_issue_item i
             LEFT JOIN release_offer o ON o.id = i.offer_id LEFT JOIN network_track n ON n.id = i.network_track_id
-            LEFT JOIN network_artist na ON na.num = n.artist_num LEFT JOIN artist la ON la.id = na.artist_id AND la.kind = 'normal'
             WHERE i.issue_id = @id ORDER BY i.pos
             """,
             r => (Position: r.GetInt32(0), Track: r.GetInt64OrNull(1), Reason: Explanation.FromJson(r.GetStringOrNull(2)),
@@ -921,12 +922,22 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
             }
         }
 
-        // What was disliked before the edition came out is not offered in it: a mix of the morning may have been made before the answer.
+        // What was disliked or excluded before the edition came out is not offered in it: a mix of the morning may have been made before the answer.
         var disliked = Dislikes.Tracks(connection);
         if (disliked.Count > 0)
         {
             rows = [.. rows.Where(row => row.TrackId is not { } id || !disliked.TryGetValue(id, out var said) || said >= head[0].OutAt)
                 .Select(row => row.TrackId is { } id && disliked.ContainsKey(id) ? row with { Disliked = true } : row)];
+        }
+
+        var artists = ExcludedArtists.Read(connection);
+        if (!artists.IsEmpty)
+        {
+            var excluded = ExcludedArtists.Tracks(connection);
+            long? ExcludedAt(EditionRow row) => row.TrackId is { } id ? excluded.TryGetValue(id, out var at) ? at : null
+                : row.Offer is { } offer ? artists.Of(offer).Select(artist => (long?)artist.At).Min() : null;
+            rows = [.. rows.Select(row => (Row: row, At: ExcludedAt(row))).Where(r => r.At is not { } at || at >= head[0].OutAt)
+                .Select(r => r.At is null ? r.Row : r.Row with { Excluded = true })];
         }
 
         var at = EditionSchedule.ParseKey(list, head[0].Day);

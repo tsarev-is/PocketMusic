@@ -218,7 +218,11 @@ internal sealed class CoordinatorPlayback : IPlaybackService, IPreviewPlayback, 
 
         public HashSet<long> Disliked { get; } = [];
 
-        public IReadOnlySet<long> DislikedTracks() => Disliked.ToHashSet();
+        public IReadOnlySet<long> DislikedTracks() => Disliked.Union(OfExcluded).ToHashSet();
+
+        public HashSet<long> OfExcluded { get; } = [];
+
+        public IReadOnlySet<long> TracksOfExcludedArtists() => OfExcluded.ToHashSet();
 
         public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds) =>
             trackIds.Distinct().ToDictionary(id => id, Track);

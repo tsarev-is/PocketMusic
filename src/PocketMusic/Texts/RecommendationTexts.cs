@@ -20,6 +20,9 @@ public static class RecommendationTexts
     internal static string MoreLike => Strings.Recommendations_MoreLike;
     internal static string LessLike => Strings.Recommendations_LessLike;
     internal static string Disliked => Strings.Recommendations_Disliked;
+    internal static string ExcludedMark => Strings.Recommendations_Excluded;
+    internal static string ExcludeArtist => Strings.Recommendations_ExcludeArtist;
+    internal static string ReturnArtist => Strings.Recommendations_ReturnArtist;
     internal static string NotNow => Strings.Recommendations_NotNow;
     internal static string Never => Strings.Recommendations_Never;
     internal static string NeverPlay => Strings.Recommendations_NeverPlay;

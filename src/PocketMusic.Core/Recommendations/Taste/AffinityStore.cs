@@ -18,7 +18,7 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
     private const int AllAtOnce = 500;
 
     /// <summary>
-    /// Artists above the neutral prior with music on the phone and a representative local cover.
+    /// Artists above the neutral prior with music on the phone and a representative local cover, without the excluded ones.
     /// </summary>
     /// <returns>
     /// Up to twelve playable artists in descending affinity order.
@@ -40,6 +40,7 @@ public sealed class AffinityStore(LibraryDbWriter writer, TimeProvider clock, IL
                 JOIN recording_artist ra ON ra.artist_id = a.id JOIN v_track_visible t ON t.recording_id = ra.recording_id
                 JOIN v_track_playable_file p ON p.track_id = t.id JOIN file f ON f.id = p.file_id
                 LEFT JOIN release r ON r.id = t.release_id
+                WHERE a.id NOT IN (SELECT target_id FROM feedback WHERE target_type = 'artist' AND kind = 'never')
             )
             SELECT id, name, cover FROM ranked_tracks WHERE choice = 1 ORDER BY rank LIMIT 12
             """, r => new RadioArtist(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2)), ("@artists", ids))).ConfigureAwait(false);

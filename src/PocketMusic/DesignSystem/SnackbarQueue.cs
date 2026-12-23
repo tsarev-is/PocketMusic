@@ -52,7 +52,7 @@ public sealed class SnackbarQueue(TimeProvider clock, IAccessibilityTimeouts tim
         timer = null;
         current = message;
         if (message == null) return;
-        var normal = TimeSpan.FromSeconds(message.Operation == null ? 3 : 5);
+        var normal = TimeSpan.FromSeconds(message.Operation == null ? 3 : message.Action == null ? 5 : 8);
         var extended = timeouts.Recommended(normal);
         timer = clock.CreateTimer(_ =>
         {
@@ -79,22 +79,32 @@ public sealed class SnackbarQueue(TimeProvider clock, IAccessibilityTimeouts tim
     public void Dismiss(SnackbarMessage message) => Finish(message, false);
 
     /// <summary>
-    /// Runs the current message's action once and advances the queue.
+    /// Runs the current message's action once and advances the queue; of an undoable message it is the undo.
     /// </summary>
     public void Activate(SnackbarMessage message) => Finish(message, true);
 
-    private void Finish(SnackbarMessage message, bool activate)
+    /// <summary>
+    /// Runs the action an undoable message offers beside its undo, and advances the queue.
+    /// </summary>
+    public void ActivateOffer(SnackbarMessage message)
+    {
+        if (Finish(message, false)) message.Action?.Invoke();
+    }
+
+    // Whether the message was still the current one.
+    private bool Finish(SnackbarMessage message, bool activate)
     {
         lock (gate)
         {
-            if (!ReferenceEquals(current, message)) return;
+            if (!ReferenceEquals(current, message)) return false;
             if (!activate) (message.Operation as IDisposable)?.Dispose();
             DisplayNext();
         }
         Changed?.Invoke();
-        if (!activate) return;
+        if (!activate) return true;
         if (message.Operation != null) message.Operation.Undo();
         else message.Action?.Invoke();
+        return true;
     }
 
     /// <summary>

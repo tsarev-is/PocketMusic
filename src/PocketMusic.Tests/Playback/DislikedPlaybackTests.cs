@@ -134,6 +134,37 @@ public sealed class DislikedPlaybackTests
     }
 
     [Test]
+    public void TheTrackThatPlaysGivesWayWhenItsArtistIsExcludedAndAPressPlaysItAgain()
+    {
+        var rig = Rig();
+        Play(rig);
+        rig.Catalogue.OfExcluded.UnionWith([1, 3]);
+        rig.Engine.OnTracksAnswered();
+        Assert.That((Current(rig), rig.State.IsPlaying), Is.EqualTo((2L, true)));
+        Assert.That(Window(rig), Does.Not.Contain(3));
+        Assert.That(rig.State.Excluded, Is.EquivalentTo(new[] { Entry(rig, 1), Entry(rig, 3) }).And.EquivalentTo(rig.State.PassedOver));
+
+        rig.Engine.JumpTo(Entry(rig, 3));
+        rig.Catalogue.OfExcluded.Add(5);
+        rig.Engine.OnTracksAnswered();
+        Assert.That(Current(rig), Is.EqualTo(3), "a press after the exclusion holds, whoever is excluded next");
+
+        rig.Catalogue.OfExcluded.Clear();
+        rig.Engine.OnTracksAnswered();
+        Assert.That((rig.State.Excluded.Count, rig.State.PassedOver.Count), Is.EqualTo((0, 0)));
+    }
+
+    [Test]
+    public void WhatTheOwnerPutOnPlaysToItsEndWhenItsArtistIsExcluded()
+    {
+        var rig = Rig();
+        Play(rig, new QueueSource(PlaybackSurfaces.Album, "1", "Альбом"));
+        rig.Catalogue.OfExcluded.Add(1);
+        rig.Engine.OnTracksAnswered();
+        Assert.That((Current(rig), rig.State.Excluded.Count), Is.EqualTo((1L, 0)));
+    }
+
+    [Test]
     public void TheAnswerAboutTheLastTrackEndsTheMusicAndPlayBeginsTheMixAgainWithoutIt()
     {
         var rig = Rig();

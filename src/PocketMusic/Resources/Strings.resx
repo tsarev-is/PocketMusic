@@ -1073,6 +1073,8 @@
   <data name="Recommendations.EvidenceStyle" xml:space="preserve"><value>Shared style: {0}</value></data>
   <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Sounds like what you often play</value></data>
   <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>Based on your plays at these hours over eight weeks</value></data>
+  <data name="Recommendations.ExcludeArtist" xml:space="preserve"><value>Exclude artist</value></data>
+  <data name="Recommendations.Excluded" xml:space="preserve"><value>Excluded</value></data>
   <data name="Recommendations.ExcludePlaylist" xml:space="preserve"><value>Don't count in recommendations</value></data>
   <data name="Recommendations.ExcludePlaylistHint" xml:space="preserve"><value>Plays and track order don't affect your taste</value></data>
   <data name="Recommendations.ExcludeSession" xml:space="preserve"><value>Don't count this session</value></data>
@@ -1147,6 +1149,7 @@
   <data name="Recommendations.ResetQuestion" xml:space="preserve"><value>Reset profile?</value></data>
   <data name="Recommendations.ResetText" xml:space="preserve"><value>The app will forget what you like. History, Liked, playlists and the “Never play” list stay.</value></data>
   <data name="Recommendations.Return" xml:space="preserve"><value>Restore</value></data>
+  <data name="Recommendations.ReturnArtist" xml:space="preserve"><value>Restore artist</value></data>
   <data name="Recommendations.Returned" xml:space="preserve"><value>Restored</value></data>
   <data name="Recommendations.Save" xml:space="preserve"><value>Save</value></data>
   <data name="Recommendations.SessionExcluded" xml:space="preserve"><value>Session not counted</value></data>

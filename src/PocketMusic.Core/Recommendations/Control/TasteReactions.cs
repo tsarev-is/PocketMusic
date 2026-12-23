@@ -39,7 +39,7 @@ public enum TasteReaction
 /// A recording, an artist or a style.
 /// </param>
 /// <param name="Id">
-/// The row of the target; 0 for a style that was never excluded yet.
+/// The row of the target; 0 for a style that was never excluded yet, and for a guest the app knows only by the name.
 /// </param>
 /// <param name="Name">
 /// The name to show.
@@ -70,6 +70,16 @@ public sealed record ReactionTargets(NeverTarget Track, IReadOnlyList<NeverTarge
     /// Its guests: «Никогда» may be said about them, while the thumbs of the track are about its main artists.
     /// </summary>
     public IReadOnlyList<NeverTarget> Guests { get; init; } = [];
+
+    /// <summary>
+    /// The exclusions of artists that hold for the track, for «Вернуть».
+    /// </summary>
+    public IReadOnlyList<NeverTarget> Excluded { get; init; } = [];
+
+    /// <summary>
+    /// Its main artists and guests that are not excluded.
+    /// </summary>
+    public IReadOnlyList<NeverTarget> Allowed { get; init; } = [];
 }
 
 /// <summary>
@@ -208,7 +218,16 @@ public sealed class TasteReactions
             var styles = c.Query("SELECT genre FROM track_genre WHERE track_id = @id ORDER BY rowid", r => r.GetString(0), ("@id", trackId))
                 .DistinctBy(TextNormalizer.Normalize, StringComparer.Ordinal).Where(s => TextNormalizer.Normalize(s).Length > 0)
                 .Select(name => new NeverTarget(FeedbackTargetType.Style, 0, name)).ToArray();
-            return new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, found.Recording, found.Title, written), [.. artists[true]], styles, found.Release) { Guests = [.. artists[false]] };
+            var excluded = c.Query(
+                """
+                SELECT a.id, a.name FROM feedback f JOIN artist a ON a.id = f.target_id WHERE f.target_type = 'artist' AND f.kind = 'never'
+                    AND a.id IN (SELECT artist_id FROM recording_artist WHERE recording_id = @id UNION SELECT credit_id FROM recording_artist WHERE recording_id = @id) ORDER BY f.id
+                """, r => new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(0), r.GetString(1)), ("@id", found.Recording));
+            return new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, found.Recording, found.Title, written), [.. artists[true]], styles, found.Release)
+            {
+                Guests = [.. artists[false]], Excluded = excluded,
+                Allowed = [.. artists[true].Concat(artists[false]).DistinctBy(artist => artist.Id).Where(artist => excluded.All(e => e.Id != artist.Id))],
+            };
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -387,7 +406,7 @@ public sealed class TasteReactions
     }
 
     /// <summary>
-    /// Leaves out the disliked tracks of a list the app made, when it is added to the queue or to a playlist as a whole.
+    /// Leaves out the disliked tracks of a list the app made and the ones of excluded artists, when it is added to the queue or to a playlist as a whole.
     /// </summary>
     /// <param name="tracks">
     /// The tracks.
@@ -401,8 +420,8 @@ public sealed class TasteReactions
     public async Task<List<long>> WithoutDislikedAsync(IReadOnlyList<long> tracks, CancellationToken cancellationToken = default)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var disliked = await _writer.Database.ReadAsync(Dislikes.Tracks, cancellationToken).ConfigureAwait(false);
-        return [.. tracks.Where(id => !disliked.ContainsKey(id))];
+        var (disliked, excluded) = await _writer.Database.ReadAsync(c => (Dislikes.Tracks(c), ExcludedArtists.Tracks(c)), cancellationToken).ConfigureAwait(false);
+        return [.. tracks.Where(id => !disliked.ContainsKey(id) && !excluded.ContainsKey(id))];
     }
 
     /// <summary>
@@ -429,7 +448,7 @@ public sealed class TasteReactions
         var now = Now;
         var (id, record, added) = await _writer.ExecuteAsync(c =>
         {
-            var id = target.Type == FeedbackTargetType.Style && target.Id == 0 ? StyleId(c, target.Name) : target.Id;
+            var id = target.Id != 0 ? target.Id : target.Type == FeedbackTargetType.Style ? StyleId(c, target.Name) : ArtistId(c, target.Name, null);
             var (record, added) = FeedbackRepository.AddIfMissingCore(c, target.Type, id, FeedbackKind.Never, now, surface, contextTrackId);
             return (id, record, added);
         }, cancellationToken).ConfigureAwait(false);
@@ -463,18 +482,20 @@ public sealed class TasteReactions
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         // An artist the collection has is excluded as that artist: the radio and the mixes know it by its number in the library.
-        var id = libraryId ?? await _writer.ExecuteAsync(c =>
-        {
-            var num = NetworkTracks.NetworkTrackTable.ArtistNum(c, name, mbid);
-            if (LibraryArtist(c, name, mbid) is { } own)
-            {
-                NetworkTracks.NetworkTrackTable.LinkArtist(c, num, own);
-                return own;
-            }
-
-            return ArtistNumber(c, num);
-        }, cancellationToken).ConfigureAwait(false);
+        var id = libraryId ?? await _writer.ExecuteAsync(c => ArtistId(c, name, mbid), cancellationToken).ConfigureAwait(false);
         return await NeverAsync(new NeverTarget(FeedbackTargetType.Artist, id, name), surface, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static long ArtistId(SqliteConnection c, string name, string? mbid)
+    {
+        var num = NetworkTracks.NetworkTrackTable.ArtistNum(c, name, mbid);
+        if (LibraryArtist(c, name, mbid) is { } own)
+        {
+            NetworkTracks.NetworkTrackTable.LinkArtist(c, num, own);
+            return own;
+        }
+
+        return ArtistNumber(c, num);
     }
 
     /// <summary>
@@ -503,7 +524,7 @@ public sealed class TasteReactions
             var id = libraryId ?? LibraryArtist(c, name, mbid) ?? (KnownArtistNum(c, name, mbid) is { } num ? ArtistNumber(c, num) : null);
             return id is { } artist && FeedbackRepository.FindCore(c, FeedbackTargetType.Artist, artist, FeedbackKind.Never) is not null
                 ? new NeverTarget(FeedbackTargetType.Artist, artist, name)
-                : null;
+                : libraryId is null ? ExcludedArtists.Read(c).Find(mbid, name)?.Target : null;
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -593,12 +614,34 @@ public sealed class TasteReactions
     }
 
     // A track outside the collection: its artist may already stand in the library.
-    private static ReactionTargets? NetworkTargets(SqliteConnection connection, long trackId) => connection.Query(
-        $"SELECT n.title, n.artist, {NetworkTracks.NetworkTrackTable.ArtistNumber}, n.styles_json FROM network_track n {NetworkTracks.NetworkTrackTable.ArtistJoin} WHERE n.num = -@id",
-        r => new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, trackId, r.GetString(0), r.GetString(1)),
-            [new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(2), r.GetString(1))],
-            [.. NetworkTracks.NetworkTrackTable.ReadStyles(r.GetString(3)).Select(style => new NeverTarget(FeedbackTargetType.Style, 0, style))]),
-        ("@id", trackId)).FirstOrDefault();
+    private static ReactionTargets? NetworkTargets(SqliteConnection connection, long trackId)
+    {
+        var row = connection.Query(
+            $"SELECT n.title, n.artist, {NetworkTracks.NetworkTrackTable.ArtistNumber}, n.styles_json, na.mbid, la.id, n.copy_json FROM network_track n {NetworkTracks.NetworkTrackTable.ArtistJoin} WHERE n.num = -@id",
+            r => (Targets: new ReactionTargets(new NeverTarget(FeedbackTargetType.Recording, trackId, r.GetString(0), r.GetString(1)),
+                [new NeverTarget(FeedbackTargetType.Artist, r.GetInt64(2), r.GetString(1))],
+                [.. NetworkTracks.NetworkTrackTable.ReadStyles(r.GetString(3)).Select(style => new NeverTarget(FeedbackTargetType.Style, 0, style))]),
+                Mbid: r.GetStringOrNull(4), Linked: r.GetInt64OrNull(5), Copy: r.GetStringOrNull(6) is { } json ? NetworkTracks.NetworkTrackTable.ReadCopy(json) : null),
+            ("@id", trackId));
+        if (row.Count == 0)
+        {
+            return null;
+        }
+
+        // The other artists have no row until one of them is excluded: only their names are known.
+        var (targets, mbid, linked, copy) = row[0];
+        var main = targets.Artists[0];
+        var guests = copy is null ? [] : ExcludedArtists.NamesOf(copy, main.Name).Select(name =>
+            new NeverTarget(FeedbackTargetType.Artist, LibraryArtist(connection, name, null) ?? 0, name)).Where(guest => guest.Id != main.Id).ToArray();
+        var excluded = ExcludedArtists.Read(connection);
+        return targets with
+        {
+            Guests = guests,
+            Excluded = [.. excluded.OfTrack(main.Name, mbid, linked, copy).Select(artist => artist.Target)],
+            Allowed = [.. excluded.OfTrack(main.Name, mbid, linked, null).Count > 0 ? Array.Empty<NeverTarget>() : [main],
+                .. guests.Where(guest => excluded.InCredit(null, guest.Name).Count == 0)],
+        };
+    }
 
     // The number of an artist outside the collection in the signals: the artist of the library once linked, as the rankings read it.
     private static long ArtistNumber(SqliteConnection connection, long num) => connection.Scalar<long>(
@@ -606,7 +649,7 @@ public sealed class TasteReactions
         ("@num", num));
 
     // The one artist of the library a name of the network means, by the rule that links the artists of the network: the same identifier, or
-    // the same name when it chooses one artist and no other identifier speaks against it.
+    // the same name when it chooses one artist and no other identifier speaks against it. None speaks against a name the owner joined.
     private static long? LibraryArtist(SqliteConnection connection, string name, string? mbid)
     {
         if (mbid is not null && connection.Scalar<long?>("SELECT id FROM artist WHERE mbid = @mbid AND kind = 'normal' ORDER BY id LIMIT 1", ("@mbid", mbid)) is { } known)
@@ -617,8 +660,8 @@ public sealed class TasteReactions
         var key = PocketMusic.Core.Text.NameNormalizer.Normalize(name);
         var artists = connection.Query(
             """
-            SELECT a.id, a.mbid FROM artist a WHERE a.kind = 'normal' AND (a.name_norm = @key
-                OR a.id IN (SELECT artist_id FROM artist_name WHERE name_norm = @key))
+            SELECT a.id, iif(EXISTS (SELECT 1 FROM artist_name j WHERE j.artist_id = a.id AND j.name_norm = @key AND j.joined_at IS NOT NULL), NULL, a.mbid)
+            FROM artist a WHERE a.kind = 'normal' AND (a.name_norm = @key OR a.id IN (SELECT artist_id FROM artist_name WHERE name_norm = @key))
             """, r => (Id: r.GetInt64(0), Mbid: r.GetStringOrNull(1)), ("@key", key));
         return NetworkTracks.NetworkTrackTable.Only(artists, mbid, null);
     }

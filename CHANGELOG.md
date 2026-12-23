@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 Names of screens and buttons are quoted as they read in the English interface.
 
+## [Unreleased]
+
+### Added
+
+- “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and after a thumb down in the player: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
+
+### Changed
+
+- Tracks of an excluded artist stay in mixes and in the queue in grey, marked “Excluded”, and are skipped; a tap on the row plays one. If such a track is playing in a mix or the radio, the next one starts.
+
+### Fixed
+
+- An excluded artist no longer comes back in joint tracks, under another name, in “Similar artists”, among the artist radios on Home or in new releases.
+- A song you disliked no longer comes back as another copy of the same recording.
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

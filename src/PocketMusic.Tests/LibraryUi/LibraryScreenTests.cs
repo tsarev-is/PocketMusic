@@ -149,7 +149,8 @@ public sealed partial class LibraryScreenTests
         var rows = ((StackPanel)last.Parent!).Children;
         var labels = rows.OfType<Button>().Select(AutomationProperties.GetName).ToList();
         Assert.That(labels.IndexOf(PocketMusic.Texts.EditionTexts.TrackRadio), Is.EqualTo(2));
-        Assert.That(labels[^3], Is.EqualTo(LibraryLabels.Action(LibraryAction.LessLike)));
+        Assert.That(labels[^4], Is.EqualTo(LibraryLabels.Action(LibraryAction.LessLike)));
+        Assert.That(labels[^3], Is.EqualTo("Исключить исполнителя, Pearl Jam"), "in one step from the track");
         Assert.That(rows.OfType<Border>().Count(), Is.LessThanOrEqualTo(3));
         foreach (var group in new[]
         {

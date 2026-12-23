@@ -209,6 +209,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     private readonly Dictionary<long, PlaybackTrack> _seen = [];
     private PlaybackQueue? _shown;
     private System.Collections.Immutable.ImmutableHashSet<long> _passed = [];
+    private System.Collections.Immutable.ImmutableHashSet<long> _excluded = [];
     private object? _viewer;
     private bool _loading;
     private bool _loadAgain;
@@ -506,7 +507,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
     {
         // The state comes with every tick of the position; the rows show only the queue.
-        if (e.PropertyName == nameof(PlaybackSession.State) && (!ReferenceEquals(_shown, _session.Queue) || !ReferenceEquals(_passed, _session.State.PassedOver)))
+        if (e.PropertyName == nameof(PlaybackSession.State) && (!ReferenceEquals(_shown, _session.Queue) || !ReferenceEquals(_passed, _session.State.PassedOver) || !ReferenceEquals(_excluded, _session.State.Excluded)))
         {
             Rebuild();
             AnnounceMove(_session.Queue.Upcoming.ToList());
@@ -592,7 +593,8 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
         var passed = kind != QueueRowKind.Current && _passed.Contains(entry.EntryId);
         if (passed)
         {
-            artist = string.IsNullOrEmpty(artist) ? RecommendationTexts.Disliked : RecommendationTexts.Disliked + " · " + artist;
+            var said = _session.State.Excluded.Contains(entry.EntryId) ? RecommendationTexts.ExcludedMark : RecommendationTexts.Disliked;
+            artist = string.IsNullOrEmpty(artist) ? said : said + " · " + artist;
         }
 
         return new(kind, track?.Title ?? string.Empty, artist, entry.EntryId)
@@ -608,6 +610,7 @@ public sealed partial class QueueSheetViewModel : ObservableObject, IDisposable
         _refusal = Network?.Refusal ?? NetworkTrackRefusal.None;
         var queue = _shown = _session.Queue;
         _passed = _session.State.PassedOver;
+        _excluded = _session.State.Excluded;
         var rows = new List<QueueRow>();
         var history = queue.History.ToList();
         if (history.Count > 0)

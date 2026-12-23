@@ -25,7 +25,12 @@ public sealed class LibraryPlaybackCatalogue(LibraryDatabase database, IStorageA
         """, reader => reader.GetInt64(0)).ToHashSet());
 
     public IReadOnlySet<long> DislikedTracks() => Read(connection => MigrationRunner.GetVersion(connection) < Recommendations.Control.Dislikes.Version
-        ? [] : Recommendations.Control.Dislikes.Tracks(connection).Keys.ToHashSet());
+        ? [] : Recommendations.Control.Dislikes.Tracks(connection).Keys.Concat(OfExcludedArtists(connection)).ToHashSet());
+
+    public IReadOnlySet<long> TracksOfExcludedArtists() => Read(connection => OfExcludedArtists(connection).ToHashSet());
+
+    private static IEnumerable<long> OfExcludedArtists(Microsoft.Data.Sqlite.SqliteConnection connection) =>
+        MigrationRunner.GetVersion(connection) < Recommendations.Control.ExcludedArtists.Version ? [] : Recommendations.Control.ExcludedArtists.Tracks(connection).Keys;
 
     public IReadOnlyDictionary<long, PlaybackTrack> GetTracks(IReadOnlyList<long> trackIds)
     {

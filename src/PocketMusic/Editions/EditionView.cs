@@ -134,7 +134,7 @@ public sealed class EditionView : UserControl
     // As on the page of an album: «Играть» starts from the first track, «Продолжить» from where this issue stopped.
     // Without a track of the collection that may begin there is nothing to continue.
     private async Task<bool> CanResumeAsync(Edition edition) =>
-        edition.Rows.Any(row => row is { TrackId: > 0, Playable: true, Disliked: false }) &&
+        edition.Rows.Any(row => row is { TrackId: > 0, Playable: true, PassedOver: false }) &&
         await _actions.Resume.GetPlaceAsync(new(ResumeObjectType.Edition, edition.Id)) is not null;
 
     private void Resume()
@@ -149,7 +149,7 @@ public sealed class EditionView : UserControl
         var track = new TrackRow
         {
             Name = "EditionTrack", Tag = row, TrackId = id, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
-            Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing) { Disliked = SaidOf(row) },
+            Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing) { Disliked = SaidOf(row), Excluded = row.Excluded },
         };
         track.PlayRequested += () => Play(row.Position, false);
         track.MenuRequested += () => _actions.ShowTrackMenu(id, surface);
@@ -177,7 +177,7 @@ public sealed class EditionView : UserControl
         return track;
     }
 
-    private static string? SaidOf(EditionRow row) => row.Disliked ? RecommendationTexts.Disliked : null;
+    private static string? SaidOf(EditionRow row) => row.Excluded ? RecommendationTexts.ExcludedMark : row.Disliked ? RecommendationTexts.Disliked : null;
 
     // A track outside the collection: the mark of the network, ♥ and «Скачать»; without a network it is grey and its menu still opens.
     private TrackRow NetworkTrack(TrackItem item)
@@ -186,7 +186,7 @@ public sealed class EditionView : UserControl
         var track = new TrackRow
         {
             Name = "EditionTrack", Tag = row, TrackId = id, ArtworkFallback = ArtworkPlaceholders.ForTrack(id, null),
-            Model = new(row.Title, row.Artist, string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: NetworkTrackTexts.Refusal(item.Refusal)) { FromNetwork = true, Disliked = SaidOf(row) },
+            Model = new(row.Title, row.Artist, string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: NetworkTrackTexts.Refusal(item.Refusal)) { FromNetwork = true, Disliked = SaidOf(row), Excluded = row.Excluded },
         };
         void Menu()
         {
@@ -231,7 +231,7 @@ public sealed class EditionView : UserControl
         }
 
         // What the owner refused keeps its row in the edition, but asks for nothing more.
-        if (actions is not null && item.State != OfferStatus.Dismissed)
+        if (actions is not null && !item.Refused)
         {
             Add("OfferPreview", EditionTexts.Preview, () => actions.Preview(offer));
             if (offer.Title is null)
@@ -261,7 +261,7 @@ public sealed class EditionView : UserControl
             if (_actions.Sheets is { } host)
                 actions?.ShowReleaseMenu(offer, host, _actions.Shell);
         }
-        var more = actions is not null && offer.Title is not null && item.State != OfferStatus.Dismissed
+        var more = actions is not null && offer.Title is not null && !item.Refused
             ? Ui.IconButton(Icons.MoreVert, ShellTexts.More, ShowMenu)
             : null;
         var row = new ItemRow(name, () => actions?.Open(offer), face, more, buttons) { Name = "EditionOffer", Tag = item };

@@ -34,6 +34,7 @@ public sealed partial class PlaybackCoordinator
     private IReadOnlySet<long>? _dislikedTracks;
     private (ImmutableArray<QueueEntry> Entries, QueueSource? Source, IReadOnlySet<long>? Disliked) _passedFor;
     private ImmutableHashSet<long> _passed = [];
+    private ImmutableHashSet<long> _excluded = [];
     private readonly HashSet<long> _reported = [];
     private readonly Queue<(long EntryId, long TargetPositionMs)> _reportedSeeks = [];
 
@@ -604,7 +605,7 @@ public sealed partial class PlaybackCoordinator
     }
 
     /// <summary>
-    /// Moves on from a track the owner answered with «Не сейчас». The skip itself is not a signal about the taste.
+    /// Moves on from a track the owner answered with «Не сейчас» or by excluding its artist. The skip itself is not a signal about the taste.
     /// </summary>
     /// <param name="entryId">
     /// The entry the reaction was given to; nothing happens when another one plays by now.
@@ -1915,7 +1916,7 @@ public sealed partial class PlaybackCoordinator
 
     private IReadOnlySet<long> DislikedTracks() => _dislikedTracks ??= _catalogue.DislikedTracks();
 
-    // Whether the queue does not come to an entry by itself. «Меньше такого» holds wherever the app chose the track: in a mix, in a radio, in
+    // Whether the queue does not come to an entry by itself. «Меньше такого» and an excluded artist hold wherever the app chose the track: in a mix, in a radio, in
     // «Автопродолжение». Only a press on its row plays it, once; an album, a playlist of the owner and what was added by hand play as they are.
     private bool PassesOver(QueueEntry entry) => IsDislikedOffer(_queue, entry);
 
@@ -1963,6 +1964,10 @@ public sealed partial class PlaybackCoordinator
             // The same entries stay the same set: a state that says nothing new is not published.
             if (!passed.SetEquals(_passed))
                 _passed = passed;
+            var tracks = passed.Count == 0 ? null : _catalogue.TracksOfExcludedArtists();
+            var excluded = tracks is not { Count: > 0 } ? [] : _queue.Entries.Where(entry => passed.Contains(entry.EntryId) && tracks.Contains(entry.TrackId)).Select(entry => entry.EntryId).ToImmutableHashSet();
+            if (!excluded.SetEquals(_excluded))
+                _excluded = excluded;
         }
 
         return _passed;
@@ -2154,6 +2159,7 @@ public sealed partial class PlaybackCoordinator
                 ? _player.CurrentLyricsOffsetMs ?? CurrentPlayerItem()?.Track.LyricsOffsetMs ?? 0 : 0,
             IsLoading = IsLoading,
             PassedOver = PassedOver(),
+            Excluded = _excluded,
         };
         if (State != state)
         {

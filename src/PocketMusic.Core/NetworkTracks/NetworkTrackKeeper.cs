@@ -164,9 +164,9 @@ public sealed class NetworkTrackKeeper : IDisposable
         JOIN (SELECT network_track_id id, count(*) plays, max(id) last FROM play_event WHERE network_track_id IS NOT NULL AND counted = 1 AND excluded = 0 GROUP BY network_track_id) e
             ON e.id = n.id
         WHERE e.plays >= {Plays} AND n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never}
-            AND NOT {NetworkTrackTable.Disliked}
+            AND NOT {NetworkTrackTable.Disliked} AND -n.num NOT IN (SELECT value FROM json_each(@excluded))
         ORDER BY e.last DESC
-        """, r => (r.GetInt64(0), r.GetString(1)));
+        """, r => (r.GetInt64(0), r.GetString(1)), ("@excluded", Recommendations.Control.ExcludedArtists.TracksJson(connection)));
 
     /// <summary>
     /// The copy of a track as the search would have shown it, for a download or «Желаемое».

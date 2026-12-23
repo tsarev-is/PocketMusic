@@ -18,6 +18,7 @@ public sealed partial class NowPlayingViewModel
     private bool _reacting;
     private int _reactionRead;
     private string _whySurface = PlaybackSurfaces.NowPlaying;
+    private ReactionTargets? _targets;
 
     /// <summary>
     /// The reason the app chose the current track, or <see langword="null"/> when the owner chose it.
@@ -36,7 +37,13 @@ public sealed partial class NowPlayingViewModel
     /// <summary>
     /// A thumb of the current track: the answer is written, or taken back when it was given before.
     /// </summary>
-    internal void React(TasteReaction reaction)
+    /// <param name="reaction">
+    /// The thumb.
+    /// </param>
+    /// <param name="host">
+    /// Where the choice of the artist to exclude opens after a thumb down.
+    /// </param>
+    internal void React(TasteReaction reaction, SheetHost? host = null)
     {
         // A second touch before the first is written would not see it and would write another answer.
         if (_reacting || Why is null || Session.Queue.Current is not { } current || Recommendations is not { } recommendations)
@@ -49,7 +56,7 @@ public sealed partial class NowPlayingViewModel
         {
             try
             {
-                await recommendations.ToggleAsync(current, reaction, _whySurface);
+                await recommendations.ToggleAsync(current, reaction, _whySurface, host);
             }
             finally
             {
@@ -72,15 +79,33 @@ public sealed partial class NowPlayingViewModel
         recommendations.Run(async () =>
         {
             var given = await recommendations.Reactions.GivenAsync(key.Track);
+            var targets = await recommendations.Reactions.TargetsAsync(key.Track);
             UiThread.Run(() =>
             {
                 if (_whyEntry == key && _reactionRead == read)
                 {
                     Reaction = given?.Reaction;
+                    _targets = targets;
                 }
             });
         });
     }
+
+    /// <summary>
+    /// «Исключить исполнителя» and «Вернуть исполнителя» of the current track. They are read with the track, so that the menu opens at once.
+    /// </summary>
+    /// <param name="host">
+    /// Where the choice between several artists opens.
+    /// </param>
+    /// <param name="returnTo">
+    /// Takes the focus when the choice closes.
+    /// </param>
+    /// <returns>
+    /// The items; none for a track without a known artist.
+    /// </returns>
+    internal IReadOnlyList<MenuAction> ArtistItems(SheetHost host, Control returnTo) =>
+        Recommendations is { } recommendations && _whyEntry is { } key && _targets is { } targets
+            ? recommendations.ArtistItems(host, key.Track, targets, PlaybackSurfaces.NowPlaying, returnTo) : [];
 
     /// <summary>
     /// Whether this session does not change the taste.
@@ -132,6 +157,7 @@ public sealed partial class NowPlayingViewModel
         _whyEntry = key;
         Why = null;
         Reaction = null;
+        _targets = null;
         if (entry is null)
         {
             return;

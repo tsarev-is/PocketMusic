@@ -130,10 +130,15 @@ public sealed class RecommendationViewTests
         Assert.That(h.Library.Count("SELECT count(DISTINCT action_id) FROM taste_signal WHERE kind = 'less_like'"), Is.EqualTo(1));
     }
 
-    private static async Task<ShellHarness> RadioAsync()
+    private static async Task<ShellHarness> RadioAsync(string? sql = null)
     {
         var h = ShellHarness.Create(tracks: 24, recommendations: true);
         await UiCollection.Seed(h.Library);
+        if (sql is not null)
+        {
+            await h.Library.Writer.ExecuteAsync(c => c.Execute(sql));
+        }
+
         var ids = await h.Recommendations!.Exposures.QueuedAsync("radio", RecommendationSurfaces.MyRadio, 0,
             [.. new long[] { 1, 2, 3 }.Select(track => new ExposureEntry("library", 1, null, Reason, track))]);
         h.Playback.Engine.PlayContext(new QueueContext(new QueueSource(RecommendationSurfaces.MyRadio, Title: "Моё радио"), [1, 2, 3], ExposureIds: ids));
@@ -177,6 +182,41 @@ public sealed class RecommendationViewTests
         h.Click(Row(h, "Не играть никогда исполнителя Pearl Jam"));
         ShellHarness.PumpUntil(() => h.Library.Count("SELECT count(*) FROM feedback WHERE kind = 'never'") == 1);
         Assert.That(h.Snackbars.Current!.Text, Is.EqualTo("Исполнитель исключён"));
+    }
+
+    [AvaloniaTest]
+    public async Task AfterAThumbDownTheMessageOffersToExcludeTheArtistBesideTheUndo()
+    {
+        await using var h = await RadioAsync();
+        h.Click("LessLikeButton");
+        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
+        Button Snack(string name) => h.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+        h.Pump();
+        Assert.That((Snack("SnackbarAction").Content, Snack("SnackbarOffer").Content), Is.EqualTo(("Отменить", "Исключить исполнителя")));
+        Assert.That(Snack("SnackbarAction").IsEffectivelyVisible && Snack("SnackbarOffer").IsEffectivelyVisible, Is.True);
+
+        h.Click(Snack("SnackbarOffer"));
+        ShellHarness.PumpUntil(() => h.Snackbars.Current?.Text == "Исполнитель исключён");
+        Assert.That(h.Library.Count("SELECT count(*) FROM feedback WHERE kind = 'never' AND target_type = 'artist' AND target_id = (SELECT id FROM artist WHERE name = 'Pearl Jam')"), Is.EqualTo(1));
+        Assert.That(h.Library.Count("SELECT count(DISTINCT action_id) FROM taste_signal WHERE kind = 'less_like'"), Is.EqualTo(1), "the answer about the track stays");
+        h.Pump();
+        Assert.That(h.View.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "SnackbarOffer"), Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task TheMenuOfThePlayerExcludesTheArtistAndASongOfTwoAsksWhichOne()
+    {
+        await using var h = await RadioAsync(
+            """
+            INSERT INTO artist (id, name, name_norm, sort_name) VALUES (900, 'Гость', 'гость', 'Гость');
+            INSERT INTO recording_artist (recording_id, artist_id, role, position) SELECT recording_id, 900, 'feat', 1 FROM track WHERE id = 1;
+            """);
+        ShellHarness.PumpUntil(() => h.NowPlaying.ArtistItems(h.View.Sheets, h.Get<Button>("NowPlayingMenuButton")).Count > 0);
+        h.Click("NowPlayingMenuButton");
+        h.Click(Row(h, "Исключить исполнителя"));
+        h.Click(Row(h, "Гость"));
+        ShellHarness.PumpUntil(() => h.Snackbars.Current is not null);
+        Assert.That(h.Library.Count("SELECT target_id FROM feedback WHERE kind = 'never'"), Is.EqualTo(900));
     }
 
     [AvaloniaTest]

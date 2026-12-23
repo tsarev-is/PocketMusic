@@ -30,6 +30,7 @@
   <data name="Speech.Playing" xml:space="preserve"><value>playing now</value></data>
   <data name="Speech.Paused" xml:space="preserve"><value>paused</value></data>
   <data name="Speech.Disliked" xml:space="preserve"><value>disliked, skipped</value></data>
+  <data name="Speech.Excluded" xml:space="preserve"><value>artist excluded, skipped</value></data>
   <data name="Speech.FromNetwork" xml:space="preserve"><value>online</value></data>
   <data name="Tracks.Untitled" xml:space="preserve"><value>Track {0}</value></data>
   <data name="Tracks.YouTubeVideo" xml:space="preserve"><value>YouTube video · {0}</value></data>

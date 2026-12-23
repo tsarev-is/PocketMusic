@@ -232,7 +232,7 @@ public sealed class NowPlayingView : Grid
             }
         };
         // A track the app chose takes an answer right here: it fits, or it does not. Why it was chosen is told in the menu.
-        _lessLike = Ui.IconButton(Icons.ThumbDown, RecommendationTexts.LessLike, () => model.React(TasteReaction.LessLike));
+        _lessLike = Ui.IconButton(Icons.ThumbDown, RecommendationTexts.LessLike, () => model.React(TasteReaction.LessLike, this.FindAncestorOfType<SheetHost>()));
         _lessLike.Name = "LessLikeButton";
         _moreLike = Ui.IconButton(Icons.ThumbUp, RecommendationTexts.MoreLike, () => model.React(TasteReaction.MoreLike));
         _moreLike.Name = "MoreLikeButton";
@@ -1108,7 +1108,7 @@ public sealed class NowPlayingView : Grid
         ];
         IEnumerable<IEnumerable<MenuAction>> actions = model.IsRadio || model.Session.IsPreviewPending || model.Session.State.Episode is not null ? [general] :
         [
-            .. outside ?? [own],
+            .. outside ?? [own, model.ArtistItems(sheets, MenuButton)],
             .. model.Why is not null ? [[Go(RecommendationTexts.WhyTitle, Icons.Info, ShowWhy, true)]] : Array.Empty<IEnumerable<MenuAction>>(),
             [
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),

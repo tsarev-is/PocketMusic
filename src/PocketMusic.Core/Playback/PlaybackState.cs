@@ -15,9 +15,15 @@ public sealed record PlaybackState(
         new(LoudnessBasis.NoData), new(OutputKind.Speaker), null);
 
     /// <summary>
-    /// The entries the queue passes over: the app had chosen them, and the owner answered with «Меньше такого». A press on one plays it.
+    /// The entries the queue passes over: the app had chosen them, and the owner answered with «Меньше такого» or excluded an artist of the track.
+    /// A press on one plays it.
     /// </summary>
     public ImmutableHashSet<long> PassedOver { get; init; } = [];
+
+    /// <summary>
+    /// The entries of <see cref="PassedOver"/> with an excluded artist.
+    /// </summary>
+    public ImmutableHashSet<long> Excluded { get; init; } = [];
 
     /// <summary>
     /// Whether «следующий» has somewhere to go in the queue (<see cref="PlaybackQueue.CanSkipNext"/>) past the entries it passes over.

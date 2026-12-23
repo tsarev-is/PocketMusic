@@ -248,11 +248,17 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 more.Add(new(ShellTexts.EditTags, Icons.Edit, () => { albumFiles.EditTags(release); return null; }));
             }
         }
+        if (recommendations is not null && row.Kind == Section.Tracks && Sheets is { } choice && items.FindIndex(group => group.Exists(item => item.Label == LibraryLabels.Action(LessLike))) is >= 0 and var last)
+            items[last].InsertRange(items[last].FindIndex(item => item.Label == LibraryLabels.Action(LessLike)) + 1, await recommendations.ArtistItemsAsync(choice, row.Id, surface));
+        // An artist that is excluded already is taken back at the same place.
+        if (row.Kind == Section.Artists && recommendations is { } reactions && Array.FindIndex(groups, group => group.Contains(Never)) is >= 0 and var never
+            && await reactions.Reactions.ArtistNeverAsync(row.Title, null, row.Id) is { } said)
+            items[never] = [new(RecommendationTexts.ReturnArtist, Icons.Undo, () => { reactions.Run(() => reactions.AllowArtistAsync(said)); return null; })];
         if (row.Kind == Section.Artists && Ui.Service<Core.Acquisition.Follow.ArtistFollows>() is { } follows)
             items.Insert(1, [await FollowItemAsync(follows, row)]);
         if (row is { Kind: Section.Artists, Id: > 0 } && Ui.Service<ArtistCorrectionFlow>() is { } corrections && Sheets is { } artistHost
             && await corrections.MenuAsync(artistHost, row.Id) is { Count: > 0 } correct)
-            items.Insert(items.Count > 1 && items[^1].Exists(item => item.IsDestructive || item.Label == LibraryLabels.Action(Never)) ? items.Count - 1 : items.Count, [.. correct]);
+            items.Insert(items.Count > 1 && items[^1].Exists(item => item.IsDestructive || item.Label == LibraryLabels.Action(Never) || item.Label == RecommendationTexts.ReturnArtist) ? items.Count - 1 : items.Count, [.. correct]);
         if (extra?.Count > 0) items[0].InsertRange(0, extra);
         // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
         var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);

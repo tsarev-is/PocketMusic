@@ -5,6 +5,7 @@ using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Settings;
 
 namespace PocketMusic.Core.NetworkTracks;
@@ -378,7 +379,7 @@ public sealed class NetworkStock
             SELECT n.id, n.duration_ms FROM generated_issue g JOIN generated_issue_item i ON i.issue_id = g.id JOIN network_track n ON n.id = i.network_track_id {NetworkTrackTable.ArtistJoin}
             WHERE g.id IN (SELECT value FROM json_each(@issues)) AND {Available}
             GROUP BY n.id ORDER BY min(i.pos), n.num
-            """, r => (r.GetString(0), r.GetInt64(1)), ("@issues", numbers), ("@day", day)), token).ConfigureAwait(false);
+            """, r => (r.GetString(0), r.GetInt64(1)), ("@issues", numbers), ("@day", day), ("@excluded", ExcludedArtists.TracksJson(c))), token).ConfigureAwait(false);
     }
 
     // The last edition of every list that is out and all that are not yet, row by row: the first tracks of all lists before the second ones.
@@ -388,12 +389,16 @@ public sealed class NetworkStock
         WHERE g.visible_utc >= @since AND {Available} AND (g.visible_utc > @now OR NOT EXISTS (
             SELECT 1 FROM generated_issue later WHERE later.generator = g.generator AND later.slot = g.slot AND later.visible_utc <= @now AND later.visible_utc > g.visible_utc))
         GROUP BY n.id ORDER BY min(i.pos), n.num
-        """, r => (r.GetString(0), r.GetInt64(1)), ("@now", now), ("@since", since), ("@day", day));
+        """, r => (r.GetString(0), r.GetInt64(1)), ("@now", now), ("@since", since), ("@day", day), ("@excluded", ExcludedArtists.TracksJson(connection)));
 
-    private static IReadOnlyList<(string Id, long DurationMs)> Lengths(SqliteConnection connection, IEnumerable<string> ids, string day) => ids.SelectMany(id => connection.Query(
-        $"SELECT n.id, n.duration_ms FROM network_track n {NetworkTrackTable.ArtistJoin} WHERE n.id = @id AND {Available}", r => (r.GetString(0), r.GetInt64(1)), ("@id", id), ("@day", day))).ToArray();
+    private static IReadOnlyList<(string Id, long DurationMs)> Lengths(SqliteConnection connection, IEnumerable<string> ids, string day)
+    {
+        var excluded = ExcludedArtists.TracksJson(connection);
+        return ids.SelectMany(id => connection.Query($"SELECT n.id, n.duration_ms FROM network_track n {NetworkTrackTable.ArtistJoin} WHERE n.id = @id AND {Available}",
+            r => (r.GetString(0), r.GetInt64(1)), ("@id", id), ("@day", day), ("@excluded", excluded))).ToArray();
+    }
 
-    private const string Available = $"n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never} AND NOT {NetworkTrackTable.Disliked} AND NOT (n.failed_day IS @day AND n.failures >= 2)";
+    private const string Available = $"n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never} AND -n.num NOT IN (SELECT value FROM json_each(@excluded)) AND NOT {NetworkTrackTable.Disliked} AND NOT (n.failed_day IS @day AND n.failures >= 2)";
 
     // The search has its own budget and conditions; however it ends, the streams of what is known already are received.
     private async Task FindNewAsync(CancellationToken token)

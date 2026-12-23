@@ -7,6 +7,7 @@ using PocketMusic.Core.Library.SmartPlaylists;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Presentation;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
@@ -423,6 +424,7 @@ public sealed class CarCatalogue
         {
             shown.UnionWith(Chunks(c, tracks.Where(NetworkTrackIds.IsNetwork).ToArray(),
                 $"SELECT -n.num FROM network_track n {NetworkTrackTable.ArtistJoin} WHERE n.owned_track_id IS NULL AND NOT {NetworkTrackTable.Never} AND -n.num IN ", r => r.GetInt64(0)));
+            shown.ExceptWith(ExcludedArtists.Tracks(c).Keys);
         }
 
         return tracks.Where(shown.Contains).ToArray();

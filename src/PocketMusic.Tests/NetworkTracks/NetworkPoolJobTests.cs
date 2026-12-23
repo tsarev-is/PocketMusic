@@ -5,6 +5,7 @@ using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Metadata;
+using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Fragments;
 using PocketMusic.Core.Recommendations.Graph;
@@ -237,6 +238,16 @@ public sealed class NetworkPoolJobTests
         var mixes = await NetworkOfMixesAsync(rig);
         Assert.That(mixes.Select(m => m.Taste), Is.EquivalentTo(new[] { "рэп", "рок", "джаз" }));
         AssertOwn(mixes);
+
+        // The mixes above came out after a break of two days, with nothing to differ from. The ones of the next day follow an edition.
+        var next = await NetworkOfMixesAsync(rig, 5);
+        Assert.That(next.Select(m => m.Taste), Is.EquivalentTo(new[] { "рэп", "рок", "джаз" }));
+        AssertOwn(next);
+        foreach (var mix in next)
+        {
+            var before = mixes.Single(m => m.Taste == mix.Taste).Network;
+            Assert.That(mix.Network.Except(before).Count(), Is.GreaterThanOrEqualTo(NetworkShare(mix.Tracks)), $"{mix.Title} of {mix.Taste}: not the ones of the day before");
+        }
     }
 
     [Test]
@@ -358,7 +369,8 @@ public sealed class NetworkPoolJobTests
         var mixes = await NetworkOfMixesAsync(rig);
         Assert.That(mixes.Count(m => m.Taste == "Туман"), Is.GreaterThanOrEqualTo(2), "shoegaze and dream pop");
         Assert.That(mixes.Count(m => m.Taste == "Бит"), Is.GreaterThanOrEqualTo(1));
-        AssertOwn(mixes);
+        AssertOwn(mixes, shortest: 40);
+        Assert.That(mixes.Select(m => m.Network.Length), Is.All.GreaterThanOrEqualTo(8), "also in the short one: its own thirty tracks do not fill it");
     }
 
     [TestCase(false)]
@@ -531,28 +543,34 @@ public sealed class NetworkPoolJobTests
     // How many of the names belong to each taste, the second word of the name.
     private static Dictionary<string, int> Tastes(IEnumerable<string> names) => names.CountBy(name => name.Split(' ')[1]).ToDictionary();
 
-    // The mixes of the day after the searches: the taste of the tracks of the collection in each and the artists of its tracks from the network.
-    private static async Task<List<(string Title, string Taste, string[] Network)>> NetworkOfMixesAsync(DiscoveryShelfTests.ShelfRig rig)
+    // The mixes of a day, by default of the one after the searches: how many tracks each has, the taste of the ones of the collection and the artists of
+    // the ones from the network.
+    private static async Task<List<(string Title, string Taste, int Tracks, string[] Network)>> NetworkOfMixesAsync(DiscoveryShelfTests.ShelfRig rig, int day = 4)
     {
-        rig.Taste.At(3, 4, 12);
+        rig.Taste.At(3, day, 12);
         await rig.Taste.Service.RunDueAsync(ahead: true);
-        var result = new List<(string, string, string[])>();
+        var result = new List<(string, string, int, string[])>();
         foreach (var state in (await rig.Taste.Store.StatesAsync()).Where(s => s.List == EditionCatalog.Mix && s.IssueId is not null))
         {
             var mix = (await rig.Taste.Store.OpenAsync(state.IssueId!.Value))!;
-            result.Add((state.Title, mix.Rows.Where(r => r.NetworkId is null).Select(r => r.Artist.Split(' ')[0]).Where(a => a != "Любимый").Distinct().Single(),
+            result.Add((state.Title, mix.Rows.Where(r => r.NetworkId is null).Select(r => r.Artist.Split(' ')[0]).Where(a => a != "Любимый").Distinct().Single(), mix.Rows.Count,
                 mix.Rows.Where(r => r.NetworkId is not null).Select(r => r.Artist).ToArray()));
         }
 
         return result;
     }
 
-    // Every mix has new music from the network, and all of it is of its own taste.
-    private static void AssertOwn(IEnumerable<(string Title, string Taste, string[] Network)> mixes)
+    // At least half of the share of the new comes from the network. A small taste makes a mix a little shorter than fifty, and the share is counted over the
+    // tracks it has: eight of fifty, seven of forty-seven.
+    private static int NetworkShare(int tracks) => (int)Math.Ceiling(Math.Round(tracks * RecommendationSettings.DefaultNovelty / 100.0) / 2);
+
+    // Every mix has its share of new music from the network, and all of it is of its own taste. A mix is not short either: the share of it would be small.
+    private static void AssertOwn(IEnumerable<(string Title, string Taste, int Tracks, string[] Network)> mixes, int shortest = 45)
     {
-        foreach (var (title, taste, network) in mixes)
+        foreach (var (title, taste, tracks, network) in mixes)
         {
-            Assert.That(network, Has.Length.GreaterThanOrEqualTo(8), $"{title} of {taste}");
+            Assert.That(tracks, Is.InRange(shortest, EditionCatalog.Mix.Size), $"{title} of {taste}");
+            Assert.That(network, Has.Length.GreaterThanOrEqualTo(NetworkShare(tracks)), $"{title} of {taste}, {tracks} tracks");
             Assert.That(network, Is.All.Matches<string>(a => a.Split(' ')[1] == taste), $"{title} of {taste}");
         }
     }

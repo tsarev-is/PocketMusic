@@ -50,6 +50,25 @@ public sealed class DesignBehaviorTests
     }
 
     [Test]
+    public void AnUndoableMessageWithAnOfferStaysLongerAndRunsOneOfTheTwo()
+    {
+        var clock = new FakeTimeProvider();
+        using var queue = new SnackbarQueue(clock, new Timeout());
+        int undone = 0, offered = 0;
+        var message = new SnackbarMessage("Учтём", new UndoAction(() => undone++), "Исключить", () => offered++);
+        queue.Show(message);
+        clock.Advance(TimeSpan.FromSeconds(7));
+        Assert.That(queue.Current, Is.SameAs(message));
+        queue.ActivateOffer(message);
+        queue.ActivateOffer(message);
+        Assert.That((undone, offered, queue.Current), Is.EqualTo((0, 1, (SnackbarMessage?)null)));
+
+        queue.Show(message);
+        queue.Activate(message);
+        Assert.That((undone, offered), Is.EqualTo((1, 1)));
+    }
+
+    [Test]
     public void TheSameWordsAgainDoNotStandInLineBehindThemselves()
     {
         var clock = new FakeTimeProvider();

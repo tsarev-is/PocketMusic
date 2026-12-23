@@ -8,8 +8,8 @@ using PocketMusic.Texts;
 namespace PocketMusic.Recommendations;
 
 /// <summary>
-/// «⋮» of a page of an artist from the network: «Не играть никогда», so that what the app finds by itself does not offer the artist any
-/// more, or «Вернуть» for an excluded one.
+/// «⋮» of a page of an artist from the network: «Исключить исполнителя», so that what the app finds by itself does not offer the artist any
+/// more, or «Вернуть исполнителя» for an excluded one.
 /// </summary>
 internal static class ArtistNeverMenu
 {
@@ -54,12 +54,12 @@ internal static class ArtistNeverMenu
             return;
 
         MenuAction action = excluded is { } never
-            ? new(RecommendationTexts.Return, Icons.Undo, () =>
+            ? new(RecommendationTexts.ReturnArtist, Icons.Undo, () =>
             {
-                recommendations.Run(() => recommendations.Reactions.AllowAsync(never));
+                recommendations.Run(() => recommendations.AllowArtistAsync(never));
                 return null;
             })
-            : new(RecommendationTexts.NeverPlay, Icons.Block, () =>
+            : new(RecommendationTexts.ExcludeArtist, Icons.Block, () =>
             {
                 recommendations.Run(() => recommendations.NeverArtistAsync(name, mbid, localId, Surface));
                 return null;

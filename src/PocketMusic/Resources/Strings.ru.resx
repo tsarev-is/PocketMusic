@@ -1079,6 +1079,8 @@
   <data name="Recommendations.EvidenceStyle" xml:space="preserve"><value>Общий стиль: {0}</value></data>
   <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Звучит как то, что вы часто слушаете</value></data>
   <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>По вашим прослушиваниям в эти часы за восемь недель</value></data>
+  <data name="Recommendations.ExcludeArtist" xml:space="preserve"><value>Исключить исполнителя</value></data>
+  <data name="Recommendations.Excluded" xml:space="preserve"><value>Исключён</value></data>
   <data name="Recommendations.ExcludePlaylist" xml:space="preserve"><value>Не учитывать в рекомендациях</value></data>
   <data name="Recommendations.ExcludePlaylistHint" xml:space="preserve"><value>Прослушивания и порядок треков не влияют на ваш вкус</value></data>
   <data name="Recommendations.ExcludeSession" xml:space="preserve"><value>Не учитывать эту сессию</value></data>
@@ -1153,6 +1155,7 @@
   <data name="Recommendations.ResetQuestion" xml:space="preserve"><value>Сбросить профиль?</value></data>
   <data name="Recommendations.ResetText" xml:space="preserve"><value>Приложение забудет, что вам нравится. История, любимое, плейлисты и список «Не играть никогда» останутся.</value></data>
   <data name="Recommendations.Return" xml:space="preserve"><value>Вернуть</value></data>
+  <data name="Recommendations.ReturnArtist" xml:space="preserve"><value>Вернуть исполнителя</value></data>
   <data name="Recommendations.Returned" xml:space="preserve"><value>Возвращено</value></data>
   <data name="Recommendations.Save" xml:space="preserve"><value>Сохранить</value></data>
   <data name="Recommendations.SessionExcluded" xml:space="preserve"><value>Сессия не учитывается</value></data>

@@ -16,6 +16,8 @@ public sealed class SnackbarHost : Border
     private readonly SnackbarQueue queue;
     private readonly TextBlock message = Ui.Text("");
     private readonly Button action;
+    private readonly Button offer;
+    private readonly Grid grid;
     private SnackbarMessage? shown;
     private Point? start;
 
@@ -42,8 +44,16 @@ public sealed class SnackbarHost : Border
         message.Margin = new(0, 8);
         AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Polite);
         action = Ui.Button("", () => { if (shown != null) queue.Activate(shown); });
-        var grid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+        // A second action does not fit beside the undo at a large font: it takes a row of its own.
+        offer = Ui.Button("", () => { if (shown != null) queue.ActivateOffer(shown); });
+        offer.Classes.Add("text");
+        offer.Role(Button.ForegroundProperty, "Accent.Inverse");
+        offer.Name = "SnackbarOffer";
+        offer.HorizontalAlignment = HorizontalAlignment.Right;
+        grid = new Grid { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8 };
         grid.Place(message, 0); grid.Place(action, 1);
+        Grid.SetRow(offer, 1);
+        Grid.SetColumnSpan(offer, 2);
         action.Classes.Add("text");
         action.Role(Button.ForegroundProperty, "Accent.Inverse");
         action.Name = "SnackbarAction";
@@ -75,7 +85,14 @@ public sealed class SnackbarHost : Border
         message.Text = shown.Text;
         action.Content = shown.Operation != null ? Strings.Undo : shown.ActionLabel;
         action.IsVisible = shown.Operation != null || shown.Action != null;
-        AutomationProperties.SetName(this, shown.Text + (action.IsVisible ? ", " + action.Content : ""));
+        offer.Content = shown.ActionLabel;
+        var offers = shown.Operation != null && shown.Action != null;
+        if (offers != grid.Children.Contains(offer))
+        {
+            if (offers) grid.Children.Add(offer); else grid.Children.Remove(offer);
+        }
+
+        AutomationProperties.SetName(this, shown.Text + (action.IsVisible ? ", " + action.Content : "") + (offers ? ", " + offer.Content : ""));
         UpdateLayout();
         var duration = Ui.Animations ? Motion.Motion.Short : Motion.Motion.Reduced;
         Motion.Motion.Animate(this, "Opacity", duration, 0, 1);

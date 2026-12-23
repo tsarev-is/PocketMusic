@@ -118,9 +118,9 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
 
     /// <summary>
     /// A thumb on «Сейчас играет». The same thumb again takes the answer back; the other one replaces it. Thumb down also starts the
-    /// next track: the app put this one on, and it does not fit.
+    /// next track: the app put this one on, and it does not fit. Beside «Отменить» it offers to exclude the artist.
     /// </summary>
-    internal async Task ToggleAsync(QueueEntry entry, TasteReaction reaction, string surface)
+    internal async Task ToggleAsync(QueueEntry entry, TasteReaction reaction, string surface, SheetHost? host = null)
     {
         if (await reactions.ToggleAsync(entry.TrackId, reaction, surface) is not { } receipt)
         {
@@ -132,7 +132,9 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
             await playback.SkipForReaction(entry.EntryId);
         }
 
-        Say(RecommendationTexts.Noted, receipt);
+        var offer = reaction == TasteReaction.LessLike && host is not null && await reactions.TargetsAsync(entry.TrackId) is { Allowed.Count: > 0 } targets
+            ? ExcludeItem(host, entry.TrackId, targets, surface, null) : null;
+        Say(RecommendationTexts.Noted, receipt, offer);
     }
 
     internal async Task NeverAsync(NeverTarget target, string surface, long? trackId = null) =>
@@ -143,6 +145,56 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
     /// </summary>
     internal async Task NeverArtistAsync(string name, string? mbid, long? libraryId, string surface) =>
         Say(RecommendationTexts.ArtistExcluded, await reactions.NeverArtistAsync(name, mbid, libraryId, surface));
+
+    /// <summary>
+    /// «Вернуть исполнителя».
+    /// </summary>
+    internal async Task AllowArtistAsync(NeverTarget artist)
+    {
+        await reactions.AllowAsync(artist);
+        messages.Show(new(RecommendationTexts.Returned));
+    }
+
+    /// <summary>
+    /// «Исключить исполнителя» and «Вернуть исполнителя» for the menu of a track.
+    /// </summary>
+    /// <param name="host">
+    /// Where the choice between several artists opens.
+    /// </param>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="surface">
+    /// The list it stands in.
+    /// </param>
+    /// <param name="returnTo">
+    /// Takes the focus when the choice closes.
+    /// </param>
+    /// <returns>
+    /// The items; none for a track without a known artist.
+    /// </returns>
+    internal async Task<IReadOnlyList<MenuAction>> ArtistItemsAsync(SheetHost host, long trackId, string surface, Avalonia.Controls.Control? returnTo = null) =>
+        await reactions.TargetsAsync(trackId) is { } targets ? ArtistItems(host, trackId, targets, surface, returnTo) : [];
+
+    internal MenuAction[] ArtistItems(SheetHost host, long trackId, ReactionTargets targets, string surface, Avalonia.Controls.Control? returnTo) =>
+    [
+        .. targets.Allowed.Count > 0 ? [ExcludeItem(host, trackId, targets, surface, returnTo)] : Array.Empty<MenuAction>(),
+        .. targets.Excluded.Count > 0 ? [ArtistItem(RecommendationTexts.ReturnArtist, Icons.Undo, targets.Excluded, AllowArtistAsync, host, trackId, targets, returnTo)] : Array.Empty<MenuAction>(),
+    ];
+
+    private MenuAction ExcludeItem(SheetHost host, long trackId, ReactionTargets targets, string surface, Avalonia.Controls.Control? returnTo) =>
+        ArtistItem(RecommendationTexts.ExcludeArtist, Icons.Block, targets.Allowed, artist => NeverAsync(artist, surface, trackId), host, trackId, targets, returnTo);
+
+    // One artist takes one press; a track with several asks which one.
+    private MenuAction ArtistItem(string label, string glyph, IReadOnlyList<NeverTarget> artists, Func<NeverTarget, Task> act, SheetHost host, long trackId, ReactionTargets targets,
+        Avalonia.Controls.Control? returnTo) => artists.Count == 1
+        ? Item(label, glyph, () => act(artists[0])) with { State = artists[0].Name }
+        : Item(label, glyph, () =>
+        {
+            host.Show(ActionMenu.Create(label, targets.Track.Name, null, [artists.Select(artist => Item(artist.Name, Icons.Person, () => act(artist)))], host, messages,
+                PlaceholderOf(trackId, targets)), returnTo);
+            return Task.CompletedTask;
+        });
 
     /// <summary>
     /// Opens «Меньше такого» of a track: the reaction itself and what can be excluded for good.
@@ -185,7 +237,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
     }
 
     /// <summary>
-    /// «Больше такого», «Меньше такого», «Не сейчас» and «Никогда» for a menu.
+    /// «Больше такого», «Меньше такого», «Не сейчас», the exclusion of the artist and «Никогда» for a menu.
     /// </summary>
     /// <param name="host">
     /// Where the choice of «Никогда» opens.
@@ -220,6 +272,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         Thumb(TasteReaction.MoreLike, trackId, surface, given),
         Thumb(TasteReaction.LessLike, trackId, surface, given),
         Item(RecommendationTexts.NotNow, Icons.Timer, () => ReactAsync(trackId, TasteReaction.NotNow, surface)),
+        .. ArtistItems(host, trackId, targets, surface, returnTo),
         Item(RecommendationTexts.Never, Icons.Block, () =>
         {
             host.Show(ActionMenu.Create(RecommendationTexts.NeverPlay, targets.Track.Name, null, [Excludable(targets, trackId, surface)], host, messages,
@@ -242,7 +295,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, targets.ReleaseId);
 
     private IEnumerable<MenuAction> Excludable(ReactionTargets targets, long trackId, string surface) =>
-        new[] { targets.Track }.Concat(targets.Artists).Concat(targets.Guests).Concat(targets.Styles)
+        new[] { targets.Track }.Concat(targets.Allowed).Concat(targets.Styles)
             .Select(target => Item(RecommendationTexts.NeverLabel(target), Icons.Block, () => NeverAsync(target, surface, trackId)));
 
     private MenuAction Item(string label, string glyph, Func<Task> act) => new(label, glyph, () =>
@@ -251,7 +304,8 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         return null;
     });
 
-    private void Say(string text, ReactionReceipt receipt) => messages.Show(new(text, new Undoable(() => Run(() => reactions.UndoAsync(receipt)))));
+    private void Say(string text, ReactionReceipt receipt, MenuAction? offer = null) =>
+        messages.Show(new(text, new Undoable(() => Run(() => reactions.UndoAsync(receipt))), offer?.Label, offer is null ? null : () => offer.Execute()));
 
     private sealed class Undoable(Action undo) : IUndoableOperation
     {
