@@ -8,6 +8,9 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Added
 
+- A first desktop client for Linux and Windows, built from source: plays a folder with music on your computer.
+- Sync between the phone and the computer in your own network: “Sync with a computer” and “Sync with a phone” in “Settings”. Scan the code of the computer once, later one button is enough. Music, corrected names, likes, excluded artists and playlists go both ways. What you deleted on one device goes to the trash of the other one only after you confirm it there.
+- When the password store of the computer is gone for good, “Forget the saved password” in the settings of Soulseek starts anew.
 - “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and after a thumb down in the player, where the button names the artist: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
 - Podcasts from YouTube: subscribe to a channel or a playlist in “Add by link” or with “Find a YouTube channel”. “Subscriptions” shows how many new videos there are since you last looked, and you listen to their audio or download the ones you choose, several at once with “Choose episodes to download”. Nothing is downloaded by itself, and YouTube has to be on in “Sources”.
 - A link to a YouTube channel shared to the app offers “Subscribe” instead of a download, and opens the channel if you already follow it.
@@ -30,7 +33,6 @@ Names of screens and buttons are quoted as they read in the English interface.
 - When the main file of a track cannot be reached, another copy of it plays.
 - The description of a podcast no longer shows HTML tags.
 - In long lists a row no longer moves away from the left edge after it has changed.
-- A first desktop client for Linux and Windows, built from source: plays a folder with music on your computer.
 
 ## [0.21.0] - 2026-12-22
 

@@ -171,6 +171,11 @@ public static class AppServices
         services.AddSingleton<RestoreBuilder>();
         // Playback stops first (the playback service is the IPlaybackReset registered above).
         services.AddSingleton<IRestoreParticipant, PlaybackRestoreParticipant>();
+        // A sync publishes files and writes into the library: it ends before the queue is paused.
+        services.AddSingleton<PocketMusic.Core.Sync.SyncLibrary>();
+        services.AddSingleton<PocketMusic.Core.Sync.DeviceSync>();
+        services.AddSingleton<IRestoreParticipant>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.DeviceSync>());
+        services.AddTransient<PocketMusic.Sync.DeviceSyncViewModel>();
         // The import goes first: it waits for its publications, which the paused queue would never finish.
         services.AddSingleton<IRestoreParticipant, ImportRestoreParticipant>();
         services.AddSingleton<IRestoreParticipant, PublishQueueRestoreParticipant>();

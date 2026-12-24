@@ -27,7 +27,11 @@ namespace PocketMusic.Desktop.Playback;
 /// <param name="logger">
 /// The log.
 /// </param>
-internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard radio, EpisodeStream episodes, BandcampClient bandcamp, ILogger<AppStreams> logger)
+/// <param name="transport">
+/// Sends the requests; <c>null</c> is the network.
+/// </param>
+internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard radio, EpisodeStream episodes, BandcampClient bandcamp, ILogger<AppStreams> logger,
+    HttpMessageHandler? transport = null)
     : IStreamOpener, IDisposable
 {
     /// <summary>
@@ -38,7 +42,9 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Func<NetworkSource>> _known = [];
     private readonly List<NetworkSource> _given = [];
-    private readonly HttpClient _http = new(new SocketsHttpHandler
+    // The address of a video is looked for by yt-dlp, which has its own limits; this one only ends a wait for nothing.
+    private static readonly TimeSpan VideoLimit = TimeSpan.FromSeconds(90);
+    private readonly HttpClient _http = new(transport ?? new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
         UseCookies = false,
@@ -55,6 +61,12 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
     /// Why the last stream could not be opened.
     /// </summary>
     public PlaybackIssue? LastIssue { get; private set; }
+
+    /// <inheritdoc />
+    public VideoFailure? EpisodeFailure => _episode?.Failure;
+
+    /// <inheritdoc />
+    public bool HasEpisodeChanged => _episode?.HasChanged == true;
 
     /// <summary>
     /// Hears a block with the name of a song and the number of the stream it came with.
@@ -101,6 +113,8 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
         if (_episode is not { } ticket)
             return null;
         var request = new Requests(ticket.Allows, ticket.Begin, ticket.Opened);
+        if (episode.Video is not null)
+            return Register(() => new((position, token) => OpenVideoAsync(ticket, position, request, token), seekable: true, VideoLimit) { Late = OnLate });
         return Register(() => new((position, token) => OpenAsync(episode.Audio, position, NoHeaders, request, token), seekable: true) { Late = OnLate });
     }
 
@@ -192,6 +206,30 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
         return new(await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false), length);
     }
 
+    // The address answers for a few hours and in one network only: it is asked for at every opening, and once more when the servers refuse it.
+    private async Task<OpenBody> OpenVideoAsync(EpisodeStream.Ticket ticket, long position, Requests requests, CancellationToken token)
+    {
+        var (address, headers) = FindVideo(ticket, null);
+        try
+        {
+            return await OpenAsync(address, position, headers, requests, token).ConfigureAwait(false);
+        }
+        catch (RefusedException refused) when (refused.Status is HttpStatusCode.Forbidden or HttpStatusCode.Gone)
+        {
+            LastIssue = null;
+            (address, headers) = FindVideo(ticket, address.OriginalString);
+            return await OpenAsync(address, position, headers, requests, token).ConfigureAwait(false);
+        }
+    }
+
+    private (Uri Address, IReadOnlyDictionary<string, string> Headers) FindVideo(EpisodeStream.Ticket ticket, string? refused)
+    {
+        var found = ticket.Find(refused) ?? throw Fail(PlaybackIssue.DecodeFailed, "the video has no audio to play");
+        if (found.Length == 0)
+            throw Fail(PlaybackIssue.NetworkLost, "the address of the audio was not found");
+        return (new(found[0]), found.Skip(1).Chunk(2).ToDictionary(pair => pair[0], pair => pair[1]));
+    }
+
     private async Task<OpenBody> OpenStationAsync(RadioStation station, long generation, Requests requests, CancellationToken token)
     {
         if (station.Hls)
@@ -278,8 +316,9 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
                 }
 
                 requests.Opened(attempt, false);
-                throw Fail((int)response.StatusCode is >= 400 and < 500 ? PlaybackIssue.StreamExpired : PlaybackIssue.DecodeFailed,
-                    $"HTTP {(int)response.StatusCode}");
+                LastIssue = (int)response.StatusCode is >= 400 and < 500 ? PlaybackIssue.StreamExpired : PlaybackIssue.DecodeFailed;
+                logger.LogInformation($"A stream could not be opened: HTTP {(int)response.StatusCode}.");
+                throw new RefusedException(response.StatusCode);
             }
         }
 
@@ -292,6 +331,11 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
         LastIssue = issue;
         logger.LogInformation($"A stream could not be opened: {reason}.");
         return new(reason);
+    }
+
+    private sealed class RefusedException(HttpStatusCode status) : IOException($"HTTP {(int)status}")
+    {
+        public HttpStatusCode Status => status;
     }
 
     private sealed record Requests(Func<string, bool, bool> Allows, Func<string, long> Begin, Action<long, bool> Opened);

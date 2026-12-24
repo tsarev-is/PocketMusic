@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Avalonia.Input;
 using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Core.Library.Scanning;
+using PocketMusic.Core.Library;
 using PocketMusic.Desktop;
 using PocketMusic.Desktop.Extractor;
 using PocketMusic.Desktop.Platform;
@@ -74,6 +76,84 @@ public sealed class DesktopPlatformTests
         Directory.Move(music, music + "-away");
         Assert.That(again.HasCollectionAccess, Is.False);
         Assert.That(again.IsMounted, Is.False, "a disk that is not there is not an empty library");
+    }
+
+    [Test]
+    public async Task MusicMovedIntoTheFolder_IsScanned_LikeCopiedMusic()
+    {
+        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_folder, "elsewhere")).FullName;
+        Directory.CreateDirectory(Path.Combine(music, "Old"));
+        Directory.CreateDirectory(Path.Combine(elsewhere, "New"));
+        File.WriteAllText(Path.Combine(elsewhere, "one.mp3"), "one");
+        File.WriteAllText(Path.Combine(elsewhere, "New", "two.mp3"), "two");
+        var storage = new DesktopStorage(new FileSettings(Path.Combine(_folder, "settings.json")), Path.Combine(_folder, "own"), NullLogger<DesktopStorage>.Instance);
+        storage.Choose(music);
+        var scanner = new Scanner();
+        using var hints = new CollectionChangeHints(storage, scanner, new Inbox(), TimeProvider.System, NullLogger<CollectionChangeHints>.Instance);
+        using var watcher = new FolderWatcher(storage, new Shell.ShellHarness.ReadyStatus(), hints, TimeProvider.System, NullLogger<FolderWatcher>.Instance);
+        // It begins to watch on another thread: a file that is written now and then shows when.
+        await Until(() =>
+        {
+            File.WriteAllText(Path.Combine(music, "begin.mp3"), "begin");
+            return scanner.Folders.Contains(music);
+        }, 3000);
+
+        File.Move(Path.Combine(elsewhere, "one.mp3"), Path.Combine(music, "Old", "one.mp3"));
+        Directory.Move(Path.Combine(elsewhere, "New"), Path.Combine(music, "New"));
+
+        await Until(() => scanner.Folders.Contains(Path.Combine(music, "Old")) && scanner.Folders.Contains(Path.Combine(music, "New")));
+    }
+
+    private static async Task Until(Func<bool> done, int every = 50)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            if (done())
+                return;
+            await Task.Delay(every);
+        }
+
+        Assert.Fail("It did not happen.");
+    }
+
+    private sealed class Inbox : IInboxSink
+    {
+        public void OnInboxFile(string path)
+        {
+        }
+    }
+
+    private sealed class Scanner : ILibraryScanner
+    {
+        public System.Collections.Concurrent.ConcurrentBag<string> Folders { get; } = [];
+
+        public bool IsRunning => false;
+
+        public Task<ScanResult>? ActiveRun => null;
+
+        public ScanScope? ActiveScope => null;
+
+        public IReadOnlyCollection<string> KnownFolders => [];
+
+        public Task<ScanResult> ScanAsync(ScanScope scope, CancellationToken cancellationToken = default)
+        {
+            foreach (var folder in scope.Folders!)
+                Folders.Add(folder);
+            return Task.FromResult(new ScanResult(ScanSkipReason.None));
+        }
+
+        public Task<ScanResult> RequestScanAsync(ScanScope scope) => ScanAsync(scope);
+
+        public void Enqueue(string path)
+        {
+        }
+
+        public Task PauseAsync() => Task.CompletedTask;
+
+        public void Resume()
+        {
+        }
     }
 
     [Test]

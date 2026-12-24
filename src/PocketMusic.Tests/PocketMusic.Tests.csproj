@@ -55,11 +55,16 @@
         <Compile Include="..\PocketMusic.Desktop\Platform\DesktopStorage.cs" Link="DesktopApp\DesktopStorage.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\FolderHandle.cs" Link="DesktopApp\FolderHandle.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\FolderVolume.cs" Link="DesktopApp\FolderVolume.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\FolderWatcher.cs" Link="DesktopApp\FolderWatcher.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\FileSettings.cs" Link="DesktopApp\FileSettings.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\ForwardStream.cs" Link="DesktopApp\ForwardStream.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\HlsPlaylist.cs" Link="DesktopApp\HlsPlaylist.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\IcyStream.cs" Link="DesktopApp\IcyStream.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\AppStreams.cs" Link="DesktopApp\AppStreams.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\IMpvCore.cs" Link="DesktopApp\IMpvCore.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\IStreamOpener.cs" Link="DesktopApp\IStreamOpener.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\MpvCore.cs" Link="DesktopApp\MpvCore.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\MpvPlayer.cs" Link="DesktopApp\MpvPlayer.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\MpvDeck.cs" Link="DesktopApp\MpvDeck.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\NetworkSource.cs" Link="DesktopApp\NetworkSource.cs" />
         <Compile Include="..\PocketMusic.Desktop\Shell\Shortcuts.cs" Link="DesktopApp\Shortcuts.cs" />

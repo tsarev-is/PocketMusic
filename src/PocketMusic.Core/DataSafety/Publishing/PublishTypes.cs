@@ -209,6 +209,9 @@ public sealed record PublishJob(
     internal (FileStamp? Stamp, string Sha256)? Verified { get; init; }
     internal string? AttachedArtworkHash { get; init; }
 
+    internal long? IntoFileId { get; init; }
+    internal bool IsOwnTrack { get; init; }
+
     /// <summary>
     /// Path of the hidden temporary file next to <see cref="TargetPath"/>.
     /// </summary>
@@ -283,7 +286,18 @@ public sealed record PublishRequest(
     string? ProvenanceUrl = null,
     FileStamp? ExpectedStamp = null,
     IReadOnlyList<TagFacts>? BatchPeers = null,
-    TagHints? Hints = null);
+    TagHints? Hints = null)
+{
+    /// <summary>
+    /// The lost file whose place this one takes: the tracks of that file have this one from now on.
+    /// </summary>
+    internal long? IntoFileId { get; init; }
+
+    /// <summary>
+    /// Whether the file is known to be another song than any in the library, whatever its names say.
+    /// </summary>
+    internal bool IsOwnTrack { get; init; }
+}
 
 /// <summary>
 /// Tags the origin of a file knows (the title, artist and album of a download), used where the file itself has none.

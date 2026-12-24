@@ -138,9 +138,21 @@ internal sealed class DesktopKeyWrapper : IDeviceKeyWrapper
         lock (_gate)
         {
             _key = null;
+            _failed = null;
             _keyring.Delete();
             _file.Delete();
             _file.IsElsewhere = false;
+            try
+            {
+                if (_keyring.Read() is null)
+                    return;
+            }
+            catch (CryptographicException)
+            {
+                // A keyring that cannot be read takes no new key either: the next one is kept in the file.
+            }
+
+            _file.Write(RandomNumberGenerator.GetBytes(KeySize));
         }
     }
 

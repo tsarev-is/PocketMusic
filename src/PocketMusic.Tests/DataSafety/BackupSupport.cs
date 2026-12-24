@@ -93,6 +93,11 @@ internal sealed class BackupFixture : IAsyncDisposable
     }
 
     /// <summary>
+    /// The backups of a library another harness owns and disposes.
+    /// </summary>
+    public static BackupFixture Over(DataSafetyFixture data) => new(data);
+
+    /// <summary>
     /// Service with a crash point; the fixture's own service has none.
     /// </summary>
     public BackupService CreateService(ICrashPoint? crash)

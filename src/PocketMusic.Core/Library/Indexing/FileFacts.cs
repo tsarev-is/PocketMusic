@@ -139,6 +139,11 @@ public sealed record IndexRequest(
     bool KeepTrack = false)
 {
     internal string? ReleaseSourceKey { get; init; }
+
+    /// <summary>
+    /// Whether a new file becomes a track of its own also when its names are those of another one.
+    /// </summary>
+    internal bool IsOwnTrack { get; init; }
 }
 
 /// <summary>

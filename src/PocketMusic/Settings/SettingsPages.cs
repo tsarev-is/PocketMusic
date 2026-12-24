@@ -127,6 +127,8 @@ public static class SettingsPages
             model => new RecommendationsSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsBackupsRef>(_ => services.GetRequiredService<SettingsViewModel>(),
             model => new BackupSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
+        pages.Register<Sync.DeviceSyncRef>(_ => services.GetRequiredService<Sync.DeviceSyncViewModel>(),
+            model => new Sync.DeviceSyncView((Sync.DeviceSyncViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsCarRef>(_ => services.GetRequiredService<SettingsViewModel>(),
             model => new CarSettingsView((SettingsViewModel)model), availableWithoutCollection: true);
         pages.Register<SettingsMoreRef>(_ => services.GetRequiredService<SettingsViewModel>(),

@@ -194,6 +194,12 @@ internal sealed class MpvPlayer : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer,
     }
 
     /// <inheritdoc />
+    public VideoFailure? EpisodeFailure => _streams.EpisodeFailure;
+
+    /// <inheritdoc />
+    public bool HasEpisodeChanged => _streams.HasEpisodeChanged;
+
+    /// <inheritdoc />
     public bool OpenEpisode(Episode episode, long position, bool local)
     {
         Crossfader.Interrupt();
@@ -242,52 +248,4 @@ internal sealed class MpvPlayer : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer,
 
     private static DeckItem Item(WindowItem item) => new(item.Entry.EntryId,
         item.Track.NetworkId is { } id ? NetworkTrackIds.MediaPrefix + id : item.Track.Path!, item.Track.LyricsOffsetMs);
-}
-
-/// <summary>
-/// Opens the streams of the network for the player. The app sends every request itself, so that each one passes the permissions and
-/// the journal; the player only reads the bytes.
-/// </summary>
-internal interface IStreamOpener
-{
-    /// <summary>
-    /// Prepares the stream of a preview.
-    /// </summary>
-    /// <param name="item">
-    /// The preview.
-    /// </param>
-    /// <returns>
-    /// The address for the player.
-    /// </returns>
-    string Preview(PreviewItem item);
-
-    /// <summary>
-    /// Prepares the stream of an episode.
-    /// </summary>
-    /// <param name="episode">
-    /// The episode.
-    /// </param>
-    /// <returns>
-    /// The address for the player, or <c>null</c> when it is not permitted.
-    /// </returns>
-    string? Episode(Episode episode);
-
-    /// <summary>
-    /// Prepares the stream of a station.
-    /// </summary>
-    /// <param name="station">
-    /// The station.
-    /// </param>
-    /// <param name="generation">
-    /// The number of the stream.
-    /// </param>
-    /// <returns>
-    /// The address for the player.
-    /// </returns>
-    string Station(RadioStation station, long generation);
-
-    /// <summary>
-    /// Ends the open stream.
-    /// </summary>
-    void Close();
 }

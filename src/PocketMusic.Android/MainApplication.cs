@@ -323,6 +323,10 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IThermalStatus, PocketMusic.Android.Downloads.AndroidThermalStatus>();
         services.AddSingleton<ISystemPanels, PocketMusic.Android.Downloads.AndroidSystemPanels>();
         services.AddSingleton<IBackgroundWork, PocketMusic.Android.Downloads.AndroidBackgroundWork>();
+        services.AddSingleton<Sync.AndroidSyncKeeper>();
+        services.AddSingleton<PocketMusic.Core.Sync.ISyncKeeper>(sp => sp.GetRequiredService<Sync.AndroidSyncKeeper>());
+        services.AddSingleton<Sync.AndroidSyncScanner>();
+        services.AddSingleton<PocketMusic.Sync.ISyncScanner>(sp => sp.GetRequiredService<Sync.AndroidSyncScanner>());
         services.AddSingleton<MaintenanceBatchScheduler>();
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceScheduler>(sp => sp.GetRequiredService<MaintenanceBatchScheduler>());
         services.AddSingleton<PocketMusic.Android.Downloads.DownloadNotifications>();
@@ -420,6 +424,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         Downloads.DownloadNotifications.RenameChannel(context);
         Work.FollowNotifications.RenameChannel(context);
         AppUpdateNotifications.RenameChannel(context);
+        Sync.SyncJobService.RenameChannel(context);
         services.GetRequiredService<Work.FollowNotifications>().Relabel(context);
         // The widget draws the same playback state again, now in the new language, even when the playback service is stopped.
         _ = services.GetRequiredService<Widget.WidgetRenderer>().Updates.RefreshAsync();

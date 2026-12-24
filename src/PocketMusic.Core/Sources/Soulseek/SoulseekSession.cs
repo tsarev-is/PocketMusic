@@ -212,6 +212,38 @@ public sealed class SoulseekSession : IDisposable
         }
     }
 
+    /// <summary>
+    /// Signs out although the stored password cannot be read or removed: every credential of the app is given up with its key.
+    /// </summary>
+    /// <param name="token">
+    /// Cancels the wait.
+    /// </param>
+    /// <returns>
+    /// A task that completes when the owner can sign in again.
+    /// </returns>
+    public async Task ForgetAsync(CancellationToken token = default)
+    {
+        await Ready.WaitAsync(token).ConfigureAwait(false);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            // The key store may have come back since the owner was asked: then nothing has to be given up.
+            if (!_secrets.IsUnavailable)
+            {
+                SetStatus(SignedIn ? SoulseekAccountStatus.Idle : SoulseekAccountStatus.SignedOut);
+                return;
+            }
+            Close();
+            _secrets.ForgetAll();
+            await SaveAsync(_preferences, null, token).ConfigureAwait(false);
+            SetStatus(SoulseekAccountStatus.SignedOut);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public Task SetEnabledAsync(bool enabled) => ChangeAsync(p => p with { Enabled = enabled });
     internal Task ClearWifiOnlyAsync() => ChangeAsync(p => p with { WifiOnly = false });
     public Task SetShareAsync(bool enabled, bool confirmed = false) => ChangeAsync(p =>

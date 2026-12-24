@@ -374,18 +374,87 @@ public sealed class TasteReactions
         return given;
     }
 
+    /// <summary>
+    /// The thumbs by the track they were given to, also those a ♥ after them covers: the other device has both and covers them itself.
+    /// </summary>
+    /// <param name="c">
+    /// The connection.
+    /// </param>
+    /// <returns>
+    /// Whether the thumb is up, and its time.
+    /// </returns>
+    internal static Dictionary<long, (bool Up, long At)> Thumbs(SqliteConnection c)
+    {
+        var thumbs = new Dictionary<long, (bool, long)>();
+        foreach (var track in c.Query("SELECT DISTINCT context_track_id FROM taste_signal WHERE kind IN ('more_like', 'less_like') AND context_track_id > 0",
+            r => r.GetInt64(0)))
+        {
+            if (Given(c, track, covered: true) is { } given)
+                thumbs[track] = (given.Reaction == TasteReaction.MoreLike, c.Scalar<long>("SELECT min(created_at_utc) FROM taste_signal WHERE action_id = @a", ("@a", given.ActionId)));
+        }
+
+        return thumbs;
+    }
+
+    /// <summary>
+    /// Sets the thumb of a track to what the owner gave it on another device.
+    /// </summary>
+    /// <param name="trackId">
+    /// The track.
+    /// </param>
+    /// <param name="reaction">
+    /// The thumb, or <c>null</c> for none.
+    /// </param>
+    /// <param name="at">
+    /// When it was given.
+    /// </param>
+    /// <param name="allows">
+    /// Asked first in the transaction of the change.
+    /// </param>
+    /// <param name="then">
+    /// Runs in the same transaction and hears whether the thumb was set; not when it is older than the last reset of the taste.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Cancels the write.
+    /// </param>
+    /// <returns>
+    /// Whether the thumb was set.
+    /// </returns>
+    internal async Task<bool> SetAsync(long trackId, TasteReaction? reaction, long at, Func<SqliteConnection, bool> allows, Action<SqliteConnection, bool> then,
+        CancellationToken cancellationToken = default)
+    {
+        if (await TargetsAsync(trackId, cancellationToken).ConfigureAwait(false) is not { } targets)
+            return false;
+        return await _writer.ExecuteAsync(c =>
+        {
+            if (!allows(c) || reaction is not null && at < c.Scalar<long>($"SELECT {Dislikes.ResetAt}"))
+                return false;
+            if (Given(c, trackId, covered: true)?.Reaction == reaction)
+            {
+                then(c, false);
+                return false;
+            }
+
+            c.Execute($"DELETE FROM taste_signal WHERE {OfTrack}", ("@track", trackId));
+            if (reaction is { } given)
+                Insert(c, trackId, targets, new ReactionReceipt(given, Guid.NewGuid().ToString("N")), "unknown", at);
+            then(c, true);
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     private static TasteReaction Reaction(string kind) => kind == "more_like" ? TasteReaction.MoreLike : TasteReaction.LessLike;
 
     // By the same rules as Dislikes: «Сбросить профиль» forgets the answers, and a ♥ takes back a «Меньше такого» before it.
-    private static ReactionReceipt? Given(SqliteConnection c, long trackId) => c.Query(
+    private static ReactionReceipt? Given(SqliteConnection c, long trackId, bool covered = false) => c.Query(
         $"""
         SELECT kind, action_id FROM (SELECT * FROM taste_signal WHERE {OfTrack} AND created_at_utc >= {Dislikes.ResetAt}
             ORDER BY created_at_utc DESC, id DESC LIMIT 1) s
-        WHERE kind = 'more_like' OR NOT EXISTS (SELECT 1 FROM taste_signal t JOIN feedback f ON f.target_type = 'recording' AND f.kind = 'like' AND f.target_id = t.target_id
+        WHERE @covered OR kind = 'more_like' OR NOT EXISTS (SELECT 1 FROM taste_signal t JOIN feedback f ON f.target_type = 'recording' AND f.kind = 'like' AND f.target_id = t.target_id
             WHERE t.action_id = s.action_id AND t.target_type IN ('recording', 'network_track') AND f.created_at_utc > t.created_at_utc)
         """,
         r => new ReactionReceipt(Reaction(r.GetString(0)), r.GetString(1)),
-        ("@track", trackId)).FirstOrDefault();
+        ("@track", trackId), ("@covered", covered)).FirstOrDefault();
 
     /// <summary>
     /// The latest «Больше такого» or «Меньше такого» given to a track, while it holds.
@@ -486,7 +555,7 @@ public sealed class TasteReactions
         return await NeverAsync(new NeverTarget(FeedbackTargetType.Artist, id, name), surface, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
-    private static long ArtistId(SqliteConnection c, string name, string? mbid)
+    internal static long ArtistId(SqliteConnection c, string name, string? mbid)
     {
         var num = NetworkTracks.NetworkTrackTable.ArtistNum(c, name, mbid);
         if (LibraryArtist(c, name, mbid) is { } own)
@@ -519,13 +588,15 @@ public sealed class TasteReactions
     public async Task<NeverTarget?> ArtistNeverAsync(string name, string? mbid, long? libraryId, CancellationToken cancellationToken = default)
     {
         await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c =>
-        {
-            var id = libraryId ?? LibraryArtist(c, name, mbid) ?? (KnownArtistNum(c, name, mbid) is { } num ? ArtistNumber(c, num) : null);
-            return id is { } artist && FeedbackRepository.FindCore(c, FeedbackTargetType.Artist, artist, FeedbackKind.Never) is not null
-                ? new NeverTarget(FeedbackTargetType.Artist, artist, name)
-                : libraryId is null ? ExcludedArtists.Read(c).Find(mbid, name)?.Target : null;
-        }, cancellationToken).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => ArtistNever(c, name, mbid, libraryId), cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static NeverTarget? ArtistNever(SqliteConnection c, string name, string? mbid, long? libraryId)
+    {
+        var id = libraryId ?? LibraryArtist(c, name, mbid) ?? (KnownArtistNum(c, name, mbid) is { } num ? ArtistNumber(c, num) : null);
+        return id is { } artist && FeedbackRepository.FindCore(c, FeedbackTargetType.Artist, artist, FeedbackKind.Never) is not null
+            ? new NeverTarget(FeedbackTargetType.Artist, artist, name)
+            : libraryId is null ? ExcludedArtists.Read(c).Find(mbid, name)?.Target : null;
     }
 
     /// <summary>
@@ -680,7 +751,7 @@ public sealed class TasteReactions
             ("@key", key), ("@mbid", mbid));
     }
 
-    private static long StyleId(SqliteConnection connection, string name)
+    internal static long StyleId(SqliteConnection connection, string name)
     {
         var key = TextNormalizer.Normalize(name);
         connection.Execute("INSERT INTO style (key, name) VALUES (@key, @name) ON CONFLICT (key) DO NOTHING", ("@key", key), ("@name", name));

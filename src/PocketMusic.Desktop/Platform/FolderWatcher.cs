@@ -104,7 +104,9 @@ internal sealed class FolderWatcher : IDisposable
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
                 InternalBufferSize = 64 * 1024,
             };
-            watcher.Created += (_, e) => Tell(e.FullPath, CollectionEventKind.Created);
+            // A file moved in from another folder only appears, and no word that it was closed ever follows. One that is still being copied
+            // goes on to change, and every change puts the scan off.
+            watcher.Created += (_, e) => Tell(e.FullPath, Directory.Exists(e.FullPath) ? CollectionEventKind.Created : CollectionEventKind.MovedIn);
             watcher.Changed += (_, e) =>
             {
                 if (!Directory.Exists(e.FullPath))

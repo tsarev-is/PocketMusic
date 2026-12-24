@@ -70,6 +70,17 @@ internal sealed class SecretStore(string path, IDeviceKeyWrapper cipher, ILogger
         }
     }
 
+    public void ForgetAll()
+    {
+        lock (_gate)
+        {
+            // The credentials first: without them the key opens nothing.
+            File.Delete(path);
+            cipher.Delete();
+            _redactions = [];
+        }
+    }
+
     internal string Redact(string message)
     {
         var redactions = _redactions;

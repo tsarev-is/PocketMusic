@@ -19,7 +19,7 @@ public sealed class PublishJournal : IPathReservations
 {
     private const string Columns =
         "id, kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, part_sha256, " +
-        "state, error_code, media_scanned, cleaned, file_id, provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, edition_tags_json, cover_json, release_source_key";
+        "state, error_code, media_scanned, cleaned, file_id, provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, edition_tags_json, cover_json, release_source_key, into_file_id, is_own_track";
 
     private const string Unfinished = "('copying', 'copied', 'renamed')";
 
@@ -132,15 +132,15 @@ public sealed class PublishJournal : IPathReservations
             {
                 var id = c.Insert(
                     "INSERT INTO publish_job (kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, state, " +
-                    "provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, edition_tags_json, cover_json, release_source_key, created_at, updated_at) " +
-                    "VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'copying', @ps, @pu, @ht, @ha, @hl, @hn, @hy, @haa, @edition, @cover, @releaseSource, @now, @now)",
+                    "provenance_source_id, provenance_url, hint_title, hint_artist, hint_album, hint_track, hint_year, hint_album_artist, edition_tags_json, cover_json, release_source_key, into_file_id, is_own_track, created_at, updated_at) " +
+                    "VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'copying', @ps, @pu, @ht, @ha, @hl, @hn, @hy, @haa, @edition, @cover, @releaseSource, @into, @own, @now, @now)",
                     ("@k", KindName(request.Kind)), ("@sp", request.SourcePath), ("@sh", sha256), ("@sz", size), ("@mt", mtimeMs),
                     ("@st", request.Staging ? 1 : 0), ("@rm", request.RemoveSourceAfterPublish ? 1 : 0), ("@tp", target),
                     ("@ps", request.ProvenanceSourceId), ("@pu", request.ProvenanceUrl), ("@ht", request.Hints?.Title),
                     ("@ha", request.Hints?.Artist), ("@hl", request.Hints?.Album), ("@hn", request.Hints?.TrackNumber), ("@hy", request.Hints?.Year), ("@haa", request.Hints?.AlbumArtist),
                     ("@edition", request.Hints?.Edition is { } edition ? JsonSerializer.Serialize(edition, TagEditJson.Default.TagEdit) : null),
                     ("@cover", request.Hints?.Cover is { } cover ? JsonSerializer.Serialize(cover, DownloadJson.Default.CoverSource) : null),
-                    ("@releaseSource", request.Hints?.ReleaseSourceKey), ("@now", now));
+                    ("@releaseSource", request.Hints?.ReleaseSourceKey), ("@into", request.IntoFileId), ("@own", request.IsOwnTrack ? 1 : 0), ("@now", now));
                 return Load(c, id)!;
             }
             catch
@@ -603,6 +603,8 @@ public sealed class PublishJournal : IPathReservations
             r.GetStringOrNull(15),
             r.GetStringOrNull(16))
         {
+            IntoFileId = r.GetInt64OrNull(26),
+            IsOwnTrack = r.GetBoolean(27),
             Hints = r.IsDBNull(17) && r.IsDBNull(18) && r.IsDBNull(19) && r.IsDBNull(20)
                 && r.IsDBNull(21) && r.IsDBNull(22) && r.IsDBNull(23) && r.IsDBNull(24) && r.IsDBNull(25)
                 ? null

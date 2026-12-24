@@ -794,6 +794,9 @@
   <data name="Settings.SoulseekPassword" xml:space="preserve"><value>Password</value></data>
   <data name="Settings.SoulseekPeersSee" xml:space="preserve"><value>Peers see folder and file names.</value></data>
   <data name="Settings.SoulseekSecretUnavailable" xml:space="preserve"><value>The saved password can't be read now: the password store of the system is locked or not running. Unlock it and choose “Retry”</value></data>
+  <data name="Settings.SoulseekForget" xml:space="preserve"><value>Forget the saved password</value></data>
+  <data name="Settings.SoulseekForgetConfirm" xml:space="preserve"><value>Forget</value></data>
+  <data name="Settings.SoulseekForgetText" xml:space="preserve"><value>Do this only if the password store will not come back. Pocket Music forgets everything it kept there: you sign in again, pair your devices again and enter the backup password once. Music, playlists and history stay.</value></data>
   <data name="Settings.SecretsUnavailable" xml:space="preserve"><value>Saved sign-ins are not available now: the password store of the system is locked or not running</value></data>
   <data name="Settings.SoulseekRetry" xml:space="preserve"><value>Retry</value></data>
   <data name="Settings.SoulseekSave" xml:space="preserve"><value>Save</value></data>
@@ -3244,4 +3247,73 @@
   <data name="Downloads.ChannelAsPodcast" xml:space="preserve"><value>Listen to this channel as a podcast</value></data>
   <data name="Podcasts.ImportNeedsYouTube" xml:space="preserve"><value>Left out because YouTube is off: {0}</value></data>
   <data name="Podcasts.ImportNotFound" xml:space="preserve"><value>Channels that couldn't be added: {0}</value></data>
+  <data name="Sync.Title" xml:space="preserve"><value>Sync</value></data>
+  <data name="Sync.WithComputer" xml:space="preserve"><value>Sync with a computer</value></data>
+  <data name="Sync.WithPhone" xml:space="preserve"><value>Sync with a phone</value></data>
+  <data name="Sync.Hint" xml:space="preserve"><value>Music, likes and playlists over your own network</value></data>
+  <data name="Sync.PhoneIntro" xml:space="preserve"><value>On the computer open Settings, “Sync with a phone”, and scan the code it shows. Both devices must be in the same network.</value></data>
+  <data name="Sync.ComputerIntro" xml:space="preserve"><value>On the phone open Settings, “Sync with a computer”, and scan this code. Both devices must be in the same network.</value></data>
+  <data name="Sync.ComputerKnown" xml:space="preserve"><value>A paired phone needs no code: press the sync button on it while this page is open.</value></data>
+  <data name="Sync.FirstAdds" xml:space="preserve"><value>The first sync only adds: nothing is deleted on either side. Listening history is not sent.</value></data>
+  <data name="Sync.CodeName" xml:space="preserve"><value>The code for the phone</value></data>
+  <data name="Sync.TypedLabel" xml:space="preserve"><value>Without a camera, type this on the phone:</value></data>
+  <data name="Sync.Opening" xml:space="preserve"><value>Preparing the code</value></data>
+  <data name="Sync.Scan" xml:space="preserve"><value>Scan the code</value></data>
+  <data name="Sync.Type" xml:space="preserve"><value>Type the code</value></data>
+  <data name="Sync.TypeHint" xml:space="preserve"><value>The letters and digits are under the picture on the computer</value></data>
+  <data name="Sync.Connect" xml:space="preserve"><value>Connect</value></data>
+  <data name="Sync.SyncNow" xml:space="preserve"><value>Sync with {0}</value></data>
+  <data name="Sync.Last" xml:space="preserve"><value>Last sync: {0}</value></data>
+  <data name="Sync.NeverSynced" xml:space="preserve"><value>Not synced yet</value></data>
+  <data name="Sync.Devices" xml:space="preserve"><value>Paired devices</value></data>
+  <data name="Sync.Looking" xml:space="preserve"><value>Looking for {0}</value></data>
+  <data name="Sync.LookingHint" xml:space="preserve"><value>Open “Sync with a phone” in the settings of the computer and leave it open.</value></data>
+  <data name="Sync.Connecting" xml:space="preserve"><value>Connecting</value></data>
+  <data name="Sync.Comparing" xml:space="preserve"><value>Comparing the libraries</value></data>
+  <data name="Sync.Copying" xml:space="preserve"><value>Copying files</value></data>
+  <data name="Sync.Applying" xml:space="preserve"><value>Updating the library</value></data>
+  <data name="Sync.Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Sync.QuestionTitle" xml:space="preserve"><value>Deleted on the other device</value></data>
+  <data name="Sync.QuestionTrash" xml:space="preserve"><value>Delete here too</value></data>
+  <data name="Sync.QuestionKeep" xml:space="preserve"><value>Keep them</value></data>
+  <data name="Sync.QuestionTracks" xml:space="preserve"><value>Tracks that would go to the trash here ({0}): {1}</value></data>
+  <data name="Sync.QuestionPlaylists" xml:space="preserve"><value>Playlists that would be deleted here ({0}): {1}</value></data>
+  <data name="Sync.QuestionMore" xml:space="preserve"><value>{0} and {1} more</value></data>
+  <data name="Sync.QuestionHint" xml:space="preserve"><value>You can bring them back later. If you keep them, they also return on the other device.</value></data>
+  <data name="Sync.QuestionThere" xml:space="preserve"><value>Answer the question on the other device</value></data>
+  <data name="Sync.QuestionCancel" xml:space="preserve"><value>Cancel the sync</value></data>
+  <data name="Sync.Done" xml:space="preserve"><value>Synced with {0}</value></data>
+  <data name="Sync.NothingChanged" xml:space="preserve"><value>Nothing had to be changed on this device</value></data>
+  <data name="Sync.Added" xml:space="preserve"><value>Tracks added here: {0}</value></data>
+  <data name="Sync.Changed" xml:space="preserve"><value>Changes made here: {0}</value></data>
+  <data name="Sync.Trashed" xml:space="preserve"><value>Moved to the trash here: {0}</value></data>
+  <data name="Sync.Failed" xml:space="preserve"><value>Failed: {0}. The next sync tries them again.</value></data>
+  <data name="Sync.NoSpace" xml:space="preserve"><value>There is not enough free space on this device</value></data>
+  <data name="Sync.Ok" xml:space="preserve"><value>Done</value></data>
+  <data name="Sync.Again" xml:space="preserve"><value>Try again</value></data>
+  <data name="Sync.Forget" xml:space="preserve"><value>Forget this device</value></data>
+  <data name="Sync.ForgetTitle" xml:space="preserve"><value>Forget {0}?</value></data>
+  <data name="Sync.ForgetText" xml:space="preserve"><value>It can sync again only with a new code. Everything copied stays. Forget this device on the other one too.</value></data>
+  <data name="Sync.ForgetConfirm" xml:space="preserve"><value>Forget</value></data>
+  <data name="Sync.ForgetFailed" xml:space="preserve"><value>The device could not be forgotten: the password store of the system is locked or not running</value></data>
+  <data name="Sync.Cancelled" xml:space="preserve"><value>The sync was cancelled. Files that had arrived stay, the next sync goes on from there.</value></data>
+  <data name="Sync.CancelledThere" xml:space="preserve"><value>The sync was cancelled on the other device. Files that had arrived stay.</value></data>
+  <data name="Sync.NotFound" xml:space="preserve"><value>The computer was not found. Check that “Sync with a phone” is open on it and that both devices are in the same network. If it has a new address, scan the code again. A firewall on the computer can be in the way too.</value></data>
+  <data name="Sync.Lost" xml:space="preserve"><value>The connection was lost. Files that had arrived stay, the next sync goes on from there.</value></data>
+  <data name="Sync.BadCode" xml:space="preserve"><value>This is not a code of Pocket Music, or a letter in it is wrong</value></data>
+  <data name="Sync.CodeRefused" xml:space="preserve"><value>The code does not work any more. Use the one the computer shows now.</value></data>
+  <data name="Sync.NotPaired" xml:space="preserve"><value>The devices do not know each other any more. Scan the code again.</value></data>
+  <data name="Sync.Busy" xml:space="preserve"><value>The computer is syncing with another device. Try again when it is done.</value></data>
+  <data name="Sync.Version" xml:space="preserve"><value>The versions of Pocket Music on the two devices do not match. Update both.</value></data>
+  <data name="Sync.NoFolder" xml:space="preserve"><value>The music folder is not available, so nothing was changed. Connect it or choose it again, then sync.</value></data>
+  <data name="Sync.NoFolderThere" xml:space="preserve"><value>The music folder of the other device is not available, so nothing was changed. Connect it there, then sync.</value></data>
+  <data name="Sync.NoSecrets" xml:space="preserve"><value>The keys of the paired devices can't be read now: the password store of the system is locked or not running</value></data>
+  <data name="Sync.NoNetwork" xml:space="preserve"><value>This computer is not in a local network now, or its ports are taken</value></data>
+  <data name="Sync.Unexpected" xml:space="preserve"><value>The sync stopped because of an error. Files that had arrived stay.</value></data>
+  <data name="Sync.CameraDenied" xml:space="preserve"><value>Pocket Music may not use the camera. Allow it in the settings of the system or type the code by hand.</value></data>
+  <data name="Sync.CameraFailed" xml:space="preserve"><value>The camera does not work now. Type the code by hand.</value></data>
+  <data name="Sync.NoNetworkYet" xml:space="preserve"><value>This computer is not in a local network now. The code appears as soon as it is.</value></data>
+  <data name="Sync.PlaylistRemoved" xml:space="preserve"><value>Deleted here because it was deleted on the other device</value></data>
+  <data name="Sync.PlaylistBringBack" xml:space="preserve"><value>Bring back</value></data>
+  <data name="Sync.ScanHint" xml:space="preserve"><value>Point the camera at the code on the computer</value></data>
 </root>

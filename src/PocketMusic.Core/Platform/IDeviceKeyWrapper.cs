@@ -33,7 +33,7 @@ public interface IDeviceKeyWrapper
     byte[]? Unwrap(byte[] wrapped);
 
     /// <summary>
-    /// Deletes the phone's key (a debug command and the test of the lost-key path).
+    /// Deletes the phone's key: what it wrapped is lost. The next <see cref="Wrap"/> makes another one.
     /// </summary>
     void Delete();
 }

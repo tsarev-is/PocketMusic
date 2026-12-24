@@ -57,6 +57,9 @@ public sealed class SettingsView : SettingsPageView
         appearance = new SettingsRow(Strings.SettingsAppearance, Strings.SettingsOpen, () =>
             SheetHost?.Show(SettingsSheets.Appearance(model), appearance.FocusTarget)) { OpensPage = true, Icon = Icons.Palette };
         var backups = Link(Strings.SettingsBackups, new SettingsBackupsRef(), Icons.Restore);
+        var sync = Link(HostFeatures.Current.IsPhone ? Strings.Sync_WithComputer : Strings.Sync_WithPhone, new Sync.DeviceSyncRef(), Icons.SwapHoriz);
+        sync.Name = "DeviceSyncLink";
+        sync.Description = Strings.Sync_Hint;
         var setup = Link(Strings.Setup_Title, new QuickSetupRef(), Icons.CheckCircle);
         setup.Name = "QuickSetupLink";
         setup.Description = Strings.Setup_LinkHint;
@@ -67,7 +70,7 @@ public sealed class SettingsView : SettingsPageView
         Content = SettingsLayout.CardPage(Strings.SettingsTitle,
             new StorageSummary(model, () => model.Navigate(new SettingsStorageRef())),
             new SettingsCard(wifi, autoplay), new SettingsCard(sound, sources, recommendations),
-            new SettingsCard(appearance, backups, setup, more));
+            new SettingsCard(appearance, sync, backups, setup, more));
 
         void Render()
         {

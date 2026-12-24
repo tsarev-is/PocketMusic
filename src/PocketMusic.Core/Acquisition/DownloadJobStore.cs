@@ -5,6 +5,7 @@ using PocketMusic.Core.DataSafety.Publishing;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Sync;
 
 namespace PocketMusic.Core.Acquisition;
 
@@ -1131,7 +1132,8 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
         c.Execute("UPDATE playlist_item SET pos=-pos WHERE playlist_id=@list AND pos<0", ("@list", list));
         c.Execute("INSERT INTO playlist_item(playlist_id,pos,track_id,added_at) VALUES(@list,@pos,@track,@now)",
             ("@list", list), ("@pos", position), ("@track", track), ("@now", Now));
-        c.Execute("UPDATE playlist SET modified_at=@now WHERE id=@list", ("@list", list), ("@now", Now));
+        // It arrives long after the owner asked for it, so it is no later word than what they made of the list on another device meanwhile.
+        SyncChanges.KeepPlaylistTime(c, list, () => c.Execute("UPDATE playlist SET modified_at=@now WHERE id=@list", ("@list", list), ("@now", Now)));
     }
 
     private static DownloadJob Normalize(DownloadJob job)

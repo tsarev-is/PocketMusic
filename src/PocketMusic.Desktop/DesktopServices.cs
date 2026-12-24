@@ -133,6 +133,9 @@ internal static class DesktopServices
         services.AddSingleton<IArtworkPalette>(sp => sp.GetRequiredService<SkiaArtworkPalette>());
         services.AddSingleton(sp => new SharedImageFiles(Path.Combine(app.Cache, "shared"), sp.GetRequiredService<TimeProvider>()));
 
+        // The sync with a phone.
+        services.AddSingleton<Core.Sync.ISyncKeeper>(new Core.Sync.PlainSyncKeeper(Environment.MachineName));
+
         // The secrets.
         services.AddSingleton<IDeviceKeyWrapper>(sp => new DesktopKeyWrapper(
             OperatingSystem.IsLinux() ? new SecretService("PocketMusic data key", sp.GetRequiredService<ILogger<SecretService>>()) : new NoKeyring(),

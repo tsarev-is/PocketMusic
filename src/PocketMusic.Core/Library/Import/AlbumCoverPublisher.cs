@@ -94,6 +94,11 @@ public sealed class AlbumCoverPublisher
     }
 
     /// <summary>
+    /// The folder of the app with covers that lie beside no music.
+    /// </summary>
+    internal string AssetFolder => _coverDirectory;
+
+    /// <summary>
     /// The image the archive means as its cover: a name <c>cover</c>, <c>folder</c> or <c>front</c> (any case), otherwise the largest.
     /// </summary>
     /// <param name="candidates">

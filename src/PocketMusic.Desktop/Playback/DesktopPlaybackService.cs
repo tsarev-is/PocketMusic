@@ -197,6 +197,8 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
         sources.Network.Changed += OnNetworkChanged;
         sources.NetworkTracks.Changed += OnNetworkTracks;
         sources.Consents.Podcasts.Changed += OnPodcastConsent;
+        sources.Consents.VideoPodcasts.Changed += OnVideoConsent;
+        sources.Podcasts.Removed += OnPodcastRemoved;
         sources.Consents.InternetRadio.Changed += OnRadioConsent;
         sources.EpisodeDownloads.Changed += OnEpisodeDownloads;
         sources.Stations.Changed += OnStations;
@@ -378,12 +380,11 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
         var episodes = await _sources.Podcasts.EpisodesAsync(_lifetime.Token).ConfigureAwait(false);
         await Do(engine =>
         {
-            var allowed = _sources.Consents.Podcasts.Enabled;
-            if (!turn.IsCurrent || episodes.FirstOrDefault(episode => episode.Id == id) is not { } selected || !allowed && !selected.Downloaded)
+            if (!turn.IsCurrent || episodes.FirstOrDefault(episode => episode.Id == id) is not { } selected || !MayPlay(selected))
                 return;
             _fader.Drop();
             engine.StartEpisode(selected, EpisodeQueue.For(episodes, segment, selected.PodcastId)
-                .SkipWhile(episode => episode.Id != id).Skip(1).Where(episode => allowed || episode.Downloaded));
+                .SkipWhile(episode => episode.Id != id).Skip(1).Where(MayPlay));
         }).ConfigureAwait(false);
     }
 
@@ -448,6 +449,8 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
         _sources.Network.Changed -= OnNetworkChanged;
         _sources.NetworkTracks.Changed -= OnNetworkTracks;
         _sources.Consents.Podcasts.Changed -= OnPodcastConsent;
+        _sources.Consents.VideoPodcasts.Changed -= OnVideoConsent;
+        _sources.Podcasts.Removed -= OnPodcastRemoved;
         _sources.Consents.InternetRadio.Changed -= OnRadioConsent;
         _sources.EpisodeDownloads.Changed -= OnEpisodeDownloads;
         _sources.Stations.Changed -= OnStations;
@@ -504,7 +507,7 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
                 _restored = true;
                 _engine.Restore(snapshot);
                 // What played when the app was closed comes back paused; its stream is not opened by itself.
-                if (episode is not null && (_sources.Consents.Podcasts.Enabled || episode.Downloaded))
+                if (episode is not null && MayPlay(episode))
                     _engine.StartEpisode(episode, restore: true);
                 else if (station is not null)
                     _engine.RestoreRadio(station, _favorites);
@@ -704,8 +707,20 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
     private void OnPodcastConsent(object? sender, EventArgs args)
     {
         if (!_sources.Consents.Podcasts.Enabled)
-            Post(_engine.RevokePodcasts);
+            Post(() => _engine.RevokePodcasts());
     }
+
+    // YouTube switched off: a video that plays from the network stops, the episodes of the feeds go on.
+    private void OnVideoConsent(object? sender, EventArgs args)
+    {
+        if (!_sources.Consents.VideoPodcasts.Enabled)
+            Post(() => _engine.RevokePodcasts(videosOnly: true));
+    }
+
+    private void OnPodcastRemoved(long show) => Post(() => _engine.PodcastRemoved(show));
+
+    private bool MayPlay(Episode episode) =>
+        episode.Downloaded || (episode.Video is null ? _sources.Consents.Podcasts : _sources.Consents.VideoPodcasts).Enabled;
 
     private void OnRadioConsent(object? sender, EventArgs args)
     {

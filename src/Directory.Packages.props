@@ -13,6 +13,8 @@
         <PackageVersion Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
         <PackageVersion Include="Xamarin.AndroidX.Lifecycle.ViewModelSavedState" Version="2.11.0.1" />
         <PackageVersion Include="Xamarin.AndroidX.Lifecycle.LiveData.Core" Version="2.11.0.1" />
+        <!-- The QR code of the sync, drawn and read; no dependencies of its own. -->
+        <PackageVersion Include="ZXing.Net" Version="0.16.11" />
         <PackageVersion Include="SkiaSharp" Version="3.119.4" />
         <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
         <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />

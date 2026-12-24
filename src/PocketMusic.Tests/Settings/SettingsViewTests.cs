@@ -230,7 +230,7 @@ public sealed class SettingsViewTests
         var root = (SettingsView)shell.Shell.SelectedTab.Stack.Top.View!;
         Assert.That(Visible<SettingsRow>(root).Select(row => row.Label), Is.EqualTo(new[]
         {
-            "Только по Wi-Fi", "Автопродолжение", "Звук", "Источники", "Оформление", "Резервные копии", "Быстрая настройка", "Дополнительно",
+            "Только по Wi-Fi", "Автопродолжение", "Звук", "Источники", "Оформление", "Синхронизация с компьютером", "Резервные копии", "Быстрая настройка", "Дополнительно",
         }));
         Assert.That(VisibleText(root).Select(label => label.Text), Does.Not.Contain("Приватность").And.Not.Contain("Лицензии"));
         Assert.That(shell.Shell.SelectedTab.Id, Is.EqualTo(TabId.Home));

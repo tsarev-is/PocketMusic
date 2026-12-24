@@ -4,6 +4,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Sync;
 
 namespace PocketMusic.Core.DataSafety.Publishing;
 
@@ -100,6 +101,8 @@ public sealed partial class FileSwapService
                 var now = Now();
                 // The library forgets the former file: what is at its path now, if anything, is read as a file of its own.
                 var former = c.Scalar<long?>("SELECT file_id FROM track_file WHERE track_id=@track AND is_primary=1", ("@track", row.TrackId));
+                if (former is { } corrected)
+                    SyncChanges.Carry(c, SyncChanges.Tags, corrected, row.Expected.FileId);
                 c.Execute("""
                     DELETE FROM track_file WHERE track_id=@track AND file_id=@former;
                     DELETE FROM file WHERE id=@former AND NOT EXISTS (SELECT 1 FROM track_file WHERE file_id=@former);

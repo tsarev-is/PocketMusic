@@ -127,6 +127,8 @@ public sealed partial class PlaylistService(LibraryDbWriter writer, TimeProvider
             var rows = Items(c, id);
             var item = rows.FirstOrDefault(select);
             if (item == null) return;
+            // Dropped where it was, it is no change: a sync would take it for a later word than one made on the other device.
+            if (rows.IndexOf(item) == Math.Clamp(position, 0, rows.Count - 1)) return;
             rows.Remove(item);
             rows.Insert(Math.Clamp(position, 0, rows.Count), item);
             Rewrite(c, id, rows);
@@ -184,8 +186,13 @@ public sealed partial class PlaylistService(LibraryDbWriter writer, TimeProvider
     public async Task EditAsync(long id, string name, string? description, string? cover)
     {
         name = Clean(name);
+        // The editor gives an empty text where there is no description.
+        description = string.IsNullOrWhiteSpace(description) ? null : description;
+        // A picture alone does not make the playlist a later one: its list and its names are what they were.
         await writer.ExecuteAsync(c => c.Execute("""
-            UPDATE playlist SET name=@name,name_norm=@norm,description=@description,cover_path=@cover,modified_at=@now WHERE id=@id
+            UPDATE playlist SET cover_path=@cover WHERE id=@id AND cover_path IS NOT @cover;
+            UPDATE playlist SET name=@name,name_norm=@norm,description=@description,modified_at=@now WHERE id=@id
+                AND (name IS NOT @name OR nullif(description, '') IS NOT @description)
             """, ("@id", id), ("@name", name), ("@norm", NameNormalizer.Normalize(name)), ("@description", description),
             ("@cover", cover), ("@now", Now)));
         Notify();
@@ -234,14 +241,14 @@ public sealed partial class PlaylistService(LibraryDbWriter writer, TimeProvider
             {
                 var info = c.Query("""
                     SELECT name,name_norm,description,cover_path,created_at,modified_at,kind,source,
-                        history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs,rules_json,folder_id
+                        history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs,rules_json,folder_id,uid
                     FROM playlist WHERE id=@id AND kind IN ('manual','imported','smart')
                     """,
                     r => (Name: r.GetString(0), Norm: r.GetStringOrNull(1), Description: r.GetStringOrNull(2), Cover: r.GetStringOrNull(3),
                         Created: r.GetInt64OrNull(4), Modified: r.GetInt64(5), Kind: r.GetString(6), Source: r.GetStringOrNull(7),
                         ImportId: r.GetInt64OrNull(8), Batch: r.GetStringOrNull(9), Origin: r.GetStringOrNull(10), SourceTitle: r.GetStringOrNull(11),
                         Hash: r.GetStringOrNull(12), OriginLabel: r.GetStringOrNull(13), Excluded: r.GetBoolean(14),
-                        Rules: r.GetStringOrNull(15), Folder: r.GetInt64OrNull(16)), ("@id", id)).Single();
+                        Rules: r.GetStringOrNull(15), Folder: r.GetInt64OrNull(16), Uid: r.GetStringOrNull(17)), ("@id", id)).Single();
                 var tracks = Items(c, id);
                 var pin = PinService.Remove(c, new("playlist", id));
                 original = info.Cover;
@@ -259,14 +266,14 @@ public sealed partial class PlaylistService(LibraryDbWriter writer, TimeProvider
                 {
                     db.Execute("""
                         INSERT INTO playlist(id,name,name_norm,description,cover_path,created_at,modified_at,kind,source,
-                            history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs,rules_json,folder_id)
+                            history_import_id,import_batch,import_origin,source_title,composition_hash,origin_label,exclude_from_recs,rules_json,folder_id,uid)
                         VALUES(@id,@name,@norm,@description,@cover,@created,@modified,@kind,@source,
-                            @import,@batch,@origin,@sourceTitle,@hash,@originLabel,@excluded,@rules,(SELECT id FROM playlist_folder WHERE id=@folder))
+                            @import,@batch,@origin,@sourceTitle,@hash,@originLabel,@excluded,@rules,(SELECT id FROM playlist_folder WHERE id=@folder),@uid)
                         """, ("@id", id), ("@name", info.Name), ("@norm", info.Norm), ("@description", info.Description),
                         ("@cover", info.Cover), ("@created", info.Created), ("@modified", info.Modified), ("@kind", info.Kind), ("@source", info.Source),
                         ("@import", info.ImportId), ("@batch", info.Batch), ("@origin", info.Origin), ("@sourceTitle", info.SourceTitle),
                         ("@hash", info.Hash), ("@originLabel", info.OriginLabel), ("@excluded", info.Excluded),
-                        ("@rules", info.Rules), ("@folder", info.Folder));
+                        ("@rules", info.Rules), ("@folder", info.Folder), ("@uid", info.Uid));
                     if (binding is long transfer)
                         db.Execute("UPDATE transfer_playlist SET playlist_id=@id WHERE id=@binding AND playlist_id IS NULL",
                             ("@id", id), ("@binding", transfer));
@@ -296,13 +303,13 @@ public sealed partial class PlaylistService(LibraryDbWriter writer, TimeProvider
     private static string Clean(string name) => string.IsNullOrWhiteSpace(name)
         ? throw new ArgumentException("A playlist needs a name.", nameof(name)) : name.Trim();
 
-    private static List<PlaylistItem> Items(SqliteConnection c, long id) => c.Query(
+    internal static List<PlaylistItem> Items(SqliteConnection c, long id) => c.Query(
         "SELECT track_id,pos,added_at,artist,title,album,video_id,entry_id,legacy_batch FROM playlist_item WHERE playlist_id=@id ORDER BY pos",
         r => new PlaylistItem(r.GetInt64OrNull(0) ?? 0, r.GetInt32(1), r.GetInt64OrNull(2), r.IsDBNull(0),
             r.GetStringOrNull(3), r.GetStringOrNull(4), r.GetStringOrNull(5), r.GetStringOrNull(6))
         { EntryId = r.GetInt64(7), LegacyBatch = r.GetStringOrNull(8) }, ("@id", id));
 
-    private static void Rewrite(SqliteConnection c, long id, IEnumerable<PlaylistItem> rows)
+    internal static void Rewrite(SqliteConnection c, long id, IEnumerable<PlaylistItem> rows)
     {
         c.Execute("DELETE FROM playlist_item WHERE playlist_id=@id", ("@id", id));
         var index = 0;
@@ -315,7 +322,7 @@ public sealed partial class PlaylistService(LibraryDbWriter writer, TimeProvider
                 ("@batch", row.LegacyBatch));
     }
 
-    private static void SetRemoved(SqliteConnection c, long playlist, PlaylistItem row, bool removed)
+    internal static void SetRemoved(SqliteConnection c, long playlist, PlaylistItem row, bool removed)
     {
         if (removed && row.LegacyBatch is not null)
         {

@@ -93,6 +93,11 @@ run the JavaScript challenges of YouTube in the sandbox of the system WebView. [
 and checks its SHA-256 `cd941752c295975f1d405e07b3ca935d4c3b1b7e63c8f1cea1e64375facf31a9`. Its dependencies (AndroidX Annotation,
 Concurrent Futures and Core, Guava, JSpecify) are packages the app ships already.
 
+## QR codes
+
+[ZXing.Net 0.16.11](https://www.nuget.org/packages/ZXing.Net/0.16.11) (Apache-2.0) draws the QR code of the sync on the computer and reads it on the
+phone. It has no dependencies of its own and works without a network.
+
 ## Audio analyzer
 
 The native analyzer uses [ebur128 0.1.11](https://crates.io/crates/ebur128/0.1.11) (MIT),

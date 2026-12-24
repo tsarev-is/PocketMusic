@@ -962,13 +962,14 @@ public sealed class FileSwapTests
         leases.Update(track.OldPath);
         await swaps.ReplaceAsync(new(FileSwapKind.Manual, [track.Candidate]));
         Assert.That(File.Exists(track.OldPath), Is.True);
-        leases.Update("other.mp3");
         var scan = new TaskCompletionSource();
         var holding = fixture.Library.ScanGate.RunAsync(async () =>
         {
             await scan.Task;
             return 0;
         }, CancellationToken.None);
+        // The release sets the retirement off at once, so the scan has to be there before.
+        leases.Update("other.mp3");
         var trash = Path.Combine(fixture.Library.CollectionRoot, ".trash");
 
         var retiring = Task.Run(() => swaps.ReconcileAsync());

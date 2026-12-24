@@ -795,6 +795,9 @@
   <data name="Settings.SoulseekPassword" xml:space="preserve"><value>Пароль</value></data>
   <data name="Settings.SoulseekPeersSee" xml:space="preserve"><value>Пиры видят имена папок и файлов.</value></data>
   <data name="Settings.SoulseekSecretUnavailable" xml:space="preserve"><value>Сохранённый пароль сейчас не прочитать: хранилище паролей системы заблокировано или не запущено. Разблокируйте его и нажмите «Повторить»</value></data>
+  <data name="Settings.SoulseekForget" xml:space="preserve"><value>Забыть сохранённый пароль</value></data>
+  <data name="Settings.SoulseekForgetConfirm" xml:space="preserve"><value>Забыть</value></data>
+  <data name="Settings.SoulseekForgetText" xml:space="preserve"><value>Нужно, только если хранилище паролей уже не вернётся. Pocket Music забудет всё, что там хранил: вы заново войдёте, свяжете устройства и один раз введёте пароль резервной копии. Музыка, плейлисты и история останутся.</value></data>
   <data name="Settings.SecretsUnavailable" xml:space="preserve"><value>Сохранённые входы сейчас недоступны: хранилище паролей системы заблокировано или не запущено</value></data>
   <data name="Settings.SoulseekRetry" xml:space="preserve"><value>Повторить</value></data>
   <data name="Settings.SoulseekSave" xml:space="preserve"><value>Сохранить</value></data>
@@ -3133,7 +3136,7 @@
   <data name="LibraryGateTitleAway" xml:space="preserve"><value>Папка с музыкой не подключена</value></data>
   <data name="LibraryGateTextAway" xml:space="preserve"><value>Диска с папкой нет на месте. Подключите его, и библиотека откроется сама, или выберите другую папку. Из библиотеки ничего не удалено.</value></data>
   <data name="FileInAnotherFolder" xml:space="preserve"><value>В другой папке с музыкой</value></data>
-  <data name="SettingsMusicFolderHint" xml:space="preserve"><value>Если выбрать другую папку, песни из этой станут в списках серыми и не будут играть, пока вы снова не выберете эту папку. Файлы не изменятся, лайки, плейлисты и история прослушивания сохранятся.</value></data>
+  <data name="SettingsMusicFolderHint" xml:space="preserve"><value>Если выбрать другую папку, треки из этой станут в списках серыми и не будут играть, пока вы снова не выберете эту папку. Файлы не изменятся, любимое, плейлисты и история прослушивания сохранятся.</value></data>
   <data name="LibraryFolderErrorTitleComputer" xml:space="preserve"><value>Не удалось подготовить папки коллекции.</value></data>
   <data name="Settings.PhoneMusic" xml:space="preserve"><value>Музыка на телефоне</value></data>
   <data name="Settings.FreeSpace" xml:space="preserve"><value>Свободно {0}</value></data>
@@ -3249,7 +3252,7 @@
   <data name="Podcasts.OpenSources" xml:space="preserve"><value>Открыть «Источники»</value></data>
   <data name="Podcasts.OlderVideos" xml:space="preserve"><value>Показать более старые видео</value></data>
   <data name="Podcasts.OlderLoading" xml:space="preserve"><value>Загружаем более старые видео</value></data>
-  <data name="Podcasts.OlderFailed" xml:space="preserve"><value>Не удалось загрузить более старые видео, проверьте сеть</value></data>
+  <data name="Podcasts.OlderFailed" xml:space="preserve"><value>Не удалось показать более старые видео, проверьте сеть</value></data>
   <data name="Podcasts.FindChannel" xml:space="preserve"><value>Найти канал YouTube</value></data>
   <data name="Podcasts.ChannelName" xml:space="preserve"><value>Название канала</value></data>
   <data name="Podcasts.Channels" xml:space="preserve"><value>Каналы YouTube</value></data>
@@ -3278,4 +3281,73 @@
   <data name="Downloads.ChannelAsPodcast" xml:space="preserve"><value>Слушать канал как подкаст</value></data>
   <data name="Podcasts.ImportNeedsYouTube" xml:space="preserve"><value>Не добавлены, потому что YouTube выключен: {0}</value></data>
   <data name="Podcasts.ImportNotFound" xml:space="preserve"><value>Не удалось добавить каналы: {0}</value></data>
+  <data name="Sync.Title" xml:space="preserve"><value>Синхронизация</value></data>
+  <data name="Sync.WithComputer" xml:space="preserve"><value>Синхронизация с компьютером</value></data>
+  <data name="Sync.WithPhone" xml:space="preserve"><value>Синхронизация с телефоном</value></data>
+  <data name="Sync.Hint" xml:space="preserve"><value>Музыка, отметки и плейлисты по вашей сети</value></data>
+  <data name="Sync.PhoneIntro" xml:space="preserve"><value>На компьютере откройте «Настройки», «Синхронизация с телефоном» и наведите камеру на код. Оба устройства должны быть в одной сети.</value></data>
+  <data name="Sync.ComputerIntro" xml:space="preserve"><value>На телефоне откройте «Настройки», «Синхронизация с компьютером» и наведите камеру на этот код. Оба устройства должны быть в одной сети.</value></data>
+  <data name="Sync.ComputerKnown" xml:space="preserve"><value>Знакомому телефону код не нужен: нажмите на нём кнопку синхронизации, пока открыта эта страница.</value></data>
+  <data name="Sync.FirstAdds" xml:space="preserve"><value>Первая синхронизация только добавляет: ни на одном устройстве ничего не удаляется. История прослушиваний не передаётся.</value></data>
+  <data name="Sync.CodeName" xml:space="preserve"><value>Код для телефона</value></data>
+  <data name="Sync.TypedLabel" xml:space="preserve"><value>Без камеры введите на телефоне:</value></data>
+  <data name="Sync.Opening" xml:space="preserve"><value>Подготовка кода</value></data>
+  <data name="Sync.Scan" xml:space="preserve"><value>Сканировать код</value></data>
+  <data name="Sync.Type" xml:space="preserve"><value>Ввести код</value></data>
+  <data name="Sync.TypeHint" xml:space="preserve"><value>Буквы и цифры показаны под картинкой на компьютере</value></data>
+  <data name="Sync.Connect" xml:space="preserve"><value>Подключиться</value></data>
+  <data name="Sync.SyncNow" xml:space="preserve"><value>Синхронизировать с {0}</value></data>
+  <data name="Sync.Last" xml:space="preserve"><value>Последняя синхронизация: {0}</value></data>
+  <data name="Sync.NeverSynced" xml:space="preserve"><value>Ещё не синхронизировалось</value></data>
+  <data name="Sync.Devices" xml:space="preserve"><value>Знакомые устройства</value></data>
+  <data name="Sync.Looking" xml:space="preserve"><value>Поиск: {0}</value></data>
+  <data name="Sync.LookingHint" xml:space="preserve"><value>Откройте на компьютере «Настройки», «Синхронизация с телефоном» и не закрывайте страницу.</value></data>
+  <data name="Sync.Connecting" xml:space="preserve"><value>Подключение</value></data>
+  <data name="Sync.Comparing" xml:space="preserve"><value>Сравнение библиотек</value></data>
+  <data name="Sync.Copying" xml:space="preserve"><value>Копирование файлов</value></data>
+  <data name="Sync.Applying" xml:space="preserve"><value>Обновление библиотеки</value></data>
+  <data name="Sync.Cancel" xml:space="preserve"><value>Отменить</value></data>
+  <data name="Sync.QuestionTitle" xml:space="preserve"><value>Удалено на другом устройстве</value></data>
+  <data name="Sync.QuestionTrash" xml:space="preserve"><value>Удалить и здесь</value></data>
+  <data name="Sync.QuestionKeep" xml:space="preserve"><value>Оставить</value></data>
+  <data name="Sync.QuestionTracks" xml:space="preserve"><value>Треки, которые уйдут в корзину здесь ({0}): {1}</value></data>
+  <data name="Sync.QuestionPlaylists" xml:space="preserve"><value>Плейлисты, которые будут удалены здесь ({0}): {1}</value></data>
+  <data name="Sync.QuestionMore" xml:space="preserve"><value>{0} и ещё {1}</value></data>
+  <data name="Sync.QuestionHint" xml:space="preserve"><value>Потом их можно вернуть. Если оставить, они вернутся и на другое устройство.</value></data>
+  <data name="Sync.QuestionThere" xml:space="preserve"><value>Ответьте на вопрос на другом устройстве</value></data>
+  <data name="Sync.QuestionCancel" xml:space="preserve"><value>Отменить синхронизацию</value></data>
+  <data name="Sync.Done" xml:space="preserve"><value>Синхронизировано с {0}</value></data>
+  <data name="Sync.NothingChanged" xml:space="preserve"><value>На этом устройстве менять ничего не пришлось</value></data>
+  <data name="Sync.Added" xml:space="preserve"><value>Добавлено треков: {0}</value></data>
+  <data name="Sync.Changed" xml:space="preserve"><value>Внесено изменений: {0}</value></data>
+  <data name="Sync.Trashed" xml:space="preserve"><value>Перемещено в корзину: {0}</value></data>
+  <data name="Sync.Failed" xml:space="preserve"><value>Не удалось: {0}. Следующая синхронизация попробует ещё раз.</value></data>
+  <data name="Sync.NoSpace" xml:space="preserve"><value>На этом устройстве не хватает свободного места</value></data>
+  <data name="Sync.Ok" xml:space="preserve"><value>Готово</value></data>
+  <data name="Sync.Again" xml:space="preserve"><value>Повторить</value></data>
+  <data name="Sync.Forget" xml:space="preserve"><value>Забыть это устройство</value></data>
+  <data name="Sync.ForgetTitle" xml:space="preserve"><value>Забыть {0}?</value></data>
+  <data name="Sync.ForgetText" xml:space="preserve"><value>Снова синхронизироваться с ним можно будет только по новому коду. Всё скопированное останется. На другом устройстве забудьте это тоже.</value></data>
+  <data name="Sync.ForgetConfirm" xml:space="preserve"><value>Забыть</value></data>
+  <data name="Sync.ForgetFailed" xml:space="preserve"><value>Забыть устройство не удалось: хранилище паролей системы заблокировано или не запущено</value></data>
+  <data name="Sync.Cancelled" xml:space="preserve"><value>Синхронизация отменена. Полученные файлы останутся, следующая синхронизация продолжит с этого места.</value></data>
+  <data name="Sync.CancelledThere" xml:space="preserve"><value>Синхронизацию отменили на другом устройстве. Полученные файлы останутся.</value></data>
+  <data name="Sync.NotFound" xml:space="preserve"><value>Компьютер не найден. Проверьте, что на нём открыта «Синхронизация с телефоном» и что оба устройства в одной сети. Если у него новый адрес, сканируйте код ещё раз. Мешать может и брандмауэр компьютера.</value></data>
+  <data name="Sync.Lost" xml:space="preserve"><value>Соединение прервалось. Полученные файлы останутся, следующая синхронизация продолжит с этого места.</value></data>
+  <data name="Sync.BadCode" xml:space="preserve"><value>Это не код Pocket Music или в нём ошибка</value></data>
+  <data name="Sync.CodeRefused" xml:space="preserve"><value>Код больше не действует. Возьмите тот, который компьютер показывает сейчас.</value></data>
+  <data name="Sync.NotPaired" xml:space="preserve"><value>Устройства больше не знакомы. Сканируйте код ещё раз.</value></data>
+  <data name="Sync.Busy" xml:space="preserve"><value>Компьютер синхронизируется с другим устройством. Повторите, когда он закончит.</value></data>
+  <data name="Sync.Version" xml:space="preserve"><value>Версии Pocket Music на устройствах не подходят друг к другу. Обновите обе.</value></data>
+  <data name="Sync.NoFolder" xml:space="preserve"><value>Папка с музыкой недоступна, поэтому ничего не изменено. Подключите её или выберите заново и повторите.</value></data>
+  <data name="Sync.NoFolderThere" xml:space="preserve"><value>Папка с музыкой на другом устройстве недоступна, поэтому ничего не изменено. Подключите её там и повторите.</value></data>
+  <data name="Sync.NoSecrets" xml:space="preserve"><value>Ключи знакомых устройств сейчас не прочитать: хранилище паролей системы заблокировано или не запущено</value></data>
+  <data name="Sync.NoNetwork" xml:space="preserve"><value>Компьютер сейчас не в локальной сети, или его порты заняты</value></data>
+  <data name="Sync.Unexpected" xml:space="preserve"><value>Синхронизация остановилась из-за ошибки. Полученные файлы останутся.</value></data>
+  <data name="Sync.CameraDenied" xml:space="preserve"><value>У Pocket Music нет доступа к камере. Разрешите его в настройках системы или введите код вручную.</value></data>
+  <data name="Sync.CameraFailed" xml:space="preserve"><value>Камера сейчас не работает. Введите код вручную.</value></data>
+  <data name="Sync.NoNetworkYet" xml:space="preserve"><value>Компьютер сейчас не в локальной сети. Код появится, как только он подключится.</value></data>
+  <data name="Sync.PlaylistRemoved" xml:space="preserve"><value>Удалён здесь, потому что удалён на другом устройстве</value></data>
+  <data name="Sync.PlaylistBringBack" xml:space="preserve"><value>Вернуть</value></data>
+  <data name="Sync.ScanHint" xml:space="preserve"><value>Наведите камеру на код на компьютере</value></data>
 </root>

@@ -70,7 +70,8 @@
 - Internet radio and podcasts
 - Share a track with a short link that opens it in Pocket Music
 - Daily backups, with the private part encrypted by your password
-- A journal of everything the app sent to the network
+- A journal of everything the app sent to the internet
+- Sync with the desktop client in your own network, started by hand
 
 ## Download and install
 
@@ -151,6 +152,8 @@ dotnet publish PocketMusic.Desktop -c Release -r linux-x64 --self-contained   # 
 Without `--music-folder` the app asks for the folder. It keeps its data in `~/.local/share/pocket-music`, `~/.config/pocket-music` and `~/.cache/pocket-music` (`XDG_*` variables are respected), on Windows in `%LOCALAPPDATA%\PocketMusic`.
 
 The folder can be changed in the settings. The songs of the former folder then turn grey in the lists and do not play until you choose it again; the app does not touch the files. If the disk with the folder is not connected, the library waits for it.
+
+To bring the library of the phone over, open “Settings”, “Sync with a phone” on the computer and “Settings”, “Sync with a computer” on the phone, and scan the code once. Both devices must be in the same network; the computer listens on port 47816 (or one of the next two) only while that page is open or a sync runs, so a firewall has to let it in.
 
 | Keys | Action |
 | --- | --- |

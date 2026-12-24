@@ -209,6 +209,30 @@ public sealed class DesktopSafetyTests
     }
 
     [Test]
+    public void AKeyringThatIsGone_CanBeGivenUp()
+    {
+        var path = Path.Combine(_folder, "secrets.bin");
+        foreach (var failure in new Exception[] { new NoKeyPlaceException(), new CryptographicException("locked") })
+        {
+            var keyring = new Keyring();
+            SecretStore Open() => new(path, new DesktopKeyWrapper(keyring, new KeyFile(Path.Combine(_folder, "key")), new FakeTimeProvider()),
+                NullLogger<SecretStore>.Instance);
+            Open().Save("password");
+            keyring.Failure = failure;
+            var store = Open();
+            Assert.That(store.IsUnavailable, Is.True);
+
+            store.ForgetAll();
+
+            Assert.That(store.IsUnavailable, Is.False);
+            var reference = store.Save("another");
+            Assert.That(Open().Read(reference), Is.EqualTo("another"), "after a restart, still without the keyring");
+            Open().ForgetAll();
+            File.Delete(Path.Combine(_folder, "key"));
+        }
+    }
+
+    [Test]
     public void AKeyringThatIsAway_IsNotAskedForEveryLineOfTheLog()
     {
         var keyring = new Keyring();

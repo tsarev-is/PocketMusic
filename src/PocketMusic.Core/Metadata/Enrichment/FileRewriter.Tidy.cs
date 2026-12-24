@@ -664,6 +664,9 @@ public sealed partial class FileRewriter
             c.Execute("UPDATE file_swap SET new_sha256 = @now WHERE new_file_id = @f AND new_sha256 = @was AND displaced = 1", ("@now", now), ("@f", job.FileId), ("@was", was));
             c.Execute("UPDATE displaced_file SET new_sha256 = @now WHERE new_file_id = @f AND new_sha256 = @was", ("@now", now), ("@f", job.FileId), ("@was", was));
             c.Execute("UPDATE owner_edit SET edit_source = @now WHERE file_id = @f AND edit_source = @was", ("@now", now), ("@f", job.FileId), ("@was", was));
+            // The other device knows the recording, whatever tags or cover the app gives it here.
+            c.Execute("UPDATE sync_pair SET file = @now WHERE file = @was AND uid IN (SELECT t.uid FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = @f)",
+                ("@now", now), ("@f", job.FileId), ("@was", was));
             c.Execute(
                 """
                 UPDATE album_change_member SET new_sha = @now WHERE file_id = @f AND new_sha = @was

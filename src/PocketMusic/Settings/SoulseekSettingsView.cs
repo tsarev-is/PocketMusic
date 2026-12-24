@@ -58,6 +58,12 @@ public sealed class SoulseekSettingsViewModel(SoulseekSession session, DownloadC
         await downloads.RefreshSoulseekJobsAsync();
     });
 
+    internal Task ForgetAsync() => ApplyAsync(async () =>
+    {
+        await session.ForgetAsync();
+        await downloads.RefreshSoulseekJobsAsync();
+    });
+
     internal Task EnableAsync() => ApplyAsync(() => downloads.SetSoulseekAsync(!session.Preferences.Enabled));
 
     internal Task ShareAsync(bool enabled, bool confirmed = false) => ApplyAsync(() => session.SetShareAsync(enabled, confirmed));
@@ -221,13 +227,15 @@ public sealed class SoulseekSettingsView : UserControl
         var status = SettingsLayout.Text("");
         var form = new SoulseekSignInForm(model, takesFocus: true);
         var signOut = new SettingsRow(Strings.Settings_SoulseekSignOut, activate: () => _ = model.SignOutAsync());
+        // The other way out when the password store of the system is gone for good.
+        var forget = new SettingsRow(Strings.Settings_SoulseekForget, activate: ConfirmForget) { Name = "SoulseekForget" };
         var enabled = SettingsLayout.Toggle("Soulseek", () => _ = model.EnableAsync());
         var share = ShareRow(model);
         var sharing = SettingsLayout.Text("", "Subhead");
         var slots = new SettingsRow(SlotsLabel, activate: () => ShowLimits(slots: true));
         var speed = new SettingsRow(SpeedLabel, activate: () => ShowLimits(slots: false));
         status.Margin = sharing.Margin = new Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 12);
-        List<Control> cards = [new SettingsCard(enabled, status, signOut), form, new SettingsCard(share, sharing, slots, speed)];
+        List<Control> cards = [new SettingsCard(enabled, status, signOut, forget), form, new SettingsCard(share, sharing, slots, speed)];
         SettingsRow? marks = null;
         if (model.Marks is not null)
             cards.Add(new SettingsCard(marks = new SettingsRow(UpgradeTexts.Marks, Strings.SettingsOpen, model.OpenMarks)
@@ -286,11 +294,28 @@ public sealed class SoulseekSettingsView : UserControl
                 SoulseekAccountStatus.Idle => Strings.Settings_SoulseekIdle,
                 _ => Strings.Settings_SoulseekSignedOut,
             };
-            signOut.IsVisible = preferences.Enabled && session.SignedIn;
+            var unreadable = session.Status == SoulseekAccountStatus.SecretUnavailable;
+            signOut.IsVisible = preferences.Enabled && session.SignedIn && !unreadable;
+            forget.IsVisible = preferences.Enabled && unreadable;
+            forget.IsEnabled = !model.Busy;
             enabled.IsEnabled = signOut.IsEnabled = !model.Busy;
             slots.IsEnabled = speed.IsEnabled = preferences.Enabled && session.SignedIn && !model.Busy;
             if (marks is not null && model.Marks is { Ready.IsCompletedSuccessfully: true } shown)
                 marks.Value = UpgradeTexts.MarksValue(shown.Enabled, shown.StoppedForYield);
+        }
+
+        void ConfirmForget()
+        {
+            if (this.FindAncestorOfType<SheetHost>() is not { } host)
+                return;
+            var confirm = SettingsLayout.Button(Strings.Settings_SoulseekForgetConfirm, () =>
+            {
+                host.TryCloseTop();
+                _ = model.ForgetAsync();
+            }, "primary");
+            confirm.Name = "SoulseekForgetConfirm";
+            host.Show(new BottomSheet(SettingsLayout.Heading(Strings.Settings_SoulseekForget), SettingsLayout.Text(Strings.Settings_SoulseekForgetText),
+                SettingsLayout.Answers(confirm, SettingsLayout.Button(Strings.Settings_SoulseekNotNow, () => host.TryCloseTop(), "secondary"))));
         }
 
         void ShowLimits(bool slots)

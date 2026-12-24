@@ -718,8 +718,10 @@ public sealed class Publisher
             new FileFacts(job.TargetPath, stamp.Size, stamp.MtimeMs, sniff),
             tags,
             job.PartSha256 ?? job.SourceSha256,
-            new Provenance(job.ProvenanceSource, job.ProvenanceSourceId, job.ProvenanceUrl))
+            new Provenance(job.ProvenanceSource, job.ProvenanceSourceId, job.ProvenanceUrl),
+            ReplacesFileId: job.IntoFileId)
         {
+            IsOwnTrack = job.IsOwnTrack,
             ReleaseSourceKey = job.Hints?.ReleaseKeyFor(tags),
         };
         var cover = job.Hints?.Cover;

@@ -232,7 +232,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ("@f", fileId), ("@s", request.Provenance.SourceName), ("@sid", request.Provenance.SourceId),
                 ("@url", request.Provenance.Url), ("@now", now));
             Metadata.Enrichment.EnrichmentStore.Mark(c, fileId, request.Provenance.Source, now);
-            var (trackId, kind) = Attach(c, fileId, descriptor, tags, tagFacts, now, request.VanishedFileIds, request.ReleaseSourceKey);
+            var (trackId, kind) = Attach(c, fileId, descriptor, tags, tagFacts, now, request.VanishedFileIds, request.ReleaseSourceKey, request.IsOwnTrack);
             return new IndexOutcome(fileId, trackId, kind) { Displaced = displaced };
         }
 
@@ -639,6 +639,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 c.Execute(
                     "UPDATE feedback SET created_at_utc = min(created_at_utc, @created) WHERE id = @id",
                     ("@created", reaction.CreatedAtUtc), ("@id", targetFbId));
+                Sync.SyncChanges.Carry(c, Sync.SyncChanges.Feedback, $"release_group:{reaction.Kind}:{fromGroupId}", $"release_group:{reaction.Kind}:{toGroupId}");
                 c.Execute("DELETE FROM feedback WHERE id = @id", ("@id", reaction.Id));
             }
             else
@@ -846,7 +847,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE artist_id = artist.id)
                 AND NOT EXISTS (SELECT 1 FROM release_group WHERE artist_id = artist.id)
                 {(JointCredits.Available(c) ? "AND NOT EXISTS (SELECT 1 FROM recording_artist WHERE credit_id = artist.id) AND NOT EXISTS (SELECT 1 FROM credit_part WHERE artist_id = artist.id)" : "")}
-                {Kept("artist")}
+                {Kept("artist")}{(Sync.SyncChanges.IsNoted(c) ? " AND NOT EXISTS (SELECT 1 FROM sync_change WHERE kind = 'feedback' AND gone = 1 AND key = 'artist:never:' || artist.id)" : "")}
                 {(ArtistMerge.Joins(c) ? "AND NOT EXISTS (SELECT 1 FROM artist_name WHERE artist_id = artist.id AND (joined_at IS NOT NULL OR separated_at IS NOT NULL))" : "")}
             """);
 
@@ -923,9 +924,9 @@ public sealed class LibraryIndexer : ILibraryIndexer
     }
 
     private static (long TrackId, IndexOutcomeKind Kind) Attach(
-        SqliteConnection c, long fileId, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long now, IReadOnlyCollection<long>? vanished, string? sourceKey)
+        SqliteConnection c, long fileId, TrackDescriptor descriptor, TagSnapshot tags, TagFacts facts, long now, IReadOnlyCollection<long>? vanished, string? sourceKey, bool own = false)
     {
-        if (sourceKey?.StartsWith("track:", StringComparison.Ordinal) is not true && facts.IsCandidate &&
+        if (!own && sourceKey?.StartsWith("track:", StringComparison.Ordinal) is not true && facts.IsCandidate &&
             FindTrackByFacts(c, descriptor, tags, facts, fileId, vanished) is { } copyOf)
         {
             // Another copy of a track of the rule, wherever the rule has put it: the album is not looked up by the file's own tags.
@@ -943,7 +944,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
         var releaseId = FindOrCreateRelease(c, descriptor, tags, now, sourceKey, downloadAlbum: sibling);
         if (releaseId is { } release)
             origin?.Save(c, release);
-        var trackId = FindTrack(c, releaseId, descriptor, tags, fileId, vanished);
+        var trackId = own ? null : FindTrack(c, releaseId, descriptor, tags, fileId, vanished);
         IndexOutcomeKind kind;
         if (trackId is { } existing)
         {
