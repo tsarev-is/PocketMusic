@@ -5,8 +5,11 @@ using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Library.Ui;
 using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Recommendations.Control;
+using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Signals;
+using PocketMusic.Core.Settings;
 using PocketMusic.Core.Sync;
 using PocketMusic.Tests.DataSafety;
 using PocketMusic.Tests.Library;
@@ -127,6 +130,10 @@ internal sealed class SyncSide : IAsyncDisposable
         Covers = new(library.Writer, Files, library.Thumbnails, library.Events, library.Log.For<AlbumCoverPublisher>(), tags: library.Tags);
         Synced = new(library.Writer, _queue, library.Commands, Tags, Reactions, Favorites, Playlists, Covers, Files, library.Storage, Safety.Directories, library.Events, Time,
             library.Log.For<SyncLibrary>());
+        Editions = new(library.Writer, Time);
+        Podcasts = new(library.Writer, Time, Path.Combine(library.Root, "podcasts"));
+        Settings = new(library.Writer, Time, library.Log.For<SettingsStore>());
+        Moments = new(library.Writer, Editions, Settings, Podcasts, Playing, Time, library.Log.For<SyncMoments>());
         Device = Create();
     }
 
@@ -154,6 +161,16 @@ internal sealed class SyncSide : IAsyncDisposable
 
     public SyncLibrary Synced { get; }
 
+    public FakePlaying Playing { get; } = new();
+
+    public EditionStore Editions { get; }
+
+    public PodcastStore Podcasts { get; }
+
+    public SettingsStore Settings { get; }
+
+    public SyncMoments Moments { get; }
+
     public DeviceSync Device { get; private set; }
 
     /// <summary>
@@ -176,11 +193,6 @@ internal sealed class SyncSide : IAsyncDisposable
     /// </summary>
     public List<SyncStatus> Seen { get; } = [];
 
-    /// <summary>
-    /// The answer to the question about removals; without one the question stands.
-    /// </summary>
-    public SyncDecision? Decision { get; set; } = SyncDecision.Remove;
-
     public static async Task<SyncSide> CreateAsync(string name)
     {
         var side = new SyncSide(name, await TempLibrary.CreateAsync());
@@ -190,7 +202,7 @@ internal sealed class SyncSide : IAsyncDisposable
 
     private DeviceSync Create()
     {
-        var device = new DeviceSync(Synced, Secrets, Safety.Directories, new PlainSyncKeeper(Name), Time, Library.Log.For<DeviceSync>())
+        var device = new DeviceSync(Synced, Moments, new(Settings), Secrets, Safety.Directories, new PlainSyncKeeper(Name), Time, Library.Log.For<DeviceSync>())
         {
             Ports = [0], SearchTime = TimeSpan.FromSeconds(2), Addresses = () => IsOnline ? [IPAddress.Loopback] : [], Wrap = stream => Wrap?.Invoke(stream) ?? stream,
         };
@@ -198,8 +210,6 @@ internal sealed class SyncSide : IAsyncDisposable
         {
             lock (Seen)
                 Seen.Add(device.Status);
-            if (device.Status.Phase == SyncPhase.Question && Decision is { } decision)
-                _ = Task.Run(() => device.Answer(decision));
         };
         return device;
     }

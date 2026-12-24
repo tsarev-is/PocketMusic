@@ -45,4 +45,24 @@ internal static class WideLayout
         ColumnDefinitions = { new ColumnDefinition(1, GridUnitType.Star) { MaxWidth = width } },
         Children = { control },
     };
+
+    /// <summary>
+    /// Keeps the parts of a page of settings on a computer in one column in the middle.
+    /// </summary>
+    /// <param name="control">
+    /// A part of the page as wide as the page.
+    /// </param>
+    /// <param name="around">
+    /// The space left and right that is not of the part itself.
+    /// </param>
+    /// <returns>
+    /// The part.
+    /// </returns>
+    internal static T Center<T>(T control, double around = 0)
+        where T : Control
+    {
+        if (!HostFeatures.Current.IsPhone)
+            control.MaxWidth = ReadingWidth - around - control.Margin.Left - control.Margin.Right;
+        return control;
+    }
 }

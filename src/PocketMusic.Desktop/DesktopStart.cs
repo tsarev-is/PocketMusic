@@ -61,7 +61,7 @@ internal static class DesktopStart
             logger.LogWarning(exception, "Settings could not be loaded at startup.");
         }
 
-        services.GetRequiredService<PlayerInUse>().Attach(services.GetRequiredService<IPlaybackService>());
+        services.GetRequiredService<PlayerInUse>().Attach(services.GetRequiredService<DesktopPlaybackService>());
         services.GetRequiredService<PlaybackSettingsBridge>();
         services.GetRequiredService<EndlessQueue>().Start();
         AppStart.RegisterPages(services);
@@ -113,6 +113,9 @@ internal static class DesktopStart
         _ = Do("the saved sign-ins", () => TellOfSecrets(services));
         await Step("the library", () => services.GetRequiredService<LibraryStartup>().StartAsync()).ConfigureAwait(false);
         _ = Step("the lyrics", () => services.GetRequiredService<LyricsIndexer>().RunAsync());
+        await Do("the remote control of the phones", () => services.GetRequiredService<Core.Sync.RemoteHost>().Start()).ConfigureAwait(false);
+        _ = Step("the music of the paired phones", () => services.GetRequiredService<Core.Sync.RemoteFollow>().RunAsync(token));
+        _ = Step("the paired phones", () => services.GetRequiredService<Core.Sync.DeviceLink>().RunAsync(isComputer: true, token));
         _ = MixesAsync(services, logger, token);
         await Step("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
     }

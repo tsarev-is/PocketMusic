@@ -248,8 +248,28 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<CarModeController>();
         services.AddSingleton<CarModeViewModel>();
         services.AddSingleton<MediaControllerPlaybackService>();
-        services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
-        services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IPlaybackReset>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+        // Everything the app plays goes to the device that was chosen: this one, or a paired computer.
+        services.AddSingleton(sp =>
+        {
+            var handler = new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!);
+            return new PocketMusic.Core.Sync.RemotePlayback(sp.GetRequiredService<MediaControllerPlaybackService>(),
+                () => ActivatorUtilities.CreateInstance<PocketMusic.Core.Sync.RemoteParts>(sp), sp.GetRequiredService<PlaybackChoices>(), action =>
+                {
+                    if (global::Android.OS.Looper.MainLooper!.IsCurrentThread)
+                        action();
+                    else
+                        handler.Post(action);
+                }, sp.GetRequiredService<ILogger<PocketMusic.Core.Sync.RemotePlayback>>());
+        });
+        services.AddSingleton<ComputerRouting>();
+        // The other way round: a paired computer controls the player of this phone.
+        services.AddSingleton<PocketMusic.Core.Playback.IControlledPlayer>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+        services.AddSingleton<PocketMusic.Core.Sync.RemoteHost>();
+        services.AddSingleton<PocketMusic.Core.Sync.RemoteOffers>();
+        services.AddSingleton<PocketMusic.Core.Sync.RemoteFollow>();
+        services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
+        services.AddSingleton<PocketMusic.Core.Playback.IQueueTransfer>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
+        services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IPlaybackReset>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
         services.AddSingleton<AndroidPublishFileSystem>();
         services.AddSingleton<IPublishFileSystem>(sp => sp.GetRequiredService<AndroidPublishFileSystem>());
 #if DEBUG
@@ -331,11 +351,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceScheduler>(sp => sp.GetRequiredService<MaintenanceBatchScheduler>());
         services.AddSingleton<PocketMusic.Android.Downloads.DownloadNotifications>();
         services.AddSingleton<Work.FollowNotifications>();
-        services.AddSingleton<PocketMusic.Core.Playback.IPreviewPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
-        services.AddSingleton<PocketMusic.Core.Playback.IRadioPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+        services.AddSingleton<PocketMusic.Core.Playback.IPreviewPlayback>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
+        services.AddSingleton<PocketMusic.Core.Playback.IRadioPlayback>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
         services.AddSingleton<PodcastJobs>();
         services.AddSingleton<EpisodeStream>();
-        services.AddSingleton<IPodcastPlayback>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
+        services.AddSingleton<IPodcastPlayback>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
         services.AddSingleton<ITrafficMeter, AndroidTrafficMeter>();
         services.AddSingleton<PocketMusic.Core.Upgrades.IUpgradeConditions, AndroidUpgradeConditions>();
         services.AddSingleton<UpgradeJobs>();
@@ -497,6 +517,14 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         await Do("the recommendations", () => RecommendationScheduler.Start(context, services)).ConfigureAwait(false);
         await Do("the mixes", () => EditionScheduler.Start(context, services)).ConfigureAwait(false);
         await Do("the recaps", () => RecapScheduler.EnsureScheduled(context, services)).ConfigureAwait(false);
+        await Do("the paired computer", () =>
+        {
+            DeviceLinkJobs.Schedule(context, services, once: false);
+            _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.DeviceLink>().RunAsync(isComputer: false, CancellationToken.None));
+            services.GetRequiredService<PocketMusic.Core.Sync.RemoteHost>().Start();
+            _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.RemoteFollow>().RunAsync(CancellationToken.None));
+            _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.RemoteOffers>().RunAsync(CancellationToken.None));
+        }).ConfigureAwait(false);
         await Do("the stock of network tracks", () => NetworkStockScheduler.Start(context, services)).ConfigureAwait(false);
         await Do("the checks of the subscriptions", () => StartFollowChecks(services)).ConfigureAwait(false);
         await Do("the jobs that follow the power", () => services.GetRequiredService<PowerJobs>().Start()).ConfigureAwait(false);

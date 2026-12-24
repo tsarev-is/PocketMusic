@@ -71,6 +71,9 @@ public sealed class PlaybackService : PlaybackLibraryService
     private EqualizerEffect _equalizerEffect = null!;
     private EqualizerController _equalizer = null!;
     private PlaybackSessionState _stream = null!;
+    private Core.Sync.RemotePlayback _remote = null!;
+    private RemoteOutputSession _remoteSession = null!;
+    private ComputerRouting _routing = null!;
     private LibraryEvents _library = null!;
     private IStorageAccess _access = null!;
     private IPlaybackSnapshotStore _store = null!;
@@ -239,6 +242,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _consents.Podcasts.Changed += OnPodcastConsent;
         _consents.VideoPodcasts.Changed += OnVideoConsent;
         _podcasts.Removed += OnPodcastRemoved;
+        _podcasts.ProgressTaken += OnProgressTaken;
         _consents.InternetRadio.Changed += OnRadioConsent;
         _radioStations.Changed += OnRadioStations;
         _ = RefreshRadioFavoritesAsync();
@@ -263,9 +267,21 @@ public sealed class PlaybackService : PlaybackLibraryService
         using var sessionActivity = PendingIntent.GetActivity(this, 0, launch, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
         using var sessionBuilder = new MediaLibrarySession.Builder(this, _forwarding[_decks.Deck.LeadIndex], _callbacks);
         _session = sessionBuilder.SetSessionActivity(sessionActivity)!.Build();
+        _stream.Token = _session!.PlatformToken;
         ConfigureNotification();
-        ShowButtons(PlaybackState.Empty);
 
+        // Before the buttons: they show what the chosen device plays.
+        _remote = services.GetRequiredService<Core.Sync.RemotePlayback>();
+        var catalogue = services.GetRequiredService<IPlaybackCatalogue>();
+        _remoteSession = new(this, _remote, catalogue.GetTracks, _adapter.Item, _adapter.OtherItem, _handler, _log);
+        _remote.Changed += OnRemote;
+        _remote.StateChanged += OnRemoteState;
+        _remoteSession.TrackRead += OnRemoteTrack;
+        _routing = services.GetRequiredService<ComputerRouting>();
+        _routing.Transferred += OnTransferred;
+        OnTransferred();
+        ShowButtons(PlaybackState.Empty);
+        OnRemote();
         _tick = new Java.Lang.Runnable(Tick);
         _pauseTimeout = new Java.Lang.Runnable(CheckPauseTimeout);
         _widgetStartCheck = new Java.Lang.Runnable(() => EndWidgetStart(resumed: false));
@@ -339,9 +355,40 @@ public sealed class PlaybackService : PlaybackLibraryService
     private void OnLeadChanged(int lead)
     {
         _adapter.InvalidateLyricsOffset();
-        if (_session is not null)
+        if (_session is not null && _remote.Chosen is null)
             _session.Player = _forwarding[lead];
     }
+
+    // The session controls the device that plays.
+    private void OnRemote()
+    {
+        if (_destroyed || _session is null)
+            return;
+        _remoteSession.Show();
+        IPlayer player = _remote.Chosen is null ? _forwarding[_decks.Deck.LeadIndex] : _remoteSession.Player;
+        if (!player.Equals(_session.Player))
+        {
+            _session.Player = player;
+            _buttons = null;
+            _episodeButtons = false;
+            ShowButtons(Shown);
+        }
+    }
+
+    private void OnRemoteState(object? sender, PlaybackState state)
+    {
+        if (_destroyed || _remote.Chosen is null)
+            return;
+        _remoteSession.Show();
+        ShowButtons(state);
+    }
+
+    private void OnTransferred() => _remoteSession.Player.UpdateController(_routing.ControllerId);
+
+    private void OnRemoteTrack() => ShowButtons(Shown);
+
+    // What the chosen device does: the buttons and the widget are about it.
+    private PlaybackState Shown => _remote.Chosen is null ? _engine.State : _remote.State;
 
     private void OnCrossfadeStarted(CrossfadeStart start)
     {
@@ -412,7 +459,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             Shell.AndroidLanguage.RenameChannel(this, Channel, PlaybackTexts.Channel);
             _buttons = null;
             _episodeButtons = false;
-            ShowButtons(_engine.State);
+            ShowButtons(Shown);
         });
         OnTreeChanged();
     }
@@ -450,7 +497,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _handler.RemoveCallbacks(_widgetStartCheck);
         _handler.PostDelayed(_widgetStartCheck, (long)WidgetStartLimit.TotalMilliseconds);
         // Pausing a station releases its media item. Only an explicit press can reopen it, never system resumption.
-        if (_restored && _engine.State.Radio is { } radio && Lead.MediaItemCount == 0)
+        if (_restored && _remote.Chosen is null && _engine.State.Radio is { } radio && Lead.MediaItemCount == 0)
         {
             _fader.Drop();
             if (radio.Wanted)
@@ -492,7 +539,7 @@ public sealed class PlaybackService : PlaybackLibraryService
             return;
         _handler.RemoveCallbacks(_widgetStartCheck);
         _widgetStart = null;
-        if (resumed || Lead.MediaItemCount > 0)
+        if (resumed || Lead.MediaItemCount > 0 || _remote.Chosen is not null)
             return;
         _log.LogInformation("The widget found nothing to play.");
         StopForeground(StopForegroundFlags.Remove);
@@ -510,6 +557,8 @@ public sealed class PlaybackService : PlaybackLibraryService
     public override void OnTaskRemoved(Intent? rootIntent)
     {
         _log.LogInformation("The app was closed from the recent apps: the music stops.");
+        // A computer plays on: only the phone lets go of it.
+        _remote.Leave();
         _fader.Drop();
         if (_restored)
         {
@@ -542,6 +591,10 @@ public sealed class PlaybackService : PlaybackLibraryService
         _adapter.Crossfader.Started -= OnCrossfadeStarted;
         _adapter.Crossfader.Finished -= OnCrossfadeFinished;
         _adapter.TransitionChanged -= OnTransitionChanged;
+        _remote.Changed -= OnRemote;
+        _remote.StateChanged -= OnRemoteState;
+        _remoteSession.TrackRead -= OnRemoteTrack;
+        _routing.Transferred -= OnTransferred;
         _library.Changed -= OnLibraryChange;
         _library.AnalysisChanged -= OnAnalysisChanged;
         _library.SoundChanged -= OnSoundChanged;
@@ -561,6 +614,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         _consents.Podcasts.Changed -= OnPodcastConsent;
         _consents.VideoPodcasts.Changed -= OnVideoConsent;
         _podcasts.Removed -= OnPodcastRemoved;
+        _podcasts.ProgressTaken -= OnProgressTaken;
         _consents.InternetRadio.Changed -= OnRadioConsent;
         _radioStations.Changed -= OnRadioStations;
         _radioGuard.Close();
@@ -580,11 +634,13 @@ public sealed class PlaybackService : PlaybackLibraryService
             _ = _widget.Updates.UpdateAsync(null);
         }
         _adapter.EndEpisodeRequests();
+        _stream.Token = null;
         _session?.Release();
         foreach (var player in _decks.Players)
             player.Release();
         _fileLeases.Clear();
         _session?.Dispose();
+        _remoteSession.Dispose();
         foreach (var forwarding in _forwarding)
             forwarding.Dispose();
         _commands.Dispose();
@@ -683,6 +739,12 @@ public sealed class PlaybackService : PlaybackLibraryService
                 break;
             case PlaybackSessionCommand.WidgetNext:
             case PlaybackSessionCommand.WidgetPrevious:
+                if (_remote.Chosen is not null)
+                {
+                    await (command == PlaybackSessionCommand.WidgetNext ? _remote.Next() : _remote.Previous()).ConfigureAwait(false);
+                    return true;
+                }
+
                 // WithSnapshot has restored the queue. Acknowledge the skip only after its checkpoint.
                 if (command == PlaybackSessionCommand.WidgetNext)
                     _engine.Next();
@@ -722,6 +784,24 @@ public sealed class PlaybackService : PlaybackLibraryService
             case PlaybackSessionCommand.Autoplay:
                 _engine.SetAutoplay(args.GetBoolean("enabled"));
                 break;
+            case PlaybackSessionCommand.TakeOver:
+                if (_stream.Arrival is { } arrival && _engine.TakeOver(arrival.Queue))
+                    arrival.IsTaken = await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
+                return true;
+            case PlaybackSessionCommand.GoOn:
+                _fader.Drop();
+                if (_stream.Arrival is { } coming && _engine.GoOn(coming.Queue, coming.Plays))
+                {
+                    // It is here and may sound also when it could not be written down.
+                    coming.IsTaken = true;
+                    await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
+                }
+
+                return true;
+            case PlaybackSessionCommand.Rest:
+                _fader.Drop();
+                _engine.Rest();
+                return true;
             case PlaybackSessionCommand.Reset:
                 _engine.Reset();
                 var saved = await _engine.WaitForPendingWritesAsync().ConfigureAwait(false);
@@ -795,6 +875,8 @@ public sealed class PlaybackService : PlaybackLibraryService
                 _engine.SetTimer((SleepChoice)args.GetInt("mode"));
                 break;
             case PlaybackSessionCommand.OutputSwitcher:
+                // A computer that was paired a moment ago comes into the open list.
+                _routing.Refresh();
                 if (!_output.ShowSwitcher())
                     _engine.OutputSwitcherUnavailable();
                 break;
@@ -890,6 +972,8 @@ public sealed class PlaybackService : PlaybackLibraryService
         return await WithSnapshot(() =>
         {
             turn.Token.ThrowIfCancellationRequested();
+            // What is asked for in the car sounds in the car.
+            _remote.Leave();
             _fader.Drop();
             PlaybackWindow window;
             if (request.Queue is { } queue)
@@ -915,6 +999,18 @@ public sealed class PlaybackService : PlaybackLibraryService
     /// </summary>
     internal async Task PressAsync(string action)
     {
+        if (_remote.Chosen is not null)
+        {
+            var there = _remote.State;
+            if (action == SessionButtons.Shuffle)
+                await _remote.SetShuffle(!there.Queue.Shuffle).ConfigureAwait(false);
+            else if (action == SessionButtons.Repeat)
+                await _remote.CycleRepeat().ConfigureAwait(false);
+            else if (action == SessionButtons.Favorite)
+                await _heart.PressAsync(there, _requests.Lifetime).ConfigureAwait(false);
+            return;
+        }
+
         var state = await WithSnapshot(() =>
         {
             if (action == SessionButtons.Shuffle)
@@ -946,7 +1042,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         try
         {
             await _heart.LoadAsync(_requests.Lifetime).ConfigureAwait(false);
-            Post(() => ShowButtons(_engine.State));
+            Post(() => ShowButtons(Shown));
             // The library is open now: lists that could not be read before are asked for again.
             OnTreeChanged();
         }
@@ -979,7 +1075,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         if (_restored)
         {
             var window = _engine.Window;
-            var track = window.CurrentIndex >= 0 ? window.Items[window.CurrentIndex].Track : null;
+            var track = _remote.Chosen is not null ? _remoteSession.Track : window.CurrentIndex >= 0 ? window.Items[window.CurrentIndex].Track : null;
             _ = _widget.Updates.UpdateAsync(WidgetState.From(state, track, buttons.CanLike ? buttons.Liked : null));
         }
         if (_session is null || _buttons == buttons)
@@ -1008,7 +1104,7 @@ public sealed class PlaybackService : PlaybackLibraryService
         {
             // A ♥ takes «Меньше такого» back.
             _engine.OnDislikesChanged();
-            ShowButtons(_engine.State);
+            ShowButtons(Shown);
         });
         OnTreeChanged();
     }
@@ -1142,7 +1238,8 @@ public sealed class PlaybackService : PlaybackLibraryService
             forwarding.UpdateModes(state.IsQueueActive, state.Queue.Shuffle, (int)state.Queue.Repeat,
                 state.Episode is not null || state.Radio is { CanSkip: true });
         }
-        ShowButtons(state);
+        if (_remote.Chosen is null)
+            ShowButtons(state);
         _stream.Publish(sender, state);
         ScheduleTick();
         SchedulePauseTimeout();
@@ -1345,6 +1442,8 @@ public sealed class PlaybackService : PlaybackLibraryService
 
     private void OnPodcastRemoved(long show) => Post(() => _engine.PodcastRemoved(show));
 
+    private void OnProgressTaken(PocketMusic.Core.Podcasts.Episode episode) => Post(() => _engine.EpisodeMoved(episode));
+
     private void OnPodcastConsent(object? sender, EventArgs args)
     {
         if (!_consents.Podcasts.Enabled)
@@ -1488,6 +1587,8 @@ public sealed class PlaybackService : PlaybackLibraryService
             return;
         _adapter.InvalidateArtwork();
         _engine.OnArtworkReady(artworkHash);
+        if (_remote.Chosen is not null && _remoteSession.Track?.ArtworkHash == artworkHash)
+            _remoteSession.Refresh();
     });
 
     private global::Android.Net.Uri MakePlaceholder()

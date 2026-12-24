@@ -197,9 +197,9 @@
     <data name="LibRemovedFromLibrary" xml:space="preserve"><value>Убрано из библиотеки</value></data>
     <data name="LibRemove" xml:space="preserve"><value>Убрать</value></data>
     <data name="LibReturnFile" xml:space="preserve"><value>Файл не найден. Верните его в Music/&#x2060;PocketMusic или уберите трек</value></data>
-  <data name="LibEmptyHintComputer" xml:space="preserve"><value>Положите музыку в папку с музыкой или добавьте файлы</value></data>
+  <data name="LibEmptyHintComputer" xml:space="preserve"><value>Добавьте файлы, перетащите их в окно или положите музыку в папку с музыкой</value></data>
   <data name="LibReturnFileComputer" xml:space="preserve"><value>Файл не найден. Верните его в папку с музыкой или уберите трек</value></data>
-  <data name="LibraryEmptyTextComputer" xml:space="preserve"><value>Положите музыку в выбранную папку, и она появится здесь.</value></data>
+  <data name="LibraryEmptyTextComputer" xml:space="preserve"><value>Добавьте файлы, перетащите их в окно или положите музыку в выбранную папку.</value></data>
     <data name="LibFormat" xml:space="preserve"><value>Формат</value></data>
     <data name="LibPinPlay" xml:space="preserve"><value>играть</value></data>
     <data name="LibPinOpen" xml:space="preserve"><value>открыть</value></data>
@@ -2732,6 +2732,14 @@
   <data name="Shelf.Forward" xml:space="preserve"><value>Листать вперёд</value></data>
   <data name="Controls.Mute" xml:space="preserve"><value>Выключить звук</value></data>
   <data name="Controls.Unmute" xml:space="preserve"><value>Включить звук</value></data>
+  <data name="Window.Closing" xml:space="preserve"><value>При закрытии окна</value></data>
+  <data name="Window.ClosingHint" xml:space="preserve"><value>В трее музыка играет дальше, а телефон может синхронизироваться</value></data>
+  <data name="Window.ToTray" xml:space="preserve"><value>Свернуть в трей</value></data>
+  <data name="Window.Quit" xml:space="preserve"><value>Закрыть приложение</value></data>
+  <data name="Window.StartsWithSystem" xml:space="preserve"><value>Запускать вместе с системой</value></data>
+  <data name="Window.StartsWithSystemHint" xml:space="preserve"><value>Приложение откроется в трее, без окна</value></data>
+  <data name="Tray.Open" xml:space="preserve"><value>Открыть Pocket Music</value></data>
+  <data name="Tray.Quit" xml:space="preserve"><value>Выйти</value></data>
   <data name="Sidebar.Collapse" xml:space="preserve"><value>Свернуть панель</value></data>
   <data name="Sidebar.Expand" xml:space="preserve"><value>Развернуть панель</value></data>
   <data name="Sidebar.Name" xml:space="preserve"><value>Ваши плейлисты</value></data>
@@ -2902,7 +2910,7 @@
   <data name="Shell.History" xml:space="preserve"><value>Было</value></data>
   <data name="Shell.Home" xml:space="preserve"><value>Главная</value></data>
   <data name="Shell.HomeEmptyText" xml:space="preserve"><value>Положите музыку в папку Music/⁠PocketMusic или добавьте файлы.</value></data>
-  <data name="Shell.HomeEmptyTextComputer" xml:space="preserve"><value>Положите музыку в папку с музыкой или добавьте файлы.</value></data>
+  <data name="Shell.HomeEmptyTextComputer" xml:space="preserve"><value>Добавьте файлы, перетащите их в окно или положите музыку в папку с музыкой.</value></data>
   <data name="Shell.HomeEmptyTitle" xml:space="preserve"><value>Здесь появится ваша музыка</value></data>
   <data name="Shell.InstrumentAccordion" xml:space="preserve"><value>аккордеон</value></data>
   <data name="Shell.InstrumentAcousticGuitar" xml:space="preserve"><value>акустическая гитара</value></data>
@@ -3294,11 +3302,11 @@
   <data name="Sync.Title" xml:space="preserve"><value>Синхронизация</value></data>
   <data name="Sync.WithComputer" xml:space="preserve"><value>Синхронизация с компьютером</value></data>
   <data name="Sync.WithPhone" xml:space="preserve"><value>Синхронизация с телефоном</value></data>
-  <data name="Sync.Hint" xml:space="preserve"><value>Музыка, отметки и плейлисты по вашей сети</value></data>
+  <data name="Sync.Hint" xml:space="preserve"><value>Музыка, плейлисты, миксы и место, где вы остановились, по вашей сети</value></data>
   <data name="Sync.PhoneIntro" xml:space="preserve"><value>На компьютере откройте «Настройки», «Синхронизация с телефоном» и наведите камеру на код. Оба устройства должны быть в одной сети.</value></data>
   <data name="Sync.ComputerIntro" xml:space="preserve"><value>На телефоне откройте «Настройки», «Синхронизация с компьютером» и наведите камеру на этот код. Оба устройства должны быть в одной сети.</value></data>
-  <data name="Sync.ComputerKnown" xml:space="preserve"><value>Знакомому телефону код не нужен: нажмите на нём кнопку синхронизации, пока открыта эта страница.</value></data>
-  <data name="Sync.FirstAdds" xml:space="preserve"><value>Первая синхронизация только добавляет: ни на одном устройстве ничего не удаляется. История прослушиваний не передаётся.</value></data>
+  <data name="Sync.ComputerKnown" xml:space="preserve"><value>Знакомому телефону код не нужен: он подключается сам, пока Pocket Music запущен, в том числе в трее.</value></data>
+  <data name="Sync.FirstAdds" xml:space="preserve"><value>Первая синхронизация только добавляет, ничего не удаляется. Потом устройства остаются одинаковыми: удалённое на одном уходит в корзину на другом.</value></data>
   <data name="Sync.CodeName" xml:space="preserve"><value>Код для телефона</value></data>
   <data name="Sync.TypedLabel" xml:space="preserve"><value>Без камеры введите на телефоне:</value></data>
   <data name="Sync.Opening" xml:space="preserve"><value>Подготовка кода</value></data>
@@ -3311,21 +3319,12 @@
   <data name="Sync.NeverSynced" xml:space="preserve"><value>Ещё не синхронизировалось</value></data>
   <data name="Sync.Devices" xml:space="preserve"><value>Знакомые устройства</value></data>
   <data name="Sync.Looking" xml:space="preserve"><value>Поиск: {0}</value></data>
-  <data name="Sync.LookingHint" xml:space="preserve"><value>Откройте на компьютере «Настройки», «Синхронизация с телефоном» и не закрывайте страницу.</value></data>
+  <data name="Sync.LookingHint" xml:space="preserve"><value>Запустите Pocket Music на компьютере. Оба устройства должны быть в одной сети.</value></data>
   <data name="Sync.Connecting" xml:space="preserve"><value>Подключение</value></data>
   <data name="Sync.Comparing" xml:space="preserve"><value>Сравнение библиотек</value></data>
   <data name="Sync.Copying" xml:space="preserve"><value>Копирование файлов</value></data>
   <data name="Sync.Applying" xml:space="preserve"><value>Обновление библиотеки</value></data>
   <data name="Sync.Cancel" xml:space="preserve"><value>Отменить</value></data>
-  <data name="Sync.QuestionTitle" xml:space="preserve"><value>Удалено на другом устройстве</value></data>
-  <data name="Sync.QuestionTrash" xml:space="preserve"><value>Удалить и здесь</value></data>
-  <data name="Sync.QuestionKeep" xml:space="preserve"><value>Оставить</value></data>
-  <data name="Sync.QuestionTracks" xml:space="preserve"><value>Треки, которые уйдут в корзину здесь ({0}): {1}</value></data>
-  <data name="Sync.QuestionPlaylists" xml:space="preserve"><value>Плейлисты, которые будут удалены здесь ({0}): {1}</value></data>
-  <data name="Sync.QuestionMore" xml:space="preserve"><value>{0} и ещё {1}</value></data>
-  <data name="Sync.QuestionHint" xml:space="preserve"><value>Потом их можно вернуть. Если оставить, они вернутся и на другое устройство.</value></data>
-  <data name="Sync.QuestionThere" xml:space="preserve"><value>Ответьте на вопрос на другом устройстве</value></data>
-  <data name="Sync.QuestionCancel" xml:space="preserve"><value>Отменить синхронизацию</value></data>
   <data name="Sync.Done" xml:space="preserve"><value>Синхронизировано с {0}</value></data>
   <data name="Sync.NothingChanged" xml:space="preserve"><value>На этом устройстве менять ничего не пришлось</value></data>
   <data name="Sync.Added" xml:space="preserve"><value>Добавлено треков: {0}</value></data>
@@ -3342,7 +3341,7 @@
   <data name="Sync.ForgetFailed" xml:space="preserve"><value>Забыть устройство не удалось: хранилище паролей системы заблокировано или не запущено</value></data>
   <data name="Sync.Cancelled" xml:space="preserve"><value>Синхронизация отменена. Полученные файлы останутся, следующая синхронизация продолжит с этого места.</value></data>
   <data name="Sync.CancelledThere" xml:space="preserve"><value>Синхронизацию отменили на другом устройстве. Полученные файлы останутся.</value></data>
-  <data name="Sync.NotFound" xml:space="preserve"><value>Компьютер не найден. Проверьте, что на нём открыта «Синхронизация с телефоном» и что оба устройства в одной сети. Если у него новый адрес, сканируйте код ещё раз. Мешать может и брандмауэр компьютера.</value></data>
+  <data name="Sync.NotFound" xml:space="preserve"><value>Компьютер не найден. Проверьте, что на нём запущен Pocket Music и что оба устройства в одной сети. Мешать может и брандмауэр компьютера.</value></data>
   <data name="Sync.Lost" xml:space="preserve"><value>Соединение прервалось. Полученные файлы останутся, следующая синхронизация продолжит с этого места.</value></data>
   <data name="Sync.BadCode" xml:space="preserve"><value>Это не код Pocket Music или в нём ошибка</value></data>
   <data name="Sync.CodeRefused" xml:space="preserve"><value>Код больше не действует. Возьмите тот, который компьютер показывает сейчас.</value></data>
@@ -3360,4 +3359,30 @@
   <data name="Sync.PlaylistRemoved" xml:space="preserve"><value>Удалён здесь, потому что удалён на другом устройстве</value></data>
   <data name="Sync.PlaylistBringBack" xml:space="preserve"><value>Вернуть</value></data>
   <data name="Sync.ScanHint" xml:space="preserve"><value>Наведите камеру на код на компьютере</value></data>
+  <data name="Sync.QueueBack" xml:space="preserve"><value>Вернуть мою очередь</value></data>
+  <data name="Sync.QueueFrom" xml:space="preserve"><value>Очередь с устройства {0}</value></data>
+  <data name="Sync.MusicHint" xml:space="preserve"><value>Если выключено, передаются только плейлисты, отметки, исправления и история</value></data>
+  <data name="Sync.Music" xml:space="preserve"><value>Копировать файлы музыки</value></data>
+  <data name="Sync.MixesHint" xml:space="preserve"><value>Одно устройство составляет, второе берёт готовые</value></data>
+  <data name="Sync.Mixes" xml:space="preserve"><value>Одинаковые миксы</value></data>
+  <data name="Sync.PlaybackHint" xml:space="preserve"><value>Пока играет одно устройство, второе показывает его музыку и управляет ею. После паузы можно продолжить с той же секунды на любом из них</value></data>
+  <data name="Sync.Playback" xml:space="preserve"><value>Продолжать с того же места</value></data>
+  <data name="Sync.AutoHint" xml:space="preserve"><value>В одной сети Wi-Fi устройства сами обмениваются изменениями</value></data>
+  <data name="Sync.Auto" xml:space="preserve"><value>Синхронизировать автоматически</value></data>
+  <data name="Player.OutputConnecting" xml:space="preserve"><value>Подключение</value></data>
+  <data name="Player.OutputLost" xml:space="preserve"><value>Нет связи</value></data>
+  <data name="Player.OutputLostDevice" xml:space="preserve"><value>Нет связи с {0}</value></data>
+  <data name="Playback.RemoteLost" xml:space="preserve"><value>{0} не отвечает. На нём должен быть запущен Pocket Music, а сеть должна быть та же</value></data>
+  <data name="Playback.RemoteReceives" xml:space="preserve"><value>{0} сначала получит эту музыку</value></data>
+  <data name="Playback.RemoteLacks" xml:space="preserve"><value>Этой музыки нет на {0}</value></data>
+  <data name="Playback.RemoteFailed" xml:space="preserve"><value>{0} не может это включить</value></data>
+  <data name="Playback.RemoteOnly" xml:space="preserve"><value>Это есть только на {0} и продолжает играть там</value></data>
+  <data name="Player.OutputThisComputer" xml:space="preserve"><value>Этот компьютер</value></data>
+  <data name="Player.OutputAsleep" xml:space="preserve"><value>Откройте Pocket Music на телефоне</value></data>
+  <data name="Player.OutputConnect" xml:space="preserve"><value>Подключить телефон</value></data>
+  <data name="LibAddMusic" xml:space="preserve"><value>Добавить музыку</value></data>
+  <data name="LibAddMusicHint" xml:space="preserve"><value>Файлы или папку. Их можно и просто перетащить в окно</value></data>
+  <data name="LibAddFolder" xml:space="preserve"><value>Добавить папку</value></data>
+  <data name="Import.DropHere" xml:space="preserve"><value>Отпустите, чтобы добавить в библиотеку</value></data>
+  <data name="Import.NothingNew" xml:space="preserve"><value>Новой музыки там нет</value></data>
 </root>

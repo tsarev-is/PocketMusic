@@ -12,13 +12,16 @@ namespace PocketMusic.Desktop;
 /// <param name="Verbose">
 /// Whether the log also goes to the console.
 /// </param>
+/// <param name="Hidden">
+/// Whether the app starts in the tray, without its window.
+/// </param>
 /// <param name="Help">
 /// Whether only the help was asked for.
 /// </param>
 /// <param name="Unknown">
 /// The first argument the app does not know.
 /// </param>
-internal sealed record DesktopOptions(string? MusicFolder = null, string? AudioOutput = null, bool Verbose = false, bool Help = false, string? Unknown = null)
+internal sealed record DesktopOptions(string? MusicFolder = null, string? AudioOutput = null, bool Verbose = false, bool Hidden = false, bool Help = false, string? Unknown = null)
 {
     /// <summary>
     /// The text of the help.
@@ -27,6 +30,7 @@ internal sealed record DesktopOptions(string? MusicFolder = null, string? AudioO
         pocket-music [options]
           --music-folder PATH   use this folder with music
           --audio-output NAME   the audio output of libmpv (pulse, pipewire, alsa, wasapi, null)
+          --hidden              start in the tray, without a window
           --verbose             write the log to the console
           --help                show this help
         """;
@@ -55,6 +59,9 @@ internal sealed record DesktopOptions(string? MusicFolder = null, string? AudioO
                 case "--audio-output" when next is not null:
                     options = options with { AudioOutput = next };
                     i++;
+                    break;
+                case "--hidden":
+                    options = options with { Hidden = true };
                     break;
                 case "--verbose":
                     options = options with { Verbose = true };

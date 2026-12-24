@@ -200,27 +200,18 @@ public sealed class DeviceSyncTests
         Assert.That((host.Trashed, guest.Trashed, Host.Track("Two") > 0), Is.EqualTo((0, 0, true)));
     }
 
-    [TestCase(SyncDecision.Remove)]
-    [TestCase(SyncDecision.Keep)]
-    [TestCase(SyncDecision.Cancel)]
-    public async Task Removals_AreAskedAbout(SyncDecision decision)
+    [Test]
+    public async Task Removals_GoToTheTrashOnBoth_HoweverMany()
     {
         await Host.PutAsync([.. Enumerable.Range(1, 12).Select(n => ($"Track {n}", n))]);
         await _pair.SyncedAsync();
         await Guest.Library.Commands.TrashTracksAsync([.. Enumerable.Range(1, 8).Select(n => Guest.Track($"Track {n}"))]);
-        Host.Decision = decision;
 
-        var (host, guest) = await _pair.SyncAsync();
+        var (host, guest) = await _pair.SyncedAsync();
 
-        lock (Host.Seen)
-            Assert.That(Host.Seen.Single(s => s.Phase == SyncPhase.Question).Question!.Tracks, Is.EqualTo(Enumerable.Range(1, 8).Select(n => $"Track {n}")));
-        // The phone where they were deleted loses nothing, so it has nothing to answer.
-        lock (Guest.Seen)
-            Assert.That(Guest.Seen.Select(s => s.Phase), Does.Contain(SyncPhase.QuestionThere).And.Not.Contain(SyncPhase.Question));
-        var (here, there) = (Host.Library.Count("SELECT count(*) FROM track WHERE state = 'active'"), Guest.Library.Count("SELECT count(*) FROM track WHERE state = 'active'"));
-        Assert.That((here, there), Is.EqualTo(decision switch { SyncDecision.Remove => (4, 4), SyncDecision.Keep => (12, 12), _ => (12, 4) }));
-        Assert.That(host.Phase, Is.EqualTo(decision == SyncDecision.Cancel ? SyncPhase.Stopped : SyncPhase.Done));
-        Assert.That(guest.Phase, Is.EqualTo(host.Phase));
+        AssertSame();
+        Assert.That((host.Trashed, guest.Trashed), Is.EqualTo((8, 0)));
+        Assert.That(Host.Library.Count("SELECT count(*) FROM track WHERE state = 'trashed'"), Is.EqualTo(8), "they can be brought back");
     }
 
     [Test]
@@ -435,15 +426,14 @@ public sealed class DeviceSyncTests
         await other.Device.PairAsync((await _pair.OpenAsync()).Picture);
         await SyncPair.UntilAsync(() => !Host.Device.Status.IsRunning);
         await Guest.Library.Commands.TrashTracksAsync([.. Enumerable.Range(1, 8).Select(n => Guest.Track($"Track {n}"))]);
-        Host.Decision = null;
+        using var work = new HeldSync(Host.Device);
         var sync = Guest.Device.SyncAsync((await Guest.Device.DevicesAsync())!.Single().Id);
-        // The question keeps the computer at work.
-        await SyncPair.UntilAsync(() => Host.Device.Status.Phase == SyncPhase.Question);
+        await SyncPair.UntilAsync(() => work.IsHeld);
 
         await other.Device.SyncAsync((await other.Device.DevicesAsync())!.Single().Id);
 
         Assert.That(other.Device.Status.Failure, Is.EqualTo(SyncFailure.Busy));
-        Host.Device.Answer(SyncDecision.Keep);
+        work.Dispose();
         await sync;
         Assert.That(Guest.Device.Status.Phase, Is.EqualTo(SyncPhase.Done));
     }
@@ -455,12 +445,14 @@ public sealed class DeviceSyncTests
         await _pair.SyncedAsync();
         await Guest.Library.Commands.TrashTracksAsync([.. Enumerable.Range(1, 8).Select(n => Guest.Track($"Track {n}"))]);
         var computer = (await Guest.Device.DevicesAsync())!.Single().Id;
-        Host.Decision = null;
+        var work = new HeldSync(Host.Device);
         var sync = Guest.Device.SyncAsync(computer);
-        await SyncPair.UntilAsync(() => Host.Device.Status.Phase == SyncPhase.Question);
+        await SyncPair.UntilAsync(() => work.IsHeld);
         Core.DataSafety.Restore.IRestoreParticipant restore = Host.Device;
 
-        await restore.BeforeSwitchAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        var ends = restore.BeforeSwitchAsync();
+        work.Dispose();
+        await ends.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.That(Host.Device.Status.Failure, Is.EqualTo(SyncFailure.Cancelled));
         await sync;
@@ -468,7 +460,6 @@ public sealed class DeviceSyncTests
         await Guest.Device.SyncAsync(computer);
         Assert.That(Guest.Device.Status.Failure, Is.EqualTo(SyncFailure.Busy));
         await restore.AfterSwitchAsync(true);
-        Host.Decision = SyncDecision.Keep;
         await Guest.Device.SyncAsync(computer);
         Assert.That(Guest.Device.Status.Phase, Is.EqualTo(SyncPhase.Done));
     }
@@ -500,5 +491,36 @@ public sealed class DeviceSyncTests
         Assert.That(paths, Has.Length.EqualTo(2));
         Assert.That(paths.Select(Path.GetFullPath), Has.All.StartWith(Guest.Library.LibraryRoot + Path.DirectorySeparatorChar));
         Assert.That(Directory.EnumerateFiles(Guest.Library.Root, "*.mp3", SearchOption.AllDirectories), Is.EquivalentTo(paths));
+    }
+}
+
+/// <summary>
+/// Stops a sync in its middle, until it is disposed of.
+/// </summary>
+internal sealed class HeldSync : IDisposable
+{
+    private readonly DeviceSync _device;
+    private readonly ManualResetEventSlim _gate = new();
+
+    public HeldSync(DeviceSync device)
+    {
+        _device = device;
+        device.Changed += Hold;
+    }
+
+    public bool IsHeld { get; private set; }
+
+    private void Hold()
+    {
+        if (_device.Status.Phase != SyncPhase.Comparing || _gate.IsSet)
+            return;
+        IsHeld = true;
+        _gate.Wait();
+    }
+
+    public void Dispose()
+    {
+        _device.Changed -= Hold;
+        _gate.Set();
     }
 }

@@ -559,6 +559,33 @@ public sealed class PlaybackCoordinatorTests
     }
 
     [Test]
+    public void AnEndedTimer_DoesNotSkipTheFirstTrackOfAQueueFromAnotherDevice()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        setup.Engine.SetTimer(SleepChoice.EndOfTrack);
+        setup.Engine.OnPauseAtEnd();
+
+        Assert.That(setup.Engine.GoOn(new(new() { Entries = [new(1, 3, QueuePart.Source), new(2, 4, QueuePart.Source)], CurrentIndex = 0, LastEntryId = 2 }, 5_000), play: true), Is.True);
+
+        Assert.That((setup.Engine.State.Queue.Current!.TrackId, setup.Player.IsPlaying, setup.Player.PositionMs), Is.EqualTo((3L, true, 5_000L)));
+    }
+
+    [Test]
+    public void AQueueThatCannotBePlayedHere_IsRefused_AndLeavesEverythingAsItWas()
+    {
+        var setup = new Setup(4);
+        setup.Start();
+        setup.Engine.Pause();
+        setup.Catalogue.Missing.Add(3);
+        var coming = new PlaybackSnapshot(new() { Entries = [new(1, 3, QueuePart.Source)], CurrentIndex = 0, LastEntryId = 1 }, 5_000);
+
+        Assert.That(setup.Engine.GoOn(coming, play: true), Is.False);
+        Assert.That(setup.Engine.State.Queue.Entries, Has.Length.EqualTo(4));
+        Assert.That(setup.Engine.GoOn(coming, play: false), Is.True, "a paused one may wait for its file");
+    }
+
+    [Test]
     public void WallTimeTimerFadesAndClearsAfterHeadphonesAreUnplugged()
     {
         var setup = new Setup(4);

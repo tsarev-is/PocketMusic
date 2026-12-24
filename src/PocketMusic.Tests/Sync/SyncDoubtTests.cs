@@ -45,12 +45,6 @@ public sealed class SyncDoubtTests
     private static Task AgeAsync(SyncSide side, long by) =>
         side.DoAsync($"UPDATE sync_change SET at = at - {by} WHERE at > 1; UPDATE track SET added_at = added_at - {by}; UPDATE playlist SET modified_at = modified_at - {by}");
 
-    private static bool HasAsked(SyncSide side)
-    {
-        lock (side.Seen)
-            return side.Seen.Exists(s => s.Phase == SyncPhase.Question);
-    }
-
     [Test]
     public async Task ADeletion_LeavesATrackWithACopyTheOtherDeviceNeverHad()
     {
@@ -64,7 +58,7 @@ public sealed class SyncDoubtTests
 
         await _pair.SyncedAsync();
 
-        Assert.That((HasAsked(Host), Active(Host), Active(Guest)), Is.EqualTo((false, 1L, 1L)));
+        Assert.That((Active(Host), Active(Guest)), Is.EqualTo((1L, 1L)));
         Assert.That(File.Exists(better), Is.True);
     }
 
@@ -84,11 +78,11 @@ public sealed class SyncDoubtTests
         await TrashAsync(Guest, "One");
         await _pair.SyncedAsync();
 
-        Assert.That((HasAsked(Host), Active(Host), Active(Guest)), Is.EqualTo((false, 1L, 1L)));
+        Assert.That((Active(Host), Active(Guest)), Is.EqualTo((1L, 1L)));
     }
 
     [Test]
-    public async Task ACorrectedFile_IsStillTheOneBothKnow_AndOneDeletionIsAskedAbout()
+    public async Task ACorrectedFile_IsStillTheOneBothKnow_AndGoesWithADeletion()
     {
         await Host.PutAsync(("One", 1), ("Two", 2));
         await _pair.SyncedAsync();
@@ -99,8 +93,6 @@ public sealed class SyncDoubtTests
 
         await _pair.SyncedAsync();
 
-        lock (Host.Seen)
-            Assert.That(Host.Seen.Single(s => s.Phase == SyncPhase.Question).Question!.Tracks, Is.EqualTo(new[] { "One, corrected" }));
         Assert.That((Active(Host), Active(Guest)), Is.EqualTo((1L, 1L)));
     }
 
@@ -158,7 +150,7 @@ public sealed class SyncDoubtTests
         await Guest.Library.Commands.TrashTracksAsync([Guest.Library.Count("SELECT id FROM track WHERE state = 'active'")]);
         await _pair.SyncedAsync();
 
-        Assert.That((HasAsked(Host), Active(Host)), Is.EqualTo((false, 2L)));
+        Assert.That(Active(Host), Is.EqualTo(2L));
     }
 
     [Test]
@@ -173,7 +165,7 @@ public sealed class SyncDoubtTests
         await Guest.Library.Commands.TrashTracksAsync([Guest.Track("One"), Guest.Track("One, once more")]);
         await _pair.SyncedAsync();
 
-        Assert.That((HasAsked(Host), Active(Host)), Is.EqualTo((true, 0L)));
+        Assert.That(Active(Host), Is.Zero);
     }
 
     [Test]

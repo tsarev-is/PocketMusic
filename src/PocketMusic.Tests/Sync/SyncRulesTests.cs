@@ -262,6 +262,17 @@ public sealed class SyncRulesTests
             Is.EqualTo(new[] { ("1", 500L), ("2", 600L), ("3", 1L), ("4", 1L), ("5", 1L) }));
     }
 
+    [Test]
+    public void APlaylist_IsRemovedOnlyByADeletionThatIsAboutIt([Values] bool isKnownHere, [Values] bool isGoneAtHost)
+    {
+        var own = new SyncList { Playlists = [new(new('a', 32), "Mine", null, [], 1_000, false) { There = isKnownHere ? new('b', 32) : null }] };
+        var other = new SyncList { Playlists = [new(new('b', 32), "", null, [], 900_000, true) { Gone = true, There = new('a', 32) }] };
+
+        var plan = isGoneAtHost ? SyncPlan.Make(other, own, new(First: false)) : SyncPlan.Make(own, other, new(First: false));
+
+        Assert.That((isGoneAtHost ? plan.Guest : plan.Host).Removals, Has.Count.EqualTo(isKnownHere ? 1 : 0));
+    }
+
     [TestCase(0, 500, "guest", "guest", TestName = "A file as it was takes the known correction")]
     [TestCase(1, 500, "host", "guest", TestName = "A correction of an unknown time and another one both stay")]
     [TestCase(1, 9000, "guest", "guest", false, TestName = "A correction of an unknown time gives way to one made since the last sync")]

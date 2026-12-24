@@ -3,4 +3,8 @@
     <attr path="/api/package[@name='com.pocketmusic.playback']/class[@name='PlaybackLibraryService']/method[@name='onGetSession']" name="managedName">OnGetSessionFromMediaLibraryService</attr>
     <!-- This override is dispatched within Java. The Android binding generator emits it as a hidden member. -->
     <remove-node path="/api/package[@name='com.pocketmusic.playback']/class[@name='PlaybackRenderersFactory']/method[@name='buildAudioRenderers']" />
+    <!-- The base class has a method here, not a property. -->
+    <attr path="/api/package[@name='com.pocketmusic.playback']/class[@name='RemotePlayer']/method[@name='getState']" name="propertyName"></attr>
+    <!-- Only the media session calls it, within Java. -->
+    <remove-node path="/api/package[@name='com.pocketmusic.playback']/class[@name='RemotePlayer']/method[@name='handleSetMediaItems']" />
 </metadata>

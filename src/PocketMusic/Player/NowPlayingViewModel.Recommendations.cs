@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Recommendations.Control;
 using PocketMusic.Core.Recommendations.Explanations;
@@ -27,6 +28,12 @@ public sealed partial class NowPlayingViewModel
     private Explanation? _why;
 
     /// <summary>
+    /// Whether the current track has thumbs: the app chose it, or it is not in the collection yet.
+    /// </summary>
+    [ObservableProperty]
+    private bool _canReact;
+
+    /// <summary>
     /// The answer the owner gave to the current track: more or less like it, or <see langword="null"/>.
     /// </summary>
     [ObservableProperty]
@@ -46,7 +53,7 @@ public sealed partial class NowPlayingViewModel
     internal void React(TasteReaction reaction, SheetHost? host = null)
     {
         // A second touch before the first is written would not see it and would write another answer.
-        if (_reacting || Why is null || Session.Queue.Current is not { } current || Recommendations is not { } recommendations)
+        if (_reacting || !CanReact || Session.Queue.Current is not { } current || Recommendations is not { } recommendations)
         {
             return;
         }
@@ -156,6 +163,8 @@ public sealed partial class NowPlayingViewModel
         // The button belongs to the track: the one of the previous track goes at once.
         _whyEntry = key;
         Why = null;
+        _whySurface = PlaybackSurfaces.NowPlaying;
+        CanReact = entry is not null && (NetworkTrackIds.IsNetwork(entry.TrackId) || Session.Queue.IsOffer(entry));
         Reaction = null;
         _targets = null;
         if (entry is null)
@@ -174,6 +183,7 @@ public sealed partial class NowPlayingViewModel
                 {
                     _whySurface = found.Surface;
                     Why = found.Reason;
+                    CanReact = true;
                 }
             });
         });

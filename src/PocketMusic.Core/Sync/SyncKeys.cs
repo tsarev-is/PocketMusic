@@ -67,6 +67,36 @@ internal sealed class SyncKeys(ISecretStore secrets, IAppDirectories directories
         }
     }
 
+    /// <summary>
+    /// Whether a device is paired. An app that never made a pair does not open the store for it.
+    /// </summary>
+    public bool HasPeers => Has(_ => true);
+
+    /// <summary>
+    /// Whether one of them is a computer that listens.
+    /// </summary>
+    public bool HasComputer => Has(peer => peer.Fingerprint is not null);
+
+    private bool Has(Func<SyncPeer, bool> which)
+    {
+        try
+        {
+            return File.Exists(Reference) && Load().Peers.Any(which);
+        }
+        catch (SyncException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The keys of the paired devices, also those that are not confirmed yet: the other side may have the new one already.
+    /// </summary>
+    /// <returns>
+    /// The keys.
+    /// </returns>
+    public IEnumerable<string> Shared() => Load().Peers.SelectMany(p => p.NextKey is { } next ? new[] { p.Key, next } : [p.Key]);
+
     public void Save(SyncPeer peer) => Change(known => known with { Peers = [.. known.Peers.Where(p => p.Id != peer.Id), peer] });
 
     /// <summary>

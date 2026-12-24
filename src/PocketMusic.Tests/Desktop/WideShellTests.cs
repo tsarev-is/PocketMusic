@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
@@ -5,6 +6,7 @@ using PocketMusic.Core.Lyrics;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Tests.Shell;
+using PocketMusic.Texts;
 
 namespace PocketMusic.Tests.Desktop;
 
@@ -188,6 +190,23 @@ public sealed class WideShellTests
         heart.RaiseEvent(new(Button.ClickEvent));
         ShellHarness.PumpUntil(() => shell.NowPlaying.Favorite.IsFavorite);
         Assert.That(((PmIcon)heart.Content!).IsFilled, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task TheMenuOfTheWideBar_RepeatsNeitherTheNameNorTheSeekLine()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.StartAlbum();
+        shell.Click("WideMenu");
+        shell.Pump();
+
+        var menu = shell.View.GetVisualDescendants().OfType<BottomSheet>().Single(sheet => sheet.IsFloating && sheet.Kind == SheetKind.Menu);
+        var rows = menu.GetVisualDescendants().OfType<Button>().Where(row => row.IsEffectivelyVisible).Select(AutomationProperties.GetName).ToList();
+        Assert.That(menu.Header.IsVisible, Is.False);
+        Assert.That(AutomationProperties.GetName(menu), Does.Contain(shell.Session.Title));
+        Assert.That(menu.IsKeyboardFocusWithin, Is.True);
+        Assert.That(rows, Does.Contain(ShellTexts.ToAlbum).And.Not.Contain(ShellTexts.SeekBack).And.Not.Contain(ShellTexts.SeekForward));
     }
 
     [AvaloniaTest]

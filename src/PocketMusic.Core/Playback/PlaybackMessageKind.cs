@@ -20,4 +20,8 @@ public enum PlaybackMessageKind
     NetworkTracksOffline,
     // A video among the podcasts, and why YouTube does not give its audio; the last one: YouTube is switched off.
     VideoGone, VideoPrivate, VideoAgeRestricted, VideoRegionRestricted, VideoMembersOnly, VideoNotOver, VideoRefused, VideosOff,
+    // The computer that plays does not answer; it gets the music from the phone first; it does not have the music; it could not do it.
+    RemoteLost, RemoteReceives, RemoteLacks, RemoteFailed,
+    // What the other device plays is not here, so the music stays there.
+    RemoteOnly,
 }

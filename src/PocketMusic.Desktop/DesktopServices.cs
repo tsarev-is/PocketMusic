@@ -87,7 +87,10 @@ internal static class DesktopServices
         services.AddSingleton<IAppLanguage>(language);
         services.AddSingleton(language);
         services.AddSingleton<MainWindow>();
-        services.AddSingleton<Func<Window>>(sp => () => sp.GetRequiredService<MainWindow>());
+        services.AddSingleton<Tray>();
+        services.AddSingleton<WindowBehavior>(sp => new(settings, sp.GetRequiredService<ILogger<WindowBehavior>>()));
+        services.AddSingleton<Settings.IWindowBehavior>(sp => sp.GetRequiredService<WindowBehavior>());
+        services.AddSingleton<Func<Window?>>(sp => () => sp.GetRequiredService<MainWindow>().Begin(options.Hidden));
         services.AddSingleton<Mpris>();
         services.AddSingleton<WindowPorts>();
         services.AddSingleton<IShareText>(sp => sp.GetRequiredService<WindowPorts>());
@@ -258,12 +261,30 @@ internal static class DesktopServices
         services.AddSingleton<IPlayingTracks>(sp => sp.GetRequiredService<PlayerInUse>());
         services.AddSingleton<PlaybackSources>();
         services.AddSingleton<DesktopPlaybackService>();
-        services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<DesktopPlaybackService>());
-        services.AddSingleton<IPlayerVolume>(sp => sp.GetRequiredService<DesktopPlaybackService>());
-        services.AddSingleton<IPlaybackReset>(sp => sp.GetRequiredService<DesktopPlaybackService>());
-        services.AddSingleton<IPreviewPlayback>(sp => sp.GetRequiredService<DesktopPlaybackService>());
-        services.AddSingleton<IRadioPlayback>(sp => sp.GetRequiredService<DesktopPlaybackService>());
-        services.AddSingleton<IPodcastPlayback>(sp => sp.GetRequiredService<DesktopPlaybackService>());
+        // Everything the app plays goes to the device that was chosen: this one, or a paired phone.
+        services.AddSingleton(sp =>
+        {
+            var thread = sp.GetRequiredService<IAppThread>();
+            return new Core.Sync.RemotePlayback(sp.GetRequiredService<DesktopPlaybackService>(), () => ActivatorUtilities.CreateInstance<Core.Sync.RemoteParts>(sp),
+                sp.GetRequiredService<PlaybackChoices>(), action =>
+                {
+                    if (thread.IsCurrent)
+                        action();
+                    else
+                        thread.Post(action);
+                }, sp.GetRequiredService<ILogger<Core.Sync.RemotePlayback>>());
+        });
+        services.AddSingleton<ChosenPlayer>();
+        services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
+        services.AddSingleton<IControlledPlayer>(sp => sp.GetRequiredService<DesktopPlaybackService>());
+        services.AddSingleton<Core.Sync.RemoteHost>();
+        services.AddSingleton<Core.Sync.RemoteFollow>();
+        services.AddSingleton<IPlayerVolume>(sp => sp.GetRequiredService<ChosenPlayer>());
+        services.AddSingleton<IQueueTransfer>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
+        services.AddSingleton<IPlaybackReset>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
+        services.AddSingleton<IPreviewPlayback>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
+        services.AddSingleton<IRadioPlayback>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
+        services.AddSingleton<IPodcastPlayback>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
     }
 
     private sealed class NoKeyring : IKeyPlace

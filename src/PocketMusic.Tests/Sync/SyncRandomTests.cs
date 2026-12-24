@@ -514,8 +514,6 @@ public sealed class SyncRandomTests
         SetTime(guest);
         var isFirst = !Finished(host, guest).Intersect(Finished(guest, host)).Any();
         var pair = SyncPair.Of(host.Side, guest.Side);
-        var isKept = _random.Next(8) == 0;
-        host.Side.Decision = guest.Side.Decision = isKept ? SyncDecision.Keep : SyncDecision.Remove;
         var dying = torn && _random.Next(2) == 0 ? Any([host, guest]) : null;
         torn &= dying is null;
         if (dying is not null)
@@ -531,8 +529,6 @@ public sealed class SyncRandomTests
         if (there.Failure == SyncFailure.CodeRefused)
             (here, there) = await pair.SyncAsync();
         var isWhole = here.Phase == SyncPhase.Done && there.Phase == SyncPhase.Done;
-        // Nothing leaves a device unasked.
-        Assert.That((Asked(host) || here.Result is not { Trashed: > 0 }, Asked(guest) || there.Result is not { Trashed: > 0 }), Is.EqualTo((true, true)), Story("a removal nobody was asked about"));
         _story.Add($"{_now / Minute,4} sync {host.Side.Name} {guest.Side.Name}{(isFirst ? ", first" : "")}{(torn ? $", torn after {bytes}" : "")}: "
             + $"{here.Phase} {here.Failure}, {there.Phase} {there.Failure} (+{here.Result?.Added} ~{here.Result?.Changed} -{here.Result?.Trashed}, "
             + $"+{there.Result?.Added} ~{there.Result?.Changed} -{there.Result?.Trashed})");
@@ -554,16 +550,10 @@ public sealed class SyncRandomTests
 
         CheckFiles(host, hostFiles, guest);
         CheckFiles(guest, guestFiles, host);
-        Check(host, guest, isFirst, isFirst || isKept, isWhole, lost);
+        Check(host, guest, isFirst, isWhole, lost);
         host.Syncs++;
         guest.Syncs++;
         return (here.Result, there.Result);
-    }
-
-    private static bool Asked(Device device)
-    {
-        lock (device.Side.Seen)
-            return device.Side.Seen.Exists(s => s.Phase == SyncPhase.Question);
     }
 
     private sealed record Copies(bool IsActive, HashSet<int> Versions);
@@ -606,7 +596,7 @@ public sealed class SyncRandomTests
     private static string IdOf(Device device) => device.Side.Device.Id;
 
     // Compares both devices with what the last words of the owner make of them, and takes over what a torn sync did of it.
-    private void Check(Device host, Device guest, bool isFirst, bool isKept, bool isWhole, HashSet<int> lost)
+    private void Check(Device host, Device guest, bool isFirst, bool isWhole, HashSet<int> lost)
     {
         var (atHost, atGuest) = (Look(host), Look(guest));
         foreach (var song in host.Songs.Keys.Union(guest.Songs.Keys).Order().ToList())
@@ -630,7 +620,7 @@ public sealed class SyncRandomTests
 
             // Whether it stays: one that never was on a device is no removal there, and a first sync removes nothing.
             var (stays, isSure) = h is null ? (g!.Here, true) : g is null ? (h.Here, true)
-                : Later(host, guest, h.Here, g.Here, isKept ? true : null, _common.GetValueOrDefault((host, guest, song)));
+                : Later(host, guest, h.Here, g.Here, isFirst ? true : null, _common.GetValueOrDefault((host, guest, song)));
             // A removal of a file that is another one by now, on a device that never had the track in common with this one, may be refused.
             if (stays.Value is false && (_replaced.Contains(song) || (_retitled.Contains(song) || _found.Contains(song)) && !_common.ContainsKey((host, guest, song))))
                 isSure = false;
@@ -693,7 +683,7 @@ public sealed class SyncRandomTests
             }
         }
 
-        CheckLists(host, guest, isKept, isWhole);
+        CheckLists(host, guest, isFirst, isWhole);
     }
 
     private static State Of(Device device, int song) =>
@@ -716,7 +706,7 @@ public sealed class SyncRandomTests
         return _jumps ? (new(a.Value, 0, long.MaxValue), false) : a.From > b.To ? (a, true) : b.From > a.To ? (b, true) : (new(a.Value, Math.Min(a.From, b.From), Math.Max(a.To, b.To)), false);
     }
 
-    private void CheckLists(Device host, Device guest, bool isKept, bool isWhole)
+    private void CheckLists(Device host, Device guest, bool isFirst, bool isWhole)
     {
         var (atHost, atGuest) = (ListsOf(host), ListsOf(guest));
         var (songsHere, songsThere) = (Shown(host), Shown(guest));
@@ -732,7 +722,7 @@ public sealed class SyncRandomTests
             }
 
             var (word, isSure) = h is null ? (g!, true) : g is null ? (h, true) : h.Value is not null && g.Value is not null ? Later(host, guest, h, g, null, _common.GetValueOrDefault((host, guest, uid)))
-                : isKept ? ((h.Value is null ? g : h) with { From = Math.Max(h.From, g.From), To = Math.Max(h.To, g.To) == long.MaxValue ? long.MaxValue : Math.Max(h.To, g.To) + 1 }, true) : Later(host, guest, h, g, null, _common.GetValueOrDefault((host, guest, uid)));
+                : isFirst ? ((h.Value is null ? g : h) with { From = Math.Max(h.From, g.From), To = Math.Max(h.To, g.To) == long.MaxValue ? long.MaxValue : Math.Max(h.To, g.To) + 1 }, true) : Later(host, guest, h, g, null, _common.GetValueOrDefault((host, guest, uid)));
             if (isWhole)
             {
                 Assert.That(Seen(hostNow), Is.EqualTo(Seen(guestNow)), says);

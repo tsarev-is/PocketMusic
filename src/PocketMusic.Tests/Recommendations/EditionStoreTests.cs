@@ -417,6 +417,8 @@ public sealed class EditionStoreTests
         var before = await ShownMixesAsync(rig, home: false);
         var playlist = rig.Count("SELECT playlist_id FROM generated_issue WHERE id = @id", ("@id", before[1]));
 
+        await rig.Writer.ExecuteAsync(c => c.Execute("UPDATE generated_issue SET made = 'phone:1'"));
+
         // «Собрать миксы»: the first one has fourteen tracks left, the second one fifteen.
         Assert.That(await rig.Store.PublishAsync([Mix(1, rows.Take(EditionGenerators.MixMinimum)), Mix(2, rows.Take(EditionGenerators.MixMinimum + 1))], replace: true), Is.True);
         var after = await ShownMixesAsync(rig, home: false);
@@ -424,6 +426,7 @@ public sealed class EditionStoreTests
         Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(after[1]!.Value)), Has.Length.EqualTo(20));
         Assert.That(rig.Count("SELECT count(*) FROM playlist WHERE id = @id", ("@id", playlist)), Is.EqualTo(1));
         Assert.That(after[2], Is.Not.EqualTo(before[2]).And.Not.Null);
+        Assert.That(rig.Count("SELECT count(*) FROM generated_issue WHERE made IS NOT NULL OR remade = 0"), Is.Zero, "the day is not the run of the other device any more");
         Assert.That(EditionRig.Tracks(await rig.Store.OpenAsync(after[2]!.Value)), Has.Length.EqualTo(EditionGenerators.MixMinimum).And.None.EqualTo(gone));
     }
 

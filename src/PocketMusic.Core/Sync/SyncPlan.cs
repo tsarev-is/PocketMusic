@@ -89,11 +89,6 @@ internal sealed class SidePlan
     /// The tracks here that both devices have; what else stands in a playlist is not the business of the other device.
     /// </summary>
     public HashSet<long> Shared { get; } = [];
-
-    /// <summary>
-    /// Whether something would be removed here: nothing leaves a device unseen, so its owner is asked first.
-    /// </summary>
-    public bool Asks => Trash.Count + Removals.Count > 0;
 }
 
 /// <summary>
@@ -106,16 +101,10 @@ internal sealed class SidePlan
 /// Whether the clocks still differ as they did at the last sync. Otherwise one of them was set anew, and its times say little: a change of one side
 /// alone goes before then, and a track that is wanted is wanted now.
 /// </param>
-/// <param name="HostKeeps">
-/// Whether the owner wants to keep what would be removed on the host.
-/// </param>
-/// <param name="GuestKeeps">
-/// The same for the guest.
-/// </param>
 /// <param name="Now">
 /// The time of the sync in the clock of the host.
 /// </param>
-internal readonly record struct SyncTerms(bool First, bool Steady = true, bool HostKeeps = false, bool GuestKeeps = false, long Now = 0);
+internal readonly record struct SyncTerms(bool First, bool Steady = true, long Now = 0);
 
 /// <summary>
 /// Compares the lists of two devices. Both compute the same plan from the same lists, so the order of the sides is fixed: the host first.
@@ -393,8 +382,8 @@ internal sealed class SyncPlan
             Share(song, at, isNew: false);
         }
 
-        PlanSingle(_hosts, _hostSongs, new Removed(_guests, atHost: false), Host, Guest, atHost: true, _terms.HostKeeps);
-        PlanSingle(_guests, _guestSongs, new Removed(_hosts, atHost: true), Guest, Host, atHost: false, _terms.GuestKeeps);
+        PlanSingle(_hosts, _hostSongs, new Removed(_guests, atHost: false), Host, Guest, atHost: true);
+        PlanSingle(_guests, _guestSongs, new Removed(_hosts, atHost: true), Guest, Host, atHost: false);
         // Both removed it, maybe at different times. The later one holds, also against a device that still has the track.
         var gone = new Removed(_guests, atHost: false);
         foreach (var h in _hosts.Where(t => t.Place != SyncPlace.Library && !_hostSongs.ContainsKey(t.Id)))
@@ -409,7 +398,7 @@ internal sealed class SyncPlan
         }
     }
 
-    private void PlanSingle(List<SyncTrack> tracks, Dictionary<long, Song> songs, Removed removed, SidePlan own, SidePlan other, bool atHost, bool keep)
+    private void PlanSingle(List<SyncTrack> tracks, Dictionary<long, Song> songs, Removed removed, SidePlan own, SidePlan other, bool atHost)
     {
         var left = tracks.Where(t => t.Place == SyncPlace.Library && !songs.ContainsKey(t.Id)).ToList();
         // One removed track there is at most one here. Where several match, nobody can say which one was meant, and none goes.
@@ -420,7 +409,7 @@ internal sealed class SyncPlan
             var gone = removed.Remembered(track);
             // After a clock was set anew only a removal that is the one thing that happened since the last sync is surely the later word.
             var isLater = gone is not null && (_terms.Steady ? gone.At > track.At + Tolerance : gone.Changed && !track.Changed);
-            if (isLater && !_terms.First && !keep && matches[gone!.Id] == 1 && KnewAll(gone, track))
+            if (isLater && !_terms.First && matches[gone!.Id] == 1 && KnewAll(gone, track))
             {
                 own.Trash.Add(new(track.Id, track.Files, gone.At));
                 continue;
@@ -698,11 +687,12 @@ internal sealed class SyncPlan
 
     private void Alone(SyncPlaylist playlist, SyncPlaylist? gone, bool atHost)
     {
-        var (own, other, songs, keep) = atHost ? (Host, Guest, _hostSongs, _terms.HostKeeps) : (Guest, Host, _guestSongs, _terms.GuestKeeps);
+        var (own, other, songs) = atHost ? (Host, Guest, _hostSongs) : (Guest, Host, _guestSongs);
         var isLater = gone is not null && (_terms.Steady ? gone.At > playlist.At + Tolerance : gone.Changed && !playlist.Changed);
-        if (isLater && !_terms.First && !keep)
+        // The side that loses it has to know itself that the two are one: the other one may be wrong about that.
+        if (isLater && !_terms.First && (gone!.Uid == playlist.Uid || gone.Uid == playlist.There))
         {
-            own.Removals.Add(new(playlist.Uid, gone!.At));
+            own.Removals.Add(new(playlist.Uid, gone.At));
             return;
         }
 

@@ -322,7 +322,7 @@ public sealed class NowPlayingView : Grid
         _timer = Round("TimerButton", Icons.Timer, string.Empty, () => model.OpenLayer(NowPlayingLayer.Timer));
         _output = Round("OutputButton", Icons.Speaker, ShellTexts.Output, model.ShowOutputSwitcher);
         // The computer has its own place to choose where the sound goes.
-        _output.IsVisible = HostFeatures.Current.IsPhone;
+        _output.IsVisible = HostFeatures.Current.IsPhone || model.Remote is not null;
         _queue = Round("QueueButton", Icons.QueueMusic, ShellTexts.Queue, () => model.OpenLayer(NowPlayingLayer.Queue));
         _lyrics = Round("LyricsButton", Icons.Lyrics, ShellTexts.Lyrics, () => LyricsRequested?.Invoke());
         _radioWish = Round("RadioWishlistButton", Icons.Add, RadioTexts.ToWishlist, model.AddRadioSong);
@@ -630,14 +630,14 @@ public sealed class NowPlayingView : Grid
             SetRound(_timer, _model.TimerText, ShellTexts.TimerTitle + ": " + (_model.IsTimerActive ? _model.TimerText : ShellTexts.TimerIsOff));
         }
 
-        if (property is null or nameof(NowPlayingViewModel.OutputGlyph) or nameof(NowPlayingViewModel.OutputName))
+        if (property is null or nameof(NowPlayingViewModel.OutputGlyph) or nameof(NowPlayingViewModel.OutputName) or nameof(NowPlayingViewModel.OutputText))
         {
-            SetRound(_output, ShellTexts.Output, _model.OutputName, _model.OutputGlyph);
+            SetRound(_output, _model.OutputText, _model.OutputName, _model.OutputGlyph);
         }
 
-        if (property is null or nameof(NowPlayingViewModel.Why))
+        if (property is null or nameof(NowPlayingViewModel.CanReact))
         {
-            _thumbs.IsVisible = _model.Why is not null && !_model.IsRadio && _model.Session.State.Episode is null;
+            _thumbs.IsVisible = _model.CanReact && !_model.IsRadio && _model.Session.State.Episode is null;
         }
 
         if (property is null or nameof(NowPlayingViewModel.Reaction))
@@ -1202,6 +1202,8 @@ public sealed class NowPlayingView : Grid
         [
             .. outside ?? [own, model.ArtistItems(sheets, MenuButton)],
             .. model.Why is not null ? [[Go(RecommendationTexts.WhyTitle, Icons.Info, ShowWhy, true)]] : Array.Empty<IEnumerable<MenuAction>>(),
+            // The bar of a wide window has the seek line in sight.
+            sheets.Floats ? [] :
             [
                 Go(ShellTexts.SeekBack, Icons.Replay10, () => model.SeekBy(false), true),
                 Go(ShellTexts.SeekForward, Icons.Forward10, () => model.SeekBy(true), true),
@@ -1213,6 +1215,7 @@ public sealed class NowPlayingView : Grid
             ],
         ];
         var sheet = ActionMenu.Create(model.Session.Title, model.Session.Artist, model.Session.Cover, actions, sheets, snackbars);
+        sheet.IsBesideItsSubject = true;
         sheets.Show(sheet, MenuButton);
     }
 

@@ -36,7 +36,7 @@ internal sealed class WidePlayerControls : Grid
     private readonly RepeatModeButton _repeat = new() { Name = "WideRepeat" };
     private readonly PlayPauseButton _playPause = new() { Name = "WidePlayPause" };
     private readonly DownloadButton _download = new() { Name = "WideDownload", IsVisible = false };
-    private readonly Button _previous, _next, _favorite, _lessLike, _moreLike, _menu, _lyrics, _queue, _timer, _mute, _expand;
+    private readonly Button _previous, _next, _favorite, _lessLike, _moreLike, _menu, _lyrics, _queue, _timer, _output, _mute, _expand;
     private readonly Slider _level = new()
     {
         Name = "VolumeSlider", Minimum = 0, Maximum = 1, SmallChange = .05, LargeChange = .1, Width = 112, VerticalAlignment = VerticalAlignment.Center,
@@ -108,11 +108,12 @@ internal sealed class WidePlayerControls : Grid
         _lyrics = Tool("WideLyrics", Icons.Lyrics, ShellTexts.Lyrics, () => LyricsRequested?.Invoke());
         _queue = Tool("WideQueue", Icons.QueueMusic, ShellTexts.Queue, () => QueueRequested?.Invoke());
         _timer = Tool("WideTimer", Icons.Timer, ShellTexts.TimerTitle, () => player?.OpenLayer(NowPlayingLayer.Timer));
+        _output = Tool("WideOutput", Icons.Devices, ShellTexts.Output, () => player?.ShowOutputSwitcher());
         _mute = Tool("WideMute", Icons.VolumeUp, Strings.Controls_Mute, Mute);
         _expand = Tool("WideExpand", Icons.OpenInFull, ShellTexts.Expand, () => mini.OpenButton.RaiseEvent(new(Button.ClickEvent)));
         _tools.HorizontalAlignment = HorizontalAlignment.Right;
         _tools.Margin = new Thickness(0, 0, 16, 0);
-        _tools.Children.AddRange([_lyrics, _queue, _timer, _mute, _level, _expand]);
+        _tools.Children.AddRange([_lyrics, _queue, _timer, _output, _mute, _level, _expand]);
         _mute.IsVisible = _level.IsVisible = volume is not null;
 
         this.Place(_track, 0);
@@ -206,7 +207,7 @@ internal sealed class WidePlayerControls : Grid
     private static void Mark(Button button, bool on, string label)
     {
         var icon = (PmIcon)button.Content!;
-        if (icon.IsFilled == on && button.Tag is bool)
+        if (button.Tag is bool was && was == on && icon.IsFilled == on)
             return;
         button.Tag = on;
         icon.IsFilled = on;
@@ -232,7 +233,7 @@ internal sealed class WidePlayerControls : Grid
         ShowEpisode(_session.State.Episode is not null);
         if (_player is not { } player)
         {
-            _answers.IsVisible = _shuffle.IsVisible = _repeat.IsVisible = _lyrics.IsVisible = _queue.IsVisible = _timer.IsVisible = false;
+            _answers.IsVisible = _shuffle.IsVisible = _repeat.IsVisible = _lyrics.IsVisible = _queue.IsVisible = _timer.IsVisible = _output.IsVisible = false;
             return;
         }
 
@@ -243,7 +244,7 @@ internal sealed class WidePlayerControls : Grid
         _lyrics.IsVisible = track && player.HasLyrics;
         _timer.IsVisible = _full && !_session.IsPreview;
         _menu.IsVisible = _full && !_session.IsPreview;
-        _lessLike.IsVisible = _moreLike.IsVisible = track && player.Why is not null;
+        _lessLike.IsVisible = _moreLike.IsVisible = track && player.CanReact;
         if (_shuffle.Shuffling != player.Shuffle)
             _shuffle.Shuffling = player.Shuffle;
         var mode = player.Repeat switch { CoreRepeat.All => RepeatMode.All, CoreRepeat.One => RepeatMode.One, _ => RepeatMode.Off };
@@ -253,12 +254,27 @@ internal sealed class WidePlayerControls : Grid
         ToolTip.SetTip(_repeat, AutomationProperties.GetName(_repeat));
         Mark(_moreLike, player.Reaction == TasteReaction.MoreLike, RecommendationTexts.MoreLike);
         Mark(_lessLike, player.Reaction == TasteReaction.LessLike, RecommendationTexts.LessLike);
+        ShowOutput(player);
         Mark(_timer, player.IsTimerActive, ShellTexts.TimerTitle);
         ToolTip.SetTip(_timer, player.IsTimerActive ? ShellTexts.TimerTitle + ": " + player.TimerText : ShellTexts.TimerTitle);
         _download.IsVisible = track && player.NetworkTrack is not null && player.Network is not null;
         if (_download.IsVisible)
             NetworkTrackButtons.Show(_download, player.Network!.StateOf(player.NetworkTrack!.Value), _session.Title);
         ShowFavorite();
+    }
+
+    // The device that plays instead of this one is seen without opening the list.
+    private void ShowOutput(NowPlayingViewModel player)
+    {
+        _output.IsVisible = player.Remote is not null;
+        var isElsewhere = _session.State.Remote is not null;
+        ((PmIcon)_output.Content!).Text = isElsewhere ? player.OutputGlyph : Icons.Devices;
+        var label = player.OutputText == ShellTexts.Output ? ShellTexts.Output : ShellTexts.Output + ": " + player.OutputText;
+        Mark(_output, isElsewhere, label);
+        // A filled phone is hardly a phone any more.
+        ((PmIcon)_output.Content!).IsFilled = false;
+        AutomationProperties.SetName(_output, label);
+        ToolTip.SetTip(_output, label);
     }
 
     private void ShowTime() => _seek.Position = _session.PositionMs / 1000.0;

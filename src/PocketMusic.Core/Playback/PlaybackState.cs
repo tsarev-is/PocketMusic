@@ -63,4 +63,25 @@ public sealed record PlaybackState(
     /// «Сейчас играет» say «Загружается» from the press to the first sound.
     /// </summary>
     public bool IsLoading { get; init; }
+
+    /// <summary>
+    /// Gets where the current track of the queue stands while something else than the queue is open, in milliseconds.
+    /// </summary>
+    public long QueuePositionMs { get; init; }
+
+    /// <summary>
+    /// Gets the other device that plays, controlled from here; <see langword="null"/> while this one plays itself.
+    /// </summary>
+    public RemoteOutput? Remote { get; init; }
 }
+
+/// <summary>
+/// Another device that plays while this one is its remote control.
+/// </summary>
+/// <param name="Device">
+/// Its name.
+/// </param>
+/// <param name="IsReachable">
+/// Whether it answers now.
+/// </param>
+public sealed record RemoteOutput(string Device, bool IsReachable);

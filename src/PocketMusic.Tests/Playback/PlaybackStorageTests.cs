@@ -197,6 +197,32 @@ public sealed class PlaybackStorageTests
         Assert.That(restored.Entries[^1].Part, Is.EqualTo(QueuePart.Autoplay));
     }
 
+    [Test]
+    public async Task AnEditOfAPausedQueueIsAUseOfIt_AndWhatTheAppDoesIsNot()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        foreach (var name in new[] { "one", "two" })
+            await library.IndexAsync(library.Lib(name + ".mp3"), new() { Title = name, Artists = ["Artist"] });
+        var tracks = (await library.Queries.GetAllTracksAsync()).Select(track => track.Id).ToArray();
+        var store = new PlaybackSnapshotStore(library.Writer, library.Time, NullLogger<PlaybackSnapshotStore>.Instance);
+        var source = new QueueSource("album", "7", "Album");
+        var queue = PlaybackQueue.Empty.Start(new(source, tracks), new HashSet<long>(), false, 3);
+        async Task<bool> IsUsedAsync(PlaybackQueue next)
+        {
+            var before = library.Count("SELECT coalesce(max(updated_at), 0) FROM playback_state");
+            library.Time.Advance(TimeSpan.FromSeconds(1));
+            await store.SaveAsync(new(next, 5_000), writeQueue: true);
+            return library.Count("SELECT updated_at FROM playback_state") != before;
+        }
+
+        Assert.That(await IsUsedAsync(queue), Is.True);
+        Assert.That(await IsUsedAsync(queue), Is.False);
+        var filled = queue with { Entries = queue.Entries.Add(new(9, tracks[0], QueuePart.Autoplay, 0)) };
+        Assert.That(await IsUsedAsync(filled), Is.False);
+        Assert.That(await IsUsedAsync(filled with { Repeat = RepeatMode.All }), Is.True);
+        Assert.That(await IsUsedAsync(filled with { Repeat = RepeatMode.All, Entries = filled.Entries.RemoveAt(1) }), Is.True);
+    }
+
     [TestCase(null)]
     [TestCase(99L)]
     public async Task MissingCurrentEntryRestoresAtFirstTrackWithZeroPosition(long? savedEntry)

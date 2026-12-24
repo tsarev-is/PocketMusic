@@ -269,6 +269,8 @@ public sealed class TelegramUpgradeTests
             ALTER TABLE file_swap ADD COLUMN displaced INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE file_swap ADD COLUMN copy_evidence TEXT;
             ALTER TABLE file_swap ADD COLUMN unattended INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE publish_job ADD COLUMN into_file_id INTEGER;
+            ALTER TABLE publish_job ADD COLUMN is_own_track INTEGER NOT NULL DEFAULT 0;
             """));
         var data = DataSafetyFixture.Over(_library);
         var folder = DownloadStaging.Of(_directories.StagingDirectory, 1);
@@ -304,7 +306,8 @@ public sealed class TelegramUpgradeTests
         if (step == "file-swap-switched")
             await _library.Writer.ExecuteAsync(c => c.Execute("UPDATE provenance SET verification_json=NULL WHERE source='download'"));
         await _library.Writer.ExecuteAsync(c => c.Execute(
-            "ALTER TABLE file DROP COLUMN fact_watermark; ALTER TABLE file_swap DROP COLUMN displaced; ALTER TABLE file_swap DROP COLUMN copy_evidence; ALTER TABLE file_swap DROP COLUMN unattended;"));
+            "ALTER TABLE file DROP COLUMN fact_watermark; ALTER TABLE file_swap DROP COLUMN displaced; ALTER TABLE file_swap DROP COLUMN copy_evidence; ALTER TABLE file_swap DROP COLUMN unattended; "
+            + "ALTER TABLE publish_job DROP COLUMN into_file_id; ALTER TABLE publish_job DROP COLUMN is_own_track;"));
         Assert.That(_library.Count("PRAGMA user_version"), Is.EqualTo(36));
         await _library.Writer.RunDetachedAsync(() => Task.CompletedTask);
         data.Restart();

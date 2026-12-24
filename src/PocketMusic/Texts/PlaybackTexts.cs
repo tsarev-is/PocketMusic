@@ -53,6 +53,11 @@ public static class PlaybackTexts
         PlaybackMessageKind.VideoNotOver => VideoTexts.Failure(VideoFailure.NotOver),
         PlaybackMessageKind.VideoRefused => VideoTexts.Failure(VideoFailure.Refused),
         PlaybackMessageKind.VideosOff => Strings.Playback_VideosOff,
+        PlaybackMessageKind.RemoteLost => Format(Strings.Playback_RemoteLost, message.Title ?? ""),
+        PlaybackMessageKind.RemoteReceives => Format(Strings.Playback_RemoteReceives, message.Title ?? ""),
+        PlaybackMessageKind.RemoteLacks => Format(Strings.Playback_RemoteLacks, message.Title ?? ""),
+        PlaybackMessageKind.RemoteFailed => Format(Strings.Playback_RemoteFailed, message.Title ?? ""),
+        PlaybackMessageKind.RemoteOnly => Format(Strings.Playback_RemoteOnly, message.Title ?? ""),
         PlaybackMessageKind.RadioConsentRequired => RadioTexts.ConsentRequired,
         _ => throw new ArgumentOutOfRangeException(nameof(message))
     };

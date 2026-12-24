@@ -189,6 +189,31 @@ public sealed class FolderFinder
         }
     }
 
+    /// <summary>
+    /// Reads one folder the owner has chosen, with everything below it.
+    /// </summary>
+    /// <param name="folder">
+    /// Absolute path of the folder.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Stops the reading.
+    /// </param>
+    /// <returns>
+    /// The music in it that is not in the collection yet.
+    /// </returns>
+    public FoundFolder Read(string folder, CancellationToken cancellationToken = default)
+    {
+        var collection = _storage.CollectionRoot.TrimEnd(Path.DirectorySeparatorChar);
+        var files = new List<FoundFile>();
+        if (!CollectionPaths.IsInside(folder, collection))
+        {
+            _known = LoadPublished();
+            Walk(folder, collection, files, cancellationToken);
+        }
+
+        return new(folder, Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)), files);
+    }
+
     private void Walk(string folder, string collection, List<FoundFile> files, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

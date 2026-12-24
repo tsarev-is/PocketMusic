@@ -303,7 +303,7 @@ public sealed class SyncDecisionTests
     }
 
     [Test]
-    public async Task DeletedPlaylists_AreAskedAbout_AndComeBack()
+    public async Task DeletedPlaylists_ComeBack()
     {
         await Host.PutAsync(("One", 1));
         for (var i = 1; i <= 6; i++)
@@ -311,12 +311,9 @@ public sealed class SyncDecisionTests
         await _pair.SyncedAsync();
         foreach (var id in Guest.Lines("SELECT CAST(id AS TEXT) FROM playlist"))
             await Guest.Playlists.DeleteAsync(long.Parse(id, System.Globalization.CultureInfo.InvariantCulture), Guest.Library.Root);
-        Host.Decision = SyncDecision.Remove;
 
         await _pair.SyncedAsync();
 
-        lock (Host.Seen)
-            Assert.That(Host.Seen.Where(s => s.Phase == SyncPhase.Question).Select(s => (s.Question!.Tracks.Count, s.Question.Playlists.Count)), Is.EqualTo(new[] { (0, 6) }));
         Assert.That(Host.Lines("SELECT name FROM playlist"), Is.Empty);
         var removed = await Host.Device.RemovedPlaylistsAsync();
         Assert.That(removed, Has.Count.EqualTo(6));
@@ -325,6 +322,75 @@ public sealed class SyncDecisionTests
         await _pair.SyncedAsync();
         AssertSame();
         Assert.That(Guest.Content, Does.Contain("list List 3: One"));
+    }
+
+    [Test]
+    public async Task ADeletedPlaylist_ComesBackWhole()
+    {
+        await Host.PutAsync(("One", 1));
+        var list = await Host.Playlists.CreateAsync("Road", [Host.Track("One")]);
+        await _pair.SyncedAsync();
+        var picture = Path.Combine(Host.Library.Root, "road.jpg");
+        await File.WriteAllBytesAsync(picture, [1, 2, 3]);
+        await Host.DoAsync($"INSERT INTO playlist_folder (id, name, pos, created_at) VALUES (4, 'Trips', 0, 0); UPDATE playlist SET cover_path = '{picture}', folder_id = 4, "
+            + $"exclude_from_recs = 1, source = 'link', origin_label = 'Import' WHERE id = {list}");
+        const string all = "SELECT cover_path || folder_id || exclude_from_recs || source || origin_label || kind FROM playlist";
+        var before = Host.Lines(all).Single();
+        await Guest.Playlists.DeleteAsync(Guest.Library.Count("SELECT id FROM playlist"), Guest.Library.Root);
+
+        await _pair.SyncedAsync();
+        Assert.That((Host.Library.Count("SELECT count(*) FROM playlist"), File.Exists(picture)), Is.EqualTo((0L, true)));
+        await Host.Device.BringBackAsync((await Host.Device.RemovedPlaylistsAsync()).Single().Uid);
+
+        Assert.That(Host.Lines(all).Single(), Is.EqualTo(before));
+        Assert.That(File.Exists(picture));
+
+        // Once it cannot come back any more its picture goes too.
+        await _pair.SyncedAsync();
+        await Guest.Playlists.DeleteAsync(Guest.Library.Count("SELECT id FROM playlist"), Guest.Library.Root);
+        await _pair.SyncedAsync();
+        await Host.DoAsync("UPDATE sync_removed SET removed_at = 1");
+        await _pair.SyncedAsync();
+        Assert.That((Host.Library.Count("SELECT count(*) FROM sync_removed"), File.Exists(picture)), Is.EqualTo((0L, false)));
+    }
+
+    [Test]
+    public async Task WithTheSwitchOff_NoFileLeavesTheDevice_WhateverTheOtherSideAnswers()
+    {
+        await Guest.PutAsync(("One", 1));
+        var token = CancellationToken.None;
+        using var door = LanSockets.Listen(0);
+        var accepted = door.AcceptAsync(token);
+        await using var phone = new SyncChannel(await LanSockets.ConnectAsync(System.Net.IPAddress.Loopback, door.Port, token));
+        await using var computer = new SyncChannel(await accepted);
+        var session = new SyncSession(phone, isHost: false, Guest.Synced, new string('c', 32), (_, _, _, _) => { }, music: false).RunAsync(token);
+
+        for (var i = 0; i < 3; i++)
+        {
+            await computer.ReceiveAsync(SyncFrame.Clock, token);
+            await computer.SendAsync(SyncFrame.Clock, new(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), SyncJson.Default.SyncClock, token);
+        }
+
+        Assert.That((await computer.ReceiveAsync(SyncFrame.Start, SyncJson.Default.SyncStart, token)).NoMusic, Is.True);
+        await computer.SendAsync(SyncFrame.Base, new(null, new string('d', 32), true, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), SyncJson.Default.SyncBase, token);
+        // The lists, then the hashes: the computer has nothing of either.
+        long track = 0;
+        for (var part = 0; part < 2; part++)
+        {
+            await computer.ReceiveAsync(SyncFrame.End, token);
+            await computer.SendAsync(SyncFrame.End, token);
+            while (await computer.ReadAsync(token) is { Kind: not SyncFrame.End } read)
+            {
+                if (read.Kind == SyncFrame.List)
+                    track = SyncChannel.Read(read.Body, SyncJson.Default.SyncList).Tracks.Single().Id;
+            }
+        }
+
+        await computer.ReceiveAsync(SyncFrame.End, token);
+        await computer.SendAsync(SyncFrame.Want, new(track, 0, false), SyncJson.Default.SyncWant, token);
+
+        Assert.That(track, Is.Positive);
+        Assert.That(Assert.ThrowsAsync<SyncException>(() => session.WaitAsync(TimeSpan.FromSeconds(10)))!.Reason, Is.EqualTo(SyncFailure.Unexpected));
     }
 
     [Test]
@@ -436,27 +502,6 @@ public sealed class SyncDecisionTests
         Assert.That(Received(), Is.EqualTo(received));
         await _pair.SyncedAsync();
         Assert.That((Guest.Track("One") > 0, Received()), Is.EqualTo((true, 0L)));
-    }
-
-    [Test]
-    public async Task ASyncIsCancelled_AlsoAfterTheAnswer()
-    {
-        await Host.PutAsync([.. Enumerable.Range(1, 12).Select(n => ($"Track {n}", n))]);
-        await _pair.SyncedAsync();
-        await Guest.Library.Commands.TrashTracksAsync([.. Enumerable.Range(1, 8).Select(n => Guest.Track($"Track {n}"))]);
-        Host.Device.Changed += () =>
-        {
-            if (Host.Device.Status.Phase == SyncPhase.Question)
-            {
-                Host.Device.Answer(SyncDecision.Keep);
-                Host.Device.Cancel();
-            }
-        };
-
-        var (host, guest) = await _pair.SyncAsync();
-
-        Assert.That((host.Failure, guest.Failure), Is.EqualTo((SyncFailure.Cancelled, SyncFailure.CancelledThere)));
-        Assert.That(Active(Host), Is.EqualTo(12));
     }
 
     [Test]

@@ -1,12 +1,14 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Diagnostics;
 using PocketMusic.Desktop.Extractor;
 using PocketMusic.Desktop.Platform;
 using PocketMusic.Desktop.Playback;
+using PocketMusic.Desktop.Shell;
 
 namespace PocketMusic.Desktop;
 
@@ -45,9 +47,13 @@ internal static class Program
 
         var folders = DesktopFolders.Find();
         folders.Create();
-        using var single = SingleInstance.TryTake(Path.Combine(folders.App.NoBackup, "instance.lock"));
+        var place = Path.Combine(folders.App.NoBackup, "instance.lock");
+        using var single = SingleInstance.TryTake(place);
         if (single is null)
         {
+            // It may be in the tray: the second start is a wish to see it. One of the system wants nothing.
+            if (options.Hidden || SingleInstance.Raise(place))
+                return 0;
             Console.Error.WriteLine("Pocket Music is already running.");
             return 4;
         }
@@ -86,9 +92,10 @@ internal static class Program
                 {
                     DesktopStart.Prepare(services, logger);
                     App.ReleaseInterfaceUpdates();
+                    _ = single.ListenAsync(() => Dispatcher.UIThread.Post(() => services.GetRequiredService<MainWindow>().Raise()));
                     _ = Task.Run(() => DesktopStart.RunAsync(services, () => language.Current, logger, lifetime.Token));
                 })
-                .StartWithClassicDesktopLifetime([], ShutdownMode.OnMainWindowClose);
+                .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
         }
         finally
         {

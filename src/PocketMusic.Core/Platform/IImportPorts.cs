@@ -109,4 +109,12 @@ public interface IImportPicker
     /// The chosen files; empty when the picker was closed without a choice.
     /// </returns>
     Task<IReadOnlyList<PickedFile>> PickAsync();
+
+    /// <summary>
+    /// Asks for a folder with music; only where the app may read the folders of the owner.
+    /// </summary>
+    /// <returns>
+    /// The path of the folder; <see langword="null"/> when none was chosen.
+    /// </returns>
+    Task<string?> PickFolderAsync() => Task.FromResult<string?>(null);
 }

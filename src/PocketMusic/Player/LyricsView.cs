@@ -710,7 +710,9 @@ public sealed class LyricsView : Grid
                 }, _model.CanSelect),
             },
         };
-        sheets.Show(ActionMenu.Create(_model.Title, _model.Artist, _cover.Source, actions, sheets, snackbars), _menu);
+        var sheet = ActionMenu.Create(_model.Title, _model.Artist, _cover.Source, actions, sheets, snackbars);
+        sheet.IsBesideItsSubject = true;
+        sheets.Show(sheet, _menu);
     }
 
     /// <summary>

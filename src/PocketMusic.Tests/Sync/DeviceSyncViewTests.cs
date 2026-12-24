@@ -121,27 +121,23 @@ public sealed class DeviceSyncViewTests
     }
 
     [AvaloniaTest]
-    public async Task Removals_AreAskedOnThePage_ByName()
+    public async Task APairedDevice_HasItsSwitches()
     {
         await using var pair = await SyncPair.CreateAsync();
-        pair.Guest.Decision = null;
-        await pair.Host.PutAsync([.. Enumerable.Range(1, 12).Select(n => ($"Track {n}", n))]);
         await pair.SyncedAsync();
-        pair.Host.Device.Dismiss();
         pair.Guest.Device.Dismiss();
-        await pair.Host.Library.Commands.TrashTracksAsync([.. Enumerable.Range(1, 8).Select(n => pair.Host.Track($"Track {n}"))]);
-        pair.Host.Device.Open();
-        var phone = new DeviceSyncView(new(pair.Guest.Device), isPhone: true);
+        var phone = new DeviceSyncView(new(pair.Guest.Device, settings: pair.Guest.Settings), isPhone: true);
         var window = DesignTestApp.Show(new SheetHost { Page = phone });
         try
         {
-            await Until(() => Find<Button>(phone, "SyncNow") is not null, "the button");
-            Click(phone, "SyncNow");
-            await Until(() => Find<Button>(phone, "SyncKeep") is not null, "the question");
-            Assert.That(Texts(phone), Does.Contain(string.Format(Strings.Sync_QuestionTracks, 8, string.Format(Strings.Sync_QuestionMore, string.Join(", ", Enumerable.Range(1, 5).Select(n => string.Format(Strings.Health_Quoted, $"Track {n}"))), 3))));
-            Click(phone, "SyncKeep");
-            await Until(() => Find<Button>(phone, "SyncDone") is not null, "the result");
-            Assert.That(pair.Host.Library.Count("SELECT count(*) FROM track WHERE state = 'active'"), Is.EqualTo(12), "they are back on the computer");
+            await Until(() => Find<SettingsRow>(phone, "SyncAuto") is not null, "the switches");
+            var id = (await pair.Guest.Device.DevicesAsync())!.Single().Id;
+            Assert.That(new[] { "SyncAuto", "SyncPlayback", "SyncMixes", "SyncMusic" }.Select(name => Find<SettingsRow>(phone, name)!.IsOn), Has.All.True);
+
+            Find<SettingsRow>(phone, "SyncAuto")!.GetVisualDescendants().OfType<Button>().First().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+            Assert.That(pair.Guest.Settings.Get(SyncSwitches.Auto(id)), Is.False);
+            Assert.That(new[] { "SyncPlayback", "SyncMixes", "SyncMusic" }.Select(name => Find<SettingsRow>(phone, name)!.IsEnabled), Is.EqualTo(new[] { false, false, true }));
         }
         finally
         {

@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Settings;
 using PocketMusic.Shell;
@@ -43,7 +44,7 @@ public sealed class TagEditorView : UserControl
         _libraryOnly.Name = "TagEditorLibraryOnly";
         DockPanel.SetDock(_save, Dock.Bottom);
         var body = new DockPanel { Children = { _save, new ScrollViewer { Content = _fields } } };
-        Content = SettingsLayout.PageWithContent(model.IsAlbum ? HealthTexts.AlbumTags : HealthTexts.TrackTags, body);
+        Content = SettingsLayout.PageWithContent(model.IsAlbum ? HealthTexts.AlbumTags : HealthTexts.TrackTags, WideLayout.Center(body), isColumn: true);
         Build();
         AttachedToVisualTree += (_, _) =>
         {

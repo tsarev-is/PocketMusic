@@ -406,4 +406,19 @@ public static class Icons
     /// Material symbol left_panel_open (U+F716).
     /// </summary>
     public const string LeftPanelOpen = "\uf716";
+
+    /// <summary>
+    /// Material symbol computer (U+E31E).
+    /// </summary>
+    public const string Computer = "\ue31e";
+
+    /// <summary>
+    /// Material symbol smartphone (U+E7BA).
+    /// </summary>
+    public const string Smartphone = "\ue7ba";
+
+    /// <summary>
+    /// Material symbol devices (U+E326).
+    /// </summary>
+    public const string Devices = "\ue326";
 }

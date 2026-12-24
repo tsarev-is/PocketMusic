@@ -257,6 +257,28 @@ internal sealed class Media3Player(CrossfadePlayer decks, IReadOnlyList<ReplayGa
             Lead.Play();
     }
 
+    /// <summary>
+    /// The item of something that is not a track of the library, for a device that plays it itself.
+    /// </summary>
+    /// <param name="id">
+    /// Its ID.
+    /// </param>
+    /// <param name="title">
+    /// Its title.
+    /// </param>
+    /// <param name="artist">
+    /// Its artist or show.
+    /// </param>
+    /// <returns>
+    /// The item.
+    /// </returns>
+    public MediaItem OtherItem(string id, string title, string? artist)
+    {
+        using var metadata = new MediaMetadata.Builder().SetTitle(title)!.SetArtist(artist)!.SetArtworkUri(placeholder)!.SetIsPlayable(Java.Lang.Boolean.True)!
+            .SetIsBrowsable(Java.Lang.Boolean.False)!.Build()!;
+        return new MediaItem.Builder().SetMediaId(id)!.SetMediaMetadata(metadata)!.Build()!;
+    }
+
     private EpisodeStream.Ticket? _ticket;
 
     public VideoFailure? EpisodeFailure => _ticket?.Failure;

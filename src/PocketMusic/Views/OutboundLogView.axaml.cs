@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
@@ -23,7 +24,7 @@ public partial class OutboundLogView : UserControl
         InitializeComponent();
         var list = (Control)Content!;
         Content = null;
-        Content = SettingsLayout.PageWithContent(Strings.PrivacyLogTitle, list);
+        Content = SettingsLayout.PageWithContent(Strings.PrivacyLogTitle, WideLayout.Center(list), isColumn: true);
 
         Entries.ItemTemplate = new FuncDataTemplate<OutboundLogRow>((row, _) =>
         {

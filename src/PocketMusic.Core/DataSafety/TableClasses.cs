@@ -72,6 +72,13 @@ public static class TableClasses
         ["sync_removed_item"] = TableClass.Excluded,
         ["sync_sound"] = TableClass.Excluded,
         ["sync_words"] = TableClass.Excluded,
+        // Without the time of its change a restored setting is not told to the other device, and an older one of that device takes its place.
+        ["sync_setting"] = TableClass.Open,
+        ["sync_heard"] = TableClass.Excluded,
+        ["sync_podcast"] = TableClass.Excluded,
+        ["sync_waiting"] = TableClass.Excluded,
+        // Without it the listens of the other device would come a second time after a restore.
+        ["sync_play"] = TableClass.Private,
 
         // data safety
         ["publish_job"] = TableClass.Excluded,

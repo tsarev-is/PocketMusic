@@ -30,7 +30,8 @@ public class MaintenanceJobService : JobService
                 or PodcastJobs.JobId or UpgradeJobs.JobId or WishlistRecheckJobs.JobId or FollowCheckScheduler.JobId or RecapScheduler.JobId or DownloadJobService.AutomaticJobId
                 or QualityReplacementJobs.JobId)
             && !RecommendationScheduler.IsJob(parameters.JobId) && !EditionScheduler.IsJob(parameters.JobId) && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
-            && !AnalysisJobs.IsJob(parameters.JobId) && !NetworkStockScheduler.IsJob(parameters.JobId) && !OwnerJobs.IsJob(parameters.JobId)))
+            && !AnalysisJobs.IsJob(parameters.JobId) && !NetworkStockScheduler.IsJob(parameters.JobId) && !OwnerJobs.IsJob(parameters.JobId)
+            && !DeviceLinkJobs.IsJob(parameters.JobId)))
             return false;
 
         var run = new MaintenanceRun();
@@ -113,11 +114,14 @@ public class MaintenanceJobService : JobService
                     or RecommendationScheduler.ProfileJobId or RecommendationScheduler.MetricsJobId or QualityReplacementJobs.JobId)
                 && !AnalysisJobs.IsJob(parameters.JobId)
                 && !OwnerJobs.IsJob(parameters.JobId)
+                && !DeviceLinkJobs.IsJob(parameters.JobId)
                 && !MaintenanceBatchScheduler.IsBatchJob(parameters.JobId)
                 && (!EditionScheduler.IsJob(parameters.JobId) || EditionScheduler.UsesNetwork(parameters.JobId)))
                 turn = await services.GetRequiredService<PocketMusic.Core.Platform.BackgroundNetwork>().EnterAsync(token).ConfigureAwait(false);
             if (OwnerJobs.IsJob(parameters.JobId))
                 await OwnerJobs.RunAsync(parameters.JobId, this, services, token).ConfigureAwait(false);
+            else if (DeviceLinkJobs.IsJob(parameters.JobId))
+                await DeviceLinkJobs.RunAsync(services, token).ConfigureAwait(false);
             else if (parameters.JobId == DownloadJobService.AutomaticJobId)
             {
                 await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(token).ConfigureAwait(false);

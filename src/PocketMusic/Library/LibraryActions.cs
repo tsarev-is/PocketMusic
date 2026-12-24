@@ -210,6 +210,9 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 favorites.IsReleaseFavorite(row.Id), row.Kind == Section.Playlists && row.Id == 0, recommendations is not null, row.Status == "generated", row.Status == "smart", row.Status == "hidden");
             excluded = row.Kind == Section.Playlists && row.Id != 0 && recommendations is not null && await playlists.IsExcludedAsync(row.Id);
         }
+        // The queue stands beside the page on a computer, where a track is dragged to its place.
+        if (!HostFeatures.Current.IsPhone)
+            groups = [.. groups.Select(group => group.Where(action => action != Next && (action != Append || row.Kind != Section.Tracks || !IsQueued(row.Id))).ToArray())];
         var items = groups.Select(group => group.Select(action =>
         {
             var item = Marked(Item(action, () => ExecuteAsync(action, row, model, surface)), action == ExcludeFromRecommendations && excluded);
@@ -260,11 +263,13 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
             && await corrections.MenuAsync(artistHost, row.Id) is { Count: > 0 } correct)
             items.Insert(items.Count > 1 && items[^1].Exists(item => item.IsDestructive || item.Label == LibraryLabels.Action(Never) || item.Label == RecommendationTexts.ReturnArtist) ? items.Count - 1 : items.Count, [.. correct]);
         if (extra?.Count > 0) items[0].InsertRange(0, extra);
+        items.RemoveAll(group => group.Count == 0);
         // An artist has no photo in the library: its sheet shows the artist picture, as its row does.
         var bitmap = row.Cover == null || row.Kind == Section.Artists ? null : await artwork.LoadCoverAsync(row.Cover, 160);
         var cover = bitmap == null ? null : new CoverImage(bitmap);
         if (Sheets is not { } host) { cover?.Dispose(); return; }
         var sheet = ActionMenu.Create(row.Title, row.Subtitle, cover, items, host, messages, LibraryScreen.Fallback(row));
+        sheet.IsBesideItsSubject = row.Kind == Section.Tracks;
         sheet.DetachedFromVisualTree += (_, _) => cover?.Dispose();
         host.Show(sheet);
     }
@@ -332,6 +337,11 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     {
         if (Sheets is { } host) host.Show(ActionMenu.Create(title, subtitle, null, groups, host, messages));
     }
+
+    /// <summary>
+    /// Whether a track is in the queue already.
+    /// </summary>
+    internal bool IsQueued(long track) => playback.State.Queue.Entries.Any(entry => entry.TrackId == track);
 
     internal Task AppendFromSwipeAsync(long track) => playback.AddToEnd([track]);
 

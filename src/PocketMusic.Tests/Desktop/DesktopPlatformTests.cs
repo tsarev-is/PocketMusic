@@ -283,10 +283,59 @@ public sealed class DesktopPlatformTests
     }
 
     [Test]
+    public void TheWindow_StaysInTheTrayUnlessTheOwnerSaysOtherwise()
+    {
+        var path = Path.Combine(_folder, "settings.json");
+        var behavior = new WindowBehavior(new FileSettings(path), NullLogger<WindowBehavior>.Instance, _folder, "/opt/app");
+        Assert.That(behavior.StaysInTray, Is.True);
+
+        behavior.StaysInTray = false;
+        Assert.That(new WindowBehavior(new FileSettings(path), NullLogger<WindowBehavior>.Instance, _folder, "/opt/app").StaysInTray, Is.False);
+    }
+
+    [Test]
+    [Platform("Linux")]
+    public void TheStartWithTheSystem_IsAnEntryThatStartsHidden()
+    {
+        var folder = Path.Combine(_folder, "autostart");
+        var behavior = new WindowBehavior(new FileSettings(Path.Combine(_folder, "settings.json")), NullLogger<WindowBehavior>.Instance, folder, "/opt/My 100% $app/PocketMusic");
+        Assert.That(behavior.StartsWithSystem, Is.False);
+
+        Assert.That((behavior.StartWithSystem(true), behavior.StartsWithSystem), Is.EqualTo((true, true)));
+        Assert.That(File.ReadAllLines(Path.Combine(folder, "pocket-music.desktop")), Does.Contain(@"Exec=""/opt/My 100%% \\$app/PocketMusic"" --hidden"));
+
+        Assert.That((behavior.StartWithSystem(false), behavior.StartsWithSystem), Is.EqualTo((true, false)));
+        File.WriteAllText(Path.Combine(_folder, "file"), "");
+        var blocked = new WindowBehavior(new FileSettings(Path.Combine(_folder, "settings.json")), NullLogger<WindowBehavior>.Instance, Path.Combine(_folder, "file"), "/opt/app");
+        Assert.That((blocked.StartWithSystem(true), blocked.StartsWithSystem), Is.EqualTo((false, false)));
+    }
+
+    [Test]
+    public async Task ASecondStart_RaisesTheWindowOfTheFirstOne()
+    {
+        var path = Path.Combine(_folder, "lock");
+        var raised = new SemaphoreSlim(0);
+        using (var first = SingleInstance.TryTake(path)!)
+        {
+            Assert.That(first, Is.Not.Null);
+            Assert.That(SingleInstance.TryTake(path), Is.Null);
+            _ = first.ListenAsync(() => raised.Release());
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.That(await Task.Run(() => SingleInstance.Raise(path)), Is.True);
+                Assert.That(await raised.WaitAsync(TimeSpan.FromSeconds(10)), Is.True);
+            }
+        }
+
+        using var next = SingleInstance.TryTake(path);
+        Assert.That(next, Is.Not.Null, "the place is free after the end of the first one");
+    }
+
+    [Test]
     public void TheCommandLineAndTheSizeOfTheWindow_AreReadBack()
     {
-        Assert.That(DesktopOptions.Read(["--music-folder", _folder, "--audio-output", "null", "--verbose"]),
-            Is.EqualTo(new DesktopOptions(_folder, "null", Verbose: true)));
+        Assert.That(DesktopOptions.Read(["--music-folder", _folder, "--audio-output", "null", "--verbose", "--hidden"]),
+            Is.EqualTo(new DesktopOptions(_folder, "null", Verbose: true, Hidden: true)));
         Assert.That(DesktopOptions.Read(["--what"]).Unknown, Is.EqualTo("--what"));
         Assert.That(DesktopOptions.Read(["--music-folder"]).Unknown, Is.EqualTo("--music-folder"));
 

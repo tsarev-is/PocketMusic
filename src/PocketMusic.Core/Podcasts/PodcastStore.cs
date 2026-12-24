@@ -239,19 +239,39 @@ public sealed partial class PodcastStore(LibraryDbWriter writer, TimeProvider ti
 
     public async Task RemoveAsync(long id)
     {
-        await writer.ExecuteAsync(c =>
-        {
-            c.Execute("DELETE FROM app_state WHERE key GLOB @moved||'*' AND value=(SELECT feed_url FROM podcast WHERE id=@id)",
-                ("@moved", MovedKey), ("@id", id));
-            c.Execute("DELETE FROM podcast WHERE id=@id", ("@id", id));
-        }).ConfigureAwait(false);
+        await writer.ExecuteAsync(c => Remove(c, id)).ConfigureAwait(false);
+        Clear(id);
+    }
+
+    private static void Remove(SqliteConnection c, long id)
+    {
+        c.Execute("DELETE FROM app_state WHERE key GLOB @moved||'*' AND value=(SELECT feed_url FROM podcast WHERE id=@id)",
+            ("@moved", MovedKey), ("@id", id));
+        c.Execute("DELETE FROM podcast WHERE id=@id", ("@id", id));
+    }
+
+    // Whoever plays or loads it stops first.
+    private void Clear(long id)
+    {
         Removed?.Invoke(id);
         var path = Path.Combine(directory, id.ToString());
         if (Directory.Exists(path))
             Directory.Delete(path, true);
     }
 
+    // From now on the feed is found by its former addresses too.
+    private static void Rename(SqliteConnection c, string from, string to)
+    {
+        c.Execute("UPDATE app_state SET value=@to WHERE key GLOB @moved||'*' AND value=@from", ("@moved", MovedKey), ("@from", from), ("@to", to));
+        c.Execute("INSERT OR REPLACE INTO app_state(key,value) VALUES(@moved||@from,@to)", ("@moved", MovedKey), ("@from", from), ("@to", to));
+    }
+
     public event Action<Episode>? ProgressChanged;
+
+    /// <summary>
+    /// Raised with an episode after the place in it came from another device, on any thread.
+    /// </summary>
+    internal event Action<Episode>? ProgressTaken;
 
     public async Task ProgressAsync(Episode item, long position, bool played, bool reset = false, long? measured = null, string? next = null)
     {
@@ -273,6 +293,32 @@ public sealed partial class PodcastStore(LibraryDbWriter writer, TimeProvider ti
                 c.Execute("INSERT OR REPLACE INTO podcast_session SELECT 1,id FROM podcast_episode WHERE id=@id", ("@id", next));
         }).ConfigureAwait(false);
         ProgressChanged?.Invoke(item with { Position = position, Played = savedPlayed, Duration = measured ?? item.Duration });
+    }
+
+    /// <summary>
+    /// Takes over where the owner stopped on another device, when that was later than here. An episode that is not in the list yet is left out.
+    /// </summary>
+    /// <param name="episodes">
+    /// The places.
+    /// </param>
+    /// <returns>
+    /// A task that ends when they are written.
+    /// </returns>
+    internal async Task TakeProgressAsync(IReadOnlyList<Sync.NewsEpisode> episodes)
+    {
+        var taken = await writer.ExecuteAsync(c => episodes.SelectMany(e => c.Query("""
+            INSERT INTO podcast_progress(episode_id,podcast_id,position_ms,played,updated_at)
+            SELECT e.id,e.podcast_id,@position,@played,@at FROM podcast_episode e JOIN podcast p ON p.id=e.podcast_id WHERE p.feed_url=@feed AND e.guid=@guid
+            ON CONFLICT(episode_id) DO UPDATE SET position_ms=excluded.position_ms,played=excluded.played,updated_at=excluded.updated_at
+                WHERE excluded.updated_at>podcast_progress.updated_at RETURNING episode_id
+            """, r => r.GetString(0), ("@position", Math.Max(0, e.Position)), ("@played", e.Played), ("@at", e.At), ("@feed", e.Feed), ("@guid", e.Guid))).ToHashSet()).ConfigureAwait(false);
+        if (taken.Count == 0)
+            return;
+        foreach (var episode in (await EpisodesAsync().ConfigureAwait(false)).Where(e => taken.Contains(e.Id)))
+        {
+            ProgressTaken?.Invoke(episode);
+            ProgressChanged?.Invoke(episode);
+        }
     }
 
     internal Task AttemptAsync(long id, bool success, bool gone = false) => writer.ExecuteAsync(c => c.Execute("""
@@ -305,10 +351,7 @@ public sealed partial class PodcastStore(LibraryDbWriter writer, TimeProvider ti
             ("@description", feed.Description), ("@image", feed.Image?.AbsoluteUri), ("@etag", etag), ("@modified", modified), ("@now", Now));
         if (asked != address)
         {
-            c.Execute("UPDATE app_state SET value=@address WHERE key GLOB @moved||'*' AND value=@asked",
-                ("@moved", MovedKey), ("@asked", asked.AbsoluteUri), ("@address", address.AbsoluteUri));
-            c.Execute("INSERT OR REPLACE INTO app_state(key,value) VALUES(@moved||@asked,@address)",
-                ("@moved", MovedKey), ("@asked", asked.AbsoluteUri), ("@address", address.AbsoluteUri));
+            Rename(c, asked.AbsoluteUri, address.AbsoluteUri);
         }
 
         var automatic = c.Scalar<bool>("SELECT auto_download FROM podcast WHERE id=@id", ("@id", id));

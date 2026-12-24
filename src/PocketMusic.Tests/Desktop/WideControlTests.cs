@@ -98,6 +98,23 @@ public sealed class WideControlTests
     }
 
     [AvaloniaTest]
+    public void APageOfSettings_StandsInTheMiddle_WithItsTitle()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        var row = new Border { Height = 40 };
+        var page = PocketMusic.Settings.SettingsLayout.CardPage("Title", row);
+        Show(page, 1400);
+        var title = page.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Title");
+        Assert.That(row.TranslatePoint(default, page)!.Value.X, Is.EqualTo((1400 - 728) / 2).Within(1));
+        Assert.That(row.Bounds.Width, Is.EqualTo(728).Within(1));
+        Assert.That(title.TranslatePoint(default, page)!.Value.X, Is.InRange(320, 400));
+
+        _window!.Width = 420;
+        Pump();
+        Assert.That(row.Bounds.Width, Is.EqualTo(388).Within(1));
+    }
+
+    [AvaloniaTest]
     public void OneCardOfAShelf_IsNotStretchedOverTheWindowOfAComputer()
     {
         HostFeatures.Current = new(IsPhone: false);

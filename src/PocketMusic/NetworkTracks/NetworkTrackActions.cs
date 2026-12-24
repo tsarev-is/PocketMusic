@@ -259,8 +259,10 @@ public sealed class NetworkTrackActions : IDisposable
         if ((await _tracks.ReadAsync([trackId])).FirstOrDefault() is { } track)
         {
             Intend(track);
-            host.Show(ActionMenu.Create(track.Title, track.Artist + ", " + NetworkTrackTexts.FromNetwork, null, await MenuAsync(host, track, surface, why, returnTo), host, _messages,
-                Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, null), art => NetworkThumbnail.Bind(art, _covers, NetworkCovers.KeyOf(track))), returnTo);
+            var sheet = ActionMenu.Create(track.Title, track.Artist + ", " + NetworkTrackTexts.FromNetwork, null, await MenuAsync(host, track, surface, why, returnTo), host, _messages,
+                Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, null), art => NetworkThumbnail.Bind(art, _covers, NetworkCovers.KeyOf(track)));
+            sheet.IsBesideItsSubject = true;
+            host.Show(sheet, returnTo);
         }
     }
 

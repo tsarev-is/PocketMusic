@@ -173,9 +173,14 @@ public static class AppServices
         services.AddSingleton<IRestoreParticipant, PlaybackRestoreParticipant>();
         // A sync publishes files and writes into the library: it ends before the queue is paused.
         services.AddSingleton<PocketMusic.Core.Sync.SyncLibrary>();
+        services.AddSingleton<PocketMusic.Core.Sync.SyncMoments>();
+        services.AddSingleton<PocketMusic.Core.Sync.SyncSwitches>();
         services.AddSingleton<PocketMusic.Core.Sync.DeviceSync>();
+        services.AddSingleton<PocketMusic.Core.Sync.DeviceLink>();
+        services.AddSingleton<PocketMusic.Core.Recommendations.Editions.IEditionPartner>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.DeviceLink>());
         services.AddSingleton<IRestoreParticipant>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.DeviceSync>());
         services.AddTransient<PocketMusic.Sync.DeviceSyncViewModel>();
+        services.AddSingleton<PocketMusic.Sync.QueueArrivals>();
         // The import goes first: it waits for its publications, which the paused queue would never finish.
         services.AddSingleton<IRestoreParticipant, ImportRestoreParticipant>();
         services.AddSingleton<IRestoreParticipant, PublishQueueRestoreParticipant>();

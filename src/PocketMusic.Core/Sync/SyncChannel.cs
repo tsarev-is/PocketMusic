@@ -18,7 +18,9 @@ internal enum SyncFrame : byte
     Base,
     List,
     Sounds,
-    Answer,
+    // The two words of a talk.
+    Greeting,
+    News,
     Want,
     File,
     Data,
@@ -29,6 +31,15 @@ internal enum SyncFrame : byte
     Received,
     // The guest has stored the key of the new pairing.
     Saved,
+    // A remote control: what the player of the host does, what the guest wants of it, what became of that, and what the player says.
+    Playing,
+    Command,
+    Answer,
+    Message,
+    // The computer takes the connection a phone has left with it, and controls the player of the phone from now on.
+    Begin,
+    // Over the same connection, until then: whether the player of the sender sounds.
+    Sounding,
 }
 
 /// <summary>
@@ -119,6 +130,20 @@ internal sealed class SyncChannel(Stream stream) : IAsyncDisposable
     }
 
     /// <summary>
+    /// Watches a connection on which nothing is said yet. What comes is kept for the next <see cref="ReadAsync"/>.
+    /// </summary>
+    /// <returns>
+    /// A task that ends with the first message or with the connection.
+    /// </returns>
+    public Task<(SyncFrame Kind, byte[] Body)> WatchAsync()
+    {
+        _ahead = ReadNextAsync(_lifetime.Token);
+        // Nobody may ask for its end.
+        _ = _ahead.ContinueWith(static task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        return _ahead;
+    }
+
+    /// <summary>
     /// Reads the next message; the signs of life of a busy side are not messages.
     /// </summary>
     /// <param name="token">
@@ -127,23 +152,8 @@ internal sealed class SyncChannel(Stream stream) : IAsyncDisposable
     /// <returns>
     /// The kind and the bytes.
     /// </returns>
-    public Task<(SyncFrame Kind, byte[] Body)> ReadAsync(CancellationToken token)
-    {
-        var ahead = _ahead;
-        _ahead = null;
-        return ahead ?? ReadNextAsync(token);
-    }
-
-    /// <summary>
-    /// Waits for the next message without taking it, so that the end of the connection is seen at any time.
-    /// </summary>
-    /// <param name="token">
-    /// Stops the wait.
-    /// </param>
-    /// <returns>
-    /// A task that ends when it is there.
-    /// </returns>
-    public Task PeekAsync(CancellationToken token) => _ahead ??= ReadNextAsync(token);
+    public Task<(SyncFrame Kind, byte[] Body)> ReadAsync(CancellationToken token) =>
+        Interlocked.Exchange(ref _ahead, null) is { } ahead ? ahead.WaitAsync(token) : ReadNextAsync(token);
 
     private async Task<(SyncFrame Kind, byte[] Body)> ReadNextAsync(CancellationToken token)
     {

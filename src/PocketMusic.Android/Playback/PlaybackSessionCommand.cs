@@ -6,8 +6,8 @@ namespace PocketMusic.Android.Playback;
 internal enum PlaybackSessionCommand
 {
     Restore, PlayContext, ReplaceQueue, PlayNext, AddToEnd, Remove, MoveUp, MoveDown, Move, Clear,
-    JumpTo, SkipForReaction, Loudness, Sleep, OutputSwitcher, Undo, SavePlaylist, Rescan, Reset,
-    Refill, Autoplay, StartPreview, ReplacePreview, EndPreview, WidgetPrevious, WidgetNext, StartEpisode, EpisodeSpeed, ResetEpisode, StartRadio, EndRadio, RadioNext, RadioPrevious,
+    JumpTo, SkipForReaction, Loudness, Sleep, OutputSwitcher, Undo, SavePlaylist, Rescan, Reset, TakeOver,
+    Refill, Autoplay, StartPreview, ReplacePreview, EndPreview, WidgetPrevious, WidgetNext, StartEpisode, EpisodeSpeed, ResetEpisode, StartRadio, EndRadio, RadioNext, RadioPrevious, GoOn, Rest,
 #if DEBUG
     DebugTimer, DebugCapture, DebugRepeat, DebugJournalCheckPause
 #endif
@@ -19,7 +19,7 @@ internal static class PlaybackSelections
     {
         if (command == PlaybackSessionCommand.StartPreview || IsStart(command))
             return requests.Begin().Token;
-        if (command == PlaybackSessionCommand.Reset)
+        if (command is PlaybackSessionCommand.Reset or PlaybackSessionCommand.GoOn)
             requests.Supersede();
         return default;
     }
@@ -27,7 +27,7 @@ internal static class PlaybackSelections
     // Called at the press, before the command is on its way. A preview takes its number itself, and so does a queue whose list is read first.
     internal static void Choose(this PlaybackSessionCommand command, PlaybackChoices choices, long? choice = null)
     {
-        if (choice is null && (IsStart(command) || command == PlaybackSessionCommand.Reset))
+        if (choice is null && (IsStart(command) || command is PlaybackSessionCommand.Reset or PlaybackSessionCommand.GoOn))
             choices.Take();
     }
 

@@ -211,6 +211,27 @@ public sealed partial class PlaybackCoordinator
         Publish();
     }
 
+    /// <summary>
+    /// The place in an episode came from another device, where it was listened to later. One that does not sound here goes on from there.
+    /// </summary>
+    /// <param name="moved">
+    /// The episode with its new place.
+    /// </param>
+    public void EpisodeMoved(Episode moved)
+    {
+        _upcoming = new(_upcoming.Select(item => item.Id == moved.Id ? item with { Position = moved.Position, Played = moved.Played } : item));
+        if (_episode is not { } current || current.Id != moved.Id || _episodeOpen && _player.WantsPlayback)
+            return;
+        // One that was heard to its end begins anew.
+        var place = moved.Resume == 0 ? 0 : moved.Position;
+        _episode = current with { Position = place, Played = moved.Played };
+        (_episodePosition, _reopenedAt) = (moved.Resume, null);
+        if (_episodeOpen)
+            _player.Seek(0, place);
+        _checkpoint = _clock.GetTimestamp();
+        Publish();
+    }
+
     public void EpisodeSpeed(int tenths)
     {
         if (_episode is not { } item || tenths is < 8 or > 20)
@@ -233,6 +254,10 @@ public sealed partial class PlaybackCoordinator
         if (position > _reopenedAt + 1000)
             _reopenedAt = null;
         var played = ended || duration > 0 && position >= duration * .95;
+        // Nothing was listened to since it was written down: the time of that would beat what was listened to on another device meanwhile.
+        if (!ended && next is null && _episodeCheckpoint is null or { IsCompletedSuccessfully: true, Result: true }
+            && position > 0 && position == item.Position && duration == item.Duration && (item.Played || !played))
+            return;
         if (!force && !(played && !item.Played) && _clock.GetElapsedTime(_checkpoint) < TimeSpan.FromSeconds(10))
             return;
         _checkpoint = _clock.GetTimestamp();

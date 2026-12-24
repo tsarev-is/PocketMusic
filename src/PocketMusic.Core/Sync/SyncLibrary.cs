@@ -132,26 +132,57 @@ public sealed partial class SyncLibrary(LibraryDbWriter writer, IPublishRequests
     /// <param name="pairs">
     /// The tracks and playlists both have.
     /// </param>
+    /// <param name="left">
+    /// What it left undone.
+    /// </param>
     /// <returns>
     /// A task that ends when it is written.
     /// </returns>
-    internal Task FinishAsync(string peer, string sync, string? common, long top, long clock, IReadOnlyList<Pair> pairs) => writer.ExecuteAsync(c =>
+    internal async Task FinishAsync(string peer, string sync, string? common, long top, long clock, IReadOnlyList<Pair> pairs, Unfinished left)
     {
-        c.Execute(
-            """
-            INSERT INTO sync_peer (id, last_id, last_seq, last_at, clock) VALUES (@p, @s, @top, @now, @clock)
-            ON CONFLICT (id) DO UPDATE SET before_seq = CASE @common WHEN last_id THEN last_seq WHEN before_id THEN before_seq ELSE 0 END, before_id = @common,
-                last_id = excluded.last_id, last_seq = excluded.last_seq, last_at = excluded.last_at, clock = excluded.clock
-            """, ("@p", peer), ("@s", sync), ("@common", common), ("@top", top), ("@now", Now), ("@clock", clock));
-        var known = PairsOf(c, peer);
-        foreach (var pair in pairs)
+        var pictures = await writer.ExecuteAsync(c =>
         {
-            if (!known.TryGetValue((pair.Kind, pair.Uid), out var former) || former != pair)
-                Remember(c, peer, pair);
-        }
+            c.Execute(
+                """
+                INSERT INTO sync_peer (id, last_id, last_seq, last_at, clock, unfinished) VALUES (@p, @s, @top, @now, @clock, @left)
+                ON CONFLICT (id) DO UPDATE SET before_seq = CASE @common WHEN last_id THEN last_seq WHEN before_id THEN before_seq ELSE 0 END, before_id = @common,
+                    last_id = excluded.last_id, last_seq = excluded.last_seq, last_at = excluded.last_at, clock = excluded.clock, unfinished = excluded.unfinished
+                """, ("@p", peer), ("@s", sync), ("@common", common), ("@top", top), ("@now", Now), ("@clock", clock), ("@left", (int)left));
+            var known = PairsOf(c, peer);
+            foreach (var pair in pairs)
+            {
+                if (!known.TryGetValue((pair.Kind, pair.Uid), out var former) || former != pair)
+                    Remember(c, peer, pair);
+            }
 
-        c.Execute("DELETE FROM sync_removed WHERE removed_at < @t", ("@t", Now - (long)RemovedLife.TotalMilliseconds));
-    });
+            var old = Now - (long)RemovedLife.TotalMilliseconds;
+            var covers = c.Query("SELECT cover_path FROM sync_removed WHERE removed_at < @t AND cover_path IS NOT NULL", r => r.GetString(0), ("@t", old));
+            c.Execute("DELETE FROM sync_removed WHERE removed_at < @t", ("@t", old));
+            return covers.Where(path => !IsPictureUsed(c, path)).ToList();
+        }).ConfigureAwait(false);
+        pictures.ForEach(DeletePicture);
+    }
+
+    /// <summary>
+    /// What a sync that came to its end has left undone here.
+    /// </summary>
+    internal enum Unfinished
+    {
+        /// <summary>
+        /// Nothing.
+        /// </summary>
+        None = 0,
+
+        /// <summary>
+        /// Something could not be written, for want of space for example.
+        /// </summary>
+        Failed = 1,
+
+        /// <summary>
+        /// Files stayed away because this device copies no music.
+        /// </summary>
+        NoMusic = 2,
+    }
 
     private static Dictionary<(string Kind, string Uid), Pair> PairsOf(SqliteConnection c, string peer) => c.Query(
         "SELECT kind, uid, there, file, whole FROM sync_pair WHERE peer = @p", r => new Pair(r.GetString(0), r.GetString(1), r.GetString(2), r.GetStringOrNull(3), r.GetBoolean(4)),
@@ -184,7 +215,7 @@ public sealed partial class SyncLibrary(LibraryDbWriter writer, IPublishRequests
     internal async Task ForgetAsync(string peer)
     {
         await writer.Ready.ConfigureAwait(false);
-        await writer.ExecuteAsync(c => { c.Execute("DELETE FROM sync_peer WHERE id = @p; DELETE FROM sync_pair WHERE peer = @p", ("@p", peer)); }).ConfigureAwait(false);
+        await writer.ExecuteAsync(c => { c.Execute("DELETE FROM sync_peer WHERE id = @p; DELETE FROM sync_pair WHERE peer = @p; DELETE FROM sync_waiting WHERE peer = @p; DELETE FROM sync_heard WHERE peer = @p", ("@p", peer)); }).ConfigureAwait(false);
         await CleanAsync(peer).ConfigureAwait(false);
     }
 

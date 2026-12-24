@@ -98,7 +98,7 @@ internal sealed record PlaybackSources(LibraryEvents Library, IStorageAccess Acc
 /// The playback of the desktop. The queue and the players live on the thread of the interface; every command waits there for the
 /// saved queue of the last start.
 /// </summary>
-internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlayback, IRadioPlayback, IPodcastPlayback, IPlaybackReset, IPlayerVolume, IDisposable
+internal sealed class DesktopPlaybackService : IControlledPlayer, IPlayerVolume, IDisposable
 {
     /// <summary>
     /// The key of the volume among the settings of this computer.
@@ -205,6 +205,7 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
         sources.Consents.Podcasts.Changed += OnPodcastConsent;
         sources.Consents.VideoPodcasts.Changed += OnVideoConsent;
         sources.Podcasts.Removed += OnPodcastRemoved;
+        sources.Podcasts.ProgressTaken += OnProgressTaken;
         sources.Consents.InternetRadio.Changed += OnRadioConsent;
         sources.EpisodeDownloads.Changed += OnEpisodeDownloads;
         sources.Stations.Changed += OnStations;
@@ -232,6 +233,7 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
             _player.OwnerVolume = (float)volume;
             _sources.Local.Set(VolumeKey, volume.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
             VolumeChanged?.Invoke();
+            Moved?.Invoke();
         }
     }
 
@@ -244,6 +246,9 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
     /// Raised after a seek, with the new position.
     /// </summary>
     public event Action<long>? Sought;
+
+    /// <inheritdoc />
+    public event Action? Moved;
 
     /// <inheritdoc />
     public event EventHandler<PlaybackState>? StateChanged;
@@ -459,6 +464,7 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
         _sources.Consents.Podcasts.Changed -= OnPodcastConsent;
         _sources.Consents.VideoPodcasts.Changed -= OnVideoConsent;
         _sources.Podcasts.Removed -= OnPodcastRemoved;
+        _sources.Podcasts.ProgressTaken -= OnProgressTaken;
         _sources.Consents.InternetRadio.Changed -= OnRadioConsent;
         _sources.EpisodeDownloads.Changed -= OnEpisodeDownloads;
         _sources.Stations.Changed -= OnStations;
@@ -494,6 +500,43 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
             _fader.Drop();
             command(engine);
         });
+    }
+
+    /// <inheritdoc />
+    public Task SetVolumeAsync(double volume) => OnThread(() => Volume = volume);
+
+    /// <inheritdoc />
+    public Task<(PlaybackState State, long PositionMs)> ReadAsync() => Ask(engine => (engine.State, engine.PositionMs));
+
+    /// <inheritdoc />
+    public Task RestAsync() => Do(engine =>
+    {
+        _fader.Drop();
+        engine.Rest();
+    });
+
+    /// <inheritdoc />
+    public async Task<bool> GoOnAsync(PlaybackSnapshot queue, bool play)
+    {
+        _choices.Take();
+        _requests.Begin();
+        var writes = await Ask(engine =>
+        {
+            _fader.Drop();
+            return engine.GoOn(queue, play) ? engine.WaitForPendingWritesAsync() : null;
+        }).ConfigureAwait(false);
+        if (writes is null)
+            return false;
+        // It is here and may sound also when it could not be written down.
+        await writes.ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TakeOverAsync(PlaybackSnapshot queue)
+    {
+        var writes = await Ask(engine => engine.TakeOver(queue) ? engine.WaitForPendingWritesAsync() : null).ConfigureAwait(false);
+        return writes is not null && await writes.ConfigureAwait(false);
     }
 
     private Task Do(Action<PlaybackCoordinator> command) => Ask(engine =>
@@ -731,6 +774,8 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
 
     private void OnPodcastRemoved(long show) => Post(() => _engine.PodcastRemoved(show));
 
+    private void OnProgressTaken(PocketMusic.Core.Podcasts.Episode episode) => Post(() => _engine.EpisodeMoved(episode));
+
     private bool MayPlay(Episode episode) =>
         episode.Downloaded || (episode.Video is null ? _sources.Consents.Podcasts : _sources.Consents.VideoPodcasts).Enabled;
 
@@ -843,6 +888,7 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
             {
                 service._engine.OnPositionDiscontinuity(entry, fromPositionMs, entry, toPositionMs, DiscontinuityKind.Seek);
                 service.Sought?.Invoke(toPositionMs);
+                service.Moved?.Invoke();
             });
         }
 

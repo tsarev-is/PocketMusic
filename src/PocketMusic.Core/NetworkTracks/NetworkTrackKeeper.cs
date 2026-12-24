@@ -277,7 +277,7 @@ public sealed class NetworkTrackFiles(INetworkTrackCache cache, ILogger<NetworkT
     /// </returns>
     public async Task<string?> TakeAsync(string id, string folder, CancellationToken token)
     {
-        var part = Path.Combine(folder, id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..] + Mark + ".part");
+        var part = Path.Combine(folder, NameOf(id) + Mark + ".part");
         try
         {
             File.Delete(part);
@@ -302,6 +302,14 @@ public sealed class NetworkTrackFiles(INetworkTrackCache cache, ILogger<NetworkT
             Discard(part);
             return null;
         }
+    }
+
+    // The ID may have come from another device: one that could mean a path gives no name.
+    private static string NameOf(string id)
+    {
+        var own = id[(id.IndexOf(':', StringComparison.Ordinal) + 1)..];
+        return own.Length is > 0 and <= 64 && own.All(letter => char.IsAsciiLetterOrDigit(letter) || letter is '-' or '_') ? own
+            : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(id)));
     }
 
     // Nobody asks for the copy again when it could not be read or named. That it cannot be deleted either changes nothing about how the taking ended.

@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Settings;
 using PocketMusic.Core.Sync;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Resources;
@@ -30,8 +31,13 @@ public sealed record DeviceSyncRef : NavRef;
 /// <param name="scanner">
 /// The camera of a phone.
 /// </param>
-public sealed class DeviceSyncViewModel(DeviceSync sync, ISyncScanner? scanner = null)
+/// <param name="settings">
+/// Keeps what each device takes part in; without it there are no switches.
+/// </param>
+public sealed class DeviceSyncViewModel(DeviceSync sync, ISyncScanner? scanner = null, ISettingsStore? settings = null)
 {
+    internal ISettingsStore? Settings => settings;
+
     internal DeviceSync Sync => sync;
 
     /// <summary>
@@ -58,7 +64,7 @@ public sealed class DeviceSyncViewModel(DeviceSync sync, ISyncScanner? scanner =
 
 /// <summary>
 /// The sync with another device: on the computer the code to be scanned, on the phone the buttons that start it, and on both what is going
-/// on and how it ended. The computer lets a phone in only while this page is open.
+/// on and how it ended. The computer lets a new phone in only while this page is open. Each paired device has its switches here.
 /// </summary>
 public sealed class DeviceSyncView : UserControl
 {
@@ -185,7 +191,7 @@ public sealed class DeviceSyncView : UserControl
         if (_shell is { IsInBackground: true } && IsPhone)
             return;
         var status = Sync.Status;
-        var works = status.IsRunning && status.Phase != SyncPhase.Question || IsPhone && status.Phase == SyncPhase.Waiting;
+        var works = status.IsRunning || IsPhone && status.Phase == SyncPhase.Waiting;
         // While it works only the numbers change.
         object shape = works ? (status.Phase == SyncPhase.Waiting, status.Device) : (status, _model.Message);
         if (!Equals(_shown, shape))
@@ -194,12 +200,11 @@ public sealed class DeviceSyncView : UserControl
             _state.Children.Clear();
             _state.Children.AddRange(works ? Working(status) : status.Phase switch
             {
-                SyncPhase.Question => Question(status),
                 SyncPhase.Done => Done(status),
                 SyncPhase.Stopped => Stopped(status),
                 _ => IsPhone ? PhoneStart() : ComputerStart(status),
             });
-            RenderDevices(works || status.Phase == SyncPhase.Question);
+            RenderDevices(works);
         }
 
         if (!works)
@@ -266,17 +271,6 @@ public sealed class DeviceSyncView : UserControl
         yield return Named("SyncCancel", SettingsLayout.Button(Strings.Sync_Cancel, Sync.Cancel, "secondary"));
     }
 
-    private IEnumerable<Control> Question(SyncStatus status)
-    {
-        yield return SettingsLayout.Heading(Strings.Sync_QuestionTitle, "Headline", 2);
-        foreach (var line in SyncTexts.Question(status))
-            yield return SettingsLayout.Text(line);
-        yield return SettingsLayout.Answers(
-            Named("SyncTrash", SettingsLayout.Button(Strings.Sync_QuestionTrash, () => Sync.Answer(SyncDecision.Remove), "secondary")),
-            Named("SyncKeep", SettingsLayout.Button(Strings.Sync_QuestionKeep, () => Sync.Answer(SyncDecision.Keep), "secondary")),
-            Named("SyncStop", SettingsLayout.Button(Strings.Sync_QuestionCancel, Sync.Cancel, "secondary")));
-    }
-
     private IEnumerable<Control> Done(SyncStatus status)
     {
         yield return SettingsLayout.Heading(Loc.Format(Strings.Sync_Done, status.Device ?? ""), "Headline", 2);
@@ -303,10 +297,47 @@ public sealed class DeviceSyncView : UserControl
         foreach (var device in _known ?? [])
         {
             _devices.Children.Add(new SettingsRow(device.Name) { Description = SyncTexts.Last(device) });
+            if (_model.Settings is { } settings)
+                AddSwitches(settings, device);
             _devices.Children.Add(new SettingsRow(Strings.Sync_Forget, activate: () => ConfirmForget(device)) { Name = "SyncForget", IsEnabled = !busy });
         }
 
         _devices.IsVisible = _devices.Children.Count > 0;
+    }
+
+    private void AddSwitches(ISettingsStore settings, SyncDevice device)
+    {
+        // What goes over by itself has nothing to say while nothing does.
+        var needsAuto = new List<SettingsRow>();
+        Add("Auto", Strings.Sync_Auto, Strings.Sync_AutoHint, SyncSwitches.Auto(device.Id));
+        needsAuto.Add(Add("Playback", Strings.Sync_Playback, Strings.Sync_PlaybackHint, SyncSwitches.Playback(device.Id)));
+        needsAuto.Add(Add("Mixes", Strings.Sync_Mixes, Strings.Sync_MixesHint, SyncSwitches.Mixes(device.Id)));
+        Add("Music", Strings.Sync_Music, Strings.Sync_MusicHint, SyncSwitches.Music(device.Id));
+        Follow();
+
+        SettingsRow Add(string name, string label, string hint, SettingKey<bool> key)
+        {
+            SettingsRow row = null!;
+            row = SettingsLayout.Toggle(label, () =>
+            {
+                var on = !settings.Get(key);
+                row.IsOn = on;
+                _ = settings.SetAsync(key, on);
+                Follow();
+            });
+            row.Name = "Sync" + name;
+            row.Description = hint;
+            row.IsOn = settings.Get(key);
+            _devices.Children.Add(row);
+            return row;
+        }
+
+        void Follow()
+        {
+            var isOn = settings.Get(SyncSwitches.Auto(device.Id));
+            foreach (var row in needsAuto)
+                row.IsEnabled = isOn;
+        }
     }
 
     private void Start(Func<Task> sync)

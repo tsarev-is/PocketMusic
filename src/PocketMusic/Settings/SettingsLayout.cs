@@ -116,18 +116,23 @@ internal static class SettingsLayout
     {
         var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 12 };
         list.Children.AddRange(children);
-        return PageWithList(title, new ScrollViewer { Content = WideLayout.Limit(list) });
+        return PageWithList(title, new ScrollViewer { Content = list });
     }
 
     internal static Control Page(string title, params Control[] children)
     {
         var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16 };
         list.Children.AddRange(children);
-        return PageWithList(title, new ScrollViewer { Content = WideLayout.Limit(list) });
+        return PageWithList(title, new ScrollViewer { Content = list });
     }
 
-    internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false) =>
-        PageWithContent(title, scroller, statusAtBottom);
+    internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false)
+    {
+        // The rows stand in the middle, the bar to scroll them stays at the edge of the window.
+        if (scroller.Content is Control list)
+            WideLayout.Center(list, scroller.Margin.Left + scroller.Margin.Right);
+        return PageWithContent(title, scroller, statusAtBottom, isColumn: true);
+    }
 
     /// <summary>
     /// The scrolling list of a page: only the rows in sight exist, each is built once for its item.
@@ -160,7 +165,7 @@ internal static class SettingsLayout
     internal static ErrorState ReadError(Func<Task> retry) =>
         new(Strings.Stats_ReadFailed, Strings.Stats_TryAgain, "", new RelayCommand(() => _ = retry()));
 
-    internal static Control PageWithContent(string title, Control content, bool statusAtBottom = false, TextBlock? subtitle = null)
+    internal static Control PageWithContent(string title, Control content, bool statusAtBottom = false, TextBlock? subtitle = null, bool isColumn = false)
     {
         var back = new Button { IsVisible = false };
         back.Classes.Add("icon");
@@ -174,6 +179,8 @@ internal static class SettingsLayout
         header.Title.TextWrapping = TextWrapping.Wrap;
         header.Title.TextTrimming = TextTrimming.None;
         header.Title.MaxLines = 0;
+        if (isColumn)
+            WideLayout.Center(header);
         DockPanel.SetDock(header, Dock.Top);
         var page = new DockPanel { Children = { header } };
         if (statusAtBottom)

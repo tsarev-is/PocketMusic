@@ -222,6 +222,26 @@ public sealed class NetworkTrackKeepTests
     }
 
     [Test]
+    public async Task AnIdThatNamesAPathStaysInStaging([Values("YouTubeMusic:../victim", "YouTubeMusic:/victim", "YouTubeMusic:")] string id)
+    {
+        await using var rig = await Rig.CreateAsync();
+        rig.Cache.Tracks[id] = rig.Whole();
+        var outside = Directory.CreateTempSubdirectory("pm-copy").FullName;
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(outside, "staging")).FullName;
+            var taken = (await new NetworkTrackFiles(rig.Cache, NullLogger<NetworkTrackFiles>.Instance).TakeAsync(id, folder, default))!;
+
+            Assert.That((Path.GetDirectoryName(taken), NetworkTrackFiles.IsFromCache(taken)), Is.EqualTo((folder, true)));
+            Assert.That(Directory.GetFiles(outside), Is.Empty);
+        }
+        finally
+        {
+            Directory.Delete(outside, true);
+        }
+    }
+
+    [Test]
     public async Task ACopyThatCannotGetItsNameLeavesNothingInStaging()
     {
         await using var rig = await Rig.CreateAsync();

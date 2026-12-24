@@ -23,16 +23,6 @@ public enum SyncPhase
     Comparing,
 
     /// <summary>
-    /// The owner is asked about the removals on this device.
-    /// </summary>
-    Question,
-
-    /// <summary>
-    /// The other device asks about removals there.
-    /// </summary>
-    QuestionThere,
-
-    /// <summary>
     /// Files go over.
     /// </summary>
     Copying,
@@ -54,21 +44,9 @@ public enum SyncPhase
 }
 
 /// <summary>
-/// What an owner is asked about: what would leave this device because it was removed on the other one.
-/// </summary>
-/// <param name="Tracks">
-/// The names of the tracks that would go to the trash.
-/// </param>
-/// <param name="Playlists">
-/// The names of the playlists that would be deleted.
-/// </param>
-public sealed record SyncQuestion(IReadOnlyList<string> Tracks, IReadOnlyList<string> Playlists);
-
-/// <summary>
 /// One sync over an open connection. Both sides run this same code; the host only goes first where somebody has to.
 /// </summary>
-internal sealed class SyncSession(SyncChannel channel, bool isHost, SyncLibrary library, string peer, Action<SyncPhase, int, int, string?> report,
-    Func<SyncQuestion, CancellationToken, Task<SyncDecision>> ask)
+internal sealed class SyncSession(SyncChannel channel, bool isHost, SyncLibrary library, string peer, Action<SyncPhase, int, int, string?> report, bool music = true)
 {
     // So few that also names of the greatest length fit into one message.
     private const int TracksInPart = 200;
@@ -107,12 +85,13 @@ internal sealed class SyncSession(SyncChannel channel, bool isHost, SyncLibrary 
         var (host, guest) = isHost ? (mine, SyncGuard.Shift(theirs, _offset)) : (theirs, SyncGuard.Shift(mine, _offset));
         var terms = new SyncTerms(agreed.Common is null, agreed.Steady, Now: agreed.Now);
         var plan = SyncPlan.Make(host, guest, terms);
-        if (plan.Host.Asks || plan.Guest.Asks)
+        // The files are left out: what else belongs to a track that is not there yet is told again in every sync until it comes. The switch here
+        // holds whatever the other side answers.
+        var isLeftOut = !music && plan.Host.Copies.Count + plan.Guest.Copies.Count > 0;
+        if (agreed.NoMusic || !music)
         {
-            var (kept, keptThere) = await DecideAsync(mine, isHost ? plan.Host : plan.Guest, isHost ? plan.Guest : plan.Host, token).ConfigureAwait(false);
-            report(SyncPhase.Comparing, 0, 0, null);
-            if (kept || keptThere)
-                plan = SyncPlan.Make(host, guest, terms with { HostKeeps = isHost ? kept : keptThere, GuestKeeps = isHost ? keptThere : kept });
+            plan.Host.Copies.Clear();
+            plan.Guest.Copies.Clear();
         }
 
         var (here, there) = isHost ? (plan.Host, plan.Guest) : (plan.Guest, plan.Host);
@@ -133,12 +112,13 @@ internal sealed class SyncSession(SyncChannel channel, bool isHost, SyncLibrary 
         report(SyncPhase.Applying, 0, 0, null);
         await library.CompleteAsync(here, copy.Tracks, work, (done, all) => report(SyncPhase.Applying, done, all, null), token).ConfigureAwait(false);
         var given = await ExchangeAsync(() => SendReceivedAsync(copy, token), () => ReceiveReceivedAsync(there, token), token).ConfigureAwait(false);
-        var pairs = SyncLibrary.PairsAfter(here, copy.Tracks, given, work);
-        await FinishAsync(() => library.FinishAsync(peer, agreed.Next, agreed.Common, top, _offset, pairs), token).ConfigureAwait(false);
         var result = new SyncResult(copy.Tracks.Count + work.Restored, work.Changed.Count + work.Others, work.Trashed, copy.Failed.Count + work.Failed)
         {
             NoSpace = copy.NoSpace, FailedTitles = [.. copy.Failed.Take(5)],
         };
+        var left = isLeftOut ? SyncLibrary.Unfinished.NoMusic : result.Failed > 0 ? SyncLibrary.Unfinished.Failed : SyncLibrary.Unfinished.None;
+        var pairs = SyncLibrary.PairsAfter(here, copy.Tracks, given, work);
+        await FinishAsync(() => library.FinishAsync(peer, agreed.Next, agreed.Common, top, _offset, pairs, left), token).ConfigureAwait(false);
         if (result.Failed == 0)
             await library.CleanAsync(peer).ConfigureAwait(false);
         return result;
@@ -209,7 +189,7 @@ internal sealed class SyncSession(SyncChannel channel, bool isHost, SyncLibrary 
         }
 
         var memory = await library.RememberAsync(peer).ConfigureAwait(false);
-        await channel.SendAsync(SyncFrame.Start, new(_offset, memory.Clock, memory.Finished), SyncJson.Default.SyncStart, token).ConfigureAwait(false);
+        await channel.SendAsync(SyncFrame.Start, new(_offset, memory.Clock, memory.Finished) { NoMusic = !music }, SyncJson.Default.SyncStart, token).ConfigureAwait(false);
         var found = await channel.ReceiveAsync(SyncFrame.Base, SyncJson.Default.SyncBase, token).ConfigureAwait(false);
         return (found.Common is null || memory.Finished.Contains(found.Common)) && SyncGuard.IsUid(found.Next) ? found : throw new SyncException(SyncFailure.Unexpected);
     }
@@ -231,7 +211,7 @@ internal sealed class SyncSession(SyncChannel channel, bool isHost, SyncLibrary 
             _offset = start.Offset;
             var memory = await library.RememberAsync(peer).ConfigureAwait(false);
             var common = memory.Finished.FirstOrDefault(id => start.Finished?.Contains(id) == true);
-            var agreed = new SyncBase(common, SyncKeys.Random(16), (memory.Clock ?? start.FormerOffset) is not { } former || Math.Abs(former - _offset) <= SetClock, Now);
+            var agreed = new SyncBase(common, SyncKeys.Random(16), (memory.Clock ?? start.FormerOffset) is not { } former || Math.Abs(former - _offset) <= SetClock, Now) { NoMusic = !music || start.NoMusic };
             await channel.SendAsync(SyncFrame.Base, agreed, SyncJson.Default.SyncBase, token).ConfigureAwait(false);
             return agreed;
         }
@@ -339,58 +319,6 @@ internal sealed class SyncSession(SyncChannel channel, bool isHost, SyncLibrary 
                     track.Sounds = [.. track.Sounds, sound];
             }
         }
-    }
-
-    // Whoever would lose music or playlists asks its own owner; the other side cannot answer for it and only shows that it waits. Each side sends one
-    // word: its answer, or that it has nothing to ask.
-    private async Task<(bool Kept, bool KeptThere)> DecideAsync(SyncList mine, SidePlan own, SidePlan other, CancellationToken token)
-    {
-        using var over = CancellationTokenSource.CreateLinkedTokenSource(token);
-        // An answer may come as soon as the question is seen.
-        var asked = own.Asks ? ask(Named(mine, own), over.Token) : Task.FromResult(SyncDecision.Remove);
-        SyncDecision? there = null;
-        try
-        {
-            if (own.Asks)
-                report(SyncPhase.Question, 0, 0, null);
-            while (!asked.IsCompleted)
-            {
-                // The other side may end the sync, or be gone, while the question stands here.
-                var heard = channel.PeekAsync(token);
-                if (await Task.WhenAny(asked, heard).ConfigureAwait(false) == asked)
-                    break;
-                await heard.ConfigureAwait(false);
-                there = there is null ? await HearAsync().ConfigureAwait(false) : throw new SyncException(SyncFailure.Unexpected);
-            }
-
-            var decision = await asked.ConfigureAwait(false);
-            if (decision == SyncDecision.Cancel)
-                throw new SyncException(SyncFailure.Cancelled);
-            await channel.SendAsync(SyncFrame.Answer, new(decision), SyncJson.Default.SyncAnswer, token).ConfigureAwait(false);
-            if (there is null)
-            {
-                report(other.Asks ? SyncPhase.QuestionThere : SyncPhase.Comparing, 0, 0, null);
-                there = await HearAsync().ConfigureAwait(false);
-            }
-
-            return (decision == SyncDecision.Keep, there == SyncDecision.Keep);
-        }
-        finally
-        {
-            await over.CancelAsync().ConfigureAwait(false);
-        }
-
-        async Task<SyncDecision> HearAsync()
-        {
-            var said = (await channel.ReceiveAsync(SyncFrame.Answer, SyncJson.Default.SyncAnswer, token).ConfigureAwait(false)).Decision;
-            return said is SyncDecision.Remove or SyncDecision.Keep ? said : throw new SyncException(SyncFailure.Unexpected);
-        }
-    }
-
-    private static SyncQuestion Named(SyncList mine, SidePlan own)
-    {
-        var (tracks, playlists) = (own.Trash.Select(t => t.Track).ToHashSet(), own.Removals.Select(p => p.Here).ToHashSet(StringComparer.Ordinal));
-        return new([.. mine.Tracks.Where(t => tracks.Contains(t.Id)).Select(t => t.Tags.Title ?? "")], [.. mine.Playlists.Where(p => playlists.Contains(p.Uid)).Select(p => p.Name)]);
     }
 
     private sealed class Copying

@@ -126,6 +126,41 @@ internal static class PlayerSheets
     }
 
     /// <summary>
+    /// The sheet «Вывод звука» of a computer.
+    /// </summary>
+    /// <param name="model">
+    /// The player.
+    /// </param>
+    /// <param name="remote">
+    /// The choice of the device.
+    /// </param>
+    /// <param name="devices">
+    /// The paired devices.
+    /// </param>
+    /// <param name="sheets">
+    /// The host of the sheet.
+    /// </param>
+    /// <returns>
+    /// The sheet.
+    /// </returns>
+    internal static BottomSheet Output(NowPlayingViewModel model, Core.Sync.RemotePlayback remote, IReadOnlyList<Core.Sync.SyncDevice> devices, SheetHost sheets)
+    {
+        BottomSheet? sheet = null;
+        void Close()
+        {
+            // The owner may have closed it and opened another one while the phone was asked.
+            if (sheets.Current == sheet)
+                sheets.TryCloseTop();
+        }
+
+        return sheet = new BottomSheet(Header(ShellTexts.Output), new OutputList(remote, devices, () =>
+        {
+            Close();
+            model.OpenPairing();
+        }, Close)) { Kind = SheetKind.Menu };
+    }
+
+    /// <summary>
     /// The sheet «О треке», the same for the format button of «Сейчас играет» and for «Подробнее о треке» of a track menu:
     /// «Звук», «Происхождение и проверка» (with the MusicBrainz row), «Кредиты», «В плейлистах», then «Найти копию лучше» and
     /// «Изменить теги». The sections are headings for TalkBack, the sheet scrolls inside, and no line is cut off at a large type.
@@ -545,7 +580,7 @@ internal static class PlayerSheets
         var actions = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
         actions.Place(save, 0);
         actions.Place(clear, 1);
-        var footer = new StackPanel { Children = { total, actions } };
+        var footer = new StackPanel { Children = { new Sync.QueueArrivalBar(Ui.Service<Core.Sync.DeviceLink>()), total, actions } };
         void Update()
         {
             total.Text = queue.TotalText;

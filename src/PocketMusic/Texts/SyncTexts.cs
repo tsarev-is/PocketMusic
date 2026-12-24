@@ -9,8 +9,6 @@ namespace PocketMusic.Texts;
 /// </summary>
 public static class SyncTexts
 {
-    private const int NamesShown = 5;
-
     /// <summary>
     /// The name of the sync in the notifications.
     /// </summary>
@@ -40,8 +38,6 @@ public static class SyncTexts
         SyncPhase.Waiting => status.Device is { } device ? Loc.Format(Strings.Sync_Looking, device) : Strings.Sync_Connecting,
         SyncPhase.Copying => Strings.Sync_Copying,
         SyncPhase.Applying => Strings.Sync_Applying,
-        SyncPhase.Question => Strings.Sync_QuestionTitle,
-        SyncPhase.QuestionThere => Strings.Sync_QuestionThere,
         _ => Strings.Sync_Comparing,
     };
 
@@ -62,24 +58,6 @@ public static class SyncTexts
         SyncFailure.NoNetwork => Strings.Sync_NoNetwork,
         _ => Strings.Sync_Unexpected,
     };
-
-    internal static IEnumerable<string> Question(SyncStatus status)
-    {
-        if (status.Question is not { } question)
-            yield break;
-        if (question.Tracks.Count > 0)
-            yield return Loc.Format(Strings.Sync_QuestionTracks, TextFormat.Number(question.Tracks.Count), Named(question.Tracks));
-        if (question.Playlists.Count > 0)
-            yield return Loc.Format(Strings.Sync_QuestionPlaylists, TextFormat.Number(question.Playlists.Count), Named(question.Playlists));
-        yield return Strings.Sync_QuestionHint;
-    }
-
-    // The first names, and how many more there are.
-    private static string Named(IReadOnlyList<string> names)
-    {
-        var first = string.Join(", ", names.Take(NamesShown).Select(name => Loc.Format(Strings.Health_Quoted, name)));
-        return names.Count <= NamesShown ? first : Loc.Format(Strings.Sync_QuestionMore, first, TextFormat.Number(names.Count - NamesShown));
-    }
 
     internal static IEnumerable<string> Result(SyncResult result)
     {

@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Presentation.Color;
 using PocketMusic.DesignSystem.Controls;
+using PocketMusic.Resources;
 using PocketMusic.Search;
 using PocketMusic.Shell;
 using PocketMusic.Texts;
@@ -321,6 +322,11 @@ public sealed class MiniPlayerView : Border
         {
             _title.Text = session.Title;
             _artist.Text = session.IsLoading ? session.ArtistLine : _model.RadioLabel ?? session.Artist;
+            if (session.State.Remote is { } remote)
+            {
+                _artist.Text = !remote.IsReachable ? Loc.Format(Strings.Player_OutputLostDevice, remote.Device) : string.IsNullOrEmpty(_artist.Text) ? remote.Device : $"{remote.Device} · {_artist.Text}";
+            }
+
             _artist.IsVisible = !string.IsNullOrEmpty(_artist.Text);
             ShowPreview(session.IsPreview);
             if (_next is { } next)

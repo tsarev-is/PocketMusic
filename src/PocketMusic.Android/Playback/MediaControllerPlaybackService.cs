@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Android.Content;
+using Android.Media;
 using Android.OS;
 using Android.Runtime;
 using AndroidX.Media3.Session;
@@ -10,7 +11,7 @@ using MediaController = AndroidX.Media3.Session.MediaController;
 
 namespace PocketMusic.Android.Playback;
 
-internal sealed class MediaControllerPlaybackService : IPlaybackService, IPreviewPlayback, IRadioPlayback, IPodcastPlayback, PocketMusic.Core.DataSafety.Restore.IPlaybackReset
+internal sealed class MediaControllerPlaybackService : IControlledPlayer
 {
     internal const string CommandAction = "com.pocketmusic.playback.QUEUE_COMMAND";
     private readonly Context _context;
@@ -20,6 +21,13 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     private readonly Looper _looper;
     private readonly Handler _handler;
     private readonly PlaybackControllerHost<MediaController> _host;
+    private readonly AudioManager _audio;
+    private readonly VolumeReceiver _volume;
+    private readonly Lock _gate = new();
+
+    // Two devices may hand over their queues at the same moment, and there is one place for a queue on its way.
+    private readonly SemaphoreSlim _arriving = new(1, 1);
+    private Action? _moved;
     private IListenableFuture? _connection;
 
     public MediaControllerPlaybackService(
@@ -34,6 +42,8 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
         _log = log;
         _looper = Looper.MainLooper ?? throw new InvalidOperationException("Main looper is unavailable.");
         _handler = new Handler(_looper);
+        _audio = (AudioManager)context.GetSystemService(Context.AudioService)!;
+        _volume = new(() => _moved?.Invoke());
         _host = new PlaybackControllerHost<MediaController>(
             isOnApplicationThread: () => Looper.MyLooper() == _looper,
             postToApplicationThread: action => _handler.Post(action),
@@ -58,6 +68,52 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
         add => _stream.Message += value;
         remove => _stream.Message -= value;
     }
+
+    /// <inheritdoc/>
+    public double Volume => (double)_audio.GetStreamVolume(global::Android.Media.Stream.Music) / _audio.GetStreamMaxVolume(global::Android.Media.Stream.Music);
+
+    /// <inheritdoc/>
+    public event Action? Moved
+    {
+        // The volume of the system is followed only while another device looks at it.
+        add
+        {
+            lock (_gate)
+            {
+                if (_moved is null)
+                    _context.RegisterReceiver(_volume, new IntentFilter(VolumeReceiver.Action), ReceiverFlags.NotExported);
+                _moved += value;
+            }
+        }
+        remove
+        {
+            lock (_gate)
+            {
+                if (_moved is null)
+                    return;
+                _moved -= value;
+                if (_moved is null)
+                    _context.UnregisterReceiver(_volume);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The system may ignore an app that is not in use without a word: then it is told by an exception.
+    /// </remarks>
+    public Task SetVolumeAsync(double volume)
+    {
+        var steps = _audio.GetStreamMaxVolume(global::Android.Media.Stream.Music);
+        // The least there is stays to be heard.
+        var step = volume <= 0 ? 0 : System.Math.Clamp((int)System.Math.Round(volume * steps), 1, steps);
+        _audio.SetStreamVolume(global::Android.Media.Stream.Music, step, 0);
+        return _audio.GetStreamVolume(global::Android.Media.Stream.Music) == step ? Task.CompletedTask
+            : Task.FromException(new InvalidOperationException("The system did not take the volume."));
+    }
+
+    /// <inheritdoc/>
+    public Task<(PlaybackState State, long PositionMs)> ReadAsync() => _host.InvokeOnApplicationThreadAsync(() => (State, PositionMs));
 
     public async Task ConnectAsync()
     {
@@ -116,13 +172,44 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
     /// Stops the sound and empties the live and the saved queue before a restore replaces the database.
     /// </summary>
     public Task StopAndClearQueueAsync() => Send(PlaybackSessionCommand.Reset);
+
+    public Task<bool> TakeOverAsync(PlaybackSnapshot queue) => ArriveAsync(new(queue), PlaybackSessionCommand.TakeOver);
+
+    /// <inheritdoc/>
+    public Task RestAsync() => Send(PlaybackSessionCommand.Rest);
+
+    /// <inheritdoc/>
+    public Task<bool> GoOnAsync(PlaybackSnapshot queue, bool play) => ArriveAsync(new(queue) { Plays = play }, PlaybackSessionCommand.GoOn);
+
+    private async Task<bool> ArriveAsync(QueueArrival arrival, PlaybackSessionCommand command)
+    {
+        await _arriving.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _stream.Arrival = arrival;
+            await Send(command).ConfigureAwait(false);
+        }
+        finally
+        {
+            _stream.Arrival = null;
+            _arriving.Release();
+        }
+
+        return arrival.IsTaken;
+    }
+
     public Task JumpTo(long entryId) => Entry(PlaybackSessionCommand.JumpTo, entryId);
     public Task Next() => State.Radio is not null ? Send(PlaybackSessionCommand.RadioNext) : _host.InvokeAsync(controller => controller.SeekToNext());
     public Task SkipForReaction(long entryId) => Entry(PlaybackSessionCommand.SkipForReaction, entryId);
     public Task Previous() => State.Radio is not null
         ? Send(PlaybackSessionCommand.RadioPrevious)
         : _host.InvokeAsync(controller => controller.SeekToPrevious());
-    public Task SeekTo(long positionMs) => _host.InvokeAsync(controller => controller.SeekTo(positionMs));
+    public async Task SeekTo(long positionMs)
+    {
+        await _host.InvokeAsync(controller => controller.SeekTo(positionMs)).ConfigureAwait(false);
+        _moved?.Invoke();
+    }
+
     public Task Play()
     {
         PlaybackDiagnostics.LogPlayTap(_log, SystemClock.ElapsedRealtime());
@@ -328,5 +415,12 @@ internal sealed class MediaControllerPlaybackService : IPlaybackService, IPrevie
         var result = await completion.Task.ConfigureAwait(false);
         GC.KeepAlive(future);
         return result;
+    }
+
+    private sealed class VolumeReceiver(Action changed) : BroadcastReceiver
+    {
+        internal const string Action = "android.media.VOLUME_CHANGED_ACTION";
+
+        public override void OnReceive(Context? context, Intent? intent) => changed();
     }
 }

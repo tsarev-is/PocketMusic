@@ -37,7 +37,10 @@ public sealed class SheetHost : Grid
     /// </summary>
     internal bool IsDocked { get; init; }
 
-    private bool Floats => IsDocked || !HostFeatures.Current.IsPhone && Bounds.Width >= Shell.ShellView.WideFrom;
+    /// <summary>
+    /// Gets a value indicating whether sheets are menus, windows and columns of a computer here, not sheets at the bottom edge.
+    /// </summary>
+    internal bool Floats => IsDocked || !HostFeatures.Current.IsPhone && Bounds.Width >= Shell.ShellView.WideFrom;
 
     /// <summary>
     /// Gets or sets the content displayed beneath the modal layer.
@@ -217,7 +220,7 @@ public sealed class SheetHost : Grid
         sheet.DismissRequested += Close;
         Fit();
         UpdateAccessibleChildren();
-        sheet.Header.Focus();
+        (sheet.Header.IsVisible ? sheet.Header : sheet).Focus();
         sheet.UpdateLayout();
         var duration = Ui.Animations ? Motion.Motion.Medium : Motion.Motion.Reduced;
         Motion.Motion.Animate(shade, "Opacity", duration, 0, 1);

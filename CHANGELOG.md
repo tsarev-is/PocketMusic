@@ -8,6 +8,15 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Added
 
+- The phone controls the music on the computer: “Audio output” in the player opens the output switcher of Android, where the paired computers now stand beside the speaker and the headphones, each with its own volume. Choose one, and the music goes on there at the same second. The player, the notification, the lock screen and the volume keys of the phone then control the computer, and any album, mix or station you start plays there. “This phone” brings the music back.
+- The computer controls the music on the phone in the same way: the new button “Audio output” in the bottom bar lists “This computer” and the paired phones. The phone can be chosen while Pocket Music is open on it or plays music, in the same Wi-Fi.
+- A paired phone and computer stay together by themselves while both are in the same Wi-Fi. New music, corrected names, likes, playlists, listening history, podcasts with their places the settings of the recommendations, autoplay, crossfade and loudness leveling go both ways. When both devices changed the same thing, the later change wins.
+- “Continue where you stopped”: what you played on the phone waits on the computer in the same queue at the same second, and the other way round. Nothing starts by itself, and “Bring back my queue” in the queue returns the one you had.
+- The phone and the computer are one player while both are in use in the same Wi-Fi: when one of them plays, the other shows what plays there, and its buttons control it. They never play at once by accident: music you start on one ends the music of the other. Turn “Continue where you stopped” off to keep two separate players.
+- “The same mixes”: one device makes them, the other takes them over, so both show the same tracks.
+- Every paired device has its own switches: “Sync automatically”, “Continue where you stopped”, “The same mixes” and “Copy music files”.
+- Desktop: “Add music” in the library adds files or a whole folder, and both can be dropped on the window. The copies go into your music folder, sorted by artist and album, and from there to the paired phone.
+- The desktop client stays in the tray when its window is closed, and music and sync go on. “When the window is closed” in “Settings”, “More” makes it quit instead, and “Start with the system” starts it in the tray.
 - Desktop: mixes, My Radio and the queue also play tracks that are not in the collection, when yt-dlp is installed. What has played is kept on the computer, within the size set in “New music storage”.
 - A first desktop client for Linux and Windows, built from source: plays a folder with music on your computer.
 - Sync between the phone and the computer in your own network: “Sync with a computer” and “Sync with a phone” in “Settings”. Scan the code of the computer once, later one button is enough. Music, corrected names, likes, excluded artists and playlists go both ways. What you deleted on one device goes to the trash of the other one only after you confirm it there.
@@ -18,12 +27,19 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Changed
 
+- Sync no longer asks before it repeats deletions: what you deleted on one device goes to the trash of the other one, and can be restored from there. Both devices need this version.
 - The desktop client has a layout of its own instead of the one of the phone. The picture of an album, an artist, a playlist or a mix stands beside its title, with “Play”, “Shuffle” and the rest to the right of it, and lists show the album of each track and a play sign under the pointer.
 - The bar at the bottom of the desktop client shows more of what plays: like, thumbs down and up, download, the menu of the track, lyrics, the queue, the sleep timer, mute and the button for the full player.
 - The lyrics of the desktop client stand in the player beside the cover, over the seek bar, and move with the song. One step back returns to the page you came from.
+- The full player of the desktop client leaves the bar at the bottom in sight instead of repeating its buttons in the size for a finger: it shows the cover, the names, the lyrics and, when open, the queue. A cross in the corner, Esc, or the button that opened it closes it.
+- The lyrics of the desktop client stand in the player beside the cover and move with the song. One step back returns to the page you came from.
+- The mouse of the desktop client works as a mouse: a drag across a row, the cover or the player is no longer a swipe, holding the button opens nothing, and the right button opens the menu. A track of a playlist moves as soon as you drag its handle, and Ctrl with a click selects tracks. Buttons with a sign alone explain themselves under the pointer. A touch screen keeps its gestures.
+- The menus of the desktop client no longer have “Play next”, and offer “Add to queue” only for a track that is not in the queue yet.
+- Pages of settings stand in the middle of the window of the desktop client.
+- Texts that spoke of the phone now fit the device you read them on.
 - The queue of the desktop client opens as a column beside the page and stays open while you browse.
 - “Liked”, “Mixes” and your playlists are in the sidebar of the desktop client, with a button for a new playlist. The sidebar can be collapsed to a narrow strip of icons and covers, and stays so after a restart.
-- Menus of the desktop client open at the pointer, and questions and settings in a window in the middle that has a close button. Shelves on Home have arrows, and texts and settings no longer stretch across a wide screen.
+- Menus of the desktop client open at the pointer, and questions and settings in a window in the middle that has a close button. The menu of the track in the bar at the bottom leaves out what is already beside it. Shelves on Home have arrows, and texts and settings no longer stretch across a wide screen.
 - Tracks of an excluded artist stay in mixes and in the queue in grey, marked “Excluded”, and are skipped; a tap on the row plays one. If such a track is playing in a mix or the radio, the next one starts.
 
 ### Fixed

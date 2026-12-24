@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
@@ -117,6 +118,11 @@ public sealed class BottomSheet : Border
     internal SheetKind Kind { get; init; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether what the menu is about is in sight beside it, so that a menu at the pointer has no heading.
+    /// </summary>
+    internal bool IsBesideItsSubject { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether the sheet is a menu, a window or a panel now, not a sheet at the bottom edge.
     /// </summary>
     internal bool IsFloating { get; private set; }
@@ -145,7 +151,18 @@ public sealed class BottomSheet : Border
 
         if (menu)
         {
-            CompactHeader();
+            if (IsBesideItsSubject)
+            {
+                // Whoever does not see the row hears what the menu is about from the menu itself.
+                Header.IsVisible = false;
+                Focusable = true;
+                AutomationProperties.SetName(this, AutomationProperties.GetName(Header));
+            }
+            else
+            {
+                CompactHeader();
+            }
+
             return;
         }
 

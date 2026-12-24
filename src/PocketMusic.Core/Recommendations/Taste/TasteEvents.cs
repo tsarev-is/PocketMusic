@@ -45,7 +45,7 @@ internal static class TasteEvents
     internal static string Eligible(string row) =>
         $"""
         {row}.excluded = 0
-            AND NOT ({row}.surface_type = 'playlist' AND {row}.surface_id IN (SELECT CAST(id AS TEXT) FROM playlist WHERE exclude_from_recs = 1))
+            AND NOT ({row}.surface_type = 'playlist' AND coalesce({row}.surface_id, '') IN (SELECT CAST(id AS TEXT) FROM playlist WHERE exclude_from_recs = 1))
         """;
 
     private const string ImportedSkip = "e.end_reason IN ('skip_next', 'skip_prev')";

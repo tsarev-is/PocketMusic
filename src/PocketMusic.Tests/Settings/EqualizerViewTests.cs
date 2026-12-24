@@ -368,6 +368,8 @@ public sealed class EqualizerViewTests
                 throw new InvalidOperationException("The disk is full.");
         }
 
+        public Task TakeAsync(string key, string? value, long at) => _values.TakeAsync(key, value, at);
+
         public void Reload()
         {
         }

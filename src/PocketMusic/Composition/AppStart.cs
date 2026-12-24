@@ -62,6 +62,7 @@ public static class AppStart
         PocketMusic.Health.HealthPages.Register(pages, services);
         services.GetRequiredService<PocketMusic.Health.BetterCopyFlow>();
         services.GetRequiredService<PocketMusic.Downloads.MobileDownloadPrompt>();
+        services.GetRequiredService<PocketMusic.Sync.QueueArrivals>();
         PocketMusic.Imports.AccountTransferPages.Register(pages, services);
         PocketMusic.Imports.HistoryImportPages.Register(pages, services);
         PocketMusic.Search.NetworkPages.Register(pages, services);

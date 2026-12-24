@@ -87,7 +87,8 @@ public partial class App : Application
         else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             ObserveArtwork();
-            desktop.MainWindow = HostServices.GetRequiredService<Func<Window>>()();
+            // Without one the app has started in the tray: its window comes when the owner opens it.
+            desktop.MainWindow = HostServices.GetRequiredService<Func<Window?>>()();
         }
 
         base.OnFrameworkInitializationCompleted();

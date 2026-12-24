@@ -75,9 +75,19 @@ public class MainActivity : AvaloniaMainActivity
         MainApplication.Services.GetRequiredService<PocketMusic.Shell.ShellViewModel>().IsInBackground = value;
     }
 
+    // The volume keys belong to the computer the music is on, also while it is paused.
+    private void FollowVolume()
+    {
+        var token = MainApplication.Services.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>().Chosen is null ? null
+            : MainApplication.Services.GetRequiredService<PlaybackSessionState>().Token;
+        if (token is not null || MediaController is not null)
+            MediaController = token is null ? null : new global::Android.Media.Session.MediaController(this, token);
+    }
+
     protected override void OnPause()
     {
         IsResumed = false;
+        MainApplication.Services.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>().Changed -= FollowVolume;
         // A warm-up still under way is of no use to an activity that leaves the front.
         _warming?.Cancel();
         _warming = null;
@@ -88,6 +98,9 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         IsResumed = true;
+        MainApplication.Services.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>().Changed += FollowVolume;
+        FollowVolume();
+        MainApplication.Services.GetRequiredService<ComputerRouting>().Refresh();
         if (Interlocked.Exchange(ref s_nextResume, null) is { } returned)
             Avalonia.Threading.Dispatcher.UIThread.Post(returned);
         // First of all: the work nobody waits for ends before the first frame.
@@ -621,6 +634,7 @@ public class MainActivity : AvaloniaMainActivity
         MainApplication.Services.GetService<PocketMusic.Android.Search.AndroidSpeechInput>()?.CancelAttempt();
         SetInBackground(true);
         MainApplication.Services.GetRequiredService<PocketMusic.Core.Platform.AppPresence>().IsVisible = false;
+        _ = Task.Run(() => Work.DeviceLinkJobs.Schedule(ApplicationContext!, MainApplication.Services, once: true));
         base.OnStop();
     }
 

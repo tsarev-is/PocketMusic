@@ -149,7 +149,10 @@ internal sealed class SyncList
     public List<SyncPlaylist> Playlists { get; init; } = [];
 }
 
-internal sealed record SyncHello(int Version, bool Pairing, string Id, string Name, string Nonce);
+internal sealed record SyncHello(int Version, bool Pairing, string Id, string Name, string Nonce)
+{
+    public SyncPurpose Purpose { get; init; }
+}
 
 /// <summary>
 /// The answer of the host. A new key it does not know yet to be with the guest is proved beside the former one.
@@ -170,7 +173,13 @@ internal sealed record SyncClock(long Time);
 /// <summary>
 /// What the guest tells before the lists: the difference of the clocks now and at the last sync, and the syncs it has finished with this host.
 /// </summary>
-internal sealed record SyncStart(long Offset, long? FormerOffset, string[] Finished);
+internal sealed record SyncStart(long Offset, long? FormerOffset, string[] Finished)
+{
+    /// <summary>
+    /// Whether the owner has left the files out.
+    /// </summary>
+    public bool NoMusic { get; init; }
+}
 
 /// <summary>
 /// What the host makes of it.
@@ -187,9 +196,13 @@ internal sealed record SyncStart(long Offset, long? FormerOffset, string[] Finis
 /// <param name="Now">
 /// The time of the host.
 /// </param>
-internal sealed record SyncBase(string? Common, string Next, bool Steady, long Now);
-
-internal sealed record SyncAnswer(SyncDecision Decision);
+internal sealed record SyncBase(string? Common, string Next, bool Steady, long Now)
+{
+    /// <summary>
+    /// Whether one of the two leaves the files out.
+    /// </summary>
+    public bool NoMusic { get; init; }
+}
 
 /// <summary>
 /// A request of a file, or of the picture beside it.
@@ -220,27 +233,6 @@ public sealed record SyncResult(int Added = 0, int Changed = 0, int Trashed = 0,
     /// The titles of the first tracks that failed.
     /// </summary>
     public IReadOnlyList<string> FailedTitles { get; init; } = [];
-}
-
-/// <summary>
-/// What to do when a sync would remove tracks or playlists of this device.
-/// </summary>
-public enum SyncDecision
-{
-    /// <summary>
-    /// Remove them here too.
-    /// </summary>
-    Remove,
-
-    /// <summary>
-    /// Leave them here and bring them back where they were removed.
-    /// </summary>
-    Keep,
-
-    /// <summary>
-    /// End the sync without a change.
-    /// </summary>
-    Cancel,
 }
 
 /// <summary>
@@ -336,9 +328,16 @@ public enum SyncFailure
 [JsonSerializable(typeof(SyncClock))]
 [JsonSerializable(typeof(SyncStart))]
 [JsonSerializable(typeof(SyncBase))]
-[JsonSerializable(typeof(SyncAnswer))]
+[JsonSerializable(typeof(SyncGreeting))]
+[JsonSerializable(typeof(SyncNews))]
+[JsonSerializable(typeof(NewsPlay))]
 [JsonSerializable(typeof(SyncWant))]
 [JsonSerializable(typeof(SyncFile))]
 [JsonSerializable(typeof(SyncReceived))]
 [JsonSerializable(typeof(SyncSecrets))]
+[JsonSerializable(typeof(RemoteState))]
+[JsonSerializable(typeof(RemoteCommand))]
+[JsonSerializable(typeof(RemoteAnswer))]
+[JsonSerializable(typeof(RemoteMessage))]
+[JsonSerializable(typeof(RemoteSound))]
 internal sealed partial class SyncJson : JsonSerializerContext;

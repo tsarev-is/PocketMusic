@@ -40,7 +40,7 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
         </interface>
         """);
 
-    private readonly DesktopPlaybackService _playback;
+    private readonly ChosenPlayer _playback;
     private readonly PlaybackSession _session;
     private readonly ThumbnailCache _covers;
     private readonly ILogger<Mpris> _logger;
@@ -65,7 +65,7 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
     /// <param name="logger">
     /// The log.
     /// </param>
-    public Mpris(DesktopPlaybackService playback, PlaybackSession session, ThumbnailCache covers, ILogger<Mpris> logger)
+    public Mpris(ChosenPlayer playback, PlaybackSession session, ThumbnailCache covers, ILogger<Mpris> logger)
     {
         _playback = playback;
         _session = session;
@@ -328,6 +328,9 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
         }
     }
 
+    // Each device numbers its entries by itself: a position for a track of one is not for the track with that number on another.
+    private string Output => _playback.Device is { } device ? Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(device)) : "here";
+
     private Facts Read()
     {
         var state = _session.State;
@@ -336,7 +339,7 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
             !_session.HasCurrent ? "Stopped" : _session.ShowsPause ? "Playing" : "Paused",
             state.Queue.Repeat switch { RepeatMode.One => "Track", RepeatMode.All => "Playlist", _ => "None" },
             state.Queue.Shuffle, Math.Round(_playback.Volume, 3), _session.CanSkipNext, _session.HasCurrent && _session.CanSkipPrevious,
-            _session.HasCurrent ? $"{ObjectPath}/track/{state.Queue.Current?.EntryId ?? 0}" : NoTrack,
+            _session.HasCurrent ? $"{ObjectPath}/track/{Output}/{state.Queue.Current?.EntryId ?? 0}" : NoTrack,
             _session.Title, _session.Artist, state.IsQueueActive ? _session.Current?.Album : null, _session.DurationMs,
             cover is not null && File.Exists(cover) ? new Uri(cover).AbsoluteUri : null);
     }

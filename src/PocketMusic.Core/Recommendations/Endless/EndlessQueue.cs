@@ -375,6 +375,12 @@ public sealed class EndlessQueue : IDisposable
 
     private void OnState(object? sender, PlaybackState state)
     {
+        // The device that plays goes on with its queue by itself.
+        if (state.Remote is not null)
+        {
+            return;
+        }
+
         var entry = state.Queue.Current?.EntryId;
         var skipped = state.Skips != _skips && entry != _entry;
         var seed = RadioSeed.Of(state.Queue.Source);
@@ -512,6 +518,11 @@ public sealed class EndlessQueue : IDisposable
     private Need? Needs(PlaybackState state, bool rebuild)
     {
         var queue = state.Queue;
+        if (state.Remote is not null)
+        {
+            return null;
+        }
+
         // A station plays instead of the saved queue: nothing is recommended for it until the queue plays again.
         if (queue.Current is not { } current || queue.StopAfterCurrent || state.Preview is not null || state.Episode is not null || state.Radio is not null || state.QueueFilesMissing || current.EntryId == _exhausted && !rebuild ||
             Volatile.Read(ref _starting) > 0)

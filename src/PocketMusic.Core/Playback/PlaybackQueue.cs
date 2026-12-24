@@ -92,7 +92,9 @@ public sealed record PlaybackQueue
         // A list of the app keeps its edition wherever it was started: also as a playlist of the library. «Умное перемешивание» gives its list
         // to the whole album, and the tracks that were there before it have no row in the list.
         return origin.ListId is not null && origin.ListRow is not -1 || Recommendations.RecommendationSurfaces.IsAutomatic(origin.SurfaceType) || Recommendations.Editions.EditionCatalog.ParseIssueId(origin.SurfaceId) is not null ||
-            origin.SurfaceId is { } list && list == Source?.Id && Recommendations.RecommendationSurfaces.IsAutomatic(Source.Type);
+            // A list that came from a paired device and is not here has no ID, neither in the queue nor in its entries.
+            Source is not null && origin.SurfaceId == Source.Id && (origin.SurfaceId is not null || entry.Part == QueuePart.Source) &&
+            Recommendations.RecommendationSurfaces.IsAutomatic(Source.Type);
     }
 
     /// <summary>

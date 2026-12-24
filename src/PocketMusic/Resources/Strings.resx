@@ -197,9 +197,9 @@
   <data name="LibRemovedFromLibrary" xml:space="preserve"><value>Removed from library</value></data>
   <data name="LibRemove" xml:space="preserve"><value>Remove</value></data>
   <data name="LibReturnFile" xml:space="preserve"><value>File not found. Put it back in Music/⁠PocketMusic or remove the track</value></data>
-  <data name="LibEmptyHintComputer" xml:space="preserve"><value>Put music in your music folder or add files</value></data>
+  <data name="LibEmptyHintComputer" xml:space="preserve"><value>Add files, drop them on the window, or put music in your music folder</value></data>
   <data name="LibReturnFileComputer" xml:space="preserve"><value>File not found. Put it back in your music folder or remove the track</value></data>
-  <data name="LibraryEmptyTextComputer" xml:space="preserve"><value>Put music in the folder you chose, and it will show up here.</value></data>
+  <data name="LibraryEmptyTextComputer" xml:space="preserve"><value>Add files, drop them on the window, or put music in the folder you chose.</value></data>
   <data name="LibFormat" xml:space="preserve"><value>Format</value></data>
   <data name="LibPinPlay" xml:space="preserve"><value>play</value></data>
   <data name="LibPinOpen" xml:space="preserve"><value>open</value></data>
@@ -2701,6 +2701,14 @@
   <data name="Shelf.Forward" xml:space="preserve"><value>Scroll forward</value></data>
   <data name="Controls.Mute" xml:space="preserve"><value>Mute</value></data>
   <data name="Controls.Unmute" xml:space="preserve"><value>Unmute</value></data>
+  <data name="Window.Closing" xml:space="preserve"><value>When the window is closed</value></data>
+  <data name="Window.ClosingHint" xml:space="preserve"><value>In the tray music goes on, and the phone can sync</value></data>
+  <data name="Window.ToTray" xml:space="preserve"><value>Stay in the tray</value></data>
+  <data name="Window.Quit" xml:space="preserve"><value>Quit the app</value></data>
+  <data name="Window.StartsWithSystem" xml:space="preserve"><value>Start with the system</value></data>
+  <data name="Window.StartsWithSystemHint" xml:space="preserve"><value>The app starts in the tray, without its window</value></data>
+  <data name="Tray.Open" xml:space="preserve"><value>Open Pocket Music</value></data>
+  <data name="Tray.Quit" xml:space="preserve"><value>Quit</value></data>
   <data name="Sidebar.Collapse" xml:space="preserve"><value>Collapse the sidebar</value></data>
   <data name="Sidebar.Expand" xml:space="preserve"><value>Expand the sidebar</value></data>
   <data name="Sidebar.Name" xml:space="preserve"><value>Your playlists</value></data>
@@ -2870,7 +2878,7 @@
   <data name="Shell.History" xml:space="preserve"><value>Played</value></data>
   <data name="Shell.Home" xml:space="preserve"><value>Home</value></data>
   <data name="Shell.HomeEmptyText" xml:space="preserve"><value>Put music in the Music/⁠PocketMusic folder or add files.</value></data>
-  <data name="Shell.HomeEmptyTextComputer" xml:space="preserve"><value>Put music in your music folder or add files.</value></data>
+  <data name="Shell.HomeEmptyTextComputer" xml:space="preserve"><value>Add files, drop them on the window, or put music in your music folder.</value></data>
   <data name="Shell.HomeEmptyTitle" xml:space="preserve"><value>Your music will appear here</value></data>
   <data name="Shell.InstrumentAccordion" xml:space="preserve"><value>accordion</value></data>
   <data name="Shell.InstrumentAcousticGuitar" xml:space="preserve"><value>acoustic guitar</value></data>
@@ -3260,11 +3268,11 @@
   <data name="Sync.Title" xml:space="preserve"><value>Sync</value></data>
   <data name="Sync.WithComputer" xml:space="preserve"><value>Sync with a computer</value></data>
   <data name="Sync.WithPhone" xml:space="preserve"><value>Sync with a phone</value></data>
-  <data name="Sync.Hint" xml:space="preserve"><value>Music, likes and playlists over your own network</value></data>
+  <data name="Sync.Hint" xml:space="preserve"><value>Music, playlists, mixes and the place where you stopped, over your own network</value></data>
   <data name="Sync.PhoneIntro" xml:space="preserve"><value>On the computer open Settings, “Sync with a phone”, and scan the code it shows. Both devices must be in the same network.</value></data>
   <data name="Sync.ComputerIntro" xml:space="preserve"><value>On the phone open Settings, “Sync with a computer”, and scan this code. Both devices must be in the same network.</value></data>
-  <data name="Sync.ComputerKnown" xml:space="preserve"><value>A paired phone needs no code: press the sync button on it while this page is open.</value></data>
-  <data name="Sync.FirstAdds" xml:space="preserve"><value>The first sync only adds: nothing is deleted on either side. Listening history is not sent.</value></data>
+  <data name="Sync.ComputerKnown" xml:space="preserve"><value>A paired phone needs no code: it connects by itself while Pocket Music is running, also from the tray.</value></data>
+  <data name="Sync.FirstAdds" xml:space="preserve"><value>The first sync only adds, nothing is deleted. After that the two devices stay the same: what you delete on one goes to the trash on the other.</value></data>
   <data name="Sync.CodeName" xml:space="preserve"><value>The code for the phone</value></data>
   <data name="Sync.TypedLabel" xml:space="preserve"><value>Without a camera, type this on the phone:</value></data>
   <data name="Sync.Opening" xml:space="preserve"><value>Preparing the code</value></data>
@@ -3277,21 +3285,12 @@
   <data name="Sync.NeverSynced" xml:space="preserve"><value>Not synced yet</value></data>
   <data name="Sync.Devices" xml:space="preserve"><value>Paired devices</value></data>
   <data name="Sync.Looking" xml:space="preserve"><value>Looking for {0}</value></data>
-  <data name="Sync.LookingHint" xml:space="preserve"><value>Open “Sync with a phone” in the settings of the computer and leave it open.</value></data>
+  <data name="Sync.LookingHint" xml:space="preserve"><value>Start Pocket Music on the computer. Both devices must be in the same network.</value></data>
   <data name="Sync.Connecting" xml:space="preserve"><value>Connecting</value></data>
   <data name="Sync.Comparing" xml:space="preserve"><value>Comparing the libraries</value></data>
   <data name="Sync.Copying" xml:space="preserve"><value>Copying files</value></data>
   <data name="Sync.Applying" xml:space="preserve"><value>Updating the library</value></data>
   <data name="Sync.Cancel" xml:space="preserve"><value>Cancel</value></data>
-  <data name="Sync.QuestionTitle" xml:space="preserve"><value>Deleted on the other device</value></data>
-  <data name="Sync.QuestionTrash" xml:space="preserve"><value>Delete here too</value></data>
-  <data name="Sync.QuestionKeep" xml:space="preserve"><value>Keep them</value></data>
-  <data name="Sync.QuestionTracks" xml:space="preserve"><value>Tracks that would go to the trash here ({0}): {1}</value></data>
-  <data name="Sync.QuestionPlaylists" xml:space="preserve"><value>Playlists that would be deleted here ({0}): {1}</value></data>
-  <data name="Sync.QuestionMore" xml:space="preserve"><value>{0} and {1} more</value></data>
-  <data name="Sync.QuestionHint" xml:space="preserve"><value>You can bring them back later. If you keep them, they also return on the other device.</value></data>
-  <data name="Sync.QuestionThere" xml:space="preserve"><value>Answer the question on the other device</value></data>
-  <data name="Sync.QuestionCancel" xml:space="preserve"><value>Cancel the sync</value></data>
   <data name="Sync.Done" xml:space="preserve"><value>Synced with {0}</value></data>
   <data name="Sync.NothingChanged" xml:space="preserve"><value>Nothing had to be changed on this device</value></data>
   <data name="Sync.Added" xml:space="preserve"><value>Tracks added here: {0}</value></data>
@@ -3308,7 +3307,7 @@
   <data name="Sync.ForgetFailed" xml:space="preserve"><value>The device could not be forgotten: the password store of the system is locked or not running</value></data>
   <data name="Sync.Cancelled" xml:space="preserve"><value>The sync was cancelled. Files that had arrived stay, the next sync goes on from there.</value></data>
   <data name="Sync.CancelledThere" xml:space="preserve"><value>The sync was cancelled on the other device. Files that had arrived stay.</value></data>
-  <data name="Sync.NotFound" xml:space="preserve"><value>The computer was not found. Check that “Sync with a phone” is open on it and that both devices are in the same network. If it has a new address, scan the code again. A firewall on the computer can be in the way too.</value></data>
+  <data name="Sync.NotFound" xml:space="preserve"><value>The computer was not found. Check that Pocket Music is running on it and that both devices are in the same network. A firewall on the computer can be in the way too.</value></data>
   <data name="Sync.Lost" xml:space="preserve"><value>The connection was lost. Files that had arrived stay, the next sync goes on from there.</value></data>
   <data name="Sync.BadCode" xml:space="preserve"><value>This is not a code of Pocket Music, or a letter in it is wrong</value></data>
   <data name="Sync.CodeRefused" xml:space="preserve"><value>The code does not work any more. Use the one the computer shows now.</value></data>
@@ -3326,4 +3325,30 @@
   <data name="Sync.PlaylistRemoved" xml:space="preserve"><value>Deleted here because it was deleted on the other device</value></data>
   <data name="Sync.PlaylistBringBack" xml:space="preserve"><value>Bring back</value></data>
   <data name="Sync.ScanHint" xml:space="preserve"><value>Point the camera at the code on the computer</value></data>
+  <data name="Sync.QueueBack" xml:space="preserve"><value>Bring back my queue</value></data>
+  <data name="Sync.QueueFrom" xml:space="preserve"><value>The queue from {0}</value></data>
+  <data name="Sync.MusicHint" xml:space="preserve"><value>When off, only playlists, likes, corrections and history go over</value></data>
+  <data name="Sync.Music" xml:space="preserve"><value>Copy music files</value></data>
+  <data name="Sync.MixesHint" xml:space="preserve"><value>One device makes them, the other takes them over</value></data>
+  <data name="Sync.Mixes" xml:space="preserve"><value>The same mixes</value></data>
+  <data name="Sync.PlaybackHint" xml:space="preserve"><value>While one device plays, the other shows and controls its music. After a pause it goes on at the same second on either of them</value></data>
+  <data name="Sync.Playback" xml:space="preserve"><value>Continue where you stopped</value></data>
+  <data name="Sync.AutoHint" xml:space="preserve"><value>In the same Wi-Fi the devices exchange changes by themselves</value></data>
+  <data name="Sync.Auto" xml:space="preserve"><value>Sync automatically</value></data>
+  <data name="Player.OutputConnecting" xml:space="preserve"><value>Connecting</value></data>
+  <data name="Player.OutputLost" xml:space="preserve"><value>No connection</value></data>
+  <data name="Player.OutputLostDevice" xml:space="preserve"><value>No connection to {0}</value></data>
+  <data name="Playback.RemoteLost" xml:space="preserve"><value>{0} does not answer. Pocket Music must be running there, in the same network</value></data>
+  <data name="Playback.RemoteReceives" xml:space="preserve"><value>{0} gets this music first</value></data>
+  <data name="Playback.RemoteLacks" xml:space="preserve"><value>{0} does not have this music</value></data>
+  <data name="Playback.RemoteFailed" xml:space="preserve"><value>{0} could not play this</value></data>
+  <data name="Playback.RemoteOnly" xml:space="preserve"><value>This is only on {0}, so it goes on there</value></data>
+  <data name="Player.OutputThisComputer" xml:space="preserve"><value>This computer</value></data>
+  <data name="Player.OutputAsleep" xml:space="preserve"><value>Open Pocket Music on the phone</value></data>
+  <data name="Player.OutputConnect" xml:space="preserve"><value>Connect a phone</value></data>
+  <data name="LibAddMusic" xml:space="preserve"><value>Add music</value></data>
+  <data name="LibAddMusicHint" xml:space="preserve"><value>Files or a folder. You can also drop them on the window</value></data>
+  <data name="LibAddFolder" xml:space="preserve"><value>Add a folder</value></data>
+  <data name="Import.DropHere" xml:space="preserve"><value>Drop to add to the library</value></data>
+  <data name="Import.NothingNew" xml:space="preserve"><value>No new music there</value></data>
 </root>

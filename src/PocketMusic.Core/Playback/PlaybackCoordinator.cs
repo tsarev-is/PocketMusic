@@ -170,6 +170,8 @@ public sealed partial class PlaybackCoordinator
         if (_queue.Current?.EntryId != snapshot.Queue.Current?.EntryId)
             LeaveDisliked(ref _ended);
         _allMissing = false;
+        // The timer that ended the former queue has no say in this one.
+        _advanceOnPlay = false;
         _repairBlocked = null;
         _queueHasSounded = false;
         _reportedSeeks.Clear();
@@ -490,6 +492,89 @@ public sealed partial class PlaybackCoordinator
         _reported.Clear();
         _onSkip = null;
         Save(writeQueue: true, skipResumePoint: true);
+    }
+
+    /// <summary>
+    /// Puts another queue, that of a paired device, in the place of this one, paused at its second. Nothing is taken over while music plays or
+    /// something else than the queue is open.
+    /// </summary>
+    /// <param name="snapshot">
+    /// The other queue.
+    /// </param>
+    /// <returns>
+    /// Whether it is there now.
+    /// </returns>
+    public bool TakeOver(PlaybackSnapshot snapshot)
+    {
+        if (_player.WantsPlayback || !IsQueueActive || snapshot.Queue.Current is null)
+            return false;
+        OnMediaTransition();
+        _journal?.Stopped(StopReason.Stop, PositionMs);
+        (_waitsForRefill, _waitsSince) = (false, null);
+        _undo = null;
+        _undoable.Clear();
+        _moved.Clear();
+        _issues = _issues.Clear();
+        _reported.Clear();
+        _onSkip = null;
+        // An entry the player or a screen still knows by its number must not become another one; in the same queue only the place has changed.
+        var (last, own) = (_queue.LastEntryId, _queue.Entries);
+        var isSame = own.Select(entry => (entry.TrackId, entry.Part)).SequenceEqual(snapshot.Queue.Entries.Select(entry => (entry.TrackId, entry.Part)));
+        var entries = snapshot.Queue.Entries.Select((entry, index) => entry with { EntryId = isSame ? own[index].EntryId : last + index + 1 }).ToImmutableArray();
+        Restore(snapshot with { Queue = snapshot.Queue with { Entries = entries, LastEntryId = isSame ? last : last + entries.Length, UserSelectedEntryId = null } });
+        Save(writeQueue: true, skipResumePoint: true);
+        return true;
+    }
+
+    /// <summary>
+    /// Ends whatever sounds here and leaves the queue paused at its place: the music goes on on another device.
+    /// </summary>
+    public void Rest()
+    {
+        if (_queue.Current is not null || !IsQueueActive)
+            Pause();
+        if (_episode is not null)
+            LeaveEpisode(true);
+        EndRadio();
+        EndPreview();
+    }
+
+    /// <summary>
+    /// Goes on with a queue of another device, whatever is played here.
+    /// </summary>
+    /// <param name="snapshot">
+    /// The queue and the place in it.
+    /// </param>
+    /// <param name="play">
+    /// Whether it sounds at once.
+    /// </param>
+    /// <returns>
+    /// Whether it is there now and, when it was to sound, does.
+    /// </returns>
+    public bool GoOn(PlaybackSnapshot snapshot, bool play)
+    {
+        // A device that cannot play the track keeps what it has: the music goes on where it is.
+        if (snapshot.Queue.Current is not { } current || play && !CanBegin(current))
+            return false;
+        Rest();
+        if (!TakeOver(snapshot))
+            return false;
+        if (!play)
+            return true;
+        Play();
+        return _player.WantsPlayback;
+    }
+
+    // The numbers of the entries are not those of the queue here, and a disk may have come or gone since it was asked last.
+    private bool CanBegin(QueueEntry entry)
+    {
+        if (!_catalogue.CanReadFiles || ExcludedTracks().Contains(entry.TrackId))
+            return false;
+        _tracks.Remove(entry.TrackId);
+        _fileAvailability.Remove(entry.TrackId);
+        LoadTracks([entry]);
+        return _tracks.GetValueOrDefault(entry.TrackId) is { } track && (track.NetworkId is not null ? CanPlayStream(track)
+            : track.Path is { } path && _catalogue.FileExists(path) || _catalogue.FindOtherCopy(entry.TrackId) is not null);
     }
 
     /// <summary>
@@ -2164,6 +2249,7 @@ public sealed partial class PlaybackCoordinator
             LyricsOffsetMs = IsQueueActive
                 ? _player.CurrentLyricsOffsetMs ?? CurrentPlayerItem()?.Track.LyricsOffsetMs ?? 0 : 0,
             IsLoading = IsLoading,
+            QueuePositionMs = IsQueueActive ? 0 : _position,
             PassedOver = PassedOver(),
             Excluded = _excluded,
         };

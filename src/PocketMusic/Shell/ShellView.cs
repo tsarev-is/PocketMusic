@@ -139,7 +139,7 @@ public sealed class ShellView : UserControl, IShellSurface
         _rowSheets.Page = _sheets;
         // The page of the car is plain from edge to edge, behind the bars of the system too.
         _carLayer.Role(BackgroundProperty, "Bg.Base");
-        Content = new Grid { Children = { new AmbientBackground(Ui.Ambient), _rowSheets, _carLayer, _aboveSheets } };
+        Content = new Grid { Children = { new AmbientBackground(Ui.Ambient), _rowSheets, _carLayer, _aboveSheets, new MusicDrop(this, () => _model) } };
         _rowSheets.Closed += _ => LastQueueRowMenu = null;
         _queueColumn.Closed += _ =>
         {
@@ -1690,6 +1690,11 @@ public sealed class ShellView : UserControl, IShellSurface
             case NowPlayingLayer.Timer:
                 _sheets.Show(PlayerSheets.Timer(nowPlaying, _sheets));
                 break;
+            case NowPlayingLayer.Output when nowPlaying.Remote is { } remote:
+                var devices = await remote.DevicesAsync();
+                if (request == _layerRequest && _model?.Surface == this && (_sheets.Current is null || _sheets.Current == before))
+                    _sheets.Show(PlayerSheets.Output(nowPlaying, remote, devices, _sheets));
+                break;
             case NowPlayingLayer.About when trackId is { } id:
                 try
                 {
@@ -1783,6 +1788,7 @@ public sealed class ShellView : UserControl, IShellSurface
         var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions, .. more], _rowSheets, snackbars, row.Placeholder,
             art => Search.NetworkThumbnail.Bind(art, queue.Covers, row.Cover));
         sheet.Name = "QueueRowActions";
+        sheet.IsBesideItsSubject = true;
         var names = new Dictionary<string, string>
         {
             [ShellTexts.Remove] = "QueueRemove", [ShellTexts.MoveUp] = "QueueMoveUp", [ShellTexts.MoveDown] = "QueueMoveDown",

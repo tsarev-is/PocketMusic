@@ -164,7 +164,7 @@ public sealed partial class LibraryScreen
                 buttons.Children.Add(Ui.Button(LibraryLabels.Action(action), () => actions.Run(() => ApplySelection(action))));
             buttons.Children.Add(Ui.Button(Strings.LibMore, () =>
             {
-                var more = new List<LibraryAction> { LibraryAction.Next, LibraryAction.Like };
+                List<LibraryAction> more = HostFeatures.Current.IsPhone ? [LibraryAction.Next, LibraryAction.Like] : [LibraryAction.Like];
                 if (model.EditablePlaylist) more.Add(LibraryAction.Remove);
                 more.AddRange([LibraryAction.Hide, LibraryAction.Trash]);
                 actions.Menu(Strings.LibMore, "", [more.Select(action => actions.Item(action, () => ApplySelection(action)))]);

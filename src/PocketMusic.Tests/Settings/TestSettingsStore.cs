@@ -26,6 +26,8 @@ internal sealed class TestSettingsStore : ISettingsStore
         return Persist?.Invoke(key.Name) ?? Task.CompletedTask;
     }
 
+    public Task TakeAsync(string key, string? value, long at) => SetAsync(new SettingKey<string>(key, "", text => text, text => text), value ?? "");
+
     public void Reload()
     {
     }

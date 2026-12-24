@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform;
@@ -26,6 +27,7 @@ internal sealed class MainWindow : Window
     private readonly IServiceProvider _services;
     private readonly IAppSettings _settings;
     private readonly DesktopPlaybackService _playback;
+    private readonly ChosenPlayer _chosen;
     private readonly PlaybackSession _session;
     private readonly Mpris _mpris;
     private readonly ShellViewModel _shell;
@@ -33,7 +35,11 @@ internal sealed class MainWindow : Window
     private readonly DesktopLanguage _language;
     private readonly ILogger<MainWindow> _logger;
     private Size _normal;
+    private readonly Tray _tray;
+    private readonly WindowBehavior _behavior;
     private bool _saved;
+    private bool _quits;
+    private bool _begun;
 
     /// <summary>
     /// Creates the window.
@@ -71,17 +77,21 @@ internal sealed class MainWindow : Window
     /// <param name="logger">
     /// The log.
     /// </param>
-    public MainWindow(IServiceProvider services, IAppSettings settings, DesktopPlaybackService playback, PlaybackSession session, Mpris mpris, ShellViewModel shell,
-        AppPresence presence, DesktopStorage storage, WindowPorts ports, DesktopLanguage language, ILogger<MainWindow> logger)
+    public MainWindow(IServiceProvider services, IAppSettings settings, DesktopPlaybackService playback, ChosenPlayer chosen, PlaybackSession session, Mpris mpris, ShellViewModel shell,
+        AppPresence presence, DesktopStorage storage, WindowPorts ports, DesktopLanguage language, Tray tray, WindowBehavior behavior,
+        ILogger<MainWindow> logger)
     {
         _services = services;
         _settings = settings;
         _playback = playback;
+        _chosen = chosen;
         _session = session;
         _mpris = mpris;
         _shell = shell;
         _presence = presence;
         _language = language;
+        _tray = tray;
+        _behavior = behavior;
         _logger = logger;
         Title = "Pocket Music";
         using (var icon = AssetLoader.Open(new Uri("avares://PocketMusic.Desktop/Assets/icon.png")))
@@ -108,9 +118,55 @@ internal sealed class MainWindow : Window
     {
         base.OnOpened(e);
         Appear();
-        _ = RestoreAsync();
-        if (OperatingSystem.IsLinux())
-            _ = _mpris.StartAsync(Raise, Close);
+    }
+
+    /// <summary>
+    /// Begins what does not depend on the window: the last queue, the media controls of the system and the icon in the tray.
+    /// </summary>
+    /// <param name="hidden">
+    /// Whether the app starts without its window.
+    /// </param>
+    /// <returns>
+    /// The window to be shown, or <c>null</c>.
+    /// </returns>
+    internal Window? Begin(bool hidden)
+    {
+        if (!_begun)
+        {
+            _begun = true;
+            Appear();
+            _ = RestoreAsync();
+            if (OperatingSystem.IsLinux())
+                _ = _mpris.StartAsync(Raise, Quit);
+            _tray.Show(Raise, Quit);
+        }
+
+        if (hidden)
+            _ = ShowWithoutTrayAsync();
+        return hidden ? null : this;
+    }
+
+    // Nobody could reach an app that has neither a window nor an icon. The tray itself may start a little later than the app.
+    private async Task ShowWithoutTrayAsync()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            if (await _tray.IsThereAsync())
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(3));
+        }
+
+        if (!IsVisible)
+            Raise();
+    }
+
+    /// <summary>
+    /// Ends the app, also when its window stays in the tray.
+    /// </summary>
+    internal void Quit()
+    {
+        _quits = true;
+        _ = EndAsync();
     }
 
     /// <inheritdoc />
@@ -119,23 +175,47 @@ internal sealed class MainWindow : Window
         base.OnPropertyChanged(change);
         if (change.Property == ClientSizeProperty && WindowState == WindowState.Normal)
             _normal = ClientSize;
-        else if (change.Property == WindowStateProperty)
+        else if (change.Property == WindowStateProperty || change.Property == IsVisibleProperty)
             Appear();
     }
 
     /// <inheritdoc />
-    protected override async void OnClosing(WindowClosingEventArgs e)
+    protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
         if (e.Cancel || _saved)
             return;
-        // The window goes at once, the queue and the position are written before the process ends.
         e.Cancel = true;
+        // The end of the session is not the cross of the window: the app goes with it.
+        if (_quits || e.CloseReason != WindowCloseReason.WindowClosing || !_behavior.StaysInTray)
+            Quit();
+        else
+            _ = LeaveAsync();
+    }
+
+    private async Task LeaveAsync()
+    {
+        Remember();
+        if (await _tray.IsThereAsync())
+            Hide();
+        else
+            WindowState = WindowState.Minimized;
+    }
+
+    private void Remember() =>
+        _settings.Set(PlaceKey, new WindowPlace(_normal.Width, _normal.Height, WindowState == WindowState.Maximized).ToString());
+
+    private async Task EndAsync()
+    {
+        if (_saved)
+            return;
+        // The window goes at once, the queue and the position are written before the process ends.
         _saved = true;
-        Hide();
         try
         {
-            _settings.Set(PlaceKey, new WindowPlace(_normal.Width, _normal.Height, WindowState == WindowState.Maximized).ToString());
+            if (IsVisible)
+                Remember();
+            Hide();
             await _playback.ShutDownAsync().WaitAsync(TimeSpan.FromSeconds(3));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -143,11 +223,19 @@ internal sealed class MainWindow : Window
             _logger.LogWarning($"The playback was not saved in full ({exception.GetType().Name}).");
         }
 
-        Close();
+        _tray.Dispose();
+        (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
     }
 
-    private void Raise()
+    /// <summary>
+    /// Brings the window to the front, also out of the tray.
+    /// </summary>
+    internal void Raise()
     {
+        if (_saved)
+            return;
+        if (!IsVisible)
+            Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         Activate();
@@ -199,8 +287,8 @@ internal sealed class MainWindow : Window
         e.Handled = shortcut switch
         {
             Shortcut.PlayPause => Run(_session.TogglePlaybackAsync()),
-            Shortcut.Forward => Run(_playback.SeekTo(_playback.PositionMs + Shortcuts.StepMs)),
-            Shortcut.Backward => Run(_playback.SeekTo(_playback.PositionMs - Shortcuts.StepMs)),
+            Shortcut.Forward => Run(_chosen.SeekTo(_chosen.PositionMs + Shortcuts.StepMs)),
+            Shortcut.Backward => Run(_chosen.SeekTo(_chosen.PositionMs - Shortcuts.StepMs)),
             Shortcut.Next => Run(_session.SkipAsync(next: true)),
             Shortcut.Previous => Run(_session.SkipAsync(next: false)),
             Shortcut.Louder => SetVolume(Shortcuts.VolumeStep),
@@ -233,7 +321,7 @@ internal sealed class MainWindow : Window
 
     private bool SetVolume(double step)
     {
-        _playback.Volume = Math.Clamp(_playback.Volume + step, 0, 1);
+        _chosen.Volume = Math.Clamp(_chosen.Volume + step, 0, 1);
         return true;
     }
 

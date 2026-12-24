@@ -28,6 +28,7 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
     /// How long editions of «Сейчас подходит» are kept, and how long a mix without an edition in the last run shows its last one.
     /// </summary>
     internal const int KeptSlotDays = 14;
+    private const int MaxDaysAhead = 8;
 
     private readonly Lock _zoneLock = new();
     private (TimeZoneInfo Zone, Task Done)? _followed;
@@ -403,6 +404,13 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
                 issues.Add(Write(c, draft, now));
             }
 
+            if (replace)
+            {
+                // Also the mixes that stay: together with the new ones they are another run than the one that came from a paired device.
+                c.Execute("UPDATE generated_issue SET remade = 1, made = NULL WHERE generator = @list AND issue_date = @day",
+                    ("@list", list.Generator), ("@day", EditionSchedule.Key(list, at)));
+            }
+
             if (replaced is not null)
             {
                 c.Execute("UPDATE generated_issue SET replaced_json = @replaced WHERE id = @id", ("@replaced", replaced), ("@id", issues[0]));
@@ -427,6 +435,83 @@ public sealed class EditionStore(LibraryDbWriter writer, TimeProvider clock)
         }
 
         return written;
+    }
+
+    /// <summary>
+    /// Takes over a run of a list a paired device has made, in the place of the own one of that day.
+    /// </summary>
+    /// <param name="list">
+    /// The list.
+    /// </param>
+    /// <param name="day">
+    /// The date of the run.
+    /// </param>
+    /// <param name="chosen">
+    /// The editions of the run.
+    /// </param>
+    /// <param name="made">
+    /// Where and when it was made.
+    /// </param>
+    /// <param name="remade">
+    /// Whether the owner had it made anew.
+    /// </param>
+    /// <param name="seen">
+    /// Whether the owner has looked at it.
+    /// </param>
+    /// <param name="wins">
+    /// Tells, while nothing else is written, whether it wins over the run that is here now.
+    /// </param>
+    /// <returns>
+    /// Whether it was taken: not when what is hidden or disliked here leaves too little of it.
+    /// </returns>
+    internal async Task<bool> TakeAsync(EditionList list, string day, IReadOnlyList<EditionDraft> chosen, string made, bool remade, bool seen, Func<SqliteConnection, bool> wins)
+    {
+        // Lists are made some hours ahead. One of a day far from now would also push out the ones that are here.
+        var local = Local;
+        if (chosen.Count == 0 || chosen.Any(d => EditionSchedule.Key(list, d.At) != day) || chosen.All(d => d.Rows.Count == 0) || chosen[0].At > local.AddDays(MaxDaysAhead))
+            return false;
+        await ReadyAsync(default).ConfigureAwait(false);
+        var taken = await writer.ExecuteAsync(c =>
+        {
+            var drafts = Present(c, chosen);
+            if (drafts.Length < chosen.Count || !wins(c))
+                return false;
+            var former = c.Query("SELECT id, playlist_id FROM generated_issue WHERE generator = @list AND issue_date = @day", r => (Id: r.GetInt64(0), Playlist: r.GetInt64OrNull(1)),
+                ("@list", list.Generator), ("@day", day));
+            RemovePlaylists(c, former.Where(f => f.Playlist is not null).Select(f => (f.Id, f.Playlist!.Value)));
+            c.Execute("DELETE FROM generated_issue WHERE generator = @list AND issue_date = @day", ("@list", list.Generator), ("@day", day));
+            var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+            foreach (var draft in drafts)
+            {
+                c.Execute("UPDATE generated_issue SET made = @made, remade = @remade, seen_at = @seen WHERE id = @id",
+                    ("@made", made), ("@remade", remade), ("@seen", seen ? now : null), ("@id", Write(c, draft, now)));
+            }
+
+            Compact(c, list, chosen[0].At < local ? chosen[0].At : local);
+            return true;
+        }).ConfigureAwait(false);
+        if (taken)
+            Changed?.Invoke();
+        return taken;
+    }
+
+    /// <summary>
+    /// Marks a run as looked at on a paired device.
+    /// </summary>
+    /// <param name="generator">
+    /// The list.
+    /// </param>
+    /// <param name="day">
+    /// The date of the run.
+    /// </param>
+    /// <returns>
+    /// A task that ends when it is written.
+    /// </returns>
+    internal async Task SeenAsync(string generator, string day)
+    {
+        if (await writer.ExecuteAsync(c => c.Execute("UPDATE generated_issue SET seen_at = @now WHERE generator = @list AND issue_date = @day AND seen_at IS NULL AND state = 'ready'",
+            ("@now", clock.GetUtcNow().ToUnixTimeMilliseconds()), ("@list", generator), ("@day", day))).ConfigureAwait(false) > 0)
+            Changed?.Invoke();
     }
 
     // Outlives the editions themselves: they are deleted after a while, and an empty one says nothing to anybody.

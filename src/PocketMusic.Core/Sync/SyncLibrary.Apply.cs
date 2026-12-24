@@ -766,42 +766,55 @@ public sealed partial class SyncLibrary
         return isNew;
     }, token);
 
-    // The owner deleted it on the other device. It is kept aside with its tracks, so that it can be brought back; only its own picture is not.
+    // The owner deleted it on the other device. It is kept aside with its tracks and its picture, so that it can be brought back.
     private async Task<bool> RemoveAsync(PlaylistRemoval removal, Work work, CancellationToken token)
     {
-        var (isRemoved, cover) = await writer.ExecuteAsync(c =>
+        var (isRemoved, former) = await writer.ExecuteAsync(c =>
         {
             if (SyncChanges.IsNewer(c, SyncChanges.Playlist, removal.Here, work.Top)
-                || c.Query("SELECT id, cover_path FROM playlist WHERE uid = @u", r => (Id: r.GetInt64(0), Cover: r.GetStringOrNull(1)), ("@u", removal.Here)) is not [var row])
+                || c.Query("SELECT id FROM playlist WHERE uid = @u", r => r.GetInt64(0), ("@u", removal.Here)) is not [var id])
             {
                 return (false, null);
             }
 
+            var picture = c.Scalar<string?>("SELECT cover_path FROM sync_removed WHERE uid = @u", ("@u", removal.Here));
             c.Execute(
-                """
+                $"""
                 DELETE FROM sync_removed WHERE uid = @u;
-                INSERT INTO sync_removed (uid, name, description, created_at, removed_at) SELECT uid, name, description, created_at, @now FROM playlist WHERE id = @id;
+                INSERT INTO sync_removed (uid, name, description, created_at, removed_at, {RemovedColumns})
+                    SELECT uid, name, description, created_at, @now, {RemovedColumns} FROM playlist WHERE id = @id;
                 INSERT INTO sync_removed_item (uid, pos, track_id, added_at, artist, title, album, video_id)
                     SELECT @u, pos, track_id, added_at, artist, title, album, video_id FROM playlist_item WHERE playlist_id = @id;
-                """, ("@u", removal.Here), ("@id", row.Id), ("@now", Now));
-            foreach (var item in PlaylistService.Items(c, row.Id))
-                PlaylistService.SetRemoved(c, row.Id, item, removed: true);
-            PinService.Remove(c, new("playlist", row.Id));
-            c.Execute("DELETE FROM playlist_item WHERE playlist_id = @id; DELETE FROM playlist WHERE id = @id", ("@id", row.Id));
+                """, ("@u", removal.Here), ("@id", id), ("@now", Now));
+            foreach (var item in PlaylistService.Items(c, id))
+                PlaylistService.SetRemoved(c, id, item, removed: true);
+            PinService.Remove(c, new("playlist", id));
+            c.Execute("DELETE FROM playlist_item WHERE playlist_id = @id; DELETE FROM playlist WHERE id = @id", ("@id", id));
             SyncChanges.Stamp(c, SyncChanges.Playlist, removal.Here, work.Peer, work.At(removal.At), gone: true);
-            return (true, row.Cover);
+            return (true, IsPictureUsed(c, picture) ? null : picture);
         }, token).ConfigureAwait(false);
+        DeletePicture(former);
+        return isRemoved;
+    }
+
+    // What a removed playlist keeps besides its words and its tracks. The names are the same in both tables.
+    private const string RemovedColumns =
+        "cover_path, kind, source, history_import_id, import_batch, import_origin, source_title, composition_hash, origin_label, exclude_from_recs, rules_json, folder_id";
+
+    private static bool IsPictureUsed(SqliteConnection c, string? path) => path is null || c.Scalar<long>(
+        "SELECT EXISTS (SELECT 1 FROM playlist WHERE cover_path = @p) OR EXISTS (SELECT 1 FROM sync_removed WHERE cover_path = @p)", ("@p", path)) != 0;
+
+    private void DeletePicture(string? path)
+    {
         try
         {
-            if (cover is not null)
-                File.Delete(cover);
+            if (path is not null)
+                File.Delete(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.LogInformation($"The picture of a removed playlist stays ({exception.GetType().Name}).");
         }
-
-        return isRemoved;
     }
 
     /// <summary>
@@ -828,19 +841,37 @@ public sealed partial class SyncLibrary
     /// </returns>
     internal async Task BringBackAsync(string uid)
     {
+        string? former = null;
         await writer.ExecuteAsync(c =>
         {
-            if (c.Query("SELECT name, description, created_at FROM sync_removed WHERE uid = @u",
-                r => (Name: r.GetString(0), Description: r.GetStringOrNull(1), Created: r.GetInt64(2)), ("@u", uid)) is not [var row])
-            {
+            if (c.Query("SELECT name FROM sync_removed WHERE uid = @u", r => r.GetString(0), ("@u", uid)) is not [var name])
                 return;
-            }
 
-            // A sync may have brought it back already.
-            if (c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM playlist WHERE uid = @u)", ("@u", uid)) == 0)
+            // A sync may have brought it back already, but without what only this device had.
+            if (c.Scalar<long>("SELECT EXISTS (SELECT 1 FROM playlist WHERE uid = @u)", ("@u", uid)) != 0)
             {
-                var id = c.Insert("INSERT INTO playlist (name, name_norm, description, created_at, modified_at, uid) VALUES (@n, @norm, @d, @created, @now, @u)",
-                    ("@n", row.Name), ("@norm", NameNormalizer.Normalize(row.Name)), ("@d", row.Description), ("@created", row.Created), ("@now", Now), ("@u", uid));
+                c.Execute(
+                    """
+                    UPDATE playlist SET cover_path = coalesce(playlist.cover_path, r.cover_path), exclude_from_recs = max(playlist.exclude_from_recs, r.exclude_from_recs),
+                        folder_id = coalesce(playlist.folder_id, (SELECT id FROM playlist_folder WHERE id = r.folder_id))
+                    FROM sync_removed r WHERE r.uid = @u AND playlist.uid = @u
+                    """, ("@u", uid));
+            }
+            else
+            {
+                // An import made after the removal may have taken its place: then this one is a playlist of its own.
+                var id = c.Insert(
+                    """
+                    INSERT INTO playlist (name, name_norm, description, created_at, modified_at, uid, cover_path, kind, source, history_import_id, import_batch, import_origin,
+                        source_title, composition_hash, origin_label, exclude_from_recs, rules_json, folder_id)
+                    SELECT r.name, @norm, r.description, r.created_at, @now, r.uid, r.cover_path, coalesce(r.kind, 'manual'),
+                        CASE WHEN NOT EXISTS (SELECT 1 FROM playlist p WHERE p.source = r.source AND p.kind <> 'generated') THEN r.source END,
+                        r.history_import_id, r.import_batch, r.import_origin, r.source_title,
+                        CASE WHEN NOT EXISTS (SELECT 1 FROM playlist p WHERE p.import_origin IS r.import_origin AND p.source_title IS r.source_title
+                            AND p.composition_hash = r.composition_hash) THEN r.composition_hash END,
+                        r.origin_label, r.exclude_from_recs, r.rules_json, (SELECT id FROM playlist_folder WHERE id = r.folder_id)
+                    FROM sync_removed r WHERE r.uid = @u
+                    """, ("@norm", NameNormalizer.Normalize(name)), ("@now", Now), ("@u", uid));
                 Rewrite(c, id, c.Query(
                     """
                     SELECT i.track_id, i.added_at, i.artist, i.title, i.album, i.video_id FROM sync_removed_item i LEFT JOIN track t ON t.id = i.track_id
@@ -849,8 +880,12 @@ public sealed partial class SyncLibrary
                         r.GetStringOrNull(5)), ("@u", uid)));
             }
 
+            former = c.Scalar<string?>("SELECT cover_path FROM sync_removed WHERE uid = @u", ("@u", uid));
             c.Execute("DELETE FROM sync_removed WHERE uid = @u", ("@u", uid));
+            if (IsPictureUsed(c, former))
+                former = null;
         }).ConfigureAwait(false);
+        DeletePicture(former);
         playlists.Notify();
     }
 

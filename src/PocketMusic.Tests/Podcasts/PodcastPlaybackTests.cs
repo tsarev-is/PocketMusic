@@ -105,6 +105,38 @@ public sealed class PodcastPlaybackTests
     }
 
     [Test]
+    public async Task APausedEpisodeGoesOnWhereItWasLeftOnAnotherDevice([Values] bool isMoved)
+    {
+        await using var rig = await CreateAsync();
+        await rig.Refresh.SubscribeAsync(Link);
+        var player = new Player();
+        var engine = Engine(rig, player);
+        rig.Store.ProgressTaken += episode =>
+        {
+            if (isMoved)
+                engine.EpisodeMoved(episode);
+        };
+        engine.StartEpisode((await rig.Store.EpisodesAsync()).Single());
+        player.PositionMs = 300_000;
+        engine.Pause();
+        await engine.WaitForPendingWritesAsync();
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(20));
+        var guid = rig.Library.Read(c => c.Scalar<string>("SELECT guid FROM podcast_episode"))!;
+        await rig.Store.TakeProgressAsync([new(Link, guid, 600_000, false, rig.Library.Time.GetUtcNow().ToUnixTimeMilliseconds())]);
+
+        // The news may not have come yet when the stream is closed; nothing was listened to meanwhile.
+        rig.Library.Time.Advance(TimeSpan.FromMinutes(1));
+        engine.SuspendEpisode();
+        await engine.WaitForPendingWritesAsync();
+
+        Assert.That((await rig.Store.EpisodesAsync()).Single().Position, Is.EqualTo(600_000));
+        if (!isMoved)
+            return;
+        engine.Play();
+        Assert.That(player.PositionMs, Is.EqualTo(597_000));
+    }
+
+    [Test]
     public async Task APausedEpisodeMovedToItsEndPutsTheNextOneOnHold()
     {
         await using var rig = await CreateAsync();

@@ -35,7 +35,7 @@ internal sealed class MoreSettingsView : SettingsPageView
             bottom.Children.Insert(0, row);
         }
 
-        Content = SettingsLayout.CardPage(Strings.Settings_More,
+        Content = SettingsLayout.CardPage(Strings.Settings_More, WindowCard(),
             new SettingsCard(findMusic,
                 Link(HistoryImportTexts.SettingsEntry, new HistoryImportRef(), Icons.UploadFile)),
             new SettingsCard(Link(HealthTexts.Title, new HealthReportRef(), Icons.FactCheck), hidden),
@@ -47,5 +47,31 @@ internal sealed class MoreSettingsView : SettingsPageView
         {
             if (property is null or nameof(SettingsViewModel.Usage)) RenderUsage();
         });
+    }
+
+    // The window of a computer: what its cross does, and whether the app is there from the start.
+    private SettingsCard WindowCard()
+    {
+        if (Ui.Service<IWindowBehavior>() is not { } window) return new SettingsCard { IsVisible = false };
+        SettingsRow closing = null!;
+        closing = new SettingsRow(Strings.Window_Closing, Strings.SettingsOpen, () => OpenChoice(closing, Strings.Window_Closing, window.StaysInTray, Label, [true, false], stays =>
+        {
+            window.StaysInTray = stays;
+            closing.Value = Label(stays);
+            return Task.CompletedTask;
+        })) { Name = "WindowClosing", Icon = Icons.Close, Value = Label(window.StaysInTray), Description = Strings.Window_ClosingHint };
+        SettingsRow start = null!;
+        start = Toggle(Strings.Window_StartsWithSystem, () =>
+        {
+            window.StartWithSystem(!window.StartsWithSystem);
+            start.IsOn = window.StartsWithSystem;
+        });
+        start.Name = "WindowAutostart";
+        start.Icon = Icons.PlayArrow;
+        start.Description = Strings.Window_StartsWithSystemHint;
+        start.IsOn = window.StartsWithSystem;
+        return new SettingsCard(closing, start);
+
+        static string Label(bool stays) => stays ? Strings.Window_ToTray : Strings.Window_Quit;
     }
 }

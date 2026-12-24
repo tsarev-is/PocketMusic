@@ -46,7 +46,7 @@ public sealed class TransferredArtistsView : UserControl
         {
             Children = { message, progress, new Panel { Children = { rows, empty.InPage() } } },
         };
-        Content = SettingsLayout.PageWithContent(AccountTransferTexts.ImportedArtists, panel);
+        Content = SettingsLayout.PageWithContent(AccountTransferTexts.ImportedArtists, WideLayout.Center(panel), isColumn: true);
         model.PropertyChanged += (_, _) => Update();
         AttachedToVisualTree += (_, _) => _ = model.LoadAsync();
         Update();
