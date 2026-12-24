@@ -138,10 +138,16 @@ The script builds a release, checks its signature and installs it. A build signe
 
 ## Desktop client
 
-A first version for Linux and Windows (0.1.0): the library, playlists, search, mixes, player and lyrics of the app in a window. It is not released yet, build it yourself. It needs only .NET SDK 10, without the Android and Rust tools, and two programs of your system:
+The library, playlists, search, mixes, player and lyrics of the app in a window, for 64-bit Linux and Windows. Its files are in the [releases](https://github.com/tsarev-is/PocketMusic/releases) whose names begin with “Pocket Music for the computer”:
 
-- libmpv plays the music: the package `mpv` or `libmpv2` on Linux, `libmpv-2.dll` beside the app on Windows;
-- yt-dlp, if you want YouTube and SoundCloud: from `PATH` or beside the app.
+- Linux: download `PocketMusic-x86_64.AppImage`, allow it to run (`chmod +x`) and open it. It needs a system with glibc 2.36 or newer, such as Debian 12 or Ubuntu 24.04.
+- Windows: run `PocketMusic-Setup-x64.exe`. It installs the app for you alone and needs no administrator. The file is not signed, so Windows may warn about an unknown publisher: “More info”, “Run anyway”.
+
+The app looks for a new version by itself and shows it on Home; one button downloads and installs it. The same button is in “Settings”, “More”, “About”.
+
+For YouTube and SoundCloud install [yt-dlp](https://github.com/yt-dlp/yt-dlp): the app takes it from `PATH`, on Windows also from its own folder.
+
+To build it yourself, you need only .NET SDK 10, without the Android and Rust tools, and libmpv: the package `mpv` or `libmpv2` on Linux, `libmpv-2.dll` beside the app on Windows.
 
 ```bash
 cd src

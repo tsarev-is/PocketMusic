@@ -26,6 +26,7 @@ using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Settings;
+using PocketMusic.Core.Updates;
 using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
@@ -88,7 +89,10 @@ internal static class DesktopServices
         services.AddSingleton(language);
         services.AddSingleton<MainWindow>();
         services.AddSingleton<Tray>();
-        services.AddSingleton<WindowBehavior>(sp => new(settings, sp.GetRequiredService<ILogger<WindowBehavior>>()));
+        var package = DesktopPackage.Find();
+        services.AddSingleton<WindowBehavior>(sp => new(settings, sp.GetRequiredService<ILogger<WindowBehavior>>(), program: package?.Path));
+        if (package is not null)
+            AddUpdates(services, folders, package);
         services.AddSingleton<Settings.IWindowBehavior>(sp => sp.GetRequiredService<WindowBehavior>());
         services.AddSingleton<Func<Window?>>(sp => () => sp.GetRequiredService<MainWindow>().Begin(options.Hidden));
         services.AddSingleton<Mpris>();
@@ -181,6 +185,16 @@ internal static class DesktopServices
             mayDownload: false));
         services.AddSingleton(new AcoustIdConfiguration(null));
         services.AddSingleton<IMediaVerifier, MpvVerifier>();
+    }
+
+    private static void AddUpdates(IServiceCollection services, DesktopFolders folders, DesktopPackage package)
+    {
+        services.AddSingleton(sp => new AppUpdater(sp.GetRequiredService<OutboundHttpClientFactory>().CreateClient(), Path.Combine(folders.Cache, "updates"), Version,
+            sp.GetRequiredService<INetworkStatus>(), sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<IAppSettings>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<AppUpdater>>(), package.Source));
+        services.AddSingleton<Settings.IAppInstaller>(sp => new DesktopInstaller(package, () => sp.GetRequiredService<MainWindow>().Quit(),
+            sp.GetRequiredService<ILogger<DesktopInstaller>>()));
+        services.AddSingleton<Settings.AppUpdateViewModel>();
     }
 
     private static void AddNetwork(IServiceCollection services, AppFolders app, YtDlpProgram? extractor)

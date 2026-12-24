@@ -3106,6 +3106,7 @@
   <data name="Updates.Install" xml:space="preserve"><value>Install</value></data>
   <data name="Updates.Automatic" xml:space="preserve"><value>Download updates automatically</value></data>
   <data name="Updates.AutomaticHint" xml:space="preserve"><value>Over Wi-Fi the app checks the releases on GitHub by itself. You confirm the installation.</value></data>
+  <data name="Updates.AutomaticHintComputer" xml:space="preserve"><value>Once a day the app checks the releases on GitHub by itself. You confirm the installation.</value></data>
   <data name="Updates.Channel" xml:space="preserve"><value>App updates</value></data>
   <data name="Updates.ChannelDescription" xml:space="preserve"><value>A new version of Pocket Music is ready to install</value></data>
   <data name="Updates.NotificationText" xml:space="preserve"><value>Version {0} is downloaded. Tap to install.</value></data>

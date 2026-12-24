@@ -40,15 +40,15 @@ internal static class LanProbe
     {
         try
         {
-            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-            socket.Bind(new IPEndPoint(IPAddress.Any, port));
+            using var socket = LanSockets.Datagrams(port);
             var buffer = new byte[256];
             while (true)
             {
-                SocketReceiveFromResult got;
+                int length;
+                IPEndPoint from;
                 try
                 {
-                    got = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), token).ConfigureAwait(false);
+                    (length, from) = await socket.ReceiveAsync(buffer, token).ConfigureAwait(false);
                 }
                 catch (SocketException)
                 {
@@ -57,8 +57,7 @@ internal static class LanProbe
                     continue;
                 }
 
-                if (got.ReceivedBytes != Mark.Length + Nonce + Seal || !buffer.AsSpan(0, Mark.Length).SequenceEqual(Mark) || got.RemoteEndPoint is not IPEndPoint { } from
-                    || !LanSockets.IsLocal(from.Address))
+                if (length != Mark.Length + Nonce + Seal || !buffer.AsSpan(0, Mark.Length).SequenceEqual(Mark))
                     continue;
                 var nonce = buffer.AsSpan(Mark.Length, Nonce).ToArray();
                 var seal = buffer.AsSpan(Mark.Length + Nonce, Seal).ToArray();
@@ -67,7 +66,7 @@ internal static class LanProbe
                     if (!CryptographicOperations.FixedTimeEquals(seal, SealOf(key, "where", nonce, 0)))
                         continue;
                     byte[] answer = [.. Mark, (byte)(door >> 8), (byte)door, .. SealOf(key, "here", nonce, door)];
-                    await socket.SendToAsync(answer, SocketFlags.None, from, token).ConfigureAwait(false);
+                    await socket.SendAsync(answer, from, token).ConfigureAwait(false);
                     break;
                 }
             }
@@ -99,15 +98,14 @@ internal static class LanProbe
         limit.CancelAfter(Patience);
         try
         {
-            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { EnableBroadcast = true };
-            socket.Bind(new IPEndPoint(IPAddress.Any, 0));
+            using var socket = LanSockets.Datagrams(0);
             var nonce = RandomNumberGenerator.GetBytes(Nonce);
             byte[] question = [.. Mark, .. nonce, .. SealOf(key, "where", nonce, 0)];
             foreach (var target in Everyone().SelectMany(address => ports.Select(port => new IPEndPoint(address, port))))
             {
                 try
                 {
-                    await socket.SendToAsync(question, SocketFlags.None, target, limit.Token).ConfigureAwait(false);
+                    await socket.SendAsync(question, target, limit.Token).ConfigureAwait(false);
                 }
                 catch (SocketException)
                 {
@@ -118,9 +116,8 @@ internal static class LanProbe
             var buffer = new byte[256];
             while (true)
             {
-                var got = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), limit.Token).ConfigureAwait(false);
-                if (got.ReceivedBytes != Mark.Length + 2 + Seal || !buffer.AsSpan(0, Mark.Length).SequenceEqual(Mark) || got.RemoteEndPoint is not IPEndPoint { } from
-                    || !LanSockets.IsLocal(from.Address))
+                var (length, from) = await socket.ReceiveAsync(buffer, limit.Token).ConfigureAwait(false);
+                if (length != Mark.Length + 2 + Seal || !buffer.AsSpan(0, Mark.Length).SequenceEqual(Mark))
                     continue;
                 var door = buffer[Mark.Length] << 8 | buffer[Mark.Length + 1];
                 if (door != 0 && CryptographicOperations.FixedTimeEquals(buffer.AsSpan(Mark.Length + 2, Seal), SealOf(key, "here", nonce, door)))

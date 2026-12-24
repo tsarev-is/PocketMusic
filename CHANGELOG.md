@@ -15,6 +15,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 - The phone and the computer are one player while both are in use in the same Wi-Fi: when one of them plays, the other shows what plays there, and its buttons control it. They never play at once by accident: music you start on one ends the music of the other. Turn “Continue where you stopped” off to keep two separate players.
 - “The same mixes”: one device makes them, the other takes them over, so both show the same tracks.
 - Every paired device has its own switches: “Sync automatically”, “Continue where you stopped”, “The same mixes” and “Copy music files”.
+- The desktop client comes as an AppImage for Linux and an installer for Windows, with the library that plays the music inside. It finds a new version by itself and installs it with one button, as the app on the phone does.
 - Desktop: “Add music” in the library adds files or a whole folder, and both can be dropped on the window. The copies go into your music folder, sorted by artist and album, and from there to the paired phone.
 - The desktop client stays in the tray when its window is closed, and music and sync go on. “When the window is closed” in “Settings”, “More” makes it quit instead, and “Start with the system” starts it in the tray.
 - Desktop: mixes, My Radio and the queue also play tracks that are not in the collection, when yt-dlp is installed. What has played is kept on the computer, within the size set in “New music storage”.

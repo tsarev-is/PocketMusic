@@ -94,6 +94,31 @@ internal static class LanSockets
     }
 
     /// <summary>
+    /// Opens a socket for the short questions and answers that find a paired device in the home network.
+    /// </summary>
+    /// <param name="port">
+    /// The port to listen on, or 0 for any and the right to ask everyone.
+    /// </param>
+    /// <returns>
+    /// The socket.
+    /// </returns>
+    public static Letters Datagrams(int port)
+    {
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        try
+        {
+            socket.EnableBroadcast = port == 0;
+            socket.Bind(new IPEndPoint(IPAddress.Any, port));
+            return new(socket);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Begins to listen.
     /// </summary>
     /// <param name="ports">
@@ -153,6 +178,61 @@ internal static class LanSockets
 
             await base.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Short packets that neither leave the home network nor come from outside of it.
+    /// </summary>
+    /// <param name="socket">
+    /// The socket.
+    /// </param>
+    internal sealed class Letters(Socket socket) : IDisposable
+    {
+        /// <summary>
+        /// Sends a packet. One for an address outside of the home network is not sent.
+        /// </summary>
+        /// <param name="letter">
+        /// The packet.
+        /// </param>
+        /// <param name="to">
+        /// Who gets it.
+        /// </param>
+        /// <param name="token">
+        /// Stops it.
+        /// </param>
+        /// <returns>
+        /// A task that ends when it is sent.
+        /// </returns>
+        public async Task SendAsync(byte[] letter, IPEndPoint to, CancellationToken token)
+        {
+            if (IsLocal(to.Address))
+                await socket.SendToAsync(letter, SocketFlags.None, to, token).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Waits for the next packet from the home network.
+        /// </summary>
+        /// <param name="buffer">
+        /// Takes the packet.
+        /// </param>
+        /// <param name="token">
+        /// Stops the wait.
+        /// </param>
+        /// <returns>
+        /// Its length and who sent it.
+        /// </returns>
+        public async Task<(int Length, IPEndPoint From)> ReceiveAsync(byte[] buffer, CancellationToken token)
+        {
+            while (true)
+            {
+                var got = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), token).ConfigureAwait(false);
+                if (got.RemoteEndPoint is IPEndPoint from && IsLocal(from.Address))
+                    return (got.ReceivedBytes, from);
+            }
+        }
+
+        /// <inheritdoc/>
+        public void Dispose() => socket.Dispose();
     }
 
     /// <summary>

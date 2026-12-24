@@ -21,7 +21,8 @@ namespace PocketMusic.Desktop;
 /// <param name="Unknown">
 /// The first argument the app does not know.
 /// </param>
-internal sealed record DesktopOptions(string? MusicFolder = null, string? AudioOutput = null, bool Verbose = false, bool Hidden = false, bool Help = false, string? Unknown = null)
+internal sealed record DesktopOptions(string? MusicFolder = null, string? AudioOutput = null, bool Verbose = false, bool Hidden = false, bool Help = false, string? Unknown = null,
+    bool Version = false, int? After = null)
 {
     /// <summary>
     /// The text of the help.
@@ -32,6 +33,7 @@ internal sealed record DesktopOptions(string? MusicFolder = null, string? AudioO
           --audio-output NAME   the audio output of libmpv (pulse, pipewire, alsa, wasapi, null)
           --hidden              start in the tray, without a window
           --verbose             write the log to the console
+          --version             show the version
           --help                show this help
         """;
 
@@ -65,6 +67,14 @@ internal sealed record DesktopOptions(string? MusicFolder = null, string? AudioO
                     break;
                 case "--verbose":
                     options = options with { Verbose = true };
+                    break;
+                case "--version":
+                    options = options with { Version = true };
+                    break;
+                // Not in the help: the version before this one passes its own number when it installs an update.
+                case "--after" when int.TryParse(next, out var process):
+                    options = options with { After = process };
+                    i++;
                     break;
                 case "--help" or "-h":
                     options = options with { Help = true };

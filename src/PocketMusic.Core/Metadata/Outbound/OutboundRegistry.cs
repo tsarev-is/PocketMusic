@@ -235,7 +235,7 @@ internal static class OutboundRegistry
 
         if (operation == OutboundOperation.AppUpdate && (uri.IdnHost switch
         {
-            "api.github.com" => uri.AbsoluteUri == Updates.AppRelease.Latest.AbsoluteUri,
+            "api.github.com" => uri.AbsoluteUri == Updates.AppRelease.Latest.AbsoluteUri || uri.AbsoluteUri == Updates.AppRelease.List.AbsoluteUri,
             "github.com" => uri.Query.Length == 0 && Updates.AppRelease.IsPackagePath(path),
             "release-assets.githubusercontent.com" or "objects.githubusercontent.com" => redirect,
             _ => false,

@@ -3138,6 +3138,7 @@
   <data name="Updates.Install" xml:space="preserve"><value>Установить</value></data>
   <data name="Updates.Automatic" xml:space="preserve"><value>Скачивать обновления автоматически</value></data>
   <data name="Updates.AutomaticHint" xml:space="preserve"><value>По Wi-Fi приложение само проверяет выпуски на GitHub. Установку подтверждаете вы.</value></data>
+  <data name="Updates.AutomaticHintComputer" xml:space="preserve"><value>Раз в сутки приложение само проверяет выпуски на GitHub. Установку подтверждаете вы.</value></data>
   <data name="Updates.Channel" xml:space="preserve"><value>Обновления приложения</value></data>
   <data name="Updates.ChannelDescription" xml:space="preserve"><value>Новая версия Pocket Music готова к установке</value></data>
   <data name="Updates.NotificationText" xml:space="preserve"><value>Версия {0} скачана. Нажмите, чтобы установить.</value></data>

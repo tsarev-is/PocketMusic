@@ -21,6 +21,7 @@ using PocketMusic.Core.Settings;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Desktop.Platform;
 using PocketMusic.Desktop.Playback;
+using PocketMusic.Core.Updates;
 using PocketMusic.DesignSystem;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
@@ -38,6 +39,8 @@ internal static class DesktopStart
     // After the start the owner is using the app.
     private static readonly TimeSpan FirstStock = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan LookForCalm = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan FirstUpdate = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan UpdatesEvery = TimeSpan.FromDays(1);
 
     /// <summary>
     /// What must be ready before the window: the settings, the player, the pages.
@@ -117,6 +120,8 @@ internal static class DesktopStart
         _ = Step("the music of the paired phones", () => services.GetRequiredService<Core.Sync.RemoteFollow>().RunAsync(token));
         _ = Step("the paired phones", () => services.GetRequiredService<Core.Sync.DeviceLink>().RunAsync(isComputer: true, token));
         _ = MixesAsync(services, logger, token);
+        if (services.GetService<AppUpdater>() is { } updater)
+            _ = UpdatesAsync(updater, logger, token);
         await Step("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
     }
 
@@ -125,6 +130,24 @@ internal static class DesktopStart
     {
         if (services.GetRequiredService<ISecretStore>().IsUnavailable)
             Dispatcher.UIThread.Post(() => services.GetRequiredService<SnackbarQueue>().Show(new(Strings.Settings_SecretsUnavailable)));
+    }
+
+    // A look at every start, and one a day while the app stays in the tray. The new version is only downloaded: the owner installs it.
+    private static async Task UpdatesAsync(AppUpdater updater, ILogger logger, CancellationToken token)
+    {
+        await AppStart.RunStepAsync(logger, "the check for a new version", updater.CheckAtOpeningAsync).ConfigureAwait(false);
+        try
+        {
+            for (var wait = FirstUpdate; ; wait = UpdatesEvery)
+            {
+                await Task.Delay(wait, token).ConfigureAwait(false);
+                await AppStart.RunStepAsync(logger, "the new version of the app", () => updater.RunAutomaticallyAsync(token)).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The app is being closed.
+        }
     }
 
     private static async Task StartDownloadsAsync(IServiceProvider services, ILogger logger)

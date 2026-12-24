@@ -73,6 +73,7 @@ public sealed class AppUpdater
     private const string CheckedKey = "updates.checked", DismissedKey = "updates.dismissed";
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(30);
 
+    private readonly AppUpdateSource _source;
     private readonly HttpClient _http;
     private readonly string _folder;
     private readonly Version? _installed;
@@ -115,9 +116,13 @@ public sealed class AppUpdater
     /// <param name="logger">
     /// The diagnostic log.
     /// </param>
+    /// <param name="source">
+    /// Which releases belong to this installation; the ones of the phone by default.
+    /// </param>
     public AppUpdater(HttpClient http, string folder, string installedVersion, INetworkStatus network, ExternalServices services, IAppSettings settings,
-        TimeProvider time, ILogger<AppUpdater> logger)
+        TimeProvider time, ILogger<AppUpdater> logger, AppUpdateSource? source = null)
     {
+        _source = source ?? AppUpdateSource.Phone;
         _http = http;
         _folder = folder;
         _installed = AppRelease.ParseVersion(installedVersion);
@@ -320,8 +325,13 @@ public sealed class AppUpdater
         if (!automatic || State != AppUpdateState.Ready)
             Set(AppUpdateState.Checking);
         using var answer = new MemoryStream();
-        await FetchAsync(AppRelease.Latest, answer, 2_000_000, automatic, null, token).ConfigureAwait(false);
-        var release = AppRelease.Parse(answer.ToArray());
+        await FetchAsync(_source.Address, answer, 2_000_000, automatic, null, token).ConfigureAwait(false);
+        if (AppRelease.Parse(answer.ToArray(), _source) is not { } release)
+        {
+            Fail(AppUpdateState.NotFound);
+            return;
+        }
+
         if (_installed is null || release.Version <= _installed)
         {
             // Only here: a version that was found lives in memory, so the next start asks again and offers it again.
@@ -398,7 +408,7 @@ public sealed class AppUpdater
         response.EnsureSuccessStatusCode();
     }
 
-    private string PathOf(Version version) => Path.Combine(_folder, AppRelease.FileName(version));
+    private string PathOf(Version version) => Path.Combine(_folder, _source.FileName(version));
 
     private void Look()
     {
@@ -406,7 +416,7 @@ public sealed class AppUpdater
         try
         {
             if (Directory.Exists(_folder) && _installed is not null)
-                newest = Directory.EnumerateFiles(_folder).Select(file => AppRelease.VersionOf(Path.GetFileName(file)))
+                newest = Directory.EnumerateFiles(_folder).Select(file => _source.VersionOf(Path.GetFileName(file)))
                     .Where(version => version > _installed).Max();
             Clean(keep: newest);
         }
@@ -422,7 +432,7 @@ public sealed class AppUpdater
     {
         if (!Directory.Exists(_folder))
             return;
-        foreach (var file in Directory.EnumerateFiles(_folder).Where(file => keep is null || Path.GetFileName(file) != AppRelease.FileName(keep)))
+        foreach (var file in Directory.EnumerateFiles(_folder).Where(file => keep is null || Path.GetFileName(file) != _source.FileName(keep)))
             File.Delete(file);
     }
 

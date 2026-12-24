@@ -45,6 +45,14 @@ internal static class Program
             return 3;
         }
 
+        if (options.Version)
+        {
+            Console.WriteLine(DesktopServices.Version);
+            return 0;
+        }
+
+        if (options.After is { } before)
+            WaitFor(before);
         var folders = DesktopFolders.Find();
         folders.Create();
         var place = Path.Combine(folders.App.NoBackup, "instance.lock");
@@ -101,6 +109,20 @@ internal static class Program
         {
             lifetime.Cancel();
             Close(services, logger);
+        }
+    }
+
+    // The version that has started this one is still saving the queue.
+    private static void WaitFor(int process)
+    {
+        try
+        {
+            using var other = Process.GetProcessById(process);
+            other.WaitForExit(TimeSpan.FromSeconds(20));
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // It is gone already.
         }
     }
 

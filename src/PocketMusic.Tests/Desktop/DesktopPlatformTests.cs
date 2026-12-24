@@ -23,6 +23,30 @@ public sealed class DesktopPlatformTests
     public void TearDown() => Directory.Delete(_folder, recursive: true);
 
     [Test]
+    public void AnUpdate_TakesThePlaceOfTheAppImage_AndAFailedOneLeavesTheOldFile()
+    {
+        if (OperatingSystem.IsWindows())
+            Assert.Ignore("An AppImage is a program for Linux.");
+        var (image, update) = (Path.Combine(_folder, "Music.AppImage"), Path.Combine(_folder, "PocketMusic-0.2.0.AppImage"));
+        File.WriteAllText(image, "old");
+        File.SetUnixFileMode(image, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.WriteAllText(update, "new");
+        string? Variable(string name) => name switch { "APPIMAGE" => image, "APPDIR" => "/tmp/.mount_music", _ => null };
+        Assert.That(DesktopPackage.OfAppImage(Variable, "/usr/lib/pocket-music/"), Is.Null, "the variables of another AppImage");
+        var package = DesktopPackage.OfAppImage(Variable, "/tmp/.mount_music/usr/lib/")!;
+        var (started, quits) = (new List<string>(), 0);
+        var installer = new DesktopInstaller(package, () => quits++, NullLogger<DesktopInstaller>.Instance, (program, arguments) => started.Add($"{program} {arguments[0]}"));
+
+        Assert.That(installer.Install(Path.Combine(_folder, "missing.AppImage")), Is.False);
+        Assert.That((File.ReadAllText(image), quits, started.Count), Is.EqualTo(("old", 0, 0)));
+
+        Assert.That(installer.Install(update), Is.True);
+        Assert.That((File.ReadAllText(image), quits, started.Single()), Is.EqualTo(("new", 1, image + " --after")));
+        Assert.That(File.GetUnixFileMode(image) & UnixFileMode.UserExecute, Is.Not.Zero);
+        Assert.That(Directory.GetFiles(_folder).Select(Path.GetFileName), Is.EquivalentTo(new[] { "Music.AppImage", "PocketMusic-0.2.0.AppImage" }));
+    }
+
+    [Test]
     public void TheFolders_FollowTheVariables_AndIgnoreARelativeOne()
     {
         var variables = new Dictionary<string, string?> { ["XDG_DATA_HOME"] = "/data", ["XDG_CONFIG_HOME"] = "relative" };
