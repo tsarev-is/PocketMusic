@@ -26,7 +26,17 @@ internal static class PlaybackButtons
     /// <summary>
     /// The wide button of a page that only plays, without an order of its own to shuffle.
     /// </summary>
-    internal static Button Play(Action play) => Button(false, _ => play(), compact: false);
+    internal static Button Play(Action play)
+    {
+        var button = Button(false, _ => play(), compact: false);
+        if (!HostFeatures.Current.IsPhone)
+        {
+            button.HorizontalAlignment = HorizontalAlignment.Left;
+            button.Padding = new Thickness(20, 0, 24, 0);
+        }
+
+        return button;
+    }
 
     private static Button Button(bool shuffle, Action<bool> play, bool compact)
     {
@@ -42,5 +52,26 @@ internal static class PlaybackButtons
         button.Content = compact ? icon : new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { icon, text } };
         AutomationProperties.SetName(button, label);
         return button;
+    }
+
+    /// <summary>
+    /// Makes the pair as wide as its labels, for a pointer, or as wide as the page, for a thumb.
+    /// </summary>
+    /// <param name="playback">
+    /// The buttons of <see cref="Create" />.
+    /// </param>
+    /// <param name="narrow">
+    /// Whether they keep to their labels.
+    /// </param>
+    internal static void KeepToLabels(Grid playback, bool narrow)
+    {
+        if (playback.RowDefinitions.Count == 1)
+            playback.ColumnDefinitions = new(narrow ? "Auto,Auto" : "*,*");
+        playback.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        foreach (var button in playback.Children)
+        {
+            ((Avalonia.Controls.Button)button).Padding = new Thickness(narrow ? 20 : 4, 0, narrow ? 24 : 4, 0);
+            button.MinHeight = narrow ? 44 : 48;
+        }
     }
 }

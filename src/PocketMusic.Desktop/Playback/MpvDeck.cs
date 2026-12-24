@@ -1,4 +1,5 @@
 using System.Globalization;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Playback.Journal;
 
@@ -89,6 +90,9 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
 {
     private static readonly TimeSpan LongestGuess = TimeSpan.FromSeconds(1);
 
+    // How much of a track from the network the player reads ahead: a skipped track must not be received to its end.
+    private const string ReadAheadSeconds = "60";
+
     private readonly IMpvCore _core;
     private readonly TimeProvider _clock;
     private readonly List<DeckItem> _items = [];
@@ -106,6 +110,7 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
     private bool _pauseAtEnd;
     private bool _disposed;
     private long? _expected;
+    private long? _brokenAt;
     private long? _duration;
     private float _volume = 1;
     private double _speed = 1;
@@ -365,7 +370,8 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
         if (index < 0 || index >= _items.Count)
             return;
         positionMs = Math.Max(0, positionMs);
-        if (index != CurrentIndex || !_loaded || _atEnd || State is DeckPlayerState.Ended or DeckPlayerState.Idle)
+        // A stream that broke gives nothing more at any place: it is opened anew.
+        if (index != CurrentIndex || !_loaded || _atEnd || _brokenAt is not null || State is DeckPlayerState.Ended or DeckPlayerState.Idle)
         {
             Open(index, positionMs);
             return;
@@ -425,6 +431,7 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
         _next = null;
         _duration = null;
         _expected = null;
+        _brokenAt = null;
         _loaded = _waits = _atEnd = false;
         _core.Stop();
         SetState(DeckPlayerState.Idle);
@@ -450,11 +457,12 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
         _next = null;
         _nextId = null;
         _duration = null;
+        _brokenAt = null;
         _loaded = _waits = _atEnd = false;
         _expected = Math.Max(0, positionMs);
         _loadedFromStart = _expected == 0;
         _currentFilter = FilterOf(item);
-        _currentId = _core.Load(item.Address, Options(_currentFilter, positionMs));
+        _currentId = _core.Load(item.Address, Options(item, _currentFilter, positionMs));
         _core.Set("pause", PlayWhenReady ? "no" : "yes");
         SetState(DeckPlayerState.Buffering);
     }
@@ -464,11 +472,12 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
     {
         if (!_loaded || _currentId is null)
             return;
-        var next = PauseAtEnd ? null : RepeatOne ? Current : CurrentIndex + 1 < _items.Count ? _items[CurrentIndex + 1] : null;
+        // Behind a stream that broke nothing may begin by itself: its end is a failure.
+        var next = PauseAtEnd || _brokenAt is not null ? null : RepeatOne ? Current : CurrentIndex + 1 < _items.Count ? _items[CurrentIndex + 1] : null;
         var filter = next is null ? "" : FilterOf(next);
         if (ReferenceEquals(next, _next) && filter == _nextFilter && (next is null || _nextId is not null))
             return;
-        _nextId = _core.Follow(next?.Address, Options(filter, 0));
+        _nextId = _core.Follow(next?.Address, Options(next, filter, 0));
         _next = _nextId is null ? null : next;
         _nextFilter = filter;
     }
@@ -501,6 +510,11 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
             case MpvEventKind.Failed when report.Id == _currentId:
                 OnFailed(report.Error);
                 break;
+            case MpvEventKind.Broken when Current is { EntryId: not null } current && current.Address == report.Address:
+                // What the player has read still sounds.
+                _brokenAt ??= PositionMs;
+                Follow();
+                break;
         }
     }
 
@@ -508,6 +522,14 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
     {
         if (_currentId is null || id < _currentId)
             return;
+        if (_brokenAt is { } broken)
+        {
+            // The player had gone on before it heard that the stream was not at its end.
+            _expected = broken;
+            OnFailed(BrokenStream);
+            return;
+        }
+
         if (id != _nextId || _next is null)
         {
             // The player had already begun an item that was taken out of the list in that very moment: the right one is opened in its place.
@@ -533,6 +555,12 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
 
     private void OnFinished()
     {
+        if (_brokenAt is not null)
+        {
+            OnFailed(BrokenStream);
+            return;
+        }
+
         if (PauseAtEnd)
         {
             _atEnd = true;
@@ -573,7 +601,7 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
     private void OnFailed(string? error)
     {
         // A saved place at the very end, or past it in a file that became shorter, has no sound: the item is played from its beginning.
-        if (Current is not null && !_loadedFromStart)
+        if (Current is not null && !_loadedFromStart && _brokenAt is null)
         {
             Open(CurrentIndex, 0);
             return;
@@ -606,9 +634,14 @@ internal sealed class MpvDeck : IDeckPlayer, IDisposable
         Observer?.StateChanged(null);
     }
 
-    private static Dictionary<string, string> Options(string filter, long positionMs)
+    private const string BrokenStream = "the stream broke";
+
+    private static Dictionary<string, string> Options(DeckItem? item, string filter, long positionMs)
     {
         var options = new Dictionary<string, string>();
+        // The player takes a stream of the app for a file: with these it reads ahead, and says so when it has to wait.
+        if (NetworkTrackIds.IdOf(item?.Address) is not null)
+            (options["cache"], options["cache-secs"]) = ("yes", ReadAheadSeconds);
         if (positionMs > 0)
             options["start"] = IMpvCore.Seconds(positionMs);
         if (filter.Length > 0)

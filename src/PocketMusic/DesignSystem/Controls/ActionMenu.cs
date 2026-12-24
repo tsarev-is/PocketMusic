@@ -51,7 +51,7 @@ public static class ActionMenu
         header.Place(new StackPanel { Children = { Ui.Text(title, "Headline", 2), Ui.Text(subtitle, "Subhead", 2) } }, 1);
         // A menu without a second line is read by its title alone, without a comma that leads nowhere.
         AutomationProperties.SetName(header, subtitle.Length == 0 ? title : title + ", " + subtitle);
-        return new BottomSheet(header, Rows(actions, host, messages));
+        return new BottomSheet(header, Rows(actions, host, messages)) { Kind = SheetKind.Menu };
     }
 
     /// <summary>

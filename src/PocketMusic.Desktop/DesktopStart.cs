@@ -3,11 +3,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Composition;
 using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Metadata.Outbound;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Podcasts;
@@ -25,11 +28,16 @@ using PocketMusic.Shell;
 namespace PocketMusic.Desktop;
 
 /// <summary>
-/// The steps of the start. Only the work of the library runs by itself: nothing here changes the files of the owner or asks the network.
+/// The steps of the start. Only the work of the library runs by itself, and nothing here changes the files of the owner. The network is
+/// asked only for the stock of new tracks, under its consent and while nobody uses the app.
 /// </summary>
 internal static class DesktopStart
 {
     private static readonly TimeSpan MixesEvery = TimeSpan.FromHours(1);
+
+    // After the start the owner is using the app.
+    private static readonly TimeSpan FirstStock = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan LookForCalm = TimeSpan.FromMinutes(1);
 
     /// <summary>
     /// What must be ready before the window: the settings, the player, the pages.
@@ -91,6 +99,14 @@ internal static class DesktopStart
         await Do("the folder watcher", () => services.GetRequiredService<FolderWatcher>()).ConfigureAwait(false);
         _ = AppStart.RecoverImportAsync(services, logger);
         _ = AppStart.RecoverJournalAsync(services, logger);
+        if (HostFeatures.Current.PlaysNetworkTracks)
+        {
+            // A ♥ on a track outside the collection downloads it, and the limit of the cache follows its setting.
+            await Do("the keeper of network tracks", () => services.GetRequiredService<NetworkTrackKeeper>()).ConfigureAwait(false);
+            await Do("the limit of the network cache", () => services.GetRequiredService<NetworkCacheLimit>()).ConfigureAwait(false);
+            _ = StockAsync(services, logger, token);
+        }
+
         _ = StartDownloadsAsync(services, logger);
         _ = AppStart.EnsureSearchIndexAsync(services, logger);
         _ = AppStart.RefreshLocalizedNamesAsync(services, language, logger);
@@ -134,6 +150,52 @@ internal static class DesktopStart
 
     private static Task RecheckAsync(IServiceProvider services, ILogger logger) =>
         AppStart.RunStepAsync(logger, "the waiting downloads", () => services.GetRequiredService<DownloadCoordinator>().RecheckAsync());
+
+    // New tracks for the mixes and the radio, received ahead. A desktop has no jobs of the system: the work looks for a moment in which the
+    // window is away, no music plays and the network costs nothing.
+    private static async Task StockAsync(IServiceProvider services, ILogger logger, CancellationToken token)
+    {
+        var calm = services.GetRequiredService<BackgroundCalm>();
+        try
+        {
+            for (var wait = FirstStock; ; )
+            {
+                await Task.Delay(wait, token).ConfigureAwait(false);
+                wait = LookForCalm;
+                if (!MayLookForNew(services) || !calm.IsCalm || services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
+                    continue;
+                await AppStart.RunStepAsync(logger, "the stock of network tracks", async () => wait = await FillStockAsync(services, token).ConfigureAwait(false))
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The app is being closed.
+        }
+    }
+
+    // One choice for the search and for the receiving: «Кандидаты "Открытий"».
+    private static bool MayLookForNew(IServiceProvider services) =>
+        services.GetRequiredService<ExternalServices>().IsOperationEnabled(OutboundOperation.DiscoveryCandidates);
+
+    // One run of the stock, which ends as soon as the owner switches the search off. Gives how long to wait after it.
+    private static async Task<TimeSpan> FillStockAsync(IServiceProvider services, CancellationToken token)
+    {
+        var external = services.GetRequiredService<ExternalServices>();
+        EventHandler? toggled = null;
+        try
+        {
+            // One automatic load of the network at a time.
+            using var turn = await services.GetRequiredService<BackgroundNetwork>().EnterAsync(token).ConfigureAwait(false);
+            using var allowed = new ConditionWatch(() => MayLookForNew(services), look => external.OperationToggled += toggled = (_, _) => look(),
+                _ => external.OperationToggled -= toggled, token);
+            return (await services.GetRequiredService<NetworkStock>().RunAsync(allowed.Token).ConfigureAwait(false)).Wait;
+        }
+        catch (OperationCanceledException)
+        {
+            return LookForCalm;
+        }
+    }
 
     // The mixes are counted from the own library. A desktop has no nightly job: what is due is made while the app is open.
     private static async Task MixesAsync(IServiceProvider services, ILogger logger, CancellationToken token)

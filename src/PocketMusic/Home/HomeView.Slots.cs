@@ -215,9 +215,9 @@ public sealed partial class HomeView
         for (int i = 0; i < (multi ? 3 : 1); i++)
         {
             var artist = slot.Section == HomeSection.Artists;
-            var height = artist ? 120 : multi ? EditionCard.ReservedHeight : 160;
+            var height = artist ? 120 : multi || !HostFeatures.Current.IsPhone ? EditionCard.ReservedHeight : 160;
             Control placeholder = slot.Skeleton ? new Skeleton { CornerRadius = new(artist ? 60 : 10) } : new Border();
-            placeholder.Width = artist ? 120 : multi ? EditionCard.Edge : double.NaN;
+            placeholder.Width = artist ? 120 : multi || !HostFeatures.Current.IsPhone ? EditionCard.Edge : double.NaN;
             placeholder.Height = height;
             placeholder.IsHitTestVisible = false;
             yield return placeholder;
@@ -252,7 +252,7 @@ public sealed partial class HomeView
     private EditionCard Edition(EditionState state, DateOnly today, bool wide)
     {
         var issue = state.IssueId!.Value;
-        var card = new EditionCard(state, today, _large, wide);
+        var card = new EditionCard(state, today, _large, wide && HostFeatures.Current.IsPhone);
         card.Click += (_, _) => _model.OpenEdition(state);
         card.MenuRequested += () => Menu(card, state.Title, EditionTexts.Title,
             picture => HomeArtwork.Bind(picture, LoadAsync, bitmap => picture.Source = bitmap),

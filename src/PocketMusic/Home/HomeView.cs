@@ -10,6 +10,7 @@ using PocketMusic.Core.Library;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Recommendations.Recaps;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Recommendations;
 using PocketMusic.Shell;
@@ -232,8 +233,13 @@ public sealed partial class HomeView : Grid
     protected override Size MeasureOverride(Size availableSize)
     {
         if (_refreshWhenVisible && IsEffectivelyVisible) OnModelChanged(null);
+        _tileColumns = !WideLayout.IsPage(availableSize.Width) ? 2 : availableSize.Width >= 1100 ? 4 : 3;
+        _continueTiles.Columns = _large ? 1 : _tileColumns;
         return base.MeasureOverride(availableSize);
     }
+
+    // How many tiles of «Продолжить» stand in a row; a large font has one.
+    private int _tileColumns = 2;
 
     private readonly HashSet<string> _updates = [];
 
@@ -490,7 +496,7 @@ public sealed partial class HomeView : Grid
             var large = scale >= 1.5;
             if (view._large == large) return;
             view._large = large;
-            view._continueTiles.Columns = large ? 1 : 2;
+            view._continueTiles.Columns = large ? 1 : view._tileColumns;
             if (view._resumeTiles.Count > 0) view.UpdateContinue(view._shownContinue);
             if (view._recentNear) view.UpdateRecent(view._model.Snapshot);
             foreach (var (section, place) in view._places)

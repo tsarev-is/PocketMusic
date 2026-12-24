@@ -35,7 +35,10 @@ internal static class NetworkTrackSettingsRows
     /// </returns>
     internal static SettingsRow Mode(ISettingsStore settings, Func<Func<Task>, Task> run, string label)
     {
-        var row = Choice(settings, NetworkTrackSettings.Mode, run, label, NetworkTrackTexts.Mode, Enum.GetValues<NetworkTrackMode>());
+        // «Только Wi-Fi» set before stays as it is until the owner chooses again.
+        IEnumerable<NetworkTrackMode> values = HostFeatures.Current.IsPhone ? Enum.GetValues<NetworkTrackMode>()
+            : [settings.Get(NetworkTrackSettings.Mode) == NetworkTrackMode.WifiOnly ? NetworkTrackMode.WifiOnly : NetworkTrackMode.WifiAndMobile, NetworkTrackMode.Off];
+        var row = Choice(settings, NetworkTrackSettings.Mode, run, label, NetworkTrackTexts.Mode, values);
         row.Name = "NetworkTracksRow";
         row.Description = NetworkTrackTexts.Hint;
         return row;
@@ -160,7 +163,7 @@ internal static class NetworkTrackSettingsRows
                 body.Children.Add(option);
             }
 
-            host.Show(new BottomSheet(SettingsLayout.Heading(label), body), row.FocusTarget);
+            host.Show(new BottomSheet(SettingsLayout.Heading(label), body) { Kind = SheetKind.Menu }, row.FocusTarget);
         }
     }
 }

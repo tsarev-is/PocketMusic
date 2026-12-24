@@ -175,6 +175,34 @@ public sealed class MpvDeckTests
     }
 
     [Test]
+    public void AStreamThatBreaks_SoundsAsFarAsItWasRead_AndFailsThere()
+    {
+        _deck.SetItems([new(1, "pmnet://track/a"), new(2, "/2.flac")], 0, 40_000);
+        _deck.Play();
+        Assert.That(_core.LoadOptions["cache"], Is.EqualTo("yes"));
+        _core.Report(MpvEventKind.Loaded, _core.LastId);
+        _core.Report(MpvEventKind.Restarted, _core.LastId);
+        Assert.That(_core.Next, Is.EqualTo("/2.flac"));
+
+        _core.Break("pmnet://track/other");
+        Assert.That(_core.Next, Is.EqualTo("/2.flac"), "the stream of another item");
+        _core.Break("pmnet://track/a");
+        Assert.That(_core.Next, Is.Null, "its end is no end of a track");
+        Assert.That(_deck.IsPlaying, Is.True);
+        Assert.That(_log.Lines, Has.None.StartsWith("failed"));
+
+        _core.Place = new(_core.LastId, 50_000, 200_000, _clock.GetTimestamp());
+        _core.Report(MpvEventKind.Finished, _core.LastId);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_log.Lines, Has.Some.StartsWith("failed pmnet://track/a"));
+            Assert.That(_log.Lines, Has.None.StartsWith("advanced").And.None.EqualTo("ended"));
+            Assert.That(_core.Loads, Has.Count.EqualTo(1), "it does not begin anew by itself");
+            Assert.That(_deck.PositionMs, Is.EqualTo(50_000));
+        });
+    }
+
+    [Test]
     public void TheGain_IsAFilterOfItsItem_WithALimiterOnlyWhereItIsNeeded()
     {
         Assert.That(MpvDeck.Filter(new(LoudnessBasis.Track)), Is.Empty);
@@ -250,6 +278,8 @@ public sealed class MpvDeckTests
         public void Set(string name, string value) => Properties[name] = value;
 
         public void Report(MpvEventKind kind, long id, string? error = null) => Reported?.Invoke(new(kind, id, error));
+
+        public void Break(string address) => Reported?.Invoke(new(MpvEventKind.Broken, 0, Address: address));
 
         public void Dispose()
         {

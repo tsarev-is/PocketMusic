@@ -16,6 +16,7 @@ using PocketMusic.Core.Presentation;
 using PocketMusic.Core.Presentation.Color;
 using PocketMusic.Core.Search;
 using PocketMusic.Core.Search.Index;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
@@ -67,7 +68,7 @@ public sealed partial class SearchView : Grid
         _field.TextEdited += text => Run(() => model.SetQueryAsync(text));
         _field.TextPasted += text => Run(() => model.SetQueryAsync(text, SearchInput.Pasted));
         _field.Submitted += () => Run(model.SubmitAsync);
-        this.Place(_field, 0, 1);
+        this.Place(WideLayout.Limit(_field), 0, 1);
         this.Place(CreateModeBar(), 0, 2);
 
         _chips =
@@ -904,7 +905,7 @@ public sealed partial class SearchView : Grid
 
         var section = new StackPanel { Name = "Genres", Spacing = 12 };
         section.Children.Add(Heading(SearchTexts.Genres));
-        _genreGrid = new UniformGrid { Name = "GenreTiles", Columns = _fontScale >= 1.5 ? 1 : 2, Margin = new Thickness(12, 0) };
+        _genreGrid = new UniformGrid { Name = "GenreTiles", Columns = GenreColumns, Margin = new Thickness(12, 0) };
         foreach (var genre in _model.Genres)
         {
             _genreGrid.Children.Add(GenreTile(genre));
@@ -1073,6 +1074,19 @@ public sealed partial class SearchView : Grid
     }
 
 
+    private int _genreColumns = 2;
+
+    private int GenreColumns => _fontScale >= 1.5 ? 1 : _genreColumns;
+
+    /// <inheritdoc />
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // A tile keeps its size on a wide page: there are more of them in a row, not longer ones.
+        _genreColumns = WideLayout.IsPage(availableSize.Width) ? Math.Clamp((int)(availableSize.Width / 230), 3, 8) : 2;
+        _genreGrid?.Columns = GenreColumns;
+        return base.MeasureOverride(availableSize);
+    }
+
     private sealed class ScaleObserver(SearchView view) : IObserver<object?>
     {
         public void OnCompleted()
@@ -1088,7 +1102,7 @@ public sealed partial class SearchView : Grid
             view._fontScale = value is double scale ? scale : 1;
             if (view._genreGrid is { } grid)
             {
-                grid.Columns = view._fontScale >= 1.5 ? 1 : 2;
+                grid.Columns = view.GenreColumns;
             }
         }
     }

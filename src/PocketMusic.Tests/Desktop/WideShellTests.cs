@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.NUnit;
 using Avalonia.VisualTree;
+using PocketMusic.Core.Lyrics;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Tests.Shell;
@@ -31,7 +32,7 @@ public sealed class WideShellTests
             Assert.That(tabs.Height, Is.GreaterThan(tabs.Width));
             Assert.That(mini.Width, Is.EqualTo(1280).Within(.5));
             Assert.That(mini.Bottom, Is.EqualTo(800).Within(.5));
-            Assert.That(shell.Get<Button>("MiniPrevious").IsVisible, Is.True);
+            Assert.That(shell.Get<Button>("WidePrevious").IsEffectivelyVisible, Is.True);
             Assert.That(shell.Get<Grid>("WidePlayerControls").IsVisible, Is.True);
         });
 
@@ -43,9 +44,88 @@ public sealed class WideShellTests
         {
             Assert.That(tabs.Width, Is.EqualTo(400).Within(.5));
             Assert.That(tabs.Bottom, Is.EqualTo(800).Within(.5));
-            Assert.That(shell.Get<Button>("MiniPrevious").IsVisible, Is.False);
+            Assert.That(shell.Find<Button>("WidePrevious")?.IsEffectivelyVisible ?? false, Is.False);
             Assert.That(shell.Get<Grid>("WidePlayerControls").IsVisible, Is.False);
+            Assert.That(shell.Get<Button>("MiniPlayPause").IsEffectivelyVisible, Is.True);
         });
+    }
+
+    [AvaloniaTest]
+    public async Task TheSidebar_CollapsesToIconsAndBack()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.Pump();
+        var full = shell.BoundsInWindow(shell.Get<Border>("TabBar")).Width;
+
+        shell.Click(shell.Get<Button>("SidebarToggle"));
+        shell.Pump();
+        var narrow = shell.BoundsInWindow(shell.Get<Border>("TabBar")).Width;
+        var labels = shell.Get<Border>("TabBar").GetVisualDescendants().OfType<TextBlock>().Where(text => text is not PmIcon && text.IsEffectivelyVisible);
+        Assert.That(narrow, Is.LessThan(full / 2));
+        Assert.That(labels, Is.Empty, "icons alone");
+
+        shell.Click(shell.Get<Button>("SidebarToggle"));
+        shell.Pump();
+        Assert.That(shell.BoundsInWindow(shell.Get<Border>("TabBar")).Width, Is.EqualTo(full));
+
+        shell.Window.Width = 900;
+        shell.Pump();
+        Assert.That(shell.Get<Button>("SidebarToggle").IsVisible, Is.False, "a small window has no room for the names");
+    }
+
+    [AvaloniaTest]
+    public async Task TheLyricsOfAWideWindow_StandBesideTheCover_AndOneStepBackLeavesThePlayer()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.Facts.Lyrics[1] = new LyricsText(null, "[00:05.00]Первая\n[00:10.00]Вторая");
+        shell.Playback.StartAlbum();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
+
+        shell.Click("WideLyrics");
+        ShellHarness.PumpUntil(() => shell.Find<Control>("LyricsLine0") is not null);
+        shell.Pump();
+        var cover = shell.BoundsInWindow(shell.Get<Artwork>("NowPlayingCover"));
+        var words = shell.BoundsInWindow(shell.Get<ScrollViewer>("LyricsScroll"));
+        var seek = shell.BoundsInWindow(shell.Get<Control>("NowPlayingSeek"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(words.X, Is.GreaterThanOrEqualTo(cover.Right));
+            Assert.That(words.Bottom, Is.LessThanOrEqualTo(seek.Y));
+            Assert.That(words.Height, Is.GreaterThan(300));
+            Assert.That(shell.Get<Button>("NowPlayingPlayPause").IsEffectivelyVisible, Is.True, "the player stays in reach");
+        });
+
+        Assert.That(shell.View.HandleBack(), Is.True);
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.False, "one step back");
+        Assert.That(shell.NowPlaying.IsLyricsOpen, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task TheLyricsButtonOfTheWidePlayer_HidesTheLyricsAgain_AndANarrowWindowShowsThemOnTheirPage()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.Facts.Lyrics[1] = new LyricsText("Строка", null);
+        shell.Playback.StartAlbum();
+        ShellHarness.PumpUntil(() => shell.NowPlaying.HasLyrics);
+        shell.Click("WideLyrics");
+        ShellHarness.PumpUntil(() => shell.Find<Control>("LyricsLine0") is not null);
+        shell.Pump();
+
+        shell.Click("LyricsButton");
+        shell.Pump();
+        Assert.That(shell.NowPlaying.IsLyricsOpen, Is.False);
+        Assert.That(shell.Shell.IsNowPlayingOpen, Is.True, "the player stays");
+        Assert.That(shell.Find<Control>("LyricsScroll"), Is.Null);
+
+        shell.Click("LyricsButton");
+        ShellHarness.PumpUntil(() => shell.Find<Control>("LyricsLine0") is not null);
+        shell.Window.Width = 400;
+        shell.Pump();
+        Assert.That(shell.Get<Button>("LyricsClose").IsEffectivelyVisible, Is.True, "the page of the phone");
+        Assert.That(shell.BoundsInWindow(shell.Get<ScrollViewer>("LyricsScroll")).Width, Is.EqualTo(400).Within(.5));
     }
 
     [AvaloniaTest]
@@ -72,7 +152,7 @@ public sealed class WideShellTests
         shell.Pump();
 
         Assert.That(shell.BoundsInWindow(shell.Get<Border>("TabBar")).Width, Is.EqualTo(1280).Within(.5));
-        Assert.That(shell.Get<Button>("MiniPrevious").IsVisible, Is.False);
+        Assert.That(shell.Find<Button>("WidePrevious")?.IsEffectivelyVisible ?? false, Is.False);
     }
 
     [AvaloniaTest]
@@ -91,5 +171,63 @@ public sealed class WideShellTests
         var cover = shell.BoundsInWindow(view.GetVisualDescendants().OfType<Artwork>().First());
         var play = shell.BoundsInWindow(view.GetVisualDescendants().OfType<PlayPauseButton>().First());
         Assert.That(play.X, Is.GreaterThan(cover.Right), "the cover and the controls stand side by side");
+    }
+
+    [AvaloniaTest]
+    public async Task TheBarOfAWideWindow_LikesTheTrack_AndKeepsTheAnswersBesideItsName()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.Playback.StartAlbum(2);
+        shell.Pump();
+
+        var heart = shell.Get<Button>("WideFavorite");
+        var title = shell.BoundsInWindow(shell.Get<TextBlock>("MiniTitle"));
+        Assert.That(shell.BoundsInWindow(heart).X, Is.GreaterThanOrEqualTo(title.Right));
+        Assert.That(shell.Get<Button>("WideLessLike").IsVisible, Is.False, "the owner chose this track");
+        heart.RaiseEvent(new(Button.ClickEvent));
+        ShellHarness.PumpUntil(() => shell.NowPlaying.Favorite.IsFavorite);
+        Assert.That(((PmIcon)heart.Content!).IsFilled, Is.True);
+    }
+
+    [AvaloniaTest]
+    public async Task TheQueueOfAWideWindow_StandsBesideThePage_AndLeavesItInReach()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.Playback.StartAlbum(2);
+        shell.Pump();
+
+        var queue = shell.Get<Button>("WideQueue");
+        queue.RaiseEvent(new(Button.ClickEvent));
+        shell.Pump();
+        var column = shell.Get<SheetHost>("QueueColumn");
+        var bounds = shell.BoundsInWindow(column);
+        Assert.Multiple(() =>
+        {
+            Assert.That(column.IsOpen, Is.True);
+            Assert.That(bounds.Right, Is.EqualTo(1280).Within(.5));
+            Assert.That(bounds.Bottom, Is.LessThanOrEqualTo(shell.BoundsInWindow(shell.Get<Border>("MiniSlot")).Y + .5));
+            Assert.That(shell.View.Sheets.IsOpen, Is.False, "nothing covers the page");
+        });
+
+        queue.RaiseEvent(new(Button.ClickEvent));
+        shell.Pump();
+        Assert.That(column.IsOpen || column.IsVisible, Is.False);
+    }
+
+    [AvaloniaTest]
+    public async Task AWindowMadeNarrow_ClosesTheQueueColumn()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        await using var shell = ShellHarness.Create(width: 1280);
+        shell.Playback.StartAlbum(2);
+        shell.Pump();
+        shell.Get<Button>("WideQueue").RaiseEvent(new(Button.ClickEvent));
+        shell.Pump();
+
+        shell.Window.Width = 400;
+        shell.Pump();
+        Assert.That(shell.Get<SheetHost>("QueueColumn").IsVisible, Is.False);
     }
 }

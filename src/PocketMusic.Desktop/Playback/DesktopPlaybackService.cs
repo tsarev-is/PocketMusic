@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.InternetRadio;
 using PocketMusic.Core.Library;
@@ -84,11 +85,14 @@ namespace PocketMusic.Desktop.Playback;
 /// <param name="Folders">
 /// The private folders of the app.
 /// </param>
+/// <param name="Downloads">
+/// Tells when a track outside the collection has come into it.
+/// </param>
 internal sealed record PlaybackSources(LibraryEvents Library, IStorageAccess Access, IPlaybackCatalogue Catalogue, IPlaylistRepository Playlists,
     IPlaybackSnapshotStore Snapshots, ListeningJournal Journal, ResumePointStore ResumePoints, ExcludedSession Excluded, IPreviewMarker Marker,
     PlaybackFileLeases Leases, ISettingsStore Settings, IAppSettings Local, INetworkStatus Network, INetworkPlayback NetworkTracks, PodcastStore Podcasts,
     PodcastDownloads EpisodeDownloads, RadioStations Stations, RadioStreamGuard Radio, StreamingConsents Consents, IFavoritesService Favorites,
-    TasteReactions Reactions, IAppDirectories Folders);
+    TasteReactions Reactions, IAppDirectories Folders, DownloadJobStore Downloads);
 
 /// <summary>
 /// The playback of the desktop. The queue and the players live on the thread of the interface; every command waits there for the
@@ -196,6 +200,8 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
         sources.Access.Changed += OnAccessChange;
         sources.Network.Changed += OnNetworkChanged;
         sources.NetworkTracks.Changed += OnNetworkTracks;
+        sources.NetworkTracks.Unavailable += OnNetworkTrackUnavailable;
+        sources.Downloads.NetworkTrackAdopted += OnNetworkTrackAdopted;
         sources.Consents.Podcasts.Changed += OnPodcastConsent;
         sources.Consents.VideoPodcasts.Changed += OnVideoConsent;
         sources.Podcasts.Removed += OnPodcastRemoved;
@@ -448,6 +454,8 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
         _sources.Access.Changed -= OnAccessChange;
         _sources.Network.Changed -= OnNetworkChanged;
         _sources.NetworkTracks.Changed -= OnNetworkTracks;
+        _sources.NetworkTracks.Unavailable -= OnNetworkTrackUnavailable;
+        _sources.Downloads.NetworkTrackAdopted -= OnNetworkTrackAdopted;
         _sources.Consents.Podcasts.Changed -= OnPodcastConsent;
         _sources.Consents.VideoPodcasts.Changed -= OnVideoConsent;
         _sources.Podcasts.Removed -= OnPodcastRemoved;
@@ -700,6 +708,10 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
 
     private void OnNetworkTracks() => Post(_engine.OnNetworkTracksChanged);
 
+    private void OnNetworkTrackUnavailable(string id) => Post(() => _engine.OnNetworkTrackUnavailable(id));
+
+    private void OnNetworkTrackAdopted(long from, long to) => Post(() => _engine.OnNetworkTrackAdopted(from, to));
+
     private void OnFavorites(object? sender, EventArgs args) => Post(_engine.OnDislikesChanged);
 
     private void OnReactions() => Post(_engine.OnTracksAnswered);
@@ -869,7 +881,8 @@ internal sealed class DesktopPlaybackService : IPlaybackService, IPreviewPlaybac
             }
             else
             {
-                issue = File.Exists(item.Address) ? PlaybackIssue.DecodeFailed : PlaybackIssue.FileMissing;
+                issue = NetworkTrackIds.IdOf(item.Address) is not null ? PlaybackIssue.NetworkUnavailable
+                    : File.Exists(item.Address) ? PlaybackIssue.DecodeFailed : PlaybackIssue.FileMissing;
             }
 
             engine.OnPlayerError(issue, item.EntryId, service._player.WantsPlayback);

@@ -67,6 +67,11 @@
         <Compile Include="..\PocketMusic.Desktop\Playback\MpvPlayer.cs" Link="DesktopApp\MpvPlayer.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\MpvDeck.cs" Link="DesktopApp\MpvDeck.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\NetworkSource.cs" Link="DesktopApp\NetworkSource.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\ByteRanges.cs" Link="DesktopApp\ByteRanges.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\TrackFile.cs" Link="DesktopApp\TrackFile.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\NetworkTrackStreams.cs" Link="DesktopApp\NetworkTrackStreams.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\NetworkTrackReader.cs" Link="DesktopApp\NetworkTrackReader.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\NetworkTrackCache.cs" Link="DesktopApp\NetworkTrackCache.cs" />
         <Compile Include="..\PocketMusic.Desktop\Shell\Shortcuts.cs" Link="DesktopApp\Shortcuts.cs" />
         <Compile Include="..\PocketMusic.Desktop\Shell\WindowPlace.cs" Link="DesktopApp\WindowPlace.cs" />
     </ItemGroup>

@@ -1,12 +1,27 @@
 using System.Net;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.InternetRadio;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Playback;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Preview;
 using PocketMusic.Core.Sources.Bandcamp;
 
 namespace PocketMusic.Desktop.Playback;
+
+/// <summary>
+/// The server has refused to give a stream.
+/// </summary>
+/// <param name="status">
+/// Its answer.
+/// </param>
+internal sealed class StreamRefusedException(HttpStatusCode status) : IOException($"HTTP {(int)status}")
+{
+    /// <summary>
+    /// The answer.
+    /// </summary>
+    public HttpStatusCode Status => status;
+}
 
 /// <summary>
 /// The streams of the network for the player: previews, stations and episodes. Every request, also a redirect, asks the permission
@@ -129,6 +144,28 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
         return Register(() => new((_, token) => OpenStationAsync(station, generation, request, token), seekable: false) { Late = OnLate });
     }
 
+    /// <summary>
+    /// Asks for the bytes of a track outside the collection. What becomes of it is no matter of the previews, stations and episodes.
+    /// </summary>
+    /// <param name="stream">
+    /// The stream.
+    /// </param>
+    /// <param name="position">
+    /// The first byte.
+    /// </param>
+    /// <param name="allows">
+    /// Whether a request to an address may leave.
+    /// </param>
+    /// <param name="token">
+    /// Gives up.
+    /// </param>
+    /// <returns>
+    /// The open answer.
+    /// </returns>
+    public Task<OpenBody> OpenTrackAsync(NetworkStream stream, long position, Func<string, bool> allows, CancellationToken token) =>
+        // The search for the address stands in the journal for all requests of the track.
+        OpenAsync(new(stream.Url), position, stream.Headers, new((address, _) => allows(address), _ => 0, (_, _) => { }, IsTrack: true), token);
+
     /// <inheritdoc />
     public void Close()
     {
@@ -199,7 +236,7 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
         if (position > 0 && (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != position))
         {
             response.Dispose();
-            throw Fail(PlaybackIssue.DecodeFailed, "the server ignores the position");
+            throw Fail(PlaybackIssue.DecodeFailed, "the server ignores the position", requests);
         }
 
         var length = response.Content.Headers.ContentRange?.Length ?? response.Content.Headers.ContentLength + position;
@@ -214,7 +251,7 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
         {
             return await OpenAsync(address, position, headers, requests, token).ConfigureAwait(false);
         }
-        catch (RefusedException refused) when (refused.Status is HttpStatusCode.Forbidden or HttpStatusCode.Gone)
+        catch (StreamRefusedException refused) when (refused.Status is HttpStatusCode.Forbidden or HttpStatusCode.Gone)
         {
             LastIssue = null;
             (address, headers) = FindVideo(ticket, address.OriginalString);
@@ -270,13 +307,13 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
         // One row of the journal for the request and its redirects.
         var attempt = requests.Allows(address.AbsoluteUri, false) ? requests.Begin(address.AbsoluteUri) : -1;
         if (attempt < 0)
-            throw Fail(PlaybackIssue.StationRefused, "the address is not permitted");
+            throw Fail(PlaybackIssue.StationRefused, "the address is not permitted", requests);
         for (var hop = 0; hop < 5; hop++)
         {
             if (hop > 0 && !requests.Allows(address.AbsoluteUri, true))
             {
                 requests.Opened(attempt, false);
-                throw Fail(PlaybackIssue.StationRefused, "the redirect is not permitted");
+                throw Fail(PlaybackIssue.StationRefused, "the redirect is not permitted", requests);
             }
 
             using var request = new HttpRequestMessage(HttpMethod.Get, address);
@@ -298,7 +335,7 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
             {
                 requests.Opened(attempt, false);
                 throw Fail(exception.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError
-                    ? PlaybackIssue.NetworkLost : PlaybackIssue.DecodeFailed, exception.HttpRequestError.ToString());
+                    ? PlaybackIssue.NetworkLost : PlaybackIssue.DecodeFailed, exception.HttpRequestError.ToString(), requests);
             }
 
             if (response.IsSuccessStatusCode)
@@ -316,29 +353,26 @@ internal sealed class AppStreams(PreviewStreamGuard previews, RadioStreamGuard r
                 }
 
                 requests.Opened(attempt, false);
-                LastIssue = (int)response.StatusCode is >= 400 and < 500 ? PlaybackIssue.StreamExpired : PlaybackIssue.DecodeFailed;
+                if (!requests.IsTrack)
+                    LastIssue = (int)response.StatusCode is >= 400 and < 500 ? PlaybackIssue.StreamExpired : PlaybackIssue.DecodeFailed;
                 logger.LogInformation($"A stream could not be opened: HTTP {(int)response.StatusCode}.");
-                throw new RefusedException(response.StatusCode);
+                throw new StreamRefusedException(response.StatusCode);
             }
         }
 
         requests.Opened(attempt, false);
-        throw Fail(PlaybackIssue.DecodeFailed, "too many redirects");
+        throw Fail(PlaybackIssue.DecodeFailed, "too many redirects", requests);
     }
 
-    private IOException Fail(PlaybackIssue issue, string reason)
+    private IOException Fail(PlaybackIssue issue, string reason, Requests? requests = null)
     {
-        LastIssue = issue;
+        if (requests is not { IsTrack: true })
+            LastIssue = issue;
         logger.LogInformation($"A stream could not be opened: {reason}.");
         return new(reason);
     }
 
-    private sealed class RefusedException(HttpStatusCode status) : IOException($"HTTP {(int)status}")
-    {
-        public HttpStatusCode Status => status;
-    }
-
-    private sealed record Requests(Func<string, bool, bool> Allows, Func<string, long> Begin, Action<long, bool> Opened);
+    private sealed record Requests(Func<string, bool, bool> Allows, Func<string, long> Begin, Action<long, bool> Opened, bool IsTrack = false);
 
     /// <summary>
     /// The parts of one recording as one stream.

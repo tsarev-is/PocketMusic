@@ -67,6 +67,7 @@ public partial class App : Application
         Theme = new ThemeService(this, services.GetRequiredService<ISettingsStore>(),
             services.GetService<HostAppearance>()?.ApplyTheme, services.GetRequiredService<TimeProvider>());
         if (services.GetService<IFontScale>() is { } font) Typography.Apply(Resources, font);
+        else if (!HostFeatures.Current.IsPhone) Resources["Size.TrackRow"] = Typography.ComputerRow;
     }
 
     /// <summary>

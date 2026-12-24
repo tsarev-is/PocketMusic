@@ -36,6 +36,11 @@ internal enum MpvEventKind
     /// A stream waits for data, or goes on after the wait.
     /// </summary>
     Waiting,
+
+    /// <summary>
+    /// A stream of the app gives nothing more before its end. The player goes on with what it has read, and takes the rest for the end.
+    /// </summary>
+    Broken,
 }
 
 /// <summary>
@@ -53,7 +58,10 @@ internal enum MpvEventKind
 /// <param name="Waits">
 /// Whether a stream waits for data.
 /// </param>
-internal readonly record struct MpvEvent(MpvEventKind Kind, long Id, string? Error = null, bool Waits = false);
+/// <param name="Address">
+/// The address of the stream that broke; the entry is not known then.
+/// </param>
+internal readonly record struct MpvEvent(MpvEventKind Kind, long Id, string? Error = null, bool Waits = false, string? Address = null);
 
 /// <summary>
 /// The last known place of the player.

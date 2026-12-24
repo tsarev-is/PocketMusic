@@ -24,7 +24,7 @@ namespace PocketMusic.DesignSystem.Controls;
 /// </summary>
 public sealed class TrackRow : TemplatedControl
 {
-    private readonly Grid layout = new() { ColumnDefinitions = new("16,Auto,*,Auto,Auto,Auto,Auto,16"), RowDefinitions = new("*,Auto,Auto,*") };
+    private readonly Grid layout = new() { ColumnDefinitions = new("16,Auto,*,Auto,0,Auto,Auto,Auto,16"), RowDefinitions = new("*,Auto,Auto,*") };
     private readonly ItemSurface play = new();
     private readonly TextBlock title = Ui.Text(""), subtitle = Ui.Text("", "Subhead"), time = Ui.Text("", "Caption");
     private readonly TextBlock number = Ui.Text("", "Caption");
@@ -32,6 +32,12 @@ public sealed class TrackRow : TemplatedControl
     private readonly Control timing;
     private readonly StackPanel? albumMetadata;
     private bool metadataBelow;
+
+    // The names of the albums stand in a column of their own on the wide page of a computer.
+    private const int AlbumColumn = 4;
+    private const double AlbumColumnFrom = 720;
+    private readonly TextBlock album = Ui.Text("", "Subhead");
+    private bool albumBeside, hovered;
     private readonly StackPanel badges = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly Artwork artwork = new();
     private readonly Equalizer equalizer = new();
@@ -203,12 +209,12 @@ public sealed class TrackRow : TemplatedControl
         Template = new FuncControlTemplate<TrackRow>((_, _) => layout);
         play.SetArtworkScope(layout);
         layout.Place(play, 0);
-        Grid.SetColumnSpan(play, 8);
+        Grid.SetColumnSpan(play, 9);
         Grid.SetRowSpan(play, 4);
         stripe.ClipToBounds = true;
         stripe.IsHitTestVisible = false;
         layout.Place(stripe, 0);
-        Grid.SetColumnSpan(stripe, 8);
+        Grid.SetColumnSpan(stripe, 9);
         Grid.SetRowSpan(stripe, 4);
 
         play.Click += (_, _) =>
@@ -223,7 +229,18 @@ public sealed class TrackRow : TemplatedControl
         time.Margin = new Thickness(8, 0);
         time.Name = "TrackDuration";
         more = Ui.IconButton(Icons.MoreVert, "", () => MenuRequested?.Invoke());
-        sign = new Border { Child = equalizer, CornerRadius = artwork.CornerRadius, VerticalAlignment = VerticalAlignment.Center };
+        if (!HostFeatures.Current.IsPhone)
+        {
+            hoverSign = new PmIcon
+            {
+                Text = Icons.PlayArrow, IsFilled = true, IsVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            PointerEntered += (_, _) => Hover(true);
+            PointerExited += (_, _) => Hover(false);
+        }
+
+        sign = new Border { Child = hoverSign is null ? equalizer : new Panel { Children = { equalizer, hoverSign } }, CornerRadius = artwork.CornerRadius, VerticalAlignment = VerticalAlignment.Center };
         foreach (var leading in new Control[] { artwork, number, sign })
         {
             leading.Margin = new Thickness(0, 0, 12, 0);
@@ -251,7 +268,7 @@ public sealed class TrackRow : TemplatedControl
             AutomationProperties.SetAccessibilityView(timing, AccessibilityView.Raw);
             albumMetadata = new StackPanel { Name = "AlbumTrackMetadata", Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false };
             layout.Place(albumMetadata, 2, 3);
-            Grid.SetColumnSpan(albumMetadata, 4);
+            Grid.SetColumnSpan(albumMetadata, 5);
             layout.Height = double.NaN;
             layout.RowDefinitions = new("*,Auto,Auto,Auto,*");
             layout.RowDefinitions[0].MinHeight = layout.RowDefinitions[4].MinHeight = 8;
@@ -261,12 +278,18 @@ public sealed class TrackRow : TemplatedControl
             title.MaxLines = 2;
             title.TextWrapping = TextWrapping.Wrap;
         }
-        layout.Place(timing, showCollectionMark ? 5 : 4);
-        layout.Place(more, 6);
+        layout.Place(timing, showCollectionMark ? 6 : 5);
+        layout.Place(more, 7);
+        layout.Place(album, AlbumColumn);
         Grid.SetRowSpan(timing, layout.RowDefinitions.Count);
         Grid.SetRowSpan(badges, layout.RowDefinitions.Count);
         Grid.SetRowSpan(more, layout.RowDefinitions.Count);
-        foreach (var visual in new Control[] { title, subtitle, badges, time, number, sign, artwork })
+        Grid.SetRowSpan(album, layout.RowDefinitions.Count);
+        album.Name = "TrackAlbum";
+        album.Margin = new Thickness(24, 0, 16, 0);
+        album.IsVisible = false;
+        album.Role(TextBlock.ForegroundProperty, "Text.Secondary");
+        foreach (var visual in new Control[] { title, subtitle, album, badges, time, number, sign, artwork })
         {
             visual.IsHitTestVisible = false;
             if (visual != time) visual.RenderTransform = translate;
@@ -400,7 +423,7 @@ public sealed class TrackRow : TemplatedControl
         if (inline is not null) layout.Children.Remove(inline);
         inline = control;
         inline.RenderTransform = translate;
-        layout.Place(inline, collectionMark is null ? 5 : 4);
+        layout.Place(inline, collectionMark is null ? 6 : 5);
         Grid.SetRowSpan(inline, albumMetadata is null ? 4 : 5);
         UpdateAlbumSpans();
         InvalidateMeasure();
@@ -415,6 +438,14 @@ public sealed class TrackRow : TemplatedControl
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        var beside = !HostFeatures.Current.IsPhone && albumMetadata is null && availableSize.Width is >= AlbumColumnFrom and < double.PositiveInfinity;
+        if (beside != albumBeside)
+        {
+            albumBeside = beside;
+            layout.ColumnDefinitions[2].Width = new GridLength(beside ? 3 : 1, GridUnitType.Star);
+            ShowSubtitle();
+        }
+
         if (albumMetadata is not null)
         {
             var width = availableSize.Width - 32;
@@ -453,8 +484,8 @@ public sealed class TrackRow : TemplatedControl
         if (albumMetadata is null)
             return;
 
-        // The inline action owns column four even in the stacked layout.
-        var span = inline is { IsVisible: true } ? 2 : 4;
+        // The inline action owns column five even in the stacked layout.
+        var span = inline is { IsVisible: true } ? 3 : 5;
         Grid.SetColumnSpan(title, metadataBelow ? span : 1);
         Grid.SetColumnSpan(subtitle, metadataBelow ? span : SubtitleSpan);
         Grid.SetColumnSpan(albumMetadata, span);
@@ -464,8 +495,7 @@ public sealed class TrackRow : TemplatedControl
     {
         var model = Model;
         title.Text = model.Title;
-        subtitle.Text = model.Subtitle;
-        subtitle.IsVisible = subtitle.Text.Length > 0;
+        ShowSubtitle();
         badges.Children.Clear();
         foreach (var value in (model.Badges ?? []).Take(3))
         {
@@ -490,6 +520,18 @@ public sealed class TrackRow : TemplatedControl
         ShowState();
     }
 
+    // The second line tells what the column of albums does not.
+    private void ShowSubtitle()
+    {
+        var named = albumBeside && Model is { Variant: not RowVariant.Album, Status: null, UnavailableReason: null };
+        // The column keeps its place in every row of a list with covers, also in one that has nothing to put there.
+        layout.ColumnDefinitions[AlbumColumn].Width = albumBeside && Model.Variant != RowVariant.Album ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+        album.IsVisible = named && Model.Album.Length > 0 && !Model.FromNetwork;
+        album.Text = album.IsVisible ? Model.Album : "";
+        subtitle.Text = album.IsVisible ? (Model with { Album = "" }).Subtitle : Model.Subtitle;
+        subtitle.IsVisible = subtitle.Text.Length > 0;
+    }
+
     // Every row on the screen hears of a new track; only the one that stops and the one that starts change.
     private void FollowPlayer()
     {
@@ -505,7 +547,15 @@ public sealed class TrackRow : TemplatedControl
         var overCover = artwork.IsVisible;
         bool active = State != TrackState.Idle;
         number.IsVisible = !overCover;
-        sign.IsVisible = active;
+        // The pointer over a row that does not play: a press will start it.
+        var offers = hovered && !active && Model.UnavailableReason is null && ShowActions;
+        sign.IsVisible = active || offers;
+        equalizer.IsVisible = active;
+        if (hoverSign is not null)
+        {
+            hoverSign.IsVisible = offers;
+            if (offers) hoverSign.Role(TextBlock.ForegroundProperty, overCover ? "OnMedia" : "Text.Primary");
+        }
         sign.Width = overCover ? artwork.Width : double.NaN;
         sign.Height = overCover ? artwork.Height : double.NaN;
         sign.Background = overCover ? CoverShade : null;
@@ -521,14 +571,22 @@ public sealed class TrackRow : TemplatedControl
         UpdatePlayName();
     }
 
+    private readonly PmIcon? hoverSign;
+
+    private void Hover(bool over)
+    {
+        hovered = over;
+        ShowState();
+    }
+
     private void Dim()
     {
         var pale = Model.UnavailableReason != null || Model.Disliked != null && State == TrackState.Idle;
         Opacity = pale && !brightAction ? .5 : 1;
-        foreach (var visual in new Control[] { title, subtitle, badges, timing, number, sign, artwork })
+        foreach (var visual in new Control[] { title, subtitle, album, badges, timing, number, sign, artwork })
             visual.Opacity = pale && brightAction ? .5 : 1;
         // Under the sign the number keeps its place, so the title does not move when the track starts.
-        if (State != TrackState.Idle) number.Opacity = 0;
+        if (State != TrackState.Idle || hoverSign is { IsVisible: true }) number.Opacity = 0;
     }
 
     private static readonly IBrush CoverShade = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)).ToImmutable();
@@ -682,6 +740,7 @@ public sealed class TrackRow : TemplatedControl
         Cancel();
         ResetPosition();
         trackId = null;
+        hovered = false;
         if (State != TrackState.Idle) FollowPlayer();
     }
 

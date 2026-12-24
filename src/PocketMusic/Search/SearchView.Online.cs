@@ -36,7 +36,7 @@ public sealed partial class SearchView
         var bar = new UniformGrid { Name = "SearchModes", Columns = 2, ColumnSpacing = 8, Margin = new Thickness(16, 8, 16, 0), Children = { _modeCollection, _modeNetwork } };
         AutomationProperties.SetName(bar, OnlineSearchTexts.ModeName);
         _modeBar = bar;
-        return bar;
+        return WideLayout.Limit(bar, 480);
     }
 
     private void ShowMode()

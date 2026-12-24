@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using PocketMusic.Core.NetworkTracks;
 
 namespace PocketMusic.Desktop.Playback;
 
@@ -19,15 +20,26 @@ internal sealed unsafe partial class MpvCore : IMpvCore
     private const ulong DurationId = 2;
     private const ulong WaitId = 3;
 
+    // The addresses of the tracks outside the collection.
+    private static readonly string TrackScheme = NetworkTrackIds.UriPrefix[..NetworkTrackIds.UriPrefix.IndexOf(':')];
+
     private readonly TimeProvider _clock;
     private readonly Func<string, NetworkSource?>? _streams;
+    // A position that stands still for so long is no sound.
+    private static readonly TimeSpan Still = TimeSpan.FromMilliseconds(700);
+
+    // The open streams, and whether they are tracks outside the collection.
     private readonly ConcurrentDictionary<NetworkSource, bool> _open = new();
+    private readonly ConcurrentDictionary<NetworkSource, string> _opening = new();
     private readonly GCHandle _self;
     private readonly Thread _events;
     private readonly bool _indexed;
     private nint _handle;
     private volatile bool _closing;
     private volatile MpvPlace? _place;
+    private bool _dry;
+    private long _goesOn;
+    private volatile bool _paused = true;
 
     static MpvCore() => NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(), Resolve);
 
@@ -76,7 +88,8 @@ internal sealed unsafe partial class MpvCore : IMpvCore
             Check(SetOption(_handle, "ao", output));
         Check(Initialize(_handle));
         _self = GCHandle.Alloc(this);
-        Check(AddStreams(_handle, AppStreams.Scheme, GCHandle.ToIntPtr(_self), &OpenStream));
+        foreach (var scheme in new[] { AppStreams.Scheme, TrackScheme })
+            Check(AddStreams(_handle, scheme, GCHandle.ToIntPtr(_self), &OpenStream));
         Check(Observe(_handle, PositionId, "time-pos", FormatDouble));
         Check(Observe(_handle, DurationId, "duration", FormatDouble));
         Check(Observe(_handle, WaitId, "paused-for-cache", FormatFlag));
@@ -120,6 +133,14 @@ internal sealed unsafe partial class MpvCore : IMpvCore
     public long? Follow(string? address, IReadOnlyDictionary<string, string> options)
     {
         Command("playlist-clear");
+        // The player begins to open the next entry ahead and listens to nothing until that has ended: a wait for a stream that is not the
+        // next one any more would hold everything up.
+        foreach (var (source, waiting) in _opening)
+        {
+            if (waiting != address)
+                source.Cancel();
+        }
+
         if (address is null || Number("playlist-count") is not 1)
             return null;
         Open(address, "append", options);
@@ -147,8 +168,18 @@ internal sealed unsafe partial class MpvCore : IMpvCore
     /// <inheritdoc />
     public void Set(string name, string value)
     {
-        if (_handle != 0)
-            _ = SetProperty(_handle, name, value);
+        if (name == "pause")
+        {
+            Volatile.Write(ref _goesOn, _clock.GetTimestamp());
+            _paused = value == "yes";
+        }
+
+        if (_handle == 0)
+            return;
+        _ = SetProperty(_handle, name, value);
+        // A stream may be dry already when it is to go on, and then nothing else is reported.
+        if (name == "pause")
+            Wakeup(_handle);
     }
 
     /// <inheritdoc />
@@ -227,7 +258,7 @@ internal sealed unsafe partial class MpvCore : IMpvCore
         long current = 0;
         while (!_closing)
         {
-            var report = Wait(_handle, -1);
+            var report = Wait(_handle, !_paused && _open.Values.Contains(true) ? Still.TotalSeconds / 2 : -1);
             switch (report->Id)
             {
                 case 1:
@@ -254,7 +285,26 @@ internal sealed unsafe partial class MpvCore : IMpvCore
                     OnProperty(report, current);
                     break;
             }
+
+            LookForSilence(current);
         }
+    }
+
+    // The player tells of a wait for data only for the protocols it knows itself. A stream of the app that has run dry is known by the
+    // position, which stands still.
+    private void LookForSilence(long current)
+    {
+        if (_place is not { PositionMs: not null } place)
+        {
+            _dry = false;
+            return;
+        }
+
+        var dry = !_paused && _open.Values.Contains(true) && _clock.GetElapsedTime(Math.Max(place.Stamp, Volatile.Read(ref _goesOn))) > Still;
+        if (dry == _dry)
+            return;
+        _dry = dry;
+        Reported?.Invoke(new(MpvEventKind.Waiting, current, Waits: dry));
     }
 
     private void OnProperty(Event* report, long current)
@@ -308,9 +358,13 @@ internal sealed unsafe partial class MpvCore : IMpvCore
             if (GCHandle.FromIntPtr(user).Target is not MpvCore core || Marshal.PtrToStringUTF8((nint)address) is not { } text ||
                 core._streams?.Invoke(text) is not { } source)
                 return failed;
-            core._open[source] = true;
+            core._open[source] = NetworkTrackIds.IdOf(text) is not null;
+            core._opening[source] = text;
             source.Closed = () => core._open.TryRemove(source, out _);
-            if (core._closing || !source.Open())
+            source.Broken = () => core.Reported?.Invoke(new(MpvEventKind.Broken, 0, Address: text));
+            var open = !core._closing && source.Open();
+            core._opening.TryRemove(source, out _);
+            if (!open)
             {
                 source.Dispose();
                 return failed;

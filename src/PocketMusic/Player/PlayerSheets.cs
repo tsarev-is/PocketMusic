@@ -89,7 +89,7 @@ internal static class PlayerSheets
             }));
         }
 
-        sheets.Show(new BottomSheet(Header(title), panel), source);
+        sheets.Show(new BottomSheet(Header(title), panel) { Kind = SheetKind.Menu }, source);
     }
 
     /// <summary>
@@ -122,7 +122,7 @@ internal static class PlayerSheets
             Add(ShellTexts.TimerOff, SleepChoice.Off, "TimerOff");
         }
 
-        return new BottomSheet(Header(ShellTexts.TimerTitle), items);
+        return new BottomSheet(Header(ShellTexts.TimerTitle), items) { Kind = SheetKind.Menu };
     }
 
     /// <summary>
@@ -517,10 +517,13 @@ internal static class PlayerSheets
     /// <param name="view">
     /// The list.
     /// </param>
+    /// <param name="dialogs">
+    /// Where the sheets of its buttons open, when the queue is a column of the page.
+    /// </param>
     /// <returns>
     /// The sheet.
     /// </returns>
-    public static BottomSheet Queue(QueueSheetViewModel queue, SheetHost sheets, QueueSheetView view)
+    public static BottomSheet Queue(QueueSheetViewModel queue, SheetHost sheets, QueueSheetView view, SheetHost? dialogs = null)
     {
         var total = Ui.Text(queue.TotalText, "Subhead");
         total.Name = "QueueTotal";
@@ -529,7 +532,7 @@ internal static class PlayerSheets
         clear.Classes.Add("link");
         clear.HorizontalAlignment = HorizontalAlignment.Right;
         clear.HorizontalContentAlignment = HorizontalAlignment.Right;
-        var save = Ui.Button(ShellTexts.SaveAsPlaylist, () => ShowSave(queue, sheets), "link");
+        var save = Ui.Button(ShellTexts.SaveAsPlaylist, () => ShowSave(queue, dialogs ?? sheets), "link");
         save.Name = "QueueSave";
         AutomationProperties.SetName(clear, ShellTexts.Clear);
         AutomationProperties.SetName(save, ShellTexts.SaveAsPlaylist);
@@ -553,7 +556,7 @@ internal static class PlayerSheets
         void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => Update();
         queue.PropertyChanged += OnChanged;
         Update();
-        var sheet = new BottomSheet(Header(ShellTexts.Queue), view, footer);
+        var sheet = new BottomSheet(Header(ShellTexts.Queue), view, footer) { Kind = SheetKind.Panel };
         view.Sheet = sheet;
         void OnClosed(BottomSheet closed)
         {

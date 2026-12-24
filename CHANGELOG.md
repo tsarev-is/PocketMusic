@@ -8,6 +8,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Added
 
+- Desktop: mixes, My Radio and the queue also play tracks that are not in the collection, when yt-dlp is installed. What has played is kept on the computer, within the size set in “New music storage”.
 - A first desktop client for Linux and Windows, built from source: plays a folder with music on your computer.
 - Sync between the phone and the computer in your own network: “Sync with a computer” and “Sync with a phone” in “Settings”. Scan the code of the computer once, later one button is enough. Music, corrected names, likes, excluded artists and playlists go both ways. What you deleted on one device goes to the trash of the other one only after you confirm it there.
 - When the password store of the computer is gone for good, “Forget the saved password” in the settings of Soulseek starts anew.
@@ -17,6 +18,12 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Changed
 
+- The desktop client has a layout of its own instead of the one of the phone. The picture of an album, an artist, a playlist or a mix stands beside its title, with “Play”, “Shuffle” and the rest to the right of it, and lists show the album of each track and a play sign under the pointer.
+- The bar at the bottom of the desktop client shows more of what plays: like, thumbs down and up, download, the menu of the track, lyrics, the queue, the sleep timer, mute and the button for the full player.
+- The lyrics of the desktop client stand in the player beside the cover, over the seek bar, and move with the song. One step back returns to the page you came from.
+- The queue of the desktop client opens as a column beside the page and stays open while you browse.
+- “Liked”, “Mixes” and your playlists are in the sidebar of the desktop client, with a button for a new playlist. The sidebar can be collapsed to a narrow strip of icons and covers, and stays so after a restart.
+- Menus of the desktop client open at the pointer, and questions and settings in a window in the middle that has a close button. Shelves on Home have arrows, and texts and settings no longer stretch across a wide screen.
 - Tracks of an excluded artist stay in mixes and in the queue in grey, marked “Excluded”, and are skipped; a tap on the row plays one. If such a track is playing in a mix or the radio, the next one starts.
 
 ### Fixed

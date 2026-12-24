@@ -300,7 +300,7 @@ internal sealed class NoSoundAnalysis : IAudioAnalyzer, ICopyAudioAnalyzer, ISou
 }
 
 /// <summary>
-/// The cache of tracks outside the collection: the queue holds none of them here, so it is always empty.
+/// The tracks outside the collection without yt-dlp, which finds their streams: none of them plays, and nothing of them is kept.
 /// </summary>
 internal sealed class NoNetworkTracks : INetworkTrackCache, INetworkPrefetcher, INetworkStockFiller, INetworkTrackAccess
 {

@@ -33,7 +33,12 @@ public static class Typography
             resources["FontSize." + name] = dip;
             resources["LineHeight." + name] = dip * line / size;
         }
-        resources["Size.TrackRow"] = Math.Max(64, font.ToDip(20) + font.ToDip(18) + 16);
+        resources["Size.TrackRow"] = Math.Max(HostFeatures.Current.IsPhone ? 64 : ComputerRow, font.ToDip(20) + font.ToDip(18) + 16);
         resources["Font.Scale"] = font.Scale;
     }
+
+    /// <summary>
+    /// The height of a track row on a computer: a pointer needs no room for a finger, and more of a list is seen at once.
+    /// </summary>
+    internal const double ComputerRow = 56;
 }

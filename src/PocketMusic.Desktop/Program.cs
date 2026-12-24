@@ -68,7 +68,7 @@ internal static class Program
         var language = new DesktopLanguage(settings, DesktopLanguage.ReadSystem());
         language.Apply();
         var extractor = YtDlpProgram.Find();
-        HostFeatures.Current = new(IsPhone: false, PlaysNetworkTracks: false, HasExtractor: extractor is not null, AnalyzesMusic: false);
+        HostFeatures.Current = new(IsPhone: false, PlaysNetworkTracks: extractor is not null, HasExtractor: extractor is not null, AnalyzesMusic: false);
 
         // Library reads start before Avalonia has claimed the UI thread: their updates wait until it has.
         App.HoldInterfaceUpdates();

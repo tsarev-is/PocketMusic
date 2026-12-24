@@ -247,5 +247,5 @@ internal sealed class MpvPlayer : IPlaybackPlayer, IPreviewPlayer, IRadioPlayer,
     private void ApplyVolume() => Deck.SetVolume(_volume * _soft * _owner);
 
     private static DeckItem Item(WindowItem item) => new(item.Entry.EntryId,
-        item.Track.NetworkId is { } id ? NetworkTrackIds.MediaPrefix + id : item.Track.Path!, item.Track.LyricsOffsetMs);
+        item.Track.NetworkId is { } id ? NetworkTrackIds.UriOf(id) : item.Track.Path!, item.Track.LyricsOffsetMs);
 }

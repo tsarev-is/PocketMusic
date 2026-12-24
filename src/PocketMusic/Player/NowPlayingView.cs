@@ -100,6 +100,8 @@ public sealed class NowPlayingView : Grid
     private readonly Button _radioAction;
     private readonly StackPanel _shuffleBox, _repeatBox;
     private readonly Button _previous, _next;
+    private readonly Grid _titleRow;
+    private readonly StackPanel _artistRow;
     private readonly Button _collapse, _share;
     private readonly Button _speed;
     private bool _episodeTransport;
@@ -211,7 +213,7 @@ public sealed class NowPlayingView : Grid
         {
             if (model.NetworkTrack is { } outside) model.Network?.Download(outside);
         };
-        var titleRow = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(24, 8, 12, 0) };
+        var titleRow = _titleRow = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(24, 8, 12, 0) };
         titleRow.Place(_titleButton, 0);
         titleRow.Place(_networkMark, 1);
         titleRow.Place(_download, 2);
@@ -247,7 +249,8 @@ public sealed class NowPlayingView : Grid
         // The glyph of the left thumb stands under the first letter of the title, the right thumb under the ♥.
         _artist.Margin = new Thickness(24, 0, 12, 0);
         _thumbs.Margin = new Thickness(12, 0);
-        _layout.Place(new StackPanel { Children = { _artist, _thumbs, _excluded } }, 0, 3);
+        _artistRow = new StackPanel { Children = { _artist, _thumbs, _excluded } };
+        _layout.Place(_artistRow, 0, 3);
 
         _seek.Margin = new Thickness(24, 4);
         _seek.SeekRequested += seconds => model.SeekTo((long)Math.Round(seconds * 1000));
@@ -422,7 +425,7 @@ public sealed class NowPlayingView : Grid
     internal SheetSwipe CollapseSwipe { get; }
     internal Artwork Cover => _cover;
     internal IEnumerable<(Control Row, int Order)> CascadeRows =>
-        _layout.Children.Where(row => row != CoverHost).Select(row =>
+        _layout.Children.Where(row => row != CoverHost && row != _words).Select(row =>
             (row, Grid.GetRow(row) switch { 0 => 0, 2 or 3 => 1, var index => index - 2 }));
 
     /// <summary>
@@ -458,23 +461,83 @@ public sealed class NowPlayingView : Grid
     // A wide window has the cover at the left and everything else beside it; a phone keeps its one column in any position.
     private void Arrange()
     {
-        var wide = !HostFeatures.Current.IsPhone && Bounds.Width >= Shell.ShellView.WideFrom && Bounds.Width > Bounds.Height;
+        var wide = IsWide(Bounds.Size);
         if (wide == _wide)
         {
             return;
         }
 
         _wide = wide;
-        _layout.ColumnDefinitions = new(wide ? "*,*" : "*");
-        _layout.RowDefinitions = new(wide ? "Auto,*,Auto,Auto,Auto,Auto,Auto,*" : "Auto,*,Auto,Auto,Auto,Auto,Auto");
-        Grid.SetRowSpan(CoverHost, wide ? 7 : 1);
+        ArrangeParts();
+        WideChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Whether a page of this size has the cover beside the controls.
+    /// </summary>
+    /// <param name="size">
+    /// The size of the page.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> in a wide window of a computer.
+    /// </returns>
+    internal static bool IsWide(Size size) =>
+        !HostFeatures.Current.IsPhone && size.Width >= Shell.ShellView.WideFrom && size.Width > size.Height;
+
+    /// <summary>
+    /// Raised when the page changed between one column and two.
+    /// </summary>
+    internal event Action? WideChanged;
+
+    /// <summary>
+    /// Shows the lyrics above the seek bar of a wide page; the title goes under the cover then.
+    /// </summary>
+    /// <param name="lyrics">
+    /// The lyrics, or <see langword="null"/> to take them away.
+    /// </param>
+    internal void ShowLyrics(LyricsView? lyrics)
+    {
+        if (_words is not null) _layout.Children.Remove(_words);
+        _words = lyrics;
+        if (lyrics is not null) _layout.Children.Add(lyrics);
+        if (_lyrics.Content is StackPanel { Children: [Border { Child: PmIcon icon }, ..] })
+            icon.Role(TextBlock.ForegroundProperty, lyrics is null ? "Text.Primary" : "Accent");
+        ArrangeParts();
+    }
+
+    private LyricsView? _words;
+
+    private void ArrangeParts()
+    {
+        var wide = _wide;
+        var words = wide && _words is not null;
+        _layout.ColumnDefinitions = new(words ? "2*,3*" : wide ? "*,*" : "*");
+        _layout.RowDefinitions = new(wide && !words ? "Auto,*,Auto,Auto,Auto,Auto,Auto,*" : "Auto,*,Auto,Auto,Auto,Auto,Auto");
+        Grid.SetRowSpan(CoverHost, words ? 3 : wide ? 7 : 1);
         CoverHost.VerticalAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Top;
-        foreach (var row in _layout.Children.Where(row => row != CoverHost))
+        // On a large screen the cover and the controls stay together in the middle, and a mouse does not mix up two thumbs side by side.
+        _layout.MaxWidth = wide ? WideContent : double.PositiveInfinity;
+        _thumbs.ColumnDefinitions = new(wide ? "Auto,8,Auto" : "Auto,*,Auto");
+        _thumbs.HorizontalAlignment = wide ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        foreach (var row in _layout.Children.Where(row => row != CoverHost && row != _words && row != _titleRow && row != _artistRow))
         {
             Grid.SetColumn(row, wide && Grid.GetRow(row) > 0 ? 1 : 0);
             Grid.SetColumnSpan(row, wide && Grid.GetRow(row) == 0 ? 2 : 1);
         }
+
+        // With the lyrics at the right the name of the track stands under its cover, level with the seek bar.
+        Grid.SetColumn(_titleRow, wide && !words ? 1 : 0);
+        Grid.SetColumn(_artistRow, wide && !words ? 1 : 0);
+        Grid.SetRow(_titleRow, words ? 4 : 2);
+        Grid.SetRow(_artistRow, words ? 5 : 3);
+        Grid.SetRowSpan(_artistRow, words ? 2 : 1);
+        if (_words is null) return;
+        Grid.SetColumn(_words, wide ? 1 : 0);
+        Grid.SetRow(_words, 1);
+        Grid.SetRowSpan(_words, 3);
     }
+
+    private const double WideContent = 1280;
 
     private bool _wide;
 
@@ -654,7 +717,7 @@ public sealed class NowPlayingView : Grid
                 host.TryCloseTop();
                 _ = player.EpisodeSpeed(value);
             }, chosen: _model.Session.State.Episode?.Speed == value));
-        host.Show(new BottomSheet(PlayerSheets.Header(Strings.Player_Speed), list));
+        host.Show(new BottomSheet(PlayerSheets.Header(Strings.Player_Speed), list) { Kind = SheetKind.Menu });
     }
 
     private static string SpeedLabel(int speed) => (speed / 10m).ToString("0.0", TextFormat.Current.Culture) + "×";
@@ -1050,7 +1113,7 @@ public sealed class NowPlayingView : Grid
     }
 
     // Each of several artists has a page of its own: the owner says which one.
-    private void OpenArtist(Control source)
+    internal void OpenArtist(Control source)
     {
         if (_model is { CanOpenArtist: true, Artists: { Count: > 1 } artists } && this.FindAncestorOfType<SheetHost>() is { } sheets)
         {
@@ -1084,7 +1147,10 @@ public sealed class NowPlayingView : Grid
 
     internal Action? OpenCarMode { get; set; }
 
-    private void ShowMenu()
+    /// <summary>
+    /// Opens the menu of what plays; the bar of a wide window asks for it too.
+    /// </summary>
+    internal void ShowMenu()
     {
         if (this.FindAncestorOfType<SheetHost>() is not { } sheets || (Snackbars ?? Ui.Service<SnackbarQueue>()) is not { } snackbars)
         {

@@ -202,17 +202,37 @@ internal static class DesktopServices
         services.AddSingleton<IBackgroundWork, DesktopDownloads>();
         services.AddSingleton(sp => new ConnectionRouteLog(sp.GetRequiredService<ILogger<ConnectionRouteLog>>(), _ => []));
 
-        // Tracks outside the collection are not played here.
-        services.AddSingleton<NoNetworkTracks>();
-        services.AddSingleton<INetworkTrackCache>(sp => sp.GetRequiredService<NoNetworkTracks>());
-        services.AddSingleton<INetworkPrefetcher>(sp => sp.GetRequiredService<NoNetworkTracks>());
-        services.AddSingleton<INetworkStockFiller>(sp => sp.GetRequiredService<NoNetworkTracks>());
-        services.AddSingleton<INetworkTrackAccess>(sp => sp.GetRequiredService<NoNetworkTracks>());
+        if (extractor is null)
+        {
+            // Without yt-dlp there are no streams: tracks outside the collection are not played here.
+            services.AddSingleton<NoNetworkTracks>();
+            services.AddSingleton<INetworkTrackCache>(sp => sp.GetRequiredService<NoNetworkTracks>());
+            services.AddSingleton<INetworkPrefetcher>(sp => sp.GetRequiredService<NoNetworkTracks>());
+            services.AddSingleton<INetworkStockFiller>(sp => sp.GetRequiredService<NoNetworkTracks>());
+            services.AddSingleton<INetworkTrackAccess>(sp => sp.GetRequiredService<NoNetworkTracks>());
+        }
+        else
+        {
+            services.AddSingleton<NetworkTrackStreams>();
+            services.AddSingleton(sp => new NetworkTrackCache(Path.Combine(app.Cache, NetworkTrackCache.Folder),
+                sp.GetRequiredService<ISettingsStore>().Get(NetworkTrackSettings.CacheLimit) * 1024L * 1024, sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<NetworkTrackCache>>(), sp.GetRequiredService<NetworkTrackStreams>,
+                holds => sp.GetRequiredService<NetworkTrackStreams>().ForStock(holds)));
+            services.AddSingleton<INetworkTrackCache>(sp => sp.GetRequiredService<NetworkTrackCache>());
+            services.AddSingleton<INetworkPrefetcher>(sp => sp.GetRequiredService<NetworkTrackCache>());
+            services.AddSingleton<INetworkStockFiller>(sp => sp.GetRequiredService<NetworkTrackCache>());
+            // Without the measurement of the loudness, which is not made here: a track keeps the gain a phone has measured, or the estimated one.
+            services.AddSingleton<INetworkPlayback>(sp => new NetworkPlayback(sp.GetRequiredService<INetworkTrackAccess>(), sp.GetRequiredService<NetworkStreamResolver>(),
+                sp.GetRequiredService<INetworkTrackCache>(), sp.GetRequiredService<INetworkPrefetcher>(), sp.GetRequiredService<NetworkTrackStore>(),
+                sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkPlayback>>(), sp.GetRequiredService<NetworkStartTimeline>()));
+        }
+
         services.AddSingleton(sp => new NetworkStock(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<Core.Recommendations.RecommendationService>(),
             sp.GetRequiredService<NetworkStreamResolver>(), sp.GetRequiredService<INetworkTrackCache>(), sp.GetRequiredService<INetworkStockFiller>(),
             sp.GetRequiredService<INetworkTrackAccess>(), sp.GetRequiredService<NetworkTrackStore>(), sp.GetRequiredService<NetworkTrackKeeper>(),
             sp.GetRequiredService<BackgroundCalm>(), sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<IAppSettings>(),
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkStock>>(), _ => Task.CompletedTask, () => false));
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkStock>>(),
+            token => sp.GetRequiredService<NetworkPoolJob>().RunAsync(token)));
     }
 
     private static void AddPlayback(IServiceCollection services, DesktopOptions options)
@@ -226,7 +246,9 @@ internal static class DesktopServices
             var clock = sp.GetRequiredService<TimeProvider>();
             var thread = sp.GetRequiredService<IAppThread>();
             var streams = sp.GetRequiredService<AppStreams>();
-            MpvDeck Deck() => new(new MpvCore(clock, options.AudioOutput, "Pocket Music", streams.Find), thread.Post, clock);
+            var tracks = sp.GetService<NetworkTrackCache>();
+            NetworkSource? Find(string address) => NetworkTrackIds.IdOf(address) is { } id ? tracks?.Open(id) : streams.Find(address);
+            MpvDeck Deck() => new(new MpvCore(clock, options.AudioOutput, "Pocket Music", Find), thread.Post, clock);
             return new MpvPlayer(Deck(), Deck(), streams);
         });
         services.AddSingleton(sp => new ExcludedSession(sp.GetRequiredService<TimeProvider>()));

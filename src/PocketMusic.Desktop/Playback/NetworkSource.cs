@@ -55,12 +55,28 @@ internal sealed class NetworkSource(Func<long, CancellationToken, Task<OpenBody>
     public Action? Closed { get; set; }
 
     /// <summary>
+    /// Called when the stream cannot be read on, unless it was cancelled: for the player that is the same as its end.
+    /// </summary>
+    public Action? Broken { get; set; }
+
+    /// <summary>
+    /// Frees what the opener of the stream holds.
+    /// </summary>
+    public Action? Ended { get; init; }
+
+    /// <summary>
     /// Opens the stream at its beginning.
     /// </summary>
     /// <returns>
     /// Whether the server answered.
     /// </returns>
-    public bool Open() => Reach();
+    public bool Open()
+    {
+        var open = Reach();
+        if (!open)
+            Break();
+        return open;
+    }
 
     /// <summary>
     /// Reads the next bytes.
@@ -77,7 +93,7 @@ internal sealed class NetworkSource(Func<long, CancellationToken, Task<OpenBody>
         for (var attempt = 0; attempt < 2; attempt++)
         {
             if (_body is null && !Reach())
-                return -1;
+                break;
             try
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -93,10 +109,11 @@ internal sealed class NetworkSource(Func<long, CancellationToken, Task<OpenBody>
             {
                 Release();
                 if (_lifetime.IsCancellationRequested || !seekable)
-                    return -1;
+                    break;
             }
         }
 
+        Break();
         return -1;
     }
 
@@ -130,7 +147,14 @@ internal sealed class NetworkSource(Func<long, CancellationToken, Task<OpenBody>
     {
         _lifetime.Cancel();
         Release();
+        Ended?.Invoke();
         Closed?.Invoke();
+    }
+
+    private void Break()
+    {
+        if (!_lifetime.IsCancellationRequested)
+            Broken?.Invoke();
     }
 
     private bool Reach()

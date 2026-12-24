@@ -31,16 +31,16 @@ public sealed partial class LibraryScreen
 
     private bool CompactPlayback => GetValue(FontScaleProperty) >= 1.3 || Bounds.Width is > 0 and < 340;
 
-    private sealed class LibraryHeader : StackPanel
+    private sealed class LibraryHeader : PictureHeading
     {
         internal TextBlock Facts { get; }
         internal Grid Playback { get; }
         internal Button? Heart { get; }
 
         internal LibraryHeader(LibraryScreen screen, ListRow info, Control picture, string metadata, SavedPlace? saved = null,
-            Button? heart = null, Action? openArtist = null)
+            Button? heart = null, Action? openArtist = null) : base(picture)
         {
-            var (heading, facts) = AlbumHeading.Add(this, picture, info.Title, info.AlbumArtist, metadata, openArtist);
+            var (heading, facts) = AlbumHeading.Add(Details, null, info.Title, info.AlbumArtist, metadata, openArtist);
             heading.Name = info.Kind switch
             {
                 Section.Artists => "ArtistHeading",
@@ -48,17 +48,28 @@ public sealed partial class LibraryScreen
                 _ => "AlbumHeading",
             };
             heading.Margin = new(0, 16, 0, 0);
+            this.heading = heading;
             screen.TrackHeading(heading);
             Facts = facts;
             facts.Margin = new(0, 4, 0, 0);
             facts.Role(TextBlock.ForegroundProperty, "Text.Secondary");
-            var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = heart is null ? 0 : 8, Margin = new(0, 12, 0, 0) };
+            row = new Grid { ColumnDefinitions = new("*,Auto,Auto"), Margin = new(0, 12, 0, 0) };
             Playback = PlaybackButtons.Create(false, shuffle => screen.actions.Run(() =>
                 screen.actions.PlayAsync(screen.PlaySpec(), info.Title, shuffle: shuffle)), screen.CompactPlayback);
             row.Place(Playback, 0);
             Heart = heart;
-            if (heart != null) row.Place(heart, 1);
-            Children.Add(row);
+            if (heart != null)
+            {
+                heart.Margin = new(8, 0, 0, 0);
+                row.Place(heart, 1);
+            }
+
+            // On a computer everything that can be done with the page stands in one row; a phone has «Ещё» at the top.
+            more = Ui.IconButton(Icons.MoreVert, Strings.LibMore, screen.ShowMore);
+            more.Name = "HeadingMore";
+            more.IsVisible = false;
+            row.Place(more, 2);
+            Details.Children.Add(row);
             if (saved != null)
             {
                 var label = string.Format(Strings.LibContinueTrack, saved.Track);
@@ -68,8 +79,27 @@ public sealed partial class LibraryScreen
                 text.Role(TextBlock.ForegroundProperty, "Text.Secondary");
                 resume.Content = text;
                 AutomationProperties.SetName(resume, label);
-                Children.Add(resume);
+                Details.Children.Add(resume);
             }
+        }
+
+        private readonly TextBlock heading;
+        private readonly Grid row;
+        private readonly Button more;
+
+        /// <inheritdoc />
+        protected override void Arrange(bool wide)
+        {
+            row.ColumnDefinitions = new(wide ? "Auto,Auto,Auto" : "*,Auto,Auto");
+            row.HorizontalAlignment = wide ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            row.Margin = new(0, wide ? 20 : 12, 0, 0);
+            PlaybackButtons.KeepToLabels(Playback, wide);
+            more.IsVisible = wide;
+            // The margins of the page are set on the head itself by its slot.
+            Children[0].Margin = new(0, wide ? 8 : 0, 0, wide ? 20 : 0);
+            heading.Margin = new(0, wide ? 0 : 16, 0, 0);
+            heading.Classes.Set("TextTitle1", !wide);
+            heading.Classes.Set("TextDisplay", wide);
         }
     }
 }

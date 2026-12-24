@@ -84,6 +84,7 @@ public sealed class LyricsView : Grid
     private int _coverVersion;
     private int _shownCurrent = -1;
     private int _styledCurrent = -1;
+    private readonly bool _beside;
     private bool _held;
     private bool _openedAtLine;
     private bool _gliding;
@@ -98,8 +99,12 @@ public sealed class LyricsView : Grid
     /// <param name="close">
     /// Closes the page.
     /// </param>
-    public LyricsView(LyricsViewModel model, Action close)
+    /// <param name="beside">
+    /// Whether the lyrics are a part of the wide player, which shows the cover and the title itself.
+    /// </param>
+    public LyricsView(LyricsViewModel model, Action close, bool beside = false)
     {
+        _beside = beside;
         _model = model;
         Name = "Lyrics";
         DataContext = model;
@@ -197,6 +202,11 @@ public sealed class LyricsView : Grid
         };
         this.Place(_selectionBar, 0, 1);
 
+        if (beside)
+        {
+            StandBeside();
+        }
+
         BuildLines();
         ShowState();
         UpdateHeader();
@@ -283,6 +293,29 @@ public sealed class LyricsView : Grid
         };
     }
 
+    // The player around the lyrics tells the track and closes them: only the lines are left, on its own background.
+    private void StandBeside()
+    {
+        Background = null;
+        _header.Children.Remove(_menu);
+        Children.Remove(_header);
+        foreach (var fade in _edges)
+        {
+            Children.Remove(fade);
+        }
+
+        _edges.Clear();
+        _scroll.OpacityMask = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = [new(Colors.Transparent, 0), new(Colors.White, .1), new(Colors.White, .9), new(Colors.Transparent, 1)],
+        };
+        _menu.HorizontalAlignment = HorizontalAlignment.Right;
+        _menu.VerticalAlignment = VerticalAlignment.Top;
+        this.Place(_menu, 0, 1);
+    }
+
     /// <summary>
     /// One control per line, for synced and for plain lyrics alike: TalkBack reads each line whole, a touch seeks to a timed line,
     /// a long press starts the selection.
@@ -303,7 +336,7 @@ public sealed class LyricsView : Grid
             }
 
             var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White };
-            label.Classes.Add("TextBody");
+            label.Classes.Add(_beside ? "TextTitle2" : "TextBody");
 
             // The highlight of a selected line reaches past the text on both sides; the text itself stays in line with the header.
             var line = new ItemSurface(text)
@@ -621,8 +654,8 @@ public sealed class LyricsView : Grid
             _styledCurrent = -1;
         }
 
-        label.Classes.Set("TextTitle2", current);
-        label.Classes.Set("TextBody", !current);
+        label.Classes.Set("TextTitle2", current || _beside);
+        label.Classes.Set("TextBody", !current && !_beside);
         label.Foreground = current || !follows ? Brushes.White : Muted;
 
         // What a touch does, as TalkBack names it: «Перемотать к строке» for a timed line of the playing track, «Играть с этой

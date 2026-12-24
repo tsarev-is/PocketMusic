@@ -1799,16 +1799,19 @@
   <data name="NetworkTracks.Cache" xml:space="preserve"><value>Запас новой музыки</value></data>
   <data name="NetworkTracks.CacheGigabytes" xml:space="preserve"><value>{0} ГБ</value></data>
   <data name="NetworkTracks.CacheHint" xml:space="preserve"><value>Новое для подборок и радио загружается заранее по Wi-Fi</value></data>
+  <data name="NetworkTracks.CacheHintComputer" xml:space="preserve"><value>Новое для подборок и радио загружается заранее, пока окно свёрнуто и музыка не играет</value></data>
   <data name="NetworkTracks.CacheMegabytes" xml:space="preserve"><value>{0} МБ</value></data>
   <data name="NetworkTracks.CacheReady" xml:space="preserve"><value>{0}. Готово: {1}</value></data>
   <data name="NetworkTracks.KeepReplayed" xml:space="preserve"><value>Добавлять в коллекцию, если переслушали</value></data>
   <data name="NetworkTracks.KeepReplayedHint" xml:space="preserve"><value>Новый трек, который вы послушали дважды, остаётся на телефоне насовсем</value></data>
+  <data name="NetworkTracks.KeepReplayedHintComputer" xml:space="preserve"><value>Новый трек, который вы послушали дважды, остаётся на компьютере насовсем</value></data>
   <data name="NetworkTracks.Download" xml:space="preserve"><value>Скачать</value></data>
   <data name="NetworkTracks.FromNetwork" xml:space="preserve"><value>из сети</value></data>
   <data name="NetworkTracks.Hint" xml:space="preserve"><value>Треки, которых нет в коллекции, играют по сети. Наружу уходит только ID трека</value></data>
   <data name="NetworkTracks.NeedsNetwork" xml:space="preserve"><value>Нужна сеть</value></data>
   <data name="NetworkTracks.Off" xml:space="preserve"><value>Выключено</value></data>
   <data name="NetworkTracks.Offline" xml:space="preserve"><value>Нет сети. Играем из коллекции</value></data>
+  <data name="NetworkTracks.On" xml:space="preserve"><value>Включено</value></data>
   <data name="NetworkTracks.Loading" xml:space="preserve"><value>Загружается</value></data>
   <data name="NetworkTracks.Operation" xml:space="preserve"><value>Поток трека из сети</value></data>
   <data name="NetworkTracks.SavedWithout.Few" xml:space="preserve"><value>Сохранено без {0} треков из сети</value></data>
@@ -2725,6 +2728,13 @@
   <data name="Car.Yes" xml:space="preserve"><value>Да, машина</value></data>
   <data name="Controls.InCollection" xml:space="preserve"><value>есть в коллекции</value></data>
   <data name="Controls.Volume" xml:space="preserve"><value>Громкость {0} %</value></data>
+  <data name="Shelf.Back" xml:space="preserve"><value>Листать назад</value></data>
+  <data name="Shelf.Forward" xml:space="preserve"><value>Листать вперёд</value></data>
+  <data name="Controls.Mute" xml:space="preserve"><value>Выключить звук</value></data>
+  <data name="Controls.Unmute" xml:space="preserve"><value>Включить звук</value></data>
+  <data name="Sidebar.Collapse" xml:space="preserve"><value>Свернуть панель</value></data>
+  <data name="Sidebar.Expand" xml:space="preserve"><value>Развернуть панель</value></data>
+  <data name="Sidebar.Name" xml:space="preserve"><value>Ваши плейлисты</value></data>
   <data name="Controls.Selected" xml:space="preserve"><value>выбрано</value></data>
   <data name="Gallery.Actions" xml:space="preserve"><value>Действия</value></data>
   <data name="Gallery.Albums" xml:space="preserve"><value>Альбомы</value></data>

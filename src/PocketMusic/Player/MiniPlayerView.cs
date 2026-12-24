@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -39,7 +40,6 @@ public sealed class MiniPlayerView : Border
     private readonly ItemSurface _open;
     private readonly Button _close;
     private Button? _next;
-    private readonly Button _previous;
     private readonly PlayPauseButton _playPause = new() { Name = "MiniPlayPause" };
     private readonly Border _progress = new() { Name = "MiniProgress", Height = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ScaleTransform _progressScale = new(0, 1);
@@ -123,6 +123,15 @@ public sealed class MiniPlayerView : Border
                 model.Open();
         };
 
+        _artist.PointerPressed += (_, e) =>
+        {
+            if (IsTinted || ArtistRequested is not { } open || !e.GetCurrentPoint(_artist).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            open();
+        };
+        _artist.PointerEntered += (_, _) => _artist.TextDecorations = IsTinted || ArtistRequested is null ? null : TextDecorations.Underline;
+        _artist.PointerExited += (_, _) => _artist.TextDecorations = null;
+
         _playPause.Click += (_, _) =>
         {
             _model.PlayPause();
@@ -131,19 +140,15 @@ public sealed class MiniPlayerView : Border
         var next = Ui.IconButton(Icons.SkipNext, ShellTexts.Next, _model.Next);
         next.Name = "MiniNext";
         _next = next;
-        _previous = Ui.IconButton(Icons.SkipPrevious, ShellTexts.Previous, () => _ = _model.Session.SkipAsync(next: false));
-        _previous.Name = "MiniPrevious";
-        _previous.IsVisible = false;
         _close = Ui.IconButton(Icons.Close, OnlineSearchTexts.ClosePreview, _model.ClosePreview);
         _close.Name = "MiniClosePreview";
         _close.IsVisible = false;
 
-        var row = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto,Auto"), Margin = new Thickness(0, 0, 4, 0) };
+        var row = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(0, 0, 4, 0) };
         row.Place(_open, 0);
-        row.Place(_previous, 1);
-        row.Place(_playPause, 2);
-        row.Place(next, 3);
-        row.Place(_close, 4);
+        row.Place(_playPause, 1);
+        row.Place(next, 2);
+        row.Place(_close, 3);
         _progress.Role(BackgroundProperty, "Accent");
 
         // The line grows by a transform: a tick redraws it without a layout pass and without telling the screen reader.
@@ -186,7 +191,11 @@ public sealed class MiniPlayerView : Border
             if (_tinted == value) return;
             _tinted = value;
             _progress.IsVisible = value;
-            ShowPrevious();
+            // In a wide window this is the left end of the bar: what plays, with a larger cover. The controls stand in the middle of it.
+            MaxHeight = value ? MaxHeightAtLargeFont : double.PositiveInfinity;
+            _cover.Width = _cover.Height = value ? CoverSize : WideCoverSize;
+            _artist.Cursor = value ? null : new Cursor(StandardCursorType.Hand);
+            ShowButtons();
             UpdateTint();
         }
     }
@@ -319,7 +328,7 @@ public sealed class MiniPlayerView : Border
                 next.IsEnabled = session.CanSkipNext;
             }
 
-            ShowPrevious();
+            ShowButtons();
 
             if (_playPause.Playing != session.ShowsPause)
             {
@@ -346,12 +355,20 @@ public sealed class MiniPlayerView : Border
         }
     }
 
-    // There is room for the third button only in the bar of a wide window.
-    private void ShowPrevious()
+    private const double CoverSize = 44;
+    private const double WideCoverSize = 56;
+
+    // A wide bar has buttons of its own; only what a preview offers stays beside its name.
+    private void ShowButtons()
     {
-        _previous.IsVisible = !IsTinted && !_model.Session.IsPreview;
-        _previous.IsEnabled = _model.Session.CanSkipPrevious;
+        _playPause.IsVisible = IsTinted;
+        _next!.IsVisible = IsTinted || _model.Session.IsPreview;
     }
+
+    /// <summary>
+    /// Raised when the owner pressed the name of the artist in the bar of a wide window.
+    /// </summary>
+    internal event Action? ArtistRequested;
 
     private void ShowTrackMenu()
     {

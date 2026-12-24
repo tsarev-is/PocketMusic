@@ -66,7 +66,12 @@ public sealed class EditionView : UserControl
         // A page opened before its edition is read may learn the number of its mix only then.
         var title = page.Children.OfType<RootHeader>().Single().Title;
         _watcher = new RowWatcher(this, model, () => actions.Shell, model.Clock, OnScreen, Shown);
-        _list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => _watcher.Watch());
+        _list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
+        {
+            _watcher.Watch();
+            // The large title beside the picture names the page until it is scrolled away.
+            if (!HostFeatures.Current.IsPhone && e.Source is ScrollViewer scroll) title.Opacity = scroll.Offset.Y > 100 ? 1 : 0;
+        });
         ViewLifetime.Observe(this, model, _ =>
         {
             title.Text = model.Title;
@@ -97,9 +102,16 @@ public sealed class EditionView : UserControl
         _ => new Panel(),
     };
 
-    private StackPanel Header(HeaderItem item)
+    private Control Header(HeaderItem item)
     {
         var header = new StackPanel { Name = "EditionHeader", Margin = new Thickness(16, 0, 16, 8), Spacing = 8 };
+        if (!HostFeatures.Current.IsPhone)
+        {
+            var heading = Ui.Text(_model.Title, "Display", 2);
+            AutomationProperties.SetHeadingLevel(heading, 1);
+            header.Children.Add(heading);
+        }
+
         if (item.HasSubtitle)
         {
             var subtitle = Ui.Text(item.Subtitle!, "Body", 2);
@@ -128,7 +140,19 @@ public sealed class EditionView : UserControl
         resume.IsVisible = _canResume;
         if (_model.Edition is { } edition) _actions.Run(async () => resume.IsVisible = _canResume = await CanResumeAsync(edition));
         header.Children.Add(new WrapPanel { ItemSpacing = 16, Children = { resume, save, previous } });
-        return header;
+        if (HostFeatures.Current.IsPhone)
+            return header;
+
+        PlaybackButtons.KeepToLabels(playback, true);
+        header.Name = null;
+        header.Margin = default;
+        var picture = new Artwork(200, 12);
+        picture.Placeholder.Text = Icons.GraphicEq;
+        if (_model.Edition is { } shown && Ui.Service<Home.HomeArtwork>() is { } art && Ui.Service<EditionStore>() is { } editions)
+            Home.HomeArtwork.Bind(picture, async () => await art.LoadAsync(await editions.CoversAsync(shown.Id), RadioCard.Tint, shown.Id), bitmap => picture.Source = bitmap);
+        var beside = new PictureHeading(picture) { Name = "EditionHeader", Margin = new Thickness(16, 8, 16, 20) };
+        beside.Details.Children.Add(header);
+        return beside;
     }
 
     // As on the page of an album: «Играть» starts from the first track, «Продолжить» from where this issue stopped.

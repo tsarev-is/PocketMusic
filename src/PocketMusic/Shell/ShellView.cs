@@ -44,7 +44,20 @@ public sealed class ShellView : UserControl, IShellSurface
     /// </summary>
     internal const double WideFrom = 840;
 
-    private const double RailWidth = 96;
+    private const double RailWidth = 72;
+
+    // From this width the tabs and the playlists have their names beside the icons, unless the owner keeps the side narrow.
+    private const double SidebarFrom = 1100;
+    private const double SidebarWidth = 232;
+    private const double SidebarTabHeight = 44;
+    private const double QueueWidth = 360;
+    private const string NarrowSideKey = "shell.narrow-side";
+    private bool _sidebar;
+    private bool _narrowSide = Ui.Service<IAppSettings>()?.Get(NarrowSideKey) == "1";
+    private Button? _sideToggle;
+    private Library.SidebarPlaylists? _sidePlaylists;
+    private readonly DockPanel _side = new() { Name = "Sidebar" };
+    private readonly SheetHost _queueColumn = new() { Name = "QueueColumn", IsDocked = true, Width = QueueWidth, IsVisible = false };
 
     private readonly SheetHost _sheets = new() { Name = "Sheets" };
 
@@ -58,7 +71,7 @@ public sealed class ShellView : UserControl, IShellSurface
 
     // Snackbars sit above the modal sheet: «Отменить» stays in reach of touch and of the screen reader while a sheet is open.
     private readonly Panel _aboveSheets = new() { Name = "AboveSheets" };
-    private readonly Grid _page = new() { Name = "Page", RowDefinitions = new("*,Auto,Auto"), ColumnDefinitions = new("Auto,*") };
+    private readonly Grid _page = new() { Name = "Page", RowDefinitions = new("*,Auto,Auto"), ColumnDefinitions = new("Auto,*,Auto") };
     private readonly DockPanel _content = new() { Name = "ContentArea", ClipToBounds = true };
     private readonly StackPanel _statusSlot = new() { Name = "StatusSlot" };
     private readonly Panel _statusDock = new() { Name = "StatusDock" };
@@ -128,6 +141,11 @@ public sealed class ShellView : UserControl, IShellSurface
         _carLayer.Role(BackgroundProperty, "Bg.Base");
         Content = new Grid { Children = { new AmbientBackground(Ui.Ambient), _rowSheets, _carLayer, _aboveSheets } };
         _rowSheets.Closed += _ => LastQueueRowMenu = null;
+        _queueColumn.Closed += _ =>
+        {
+            _queueColumn.IsVisible = false;
+            _wideControls?.ShowQueueOpen(false);
+        };
         _insets.Changed += ApplyInsets;
         SizeChanged += (_, _) =>
         {
@@ -194,7 +212,7 @@ public sealed class ShellView : UserControl, IShellSurface
     public bool IsKeyboardOpen => _insets.Keyboard > 0 && _topLevel?.FocusManager?.GetFocusedElement() is TextBox;
 
     /// <inheritdoc />
-    public bool HasSheet => _rowSheets.IsOpen || _sheets.IsOpen || _model?.NowPlaying?.IsLyricsOpen == true;
+    public bool HasSheet => _rowSheets.IsOpen || _sheets.IsOpen || _model?.NowPlaying?.LyricsTakeBack == true;
 
     /// <summary>
     /// Gets the panel of a tab.
@@ -326,6 +344,8 @@ public sealed class ShellView : UserControl, IShellSurface
         (_statusSlot.Parent as Panel)?.Children.Remove(_statusSlot);
         _tabHost.Children.Clear();
         _tabButtons.Children.Clear();
+        _side.Children.Clear();
+        _queueColumn.TryCloseTop();
         _tabPanels.Clear();
         _tabButtonsById.Clear();
         _nowPlayingLayer.Children.Clear();
@@ -363,11 +383,15 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             _mini = new MiniPlayerView(mini);
             _mini.Swipe.Exclusion = new GestureZone(this);
-            var bar = new Grid { ColumnDefinitions = new("*,Auto"), Children = { _mini } };
+            var bar = new Grid { Children = { _mini } };
             if (!HostFeatures.Current.IsPhone)
             {
-                _wideControls = new WidePlayerControls(mini.Session, Ui.Service<IPlayerVolume>());
-                bar.Place(_wideControls, 1);
+                _wideControls = new WidePlayerControls(_mini, mini.Session, model.NowPlaying, Ui.Service<IPlayerVolume>()) { IsVisible = false };
+                _wideControls.LyricsRequested += OpenLyricsFromBar;
+                _wideControls.QueueRequested += ToggleQueue;
+                _wideControls.MenuRequested += () => _nowPlaying?.ShowMenu();
+                _mini.ArtistRequested += () => _nowPlaying?.OpenArtist(_mini);
+                bar.Children.Add(_wideControls);
             }
             _miniSlot.Child = bar;
             _miniSlot.Role(Border.BackgroundProperty, "Surface1");
@@ -376,6 +400,12 @@ public sealed class ShellView : UserControl, IShellSurface
         _page.Place(_miniSlot, 0, 1);
         BuildTabBar(model);
         _page.Place(_tabBar, 0, 2);
+        if (!HostFeatures.Current.IsPhone)
+        {
+            Grid.SetRowSpan(_queueColumn, 2);
+            _page.Place(_queueColumn, 2);
+        }
+
         ArrangeTabs(anew: true);
 
         // «Сейчас играет» is always dark: a dark area under light system bar icons.
@@ -530,7 +560,7 @@ public sealed class ShellView : UserControl, IShellSurface
     private void Overlay(Control control)
     {
         Grid.SetRowSpan(control, 3);
-        Grid.SetColumnSpan(control, 2);
+        Grid.SetColumnSpan(control, 3);
         _page.Children.Add(control);
     }
 
@@ -543,39 +573,62 @@ public sealed class ShellView : UserControl, IShellSurface
     private void ArrangeTabs(bool anew = false)
     {
         var wide = !HostFeatures.Current.IsPhone && Bounds.Width >= WideFrom;
-        if (wide == _wide && !anew)
+        var room = wide && Bounds.Width >= SidebarFrom;
+        var sidebar = room && !_narrowSide;
+        // The page has no room for the names in a smaller window: the button would do nothing there.
+        if (_sideToggle is not null) _sideToggle.IsVisible = room;
+        if (wide == _wide && sidebar == _sidebar && !anew)
         {
             return;
         }
 
         _wide = wide;
-        Grid.SetColumnSpan(_miniSlot, 2);
+        _sidebar = sidebar;
+        Grid.SetColumnSpan(_miniSlot, 3);
         Grid.SetRow(_miniSlot, wide ? 2 : 1);
         Grid.SetRow(_tabBar, wide ? 0 : 2);
         Grid.SetRowSpan(_tabBar, wide ? 2 : 1);
-        Grid.SetColumnSpan(_tabBar, wide ? 1 : 2);
+        Grid.SetColumnSpan(_tabBar, wide ? 1 : 3);
         Grid.SetColumn(_content, wide ? 1 : 0);
-        Grid.SetColumnSpan(_content, wide ? 1 : 2);
-        _tabBar.Width = wide ? RailWidth : double.NaN;
+        Grid.SetColumnSpan(_content, wide ? 1 : 3);
+        _tabBar.Width = sidebar ? SidebarWidth : wide ? RailWidth : double.NaN;
         var tabs = _tabButtonsById.Count;
-        _tabButtons.Height = wide ? tabs * TabBarHeight : TabBarHeight;
+        _tabButtons.Height = wide ? tabs * SidebarTabHeight : TabBarHeight;
         _tabButtons.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        _tabButtons.Margin = wide ? new Thickness(0, 8, 0, 0) : default;
+        _tabButtons.Margin = wide ? new Thickness(8, 4, 8, 0) : default;
         _tabButtons.ColumnDefinitions = new(wide ? "*" : string.Join(',', Enumerable.Repeat("*", tabs)));
         _tabButtons.RowDefinitions = new(wide ? string.Join(',', Enumerable.Repeat("*", tabs)) : "*");
         foreach (var (tab, button) in _tabButtonsById)
         {
             Grid.SetColumn(button, wide ? 0 : tab.Position - 1);
             Grid.SetRow(button, wide ? tab.Position - 1 : 0);
+            if (button.Content is StackPanel { Children: [_, TextBlock label] } face)
+            {
+                face.Orientation = sidebar ? Orientation.Horizontal : Orientation.Vertical;
+                face.Spacing = sidebar ? 16 : 2;
+                label.IsVisible = sidebar || !wide;
+                ToolTip.SetTip(button, wide && !sidebar ? tab.Title : null);
+                label.FontSize = sidebar ? 15 : 12;
+                label.VerticalAlignment = sidebar ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+                button.HorizontalContentAlignment = sidebar ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+                button.Padding = new Thickness(sidebar ? 16 : 0, 0);
+            }
+
+            UpdateTabButton(tab);
         }
 
-        if (_wideControls is not null)
+        ShowSidebar(wide, sidebar, room);
+        if (_wideControls is not null && _mini is not null)
         {
+            if (wide) (_mini.Parent as Grid)?.Children.Remove(_mini);
+            _wideControls.HoldTrack(wide);
+            if (!wide && _wideControls.Parent is Grid bar && !bar.Children.Contains(_mini)) bar.Children.Insert(0, _mini);
             _wideControls.IsVisible = wide;
-            if (_wideControls.Parent is Grid bar)
-            {
-                bar.ColumnDefinitions = new(wide ? "2*,3*" : "*,Auto");
-            }
+        }
+
+        if (!wide)
+        {
+            _queueColumn.TryCloseTop();
         }
 
         if (_mini is not null)
@@ -587,6 +640,80 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             UpdateCovered();
         }
+    }
+
+    private void ShowSidebar(bool shown, bool names, bool room)
+    {
+        if (!shown)
+        {
+            _side.Children.Clear();
+            _sideToggle = null;
+            _sidePlaylists = null;
+            _tabBar.Child = _tabButtons;
+            return;
+        }
+
+        if (_tabBar.Child != _side || _side.Children.Count == 0) FillSide();
+        _sidePlaylists?.ShowNames(names);
+        if (_sideToggle is null) return;
+        var label = names ? Strings.Sidebar_Collapse : Strings.Sidebar_Expand;
+        _sideToggle.IsVisible = room;
+        _sideToggle.HorizontalAlignment = names ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+        ((PmIcon)_sideToggle.Content!).Text = names ? Icons.LeftPanelClose : Icons.LeftPanelOpen;
+        AutomationProperties.SetName(_sideToggle, label);
+        ToolTip.SetTip(_sideToggle, label);
+    }
+
+    private void FillSide()
+    {
+        _tabBar.Child = _side;
+        _sideToggle = Ui.IconButton(Icons.LeftPanelClose, Strings.Sidebar_Collapse, () =>
+        {
+            _narrowSide = !_narrowSide;
+            Ui.Service<IAppSettings>()?.Set(NarrowSideKey, _narrowSide ? "1" : "0");
+            ArrangeTabs();
+        });
+        _sideToggle.Name = "SidebarToggle";
+        _sideToggle.Width = _sideToggle.Height = _sideToggle.MinWidth = _sideToggle.MinHeight = 36;
+        _sideToggle.Margin = new Thickness(8, 8, 8, 0);
+        DockPanel.SetDock(_sideToggle, Dock.Top);
+        _side.Children.Add(_sideToggle);
+        DockPanel.SetDock(_tabButtons, Dock.Top);
+        _side.Children.Add(_tabButtons);
+        if (Ui.Service<Library.LibraryActions>() is { } library)
+            _side.Children.Add(_sidePlaylists = new Library.SidebarPlaylists(library));
+        else
+            _side.LastChildFill = false;
+    }
+
+    // The queue of a wide window is a column of the page: the list goes on being used beside it.
+    private void ToggleQueue()
+    {
+        if (_queueColumn.IsOpen)
+        {
+            _queueColumn.TryCloseTop();
+            return;
+        }
+
+        if (_model?.NowPlaying is not { } nowPlaying) return;
+        var list = new QueueSheetView(nowPlaying.Queue);
+        list.RowMenuRequested += (row, source) => ShowQueueRowMenu(nowPlaying, row, source);
+        _queueColumn.IsVisible = true;
+        _queueColumn.Show(PlayerSheets.Queue(nowPlaying.Queue, _queueColumn, list, _sheets));
+        _wideControls?.ShowQueueOpen(true);
+    }
+
+    // The words belong to the full player: the bar opens both at once.
+    private void OpenLyricsFromBar()
+    {
+        if (_model is not { } model) return;
+        if (!model.IsNowPlayingOpen)
+        {
+            model.OpenNowPlaying();
+            PlayerSheet?.Finish();
+        }
+
+        OnLyricsRequested();
     }
 
     private void BuildTabBar(ShellViewModel model)
@@ -648,6 +775,8 @@ public sealed class ShellView : UserControl, IShellSurface
         icon.Role(TextBlock.ForegroundProperty, color);
         label.Role(TextBlock.ForegroundProperty, color);
         label.FontWeight = tab.IsSelected ? FontWeight.SemiBold : FontWeight.Normal;
+        if (_wide && tab.IsSelected) button.Role(BackgroundProperty, "Surface2");
+        else button.ClearValue(BackgroundProperty);
     }
 
     // A static dot at the corner of the icon: something behind the tab waits for the owner.
@@ -712,7 +841,8 @@ public sealed class ShellView : UserControl, IShellSurface
             nowPlaying.LayerRequested += ShowLayer;
             nowPlaying.PropertyChanged += OnNowPlayingChanged;
             nowPlaying.LyricsReplaced += ShowLyrics;
-            _nowPlaying!.LyricsRequested += OnLyricsRequested;
+            _nowPlaying!.LyricsRequested += OpenLyricsFromBar;
+            _nowPlaying.WideChanged += RehostLyrics;
         }
 
         if (model.ImportStatus?.Sheet is { } importSheet)
@@ -805,7 +935,8 @@ public sealed class ShellView : UserControl, IShellSurface
             nowPlaying.LyricsReplaced -= ShowLyrics;
             if (_nowPlaying is not null)
             {
-                _nowPlaying.LyricsRequested -= OnLyricsRequested;
+                _nowPlaying.LyricsRequested -= OpenLyricsFromBar;
+                _nowPlaying.WideChanged -= RehostLyrics;
             }
         }
 
@@ -1047,12 +1178,15 @@ public sealed class ShellView : UserControl, IShellSurface
     {
         if (_model is not { } model) return;
         var open = model.IsNowPlayingOpen;
+        // Lyrics of the visit before may still be leaving with the player.
+        if (open) _finishLyrics?.Invoke();
         LastNowPlayingTransition = !Ui.Animations ? TransitionKind.ReducedFade :
             open ? TransitionKind.SheetOpen : TransitionKind.SheetClose;
         if (!open)
         {
             model.NowPlaying?.CloseLyrics();
-            _finishLyrics?.Invoke();
+            // Beside the cover the lyrics leave with the player: without them its parts would jump while it slides away.
+            if (model.NowPlaying?.LyricsBeside != true) _finishLyrics?.Invoke();
         }
         PlayerSheet?.Settle();
         ApplySystemBars();
@@ -1112,7 +1246,7 @@ public sealed class ShellView : UserControl, IShellSurface
         var whole = model.AccessGate.Mode == AccessGateMode.FirstRun;
         Grid.SetRowSpan(_gate, whole ? 3 : 1);
         Grid.SetColumn(_gate, _wide && !whole ? 1 : 0);
-        Grid.SetColumnSpan(_gate, _wide && !whole ? 1 : 2);
+        Grid.SetColumnSpan(_gate, _wide && !whole ? 1 : 3);
         PadGate(_insets.SafeArea);
         _nowPlayingLayer.IsVisible = (model.IsNowPlayingOpen || moving) && !covered;
         _coverLayer.IsVisible = !covered;
@@ -1386,6 +1520,13 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
+        // Beside the cover the button shows the lyrics and hides them again.
+        if (nowPlaying is { IsLyricsOpen: true, LyricsBeside: true })
+        {
+            nowPlaying.CloseLyrics();
+            return;
+        }
+
         try
         {
             var lyrics = await nowPlaying.OpenLyricsAsync(Clock, Ui.Service<IShareText>());
@@ -1423,6 +1564,15 @@ public sealed class ShellView : UserControl, IShellSurface
     {
         _finishLyrics?.Invoke();
         if (_nowPlaying is not { } player || _lyrics is not { } lyrics) return;
+        if (_model?.NowPlaying?.LyricsBeside == true)
+        {
+            if (opening) return;
+            _finishLyrics = Leave;
+            if (_model.IsNowPlayingOpen) Leave();
+            else _lyricsCover = DispatcherTimer.RunOnce(Leave, MotionTimes.Long);
+            return;
+        }
+
         PlayerSheet?.Finish();
         player.IsVisible = true;
         _lyricsLayer.IsHitTestVisible = opening;
@@ -1450,10 +1600,41 @@ public sealed class ShellView : UserControl, IShellSurface
             MotionTimes.RestoreOpacity(_lyricsLayer);
             player.IsVisible = !opening;
             if (opening) return;
-            _lyricsLayer.IsVisible = false;
-            if (_lyricsLayer.Children.FirstOrDefault() is ThemeVariantScope scope) scope.Child = null;
+            HideLyricsPage();
+        }
+
+        void Leave()
+        {
+            _lyricsCover?.Dispose();
+            _lyricsCover = null;
+            _finishLyrics = null;
+            player.ShowLyrics(null);
             _lyrics = null;
         }
+    }
+
+    private void HideLyricsPage()
+    {
+        _lyricsLayer.IsVisible = false;
+        if (_lyricsLayer.Children.FirstOrDefault() is ThemeVariantScope scope) scope.Child = null;
+        _lyrics = null;
+    }
+
+    // The window was made wide or narrow while the lyrics are open: they move into the player, or over it.
+    private void RehostLyrics() => Dispatcher.UIThread.Post(MoveLyrics);
+
+    // The size of the window is settled only after the layout that changed the player.
+    private void MoveLyrics()
+    {
+        if (_lyrics is null || _model?.NowPlaying?.LyricsBeside == NowPlayingView.IsWide(Bounds.Size)) return;
+        if (_model?.NowPlaying is not { IsLyricsOpen: true, Lyrics: { } lyrics }) return;
+        _finishLyrics?.Invoke();
+        _nowPlaying!.ShowLyrics(null);
+        HideLyricsPage();
+        _nowPlaying.IsVisible = true;
+        ShowLyrics(lyrics);
+        TransitionLyrics(true);
+        _finishLyrics?.Invoke();
     }
 
     private void ShowLyrics(LyricsViewModel lyrics)
@@ -1464,6 +1645,14 @@ public sealed class ShellView : UserControl, IShellSurface
         }
 
         _finishLyrics?.Invoke();
+        nowPlaying.LyricsBeside = _nowPlaying is not null && NowPlayingView.IsWide(Bounds.Size);
+        if (nowPlaying.LyricsBeside)
+        {
+            _lyrics = new LyricsView(lyrics, nowPlaying.CloseLyrics, beside: true) { Sheets = _sheets, Snackbars = _model?.Snackbars };
+            _nowPlaying!.ShowLyrics(_lyrics);
+            return;
+        }
+
         _lyrics = new LyricsView(lyrics, nowPlaying.CloseLyrics) { Sheets = _sheets, Snackbars = _model?.Snackbars };
         _lyrics.SetInsets(_insets.SafeArea);
         scope.Child = _lyrics;

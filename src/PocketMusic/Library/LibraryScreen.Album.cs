@@ -67,16 +67,16 @@ public sealed partial class LibraryScreen
         var header = new LibraryHeader(this, info, Picture(info, 220, 12), "", state.Saved, heart,
             () => actions.Run(() => actions.ExecuteAsync(LibraryAction.Artist, info, model)));
         foreach (var source in sources)
-            header.Children.Add(Ui.Text(AccountTransferTexts.SavedIn(source), "Subhead"));
+            header.Details.Children.Add(Ui.Text(AccountTransferTexts.SavedIn(source), "Subhead"));
         if (download is not null)
-            header.Children.Add(Ui.Button(Loc.Format(Strings.Library_DownloadMissing, TextFormat.Number(state.Missing)), download));
+            header.Details.Children.Add(Ui.Button(Loc.Format(Strings.Library_DownloadMissing, TextFormat.Number(state.Missing)), download));
         if (state.Partial && Ui.Service<NetworkTracks.SongAlbumFlow>() is { } whole)
-            header.Children.Add(WholeAlbumButton(info.Id, whole));
+            header.Details.Children.Add(WholeAlbumButton(info.Id, whole));
         if (state.BetterCopy is { } quality)
         {
             var better = Settings.SettingsLayout.Button(AlbumQualityTexts.AlbumButton(quality), () => Ui.Service<IAlbumFileActions>()?.FindBetterCopy(info.Id));
             better.Name = "AlbumBetterCopy";
-            header.Children.Add(better);
+            header.Details.Children.Add(better);
         }
 
         ApplyHeaderColor(header, state.Color);

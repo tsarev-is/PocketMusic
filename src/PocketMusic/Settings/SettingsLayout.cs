@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
+using PocketMusic.DesignSystem;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Player;
 using PocketMusic.Resources;
@@ -115,14 +116,14 @@ internal static class SettingsLayout
     {
         var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 12 };
         list.Children.AddRange(children);
-        return PageWithList(title, new ScrollViewer { Content = list });
+        return PageWithList(title, new ScrollViewer { Content = WideLayout.Limit(list) });
     }
 
     internal static Control Page(string title, params Control[] children)
     {
         var list = new StackPanel { Margin = new Thickness(16, 8, 16, 24), Spacing = 16 };
         list.Children.AddRange(children);
-        return PageWithList(title, new ScrollViewer { Content = list });
+        return PageWithList(title, new ScrollViewer { Content = WideLayout.Limit(list) });
     }
 
     internal static Control PageWithList(string title, ScrollViewer scroller, bool statusAtBottom = false) =>

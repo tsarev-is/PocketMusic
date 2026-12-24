@@ -118,7 +118,7 @@ internal static class AlbumQualityControls
             body.Children.Add(option);
         }
 
-        host.Show(new BottomSheet(SettingsLayout.Heading(heading), body), row.FocusTarget);
+        host.Show(new BottomSheet(SettingsLayout.Heading(heading), body) { Kind = SheetKind.Menu }, row.FocusTarget);
     }
 
     /// <summary>

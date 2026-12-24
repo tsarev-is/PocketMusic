@@ -381,4 +381,29 @@ public static class Icons
     /// Material symbol wifi (U+E63E).
     /// </summary>
     public const string Wifi = "\ue63e";
+
+    /// <summary>
+    /// Material symbol volume_off (U+E04F).
+    /// </summary>
+    public const string VolumeOff = "\ue04f";
+
+    /// <summary>
+    /// Material symbol open_in_full (U+F1CE).
+    /// </summary>
+    public const string OpenInFull = "\uf1ce";
+
+    /// <summary>
+    /// Material symbol chevron_left (U+E5CB).
+    /// </summary>
+    public const string ChevronLeft = "\ue5cb";
+
+    /// <summary>
+    /// Material symbol left_panel_close (U+F717).
+    /// </summary>
+    public const string LeftPanelClose = "\uf717";
+
+    /// <summary>
+    /// Material symbol left_panel_open (U+F716).
+    /// </summary>
+    public const string LeftPanelOpen = "\uf716";
 }

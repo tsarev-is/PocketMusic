@@ -597,6 +597,16 @@ public sealed partial class NowPlayingViewModel : ObservableObject, ITrackDetail
     }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the lyrics stand beside the cover as a part of the player, not on a page over it.
+    /// </summary>
+    internal bool LyricsBeside { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether «назад» belongs to the lyrics: they are a page of their own, or lines of them are selected.
+    /// </summary>
+    internal bool LyricsTakeBack => IsLyricsOpen && (!LyricsBeside || Lyrics?.IsSelecting == true);
+
+    /// <summary>
     /// Raised when the open lyrics page moved on to the lyrics of the next track.
     /// </summary>
     public event Action<LyricsViewModel>? LyricsReplaced;
