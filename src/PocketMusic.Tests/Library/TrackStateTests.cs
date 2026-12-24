@@ -414,21 +414,26 @@ public sealed class TrackStateTests
     }
 
     [Test]
-    public async Task PathReusedByAnotherFile_NewFileIsLeftInPlace()
+    public async Task PathReusedByAnotherFile_NewFileIsLeftInPlaceAndBecomesATrackOfItsOwn()
     {
         var (ids, paths) = await ScanAlbumAsync("Album", 1);
         await _library.Commands.TrashTracksAsync(ids);
         File.Delete(paths[0]);
-        AudioFiles.Copy("plain.flac", paths[0]);
+        AudioFiles.Tagged(paths[0], title: "Quite another", artist: "Band", album: "Other", comment: "another file");
 
+        var early = await _library.Commands.PurgeNowAsync(ids);
+        // What a scan reads there: another name and another length.
+        await _library.IndexAsync(paths[0], new TagSnapshot { Title = "Quite another", Artists = ["Band"], Album = "Other", DurationMs = 250_000 });
         var result = await _library.Commands.PurgeNowAsync(ids);
 
         Assert.Multiple(async () =>
         {
+            Assert.That(early.DeletedTracks, Is.Zero, "Only a scan tells whether it is the same song.");
             Assert.That(result.DeletedTracks, Is.EqualTo(1));
             Assert.That(result.DeletedFiles, Is.Zero);
             Assert.That(File.Exists(paths[0]), Is.True, "Another file took the path; it is not the trashed track's audio.");
             Assert.That((await _library.Queries.GetTrackAsync(ids[0]))!.State, Is.EqualTo("deleted"));
+            Assert.That((await _library.Queries.GetVisibleTracksAsync()).Select(t => t.Title), Is.EqualTo(new[] { "Quite another" }));
         });
     }
 
@@ -657,5 +662,240 @@ public sealed class TrackStateTests
         await _library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c, "DROP TRIGGER refuse"));
         await _library.Commands.PurgeNowAsync(ids);
         Assert.That((await _library.Queries.GetTrackAsync(ids[0]))!.State, Is.EqualTo("deleted"), "The next purge finds the file gone and settles the track.");
+    }
+
+    [Test]
+    public async Task TrashedTrack_WhoseFileWasChangedOutside_ComesBackAndKeepsTheFile()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Commands.TrashTracksAsync(ids);
+        AudioFiles.Tagged(paths[0], title: "Song 1", artist: "Artist", album: "Album", trackNo: 1, comment: "corrected elsewhere");
+        File.SetLastWriteTimeUtc(paths[0], DateTime.UtcNow.AddMinutes(1));
+
+        _library.Time.Advance(TimeSpan.FromDays(1));
+        await _library.ScanAsync();
+        await _library.Commands.EmptyTrashAsync();
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(File.Exists(paths[0]), Is.True, "These are not the bytes that were sent to the trash.");
+            Assert.That((await _library.Queries.GetTrackAsync(ids[0]))!.Status, Is.EqualTo("visible"));
+            Assert.That(_library.Changes.Select(c => c.Kind), Does.Contain(LibraryChangeKind.Restored));
+        });
+    }
+
+    [Test]
+    public async Task TrashedTrack_WhoseFileWasFoundInAnotherFolder_ComesBackAndKeepsTheFile()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Commands.TrashTracksAsync(ids);
+        var elsewhere = _library.Lib("Kept", "song.mp3");
+        Directory.CreateDirectory(Path.GetDirectoryName(elsewhere)!);
+        File.Move(paths[0], elsewhere);
+
+        _library.Time.Advance(TimeSpan.FromDays(1));
+        await _library.ScanAsync();
+        await _library.Commands.EmptyTrashAsync();
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(File.Exists(elsewhere), Is.True);
+            Assert.That((await _library.Queries.GetTrackAsync(ids[0]))!.Status, Is.EqualTo("visible"));
+        });
+    }
+
+    [Test]
+    public async Task EntryOfAnEarlierVersion_WhoseFileWasReadAfterItWentToTheTrash_ComesBackInsteadOfBeingDeleted()
+    {
+        // An earlier version took the changed file into the trashed track without a word: the row fits the file on the disk.
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c,
+            "UPDATE track SET state = 'trashed', trashed_at = (SELECT min(tags_read_at) - 1000 FROM file)"));
+
+        var result = await _library.Commands.EmptyTrashAsync();
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(File.Exists(paths[0]), Is.True);
+            Assert.That(result.DeletedTracks, Is.Zero);
+            Assert.That(result.ReturnedTracks, Is.EqualTo(1));
+            Assert.That((await _library.Queries.GetTrackAsync(ids[0]))!.Status, Is.EqualTo("visible"));
+        });
+    }
+
+    [Test]
+    public async Task OtherBytesOfTheSameSizeAndTime_AreNotDeleted()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Commands.TrashTracksAsync(ids);
+        var time = File.GetLastWriteTimeUtc(paths[0]);
+        var bytes = File.ReadAllBytes(paths[0]);
+        bytes[^1] ^= 0xFF;
+        File.WriteAllBytes(paths[0], bytes);
+        File.SetLastWriteTimeUtc(paths[0], time);
+
+        await _library.Commands.EmptyTrashAsync();
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(File.Exists(paths[0]), Is.True);
+            Assert.That((await _library.Queries.GetTrackAsync(ids[0]))!.Status, Is.EqualTo("visible"));
+        });
+    }
+
+    [Test]
+    public async Task SameBytesWithAnotherTime_StayInTheTrashAndAreDeletedWithIt()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Commands.TrashTracksAsync(ids);
+        File.SetLastWriteTimeUtc(paths[0], DateTime.UtcNow.AddHours(1));
+
+        _library.Time.Advance(TimeSpan.FromDays(1));
+        await _library.ScanAsync();
+        var scanned = (await _library.Queries.GetTrackAsync(ids[0]))!.State;
+        var result = await _library.Commands.EmptyTrashAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(scanned, Is.EqualTo("trashed"));
+            Assert.That(result.DeletedTracks, Is.EqualTo(1));
+            Assert.That(File.Exists(paths[0]), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task FolderReplacedByALink_ItsFilesOutsideStay()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Commands.TrashTracksAsync(ids);
+        var folder = Path.GetDirectoryName(paths[0])!;
+        var outside = Path.Combine(_library.Root, "OtherDisk");
+        Directory.Move(folder, outside);
+        Directory.CreateSymbolicLink(folder, outside);
+
+        await _library.Commands.EmptyTrashAsync();
+
+        Assert.That(File.Exists(Path.Combine(outside, Path.GetFileName(paths[0]))), Is.True);
+    }
+
+    [Test]
+    public async Task RowOfAFileThatIsNowhere_DoesNotStopTheTrash()
+    {
+        var (ids, _) = await ScanAlbumAsync("Album", 2);
+        await _library.Commands.TrashTracksAsync(ids);
+        await _library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c,
+            "UPDATE file SET path = path || char(0) || 'detached:' || id, publish_state = 'missing' WHERE id = (SELECT min(id) FROM file)"));
+
+        var result = await _library.Commands.EmptyTrashAsync();
+
+        Assert.That(result.DeletedTracks, Is.EqualTo(2));
+    }
+
+    // Other bytes of the same length under the same time.
+    private static void Swap(string path)
+    {
+        var time = File.GetLastWriteTimeUtc(path);
+        var bytes = File.ReadAllBytes(path);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        File.SetLastWriteTimeUtc(path, time);
+    }
+
+    private TrashPurger Purger(DataSafety.FaultyFileSystem files) => new(_library.Writer, _library.Storage, _library.MediaIndex, _library.Events, _library.Time,
+        _library.Log.For<TrashPurger>(), files);
+
+    [Test]
+    public async Task FileReplacedWhileAnotherFileOfTheTrackIsDeleted_Stays()
+    {
+        AudioFiles.Tagged(_library.Lib("A", "song.mp3"), "Song", "Artist", "Album", trackNo: 1);
+        AudioFiles.Tagged(_library.Lib("B", "song.flac"), "Song", "Artist", "Album", trackNo: 1, basis: "plain.flac");
+        await _library.ScanAsync();
+        var paths = _library.Read(c => PocketMusic.Core.Library.Data.Sql.Query(c, "SELECT path FROM file", r => r.GetString(0)));
+        var track = _library.Count("SELECT DISTINCT track_id FROM track_file");
+        await _library.Commands.TrashTracksAsync([track]);
+        string? replaced = null;
+        var files = new DataSafety.FaultyFileSystem
+        {
+            BeforeDelete = path =>
+            {
+                if (replaced is not null) return;
+                replaced = paths.Single(other => other != path);
+                File.WriteAllText(replaced, "another file");
+            },
+        };
+
+        await Purger(files).PurgeNowAsync([track]);
+
+        Assert.That(paths, Has.Count.EqualTo(2));
+        Assert.That(File.Exists(replaced), Is.True);
+        Assert.That(File.ReadAllText(replaced!), Is.EqualTo("another file"));
+    }
+
+    [Test]
+    public async Task FileAnActiveTrackHasUnderAnotherSpelling_IsNotDeleted()
+    {
+        var trashed = AudioFiles.Tagged(_library.Lib("Кино", "ПЕСНЯ.mp3"), "One", "Кино", "Album", trackNo: 1);
+        AudioFiles.Tagged(_library.Lib("Кино", "Песня.mp3"), "Two", "Кино", "Album", trackNo: 2);
+        await _library.ScanAsync();
+        var track = (await _library.Queries.GetAllTracksAsync()).Single(t => t.PlayablePath == trashed).Id;
+        await _library.Commands.TrashTracksAsync([track]);
+
+        await _library.Commands.EmptyTrashAsync();
+
+        Assert.That(File.Exists(trashed), Is.True, "On the shared storage of a phone both names open one file.");
+    }
+
+    [Test]
+    public async Task TrackSentToTheTrashAgainDuringThePurge_KeepsItsNewDays()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 2);
+        await _library.Commands.TrashTracksAsync(ids);
+        _library.Time.Advance(TrashPurger.RetentionPeriod + TimeSpan.FromDays(1));
+        string? again = null;
+        var files = new DataSafety.FaultyFileSystem
+        {
+            HashHook = path =>
+            {
+                if (again is not null) return;
+                again = paths.Single(other => other != path);
+                var id = ids[paths.IndexOf(again)];
+                _library.Commands.RestoreTracksAsync([id]).GetAwaiter().GetResult();
+                _library.Commands.TrashTracksAsync([id]).GetAwaiter().GetResult();
+            },
+        };
+
+        var result = await Purger(files).PurgeExpiredAsync();
+
+        Assert.That(result.DeletedTracks, Is.EqualTo(1));
+        Assert.That(File.Exists(again), Is.True);
+    }
+
+    [Test]
+    public async Task FileWithoutAHash_ReplacedAfterItWentToTheTrash_IsNotDeletedAfterTheNextScan()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c, "UPDATE file SET sha256 = NULL"));
+        await _library.Commands.TrashTracksAsync(ids);
+        Swap(paths[0]);
+
+        await _library.ScanAsync();
+        await _library.Commands.EmptyTrashAsync();
+
+        Assert.That(File.Exists(paths[0]), Is.True);
+    }
+
+    [Test]
+    public async Task FileReadUnderAWrongFutureDate_ComesBackOnceOnly()
+    {
+        var (ids, paths) = await ScanAlbumAsync("Album", 1);
+        await _library.Writer.ExecuteAsync(c => PocketMusic.Core.Library.Data.Sql.Execute(c, "UPDATE file SET tags_read_at = tags_read_at + 100000000000"));
+        await _library.Commands.TrashTracksAsync(ids);
+        Assert.That((await _library.Commands.EmptyTrashAsync()).DeletedTracks, Is.Zero);
+
+        _library.Time.Advance(TimeSpan.FromMinutes(1));
+        await _library.Commands.TrashTracksAsync(ids);
+
+        Assert.That((await _library.Commands.EmptyTrashAsync()).DeletedTracks, Is.EqualTo(1));
+        Assert.That(File.Exists(paths[0]), Is.False);
     }
 }

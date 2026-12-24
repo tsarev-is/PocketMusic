@@ -97,7 +97,7 @@ public sealed partial class FileSwapService
             {
                 // The owner may delete a copy at any time. Time alone deletes an original only when the file that took its place was read and is
                 // whole: otherwise it may be the last copy with that sound.
-                var active = limit is not null && row.Displaced ? await InspectActiveAsync(row, token).ConfigureAwait(false) : null;
+                var active = limit is not null ? await InspectActiveAsync(row, token).ConfigureAwait(false) : null;
                 if (active is { Kept: true })
                 {
                     _log.LogInformation($"The original {row.Id} stays: the file that took its place is missing or is another one.");
@@ -146,6 +146,9 @@ public sealed partial class FileSwapService
         var sha = file is null ? null : file.Id == row.NewFile ? row.NewSha : c.Scalar<string>("""
             SELECT new_sha256 FROM file_swap WHERE track_id=@track AND new_file_id=@file AND state IN ('switched','retired','done') ORDER BY id DESC LIMIT 1
             """, ("@track", row.TrackId), ("@file", file.Id));
+        // A better copy may have got other tags since: it is whole when it is what the library knows. The original of a file that only got other
+        // tags is held to what the app wrote then.
+        if (!row.Displaced) sha = file?.Sha ?? sha;
         return (file, sha, false);
     }
 

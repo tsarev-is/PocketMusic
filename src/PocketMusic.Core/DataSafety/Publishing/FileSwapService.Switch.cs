@@ -243,7 +243,7 @@ public sealed partial class FileSwapService
             && c.Scalar<long>("SELECT EXISTS(SELECT 1 FROM file_swap WHERE target_path=@path AND undo_of IS NULL)", ("@path", oldPath)) != 0)
             stem = numbered.Groups[1].Value;
         var path = Path.Combine(folder, stem + extension);
-        for (var suffix = 2; Taken(c, path) || _files.FileExists(path); suffix++)
+        for (var suffix = 2; Taken(c, path) || _files.FileExists(path) || _files.FileExists(PublishJob.PartPathOf(path)); suffix++)
             path = Path.Combine(folder, FormattableString.Invariant($"{stem} ({suffix}){extension}"));
         return path;
     }

@@ -717,6 +717,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         var saved = point.Finished ? -1
             : point.SourceIndex >= 0 && point.SourceIndex < tracks.Count && tracks[point.SourceIndex].TrackId == point.TrackId ? point.SourceIndex
             : Enumerable.Range(0, tracks.Count).FirstOrDefault(i => tracks[i].TrackId == point.TrackId, -1);
+        var files = FilesOf(tracks);
         var from = saved >= 0 ? saved : point.Finished ? 0 : Math.Clamp(point.SourceIndex, 0, tracks.Count);
         foreach (var index in Enumerable.Range(from, tracks.Count - from).Concat(Enumerable.Range(0, from)))
         {
@@ -725,7 +726,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                 continue;
             }
 
-            if (HasFile(tracks[index]))
+            if (HasFile(files, tracks[index]))
             {
                 return (index, index == saved ? Math.Max(0, point.PositionMs) : 0);
             }
@@ -739,6 +740,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
     // Asks about the tracks the window of the player will hold, here on a worker: the ones that have gone are not in the queue then.
     private void LookAround(IReadOnlyList<CandidateTrack> tracks, int start, IReadOnlySet<long>? disliked, HashSet<int> gone)
     {
+        var files = FilesOf(tracks);
         Look(Enumerable.Range(0, start).Reverse(), PlaybackTuning.WindowBehind);
         Look(Enumerable.Range(start + 1, tracks.Count - start - 1), PlaybackTuning.WindowAhead);
 
@@ -747,7 +749,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             var missing = 0;
             foreach (var index in indices.Where(i => tracks[i].Path is not null && !gone.Contains(i) && disliked?.Contains(tracks[i].TrackId) != true))
             {
-                if (HasFile(tracks[index]))
+                if (HasFile(files, tracks[index]))
                 {
                     wanted--;
                 }
@@ -777,7 +779,7 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                 // A shelf read needs neither the reasons nor the external offers of the edition.
                 var head = await _database.ReadAsync(c => c.Query(
                     $"""
-                    SELECT g.generator, g.slot, {Sql.HomeCover}, p.path, g.subtitle
+                    SELECT g.generator, g.slot, {Sql.HomeCover}, p.path, g.subtitle, t.id
                     FROM generated_issue g JOIN generated_issue_item i ON i.issue_id = g.id
                     LEFT JOIN release_offer o ON o.id = i.offer_id
                     JOIN v_track_visible t ON t.id = coalesce(i.track_id, o.owned_track_id)
@@ -785,8 +787,9 @@ public sealed class ContinueService : IContinueProvider, IDisposable
                     JOIN file f ON f.id = p.file_id LEFT JOIN release r ON r.id = t.release_id
                     WHERE g.id = @id ORDER BY i.pos
                     """, r => (List: EditionCatalog.Find(r.GetString(0)), Slot: r.GetInt32(1),
-                        Art: r.GetInt64OrNull(2), Path: r.GetString(3), Subtitle: r.GetStringOrNull(4)), ("@id", point.ObjectId)), cancellationToken).ConfigureAwait(false);
-                var row = head.FirstOrDefault(r => HasFile(new(point.TrackId, r.Path)));
+                        Art: r.GetInt64OrNull(2), Path: r.GetString(3), Subtitle: r.GetStringOrNull(4), TrackId: r.GetInt64(5)), ("@id", point.ObjectId)), cancellationToken).ConfigureAwait(false);
+                var files = new PlayableFiles(_catalogue, head.Select(r => r.TrackId));
+                var row = head.FirstOrDefault(r => HasFile(files, new(r.TrackId, r.Path)));
                 if (row.List is null)
                     return null;
 
@@ -966,9 +969,10 @@ public sealed class ContinueService : IContinueProvider, IDisposable
             foreach (var chunk in (trackIds.Contains(saved) ? trackIds.Prepend(saved) : trackIds).Distinct().Chunk(500))
             {
                 var tracks = ReadStatus(connection, chunk).ToDictionary(t => t.Id);
+                var files = new PlayableFiles(_catalogue, chunk);
                 foreach (var id in chunk)
                 {
-                    if (tracks.TryGetValue(id, out var track) && HasFile(Candidate(id, track.Status, track.Path)))
+                    if (tracks.TryGetValue(id, out var track) && HasFile(files, Candidate(id, track.Status, track.Path)))
                     {
                         return id;
                     }
@@ -997,7 +1001,9 @@ public sealed class ContinueService : IContinueProvider, IDisposable
         new(id, status == "visible" && !string.IsNullOrEmpty(path) ? path : null);
 
     // On the phone each question is a request to the storage, some milliseconds long.
-    private bool HasFile(CandidateTrack track) => track.Path is { } path && _catalogue.CanReadFiles && _catalogue.FileExists(path);
+    private bool HasFile(PlayableFiles files, CandidateTrack track) => track.Path is { } path && _catalogue.CanReadFiles && files.Has(track.TrackId, path);
+
+    private PlayableFiles FilesOf(IReadOnlyList<CandidateTrack> tracks) => new(_catalogue, tracks.Select(track => track.TrackId));
 
     private void OnLibraryChanged(object? sender, LibraryChange e) => TriggerBackgroundRefresh();
 

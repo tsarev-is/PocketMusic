@@ -912,6 +912,80 @@ public sealed class FileSwapTests
         Assert.That(fixture.Files.ComputeSha256(ArchivedPath(fixture, track)), Is.EqualTo(track.OldHash));
     }
 
+    [Test]
+    public async Task ThePreviousCopyOutlivesItsDaysWhileTheBetterOneIsMissing()
+    {
+        await using var fixture = await DataSafetyFixture.CreateAsync();
+        var swaps = fixture.Swaps();
+        var track = await PrepareAsync(fixture, swaps, "Last copy");
+        await swaps.ReplaceAsync(new(FileSwapKind.Manual, [track.Candidate]));
+        var archived = ArchivedPath(fixture, track);
+        File.Delete(Primary(fixture, track).Path);
+
+        fixture.Library.Time.Advance(TimeSpan.FromDays(31));
+        await Purger(fixture, swaps).PurgeExpiredAsync();
+
+        Assert.That(File.Exists(archived), Is.True);
+        Assert.That(fixture.Files.ComputeSha256(archived), Is.EqualTo(track.OldHash));
+    }
+
+    [Test]
+    public async Task TheArchivedCopyGoesAfterAnUndoOnlyWhenTheRestoredFileIsWhole()
+    {
+        await using var fixture = await DataSafetyFixture.CreateAsync();
+        var track = await PrepareAsync(fixture, fixture.Swaps(), "Undone");
+        var result = await fixture.Swaps().ReplaceAsync(new(FileSwapKind.Manual, [track.Candidate]));
+        var archived = ArchivedPath(fixture, track);
+        Assert.ThrowsAsync<SimulatedCrash>(() => fixture.Swaps(new ThrowingCrashPoint("file-swap-retired")).UndoAsync(result.Id));
+        Assert.That(File.Exists(archived), Is.True);
+        var restored = Primary(fixture, track).Path;
+        Assert.That(restored, Is.Not.EqualTo(archived));
+        var bytes = await File.ReadAllBytesAsync(restored);
+        File.Delete(restored);
+
+        await fixture.Swaps().ReconcileAsync();
+        Assert.That(File.Exists(archived), Is.True, "It is the last copy.");
+
+        await File.WriteAllBytesAsync(restored, bytes);
+        await fixture.Swaps().ReconcileAsync();
+        Assert.That(File.Exists(archived), Is.False);
+        Assert.That(File.Exists(restored), Is.True);
+    }
+
+    [Test]
+    public async Task TheFormerFileReplacedWhileAScanHoldsTheRetirementUp_Stays()
+    {
+        await using var fixture = await DataSafetyFixture.CreateAsync();
+        var leases = new PlaybackFileLeases();
+        var swaps = fixture.Swaps(leases: leases);
+        var track = await PrepareAsync(fixture, swaps, "Retired");
+        leases.Update(track.OldPath);
+        await swaps.ReplaceAsync(new(FileSwapKind.Manual, [track.Candidate]));
+        Assert.That(File.Exists(track.OldPath), Is.True);
+        leases.Update("other.mp3");
+        var scan = new TaskCompletionSource();
+        var holding = fixture.Library.ScanGate.RunAsync(async () =>
+        {
+            await scan.Task;
+            return 0;
+        }, CancellationToken.None);
+        var trash = Path.Combine(fixture.Library.CollectionRoot, ".trash");
+
+        var retiring = Task.Run(() => swaps.ReconcileAsync());
+        for (var i = 0; i < 40 && !(Directory.Exists(trash) && Directory.EnumerateFiles(trash, "*.mp3", SearchOption.AllDirectories).Any()); i++) await Task.Delay(25);
+        await Task.Delay(100);
+        var time = File.GetLastWriteTimeUtc(track.OldPath);
+        var other = await File.ReadAllBytesAsync(track.OldPath);
+        other[^1] ^= 1;
+        await File.WriteAllBytesAsync(track.OldPath, other);
+        File.SetLastWriteTimeUtc(track.OldPath, time);
+        scan.SetResult();
+        await Task.WhenAll(holding, retiring);
+
+        Assert.That(File.Exists(track.OldPath), Is.True);
+        Assert.That(await File.ReadAllBytesAsync(track.OldPath), Is.EqualTo(other));
+    }
+
     private static Reconciler Reconciler(DataSafetyFixture fixture, FileSwapService swaps) =>
         new(fixture.Journal, fixture.Publisher, fixture.Files, fixture.Library.Storage, fixture.Library.Log.For<Reconciler>(), swaps: swaps);
 

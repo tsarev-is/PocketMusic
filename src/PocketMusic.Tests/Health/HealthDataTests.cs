@@ -368,6 +368,21 @@ public sealed class HealthDataTests
         scanner: _library.Scanner, files: files, directories: new AppDirectories(Path.Combine(_library.Root, "files"), Path.Combine(_library.Root, "no-backup")));
 
     [Test]
+    public async Task AGoodFileThatTookThePlaceOfABrokenOneIsNotThrownAwayForIt()
+    {
+        var path = AudioFiles.Copy("truncated.mp3", _library.Lib("Folder", "song.mp3"));
+        var stamp = new LocalFileSystem().GetStamp(path)!.Value;
+        await _library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO scan_skip (path, size, mtime, code) VALUES (@p, @s, @m, 'LIB-UNREADABLE')",
+            ("@p", path), ("@s", stamp.Size), ("@m", stamp.MtimeMs)));
+        File.Copy(AudioFiles.Fixture("plain.mp3"), path, overwrite: true);
+
+        var undo = await TrashOfFiles(new LocalFileSystem()).TrashFileAsync(path);
+
+        Assert.That(File.Exists(path), Is.True, "The list was read before the file was replaced.");
+        Assert.That(undo, Is.Null);
+    }
+
+    [Test]
     public async Task UndoOfTheTrashOfAFileKeepsAnotherFileThatTookItsName()
     {
         var path = AudioFiles.Copy("truncated.mp3", _library.Lib("Folder", "song.mp3"));

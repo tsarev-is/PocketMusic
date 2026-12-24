@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
@@ -158,6 +159,9 @@ public sealed class ImportService : IDisposable
     // Items whose step failed unexpectedly in this pass of the queue; the next pass tries them again.
     private readonly HashSet<long> _stuck = [];
 
+    // The files of the library this run has read whole, with what they were then.
+    private readonly ConcurrentDictionary<string, (FileStamp? Stamp, string Sha256)> _verified = new(StringComparer.Ordinal);
+
     // Batches with an archive that could not be told from a file: the rest of the batch may be one compilation with its tracks, so it
     // waits for the next pass as well.
     private readonly HashSet<long> _waitingBatches = [];
@@ -230,7 +234,7 @@ public sealed class ImportService : IDisposable
         _covers = covers;
         _storage = storage;
         _reconciliation = reconciliation;
-        _files = files;
+        _files = CollectionFileSystem.Of(files, storage);
         _directories = directories;
         _logger = logger;
         _storage.Changed += OnStorageChanged;
@@ -679,6 +683,7 @@ public sealed class ImportService : IDisposable
         _peers.Clear();
         _archiveChecked.Clear();
         await FinishBatchesAsync().ConfigureAwait(false);
+        _verified.Clear();
     }
 
     private async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
@@ -943,6 +948,11 @@ public sealed class ImportService : IDisposable
 
     private async Task ApplyResultAsync(ImportItem item, ImportBatch batch, PublishResult result)
     {
+        if (result is { Verified: { } verified, TargetPath: { } target })
+        {
+            _verified[target] = verified;
+        }
+
         var jobId = result.JobId == 0 ? (long?)null : result.JobId;
         switch (result.Outcome)
         {
@@ -1036,7 +1046,10 @@ public sealed class ImportService : IDisposable
         }
 
         var children = result.Entries
-            .Select(e => new NewImportItem(e.Name, item.SourceRef, e.Size, e.State, item.Id, e.Path, e.Kind, e.Reason))
+            .Select(e => new NewImportItem(e.Name, item.SourceRef, e.Size, e.State, item.Id, e.Path, e.Kind, e.Reason)
+            {
+                Sha256 = e is { Kind: ImportKind.Image, Path: { } picture } ? _files.ComputeSha256(picture) : null,
+            })
             .ToList();
         if (children.Count > 0)
         {
@@ -1209,22 +1222,36 @@ public sealed class ImportService : IDisposable
     private bool InInbox(string reference) => Path.IsPathFullyQualified(reference) &&
         CollectionPaths.IsInside(Path.GetFullPath(reference), CollectionPaths.Inbox(_storage.CollectionRoot));
 
-    private async Task CleanInboxAsync(IReadOnlyList<ImportItem> items)
+    private async Task CleanInboxAsync(long batchId, IReadOnlyList<ImportItem> items)
     {
         var kept = new List<ImportItem>();
+        var removed = new List<ImportItem>();
+        var published = await _store.PublishedHashesAsync(batchId).ConfigureAwait(false);
         foreach (var item in items.Where(i => i.ParentId is null && InInbox(i.SourceRef) &&
                      i.State is ImportItemState.Done or ImportItemState.AlreadyInLibrary))
         {
+            IReadOnlyList<ImportItem> taken = [item];
             if (item.Kind == ImportKind.Zip)
             {
-                var entries = items.Where(child => child.ParentId == item.Id).ToList();
-                if (!entries.Any(child => child.TrackId.HasValue) ||
-                    entries.Any(child => child.State is not (ImportItemState.Done or ImportItemState.AlreadyInLibrary))) continue;
+                taken = items.Where(child => child.ParentId == item.Id).ToList();
+                if (!taken.Any(child => child.TrackId.HasValue) ||
+                    taken.Any(child => child.State is not (ImportItemState.Done or ImportItemState.AlreadyInLibrary))) continue;
             }
             try
             {
-                if (item.Sha256 is not null && _files.FileExists(item.SourceRef) && _files.ComputeSha256(item.SourceRef) == item.Sha256)
+                if (item.Sha256 is null || _files.GetStamp(item.SourceRef) is not { } stamp || _files.ComputeSha256(item.SourceRef) != item.Sha256)
+                    continue;
+                if (!await AreKeptAsync(taken, published).ConfigureAwait(false))
+                {
+                    _logger.LogWarning($"The library does not hold everything of the original; it stays in Inbox: {item.SourceRef}");
+                    kept.Add(item);
+                }
+                else if (_files.GetStamp(item.SourceRef) == stamp)
+                {
+                    // Looked at once more: while the library was read, another file may have taken its name. That one is received as a new file.
                     _files.Delete(item.SourceRef);
+                    removed.Add(item);
+                }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -1234,7 +1261,39 @@ public sealed class ImportService : IDisposable
             }
         }
 
+        if (removed.Count > 0) await _store.ForgetInboxAsync(removed).ConfigureAwait(false);
         if (kept.Count > 0) await _store.MarkOriginalsKeptAsync(kept).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether the original of these items is not needed any more: the library holds the very bytes of each song outside the trash, on the disk now.
+    /// Files that wait for the owner's choice are in the private folders of the app. Of several pictures an album takes one as its cover: an archive
+    /// with others, such as scans, holds their only copy.
+    /// </summary>
+    private async Task<bool> AreKeptAsync(IReadOnlyList<ImportItem> items, Dictionary<long, string> published)
+    {
+        if (items.Where(item => item.Kind == ImportKind.Image).DistinctBy(item => (item.Size, item.Sha256)).Skip(1).Any())
+        {
+            return false;
+        }
+
+        var music = items.Where(item => item.Kind != ImportKind.Image && item.Reason != ImportReasons.HeldForReplacement).ToList();
+        return music.Count == 0 || await AreInLibraryAsync(music, published).ConfigureAwait(false);
+    }
+
+    private bool IsWhole(string path, string sha256)
+    {
+        try
+        {
+            // What this very import read after it was written is not read again while it looks the same.
+            return CollectionPaths.IsInside(path, _storage.LibraryRoot) && !CollectionFileSystem.IsBehindLink(path, _storage.LibraryRoot)
+                && _files.GetStamp(path) is { } stamp
+                && (_verified.TryGetValue(path, out var read) && read == (stamp, sha256) || _files.ComputeSha256(path) == sha256);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -1256,7 +1315,8 @@ public sealed class ImportService : IDisposable
                 try
                 {
                     if (item.Sha256 is not null && await AreInLibraryAsync(taken, published).ConfigureAwait(false)
-                        && _files.FileExists(item.SourceRef) && _files.ComputeSha256(item.SourceRef) == item.Sha256)
+                        && _files.GetStamp(item.SourceRef) is { } stamp && _files.ComputeSha256(item.SourceRef) == item.Sha256
+                        && _files.GetStamp(item.SourceRef) == stamp)
                     {
                         _files.Delete(item.SourceRef);
                         removed.Add(item);
@@ -1269,7 +1329,11 @@ public sealed class ImportService : IDisposable
             }
         }
 
-        if (removed.Count > 0) await _store.MarkOriginalsRemovedAsync(removed).ConfigureAwait(false);
+        if (removed.Count > 0)
+        {
+            await _store.MarkOriginalsRemovedAsync(removed).ConfigureAwait(false);
+            await _store.ForgetInboxAsync(removed).ConfigureAwait(false);
+        }
     }
 
     private async Task<bool> AreInLibraryAsync(IReadOnlyList<ImportItem> items, Dictionary<long, string> published)
@@ -1277,7 +1341,7 @@ public sealed class ImportService : IDisposable
         foreach (var item in items)
         {
             if (!published.TryGetValue(item.Id, out var hash) || !(await _store.LibraryCopiesAsync(hash).ConfigureAwait(false))
-                .Any(path => _files.FileExists(path) && _files.ComputeSha256(path) == hash))
+                .Any(path => IsWhole(path, hash)))
             {
                 return false;
             }
@@ -1294,15 +1358,15 @@ public sealed class ImportService : IDisposable
         if (completed.Count == 0) return true;
 
         var hashes = await _store.PublishedHashesAsync(batchId).ConfigureAwait(false);
-        var originals = new List<ImportItem>();
+        var originals = new List<(ImportItem Item, FileStamp Stamp)>();
         var kept = new List<ImportItem>();
         foreach (var item in completed.Where(i => i.Reason != ImportReasons.SourceNotRemoved))
         {
             try
             {
-                if (!_files.FileExists(item.SourceRef)) continue;
-                if (hashes.TryGetValue(item.Id, out var hash) && _files.ComputeSha256(item.SourceRef) == hash)
-                    originals.Add(item);
+                if (_files.GetStamp(item.SourceRef) is not { } stamp) continue;
+                if (hashes.TryGetValue(item.Id, out var hash) && _files.ComputeSha256(item.SourceRef) == hash && await AreKeptAsync([item], hashes).ConfigureAwait(false))
+                    originals.Add((item, stamp));
                 else
                     kept.Add(item);
             }
@@ -1311,12 +1375,28 @@ public sealed class ImportService : IDisposable
                 kept.Add(item);
             }
         }
+
+        // All of them were read by now, and the system asks the owner next: the last look is here.
+        var same = originals.Where(original => IsUnchanged(original.Item.SourceRef, original.Stamp)).Select(original => original.Item).ToList();
+        kept.AddRange(originals.Select(original => original.Item).Except(same));
         if (kept.Count > 0) await _store.MarkOriginalsKeptAsync(kept).ConfigureAwait(false);
-        if (originals.Count == 0) return true;
-        var answer = await _phone!.DeleteAsync(originals.Select(i => i.SourceRef).ToList()).ConfigureAwait(false);
+        if (same.Count == 0) return true;
+        var answer = await _phone!.DeleteAsync(same.Select(i => i.SourceRef).ToList()).ConfigureAwait(false);
         if (answer is null) return false;
-        if (answer.Count > 0) await _store.MarkOriginalsKeptAsync(originals.Where(i => answer.Contains(i.SourceRef))).ConfigureAwait(false);
+        if (answer.Count > 0) await _store.MarkOriginalsKeptAsync(same.Where(i => answer.Contains(i.SourceRef))).ConfigureAwait(false);
         return true;
+    }
+
+    private bool IsUnchanged(string path, FileStamp stamp)
+    {
+        try
+        {
+            return _files.GetStamp(path) == stamp;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private async Task FinishBatchesAsync()
@@ -1348,7 +1428,7 @@ public sealed class ImportService : IDisposable
             var items = await _store.GetItemsAsync(batch.Id).ConfigureAwait(false);
             if (batch.Origin == ImportOrigin.Picker)
             {
-                await CleanInboxAsync(items).ConfigureAwait(false);
+                await CleanInboxAsync(batch.Id, items).ConfigureAwait(false);
                 // An original that stays is written with its file.
                 items = await _store.GetItemsAsync(batch.Id).ConfigureAwait(false);
             }

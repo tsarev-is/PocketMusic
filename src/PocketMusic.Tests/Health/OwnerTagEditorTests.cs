@@ -909,4 +909,81 @@ public sealed class OwnerTagEditorTests
         "SELECT coalesce(t.title_override, r.title) FROM track t JOIN recording r ON r.id = t.recording_id WHERE t.id = @t", ("@t", trackId)));
 
     private static string Sha(string path) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+
+    [Test]
+    public async Task AFileInTheOwnersOwnFoldersStaysWhereItIsAndOneInItsPlaceByTheTemplateMoves()
+    {
+        AudioFiles.Tagged(_rig.Library.Lib("Разное", "track1.mp3"), "First", "Old Artist", "Album", trackNo: 1, year: 2001);
+        AudioFiles.Tagged(_rig.Library.Lib("Old Artist", "2001 - Album", "02 - Second.mp3"), "Second", "Old Artist", "Album", trackNo: 2, year: 2001);
+        await _rig.Library.ScanAsync();
+        var tracks = _rig.Library.Read(c => c.Query("SELECT tf.track_id, f.id FROM track_file tf JOIN file f ON f.id = tf.file_id ORDER BY f.path = @p DESC",
+            r => (Track: r.GetInt64(0), File: r.GetInt64(1)), ("@p", _rig.Library.Lib("Разное", "track1.mp3"))));
+        var editor = Editor();
+
+        foreach (var (track, _) in tracks)
+        {
+            var form = (await editor.ReadAsync(track))!;
+            await editor.SaveTrackAsync(track, form.Tags with { Artist = "New Artist", AlbumArtist = "New Artist" }, form.Tags);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PathOf(tracks[0].File), Is.EqualTo(_rig.Library.Lib("Разное", "track1.mp3")), "the owner put it there");
+            Assert.That(_rig.TagsOf(PathOf(tracks[0].File)).Artists, Is.EqualTo(new[] { "New Artist" }));
+            Assert.That(PathOf(tracks[1].File), Is.EqualTo(_rig.Library.Lib("New Artist", "2001 - Album", "02 - Second.mp3")));
+        });
+    }
+
+    [Test]
+    public async Task AFileTheOwnerTookOutOfThePlaceTheAppGaveItStaysWhereItIsNow()
+    {
+        var data = DataSafetyFixture.Over(_rig.Library);
+        var published = await data.Publisher.PublishAsync(data.Share(data.Stage("Song", "Old Artist", "Album", 1)));
+        var chosen = _rig.Library.Lib("Дорога", "любимая.mp3");
+        Directory.CreateDirectory(Path.GetDirectoryName(chosen)!);
+        File.Move(published.TargetPath!, chosen);
+        await _rig.Library.ScanAsync();
+        var editor = Editor();
+        var form = (await editor.ReadAsync(published.TrackId!.Value))!;
+
+        await editor.SaveTrackAsync(published.TrackId!.Value, form.Tags with { Title = "Better" }, form.Tags);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(chosen), Is.True);
+            Assert.That(_rig.TagsOf(chosen).Title, Is.EqualTo("Better"));
+        });
+    }
+
+    [Test]
+    public async Task AFileOfTheOwnersFolderStaysThereAfterTheSameSongWasDownloaded()
+    {
+        var path = AudioFiles.Tagged(_rig.Library.Lib("Мои записи", "song.mp3"), "Song", "Old Artist", "Album", trackNo: 1);
+        await _rig.Library.ScanAsync();
+        var track = _rig.Library.Count("SELECT id FROM track");
+        await _rig.Library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO provenance (file_id, source, fetched_at) SELECT id, 'download', 1 FROM file"));
+        var editor = Editor();
+        var form = (await editor.ReadAsync(track))!;
+
+        await editor.SaveTrackAsync(track, form.Tags with { Title = "Better" }, form.Tags);
+
+        Assert.That(File.Exists(path), Is.True);
+        Assert.That(_rig.TagsOf(path).Title, Is.EqualTo("Better"));
+    }
+
+    [Test]
+    public async Task ANewNameThatDiffersFromTheOwnOneOnlyInCaseKeepsTheFileWhereItIs()
+    {
+        AudioFiles.Tagged(_rig.Library.Lib("Artist", "Singles", "song.mp3"), "song", "Artist", comment: "first");
+        var second = AudioFiles.Tagged(_rig.Library.Lib("Artist", "Singles", "Song (2).mp3"), "Song (2)", "Artist", comment: "second");
+        await _rig.Library.ScanAsync();
+        var track = (await _rig.Library.Queries.GetAllTracksAsync()).Single(t => t.PlayablePath == second).Id;
+        var editor = Editor();
+        var form = (await editor.ReadAsync(track))!;
+
+        await editor.SaveTrackAsync(track, form.Tags with { Title = "song" }, form.Tags);
+
+        Assert.That(File.Exists(second), Is.True, "On the storage of a phone the new name would be the file itself.");
+        Assert.That(_rig.TagsOf(second).Title, Is.EqualTo("song"));
+    }
 }

@@ -195,6 +195,7 @@ public sealed class LibraryCommands : ILibraryCommands
     /// <inheritdoc />
     public async Task<LibraryUndo> ChangeVisibilityAsync(IReadOnlyList<long> trackIds, bool trash, long? albumToHide = null)
     {
+        if (trash) await _scanner.NameFilesAsync(trackIds).ConfigureAwait(false);
         var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var result = await _writer.ExecuteAsync(c =>
         {
@@ -301,9 +302,10 @@ public sealed class LibraryCommands : ILibraryCommands
     }
 
     /// <inheritdoc />
-    public Task TrashTracksAsync(IReadOnlyList<long> trackIds)
+    public async Task TrashTracksAsync(IReadOnlyList<long> trackIds)
     {
-        return UpdateTracksAsync(trackIds, "state = 'trashed', trashed_at = @now", "state = 'active'", LibraryChangeKind.Trashed);
+        await _scanner.NameFilesAsync(trackIds).ConfigureAwait(false);
+        await UpdateTracksAsync(trackIds, "state = 'trashed', trashed_at = @now", "state = 'active'", LibraryChangeKind.Trashed).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

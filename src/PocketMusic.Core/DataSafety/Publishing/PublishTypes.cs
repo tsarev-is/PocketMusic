@@ -197,6 +197,16 @@ public sealed record PublishJob(
     public TagHints? Hints { get; init; }
 
     internal long? EditionTrackId { get; init; }
+
+    /// <summary>
+    /// The tracks of the file that left the trash with this publication.
+    /// </summary>
+    internal IReadOnlyList<long> RestoredTracks { get; init; } = [];
+
+    /// <summary>
+    /// What the published file was when this run read it: the stamp and the SHA-256.
+    /// </summary>
+    internal (FileStamp? Stamp, string Sha256)? Verified { get; init; }
     internal string? AttachedArtworkHash { get; init; }
 
     /// <summary>
@@ -435,6 +445,11 @@ public sealed record PublishResult(
     /// Whether the track is in the library.
     /// </summary>
     public bool IsSuccess => Outcome is PublishOutcome.Published or PublishOutcome.Duplicate;
+
+    /// <summary>
+    /// What the file in the library was when the publication read it: the stamp and the SHA-256.
+    /// </summary>
+    internal (FileStamp? Stamp, string Sha256)? Verified { get; init; }
 }
 
 /// <summary>

@@ -170,7 +170,7 @@ public sealed partial class FileRewriter
         _playlists = playlists;
         _scanGate = scanGate ?? new CollectionScanGate();
         _writer = writer;
-        _files = files;
+        _files = CollectionFileSystem.Of(files, storage);
         _reader = reader;
         _tagWriter = tagWriter;
         _media = media;
@@ -1491,13 +1491,54 @@ public sealed partial class FileRewriter
         var root = CollectionPaths.Library(_storage.CollectionRoot);
         var oldRelative = LibraryLayout.GetRelativePath(LayoutFor(path, before));
         var newRelative = LibraryLayout.GetRelativePath(LayoutFor(path, after));
-        if (oldRelative == newRelative || !CollectionPaths.IsInLibrary(path, root, checkLinks: false))
+        if (oldRelative == newRelative || !CollectionPaths.IsInLibrary(path, root, checkLinks: false) || !IsWhereTheAppPutIt(fileId, path, Path.Combine(root, oldRelative)))
         {
             return path;
         }
 
         return FreePath(fileId, Path.Combine(root, newRelative), path);
     }
+
+    /// <summary>
+    /// Whether the folders of a file are the app's and not the owner's: only then the file follows the folder template.
+    /// </summary>
+    /// <param name="fileId">
+    /// The file.
+    /// </param>
+    /// <param name="path">
+    /// Its path.
+    /// </param>
+    /// <param name="template">
+    /// Its path by the tags it has now.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> when it lies by the template, a number after a taken name included, or where its publication left it. A file the app
+    /// brought without a record of the place counts too; one that a scan found somewhere else does not.
+    /// </returns>
+    private bool IsWhereTheAppPutIt(long fileId, string path, string template)
+    {
+        if (string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(template), StringComparison.OrdinalIgnoreCase))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            var wanted = Path.GetFileNameWithoutExtension(template);
+            if (name.StartsWith(wanted, StringComparison.OrdinalIgnoreCase) && NumberAfterName().IsMatch(name[wanted.Length..]))
+            {
+                return true;
+            }
+        }
+
+        return _writer.Database.Read(c => c.Scalar<long>(
+            """
+            SELECT CASE WHEN EXISTS (SELECT 1 FROM publish_job WHERE file_id = @f AND state = 'published' AND part_sha256 IS NOT NULL)
+                THEN EXISTS (SELECT 1 FROM publish_job WHERE file_id = @f AND state = 'published' AND part_sha256 IS NOT NULL AND target_path = @p)
+                ELSE EXISTS (SELECT 1 FROM provenance WHERE file_id = @f AND source <> 'local_scan')
+                    AND NOT EXISTS (SELECT 1 FROM provenance WHERE file_id = @f AND source = 'local_scan')
+                    AND NOT EXISTS (SELECT 1 FROM file_swap WHERE new_file_id = @f) END
+            """, ("@f", fileId), ("@p", path))) == 1;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^( \(\d+\))?$")]
+    private static partial System.Text.RegularExpressions.Regex NumberAfterName();
 
     /// <summary>
     /// The place of a moved file: existing folders keep the spelling the storage gives them, and a name that differs from the
@@ -1522,9 +1563,10 @@ public sealed partial class FileRewriter
         wanted = WithStorageCase(wanted, root);
         if (string.Equals(wanted, path, StringComparison.OrdinalIgnoreCase))
             return path;
-        return LibraryLayout.NextFreePath(wanted, candidate =>
+        var free = LibraryLayout.NextFreePath(wanted, candidate =>
             !string.Equals(candidate, path, StringComparison.OrdinalIgnoreCase)
                 && (_files.FileExists(candidate) || _writer.Database.Read(c => IsReserved(c, candidate, [fileId]))));
+        return string.Equals(free, path, StringComparison.OrdinalIgnoreCase) ? path : free;
     }
 
     private string WithStorageCase(string wanted, string root) =>

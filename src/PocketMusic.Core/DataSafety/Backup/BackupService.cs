@@ -194,7 +194,7 @@ public sealed class BackupService : IBackupService
         _statuses = statuses;
         _playlists = playlists;
         _catalog = catalog;
-        _files = files;
+        _files = CollectionFileSystem.Of(files, storage);
         _storage = storage;
         _directories = directories;
         _crash = crash;

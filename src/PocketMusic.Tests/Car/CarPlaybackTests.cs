@@ -476,6 +476,18 @@ public sealed class CarPlaybackTests
     }
 
     [Test]
+    public async Task TheOtherCopiesOfAListWhoseFilesAreGoneAreReadInOneGo()
+    {
+        await using var rig = await CarRig.CreateAsync();
+        var (gone, lost) = await rig.AlbumAsync("Пропавший", "Другие", 30);
+        rig.Files.Missing.UnionWith(lost);
+
+        Assert.That((await rig.TouchAsync($"play:album:{gone}")).Error, Is.Not.Null);
+
+        Assert.That(rig.Files.CopyReads, Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task AnotherKindAnswersForAnExcludedBestResult()
     {
         await using var rig = await CarRig.CreateAsync();

@@ -1,3 +1,5 @@
+using PocketMusic.Core.Library;
+
 namespace PocketMusic.Core.Platform;
 
 /// <summary>
@@ -34,6 +36,12 @@ public interface IStorageAccess
     /// Absolute path of <c>Music/PocketMusic</c>; the folder may not exist yet.
     /// </summary>
     string CollectionRoot { get; }
+
+    /// <summary>
+    /// Absolute path of the folder with the music files: <c>Library/</c> of the collection, unless the host keeps them in a
+    /// folder of the owner's choice.
+    /// </summary>
+    string LibraryRoot => CollectionPaths.Library(CollectionRoot);
 
     /// <summary>
     /// Opens the system screen where the owner grants access to the collection folder.

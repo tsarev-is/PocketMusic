@@ -130,6 +130,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
             list.Where(o => o.Kind == IndexOutcomeKind.Updated).Select(o => o.TrackId!.Value).Distinct().ToList(),
             LibraryChangeKind.Updated));
         events.Raise(new LibraryChange(list.SelectMany(o => o.Displaced).Distinct().ToList(), LibraryChangeKind.Missing));
+        events.Raise(new LibraryChange(list.SelectMany(o => o.Restored).Distinct().ToList(), LibraryChangeKind.Restored));
     }
 
     /// <summary>
@@ -137,7 +138,20 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// </summary>
     internal static IndexOutcome Index(SqliteConnection c, IndexRequest request, long now)
     {
-        var outcome = IndexFile(c, request, now, out var otherCopy);
+        var outcome = IndexFile(c, request, now, out var otherCopy, out var otherFile);
+        if (otherFile)
+        {
+            // Somebody changed the file of a track in the trash, or brought it to another place: these are not the bytes that were sent there, and
+            // emptying the trash must not take them. The song comes back with its marks, lists and listens, instead of becoming a second one.
+            outcome = outcome with
+            {
+                Restored = c.Query(
+                    """
+                    UPDATE track SET state = 'active', trashed_at = NULL
+                    WHERE state = 'trashed' AND id IN (SELECT track_id FROM track_file WHERE file_id = @f) RETURNING id
+                    """, r => r.GetInt64(0), ("@f", outcome.FileId)),
+            };
+        }
 
         // The lyrics of the tags are stored with the file, so the track has them the moment its import or rescan ends.
         if (request.Tags.LyricsRead)
@@ -148,9 +162,11 @@ public sealed class LibraryIndexer : ILibraryIndexer
         return outcome;
     }
 
-    private static IndexOutcome IndexFile(SqliteConnection c, IndexRequest request, long now, out bool otherCopy)
+    // otherFile: the bytes or the place are not those the library had for the file, and it was not the app that changed them.
+    private static IndexOutcome IndexFile(SqliteConnection c, IndexRequest request, long now, out bool otherCopy, out bool otherFile)
     {
         otherCopy = false;
+        otherFile = false;
         var facts = request.Facts;
         var tags = request.Tags;
         var descriptor = TrackDescriptor.From(facts.Path, tags);
@@ -228,6 +244,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
             || IsOtherBitrate(existing.Bitrate, tags.Bitrate);
         var sameContent = existing.Size == facts.Size && existing.Mtime == facts.MtimeMs;
         var newSha = request.Sha256 ?? (sameContent ? existing.Sha256 : null);
+        otherFile = !request.KeepTrack && (redirected || !sameContent && (request.Sha256 is null || request.Sha256 != existing.Sha256));
         // A tagless WebM scan cannot reconstruct the download's names, album identity or numbering.
         // Refresh the file and any artwork the scan actually found, keeping the catalogue hints.
         if (!request.KeepTrack && request.Provenance.Source == ProvenanceSource.LocalScan && facts.Container.Container == ContainerKind.WebM &&
@@ -238,13 +255,13 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 ORDER BY tf.is_primary DESC,t.id LIMIT 1
                 """, ("@id", existing.Id)) is > 0 and var downloadedTrack)
         {
-            c.Execute("""
+            c.Execute($"""
                 UPDATE file SET path=@path,size=@size,mtime=@mtime,sha256=@sha,container=@container,codec=@codec,
                     bitrate=@bitrate,sample_rate=@rate,bit_depth=@depth,channels=@channels,duration_ms=@duration,
                     rg_track_gain=coalesce(@tg,rg_track_gain),rg_track_peak=coalesce(@tp,rg_track_peak),
                     rg_album_gain=coalesce(@ag,rg_album_gain),rg_album_peak=coalesce(@ap,rg_album_peak),
                     artwork_id=coalesce(@art,artwork_id),folder_artwork_id=coalesce(@fart,folder_artwork_id),
-                    publish_state='published',missing_since=NULL,tags_read_at=@now WHERE id=@id
+                    publish_state='published',missing_since=NULL,tags_read_at={ReadAt(otherFile)} WHERE id=@id
                 """, [.. FileParameters(facts, tags, newSha, artworkId, folderArtworkId, digest, now), ("@id", existing.Id)]);
             if (artworkId is not null || folderArtworkId is not null)
             {
@@ -263,7 +280,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
                 bitrate = @bitrate, sample_rate = @rate, bit_depth = @depth, channels = @channels, duration_ms = @duration,
                 publish_state = 'published', missing_since = NULL, rg_track_gain = @tg, rg_track_peak = @tp,
                 rg_album_gain = @ag, rg_album_peak = @ap, artwork_id = @art, folder_artwork_id = @fart,
-                tag_digest = @digest, tags_read_at = @now, {TagFacts.SetColumns}
+                tag_digest = @digest, tags_read_at = {ReadAt(otherFile)}, {TagFacts.SetColumns}
             WHERE id = @id
             """,
             [.. FileParameters(facts, tags, newSha, artworkId, folderArtworkId, digest, now), .. tagFacts.Parameters(now), ("@id", existing.Id)]);
@@ -305,6 +322,12 @@ public sealed class LibraryIndexer : ILibraryIndexer
         RecomputeReleaseArtwork(c, link.ReleaseId);
         return new IndexOutcome(existing.Id, newTrackId, redirected ? IndexOutcomeKind.Redirected : newKind);
     }
+
+    // The file of a track in the trash that was read after the track went there is not deleted with it (TrashPurger): the time moves only for another file.
+    private static string ReadAt(bool otherFile) => otherFile ? "@now" : """
+        CASE WHEN EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = file.id AND t.state = 'trashed')
+            THEN tags_read_at ELSE @now END
+        """;
 
     // A file changed outside the app is the song of before with other tags or a better copy of it, unless everything says otherwise: the audio
     // is another one, and so is the recording by its identifier, or the name together with the length. In doubt the track keeps the file.

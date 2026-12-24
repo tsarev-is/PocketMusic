@@ -29,7 +29,7 @@ public sealed class PublishJournal : IPathReservations
     private readonly ConcurrentDictionary<string, byte> _reserved = new(StringComparer.Ordinal);
 
     // Paths a job is moving to while its row still names the old one.
-    private readonly ConcurrentDictionary<string, long> _moving = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, long> _moving = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Creates the journal over the library database.
@@ -176,15 +176,25 @@ public sealed class PublishJournal : IPathReservations
     /// The edition metadata for the additional track linked to the file.
     /// </param>
     /// <returns>
-    /// The published job; its staging and source are still to be cleaned.
+    /// The published job; its staging and source are still to be cleaned. <see langword="null"/> when the library has given up that file meanwhile.
     /// </returns>
-    public async Task<PublishJob> CreateDuplicateAsync(PublishRequest request, string sha256, long size, long? mtimeMs, long existingFileId, string existingPath,
+    /// <remarks>
+    /// When every track of the file is in the trash, they come back: the owner has just added the song again.
+    /// </remarks>
+    public async Task<PublishJob?> CreateDuplicateAsync(PublishRequest request, string sha256, long size, long? mtimeMs, long existingFileId, string existingPath,
         Library.Tags.TagSnapshot? editionTags = null)
     {
         await _writer.Ready.ConfigureAwait(false);
         var now = Now();
         return await _writer.ExecuteAsync(c =>
         {
+            // The emptying of the trash is a transaction of this writer too: either it was here first, or it finds the track in the library again.
+            if (c.Scalar<long>($"SELECT EXISTS (SELECT 1 FROM file f WHERE f.id = @f AND f.path = @p AND {Holds})",
+                ("@f", existingFileId), ("@p", existingPath), ("@s", sha256)) == 0)
+            {
+                return null;
+            }
+
             var id = c.Insert(
                 "INSERT INTO publish_job (kind, source_path, source_sha256, source_size, source_mtime, staging, remove_source_after_publish, target_path, state, " +
                 "media_scanned, file_id, provenance_source_id, provenance_url, created_at, updated_at) VALUES (@k, @sp, @sh, @sz, @mt, @st, @rm, @tp, 'published', 1, @fi, @ps, @pu, @now, @now)",
@@ -203,6 +213,7 @@ public sealed class PublishJournal : IPathReservations
                     ("@f", existingFileId), ("@sid", sourceId), ("@url", request.ProvenanceUrl), ("@now", now));
             }
 
+            var job = Load(c, id)!;
             if (editionTags is not null)
             {
                 var track = Library.Indexing.LibraryIndexer.AttachEditionCopy(c, existingFileId, existingPath, editionTags, now,
@@ -210,32 +221,47 @@ public sealed class PublishJournal : IPathReservations
                 var cover = request.Hints?.Cover;
                 var hash = AlbumCoverPublisher.AttachDownloadArtwork(c, track, cover, _files) ? cover?.Image.Sha256 : null;
                 c.Execute("UPDATE publish_job SET edition_track_id=@track WHERE id=@id", ("@track", track), ("@id", id));
-                return Load(c, id)! with { EditionTrackId = track, AttachedArtworkHash = hash };
+                job = Load(c, id)! with { EditionTrackId = track, AttachedArtworkHash = hash };
             }
-            return Load(c, id)!;
+
+            return job with
+            {
+                RestoredTracks = c.Query(
+                    """
+                    UPDATE track SET state = 'active', trashed_at = NULL
+                    WHERE state = 'trashed' AND id IN (SELECT track_id FROM track_file WHERE file_id = @f)
+                        AND NOT EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = @f AND t.state = 'active')
+                    RETURNING id
+                    """, r => r.GetInt64(0), ("@f", existingFileId)),
+            };
         }).ConfigureAwait(false);
     }
 
+    // A file of the library with the hash @s that a track, also one in the trash, still has.
+    internal const string Holds = """
+        f.sha256 = @s AND f.publish_state = 'published'
+            AND EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = f.id AND t.state <> 'deleted')
+        """;
+
     /// <summary>
-    /// Finds a published file with the given content.
+    /// Finds the published files with the given content.
     /// </summary>
     /// <param name="sha256">
     /// SHA-256 of the content.
     /// </param>
     /// <returns>
-    /// The file's ID and path, or <see langword="null"/> when no published file has this hash.
+    /// ID and path of each, the ones of tracks outside the trash first. Nothing here says that the files can be reached.
     /// </returns>
-    public async Task<(long FileId, string Path)?> FindPublishedFileAsync(string sha256)
+    public async Task<IReadOnlyList<(long FileId, string Path)>> FindPublishedFilesAsync(string sha256)
     {
         await _writer.Ready.ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c =>
-        {
-            var rows = c.Query(
-                "SELECT id, path FROM file WHERE sha256 = @s AND publish_state = 'published' ORDER BY id LIMIT 1",
-                r => (r.GetInt64(0), r.GetString(1)),
-                ("@s", sha256));
-            return rows.Count == 0 ? ((long, string)?)null : rows[0];
-        }).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"""
+            SELECT f.id, f.path FROM file f WHERE {Holds}
+            ORDER BY EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = f.id AND t.state = 'active') DESC, f.id
+            """,
+            r => (r.GetInt64(0), r.GetString(1)),
+            ("@s", sha256))).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -515,14 +541,21 @@ public sealed class PublishJournal : IPathReservations
             return true;
         }
 
-        if (c.Scalar<long>(
-                $"SELECT COUNT(*) FROM publish_job WHERE target_path = @p AND state IN {Unfinished} AND id <> @id",
-                ("@p", path), ("@id", ownJobId ?? 0)) > 0)
+        // A storage that ignores the case of letters gives two such names one temporary file. SQLite compares only Latin letters without case.
+        if (c.Query(
+                $"""
+                SELECT target_path FROM publish_job WHERE state IN {Unfinished} AND id <> @id
+                UNION ALL SELECT target_path FROM file_swap WHERE target_path IS NOT NULL AND state IN ('pending', 'cancelled')
+                """,
+                r => r.GetString(0), ("@id", ownJobId ?? 0)).Exists(taken => string.Equals(taken, path, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
 
-        return FileSwapService.ReservesPath(c, path) || _files.FileExists(path);
+        // The name of the temporary file has to be free too, unless it is the job's own.
+        return FileSwapService.ReservesPath(c, path) || _files.FileExists(path)
+            || _files.FileExists(PublishJob.PartPathOf(path))
+                && (ownJobId is null || c.Scalar<string>("SELECT target_path FROM publish_job WHERE id = @id", ("@id", ownJobId)) != path);
     }
 
     private void Reserve(string target)

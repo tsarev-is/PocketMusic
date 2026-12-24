@@ -706,19 +706,19 @@ public sealed partial class DownloadJobStore : IExtractorVersionReferences
 
     /// <inheritdoc />
     /// <summary>
-    /// Finds a published file with the given content.
+    /// Finds the published files with the given content.
     /// </summary>
     /// <param name="sha256">
     /// SHA-256 of the content.
     /// </param>
     /// <returns>
-    /// The file's ID, or <see langword="null"/> when the collection has no such file.
+    /// Their paths; whether the files are there now is not checked.
     /// </returns>
-    public async Task<long?> FindPublishedFileAsync(string sha256)
+    public async Task<IReadOnlyList<string>> FindPublishedFilesAsync(string sha256)
     {
         await _writer.Ready.ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c => c.Scalar<long?>(
-            "SELECT id FROM file WHERE sha256 = @s AND publish_state = 'published' ORDER BY id LIMIT 1", ("@s", sha256))).ConfigureAwait(false);
+        return await _writer.Database.ReadAsync(c => c.Query(
+            $"SELECT f.path FROM file f WHERE {PublishJournal.Holds} ORDER BY f.id", r => r.GetString(0), ("@s", sha256))).ConfigureAwait(false);
     }
 
     /// <summary>

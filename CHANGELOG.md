@@ -21,6 +21,13 @@ Names of screens and buttons are quoted as they read in the English interface.
 - An excluded artist no longer comes back in joint tracks, under another name, in “Similar artists”, among the artist radios on Home or in new releases.
 - A song you disliked no longer comes back as another copy of the same recording.
 - After you remove a podcast, the episode that plays goes on to its end and no further episodes of it start.
+- Emptying the trash deletes only the very files you sent there. A file that was changed or moved to another folder since stays, and its track is back in the library.
+- Nothing in the collection is deleted or written through a link to another folder, and temporary files never overwrite a file of the same name.
+- A song put into “Inbox” again while it is in the trash is back in the library, and the file in “Inbox” goes only when the library has a whole copy.
+- After you edit tags, files in your own folders stay where they are. Only files the app has placed itself move to the folder of the new artist or album.
+- The previous copy of a song is kept past its 30 days while the copy that replaced it is missing or damaged.
+- An archive in “Inbox” with several different pictures stays there after its music is imported.
+- When the main file of a track cannot be reached, another copy of it plays.
 
 ## [0.21.0] - 2026-12-22
 

@@ -166,13 +166,42 @@ public sealed class LegacyTagsFixTests
     }
 
     [Test]
+    public async Task AFileOfTheTrashIsNotTouchedAndAnotherOneInItsPlaceIsNotDeleted()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        await _library.Commands.TrashTracksAsync([Items().Single().TrackId!.Value]);
+        File.Copy(AudioFiles.Fixture("id3v24-utf8.mp3"), path, overwrite: true);
+        var other = await File.ReadAllBytesAsync(path);
+
+        var result = await Fix().FixAsync([fileId]);
+        await _library.Commands.EmptyTrashAsync();
+
+        Assert.That(File.Exists(path), Is.True, "The owner never sent this one to the trash.");
+        Assert.That(result.Fixed, Is.Zero);
+        Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(other));
+    }
+
+    [Test]
+    public async Task AFileUnderTheNameOfTheTemporaryFileStays()
+    {
+        var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
+        var foreign = Path.Combine(Path.GetDirectoryName(path)!, "." + Path.GetFileName(path) + ".pocketmusic.tags");
+        await File.WriteAllTextAsync(foreign, "of somebody else");
+
+        var result = await Fix().FixAsync([fileId]);
+
+        Assert.That(result.Fixed, Is.EqualTo(1));
+        Assert.That(File.Exists(foreign), Is.True);
+        Assert.That(await File.ReadAllTextAsync(foreign), Is.EqualTo("of somebody else"));
+    }
+
+    [Test]
     public async Task AKillBeforeTheReplacement_IsSettledAtTheNextStart()
     {
         var (fileId, path) = await AddAsync("cp1251-id3v23.mp3");
         var original = await File.ReadAllBytesAsync(path);
         Assert.ThrowsAsync<DataSafety.SimulatedCrash>(() => Fix(new ReplaceFailing { Before = new DataSafety.SimulatedCrash("replace") }).FixAsync([fileId]));
-        Assert.That(File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "." + Path.GetFileName(path) + ".pocketmusic.tags")), Is.True,
-            "the killed process left the hidden copy");
+        Assert.That(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.pocketmusic.tags"), Has.Length.EqualTo(1), "the killed process left the hidden copy");
 
         await Fix().RecoverAsync();
 

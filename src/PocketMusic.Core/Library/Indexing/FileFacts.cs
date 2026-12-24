@@ -185,4 +185,9 @@ public sealed record IndexOutcome(long FileId, long? TrackId, IndexOutcomeKind K
     /// The tracks left without a file: another recording took the place of theirs.
     /// </summary>
     internal IReadOnlyList<long> Displaced { get; init; } = [];
+
+    /// <summary>
+    /// The tracks that left the trash: their file is not the one that was sent there.
+    /// </summary>
+    internal IReadOnlyList<long> Restored { get; init; } = [];
 }

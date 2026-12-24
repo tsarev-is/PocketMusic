@@ -64,17 +64,18 @@ public sealed class M3u8Exporter
     internal async Task RecoverAsync(string root, IReadOnlyList<string> replacements)
     {
         var folder = Path.Combine(root, FolderName);
-        if (!_files.DirectoryExists(folder)) return;
+        var files = CollectionFileSystem.Of(_files, root);
+        if (!files.DirectoryExists(folder)) return;
         var retry = replacements.Any(path => path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal));
-        var entries = _files.List(folder).ToList();
+        var entries = files.List(folder).ToList();
         foreach (var subfolder in entries.Where(e => e.IsDirectory).ToList())
-            entries.AddRange(_files.List(subfolder.Path));
+            entries.AddRange(files.List(subfolder.Path));
         foreach (var entry in entries)
         {
             var name = Path.GetFileName(entry.Path);
             if (!entry.IsDirectory && name.StartsWith('.') && name.EndsWith(".m3u8.tmp", StringComparison.OrdinalIgnoreCase))
             {
-                _files.Delete(entry.Path);
+                files.Delete(entry.Path);
                 retry = true;
             }
         }
@@ -105,6 +106,7 @@ public sealed class M3u8Exporter
 
     private async Task<int> ExportAsync(string collectionRoot, IReadOnlySet<long>? changedTracks)
     {
+        var files = CollectionFileSystem.Of(_files, collectionRoot);
         var directory = Path.Combine(collectionRoot, FolderName);
         var exported = (await ReadNamesAsync().ConfigureAwait(false)).Where(e => ManagedPath(e.File)).ToList();
         var byId = exported.Where(e => e.Id is not null).ToDictionary(e => e.Id!.Value, e => e.File);
@@ -119,7 +121,7 @@ public sealed class M3u8Exporter
         // name since the last export does not move the content to another file. Names saved before IDs were kept are matched
         // by the recomputed name, as before.
         var legacy = byId.Count == 0;
-        _files.CreateDirectory(directory);
+        files.CreateDirectory(directory);
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // The files other playlists still have: such a name is free only once its playlist is written under another one.
@@ -133,8 +135,8 @@ public sealed class M3u8Exporter
         // very text of this playlist: that is its export from before a reinstall.
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (changedTracks is null)
-            foreach (var folder in playlists.Select(p => Path.Combine(directory, p.Folder)).Append(directory).Distinct().Where(_files.DirectoryExists))
-                found.UnionWith(_files.List(folder).Select(e => Path.GetRelativePath(directory, e.Path)));
+            foreach (var folder in playlists.Select(p => Path.Combine(directory, p.Folder)).Append(directory).Distinct().Where(files.DirectoryExists))
+                found.UnionWith(files.List(folder).Select(e => Path.GetRelativePath(directory, e.Path)));
         var written = 0;
         var failed = false;
         var present = new List<(long? Id, string File)>();
@@ -175,11 +177,11 @@ public sealed class M3u8Exporter
             var verified = false;
             try
             {
-                if (parent != directory) _files.CreateDirectory(parent);
-                Write(temporary, playlist.Content!);
+                if (parent != directory) files.CreateDirectory(parent);
+                Write(files, temporary, playlist.Content!);
                 verified = true;
-                if (IsKnown(filename)) _files.Replace(temporary, final);
-                else _files.Move(temporary, final);
+                if (IsKnown(filename)) files.Replace(temporary, final);
+                else files.Move(temporary, final);
                 Record();
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -187,7 +189,7 @@ public sealed class M3u8Exporter
                 _logger.LogWarning(exception, "The playlist file {Name} could not be written.", name);
                 try
                 {
-                    if (!verified) _files.Delete(temporary);
+                    if (!verified) files.Delete(temporary);
                 }
                 catch (Exception deleteFailure) when (deleteFailure is IOException or UnauthorizedAccessException)
                 {
@@ -217,7 +219,7 @@ public sealed class M3u8Exporter
 
             try
             {
-                _files.Delete(Path.Combine(directory, old));
+                files.Delete(Path.Combine(directory, old));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -228,7 +230,7 @@ public sealed class M3u8Exporter
         }
 
         foreach (var folder in previous.Select(Path.GetDirectoryName).Distinct())
-            if (!string.IsNullOrEmpty(folder)) _files.DeleteDirectoryIfEmpty(Path.Combine(directory, folder));
+            if (!string.IsNullOrEmpty(folder)) files.DeleteDirectoryIfEmpty(Path.Combine(directory, folder));
 
         await _state.SetAsync(NamesKey, string.Join('\n', present.Concat(leftovers)
             .Select(e => e.Id is { } id ? id.ToString(CultureInfo.InvariantCulture) + "\t" + e.File : e.File))).ConfigureAwait(false);
@@ -287,15 +289,17 @@ public sealed class M3u8Exporter
         return name;
     }
 
-    private void Write(string path, string content)
+    private static void Write(IPublishFileSystem files, string path, string content)
     {
         var bytes = Encoding.UTF8.GetBytes(content);
-        using (var stream = _files.OpenWrite(path))
+        // What a stopped export left under this name goes first; the file is always a new one.
+        files.Delete(path);
+        using (var stream = files.OpenNew(path))
         {
             stream.Write(bytes);
             stream.Flush(flushToDisk: true);
         }
-        if (_files.ComputeSha256(path) != HashOf(bytes))
+        if (files.ComputeSha256(path) != HashOf(bytes))
             throw new IOException("The playlist did not pass verification.");
     }
 

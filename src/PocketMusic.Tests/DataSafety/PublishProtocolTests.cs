@@ -611,4 +611,66 @@ public sealed class PublishProtocolTests
             Assert.That(File.Exists(from), Is.False);
         });
     }
+
+    [Test]
+    public async Task Duplicate_OfATrackInTheTrash_BringsTheTrackBack()
+    {
+        var first = await _fx.Publisher.PublishAsync(_fx.Share(_fx.Stage("Тот же")));
+        var again = _fx.External("again");
+        File.Copy(first.TargetPath!, again, overwrite: true);
+        await _fx.Library.Commands.TrashTracksAsync([first.TrackId!.Value]);
+
+        var result = await _fx.Publisher.PublishAsync(new PublishRequest(PublishKind.Move, again, RemoveSourceAfterPublish: true));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(result.Outcome, Is.EqualTo(PublishOutcome.Duplicate));
+            Assert.That(result.TrackId, Is.EqualTo(first.TrackId));
+            Assert.That((await _fx.Library.Queries.GetTrackAsync(first.TrackId!.Value))!.Status, Is.EqualTo("visible"));
+            Assert.That(File.Exists(again), Is.False);
+            Assert.That(_fx.Library.Changes.Any(c => c.Kind == Core.Library.LibraryChangeKind.Restored && c.TrackIds.Contains(first.TrackId.Value)), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task Cleanup_MovedSource_StaysWhileTheOnlyCopyIsInTheTrash()
+    {
+        var source = _fx.External("Песня");
+        _fx.Files.Undeletable.Add(source);
+        var result = await _fx.Publisher.PublishAsync(new PublishRequest(PublishKind.Move, source, RemoveSourceAfterPublish: true));
+        _fx.Files.Undeletable.Clear();
+        await _fx.Library.Commands.TrashTracksAsync([result.TrackId!.Value]);
+
+        await _fx.Reconciler.ReconcileAsync(CancellationToken.None);
+
+        Assert.That(File.Exists(source), Is.True);
+    }
+
+    [Test]
+    public async Task NamesThatDifferOnlyInCase_AreNotGivenToTwoPublications()
+    {
+        var folder = _fx.Library.Lib("Кино", "Singles");
+        var first = await _fx.Journal.CreateAsync(_fx.Share(_fx.Stage("Один")), "h1", 10, 1, Path.Combine(folder, "Песня.mp3"));
+        var second = await _fx.Journal.CreateAsync(_fx.Share(_fx.Stage("Другой")), "h2", 10, 1, Path.Combine(folder, "ПЕСНЯ.mp3"));
+
+        Assert.That(string.Equals(first.PartPath, second.PartPath, StringComparison.OrdinalIgnoreCase), Is.False, "The storage of a phone would give both one temporary file.");
+    }
+
+    [Test]
+    public async Task APartThatAnotherJobMadeRightBeforeTheCopy_IsNotDeleted()
+    {
+        string? part = null;
+        _fx.Files.BeforeCopy = destination =>
+        {
+            if (part is not null) return;
+            part = destination;
+            File.WriteAllText(destination, "of another job");
+        };
+
+        await _fx.Publisher.PublishAsync(_fx.Share(_fx.Stage("Песня")));
+
+        Assert.That(part, Does.EndWith(".pocketmusic.part"));
+        Assert.That(File.Exists(part), Is.True);
+        Assert.That(File.ReadAllText(part!), Is.EqualTo("of another job"));
+    }
 }

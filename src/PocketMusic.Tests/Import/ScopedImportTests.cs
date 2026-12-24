@@ -467,4 +467,224 @@ public sealed class ScopedImportTests
 
         Assert.That(pending.WaitingCount, Is.EqualTo(2));
     }
+
+    [TestCase("trash")]
+    [TestCase("trash, file gone")]
+    [TestCase("trash, file changed")]
+    [TestCase("elsewhere")]
+    public async Task SongPutIntoTheInboxAgain_IsInTheLibraryAfterwards(string state)
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var song = Path.Combine(Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName, "song.mp3");
+        var bytes = fx.Mp3("Song", album: "Album");
+        File.WriteAllBytes(song, bytes);
+        await LookAgainAsync(tracker, fx, song);
+        var published = fx.Data.LibraryFiles().Single();
+        var track = fx.Library.Count("SELECT id FROM track");
+        if (state == "elsewhere")
+        {
+            // The row of a file outside the folder of the music, as after another folder was chosen: this copy is out of reach for the app.
+            var other = Path.Combine(fx.Library.Root, "Before", "song.mp3");
+            Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+            File.Move(published, other);
+            await fx.Library.Writer.ExecuteAsync(c => Core.Library.Data.Sql.Execute(c, "UPDATE file SET path = @p", ("@p", other)));
+        }
+        else
+        {
+            await fx.Library.Commands.TrashTracksAsync([track]);
+            if (state == "trash, file gone") File.Delete(published);
+            if (state == "trash, file changed") File.WriteAllBytes(published, fx.Mp3("Another song"));
+        }
+
+        File.WriteAllBytes(song, bytes);
+        await LookAgainAsync(tracker, fx, song);
+        await fx.Library.Commands.EmptyTrashAsync();
+
+        var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var copies = fx.Data.LibraryFiles().Where(path => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) == sha).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(copies, Has.Count.EqualTo(1), "The music is in the library, not only in the trash.");
+            Assert.That(fx.Library.Read(c => Core.Library.Data.Sql.Scalar<long>(c,
+                "SELECT count(*) FROM track t JOIN track_file tf ON tf.track_id = t.id JOIN file f ON f.id = tf.file_id WHERE t.state = 'active' AND f.path = @p",
+                ("@p", copies.FirstOrDefault()))), Is.EqualTo(1));
+            Assert.That(File.Exists(song), Is.False);
+            if (state == "trash") Assert.That(fx.Library.Count($"SELECT count(*) FROM track WHERE id = {track} AND state = 'active'"), Is.EqualTo(1), "The same track with its marks.");
+        });
+    }
+
+    [Test]
+    public async Task InboxOriginal_StaysWhenTheLibraryLosesItsCopyDuringTheImport()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var folder = Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName;
+        var first = Path.Combine(folder, "1.mp3");
+        var second = Path.Combine(folder, "2.mp3");
+        File.WriteAllBytes(first, fx.Mp3("One", album: "Album", trackNo: 1));
+        File.WriteAllBytes(second, fx.Mp3("Two", album: "Album", trackNo: 2));
+        var published = 0;
+        fx.Publishing.BeforePublish = _ =>
+        {
+            if (++published == 2) File.Delete(fx.Data.LibraryFiles().Single());
+        };
+
+        tracker.OnInboxFile(first);
+        tracker.OnInboxFile(second);
+        fx.Library.Time.Advance(InboxStabilityTracker.QuietPeriod);
+        await WaitForIntakeAsync(tracker, fx);
+
+        Assert.That(new[] { first, second }.Count(File.Exists), Is.EqualTo(1), "It is the last copy.");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SongPutIntoTheInboxAgainWithTheSameNameAndTime_IsReceived(bool importedByAnEarlierVersion)
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var song = Path.Combine(Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName, "song.mp3");
+        var bytes = fx.Mp3("Song", album: "Album");
+        File.WriteAllBytes(song, bytes);
+        var time = File.GetLastWriteTimeUtc(song);
+        var stamp = fx.Data.Files.GetStamp(song)!.Value;
+        await LookAgainAsync(tracker, fx, song);
+        Assert.That(File.Exists(song), Is.False);
+        if (importedByAnEarlierVersion)
+        {
+            // Those versions kept the size and the time of an original after it was gone.
+            await fx.Library.Writer.ExecuteAsync(c => Core.Library.Data.Sql.Execute(c,
+                "INSERT OR REPLACE INTO app_state (key, value) SELECT 'inbox_mtime:' || id, @m FROM import_item",
+                ("@m", stamp.MtimeMs.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        }
+
+        await fx.Library.Commands.TrashTracksAsync([fx.Library.Count("SELECT id FROM track")]);
+        File.WriteAllBytes(song, bytes);
+        File.SetLastWriteTimeUtc(song, time);
+        await LookAgainAsync(tracker, fx, song);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.Exists(song), Is.False, "The song was received.");
+            Assert.That(fx.Library.Count("SELECT count(*) FROM track WHERE state = 'active'"), Is.EqualTo(1));
+            Assert.That(fx.Data.LibraryFiles(), Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task InboxOriginal_StaysWhenOnlyAnotherCopyOfItsTrackIsLeft()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        await fx.ShareAsync(fx.Source("a.mp3", fx.Mp3("Song", album: "Album", trackNo: 1)));
+        await fx.Service.WaitIdleAsync();
+        var before = fx.Data.LibraryFiles().Single();
+        var folder = Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName;
+        var first = Path.Combine(folder, "1.mp3");
+        var second = Path.Combine(folder, "2.mp3");
+        File.WriteAllBytes(first, fx.Mp3("Song", album: "Album", trackNo: 1, comment: "another version"));
+        File.WriteAllBytes(second, fx.Mp3("Two", album: "Album", trackNo: 2));
+        var published = 0;
+        string? version = null;
+        fx.Publishing.BeforePublish = request =>
+        {
+            if (++published != 2) return;
+            version = fx.Data.LibraryFiles().Single(path => path != before);
+            Assert.That(fx.Tracks(), Is.EqualTo(1), "Both files are of one track.");
+            File.Delete(version);
+        };
+
+        tracker.OnInboxFile(first);
+        tracker.OnInboxFile(second);
+        fx.Library.Time.Advance(InboxStabilityTracker.QuietPeriod);
+        await WaitForIntakeAsync(tracker, fx);
+
+        Assert.That(version, Is.Not.Null);
+        Assert.That(new[] { first, second }.Count(File.Exists), Is.EqualTo(1), "Nothing else has the sound of that version.");
+    }
+
+    [Test]
+    public async Task InboxArchiveReplacedWhileTheLibraryIsLookedAt_Stays()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var archive = Path.Combine(Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName, "album.zip");
+        File.WriteAllBytes(archive, ZipBuilder.Create(("1.mp3", fx.Mp3("One", album: "Album")), ("2.mp3", fx.Mp3("Two", album: "Album"))));
+        var another = ZipBuilder.Create(("3.mp3", fx.Mp3("Three", album: "Next")));
+        var replaced = false;
+        fx.Data.Files.BeforeGetStamp = path =>
+        {
+            if (replaced || !Core.Library.CollectionPaths.IsInside(path, fx.Library.LibraryRoot) || fx.Data.LibraryFiles().Count < 2
+                || fx.Data.Files.Hashed.LastOrDefault() != archive) return;
+            replaced = true;
+            File.WriteAllBytes(archive, another);
+        };
+
+        await LookAgainAsync(tracker, fx, archive);
+
+        Assert.That(replaced, Is.True);
+        Assert.That(File.Exists(archive), Is.True);
+        Assert.That(File.ReadAllBytes(archive), Is.EqualTo(another));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task InboxArchiveWithSeveralPictures_Stays(bool several)
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var archive = Path.Combine(Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName, "album.zip");
+        var entries = new List<(string Name, byte[] Data)> { ("1.mp3", fx.Mp3("One", album: "Album")), ("cover.jpg", Metadata.CoverFixtures.Image(400)) };
+        if (several) entries.Add(("back.jpg", Metadata.CoverFixtures.Image(500)));
+        File.WriteAllBytes(archive, ZipBuilder.Create([.. entries]));
+
+        await LookAgainAsync(tracker, fx, archive);
+
+        Assert.That(fx.Tracks(), Is.EqualTo(1));
+        Assert.That(File.Exists(archive), Is.EqualTo(several), "The library takes one picture of an album.");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task InboxArchiveWithPicturesOfOneSize_StaysOnlyWhenTheyDiffer(bool different)
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var archive = Path.Combine(Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName, "album.zip");
+        var cover = Metadata.CoverFixtures.Image(400);
+        var back = different ? Metadata.CoverFixtures.Image(500) : cover;
+        var size = Math.Max(cover.Length, back.Length);
+        Array.Resize(ref cover, size);
+        Array.Resize(ref back, size);
+        File.WriteAllBytes(archive, ZipBuilder.Create([("1.mp3", fx.Mp3("One", album: "Album")), ("cover.jpg", cover), ("back.jpg", back)]));
+
+        await LookAgainAsync(tracker, fx, archive);
+
+        Assert.That(fx.Tracks(), Is.EqualTo(1));
+        Assert.That(File.Exists(archive), Is.EqualTo(different));
+    }
+
+    [Test]
+    public async Task InboxImport_DoesNotReadThePublishedFilesOnceMore()
+    {
+        await using var fx = await ImportFixture.CreateAsync();
+        using var queue = new PublishQueue(fx.Data.Publisher, fx.Data.Reconciler, NullLogger<PublishQueue>.Instance);
+        using var tracker = new InboxStabilityTracker(queue, fx.Data.Files, fx.Library.Time, NullLogger<InboxStabilityTracker>.Instance, fx.Service);
+        var song = Path.Combine(Directory.CreateDirectory(Path.Combine(fx.Library.InboxRoot, "Drop")).FullName, "song.mp3");
+        File.WriteAllBytes(song, fx.Mp3("Song", album: "Album"));
+
+        await LookAgainAsync(tracker, fx, song);
+
+        var published = fx.Data.LibraryFiles().Single();
+        Assert.That(File.Exists(song), Is.False);
+        Assert.That(fx.Data.Files.Hashed.Count(path => path == published), Is.LessThanOrEqualTo(1));
+    }
 }

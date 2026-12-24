@@ -91,7 +91,7 @@ public sealed class Publisher
     {
         _journal = journal;
         _writer = writer;
-        _files = files;
+        _files = CollectionFileSystem.Of(files, storage);
         _tags = tags;
         _media = media;
         _thumbnails = thumbnails;
@@ -162,10 +162,13 @@ public sealed class Publisher
 
         // Identical bytes are published one at a time: the second request finds the first one's file.
         using var claim = await ClaimAsync(sha256).ConfigureAwait(false);
-        var duplicate = await _journal.FindPublishedFileAsync(sha256).ConfigureAwait(false);
-        if (duplicate is { } existing && IsIntact(existing.Path, sha256, stamp.Value.Size))
+        foreach (var existing in await _journal.FindPublishedFilesAsync(sha256).ConfigureAwait(false))
         {
-            return await PublishDuplicateAsync(request, tags, sha256, stamp.Value, existing).ConfigureAwait(false);
+            if (IsWithinReach(existing.Path) && WholeStamp(existing.Path, sha256, stamp.Value.Size) is { } whole
+                && await PublishDuplicateAsync(request, tags, sha256, stamp.Value, existing, whole).ConfigureAwait(false) is { } duplicate)
+            {
+                return duplicate;
+            }
         }
 
         // A file of a compilation without tags goes to «Various Artists»: the rule looks at the library, the batch and the file.
@@ -327,10 +330,23 @@ public sealed class Publisher
                     _logger.LogWarning("{Code} The source changed after it was taken and stays: {Path}", PublishCodes.SourceNotRemoved, job.SourcePath);
                     warning = PublishCodes.SourceNotRemoved;
                 }
+                else if (await HoldsCopyAsync(job).ConfigureAwait(false) is var held && held != true)
+                {
+                    _logger.LogWarning($"{PublishCodes.SourceNotRemoved} The library has no whole copy outside the trash; the source stays: {job.SourcePath}");
+                    warning = PublishCodes.SourceNotRemoved;
+
+                    // A track that left the library for good does not come back: nothing is to be tried again.
+                    done = held is null;
+                }
                 else
                 {
                     try
                     {
+                        if (_files.GetStamp(job.SourcePath) != now)
+                        {
+                            throw new IOException("The source changed while the copy in the library was read.");
+                        }
+
                         _files.Delete(job.SourcePath);
                     }
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -353,6 +369,46 @@ public sealed class Publisher
 
     private string LibraryRoot => CollectionPaths.Library(_storage.CollectionRoot);
 
+    /// <summary>
+    /// Whether a path is a plain one in the folder of the music as it is now: a copy anywhere else does not stand in for an incoming file.
+    /// </summary>
+    private bool IsWithinReach(string path) => CollectionPaths.IsInside(path, LibraryRoot) && !CollectionFileSystem.IsBehindLink(path, LibraryRoot);
+
+    /// <summary>
+    /// Whether a track outside the trash has the published file, and the file was read just now and is whole. The tags may have been written
+    /// into it since, so it is compared with what the library knows of it and not with the source.
+    /// </summary>
+    /// <returns>
+    /// <see langword="null"/> when the library has given up the file for good.
+    /// </returns>
+    private async Task<bool?> HoldsCopyAsync(PublishJob job)
+    {
+        var rows = await _writer.Database.ReadAsync(c => c.Query(
+            """
+            SELECT f.path, f.size, f.sha256, f.publish_state = 'published'
+                AND EXISTS (SELECT 1 FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = f.id AND t.state = 'active')
+            FROM file f WHERE f.id = @f
+            """,
+            r => (Path: r.GetString(0), Size: r.GetInt64(1), Sha: r.GetStringOrNull(2), Active: r.GetBoolean(3)), ("@f", job.FileId))).ConfigureAwait(false);
+
+        // The number of a file that is gone may have gone to another one: the place or the bytes tell that it is still the published file.
+        return rows is not [var copy] || copy.Path != job.TargetPath && copy.Sha != job.SourceSha256 ? null
+            : copy is { Active: true, Sha: { } sha } && IsWithinReach(copy.Path)
+                && (job.Verified is { } read && read == (StampOf(copy.Path), sha) || IsIntact(copy.Path, sha, copy.Size));
+    }
+
+    private FileStamp? StampOf(string path)
+    {
+        try
+        {
+            return _files.GetStamp(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private bool Notify(string path)
     {
         _media.NotifyChanged([path]);
@@ -362,15 +418,18 @@ public sealed class Publisher
     /// <summary>
     /// Whether the file at the path still has the bytes the database remembers for it.
     /// </summary>
-    private bool IsIntact(string path, string sha256, long size)
+    private bool IsIntact(string path, string sha256, long size) => WholeStamp(path, sha256, size) is not null;
+
+    // The stamp the file has when it is whole.
+    private FileStamp? WholeStamp(string path, string sha256, long size)
     {
         try
         {
-            return _files.GetStamp(path) is { } stamp && stamp.Size == size && _files.ComputeSha256(path) == sha256;
+            return _files.GetStamp(path) is { } stamp && stamp.Size == size && _files.ComputeSha256(path) == sha256 && _files.GetStamp(path) == stamp ? stamp : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -441,22 +500,32 @@ public sealed class Publisher
         }
     }
 
-    private async Task<PublishResult> PublishDuplicateAsync(PublishRequest request, TagSnapshot tags, string sha256, FileStamp stamp, (long FileId, string Path) existing)
+    // Null when the library gave up its file meanwhile: then the incoming one is published.
+    private async Task<PublishResult?> PublishDuplicateAsync(PublishRequest request, TagSnapshot tags, string sha256, FileStamp stamp, (long FileId, string Path) existing,
+        FileStamp whole)
     {
         if (request.LinkToTrackId is { } trackId)
         {
             await _journal.LinkTrackAsync(trackId, existing.FileId).ConfigureAwait(false);
         }
 
-        var job = await _journal.CreateDuplicateAsync(request, sha256, stamp.Size, stamp.MtimeMs, existing.FileId, existing.Path,
-            request.Hints?.Edition is null ? null : tags).ConfigureAwait(false);
+        if (await _journal.CreateDuplicateAsync(request, sha256, stamp.Size, stamp.MtimeMs, existing.FileId, existing.Path,
+            request.Hints?.Edition is null ? null : tags).ConfigureAwait(false) is not { } job)
+        {
+            return null;
+        }
+
         if (job.AttachedArtworkHash is { } hash)
             _thumbnails.Enqueue([hash]);
-        var warning = await CleanupAsync(job).ConfigureAwait(false);
+        var warning = await CleanupAsync(job with { Verified = (whole, sha256) }).ConfigureAwait(false);
         var track = job.EditionTrackId ?? await _writer.Database.ReadAsync(c => c.Scalar<long?>(
-            "SELECT track_id FROM track_file WHERE file_id = @f ORDER BY is_primary DESC, track_id LIMIT 1", ("@f", existing.FileId))).ConfigureAwait(false);
+            """
+            SELECT tf.track_id FROM track_file tf JOIN track t ON t.id = tf.track_id WHERE tf.file_id = @f
+            ORDER BY t.state = 'active' DESC, tf.is_primary DESC, tf.track_id LIMIT 1
+            """, ("@f", existing.FileId))).ConfigureAwait(false);
+        _events.Raise(new LibraryChange(job.RestoredTracks, LibraryChangeKind.Restored));
         if (job.EditionTrackId is { } added) _events.Raise(new LibraryChange([added], LibraryChangeKind.Added));
-        return new PublishResult(PublishOutcome.Duplicate, job.Id, TargetPath: existing.Path, TrackId: track, Warning: warning);
+        return new PublishResult(PublishOutcome.Duplicate, job.Id, TargetPath: existing.Path, TrackId: track, Warning: warning) { Verified = (whole, sha256) };
     }
 
     private async Task<PublishResult> RestartCopyAsync(PublishJob job, CancellationToken cancellationToken)
@@ -502,7 +571,9 @@ public sealed class Publisher
                 var actual = WithDirectorySpelling(job.TargetPath);
                 if (actual != job.TargetPath)
                     job = await _journal.RereserveAsync(job, actual).ConfigureAwait(false);
-                _files.Copy(job.SourcePath, job.PartPath, _ => _crash.Reach(CrashSteps.Copying), cancellationToken);
+
+                // Fails when the name is taken, and removes after another failure only what it made itself.
+                _files.CopyNew(job.SourcePath, job.PartPath, () => _crash.Reach(CrashSteps.Copying), cancellationToken);
                 copied = true;
                 var hash = _files.ComputeSha256(job.PartPath);
                 if (hash == job.SourceSha256)
@@ -520,7 +591,11 @@ public sealed class Publisher
                     return new PublishResult(PublishOutcome.Failed, job.Id, PublishCodes.IoError, job.TargetPath);
                 }
 
-                DeleteQuietly(job.PartPath);
+                if (copied)
+                {
+                    DeleteQuietly(job.PartPath);
+                }
+
                 var code = _files.GetFreeSpace(job.TargetPath) < job.SourceSize ? PublishCodes.NoSpace : PublishCodes.IoError;
                 return await FailAsync(job, code).ConfigureAwait(false);
             }
@@ -680,9 +755,9 @@ public sealed class Publisher
             _thumbnails.Enqueue([cover.Image.Sha256]);
 
         _crash.Reach(CrashSteps.Published);
-        job = job with { State = PublishState.Published, FileId = outcome.FileId };
+        job = job with { State = PublishState.Published, FileId = outcome.FileId, Verified = StampOf(job.TargetPath) == stamp ? (stamp, finalSha256) : null };
         var warning = await CleanupAsync(job).ConfigureAwait(false);
-        return new PublishResult(PublishOutcome.Published, job.Id, TargetPath: job.TargetPath, TrackId: outcome.TrackId, Warning: warning);
+        return new PublishResult(PublishOutcome.Published, job.Id, TargetPath: job.TargetPath, TrackId: outcome.TrackId, Warning: warning) { Verified = job.Verified };
     }
 
     private async Task<PublishResult> FailAsync(PublishJob job, string code)
@@ -691,9 +766,9 @@ public sealed class Publisher
         return new PublishResult(PublishOutcome.Failed, job.Id, code, job.TargetPath);
     }
 
+    // No temporary file of the job is left here: nothing was copied yet, or the copy was removed.
     private async Task<PublishResult> SourceChangedAsync(PublishJob job)
     {
-        DeleteQuietly(job.PartPath);
         await _journal.DeleteAsync(job).ConfigureAwait(false);
         return new PublishResult(PublishOutcome.SourceChanged, job.Id, PublishCodes.SourceChanged);
     }

@@ -14,7 +14,7 @@ public sealed class CollectionFolders
 
     public CollectionFolders(IStorageAccess storage, ILogger<CollectionFolders> logger, IPublishFileSystem files)
     {
-        _files = files;
+        _files = CollectionFileSystem.Of(files, storage);
         _storage = storage;
         _logger = logger;
     }

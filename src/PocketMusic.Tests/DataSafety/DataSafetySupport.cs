@@ -174,7 +174,18 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
         return _inner.ComputeSha256(path);
     }
 
+    /// <summary>
+    /// Runs before the file of a copy is made: another program may take its name right then.
+    /// </summary>
+    public Action<string>? BeforeCopy { get; set; }
+
     public void Copy(string source, string destination, Action<long>? onChunk, CancellationToken cancellationToken)
+    {
+        BeforeCopy?.Invoke(destination);
+        CopyFile(source, destination, onChunk, cancellationToken);
+    }
+
+    private void CopyFile(string source, string destination, Action<long>? onChunk, CancellationToken cancellationToken)
     {
         Copies++;
         if (CopyFailure is not null || CrashMidCopy || CrashCopyTo?.Invoke(destination) == true)
@@ -204,11 +215,14 @@ internal sealed class FaultyFileSystem : IPublishFileSystem
 
     public void CopyNew(string source, string destination, Action created, CancellationToken cancellationToken)
     {
+        BeforeCopy?.Invoke(destination);
         _inner.OpenNew(destination).Dispose();
         created();
+        // The name was free; the copy below makes the file itself.
+        _inner.Delete(destination);
         try
         {
-            Copy(source, destination, null, cancellationToken);
+            CopyFile(source, destination, null, cancellationToken);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OperationCanceledException)
         {

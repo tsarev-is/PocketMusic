@@ -1840,7 +1840,7 @@ public sealed partial class DownloadRunner
         {
             // The bytes as they came are compared first: a recording the collection already has (also without tags there) is
             // that file, whatever tags this copy would get.
-            if (await _store.FindPublishedFileAsync(_files.Sha256(staged)).ConfigureAwait(false) is null)
+            if (!(await _store.FindPublishedFilesAsync(_files.Sha256(staged)).ConfigureAwait(false)).Any(_files.CollectionFileExists))
             {
                 // The file gets the tags of the source and a readable name before the layout reads them. The new path is written
                 // before the move, so a crash in between finishes the move instead of losing the file.

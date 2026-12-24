@@ -285,7 +285,8 @@ public sealed partial class PlaybackCoordinator
             if (track.NetworkId is not null || !isOld || _catalogue.FileExists(track.Path!))
                 return true;
             _fileAvailability[entry.TrackId] = false;
-            Mark(entry, PlaybackIssue.FileMissing);
+            if (Resolve(entry) is not null)
+                return true;
             if (++asked > PlaybackTuning.WindowAhead)
                 return false;
         }
@@ -2027,6 +2028,14 @@ public sealed partial class PlaybackCoordinator
                 _fileAvailability[entry.TrackId] = exists = _catalogue.FileExists(path);
             if (exists)
                 return track;
+
+            // Another copy of the same track plays while the main one is out of reach.
+            if (_catalogue.CanReadFiles && _catalogue.FindOtherCopy(entry.TrackId) is { } copy)
+            {
+                _tracks[entry.TrackId] = copy;
+                _fileAvailability[entry.TrackId] = true;
+                return copy;
+            }
         }
 
         Mark(entry, PlaybackIssue.FileMissing);

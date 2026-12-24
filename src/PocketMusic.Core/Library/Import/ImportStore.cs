@@ -41,6 +41,11 @@ public sealed record NewImportItem(
     string? Reason = null)
 {
     internal long? InboxModified { get; init; }
+
+    /// <summary>
+    /// SHA-256 of a picture from an archive: it tells apart the pictures the library does not take.
+    /// </summary>
+    internal string? Sha256 { get; init; }
 }
 
 /// <summary>
@@ -697,23 +702,36 @@ public sealed class ImportStore
     private static long InsertItem(SqliteConnection c, long batchId, NewImportItem item, long now)
     {
         var id = c.Insert(
-            "INSERT INTO import_item (batch_id, parent_id, display_name, source_ref, staging_path, size, kind, state, reason, created_at) " +
-            "VALUES (@b, @p, @n, @s, @sp, @z, @k, @st, @r, @now)",
+            "INSERT INTO import_item (batch_id, parent_id, display_name, source_ref, staging_path, size, sha256, kind, state, reason, created_at) " +
+            "VALUES (@b, @p, @n, @s, @sp, @z, @h, @k, @st, @r, @now)",
             ("@b", batchId), ("@p", item.ParentId), ("@n", item.DisplayName), ("@s", item.SourceRef), ("@sp", item.StagingPath),
-            ("@z", item.Size), ("@k", KindName(item.Kind)), ("@st", StateName(item.State)), ("@r", item.Reason), ("@now", now));
+            ("@z", item.Size), ("@h", item.Sha256), ("@k", KindName(item.Kind)), ("@st", StateName(item.State)), ("@r", item.Reason), ("@now", now));
         if (item.InboxModified is { } modified)
             c.Execute("INSERT OR REPLACE INTO app_state(key, value) VALUES ('inbox_mtime:' || @id, @mtime)",
                 ("@id", id), ("@mtime", modified));
         return id;
     }
 
+    // Not a song whose original went with its import and whose track left the library since: it was put into Inbox again. Imports of earlier
+    // versions did not forget the original, see ForgetInboxAsync.
     internal Task<bool> AlreadyReceivedInboxAsync(string path, Platform.FileStamp stamp) => _writer.Database.ReadAsync(c =>
         c.Scalar<long>("""
             SELECT EXISTS (SELECT 1 FROM import_item i JOIN import_batch b ON i.batch_id = b.id
                 JOIN app_state a ON a.key = 'inbox_mtime:' || i.id
                 WHERE b.origin = 'picker' AND i.source_ref = @p AND i.size = @size
-                AND CAST(a.value AS INTEGER) = @mtime AND i.state <> 'failed')
-            """, ("@p", path), ("@size", stamp.Size), ("@mtime", stamp.MtimeMs)) != 0);
+                AND CAST(a.value AS INTEGER) = @mtime AND i.state <> 'failed'
+                AND NOT (b.summarized = 1 AND i.kind = 'audio' AND i.sha256 IS NOT NULL AND i.state IN ('done', 'already_in_library') AND i.reason IS NOT @kept
+                    AND EXISTS (SELECT 1 FROM track t WHERE t.id = i.track_id AND t.state <> 'active')))
+            """, ("@p", path), ("@size", stamp.Size), ("@mtime", stamp.MtimeMs), ("@kept", ImportReasons.SourceNotRemoved)) != 0);
+
+    /// <summary>
+    /// The originals are gone from Inbox: a file that appears there under the same name and time was put there again.
+    /// </summary>
+    internal Task ForgetInboxAsync(IReadOnlyList<ImportItem> items) => _writer.ExecuteAsync(c =>
+    {
+        foreach (var item in items)
+            c.Execute("DELETE FROM app_state WHERE key = 'inbox_mtime:' || @id", ("@id", item.Id));
+    });
 
     private static void Recount(SqliteConnection c, long batchId)
     {

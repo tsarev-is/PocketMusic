@@ -100,11 +100,15 @@ public sealed class HealthFixes : IDisposable
     /// <param name="directories">
     /// The private folders, where such a file waits for «Отменить».
     /// </param>
+    /// <param name="storage">
+    /// Where the collection is: nothing is moved out of it through a link.
+    /// </param>
     public HealthFixes(LibraryDbWriter writer, ILibraryCommands commands, ITrackEnrichment? enrichment, AnalysisStore? analysis,
         ExternalServices? services, INetworkStatus network, TimeProvider time, LibraryEvents? events = null, HealthSignals? signals = null,
-        ILogger<HealthFixes>? logger = null, ILibraryScanner? scanner = null, IPublishFileSystem? files = null, IAppDirectories? directories = null)
+        ILogger<HealthFixes>? logger = null, ILibraryScanner? scanner = null, IPublishFileSystem? files = null, IAppDirectories? directories = null,
+        IStorageAccess? storage = null)
     {
-        _files = files;
+        _files = files is not null && storage is not null ? CollectionFileSystem.Of(files, storage) : files;
         _directories = directories;
         _logger = logger;
         _scanner = scanner;
@@ -377,7 +381,10 @@ public sealed class HealthFixes : IDisposable
     // Moves a file into a folder of the trash; null when the file is gone or cannot be moved.
     private async Task<string?> KeepAsync(IPublishFileSystem files, IAppDirectories directories, string path)
     {
-        if (!files.FileExists(path))
+        // The row of the list tells of the file the scan could not read. Another one that has its place by now is not thrown away for it.
+        var rejected = await _writer.Database.ReadAsync(c => c.Query("SELECT size, mtime FROM scan_skip WHERE path = @p",
+            r => new FileStamp(r.GetInt64(0), r.GetInt64(1)), ("@p", path))).ConfigureAwait(false);
+        if (files.GetStamp(path) is not { } stamp || rejected is [var read] && read != stamp)
         {
             return null;
         }
@@ -419,6 +426,11 @@ public sealed class HealthFixes : IDisposable
                 if (c.Scalar<long>($"SELECT EXISTS ({TrackFileSql}@p)", ("@p", path)) != 0)
                 {
                     throw new IOException("The file belongs to a track.");
+                }
+
+                if (files.GetStamp(path) != stamp)
+                {
+                    throw new IOException("The file changed while it was copied.");
                 }
 
                 files.Delete(path);
