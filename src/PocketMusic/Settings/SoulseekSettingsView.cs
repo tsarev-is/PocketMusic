@@ -70,6 +70,10 @@ public sealed class SoulseekSettingsViewModel(SoulseekSession session, DownloadC
         {
             await session.RetryAsync();
         }
+        catch (IOException) when (session.Status == SoulseekAccountStatus.SecretUnavailable)
+        {
+            // The status says it.
+        }
         catch (IOException)
         {
             Message = Strings.Settings_SoulseekUnreachable;
@@ -197,7 +201,7 @@ internal sealed class SoulseekSignInForm : StackPanel
         _newAccount.IsVisible = _name.IsVisible = _password.IsVisible = _enter.IsVisible = enabled && !session.SignedIn;
         _name.IsEnabled = _password.IsEnabled = !_model.Busy;
         _enter.IsEnabled = !_model.Busy && !string.IsNullOrWhiteSpace(_name.Text) && !string.IsNullOrEmpty(_password.Text);
-        _retry.IsVisible = enabled && !_model.Busy && (session.Status == SoulseekAccountStatus.ConnectionLost ||
+        _retry.IsVisible = enabled && !_model.Busy && (session.Status is SoulseekAccountStatus.ConnectionLost or SoulseekAccountStatus.SecretUnavailable ||
             _model.Message == Strings.Settings_SoulseekUnreachable);
         _retry.IsEnabled = session.SignedIn || _enter.IsEnabled;
         IsVisible = Children.Any(child => child.IsVisible);
@@ -278,6 +282,7 @@ public sealed class SoulseekSettingsView : UserControl
                 SoulseekAccountStatus.Connected => Loc.Format(Strings.Settings_SoulseekConnected, preferences.Name),
                 SoulseekAccountStatus.Connecting => Strings.Settings_SoulseekConnecting,
                 SoulseekAccountStatus.ConnectionLost => Strings.Settings_SoulseekConnectionLost,
+                SoulseekAccountStatus.SecretUnavailable => Strings.Settings_SoulseekSecretUnavailable,
                 SoulseekAccountStatus.Idle => Strings.Settings_SoulseekIdle,
                 _ => Strings.Settings_SoulseekSignedOut,
             };

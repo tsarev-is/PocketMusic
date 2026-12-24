@@ -197,6 +197,9 @@
   <data name="LibRemovedFromLibrary" xml:space="preserve"><value>Removed from library</value></data>
   <data name="LibRemove" xml:space="preserve"><value>Remove</value></data>
   <data name="LibReturnFile" xml:space="preserve"><value>File not found. Put it back in Music/⁠PocketMusic or remove the track</value></data>
+  <data name="LibEmptyHintComputer" xml:space="preserve"><value>Put music in your music folder or add files</value></data>
+  <data name="LibReturnFileComputer" xml:space="preserve"><value>File not found. Put it back in your music folder or remove the track</value></data>
+  <data name="LibraryEmptyTextComputer" xml:space="preserve"><value>Put music in the folder you chose, and it will show up here.</value></data>
   <data name="LibFormat" xml:space="preserve"><value>Format</value></data>
   <data name="LibPinPlay" xml:space="preserve"><value>play</value></data>
   <data name="LibPinOpen" xml:space="preserve"><value>open</value></data>
@@ -413,6 +416,7 @@
   <data name="SettingsNoSnapshots" xml:space="preserve">
     <value>No backups found in Music/⁠PocketMusic/.backup</value>
   </data>
+  <data name="SettingsNoSnapshotsComputer" xml:space="preserve"><value>No backups found</value></data>
   <data name="SettingsSnapshotUnknownSize" xml:space="preserve">
     <value>Size unknown</value>
   </data>
@@ -789,6 +793,8 @@
   <data name="Settings.SoulseekOff" xml:space="preserve"><value>Soulseek is off</value></data>
   <data name="Settings.SoulseekPassword" xml:space="preserve"><value>Password</value></data>
   <data name="Settings.SoulseekPeersSee" xml:space="preserve"><value>Peers see folder and file names.</value></data>
+  <data name="Settings.SoulseekSecretUnavailable" xml:space="preserve"><value>The saved password can't be read now: the password store of the system is locked or not running. Unlock it and choose “Retry”</value></data>
+  <data name="Settings.SecretsUnavailable" xml:space="preserve"><value>Saved sign-ins are not available now: the password store of the system is locked or not running</value></data>
   <data name="Settings.SoulseekRetry" xml:space="preserve"><value>Retry</value></data>
   <data name="Settings.SoulseekSave" xml:space="preserve"><value>Save</value></data>
   <data name="Settings.SoulseekShare" xml:space="preserve"><value>Share collection</value></data>
@@ -2684,6 +2690,7 @@
   <data name="Car.Title" xml:space="preserve"><value>Car mode</value></data>
   <data name="Car.Yes" xml:space="preserve"><value>Yes, a car</value></data>
   <data name="Controls.InCollection" xml:space="preserve"><value>in collection</value></data>
+  <data name="Controls.Volume" xml:space="preserve"><value>Volume {0}%</value></data>
   <data name="Controls.Selected" xml:space="preserve"><value>selected</value></data>
   <data name="Gallery.Actions" xml:space="preserve"><value>Actions</value></data>
   <data name="Gallery.Albums" xml:space="preserve"><value>Albums</value></data>
@@ -2850,6 +2857,7 @@
   <data name="Shell.History" xml:space="preserve"><value>Played</value></data>
   <data name="Shell.Home" xml:space="preserve"><value>Home</value></data>
   <data name="Shell.HomeEmptyText" xml:space="preserve"><value>Put music in the Music/⁠PocketMusic folder or add files.</value></data>
+  <data name="Shell.HomeEmptyTextComputer" xml:space="preserve"><value>Put music in your music folder or add files.</value></data>
   <data name="Shell.HomeEmptyTitle" xml:space="preserve"><value>Your music will appear here</value></data>
   <data name="Shell.InstrumentAccordion" xml:space="preserve"><value>accordion</value></data>
   <data name="Shell.InstrumentAcousticGuitar" xml:space="preserve"><value>acoustic guitar</value></data>
@@ -3085,10 +3093,21 @@
   <data name="Updates.CardReady" xml:space="preserve"><value>Downloaded, ready to install</value></data>
   <data name="Updates.CardDownloading" xml:space="preserve"><value>Downloading: {0} of {1}</value></data>
   <data name="Updates.Later" xml:space="preserve"><value>Later</value></data>
+  <data name="Settings.ComputerMusic" xml:space="preserve"><value>Music on this computer</value></data>
+  <data name="SettingsMusicFolder" xml:space="preserve"><value>Music folder</value></data>
+  <data name="SettingsMusicFolderChoose" xml:space="preserve"><value>Choose folder</value></data>
+  <data name="LibraryGateTitleComputer" xml:space="preserve"><value>Choose a music folder</value></data>
+  <data name="LibraryGateTextComputer" xml:space="preserve"><value>Pocket Music shows and plays the music in the folder you choose. Its database, covers and backups are kept separately.</value></data>
+  <data name="LibraryGateTitleAway" xml:space="preserve"><value>The music folder is not connected</value></data>
+  <data name="LibraryGateTextAway" xml:space="preserve"><value>The disk with the music folder is not there. Connect it and the library opens by itself, or choose another folder. Nothing was removed from the library.</value></data>
+  <data name="FileInAnotherFolder" xml:space="preserve"><value>In another music folder</value></data>
+  <data name="SettingsMusicFolderHint" xml:space="preserve"><value>If you choose another folder, the songs of this one turn grey in the lists and do not play until you choose this folder again. The files are not touched; likes, playlists and listening history are kept.</value></data>
+  <data name="LibraryFolderErrorTitleComputer" xml:space="preserve"><value>Couldn't prepare the folders of the collection.</value></data>
   <data name="Settings.PhoneMusic" xml:space="preserve"><value>Music on this phone</value></data>
   <data name="Settings.FreeSpace" xml:space="preserve"><value>{0} free</value></data>
   <data name="Settings.Sound" xml:space="preserve"><value>Sound</value></data>
   <data name="Settings.SoundHint" xml:space="preserve"><value>Equalizer, volume, transitions</value></data>
+  <data name="Settings.SoundHintNoEqualizer" xml:space="preserve"><value>Volume, transitions</value></data>
   <data name="Settings.Volume" xml:space="preserve"><value>Volume</value></data>
   <data name="Settings.Transitions" xml:space="preserve"><value>Transitions</value></data>
   <data name="Settings.Filters" xml:space="preserve"><value>Filters</value></data>

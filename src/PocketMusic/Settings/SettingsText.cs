@@ -10,6 +10,11 @@ internal static class SettingsText
     internal const string CollectionFolder = "Music/\u2060PocketMusic";
     internal const string BackupFolder = CollectionFolder + "/.backup";
 
+    /// <summary>
+    /// The title of the storage page.
+    /// </summary>
+    internal static string MusicHere => HostFeatures.Current.IsPhone ? Strings.Settings_PhoneMusic : Strings.Settings_ComputerMusic;
+
     internal static string AlbumPriority => Strings.Settings_AlbumPriority;
 
     /// <summary>

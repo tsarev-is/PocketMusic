@@ -241,7 +241,7 @@ public sealed partial class Reconciler : IStartupReconciliation
             .ToHashSet(StringComparer.Ordinal);
         if (_replacements is not null) keep.UnionWith(_replacements.PendingTemporaryPaths());
         if (_swaps is not null) keep.UnionWith(await _swaps.GetReservedPartsAsync(cancellationToken).ConfigureAwait(false));
-        foreach (var path in _files.EnumerateFiles(CollectionPaths.Library(_storage.CollectionRoot))
+        foreach (var path in _files.EnumerateFiles(_storage.LibraryRoot)
             .Concat(_files.EnumerateFiles(FileSwapService.TrashFolder(_storage.CollectionRoot))))
         {
             if (!IsPartName(Path.GetFileName(path)) || keep.Contains(path) || _journal.IsReserved(path))

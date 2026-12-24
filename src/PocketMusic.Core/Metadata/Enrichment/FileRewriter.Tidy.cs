@@ -556,7 +556,7 @@ public sealed partial class FileRewriter
     /// </summary>
     private async Task<(TagEdit Edit, string Target)> TidyTargetAsync(Job job, TagEdit edit, TagSnapshot current, CancellationToken token)
     {
-        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var root = _storage.LibraryRoot;
         if (!CollectionPaths.IsInLibrary(job.Path, root, checkLinks: false))
         {
             return (edit, job.Path);

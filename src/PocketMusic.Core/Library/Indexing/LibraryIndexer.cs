@@ -83,7 +83,7 @@ public sealed class LibraryIndexer : ILibraryIndexer
     /// <inheritdoc />
     public async Task<IReadOnlyList<IndexOutcome>> IndexBatchAsync(IReadOnlyList<IndexRequest> requests, CancellationToken cancellationToken = default)
     {
-        var libraryRoot = CollectionPaths.Library(_storage.CollectionRoot);
+        var libraryRoot = _storage.LibraryRoot;
         if (requests.FirstOrDefault(r => !CollectionPaths.IsInLibrary(r.Facts.Path, libraryRoot, checkLinks: true)) is { } outside)
         {
             throw new ArgumentException("Only plain paths inside Library/ are indexed: " + outside.Facts.Path, nameof(requests));

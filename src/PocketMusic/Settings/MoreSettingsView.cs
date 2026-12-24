@@ -20,6 +20,10 @@ internal sealed class MoreSettingsView : SettingsPageView
         about.Description = Strings.Settings_AboutHint;
         var background = Link(BackgroundTexts.Title, new SettingsBackgroundRef(), Icons.Refresh);
         background.Description = BackgroundTexts.Hint;
+        // The jobs of the system and the search through the shared storage are things of a phone.
+        background.IsVisible = HostFeatures.Current.IsPhone;
+        var findMusic = Link(Strings.SettingsFindMusic, new SettingsFolderSearchRef(), Icons.Folder);
+        findMusic.IsVisible = HostFeatures.Current.IsPhone;
         var bottom = new SettingsCard(background, about);
         if (model.CarMode is { } car)
         {
@@ -32,7 +36,7 @@ internal sealed class MoreSettingsView : SettingsPageView
         }
 
         Content = SettingsLayout.CardPage(Strings.Settings_More,
-            new SettingsCard(Link(Strings.SettingsFindMusic, new SettingsFolderSearchRef(), Icons.Folder),
+            new SettingsCard(findMusic,
                 Link(HistoryImportTexts.SettingsEntry, new HistoryImportRef(), Icons.UploadFile)),
             new SettingsCard(Link(HealthTexts.Title, new HealthReportRef(), Icons.FactCheck), hidden),
             bottom);

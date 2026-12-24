@@ -23,6 +23,7 @@ public sealed class CollectionLifecycleTests
     private LibraryDatabase _database = null!;
     private LibraryDbWriter _writer = null!;
     private TaskCompletionSource? _purgeDone;
+    private Func<CancellationToken, Task>? _scan;
 
     [SetUp]
     public void Create()
@@ -31,6 +32,7 @@ public sealed class CollectionLifecycleTests
         _log = new TestLog();
         _storage = new FakeStorageAccess(Path.Combine(_root, "Music", "PocketMusic"));
         _calls = [];
+        _scan = null;
         _database = new LibraryDatabase(Path.Combine(_root, "files", "db", "library.db"));
         _writer = new LibraryDbWriter(_database, _log.For<LibraryDbWriter>());
     }
@@ -84,6 +86,78 @@ public sealed class CollectionLifecycleTests
         _storage.RaiseChanged();
         await boot;
         Assert.That(_calls, Is.EqualTo(new[] { "migrate", "reconcile", "scan:full", "purge" }));
+    }
+
+    [Test]
+    public async Task AnotherFolder_IsScannedAtOnce_AndTheSameOneIsNotScannedAgain()
+    {
+        using var startup = CreateStartup(out _);
+        await startup.StartAsync();
+        _calls.Clear();
+        _storage.RaiseChanged();
+        _purgeDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _storage.ChosenFolder = Path.Combine(_root, "Other");
+        _storage.RaiseChanged();
+
+        await _purgeDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(_calls, Is.EqualTo(new[] { "scan:full", "purge" }));
+    }
+
+    [Test]
+    public async Task AnotherFolderChosenDuringAScan_DoesNotWaitForItsEnd()
+    {
+        var scanning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _scan = token =>
+        {
+            scanning.TrySetResult();
+            return Task.Delay(Timeout.Infinite, token);
+        };
+        using var startup = CreateStartup(out _);
+        var start = startup.StartAsync();
+        await scanning.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        _scan = null;
+        _purgeDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _storage.ChosenFolder = Path.Combine(_root, "Other");
+        _storage.RaiseChanged();
+
+        await start.WaitAsync(TimeSpan.FromSeconds(5));
+        await _purgeDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(startup.Status, Is.EqualTo(CollectionStatus.Ready));
+    }
+
+    [Test]
+    public async Task TheSongsOfTheFormerFolder_WaitAsMissing_AndComeBackWithIt()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var first = Directory.CreateDirectory(Path.Combine(library.Root, "first")).FullName;
+        var second = Directory.CreateDirectory(Path.Combine(library.Root, "second")).FullName;
+        var kept = AudioFiles.Tagged(Path.Combine(first, "a.mp3"), title: "First");
+        AudioFiles.Tagged(Path.Combine(first, "t.mp3"), title: "Trashed");
+        AudioFiles.Tagged(Path.Combine(second, "b.mp3"), title: "Second");
+        var former = new FormerFolderFiles(library.Writer, library.Storage, library.Events, library.Time);
+        library.Storage.ChosenFolder = first;
+        await library.ScanAsync();
+        var ids = (await library.Queries.GetVisibleTracksAsync()).ToDictionary(track => track.Title, track => track.Id);
+        await library.Writer.ExecuteAsync(c => c.Execute("UPDATE track SET state = 'trashed', trashed_at = 1 WHERE id = @id", ("@id", ids["Trashed"])));
+
+        library.Storage.ChosenFolder = second;
+        await former.RunAsync(default);
+        await library.ScanAsync();
+
+        Assert.That((await library.Queries.GetAllTracksAsync()).Select(track => (track.Title, track.Status)),
+            Is.EquivalentTo(new[] { ("First", "missing"), ("Trashed", "trashed"), ("Second", "visible") }));
+        Assert.That(File.Exists(kept), Is.True);
+        Assert.That(library.Read(c => c.Query("SELECT path FROM file WHERE publish_state = 'missing'", row => row.GetString(0))), Is.EqualTo(new[] { kept }),
+            "a copy in the new folder must not be taken for a song in the trash");
+
+        library.Storage.ChosenFolder = first;
+        await former.RunAsync(default);
+        await library.ScanAsync();
+
+        var back = (await library.Queries.GetAllTracksAsync()).Single(track => track.Status == "visible");
+        Assert.That((back.Title, back.Id), Is.EqualTo(("First", ids["First"])), "the same track, with its likes and playlists");
     }
 
     [Test]
@@ -457,7 +531,7 @@ public sealed class CollectionLifecycleTests
             _storage,
             appState,
             new CollectionFolders(_storage, _log.For<CollectionFolders>(), new Core.Platform.LocalFileSystem()),
-            new RecordingScanner(_calls),
+            new RecordingScanner(_calls, token => _scan?.Invoke(token) ?? Task.CompletedTask),
             new RecordingPurger(_calls, () => _purgeDone?.TrySetResult()),
             _log.For<LibraryStartup>(), outboundJournal: journal);
     }
@@ -527,7 +601,7 @@ public sealed class CollectionLifecycleTests
         }
     }
 
-    private sealed class RecordingScanner(List<string> calls) : ILibraryScanner
+    private sealed class RecordingScanner(List<string> calls, Func<CancellationToken, Task>? wait = null) : ILibraryScanner
     {
         public List<ScanScope> Scopes { get; } = [];
 
@@ -539,11 +613,13 @@ public sealed class CollectionLifecycleTests
 
         public IReadOnlyCollection<string> KnownFolders => [];
 
-        public Task<ScanResult> ScanAsync(ScanScope scope, CancellationToken cancellationToken = default)
+        public async Task<ScanResult> ScanAsync(ScanScope scope, CancellationToken cancellationToken = default)
         {
             calls.Add(scope.IsFull ? "scan:full" : "scan:folders");
             Scopes.Add(scope);
-            return Task.FromResult(new ScanResult(ScanSkipReason.None));
+            if (wait is not null)
+                await wait(cancellationToken);
+            return new ScanResult(ScanSkipReason.None);
         }
 
         public Task<ScanResult> RequestScanAsync(ScanScope scope)

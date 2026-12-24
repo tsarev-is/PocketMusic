@@ -30,5 +30,6 @@
         <AvaloniaResource Include="Assets/licenses.json;Assets/Licenses/*.txt" />
         <AvaloniaResource Include="Assets/Placeholders/*.webp" />
         <InternalsVisibleTo Include="PocketMusic.Tests" />
+        <InternalsVisibleTo Include="PocketMusic.Desktop" />
     </ItemGroup>
 </Project>

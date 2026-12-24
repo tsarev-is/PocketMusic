@@ -1220,7 +1220,7 @@ public sealed class DownloadCoordinator
     public const long ResolveOverhead = 1_400_000;
 
     private bool HasSpaceFor(long expected) =>
-        SpacePolicy.IsEnough(expected, 0, _files.FreeSpace(_directories.StagingDirectory), _files.FreeSpace(_storage.CollectionRoot));
+        SpacePolicy.IsEnough(expected, 0, _files.FreeSpace(_directories.StagingDirectory), _files.FreeSpace(_storage.LibraryRoot));
 
     private bool HasSpaceFor(DownloadJob job)
     {
@@ -1229,12 +1229,12 @@ public sealed class DownloadCoordinator
         if (job.StagedFile is { } staged)
         {
             var size = _files.FileSize(staged);
-            return SpacePolicy.IsEnough(size, size, _files.FreeSpace(_directories.StagingDirectory), _files.FreeSpace(_storage.CollectionRoot));
+            return SpacePolicy.IsEnough(size, size, _files.FreeSpace(_directories.StagingDirectory), _files.FreeSpace(_storage.LibraryRoot));
         }
 
         var partial = job.StagingPath is { } folder ? _files.SizeOf(folder) : 0;
         return SpacePolicy.IsEnough(SpacePolicy.ExpectedSize(job), partial, _files.FreeSpace(_directories.StagingDirectory),
-            _files.FreeSpace(_storage.CollectionRoot));
+            _files.FreeSpace(_storage.LibraryRoot));
     }
 
     private async Task ResumeWhereAsync(Func<DownloadJob, bool> filter)

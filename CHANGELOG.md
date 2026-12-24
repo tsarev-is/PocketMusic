@@ -8,9 +8,9 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 ### Added
 
-- “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and after a thumb down in the player: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
+- “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and after a thumb down in the player, where the button names the artist: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
 - Podcasts from YouTube: subscribe to a channel or a playlist in “Add by link” or with “Find a YouTube channel”. “Subscriptions” shows how many new videos there are since you last looked, and you listen to their audio or download the ones you choose, several at once with “Choose episodes to download”. Nothing is downloaded by itself, and YouTube has to be on in “Sources”.
-- A link to a YouTube channel shared to the app offers “Subscribe” as well.
+- A link to a YouTube channel shared to the app offers “Subscribe” instead of a download, and opens the channel if you already follow it.
 
 ### Changed
 
@@ -28,6 +28,9 @@ Names of screens and buttons are quoted as they read in the English interface.
 - The previous copy of a song is kept past its 30 days while the copy that replaced it is missing or damaged.
 - An archive in “Inbox” with several different pictures stays there after its music is imported.
 - When the main file of a track cannot be reached, another copy of it plays.
+- The description of a podcast no longer shows HTML tags.
+- In long lists a row no longer moves away from the left edge after it has changed.
+- A first desktop client for Linux and Windows, built from source: plays a folder with music on your computer.
 
 ## [0.21.0] - 2026-12-22
 

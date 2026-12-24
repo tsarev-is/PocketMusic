@@ -76,7 +76,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
     internal SnackbarQueue Messages => messages;
     internal LibraryEvents Changes => changes;
     internal IHaptics? Haptics => haptics;
-    internal string LibraryPath => Path.Combine(storage.CollectionRoot, "Library");
+    internal string LibraryPath => storage.LibraryRoot;
     internal ShellViewModel? Shell => navigator.Host as ShellViewModel;
     internal SheetHost? Sheets => (Shell?.Surface as ShellView)?.Sheets;
     internal void Open(NavRef target) => navigator.Open(target);
@@ -479,7 +479,7 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
                 try
                 {
                     if (await commands.FindFileAsync(row.Id) == FindFileResult.NotFound)
-                        messages.Show(new(Strings.LibReturnFile, ActionLabel: Strings.LibRemove,
+                        messages.Show(new(HostFeatures.Current.IsPhone ? Strings.LibReturnFile : Strings.LibReturnFileComputer, ActionLabel: Strings.LibRemove,
                             Action: () => Run(() => ExecuteAsync(spec.Playlist != null ? Remove : RemoveMissing, row, model))));
                 }
                 finally { SearchingFile = null; FindingChanged?.Invoke(); Refresh(); }
@@ -582,6 +582,15 @@ public sealed class LibraryActions(LibraryCatalogue catalogue, ListStateStore st
         Notice(excluded ? RecommendationTexts.PlaylistExcluded : RecommendationTexts.PlaylistCounted,
             new(() => playlists.SetExcludedAsync(playlist, !excluded)));
     }
+
+    /// <summary>
+    /// Why the file of a track is missing. On a computer the owner can choose another music folder; the tracks of the former one say so,
+    /// because nothing is wrong with their files.
+    /// </summary>
+    internal string MissingReason(ListRow row) => !HostFeatures.Current.IsPhone && row.Path is { Length: > 0 } path
+        && !path.StartsWith(storage.LibraryRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? Strings.FileInAnotherFolder
+            : Strings.FileMissing;
 
     internal event Action? FindingChanged;
     internal long? SearchingFile { get; private set; }

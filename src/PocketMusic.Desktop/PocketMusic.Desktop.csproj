@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <OutputType>WinExe</OutputType>
+        <!-- The desktop client has its own version; the release of the Android app reads only ApplicationDisplayVersion of its project. -->
+        <Version>0.1.0</Version>
+        <!-- libmpv is called directly. -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <RollForward>Major</RollForward>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia.Desktop" />
+        <PackageReference Include="Avalonia.Fonts.Inter" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+        <PackageReference Include="Microsoft.Extensions.Logging" />
+        <PackageReference Include="SkiaSharp" />
+        <PackageReference Include="Tmds.DBus.Protocol" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\PocketMusic.Core\PocketMusic.Core.csproj" />
+        <ProjectReference Include="..\PocketMusic\PocketMusic.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <AvaloniaResource Include="Assets/*.png" />
+        <InternalsVisibleTo Include="PocketMusic.Tests" />
+    </ItemGroup>
+</Project>

@@ -235,6 +235,29 @@ public sealed class AccessGateViewTests
     }
 
     [AvaloniaTest]
+    public async Task ADiskThatIsNotConnected_IsNamedAsTheReason()
+    {
+        var before = HostFeatures.Current;
+        HostFeatures.Current = new(IsPhone: false);
+        try
+        {
+            await _library.AppState.SetAsync(AppStateStore.AccessStepDone, "1");
+            _library.Storage.HasCollectionAccess = false;
+            _library.Storage.FolderIsAway = true;
+            _status.Status = CollectionStatus.WaitingForAccess;
+
+            var (view, _) = Show();
+
+            Assert.That(Text(view, "TitleText"), Is.EqualTo(Strings.LibraryGateTitleAway));
+            Assert.That(Text(view, "ExplanationText"), Is.EqualTo(Strings.LibraryGateTextAway));
+        }
+        finally
+        {
+            HostFeatures.Current = before;
+        }
+    }
+
+    [AvaloniaTest]
     public void GateAppearing_FocusesTheHeadingAndTakesTheCoveredContentOutOfReach()
     {
         SetState(AppStateStore.AccessStepDone);

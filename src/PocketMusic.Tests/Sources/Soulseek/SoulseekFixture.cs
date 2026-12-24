@@ -106,7 +106,9 @@ internal sealed class FakeSoulseekSecrets : ISecretStore
         return reference;
     }
 
-    public string? Read(string reference) => Values.GetValueOrDefault(reference);
+    public string? Read(string reference) => IsUnavailable ? null : Values.GetValueOrDefault(reference);
+
+    public bool IsUnavailable { get; set; }
 
     public void Remove(string reference) => Values.Remove(reference);
 }

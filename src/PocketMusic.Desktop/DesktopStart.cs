@@ -1,0 +1,168 @@
+using Avalonia.Threading;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using PocketMusic.Composition;
+using PocketMusic.Core.Acquisition;
+using PocketMusic.Core.DataSafety.Restore;
+using PocketMusic.Core.Library;
+using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Indexing;
+using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
+using PocketMusic.Core.Podcasts;
+using PocketMusic.Core.Recommendations.Editions;
+using PocketMusic.Core.Recommendations.Endless;
+using PocketMusic.Core.Recommendations.Recaps;
+using PocketMusic.Core.Settings;
+using PocketMusic.Core.Sources.Imports;
+using PocketMusic.Desktop.Platform;
+using PocketMusic.Desktop.Playback;
+using PocketMusic.DesignSystem;
+using PocketMusic.Resources;
+using PocketMusic.Shell;
+
+namespace PocketMusic.Desktop;
+
+/// <summary>
+/// The steps of the start. Only the work of the library runs by itself: nothing here changes the files of the owner or asks the network.
+/// </summary>
+internal static class DesktopStart
+{
+    private static readonly TimeSpan MixesEvery = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// What must be ready before the window: the settings, the player, the pages.
+    /// </summary>
+    /// <param name="services">
+    /// The container.
+    /// </param>
+    /// <param name="logger">
+    /// The log.
+    /// </param>
+    public static void Prepare(IServiceProvider services, ILogger logger)
+    {
+        var settings = services.GetRequiredService<ISettingsStore>();
+        try
+        {
+            services.GetRequiredService<RestoreSwitcher>().RecoverAtStartup();
+            settings.Reload();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "Settings could not be loaded at startup.");
+        }
+
+        services.GetRequiredService<PlayerInUse>().Attach(services.GetRequiredService<IPlaybackService>());
+        services.GetRequiredService<PlaybackSettingsBridge>();
+        services.GetRequiredService<EndlessQueue>().Start();
+        AppStart.RegisterPages(services);
+        HeadingMarker.Install();
+    }
+
+    /// <summary>
+    /// Opens the library and lets the work around it go on in the background.
+    /// </summary>
+    /// <param name="services">
+    /// The container.
+    /// </param>
+    /// <param name="language">
+    /// Gives the language of the interface.
+    /// </param>
+    /// <param name="logger">
+    /// The log.
+    /// </param>
+    /// <param name="token">
+    /// Ends with the app.
+    /// </param>
+    /// <returns>
+    /// A task that completes after the first pass.
+    /// </returns>
+    public static async Task RunAsync(IServiceProvider services, Func<string?> language, ILogger logger, CancellationToken token)
+    {
+        Task Step(string step, Func<Task> run) => AppStart.RunStepAsync(logger, step, run);
+        Task Do(string step, Action run) => Step(step, () =>
+        {
+            run();
+            return Task.CompletedTask;
+        });
+
+        await Do("clearing the previous export copies", () => services.GetRequiredService<HistoryExportCache>().ClearPreviousCopies()).ConfigureAwait(false);
+        await Do("the folder watcher", () => services.GetRequiredService<FolderWatcher>()).ConfigureAwait(false);
+        _ = AppStart.RecoverImportAsync(services, logger);
+        _ = AppStart.RecoverJournalAsync(services, logger);
+        _ = StartDownloadsAsync(services, logger);
+        _ = AppStart.EnsureSearchIndexAsync(services, logger);
+        _ = AppStart.RefreshLocalizedNamesAsync(services, language, logger);
+        _ = Do("the saved sign-ins", () => TellOfSecrets(services));
+        await Step("the library", () => services.GetRequiredService<LibraryStartup>().StartAsync()).ConfigureAwait(false);
+        _ = Step("the lyrics", () => services.GetRequiredService<LyricsIndexer>().RunAsync());
+        _ = MixesAsync(services, logger, token);
+        await Step("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
+    }
+
+    // The app goes on without them, and they come back by themselves: the owner only must not take it for a lost sign-in.
+    private static void TellOfSecrets(IServiceProvider services)
+    {
+        if (services.GetRequiredService<ISecretStore>().IsUnavailable)
+            Dispatcher.UIThread.Post(() => services.GetRequiredService<SnackbarQueue>().Show(new(Strings.Settings_SecretsUnavailable)));
+    }
+
+    private static async Task StartDownloadsAsync(IServiceProvider services, ILogger logger)
+    {
+        try
+        {
+            await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogError(exception, "The downloads could not be reconciled at start.");
+            return;
+        }
+
+        await AppStart.RunStepAsync(logger, "the check of the downloads", () => services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync())
+            .ConfigureAwait(false);
+        services.GetRequiredService<INetworkStatus>().Changed += (_, _) => _ = RecheckAsync(services, logger);
+        services.GetRequiredService<IStorageAccess>().Changed += (_, _) => _ = RecheckAsync(services, logger);
+        await RecheckAsync(services, logger).ConfigureAwait(false);
+        await AppStart.RunStepAsync(logger, "the wishes the collection has", () =>
+        {
+            services.GetRequiredService<WishlistOwnership>().Start();
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+    }
+
+    private static Task RecheckAsync(IServiceProvider services, ILogger logger) =>
+        AppStart.RunStepAsync(logger, "the waiting downloads", () => services.GetRequiredService<DownloadCoordinator>().RecheckAsync());
+
+    // The mixes are counted from the own library. A desktop has no nightly job: what is due is made while the app is open.
+    private static async Task MixesAsync(IServiceProvider services, ILogger logger, CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(MixesEvery);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
+            do
+            {
+                if (services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
+                    continue;
+                await AppStart.RunStepAsync(logger, "the mixes", async () =>
+                {
+                    TimeZoneInfo.ClearCachedData();
+                    await services.GetRequiredService<EditionStore>().FollowZoneAsync(token).ConfigureAwait(false);
+                    await services.GetRequiredService<EditionService>().RunDueAsync(ahead: false, token).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+                await AppStart.RunStepAsync(logger, "the recaps", async () =>
+                {
+                    await services.GetRequiredService<RecapStore>().RefreshShelfAsync().ConfigureAwait(false);
+                    await services.GetRequiredService<RecapService>().RunDueAsync(token).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
+            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException)
+        {
+            // The app is being closed.
+        }
+    }
+}

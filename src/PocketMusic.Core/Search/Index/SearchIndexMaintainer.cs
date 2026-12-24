@@ -273,7 +273,7 @@ public sealed class SearchIndexMaintainer : ISearchIndexStatus, IDisposable
         _gate.Dispose();
     }
 
-    private string LibraryRoot() => CollectionPaths.Library(_storage.CollectionRoot).Replace('\\', '/').TrimEnd('/');
+    private string LibraryRoot() => _storage.LibraryRoot.Replace('\\', '/').TrimEnd('/');
 
     private void OnScanChanged(object? sender, ScanProgressState state) => Changed?.Invoke(this, EventArgs.Empty);
 

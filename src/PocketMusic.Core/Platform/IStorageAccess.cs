@@ -23,6 +23,11 @@ public interface IStorageAccess
     bool WrongFolderSelected => false;
 
     /// <summary>
+    /// Whether a folder was chosen but its disk is not connected now.
+    /// </summary>
+    bool FolderIsAway => false;
+
+    /// <summary>
     /// Whether phone-wide audio discovery is permitted.
     /// </summary>
     bool HasAudioPermission => false;

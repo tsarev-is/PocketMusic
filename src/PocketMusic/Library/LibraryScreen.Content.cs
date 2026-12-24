@@ -52,7 +52,7 @@ public sealed partial class LibraryScreen
             Section.Playlists => Strings.EmptyPlaylists,
             Section.Folders => Strings.LibEmptyFolders,
             _ => Strings.LibEmptyTracks,
-        }, Strings.LibEmptyHint, Strings.LibAddFiles, actions.Shell?.ImportEntry?.AddFilesCommand);
+        }, HostFeatures.Current.IsPhone ? Strings.LibEmptyHint : Strings.LibEmptyHintComputer, Strings.LibAddFiles, actions.Shell?.ImportEntry?.AddFilesCommand);
     }
 
     private async Task<bool> AddOverview(PagedItems items, bool overview, bool noPlaylists)
@@ -92,7 +92,8 @@ public sealed partial class LibraryScreen
             }));
         }
         if (overview && !itemsHaveMusic && likes == 0 && actions.Shell?.ImportEntry is { } entry)
-            items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle, Strings.LibraryEmptyText, Strings.LibAddFiles, entry.AddFilesCommand));
+            items.Add(new EmptyState(Icons.LibraryMusic, Strings.LibraryEmptyTitle,
+                HostFeatures.Current.IsPhone ? Strings.LibraryEmptyText : Strings.LibraryEmptyTextComputer, Strings.LibAddFiles, entry.AddFilesCommand));
         return emptyPlaylists;
     }
 

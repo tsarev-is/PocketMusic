@@ -106,8 +106,9 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     public string Title => Mode switch
     {
         AccessGateMode.FirstRun => Strings.LibraryFirstRunTitle,
-        AccessGateMode.FolderError => Strings.LibraryFolderErrorTitle,
-        _ => Strings.LibraryGateTitle,
+        AccessGateMode.FolderError => HostFeatures.Current.IsPhone ? Strings.LibraryFolderErrorTitle : Strings.LibraryFolderErrorTitleComputer,
+        _ when _storage.FolderIsAway && !HostFeatures.Current.IsPhone => Strings.LibraryGateTitleAway,
+        _ => HostFeatures.Current.IsPhone ? Strings.LibraryGateTitle : Strings.LibraryGateTitleComputer,
     };
 
     /// <summary>
@@ -115,6 +116,8 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     /// </summary>
     public string Explanation => _storage.WrongFolderSelected && CanRequestAccess ? Strings.LibraryWrongFolder : Mode switch
     {
+        AccessGateMode.Gate when _storage.FolderIsAway && !HostFeatures.Current.IsPhone => Strings.LibraryGateTextAway,
+        AccessGateMode.FirstRun or AccessGateMode.Gate when !HostFeatures.Current.IsPhone => Strings.LibraryGateTextComputer,
         AccessGateMode.FirstRun => IsDenied ? Strings.LibraryFirstRunDeniedText : Strings.LibraryFirstRunText,
         AccessGateMode.FolderError => Strings.LibraryFolderErrorText,
         _ => Strings.LibraryGateText,
@@ -138,7 +141,7 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Label of the access button.
     /// </summary>
-    public string GrantAccessText => Strings.LibraryGrantAccess;
+    public string GrantAccessText => HostFeatures.Current.IsPhone ? Strings.LibraryGrantAccess : Strings.SettingsMusicFolderChoose;
 
     /// <summary>
     /// Label of the retry button.
@@ -214,8 +217,10 @@ public sealed partial class AccessGateViewModel : ObservableObject, IDisposable
             if (_requested && !_storage.HasCollectionAccess)
             {
                 IsDenied = true;
-                OnPropertyChanged(nameof(Explanation));
             }
+
+            OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(Explanation));
         });
     }
 

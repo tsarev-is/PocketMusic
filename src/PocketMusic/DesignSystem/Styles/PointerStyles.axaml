@@ -1,0 +1,17 @@
+<!-- A mouse rests on a button without pressing it: the button keeps its colors, a quiet one gets the fill of a press. Not used on the phone. -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PocketMusic.DesignSystem.Styles.PointerStyles">
+    <Style Selector="Button:not(.row):pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{ReflectionBinding Background, RelativeSource={RelativeSource TemplatedParent}}" />
+        <Setter Property="Foreground" Value="{ReflectionBinding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
+        <Setter Property="Opacity" Value="0.88" />
+    </Style>
+    <Style Selector="Button.icon:not(.on-picture):not(.primary):not(.selected):pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.text:not(.primary):not(.selected):pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.link:pointerover">
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+</Styles>

@@ -38,6 +38,7 @@ internal sealed class StorageSettingsView : SettingsPageView
         AutomationProperties.SetName(_cacheSkeleton, Strings.SettingsLoading);
         _cache.AddValuePlaceholder(_cacheSkeleton, 1);
         var networkCache = NetworkTrackSettingsRows.Cache(model.Store, model.ApplyNetworkCacheAsync, model.ReadyTracks);
+        networkCache.IsVisible = HostFeatures.Current.PlaysNetworkTracks;
 
         _covers = new SettingsRow(Strings.CoverStorageTitle, activate: async () => await OpenCoversAsync())
         {
@@ -62,9 +63,9 @@ internal sealed class StorageSettingsView : SettingsPageView
         children.AddRange([
             SettingsLayout.SectionHeading(Strings.Settings_CoversAndAnalysis),
             new SettingsCard(_covers, _coverProgress, _analysisProgress),
-            new SettingsCard(LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder), _folderAccess),
+            HostFeatures.Current.IsPhone ? new SettingsCard(LongValue(Strings.SettingsCollectionFolder, SettingsText.CollectionFolder), _folderAccess) : MusicFolder(),
         ]);
-        Content = SettingsLayout.CardPage(Strings.Settings_PhoneMusic, children.ToArray());
+        Content = SettingsLayout.CardPage(SettingsText.MusicHere, children.ToArray());
         Render();
         ViewLifetime.Observe(this, model, _ => Render());
     }
@@ -99,6 +100,19 @@ internal sealed class StorageSettingsView : SettingsPageView
         _analysisProgress.Text = Model.AnalysisProgress;
         _analysisProgress.IsVisible = Model.AnalysisProgress is not null;
         AutomationProperties.SetName(_analysisProgress, Model.AnalysisProgress ?? string.Empty);
+    }
+
+    // Outside a phone the owner chooses the folder, and can choose another one at any time.
+    private SettingsCard MusicFolder()
+    {
+        var folder = new SettingsRow(Strings.SettingsMusicFolder, Strings.SettingsMusicFolderChoose, Model.RequestAccess)
+        {
+            Name = "MusicFolderRow", Description = Strings.SettingsMusicFolderHint, PlaceValueBelowLabel = true, OpensPage = true,
+        };
+        void Show() => folder.Value = Model.HasAccess ? Model.MusicFolder : Model.MusicFolderIsAway ? Strings.LibraryGateTitleAway : Strings.SettingsNoAccess;
+        Show();
+        ViewLifetime.Observe(folder, Model, _ => Show());
+        return new SettingsCard(folder);
     }
 
     private static string TrashSummary(StorageUsage usage)

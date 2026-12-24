@@ -58,11 +58,43 @@ public sealed class DiagnosticsTests
         ISecretStore unavailable = new SecretStore(_file, new UnavailableKey(failure), log.For<SecretStore>());
         Assert.That(unavailable.Read(reference), Is.Null);
         Assert.That(unavailable.GetState(reference), Is.EqualTo(SourceSignInState.NeedsSignIn));
+        Assert.That(unavailable.IsUnavailable, Is.True);
         Assert.That(log.Entries.All(e => e.Message.Contains(failure.GetType().Name) && !e.Message.Contains(privateMessage)), Is.True);
         Assert.That(() => unavailable.Save("replacement"), Throws.TypeOf(failure.GetType()));
         Assert.That(() => unavailable.Remove(reference), Throws.TypeOf(failure.GetType()));
         Assert.That(File.ReadAllBytes(_file), Is.EqualTo(before));
         Assert.That(_store.Read(reference), Is.EqualTo("recoverable credential"));
+    }
+
+    [Test]
+    public void WhatTheKeyStoreLogsWhileTheSecretsAreRead_DoesNotReadThemAgain()
+    {
+        var reference = _store.Save("password");
+        SecretStore? store = null;
+        var logged = new List<string>();
+        store = new SecretStore(_file, new LoggingKey(_cipher, () =>
+        {
+            Assert.That(logged, Has.Count.LessThan(10), "the log calls itself");
+            logged.Add("");
+            logged[^1] = store!.Redact("the password is asked for");
+        }), NullLogger<SecretStore>.Instance);
+
+        Assert.That(store.Redact("password"), Is.EqualTo("[скрыто]"));
+        Assert.That(store.Read(reference), Is.EqualTo("password"));
+        Assert.That(logged[0], Is.EqualTo("[скрыто]"));
+        Assert.That(store.IsUnavailable, Is.False);
+    }
+
+    private sealed class LoggingKey(IDeviceKeyWrapper inner, Action log) : IDeviceKeyWrapper
+    {
+        public bool IsAvailable => inner.IsAvailable;
+        public byte[] Wrap(byte[] key) => inner.Wrap(key);
+        public byte[]? Unwrap(byte[] wrapped)
+        {
+            log();
+            return inner.Unwrap(wrapped);
+        }
+        public void Delete() => inner.Delete();
     }
 
     private sealed class UnavailableKey(Exception exception) : IDeviceKeyWrapper

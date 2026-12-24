@@ -39,6 +39,13 @@ public sealed class ShellView : UserControl, IShellSurface
     /// </summary>
     public const double TabBarHeight = 64;
 
+    /// <summary>
+    /// The width from which a window outside a phone puts the tabs at its left side.
+    /// </summary>
+    internal const double WideFrom = 840;
+
+    private const double RailWidth = 96;
+
     private readonly SheetHost _sheets = new() { Name = "Sheets" };
 
     // The menu of a queue row is a sheet of its own over the queue sheet: the host of the sheets holds one at a time.
@@ -51,7 +58,7 @@ public sealed class ShellView : UserControl, IShellSurface
 
     // Snackbars sit above the modal sheet: «Отменить» stays in reach of touch and of the screen reader while a sheet is open.
     private readonly Panel _aboveSheets = new() { Name = "AboveSheets" };
-    private readonly Grid _page = new() { Name = "Page", RowDefinitions = new("*,Auto,Auto") };
+    private readonly Grid _page = new() { Name = "Page", RowDefinitions = new("*,Auto,Auto"), ColumnDefinitions = new("Auto,*") };
     private readonly DockPanel _content = new() { Name = "ContentArea", ClipToBounds = true };
     private readonly StackPanel _statusSlot = new() { Name = "StatusSlot" };
     private readonly Panel _statusDock = new() { Name = "StatusDock" };
@@ -75,6 +82,8 @@ public sealed class ShellView : UserControl, IShellSurface
     private Grid? _safety;
     private FolderStepView? _folders;
     private MiniPlayerView? _mini;
+    private WidePlayerControls? _wideControls;
+    private bool _wide;
     private NowPlayingView? _nowPlaying;
     private readonly Canvas _coverLayer = new() { Name = "CoverLayer", IsHitTestVisible = false };
     internal NowPlayingSheet? PlayerSheet { get; private set; }
@@ -120,7 +129,11 @@ public sealed class ShellView : UserControl, IShellSurface
         Content = new Grid { Children = { new AmbientBackground(Ui.Ambient), _rowSheets, _carLayer, _aboveSheets } };
         _rowSheets.Closed += _ => LastQueueRowMenu = null;
         _insets.Changed += ApplyInsets;
-        SizeChanged += (_, _) => ApplyInsets();
+        SizeChanged += (_, _) =>
+        {
+            ArrangeTabs();
+            ApplyInsets();
+        };
         _content.AddHandler(GotFocusEvent, (_, _) => BringFocusIntoView(), RoutingStrategies.Bubble);
         _content.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) => KeepAboveSnackbar(e), RoutingStrategies.Bubble);
         // The pages and the sheets over them.
@@ -303,6 +316,7 @@ public sealed class ShellView : UserControl, IShellSurface
     {
         PlayerSheet = null;
         _mini = null;
+        _wideControls = null;
         _nowPlaying = null;
         _miniSlot.Child = null;
         _page.Children.Clear();
@@ -312,7 +326,6 @@ public sealed class ShellView : UserControl, IShellSurface
         (_statusSlot.Parent as Panel)?.Children.Remove(_statusSlot);
         _tabHost.Children.Clear();
         _tabButtons.Children.Clear();
-        _tabButtons.ColumnDefinitions.Clear();
         _tabPanels.Clear();
         _tabButtonsById.Clear();
         _nowPlayingLayer.Children.Clear();
@@ -335,7 +348,7 @@ public sealed class ShellView : UserControl, IShellSurface
         _statusDock.Children.Add(_statusSlot);
         _content.Children.Add(_statusDock);
         _content.Children.Add(_tabHost);
-        _page.Place(_content, 0);
+        _page.Place(_content, 1);
 
         foreach (var tab in model.Tabs)
         {
@@ -350,12 +363,20 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             _mini = new MiniPlayerView(mini);
             _mini.Swipe.Exclusion = new GestureZone(this);
-            _miniSlot.Child = _mini;
+            var bar = new Grid { ColumnDefinitions = new("*,Auto"), Children = { _mini } };
+            if (!HostFeatures.Current.IsPhone)
+            {
+                _wideControls = new WidePlayerControls(mini.Session, Ui.Service<IPlayerVolume>());
+                bar.Place(_wideControls, 1);
+            }
+            _miniSlot.Child = bar;
+            _miniSlot.Role(Border.BackgroundProperty, "Surface1");
         }
 
         _page.Place(_miniSlot, 0, 1);
         BuildTabBar(model);
         _page.Place(_tabBar, 0, 2);
+        ArrangeTabs(anew: true);
 
         // «Сейчас играет» is always dark: a dark area under light system bar icons.
         if (model.NowPlaying is { } nowPlaying)
@@ -378,14 +399,14 @@ public sealed class ShellView : UserControl, IShellSurface
 
         // The first-run step «Ваша музыка» covers everything; «Дайте доступ» replaces only the content of the tabs.
         _gate = new AccessGateView { Name = "AccessGate", DataContext = model.AccessGate };
-        _page.Place(_gate, 0);
+        _page.Place(_gate, 1);
         if (model.Tabs.First(tab => tab.Id == TabId.Home).Stack.Root.ViewModel is HomeViewModel home && home.CanOpenSettings)
         {
             _gateSettings = Ui.IconButton(Icons.Settings, ShellTexts.Settings, home.OpenSettings);
             _gateSettings.Name = "AccessGateSettingsButton";
             _gateSettings.HorizontalAlignment = HorizontalAlignment.Right;
             _gateSettings.VerticalAlignment = VerticalAlignment.Top;
-            _page.Place(_gateSettings, 0);
+            _page.Place(_gateSettings, 1);
         }
 
         // The downloads need no collection: the way to them stays when the access screen covers «Библиотека».
@@ -397,7 +418,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
             };
-            _page.Place(_gateDownloads, 0);
+            _page.Place(_gateDownloads, 1);
         }
 
         // Screens of the data safety change and the step «Где музыка».
@@ -509,7 +530,63 @@ public sealed class ShellView : UserControl, IShellSurface
     private void Overlay(Control control)
     {
         Grid.SetRowSpan(control, 3);
+        Grid.SetColumnSpan(control, 2);
         _page.Children.Add(control);
+    }
+
+    /// <summary>
+    /// A wide window has the tabs in a column at the left and the player along the whole bottom; a narrow one looks like the phone.
+    /// </summary>
+    /// <param name="anew">
+    /// Whether the parts have just been built.
+    /// </param>
+    private void ArrangeTabs(bool anew = false)
+    {
+        var wide = !HostFeatures.Current.IsPhone && Bounds.Width >= WideFrom;
+        if (wide == _wide && !anew)
+        {
+            return;
+        }
+
+        _wide = wide;
+        Grid.SetColumnSpan(_miniSlot, 2);
+        Grid.SetRow(_miniSlot, wide ? 2 : 1);
+        Grid.SetRow(_tabBar, wide ? 0 : 2);
+        Grid.SetRowSpan(_tabBar, wide ? 2 : 1);
+        Grid.SetColumnSpan(_tabBar, wide ? 1 : 2);
+        Grid.SetColumn(_content, wide ? 1 : 0);
+        Grid.SetColumnSpan(_content, wide ? 1 : 2);
+        _tabBar.Width = wide ? RailWidth : double.NaN;
+        var tabs = _tabButtonsById.Count;
+        _tabButtons.Height = wide ? tabs * TabBarHeight : TabBarHeight;
+        _tabButtons.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        _tabButtons.Margin = wide ? new Thickness(0, 8, 0, 0) : default;
+        _tabButtons.ColumnDefinitions = new(wide ? "*" : string.Join(',', Enumerable.Repeat("*", tabs)));
+        _tabButtons.RowDefinitions = new(wide ? string.Join(',', Enumerable.Repeat("*", tabs)) : "*");
+        foreach (var (tab, button) in _tabButtonsById)
+        {
+            Grid.SetColumn(button, wide ? 0 : tab.Position - 1);
+            Grid.SetRow(button, wide ? tab.Position - 1 : 0);
+        }
+
+        if (_wideControls is not null)
+        {
+            _wideControls.IsVisible = wide;
+            if (_wideControls.Parent is Grid bar)
+            {
+                bar.ColumnDefinitions = new(wide ? "2*,3*" : "*,Auto");
+            }
+        }
+
+        if (_mini is not null)
+        {
+            _mini.IsTinted = !wide;
+        }
+
+        if (_gate is not null)
+        {
+            UpdateCovered();
+        }
     }
 
     private void BuildTabBar(ShellViewModel model)
@@ -519,7 +596,6 @@ public sealed class ShellView : UserControl, IShellSurface
         AutomationProperties.SetAccessibilityView(_tabBar, AccessibilityView.Content);
         foreach (var tab in model.Tabs)
         {
-            _tabButtons.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             var icon = new PmIcon { Text = tab.Glyph, HorizontalAlignment = HorizontalAlignment.Center };
             var label = new TextBlock
             {
@@ -550,7 +626,6 @@ public sealed class ShellView : UserControl, IShellSurface
             };
             AutomationProperties.SetPositionInSet(button, tab.Position);
             AutomationProperties.SetSizeOfSet(button, tab.Count);
-            Grid.SetColumn(button, tab.Position - 1);
             _tabButtons.Children.Add(button);
             _tabButtonsById[tab] = button;
             UpdateTabButton(tab);
@@ -1034,7 +1109,10 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             _gateDownloads.IsVisible = !covered && gated && !under && model.SelectedTab.Id == TabId.Library;
         }
-        Grid.SetRowSpan(_gate, model.AccessGate.Mode == AccessGateMode.FirstRun ? 3 : 1);
+        var whole = model.AccessGate.Mode == AccessGateMode.FirstRun;
+        Grid.SetRowSpan(_gate, whole ? 3 : 1);
+        Grid.SetColumn(_gate, _wide && !whole ? 1 : 0);
+        Grid.SetColumnSpan(_gate, _wide && !whole ? 1 : 2);
         PadGate(_insets.SafeArea);
         _nowPlayingLayer.IsVisible = (model.IsNowPlayingOpen || moving) && !covered;
         _coverLayer.IsVisible = !covered;
@@ -1069,7 +1147,7 @@ public sealed class ShellView : UserControl, IShellSurface
 
         // The keyboard covers the mini player and the tab bar first; whatever it covers above them the tab content gives up.
         var keyboard = _insets.Keyboard;
-        var below = (_miniSlot.IsVisible ? _miniSlot.Bounds.Height : 0) + (_tabBar.IsVisible ? _tabBar.Bounds.Height : 0);
+        var below = BelowContent;
         _content.Margin = _fullScreen ? default : new Thickness(safe.Left, safe.Top, safe.Right, Math.Max(0, keyboard - below) + _snackbarInset);
         foreach (var tab in _model?.Tabs ?? [])
         {
@@ -1198,9 +1276,12 @@ public sealed class ShellView : UserControl, IShellSurface
 
     private double _snackbarInset;
 
+    // The tabs at the side take nothing from the height of the content.
+    private double BelowContent => (_miniSlot.IsVisible ? _miniSlot.Bounds.Height : 0) + (_tabBar.IsVisible && !_wide ? _tabBar.Bounds.Height : 0);
+
     private double ContentBottomWithoutSnackbar()
     {
-        var below = (_miniSlot.IsVisible ? _miniSlot.Bounds.Height : 0) + (_tabBar.IsVisible ? _tabBar.Bounds.Height : 0);
+        var below = BelowContent;
         return Bounds.Height - Math.Max(below, _insets.Keyboard);
     }
 
@@ -1268,7 +1349,7 @@ public sealed class ShellView : UserControl, IShellSurface
             return;
         }
 
-        var bar = _tabBar.IsVisible ? TabBarHeight : 0;
+        var bar = _tabBar.IsVisible && !_wide ? TabBarHeight : 0;
         var mini = _miniSlot.IsVisible ? Math.Max(_miniSlot.Bounds.Height, MiniPlayerView.BaseHeight) : 0;
         _snackbarHost.SetSlot(bar, mini, _insets.SafeArea.Bottom);
     }

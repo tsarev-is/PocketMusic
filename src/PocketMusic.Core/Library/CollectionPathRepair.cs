@@ -22,7 +22,7 @@ public sealed class CollectionPathRepair(LibraryDbWriter writer, IStorageAccess 
             "SELECT id,path,size,mtime,sha256 FROM file WHERE publish_state IN ('published','missing') ORDER BY id",
             r => new IndexedFile(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetStringOrNull(4))), token)
             .ConfigureAwait(false);
-        var resolver = new CasePath(files, CollectionPaths.Library(storage.CollectionRoot));
+        var resolver = new CasePath(files, storage.LibraryRoot);
         using var pass = files.BeginReadPass();
         foreach (var row in rows)
         {

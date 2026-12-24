@@ -9,6 +9,30 @@ internal sealed class SecretStore(string path, IDeviceKeyWrapper cipher, ILogger
     private readonly Lock _gate = new();
     private volatile string[]? _redactions;
 
+    // Under the lock, which the same thread may take again.
+    private bool _loading;
+
+    public bool IsUnavailable
+    {
+        get
+        {
+            try
+            {
+                lock (_gate)
+                    Load();
+                return false;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException)
+            {
+                return true;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+    }
+
     public string Save(string value)
     {
         ArgumentException.ThrowIfNullOrEmpty(value);
@@ -54,7 +78,12 @@ internal sealed class SecretStore(string path, IDeviceKeyWrapper cipher, ILogger
             try
             {
                 lock (_gate)
+                {
+                    // What the key store writes to the log while the secrets are being read cannot wait for them.
+                    if (_loading)
+                        return "[скрыто]";
                     redactions = _redactions ??= Redactions(Load());
+                }
             }
             catch (Exception)
             {
@@ -69,6 +98,19 @@ internal sealed class SecretStore(string path, IDeviceKeyWrapper cipher, ILogger
     }
 
     private Dictionary<string, string> Load()
+    {
+        _loading = true;
+        try
+        {
+            return Decrypt();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private Dictionary<string, string> Decrypt()
     {
         byte[] ciphertext;
         try

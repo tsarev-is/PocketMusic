@@ -88,7 +88,7 @@ public sealed class StorageSettings(LibraryDbWriter writer, IStorageAccess acces
                     SELECT 1 FROM track_file tf JOIN file f ON f.id = tf.file_id
                     WHERE tf.track_id = t.id AND f.publish_state = 'published')
                 """) : 0,
-            readable ? Math.Max(0, files.GetFreeSpace(access.CollectionRoot)) : 0,
+            readable ? Math.Max(0, files.GetFreeSpace(access.LibraryRoot)) : 0,
             trashBytes,
             connection.Scalar<int>("SELECT count(*) FROM track WHERE state = 'trashed'"),
             connection.Scalar<int>("""
@@ -96,7 +96,7 @@ public sealed class StorageSettings(LibraryDbWriter writer, IStorageAccess acces
                        (SELECT count(*) FROM release WHERE hidden_at IS NOT NULL)
                 """))
         {
-            TotalBytes = readable ? Math.Max(0, files.GetTotalSpace(access.CollectionRoot)) : 0,
+            TotalBytes = readable ? Math.Max(0, files.GetTotalSpace(access.LibraryRoot)) : 0,
             TrashCopyCount = connection.Scalar<int>("""
                 SELECT count(*) FROM file_swap s JOIN file f ON f.id=s.expected_file_id AND f.path=s.trash_path
                 WHERE s.previous_removed=0 AND s.retired_at IS NOT NULL

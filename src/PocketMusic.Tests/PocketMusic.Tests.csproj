@@ -40,10 +40,29 @@
 
     <ItemGroup>
         <Using Include="NUnit.Framework" />
-        <Compile Include="..\PocketMusic.Android\CoverServices.cs" Link="Android\CoverServices.cs" />
         <Compile Include="..\PocketMusic.Android\Playback\PlaybackSessionCommand.cs" Link="Android\PlaybackSessionCommand.cs" />
         <!-- The runtime of the sound models, compared with the reference on the desktop. -->
         <Compile Include="..\PocketMusic.Android\Analysis\OnnxEmbeddingModel.cs" Link="Android\OnnxEmbeddingModel.cs" />
         <Compile Include="..\PocketMusic.Android\Analysis\OnnxRuntimeHost.cs" Link="Android\OnnxRuntimeHost.cs" />
+        <!-- The logic of the desktop client that needs neither its window nor the media library. -->
+        <Compile Include="..\PocketMusic.Desktop\DesktopOptions.cs" Link="DesktopApp\DesktopOptions.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Extractor\YtDlp.cs" Link="DesktopApp\YtDlp.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Extractor\ChildGuard.cs" Link="DesktopApp\ChildGuard.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\DesktopDownloads.cs" Link="DesktopApp\DesktopDownloads.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\DesktopFiles.cs" Link="DesktopApp\DesktopFiles.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\DesktopFolders.cs" Link="DesktopApp\DesktopFolders.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\DesktopKeyWrapper.cs" Link="DesktopApp\DesktopKeyWrapper.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\DesktopStorage.cs" Link="DesktopApp\DesktopStorage.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\FolderHandle.cs" Link="DesktopApp\FolderHandle.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\FolderVolume.cs" Link="DesktopApp\FolderVolume.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\FileSettings.cs" Link="DesktopApp\FileSettings.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\ForwardStream.cs" Link="DesktopApp\ForwardStream.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\HlsPlaylist.cs" Link="DesktopApp\HlsPlaylist.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\IcyStream.cs" Link="DesktopApp\IcyStream.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\IMpvCore.cs" Link="DesktopApp\IMpvCore.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\MpvDeck.cs" Link="DesktopApp\MpvDeck.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\NetworkSource.cs" Link="DesktopApp\NetworkSource.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Shell\Shortcuts.cs" Link="DesktopApp\Shortcuts.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Shell\WindowPlace.cs" Link="DesktopApp\WindowPlace.cs" />
     </ItemGroup>
 </Project>

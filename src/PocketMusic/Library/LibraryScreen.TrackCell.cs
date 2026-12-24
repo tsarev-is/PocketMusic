@@ -199,7 +199,7 @@ public sealed partial class LibraryScreen
             if (row == null) return;
             var reason = row.Status switch
             {
-                "missing" => screen.actions.SearchingFile == row.Id ? Strings.LibFindingFile : Strings.FileMissing,
+                "missing" => screen.actions.SearchingFile == row.Id ? Strings.LibFindingFile : screen.actions.MissingReason(row),
                 "not_in_library" => HistoryImportTexts.NotInCollection,
                 "trashed" => Strings.LibInTrash,
                 "hidden" => Strings.LibHiddenTrack,

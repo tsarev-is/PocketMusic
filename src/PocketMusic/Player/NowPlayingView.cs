@@ -288,6 +288,7 @@ public sealed class NowPlayingView : Grid
         }
 
         _layout.Place(transport, 0, 5);
+        SizeChanged += (_, _) => Arrange();
         var twoRows = false;
         _layout.SizeChanged += (_, _) =>
         {
@@ -317,6 +318,8 @@ public sealed class NowPlayingView : Grid
         _format = Round("FormatButton", Icons.Info, string.Empty, () => model.OpenLayer(NowPlayingLayer.About));
         _timer = Round("TimerButton", Icons.Timer, string.Empty, () => model.OpenLayer(NowPlayingLayer.Timer));
         _output = Round("OutputButton", Icons.Speaker, ShellTexts.Output, model.ShowOutputSwitcher);
+        // The computer has its own place to choose where the sound goes.
+        _output.IsVisible = HostFeatures.Current.IsPhone;
         _queue = Round("QueueButton", Icons.QueueMusic, ShellTexts.Queue, () => model.OpenLayer(NowPlayingLayer.Queue));
         _lyrics = Round("LyricsButton", Icons.Lyrics, ShellTexts.Lyrics, () => LyricsRequested?.Invoke());
         _radioWish = Round("RadioWishlistButton", Icons.Add, RadioTexts.ToWishlist, model.AddRadioSong);
@@ -451,6 +454,29 @@ public sealed class NowPlayingView : Grid
         _insets = insets;
         _layout.Margin = insets;
     }
+
+    // A wide window has the cover at the left and everything else beside it; a phone keeps its one column in any position.
+    private void Arrange()
+    {
+        var wide = !HostFeatures.Current.IsPhone && Bounds.Width >= Shell.ShellView.WideFrom && Bounds.Width > Bounds.Height;
+        if (wide == _wide)
+        {
+            return;
+        }
+
+        _wide = wide;
+        _layout.ColumnDefinitions = new(wide ? "*,*" : "*");
+        _layout.RowDefinitions = new(wide ? "Auto,*,Auto,Auto,Auto,Auto,Auto,*" : "Auto,*,Auto,Auto,Auto,Auto,Auto");
+        Grid.SetRowSpan(CoverHost, wide ? 7 : 1);
+        CoverHost.VerticalAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Top;
+        foreach (var row in _layout.Children.Where(row => row != CoverHost))
+        {
+            Grid.SetColumn(row, wide && Grid.GetRow(row) > 0 ? 1 : 0);
+            Grid.SetColumnSpan(row, wide && Grid.GetRow(row) == 0 ? 2 : 1);
+        }
+    }
+
+    private bool _wide;
 
     private Button Round(string name, string glyph, string caption, Action click)
     {

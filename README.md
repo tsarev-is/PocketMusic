@@ -135,11 +135,41 @@ scripts/install-phone.sh [-s <serial>] [--apk <path>]
 
 The script builds a release, checks its signature and installs it. A build signed with the debug key is refused: install it with `adb install`.
 
+## Desktop client
+
+A first version for Linux and Windows (0.1.0): the library, playlists, search, mixes, player and lyrics of the app in a window. It is not released yet, build it yourself. It needs only .NET SDK 10, without the Android and Rust tools, and two programs of your system:
+
+- libmpv plays the music: the package `mpv` or `libmpv2` on Linux, `libmpv-2.dll` beside the app on Windows;
+- yt-dlp, if you want YouTube and SoundCloud: from `PATH` or beside the app.
+
+```bash
+cd src
+dotnet run --project PocketMusic.Desktop -- --music-folder ~/Music
+dotnet publish PocketMusic.Desktop -c Release -r linux-x64 --self-contained   # or -r win-x64
+```
+
+Without `--music-folder` the app asks for the folder. It keeps its data in `~/.local/share/pocket-music`, `~/.config/pocket-music` and `~/.cache/pocket-music` (`XDG_*` variables are respected), on Windows in `%LOCALAPPDATA%\PocketMusic`.
+
+The folder can be changed in the settings. The songs of the former folder then turn grey in the lists and do not play until you choose it again; the app does not touch the files. If the disk with the folder is not connected, the library waits for it.
+
+| Keys | Action |
+| --- | --- |
+| Space | play or pause |
+| Left, Right | seek by 5 seconds |
+| Ctrl+Left, Ctrl+Right | previous, next track |
+| Ctrl+Up, Ctrl+Down | volume |
+| Ctrl+F, Ctrl+K, / | search |
+| Ctrl+1, Ctrl+2, Ctrl+3 | home, search, library |
+| Esc, Alt+Left | back |
+
+The right mouse button opens the menu of a row.
+
 ## Project layout
 
 - `src/PocketMusic.Core`: the logic, without Avalonia and Android
 - `src/PocketMusic`: the interface, built with [Avalonia](https://avaloniaui.net/)
 - `src/PocketMusic.Android`: the Android app
+- `src/PocketMusic.Desktop`: the desktop client for Linux and Windows
 - `src/PocketMusic.Tests`: the tests
 - `native/pmaudio`: the audio analysis library in Rust
 - `site`: the sources of the [website](https://tsarev-is.github.io/PocketMusic/); `python3 site/build.py` builds it into `docs`

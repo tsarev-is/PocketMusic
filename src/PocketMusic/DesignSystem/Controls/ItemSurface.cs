@@ -80,7 +80,15 @@ public class ItemSurface : Button
 
     private void OnPress(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var buttons = e.GetCurrentPoint(this).Properties;
+        if (buttons.IsRightButtonPressed && MenuRequested is { } menu)
+        {
+            // The right button of a mouse is the long press of a finger.
+            e.Handled = true;
+            menu();
+            return;
+        }
+        if (!buttons.IsLeftButtonPressed) return;
         held = false;
         if (MenuRequested is null) return;
 

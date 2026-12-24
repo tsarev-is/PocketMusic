@@ -1,5 +1,9 @@
 The outlined and filled icon fonts in PocketMusic are static subsets of Material Symbols Rounded by Google. The subsets use weight 400 and optical size 24. The upstream font and the subsets are distributed under the [Apache License 2.0](build/icons/LICENSE).
 
+## libmpv
+
+The desktop client plays music with [libmpv](https://mpv.io/) (GPL 2.0 or later, or LGPL 2.1 or later, depending on the build). It is not part of the client: the library of the system is loaded while the client runs.
+
 ## Source signs
 
 The one-color signs of YouTube, YouTube Music, SoundCloud and Bandcamp in `src/PocketMusic/DesignSystem/Controls/SourceIcon.cs` are taken from [Simple Icons](https://simpleicons.org/) (CC0 1.0). The signs are trademarks of their owners; they only name the source of a result.

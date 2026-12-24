@@ -137,6 +137,7 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
     private readonly PocketMusic.Core.Sources.Imports.HistoryImportService? _historyImports;
     private readonly SafeMigrator? _safeMigrator;
     private readonly CollectionPathRepair? _pathRepair;
+    private readonly FormerFolderFiles? _formerFolder;
     private readonly RestoreSwitcher? _restoreSwitcher;
     private readonly IBackupProbe? _backupProbe;
     private readonly SemaphoreSlim _continueLock = new(1, 1);
@@ -144,6 +145,8 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
     private Task? _periodicPurge;
     private bool _started;
     private int _reconcileAgain;
+    private volatile string? _passRoot;
+    private volatile CancellationTokenSource? _scan;
     private bool _subscribed;
     private bool _disposed;
     private bool _restoreDecided;
@@ -166,10 +169,11 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         IBackupProbe? backupProbe = null,
         OutboundJournal? outboundJournal = null,
         PocketMusic.Core.Sources.Imports.HistoryImportService? historyImports = null, CollectionPathRepair? pathRepair = null,
-        TelegramLeftovers? leftovers = null)
+        TelegramLeftovers? leftovers = null, FormerFolderFiles? formerFolder = null)
     {
         _historyImports = historyImports;
         _pathRepair = pathRepair;
+        _formerFolder = formerFolder;
         _leftovers = leftovers;
         _outboundJournal = outboundJournal;
         _safeMigrator = safeMigrator;
@@ -344,10 +348,11 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
 
     private void OnStorageChanged(object? sender, EventArgs e)
     {
-        // A ready process still needs to replay the journal when a collection grant or mount comes back.
+        // A ready process still needs to replay the journal when a collection grant or mount comes back, and to scan another folder.
         var readable = _storage.HasCollectionAccess && _storage.IsMounted;
         if (!readable) Volatile.Write(ref _reconcileAgain, 1);
-        if (_status == CollectionStatus.Ready && _reconciliation.IsComplete && readable && Volatile.Read(ref _reconcileAgain) == 0)
+        if (_status == CollectionStatus.Ready && _reconciliation.IsComplete && readable && Volatile.Read(ref _reconcileAgain) == 0
+            && _passRoot == _storage.LibraryRoot)
         {
             return;
         }
@@ -355,6 +360,19 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
         if (_status is CollectionStatus.MigrationFailed or CollectionStatus.MigrationNoSpace or CollectionStatus.NewerSchema or CollectionStatus.RestoreOffered)
         {
             return;
+        }
+
+        // The scan of the folder that is no longer used does not hold up the one of the new folder.
+        if (readable && _scan is { } scan && _passRoot != _storage.LibraryRoot)
+        {
+            try
+            {
+                scan.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // It has just ended.
+            }
         }
 
         _ = ContinueSafelyAsync();
@@ -386,6 +404,8 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
                 SetStatus(CollectionStatus.WaitingForAccess);
                 return;
             }
+
+            _passRoot = _storage.LibraryRoot;
 
             // Nothing is written to the database before both folders exist.
             if (!_folders.TryEnsure())
@@ -423,7 +443,27 @@ public sealed class LibraryStartup : ICollectionStatus, IDatabaseProblemSource, 
                 await _reconciliation.ReconcileAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            await _scanner.ScanAsync(ScanScope.Full, cancellationToken).ConfigureAwait(false);
+            if (_formerFolder is not null)
+            {
+                await _formerFolder.RunAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            using var scan = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            try
+            {
+                _scan = scan;
+                await _scanner.ScanAsync(ScanScope.Full, scan.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (scan.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                // Another folder was chosen: its own pass waits for this one to end.
+                return;
+            }
+            finally
+            {
+                _scan = null;
+            }
+
             await _purger.PurgeExpiredAsync(cancellationToken).ConfigureAwait(false);
             if (_periodicPurge is null && _purger is TrashPurger purger)
             {

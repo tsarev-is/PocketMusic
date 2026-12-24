@@ -56,7 +56,7 @@ public sealed class ExternalServicesView : UserControl
         AutomationProperties.SetName(save, Strings.SettingsSave);
         var key = new StackPanel { Spacing = 8, Margin = new Avalonia.Thickness(SettingsCard.Inset, 0, SettingsCard.Inset, 12), IsVisible = model.HasAccount, Children = { hint, edit, input, save } };
         // The nightly recheck of the wishlist: the same switch as in «Желаемое», and its limit.
-        var recheck = new StackPanel { Name = "RecheckSection", IsVisible = model.Recheck is not null };
+        var recheck = new StackPanel { Name = "RecheckSection", IsVisible = model.Recheck is not null && HostFeatures.Current.IsPhone };
         if (model.Recheck is { } wishlist)
         {
             var toggle = Downloads.WishlistRecheckControls.Switch(wishlist, Texts.RecheckTexts.Operation, "WishlistRecheckSwitch");

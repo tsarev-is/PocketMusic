@@ -1068,7 +1068,7 @@ public sealed partial class FileRewriter
                 (edit, target) = await TidyTargetAsync(job, edit, current, cancellationToken).ConfigureAwait(false);
             }
             else target = edit.TargetPath is { } wanted && wanted != job.Path
-                && CollectionPaths.IsInLibrary(wanted, CollectionPaths.Library(_storage.CollectionRoot), checkLinks: false)
+                && CollectionPaths.IsInLibrary(wanted, _storage.LibraryRoot, checkLinks: false)
                 ? FreePath(job.FileId, wanted, job.Path)
                 : edit.TargetPath is not null ? job.Path : TargetOf(job.FileId, job.Path, current, edit.ApplyTo(current));
         }
@@ -1488,7 +1488,7 @@ public sealed partial class FileRewriter
 
     private string TargetOf(long fileId, string path, TagSnapshot before, TagSnapshot after)
     {
-        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var root = _storage.LibraryRoot;
         var oldRelative = LibraryLayout.GetRelativePath(LayoutFor(path, before));
         var newRelative = LibraryLayout.GetRelativePath(LayoutFor(path, after));
         if (oldRelative == newRelative || !CollectionPaths.IsInLibrary(path, root, checkLinks: false) || !IsWhereTheAppPutIt(fileId, path, Path.Combine(root, oldRelative)))
@@ -1559,7 +1559,7 @@ public sealed partial class FileRewriter
     private string FreePath(long fileId, string wanted, string path)
     {
         // The shared storage ignores letter case: the new name would be the file itself, and a folder spelled otherwise is the same folder.
-        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var root = _storage.LibraryRoot;
         wanted = WithStorageCase(wanted, root);
         if (string.Equals(wanted, path, StringComparison.OrdinalIgnoreCase))
             return path;

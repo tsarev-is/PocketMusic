@@ -39,6 +39,7 @@ public sealed class MiniPlayerView : Border
     private readonly ItemSurface _open;
     private readonly Button _close;
     private Button? _next;
+    private readonly Button _previous;
     private readonly PlayPauseButton _playPause = new() { Name = "MiniPlayPause" };
     private readonly Border _progress = new() { Name = "MiniProgress", Height = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ScaleTransform _progressScale = new(0, 1);
@@ -130,15 +131,19 @@ public sealed class MiniPlayerView : Border
         var next = Ui.IconButton(Icons.SkipNext, ShellTexts.Next, _model.Next);
         next.Name = "MiniNext";
         _next = next;
+        _previous = Ui.IconButton(Icons.SkipPrevious, ShellTexts.Previous, () => _ = _model.Session.SkipAsync(next: false));
+        _previous.Name = "MiniPrevious";
+        _previous.IsVisible = false;
         _close = Ui.IconButton(Icons.Close, OnlineSearchTexts.ClosePreview, _model.ClosePreview);
         _close.Name = "MiniClosePreview";
         _close.IsVisible = false;
 
-        var row = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(0, 0, 4, 0) };
+        var row = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto,Auto"), Margin = new Thickness(0, 0, 4, 0) };
         row.Place(_open, 0);
-        row.Place(_playPause, 1);
-        row.Place(next, 2);
-        row.Place(_close, 3);
+        row.Place(_previous, 1);
+        row.Place(_playPause, 2);
+        row.Place(next, 3);
+        row.Place(_close, 4);
         _progress.Role(BackgroundProperty, "Accent");
 
         // The line grows by a transform: a tick redraws it without a layout pass and without telling the screen reader.
@@ -171,6 +176,24 @@ public sealed class MiniPlayerView : Border
     internal Artwork Cover => _cover;
 
     /// <summary>
+    /// Gets or sets whether the view colors its own background after the cover and draws the line of the position.
+    /// </summary>
+    internal bool IsTinted
+    {
+        get => _tinted;
+        set
+        {
+            if (_tinted == value) return;
+            _tinted = value;
+            _progress.IsVisible = value;
+            ShowPrevious();
+            UpdateTint();
+        }
+    }
+
+    private bool _tinted = true;
+
+    /// <summary>
     /// Mixes <c>surface1</c> with 12 % of the accent; the change runs 400 ms.
     /// </summary>
     /// <param name="accent">
@@ -178,6 +201,13 @@ public sealed class MiniPlayerView : Border
     /// </param>
     public void UpdateTint(Rgb? accent = null)
     {
+        if (!IsTinted)
+        {
+            // In a wide window the bar goes on past this view, in one plain color, and has a bar of its own for the position.
+            Background = Brushes.Transparent;
+            return;
+        }
+
         if (this.TryFindResource("Surface1", ActualThemeVariant, out var surface) && surface is ISolidColorBrush s
             && this.TryFindResource("Accent", ActualThemeVariant, out var shown) && shown is ISolidColorBrush a)
         {
@@ -289,6 +319,8 @@ public sealed class MiniPlayerView : Border
                 next.IsEnabled = session.CanSkipNext;
             }
 
+            ShowPrevious();
+
             if (_playPause.Playing != session.ShowsPause)
             {
                 _playPause.Playing = session.ShowsPause;
@@ -312,6 +344,13 @@ public sealed class MiniPlayerView : Border
         {
             UpdateProgress();
         }
+    }
+
+    // There is room for the third button only in the bar of a wide window.
+    private void ShowPrevious()
+    {
+        _previous.IsVisible = !IsTinted && !_model.Session.IsPreview;
+        _previous.IsEnabled = _model.Session.CanSkipPrevious;
     }
 
     private void ShowTrackMenu()

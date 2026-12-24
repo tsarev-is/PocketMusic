@@ -1078,7 +1078,7 @@ public sealed class ImportService : IDisposable
                 images = [item];
                 var sourceFolder = Path.GetDirectoryName(item.SourceRef)!;
                 var relative = Path.GetRelativePath(CollectionPaths.Inbox(_storage.CollectionRoot), sourceFolder);
-                var collectionFolder = Path.GetFullPath(Path.Combine(CollectionPaths.Library(_storage.CollectionRoot), relative));
+                var collectionFolder = Path.GetFullPath(Path.Combine(_storage.LibraryRoot, relative));
                 tracks = await _store.InboxTracksAsync(sourceFolder, collectionFolder).ConfigureAwait(false);
             }
             var candidates = images.Select(i => new CoverCandidate(i.DisplayName, i.StagingPath!, i.Size ?? 0)).ToList();

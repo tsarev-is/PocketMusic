@@ -88,7 +88,7 @@ public sealed class DownloadsView : Grid
         var allButtons = new WrapPanel { ItemSpacing = 8, Children = { _pauseAll, _resumeAll } };
         _wifiOnly = new SettingsRow(DownloadTexts.WifiOnly, Strings.SettingsSwitch, () => _ = model.ToggleWifiOnlyAsync(), Strings.SettingsOn, Strings.SettingsOff)
         {
-            Name = "WifiOnlyRow",
+            Name = "WifiOnlyRow", IsVisible = HostFeatures.Current.IsPhone,
         };
         _toolbar = new StackPanel { Name = "DownloadsToolbar", Margin = new Thickness(16, 0), Children = { allButtons, _wifiOnly } };
         header.Children.Add(_toolbar);
@@ -147,11 +147,12 @@ public sealed class DownloadsView : Grid
             model.ReleaseRestingCovers();
         });
         var content = new StackPanel { Children = { _list, _empty }, Margin = new Thickness(0, 0, 0, 24) };
-        if (model.AlbumQuality is { } quality)
+        // Both are the work of a night, which only the phone does.
+        if (model.AlbumQuality is { } quality && HostFeatures.Current.IsPhone)
             content.Children.Insert(0, _qualityPrompt = new Panel { Children = { Upgrades.AlbumQualityControls.Prompt(quality) } });
         if (model.Covers is { } covers)
             _offerCovers = new SharedCovers(_list, covers);
-        if (model.Recheck is { } recheck)
+        if (model.Recheck is { } recheck && HostFeatures.Current.IsPhone)
             content.Children.Add(_recheck = WishlistRecheckControls.Header(recheck));
         _findAll = Ui.Button(Strings.Wishlist_FindAll, () => _ = model.FindAllWishlistAsync(), "secondary");
         _downloadAll = Ui.Button(Strings.Wishlist_DownloadAll, () => _ = DownloadAllWishedAsync(), "secondary");

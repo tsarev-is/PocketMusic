@@ -1,0 +1,237 @@
+using System.Security.Cryptography;
+using System.Text;
+using Avalonia.Input;
+using Microsoft.Extensions.Logging.Abstractions;
+using PocketMusic.Desktop;
+using PocketMusic.Desktop.Extractor;
+using PocketMusic.Desktop.Platform;
+using PocketMusic.Desktop.Playback;
+using PocketMusic.Desktop.Shell;
+
+namespace PocketMusic.Tests.Desktop;
+
+public sealed class DesktopPlatformTests
+{
+    private string _folder = null!;
+
+    [SetUp]
+    public void SetUp() => _folder = Directory.CreateTempSubdirectory("pm-desktop-").FullName;
+
+    [TearDown]
+    public void TearDown() => Directory.Delete(_folder, recursive: true);
+
+    [Test]
+    public void TheFolders_FollowTheVariables_AndIgnoreARelativeOne()
+    {
+        var variables = new Dictionary<string, string?> { ["XDG_DATA_HOME"] = "/data", ["XDG_CONFIG_HOME"] = "relative" };
+        var folders = DesktopFolders.OnLinux(variables.GetValueOrDefault, "/home/me");
+
+        Assert.That(folders, Is.EqualTo(new DesktopFolders("/data/pocket-music", "/home/me/.config/pocket-music", "/home/me/.cache/pocket-music")));
+        Assert.That(folders.Collection, Is.EqualTo("/data/pocket-music/collection"));
+    }
+
+    [Test]
+    public void TheSettings_SurviveARestart_AndADamagedFileIsKeptAside()
+    {
+        var path = Path.Combine(_folder, "config", "settings.json");
+        var settings = new FileSettings(path);
+        settings.Set("a", "Ж");
+        settings.Set("a", "1");
+        Assert.That(new FileSettings(path).Get("a"), Is.EqualTo("1"));
+
+        File.WriteAllText(path, "{ broken");
+        Assert.That(new FileSettings(path).Get("a"), Is.Null);
+        Assert.That(File.Exists(path + ".damaged"), Is.True);
+    }
+
+    [Test]
+    public void AFolderWithMusic_IsOnlyRead_AndACollectionOfThePhoneIsTakenWhole()
+    {
+        var own = Path.Combine(_folder, "own");
+        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
+        var settings = new FileSettings(Path.Combine(_folder, "settings.json"));
+        var storage = new DesktopStorage(settings, own, NullLogger<DesktopStorage>.Instance);
+        Assert.That(storage.HasCollectionAccess, Is.False);
+
+        var changes = 0;
+        storage.Changed += (_, _) => changes++;
+        storage.Choose(music + "/");
+        Assert.Multiple(() =>
+        {
+            Assert.That(changes, Is.EqualTo(1));
+            Assert.That(storage.HasCollectionAccess, Is.True);
+            Assert.That(storage.LibraryRoot, Is.EqualTo(music));
+            Assert.That(storage.CollectionRoot, Is.EqualTo(own), "backups and the trash stay out of the chosen folder");
+            Assert.That(Directory.EnumerateFileSystemEntries(music), Is.Empty);
+        });
+
+        Directory.CreateDirectory(Path.Combine(music, "Library"));
+        Directory.CreateDirectory(Path.Combine(music, ".backup"));
+        var again = new DesktopStorage(settings, own, NullLogger<DesktopStorage>.Instance);
+        Assert.That(again.CollectionRoot, Is.EqualTo(music));
+        Assert.That(again.LibraryRoot, Is.EqualTo(Path.Combine(music, "Library")));
+
+        Directory.Move(music, music + "-away");
+        Assert.That(again.HasCollectionAccess, Is.False);
+        Assert.That(again.IsMounted, Is.False, "a disk that is not there is not an empty library");
+    }
+
+    [Test]
+    public void ASecret_IsReadBackWithTheKeyOfTheKeyring_AndNotWithAnother()
+    {
+        var keyring = new Keyring();
+        var file = new KeyFile(Path.Combine(_folder, "key"));
+        var wrapped = new DesktopKeyWrapper(keyring, file, TimeProvider.System).Wrap("secret"u8.ToArray());
+
+        Assert.That(Encoding.UTF8.GetString(wrapped), Does.Not.Contain("secret"));
+        Assert.That(File.Exists(Path.Combine(_folder, "key")), Is.False, "with a keyring there is no key on the disk");
+        Assert.That(new DesktopKeyWrapper(keyring, file, TimeProvider.System).Unwrap(wrapped), Is.EqualTo("secret"u8.ToArray()));
+        Assert.That(new DesktopKeyWrapper(new Keyring(), file, TimeProvider.System).Unwrap(wrapped), Is.Null);
+    }
+
+    [Test]
+    public void ALockedKeyring_IsNotGivenANewKey()
+    {
+        var keyring = new Keyring();
+        var file = new KeyFile(Path.Combine(_folder, "key"));
+        new DesktopKeyWrapper(keyring, file, TimeProvider.System).Wrap([1]);
+        var kept = keyring.Key;
+        keyring.Locked = true;
+
+        var wrapper = new DesktopKeyWrapper(keyring, file, TimeProvider.System);
+        Assert.That(wrapper.IsAvailable, Is.False);
+        Assert.Throws<CryptographicException>(() => wrapper.Wrap([1]));
+        Assert.That(keyring.Key, Is.SameAs(kept));
+        Assert.That(File.Exists(Path.Combine(_folder, "key")), Is.False);
+    }
+
+    [Test]
+    public void WithoutAKeyring_TheKeyIsAFileOnlyTheOwnerReads()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("There the file is encrypted for the account instead.");
+            return;
+        }
+
+        var path = Path.Combine(_folder, "key");
+        var wrapped = new DesktopKeyWrapper(new Keyring { Missing = true }, new KeyFile(path), TimeProvider.System).Wrap([1, 2, 3]);
+
+        Assert.That(File.GetUnixFileMode(path), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+        Assert.That(new DesktopKeyWrapper(new Keyring(), new KeyFile(path), TimeProvider.System).Unwrap(wrapped), Is.EqualTo(new byte[] { 1, 2, 3 }),
+            "a keyring that appears later does not replace the key");
+    }
+
+    [Test]
+    public void YtDlp_IsTakenByItsDate_AndNodeIsNamedOnlyToAVersionThatKnowsIt()
+    {
+        Assert.That(YtDlpProgram.From("/bin/yt-dlp", "not a version\n", false, null), Is.Null);
+        Assert.That(YtDlpProgram.From("/bin/yt-dlp", "2026.12.06\n", true, "/bin/node")!.Runtime, Is.Null, "deno is found by yt-dlp itself");
+        Assert.That(YtDlpProgram.From("/bin/yt-dlp", "2025.01.01", false, "/bin/node")!.Runtime, Is.Null);
+
+        var program = YtDlpProgram.From("/bin/yt-dlp", "2026.12.06", false, "/bin/node")!;
+        Assert.That(program.Arguments("/cache", ["-J", "x"]),
+            Is.EqualTo(new[] { "--ignore-config", "--cache-dir", "/cache", "--js-runtimes", "node:/bin/node", "-J", "x" }));
+    }
+
+    [Test]
+    public void ThePlaylistOfAStream_GivesItsParts_AndAnEncryptedOneIsRefused()
+    {
+        var address = new Uri("https://a.example/x/list.m3u8");
+        var parts = HlsPlaylist.Read("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\n1.m4s\n#EXTINF:4,\nhttps://b.example/2.m4s\n", address)!;
+        Assert.That(parts.Parts.Select(part => part.AbsoluteUri),
+            Is.EqualTo(new[] { "https://a.example/x/init.mp4", "https://a.example/x/1.m4s", "https://b.example/2.m4s" }));
+        Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n", address)!.Variant!.AbsoluteUri, Is.EqualTo("https://a.example/x/low.m3u8"));
+        Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n1.ts\n", address), Is.Null);
+        Assert.That(HlsPlaylist.Read("<html>", address), Is.Null);
+    }
+
+    [Test]
+    public void ABrokenConnection_IsOpenedAgainAtTheSamePlace()
+    {
+        var opened = new List<long>();
+        byte[] sound = [1, 2, 3, 4, 5, 6];
+        using var source = new NetworkSource((from, _) =>
+        {
+            opened.Add(from);
+            // The first answer breaks off after two bytes.
+            var body = opened.Count == 1 ? sound[..2] : sound[(int)from..];
+            return Task.FromResult(new OpenBody(new MemoryStream(body), sound.Length));
+        }, seekable: true);
+        Assert.That(source.Open(), Is.True);
+
+        var read = new List<byte>();
+        var buffer = new byte[4];
+        for (int count; (count = source.Read(buffer)) > 0;)
+            read.AddRange(buffer[..count]);
+
+        Assert.That(read, Is.EqualTo(sound));
+        Assert.That(opened, Is.EqualTo(new[] { 0L, 2L }));
+        Assert.That(source.Seek(5), Is.EqualTo(5));
+        Assert.That(source.Read(buffer), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task TheNamesOfASong_AreTakenOutOfTheSoundOfAStation()
+    {
+        var blocks = new List<string>();
+        var title = new byte[16];
+        "Title"u8.CopyTo(title);
+        byte[] answer = [1, 2, 3, 1, .. title, 4, 5, 6, 0, 7];
+        await using var stream = new IcyStream(new MemoryStream(answer), 3, block => blocks.Add(Encoding.UTF8.GetString(block).TrimEnd('\0')));
+
+        var sound = new MemoryStream();
+        await stream.CopyToAsync(sound);
+
+        Assert.That(sound.ToArray(), Is.EqualTo(new byte[] { 1, 2, 3, 4, 5, 6, 7 }));
+        Assert.That(blocks, Is.EqualTo(new[] { "Title" }));
+    }
+
+    [Test]
+    public void TheKeys_BelongToAFieldWhileSomebodyWrites_AndToASliderInFocus()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Shortcuts.Of(Key.Space, KeyModifiers.None, writing: false, onSlider: false), Is.EqualTo(Shortcut.PlayPause));
+            Assert.That(Shortcuts.Of(Key.Space, KeyModifiers.None, writing: true, onSlider: false), Is.Null);
+            Assert.That(Shortcuts.Of(Key.F, KeyModifiers.Control, writing: true, onSlider: false), Is.EqualTo(Shortcut.Search));
+            Assert.That(Shortcuts.Of(Key.Right, KeyModifiers.None, writing: false, onSlider: false), Is.EqualTo(Shortcut.Forward));
+            Assert.That(Shortcuts.Of(Key.Right, KeyModifiers.None, writing: false, onSlider: true), Is.Null);
+            Assert.That(Shortcuts.Of(Key.Right, KeyModifiers.Control, writing: false, onSlider: false), Is.EqualTo(Shortcut.Next));
+            Assert.That(Shortcuts.Of(Key.A, KeyModifiers.None, writing: false, onSlider: false), Is.Null);
+        });
+    }
+
+    [Test]
+    public void TheCommandLineAndTheSizeOfTheWindow_AreReadBack()
+    {
+        Assert.That(DesktopOptions.Read(["--music-folder", _folder, "--audio-output", "null", "--verbose"]),
+            Is.EqualTo(new DesktopOptions(_folder, "null", Verbose: true)));
+        Assert.That(DesktopOptions.Read(["--what"]).Unknown, Is.EqualTo("--what"));
+        Assert.That(DesktopOptions.Read(["--music-folder"]).Unknown, Is.EqualTo("--music-folder"));
+
+        var place = new WindowPlace(1280, 800, true);
+        Assert.That(WindowPlace.Read(place.ToString()), Is.EqualTo(place));
+        Assert.That(WindowPlace.Read("5 5 normal"), Is.Null);
+        Assert.That(WindowPlace.Read(null), Is.Null);
+    }
+
+    private sealed class Keyring : IKeyPlace
+    {
+        public byte[]? Key { get; private set; }
+        public bool Locked { get; set; }
+        public bool Missing { get; init; }
+
+        public byte[]? Read() => Missing ? throw new NoKeyPlaceException() : Locked ? throw new CryptographicException("locked") : Key;
+
+        public bool Write(byte[] key)
+        {
+            if (Missing)
+                return false;
+            Key = key;
+            return true;
+        }
+
+        public void Delete() => Key = null;
+    }
+}

@@ -104,7 +104,7 @@ public sealed class CollectionChangeHints : IDisposable
             return;
         }
 
-        var library = CollectionPaths.Library(_storage.CollectionRoot);
+        var library = _storage.LibraryRoot;
         if (!CollectionPaths.IsInside(path, library) || HasHiddenComponent(path, library))
         {
             return;

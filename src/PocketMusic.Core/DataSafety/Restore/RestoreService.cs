@@ -166,7 +166,7 @@ public sealed class RestoreService
             {
                 PartBuilder.ReadOpenPart(open.Path, temporary, _files);
                 using var connection = PartBuilder.Open(temporary, create: false);
-                var libraryRoot = CollectionPaths.Library(_storage.CollectionRoot);
+                var libraryRoot = _storage.LibraryRoot;
                 found = connection.Query("SELECT path FROM file", r => r.GetString(0))
                     .Count(path => IsThere(path) || (FileBinder.Rebase(path, libraryRoot) is { } rebased && IsThere(rebased)));
                 RequireCollection();

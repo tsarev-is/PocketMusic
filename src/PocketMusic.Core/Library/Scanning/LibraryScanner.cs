@@ -467,7 +467,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             return new ScanResult(skip);
         }
 
-        var libraryRoot = Path.GetFullPath(CollectionPaths.Library(_storage.CollectionRoot)).TrimEnd(Path.DirectorySeparatorChar);
+        var libraryRoot = Path.GetFullPath(_storage.LibraryRoot).TrimEnd(Path.DirectorySeparatorChar);
         if (!_files.DirectoryExists(libraryRoot))
         {
             return new ScanResult(ScanSkipReason.LibraryUnavailable);
@@ -1411,7 +1411,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         if (!_files.DirectoryExists(inbox))
         {
             // The whole Inbox was deleted: its rows go only when the volume is there and readable, never on a storage that went away.
-            if (_storage.HasCollectionAccess && _files.DirectoryExists(Path.GetFullPath(CollectionPaths.Library(_storage.CollectionRoot))))
+            if (_storage.HasCollectionAccess && _files.DirectoryExists(Path.GetFullPath(_storage.LibraryRoot)))
             {
                 var inboxPrefix = inbox + Path.DirectorySeparatorChar;
                 await _writer.ExecuteAsync(c => c.Execute(

@@ -64,6 +64,11 @@ jobs:
         working-directory: src
         run: dotnet build PocketMusic.Tests
 
+      # Only that it compiles: the desktop client has a version of its own and is not released from here.
+      - name: Build the desktop client
+        working-directory: src
+        run: dotnet build PocketMusic.Desktop
+
       # Only the fixtures marked [Category("Smoke")]. The full set runs on a PC: dotnet test PocketMusic.Tests
       - name: Test
         working-directory: src

@@ -3,7 +3,7 @@ using PocketMusic.Core.Metadata.CoverArt;
 using PocketMusic.Core.Sources;
 using PocketMusic.Core.Sources.YouTube;
 
-namespace PocketMusic.Android;
+namespace PocketMusic.Composition;
 
 internal static class CoverServices
 {

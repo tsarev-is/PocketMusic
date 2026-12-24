@@ -71,6 +71,9 @@ public sealed class BottomSheet : Border
         this.Role(BackgroundProperty, "Surface2");
         this.Role(OnSheetBackgroundProperty, "Surface.OnSheet");
         this.Role(OnSheetPressedBackgroundProperty, "Surface.OnSheet.Pressed");
+        // Over a wide window a sheet stays a column in the middle: its rows are read and pressed without crossing the screen.
+        if (!HostFeatures.Current.IsPhone)
+            MaxWidth = 640;
         var layout = new Grid { RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = 8 };
         var handle = new Border { Width = 32, Height = 4, CornerRadius = new(2), HorizontalAlignment = HorizontalAlignment.Center };
         handle.Role(BackgroundProperty, "Text.Tertiary");

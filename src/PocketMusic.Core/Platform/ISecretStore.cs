@@ -16,6 +16,12 @@ public interface ISecretStore
     string? Read(string reference);
 
     /// <summary>
+    /// Whether there are stored credentials that cannot be read now, though they are not lost: the key store of the system is locked or
+    /// does not answer.
+    /// </summary>
+    bool IsUnavailable => false;
+
+    /// <summary>
     /// Removes the credential associated with the reference.
     /// </summary>
     void Remove(string reference);

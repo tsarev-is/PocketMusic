@@ -1584,6 +1584,30 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    public async Task ASongOfAnotherMusicFolder_SaysSoOnAComputer()
+    {
+        await using var h = Start();
+        await h.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET publish_state='missing' WHERE id=1"));
+        var row = (await actions.Catalogue.List(new(Section.Tracks, new(ListSort.Name), Track: 1)).GetPageAsync(0)).Single();
+        var before = HostFeatures.Current;
+        try
+        {
+            HostFeatures.Current = new(IsPhone: false);
+            Assert.That(actions.MissingReason(row), Is.EqualTo("Файл не найден"), "it lay in the folder in use");
+
+            h.Library.Storage.ChosenFolder = Path.Combine(h.Library.Root, "Other");
+            Assert.That(actions.MissingReason(row), Is.EqualTo("В другой папке с музыкой"));
+
+            HostFeatures.Current = new();
+            Assert.That(actions.MissingReason(row), Is.EqualTo("Файл не найден"), "a phone has one folder");
+        }
+        finally
+        {
+            HostFeatures.Current = before;
+        }
+    }
+
+    [AvaloniaTest]
     public async Task JournalHeartsPopulateFavoritesAndAlbumMetadataReflectsFiles()
     {
         await using var h = Start(journal: true);

@@ -61,6 +61,8 @@ public partial class App : Application
     {
         var services = HostServices;
         AvaloniaXamlLoader.Load(this);
+        if (!HostFeatures.Current.IsPhone)
+            Styles.Add(new DesignSystem.Styles.PointerStyles());
         Motion = new(services.GetService<IMotionPreferences>());
         Theme = new ThemeService(this, services.GetRequiredService<ISettingsStore>(),
             services.GetService<HostAppearance>()?.ApplyTheme, services.GetRequiredService<TimeProvider>());
@@ -68,7 +70,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Connects the Android activity to its root view factory.
+    /// Connects the Android activity to its root view factory, or opens the window of the desktop.
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
@@ -76,18 +78,28 @@ public partial class App : Application
         PlaceholderImages.Warm();
         if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
         {
-            var services = HostServices;
-            var thumbnails = services.GetRequiredService<ThumbnailCache>();
-            PlaybackArtworkAccent.Observe(services.GetRequiredService<PlaybackSession>(), Theme.Global,
-                services.GetRequiredService<IArtworkPalette>(),
-                artwork => File.OpenRead(thumbnails.GetPath(artwork, ThumbnailSizes.Large)),
-                services.GetRequiredService<ILogger<PlaybackSession>>());
+            ObserveArtwork();
 
             // The view models are singletons: a recreated activity gets the same state.
             activityLifetime.MainViewFactory = () => CreateActivityView(HostServices.GetRequiredService<HostAppearance>());
         }
+        else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            ObserveArtwork();
+            desktop.MainWindow = HostServices.GetRequiredService<Func<Window>>()();
+        }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void ObserveArtwork()
+    {
+        var services = HostServices;
+        var thumbnails = services.GetRequiredService<ThumbnailCache>();
+        PlaybackArtworkAccent.Observe(services.GetRequiredService<PlaybackSession>(), Theme.Global,
+            services.GetRequiredService<IArtworkPalette>(),
+            artwork => File.OpenRead(thumbnails.GetPath(artwork, ThumbnailSizes.Large)),
+            services.GetRequiredService<ILogger<PlaybackSession>>());
     }
 
     internal Control CreateActivityView(HostAppearance host)

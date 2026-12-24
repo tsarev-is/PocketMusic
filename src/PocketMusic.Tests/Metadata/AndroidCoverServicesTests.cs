@@ -1,7 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using PocketMusic.Android;
+using PocketMusic.Composition;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library.Artwork;

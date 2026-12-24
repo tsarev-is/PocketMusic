@@ -998,7 +998,7 @@ public sealed partial class FileSwapService
     private bool IsStaging(string path) => Path.IsPathFullyQualified(path) && Path.GetFullPath(path) == path
         && path != _directories.StagingDirectory && CollectionPaths.IsInside(path, _directories.StagingDirectory);
 
-    private string LibraryRoot => CollectionPaths.Library(_storage.CollectionRoot);
+    private string LibraryRoot => _storage.LibraryRoot;
 
     private bool IsLibrary(string path) => path != LibraryRoot && CollectionPaths.IsInLibrary(path, LibraryRoot, checkLinks: false);
 

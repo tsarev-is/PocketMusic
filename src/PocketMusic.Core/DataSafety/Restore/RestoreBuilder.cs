@@ -226,7 +226,7 @@ public sealed class RestoreBuilder
             BindResult binding;
             using (var connection = PartBuilder.Open(RestorePath, create: false))
             {
-                binding = _binder.Bind(connection, CollectionPaths.Library(_storage.CollectionRoot), _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
+                binding = _binder.Bind(connection, _storage.LibraryRoot, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
                 if (HasCoverSchema(connection))
                 {
                     CoverRestore.Bind(connection, _files, Path.GetDirectoryName(_directories.DatabaseDirectory)!, cancellationToken);
@@ -234,7 +234,7 @@ public sealed class RestoreBuilder
                 }
 
                 var lost = OwnerEditBackup.Restore(connection, Path.Combine(_directories.NoBackupDirectory, OwnerEditBackup.CoverFolder),
-                    CollectionPaths.Library(_storage.CollectionRoot), _time.GetUtcNow().ToUnixTimeMilliseconds());
+                    _storage.LibraryRoot, _time.GetUtcNow().ToUnixTimeMilliseconds());
                 if (lost != 0)
                 {
                     _logger.LogWarning($"{lost} edits of the owner wait without their picture: the backup does not have it.");

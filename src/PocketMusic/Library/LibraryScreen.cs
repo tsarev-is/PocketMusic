@@ -481,8 +481,10 @@ public sealed partial class LibraryScreen : Grid
     {
         if (model.Target == null && actions.Shell?.ImportEntry is { } entry)
         {
-            actions.Choices(Strings.LibLibrary, [(Strings.LibAddFiles, () => entry.AddFilesCommand.Execute(null)),
-                (Strings.LibFindMusic, () => entry.FindMusicCommand.Execute(null))]);
+            List<(string, Action)> choices = [(Strings.LibAddFiles, () => entry.AddFilesCommand.Execute(null))];
+            if (HostFeatures.Current.IsPhone)
+                choices.Add((Strings.LibFindMusic, () => entry.FindMusicCommand.Execute(null)));
+            actions.Choices(Strings.LibLibrary, choices);
         }
         else if (owner != null)
         {

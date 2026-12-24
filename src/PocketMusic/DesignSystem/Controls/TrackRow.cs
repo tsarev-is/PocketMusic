@@ -541,7 +541,15 @@ public sealed class TrackRow : TemplatedControl
 
     private void Press(object? sender, PointerPressedEventArgs args)
     {
-        if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var buttons = args.GetCurrentPoint(this).Properties;
+        if (buttons.IsRightButtonPressed && MenuRequested is { } menu)
+        {
+            // The right button of a mouse opens the menu at once, also where a long press selects.
+            args.Handled = true;
+            menu();
+            return;
+        }
+        if (!buttons.IsLeftButtonPressed) return;
         var onButton = args.Source is Visual source && source != play && !play.IsVisualAncestorOf(source);
         if (!onButton) Touched?.Invoke();
         ResetPosition();

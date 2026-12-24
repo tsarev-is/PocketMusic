@@ -8,6 +8,7 @@
         <!-- Avalonia packages: keep versions in sync -->
         <PackageVersion Include="Avalonia" Version="12.2.1" />
         <PackageVersion Include="Avalonia.Android" Version="12.2.1" />
+        <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
         <PackageVersion Include="Xamarin.AndroidX.Palette" Version="1.1.0" />
         <PackageVersion Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
         <PackageVersion Include="Xamarin.AndroidX.Lifecycle.ViewModelSavedState" Version="2.11.0.1" />
@@ -26,6 +27,11 @@
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.11" />
         <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.11" />
         <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The desktop client: MPRIS and the keyring over D-Bus. The version Avalonia.FreeDesktop asks for. -->
+        <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.1" />
     </ItemGroup>
 
     <ItemGroup>

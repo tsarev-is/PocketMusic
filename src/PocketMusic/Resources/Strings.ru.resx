@@ -197,6 +197,9 @@
     <data name="LibRemovedFromLibrary" xml:space="preserve"><value>Убрано из библиотеки</value></data>
     <data name="LibRemove" xml:space="preserve"><value>Убрать</value></data>
     <data name="LibReturnFile" xml:space="preserve"><value>Файл не найден. Верните его в Music/&#x2060;PocketMusic или уберите трек</value></data>
+  <data name="LibEmptyHintComputer" xml:space="preserve"><value>Положите музыку в папку с музыкой или добавьте файлы</value></data>
+  <data name="LibReturnFileComputer" xml:space="preserve"><value>Файл не найден. Верните его в папку с музыкой или уберите трек</value></data>
+  <data name="LibraryEmptyTextComputer" xml:space="preserve"><value>Положите музыку в выбранную папку, и она появится здесь.</value></data>
     <data name="LibFormat" xml:space="preserve"><value>Формат</value></data>
     <data name="LibPinPlay" xml:space="preserve"><value>играть</value></data>
     <data name="LibPinOpen" xml:space="preserve"><value>открыть</value></data>
@@ -413,6 +416,7 @@
   <data name="SettingsNoSnapshots" xml:space="preserve">
     <value>Копий не найдено в Music/&#x2060;PocketMusic/.backup</value>
   </data>
+  <data name="SettingsNoSnapshotsComputer" xml:space="preserve"><value>Копий не найдено</value></data>
   <data name="SettingsSnapshotUnknownSize" xml:space="preserve">
     <value>Размер неизвестен</value>
   </data>
@@ -790,6 +794,8 @@
   <data name="Settings.SoulseekOff" xml:space="preserve"><value>Soulseek выключен</value></data>
   <data name="Settings.SoulseekPassword" xml:space="preserve"><value>Пароль</value></data>
   <data name="Settings.SoulseekPeersSee" xml:space="preserve"><value>Пиры видят имена папок и файлов.</value></data>
+  <data name="Settings.SoulseekSecretUnavailable" xml:space="preserve"><value>Сохранённый пароль сейчас не прочитать: хранилище паролей системы заблокировано или не запущено. Разблокируйте его и нажмите «Повторить»</value></data>
+  <data name="Settings.SecretsUnavailable" xml:space="preserve"><value>Сохранённые входы сейчас недоступны: хранилище паролей системы заблокировано или не запущено</value></data>
   <data name="Settings.SoulseekRetry" xml:space="preserve"><value>Повторить</value></data>
   <data name="Settings.SoulseekSave" xml:space="preserve"><value>Сохранить</value></data>
   <data name="Settings.SoulseekShare" xml:space="preserve"><value>Раздавать коллекцию</value></data>
@@ -2715,6 +2721,7 @@
   <data name="Car.Title" xml:space="preserve"><value>Режим машины</value></data>
   <data name="Car.Yes" xml:space="preserve"><value>Да, машина</value></data>
   <data name="Controls.InCollection" xml:space="preserve"><value>есть в коллекции</value></data>
+  <data name="Controls.Volume" xml:space="preserve"><value>Громкость {0} %</value></data>
   <data name="Controls.Selected" xml:space="preserve"><value>выбрано</value></data>
   <data name="Gallery.Actions" xml:space="preserve"><value>Действия</value></data>
   <data name="Gallery.Albums" xml:space="preserve"><value>Альбомы</value></data>
@@ -2882,6 +2889,7 @@
   <data name="Shell.History" xml:space="preserve"><value>Было</value></data>
   <data name="Shell.Home" xml:space="preserve"><value>Главная</value></data>
   <data name="Shell.HomeEmptyText" xml:space="preserve"><value>Положите музыку в папку Music/⁠PocketMusic или добавьте файлы.</value></data>
+  <data name="Shell.HomeEmptyTextComputer" xml:space="preserve"><value>Положите музыку в папку с музыкой или добавьте файлы.</value></data>
   <data name="Shell.HomeEmptyTitle" xml:space="preserve"><value>Здесь появится ваша музыка</value></data>
   <data name="Shell.InstrumentAccordion" xml:space="preserve"><value>аккордеон</value></data>
   <data name="Shell.InstrumentAcousticGuitar" xml:space="preserve"><value>акустическая гитара</value></data>
@@ -3117,10 +3125,21 @@
   <data name="Updates.CardReady" xml:space="preserve"><value>Скачана, можно установить</value></data>
   <data name="Updates.CardDownloading" xml:space="preserve"><value>Скачиваем: {0} из {1}</value></data>
   <data name="Updates.Later" xml:space="preserve"><value>Позже</value></data>
+  <data name="Settings.ComputerMusic" xml:space="preserve"><value>Музыка на компьютере</value></data>
+  <data name="SettingsMusicFolder" xml:space="preserve"><value>Папка с музыкой</value></data>
+  <data name="SettingsMusicFolderChoose" xml:space="preserve"><value>Выбрать папку</value></data>
+  <data name="LibraryGateTitleComputer" xml:space="preserve"><value>Выберите папку с музыкой</value></data>
+  <data name="LibraryGateTextComputer" xml:space="preserve"><value>Pocket Music показывает и играет музыку из выбранной папки. База, обложки и резервные копии хранятся отдельно.</value></data>
+  <data name="LibraryGateTitleAway" xml:space="preserve"><value>Папка с музыкой не подключена</value></data>
+  <data name="LibraryGateTextAway" xml:space="preserve"><value>Диска с папкой нет на месте. Подключите его, и библиотека откроется сама, или выберите другую папку. Из библиотеки ничего не удалено.</value></data>
+  <data name="FileInAnotherFolder" xml:space="preserve"><value>В другой папке с музыкой</value></data>
+  <data name="SettingsMusicFolderHint" xml:space="preserve"><value>Если выбрать другую папку, песни из этой станут в списках серыми и не будут играть, пока вы снова не выберете эту папку. Файлы не изменятся, лайки, плейлисты и история прослушивания сохранятся.</value></data>
+  <data name="LibraryFolderErrorTitleComputer" xml:space="preserve"><value>Не удалось подготовить папки коллекции.</value></data>
   <data name="Settings.PhoneMusic" xml:space="preserve"><value>Музыка на телефоне</value></data>
   <data name="Settings.FreeSpace" xml:space="preserve"><value>Свободно {0}</value></data>
   <data name="Settings.Sound" xml:space="preserve"><value>Звук</value></data>
   <data name="Settings.SoundHint" xml:space="preserve"><value>Эквалайзер, громкость, переходы</value></data>
+  <data name="Settings.SoundHintNoEqualizer" xml:space="preserve"><value>Громкость, переходы</value></data>
   <data name="Settings.Volume" xml:space="preserve"><value>Громкость</value></data>
   <data name="Settings.Transitions" xml:space="preserve"><value>Переходы</value></data>
   <data name="Settings.Filters" xml:space="preserve"><value>Фильтры</value></data>

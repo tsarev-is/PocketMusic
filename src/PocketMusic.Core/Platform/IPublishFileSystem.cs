@@ -610,7 +610,7 @@ public class LocalFileSystem : IPublishFileSystem
     }
 
     // Where the system keeps the open file itself: another place, or a mark of deletion, when the name was taken from it. Null when the system does not tell.
-    private static string? PlaceOf(FileStream file)
+    private protected static string? PlaceOf(FileStream file)
     {
         try
         {

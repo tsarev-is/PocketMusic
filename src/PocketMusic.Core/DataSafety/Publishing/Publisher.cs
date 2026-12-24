@@ -367,7 +367,7 @@ public sealed class Publisher
         return warning;
     }
 
-    private string LibraryRoot => CollectionPaths.Library(_storage.CollectionRoot);
+    private string LibraryRoot => _storage.LibraryRoot;
 
     /// <summary>
     /// Whether a path is a plain one in the folder of the music as it is now: a copy anywhere else does not stand in for an incoming file.

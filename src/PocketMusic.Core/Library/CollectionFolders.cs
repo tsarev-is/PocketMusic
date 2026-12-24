@@ -29,7 +29,7 @@ public sealed class CollectionFolders
     {
         try
         {
-            _files.CreateDirectory(CollectionPaths.Library(_storage.CollectionRoot));
+            _files.CreateDirectory(_storage.LibraryRoot);
             _files.CreateDirectory(CollectionPaths.Inbox(_storage.CollectionRoot));
             return true;
         }

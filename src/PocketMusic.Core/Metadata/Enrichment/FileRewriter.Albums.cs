@@ -112,7 +112,7 @@ public sealed partial class FileRewriter
     /// </returns>
     internal IReadOnlyDictionary<long, string> AlbumTargets(IReadOnlyList<(long FileId, string Path, TagSnapshot After)> files, string? suffix = null)
     {
-        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var root = _storage.LibraryRoot;
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var targets = new Dictionary<long, string>();
         foreach (var (fileId, path, after) in files)
@@ -366,7 +366,7 @@ public sealed partial class FileRewriter
     // The change was made for these files: what moved, went away or was decided by the owner since ends it.
     private async Task CheckAlbumAsync(AlbumJob job, IReadOnlyList<AlbumFile> files, bool copied, CancellationToken token)
     {
-        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var root = _storage.LibraryRoot;
         if (files.Any(f => !f.Published || f.TrackId is null || f.Path != f.Old || !_files.FileExists(f.Old) || !CollectionPaths.IsInLibrary(f.New, root, checkLinks: false)
             && f.New != f.Old))
         {
@@ -447,7 +447,7 @@ public sealed partial class FileRewriter
     // listed they are two files, however alike their names look.
     internal bool IsSameDocument(string a, string b)
     {
-        var storage = new CasePath(_files, CollectionPaths.Library(_storage.CollectionRoot));
+        var storage = new CasePath(_files, _storage.LibraryRoot);
         return a == b || storage.ListedFile(a) is { } one && storage.ListedFile(b) is { } other && one == other;
     }
 
@@ -1118,7 +1118,7 @@ public sealed partial class FileRewriter
     // The folder of an album, then the folder of its artist.
     private void RemoveEmptyFolder(string folder)
     {
-        var root = CollectionPaths.Library(_storage.CollectionRoot);
+        var root = _storage.LibraryRoot;
         try
         {
             for (var level = 0; level < 2 && folder != root && CollectionPaths.IsInLibrary(folder, root, checkLinks: false); level++)

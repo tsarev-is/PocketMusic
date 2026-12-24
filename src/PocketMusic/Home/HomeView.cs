@@ -114,10 +114,12 @@ public sealed partial class HomeView : Grid
         _favorites.MinHeight = 64;
         _favorites.Click += (_, _) => model.OpenFavorites();
 
+        // A phone looks for music in its shared storage; elsewhere the folder is chosen by the owner, and files can be added to it.
+        var searches = HostFeatures.Current.IsPhone;
         var emptyState = new EmptyState(Icons.LibraryMusic, ShellTexts.HomeEmptyTitle, ShellTexts.HomeEmptyText,
-            ImportTexts.FindMusic, model.ImportEntry?.FindMusicCommand);
+            searches ? ImportTexts.FindMusic : ImportTexts.AddFiles, searches ? model.ImportEntry?.FindMusicCommand : model.ImportEntry?.AddFilesCommand);
         emptyState.Name = "HomeEmpty";
-        if (model.ImportEntry is { } entry)
+        if (searches && model.ImportEntry is { } entry)
             emptyState.AddAction(ImportTexts.AddFiles, entry.AddFilesCommand).Name = "HomeAddFiles";
         if (model.CanOpenHistoryImport)
             emptyState.AddAction(HistoryImportTexts.HomeButton, new CommunityToolkit.Mvvm.Input.RelayCommand(model.OpenHistoryImport))

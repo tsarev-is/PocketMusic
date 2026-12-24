@@ -17,6 +17,7 @@ internal sealed class SourcesSettingsView : SettingsPageView
     internal SourcesSettingsView(SettingsViewModel model) : base(model, SettingsParts.None)
     {
         var active = false;
+        var features = HostFeatures.Current;
         var request = 0;
         var update = Link(DownloadTexts.ActionLabel(DownloadAction.UpdateExtractor), new SettingsExtractorRef());
         update.IsVisible = false;
@@ -58,9 +59,13 @@ internal sealed class SourcesSettingsView : SettingsPageView
                 return Task.CompletedTask;
             }), SettingsText.AlbumPriorityLabel(model.AlbumPriority));
         albumPriority.Name = "AlbumSourcePriority";
+        // Without yt-dlp these two cannot be opened; outside a phone its version is not a matter of the app.
+        youtube.IsVisible = soundCloud.IsVisible = features.HasExtractor;
+        var extractor = Link(Strings.ExtractorTitle, new SettingsExtractorRef());
+        extractor.IsVisible = features.IsPhone;
         Content = SettingsLayout.CardPage(Strings.SettingsSources,
             new SettingsCard(youtube, update, soundCloud, bandcamp, Link(SourceIds.Soulseek, new SettingsSoulseekRef())),
-            new SettingsCard(albumPriority, Link(Strings.ExtractorTitle, new SettingsExtractorRef())));
+            new SettingsCard(albumPriority, extractor));
 
         void SourcesChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
         {
@@ -94,7 +99,7 @@ internal sealed class SourcesSettingsView : SettingsPageView
             if (current != request) return;
             youtube.IsOn = model.YouTubeEnabled;
             youtube.Description = DownloadTexts.SourceStatus(health);
-            update.IsVisible = health.ExtractionErrors;
+            update.IsVisible = health.ExtractionErrors && features.IsPhone;
             var state = await model.SoundCloudStateAsync();
             if (current != request) return;
             soundCloud.IsOn = model.SoundCloudEnabled;

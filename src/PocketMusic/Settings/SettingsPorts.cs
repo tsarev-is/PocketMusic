@@ -71,4 +71,24 @@ public interface IAppLanguage
     /// Opens the system screen that chooses the language of Pocket Music.
     /// </summary>
     void OpenSystemSettings();
+
+    /// <summary>
+    /// Whether the language is chosen in the app itself, because the system has no such setting for one app.
+    /// </summary>
+    bool ChoosesInApp => false;
+
+    /// <summary>
+    /// The language that follows the system.
+    /// </summary>
+    string OfSystem => Current;
+
+    /// <summary>
+    /// Takes the language chosen in the app; nothing where the system keeps the choice.
+    /// </summary>
+    /// <param name="language">
+    /// The language, or <c>null</c> to follow the system.
+    /// </param>
+    void Choose(string? language)
+    {
+    }
 }
