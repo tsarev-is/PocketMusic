@@ -150,6 +150,36 @@ public static class ChromaprintCodec
     }
 
     /// <summary>
+    /// The similarity of two fingerprints when one of the files plays a little faster: a copy somebody uploaded with another speed is the same recording.
+    /// </summary>
+    /// <param name="a">
+    /// One fingerprint.
+    /// </param>
+    /// <param name="b">
+    /// The other.
+    /// </param>
+    /// <returns>
+    /// The best similarity over the speeds from 4 % slower to 4 % faster.
+    /// </returns>
+    public static double SimilarityAtAnySpeed(uint[] a, uint[] b)
+    {
+        var best = Similarity(a, b);
+        for (var step = -8; step <= 8 && best < 1; step++)
+        {
+            var speed = 1 + step * 0.005;
+            var stretched = new uint[(int)(b.Length / speed)];
+            for (var i = 0; i < stretched.Length; i++)
+            {
+                stretched[i] = b[Math.Min(b.Length - 1, (int)(i * speed))];
+            }
+
+            best = Math.Max(best, Similarity(a, stretched));
+        }
+
+        return best;
+    }
+
+    /// <summary>
     /// Whether two fingerprints reach <paramref name="minSimilarity"/> in <see cref="Similarity"/>, exactly, at a part of its cost: the
     /// differing bits of a shift only grow along the overlap, so a shift is left as soon as they exceed what the bar allows for the whole
     /// overlap. Different recordings differ in about half of the bits and are left after a few hundred items.

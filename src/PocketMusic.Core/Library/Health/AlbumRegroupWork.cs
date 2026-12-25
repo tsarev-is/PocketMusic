@@ -24,7 +24,11 @@ namespace PocketMusic.Core.Library.Health;
 /// <param name="logger">
 /// Log.
 /// </param>
-public sealed class AlbumRegroupWork(AlbumRegroups albums, BackgroundSwitches switches, BackgroundCalm calm, ILogger<AlbumRegroupWork> logger) : IMaintenanceWork
+/// <param name="copies">
+/// Merges the copies of one song, once the albums are gathered: only then it is seen that two songs of one album are one.
+/// </param>
+public sealed class AlbumRegroupWork(AlbumRegroups albums, BackgroundSwitches switches, BackgroundCalm calm, ILogger<AlbumRegroupWork> logger,
+    DuplicateCopies? copies = null) : IMaintenanceWork
 {
     /// <summary>
     /// The name of the work. It sorts after the works that came before it, so that their jobs keep their numbers.
@@ -62,6 +66,12 @@ public sealed class AlbumRegroupWork(AlbumRegroups albums, BackgroundSwitches sw
         if (!MayWork)
         {
             return [];
+        }
+
+        if (copies is not null)
+        {
+            // Before every portion and after the last one: the albums may wait long for MusicBrainz, the copies need nobody.
+            await GuardAsync(() => copies.RunAsync(() => MayWork, cancellationToken)).ConfigureAwait(false);
         }
 
         var due = (await albums.DueAsync(cancellationToken).ConfigureAwait(false)).Where(d => !_tried.ContainsKey(d)).Take(count).ToDictionary(d => d.Id, d => d.Stamp);

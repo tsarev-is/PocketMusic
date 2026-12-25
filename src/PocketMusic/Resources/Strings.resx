@@ -3126,7 +3126,7 @@
   <data name="Health.Name.UntidyNames" xml:space="preserve"><value>Untidy names</value></data>
   <data name="Health.Hint.UntidyNames" xml:space="preserve"><value>Numbers, artists or site names in the names</value></data>
   <data name="Health.Name.AutoFixed" xml:space="preserve"><value>Fixed automatically</value></data>
-  <data name="Health.Hint.AutoFixed" xml:space="preserve"><value>Names, tags, covers and albums the app tidied itself</value></data>
+  <data name="Health.Hint.AutoFixed" xml:space="preserve"><value>Names, tags, covers, albums and copies the app tidied itself</value></data>
   <data name="Health.FixNames" xml:space="preserve"><value>Fix</value></data>
   <data name="Health.FixAllNames" xml:space="preserve"><value>Fix all</value></data>
   <data name="Health.KeepNames" xml:space="preserve"><value>Keep as is</value></data>
@@ -3163,6 +3163,14 @@
   <data name="Health.AlbumWaits" xml:space="preserve"><value>The album will be gathered when its files are free</value></data>
   <data name="Health.RevertBusy" xml:space="preserve"><value>A file is in use: try again when the track ends</value></data>
   <data name="Health.Gathered" xml:space="preserve"><value>Gathered from scattered tracks: {0} of {1}</value></data>
+  <data name="Health.CopiesJoined" xml:space="preserve"><value>Two copies became one, the spare is in the trash</value></data>
+  <data name="HomeQuestions.Title" xml:space="preserve"><value>Your library needs a decision</value></data>
+  <data name="HomeQuestions.CopiesTitle" xml:space="preserve"><value>Two copies of one song?</value></data>
+  <data name="HomeQuestions.Copies" xml:space="preserve"><value>“{0}” seems to be in the library more than once. Listen and choose which copy to keep</value></data>
+  <data name="HomeQuestions.Album" xml:space="preserve"><value>“{0}” fits several editions. Choose yours, and the app gathers the album</value></data>
+  <data name="HomeQuestions.Name" xml:space="preserve"><value>The name “{0}” looks untidy. Check what the app suggests</value></data>
+  <data name="HomeQuestions.Part" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="HomeQuestions.Open" xml:space="preserve"><value>Review</value></data>
   <data name="Background.Tidy" xml:space="preserve"><value>Tidy names and covers</value></data>
   <data name="Background.TidyHint" xml:space="preserve"><value>On Wi-Fi: removes numbers, repeated artists and site names from track names, also in the tags and the name of the file, replaces poor album covers and gathers scattered tracks into albums and folders. Where it can, it recognizes the track by sound. Every fix can be reverted in Library health</value></data>
   <data name="Setup.Title" xml:space="preserve"><value>Quick setup</value></data>

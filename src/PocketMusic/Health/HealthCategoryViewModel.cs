@@ -673,7 +673,11 @@ public sealed partial class HealthCategoryViewModel(HealthQueries queries, Healt
     public Task RevertAsync(HealthItem item) => RunAsync(async () =>
     {
         TidyUndoResult result;
-        if (item.ChangeId is { } change && services.Albums is { } albums)
+        if (item.MergeId is { } merge)
+        {
+            result = await services.Merger.UndoAsync(merge) ? TidyUndoResult.Restored : TidyUndoResult.Changed;
+        }
+        else if (item.ChangeId is { } change && services.Albums is { } albums)
         {
             result = await Task.Run(() => albums.UndoAsync(change));
         }

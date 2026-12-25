@@ -3158,7 +3158,7 @@
   <data name="Health.Name.UntidyNames" xml:space="preserve"><value>Неаккуратные названия</value></data>
   <data name="Health.Hint.UntidyNames" xml:space="preserve"><value>Номера, исполнители или сайты в названиях</value></data>
   <data name="Health.Name.AutoFixed" xml:space="preserve"><value>Исправлено автоматически</value></data>
-  <data name="Health.Hint.AutoFixed" xml:space="preserve"><value>Названия, теги, обложки и альбомы, которые приложение исправило само</value></data>
+  <data name="Health.Hint.AutoFixed" xml:space="preserve"><value>Названия, теги, обложки, альбомы и копии, которые приложение исправило само</value></data>
   <data name="Health.FixNames" xml:space="preserve"><value>Исправить</value></data>
   <data name="Health.FixAllNames" xml:space="preserve"><value>Исправить все</value></data>
   <data name="Health.KeepNames" xml:space="preserve"><value>Оставить как есть</value></data>
@@ -3195,6 +3195,14 @@
   <data name="Health.AlbumWaits" xml:space="preserve"><value>Альбом соберётся, когда его файлы освободятся</value></data>
   <data name="Health.RevertBusy" xml:space="preserve"><value>Файл занят: попробуйте, когда трек закончится</value></data>
   <data name="Health.Gathered" xml:space="preserve"><value>Собран из разбросанных треков: {0} из {1}</value></data>
+  <data name="Health.CopiesJoined" xml:space="preserve"><value>Две копии стали одной, лишняя в корзине</value></data>
+  <data name="HomeQuestions.Title" xml:space="preserve"><value>Библиотеке нужно ваше решение</value></data>
+  <data name="HomeQuestions.CopiesTitle" xml:space="preserve"><value>Две копии одной песни?</value></data>
+  <data name="HomeQuestions.Copies" xml:space="preserve"><value>«{0}», похоже, есть в библиотеке не один раз. Послушайте и выберите, какую копию оставить</value></data>
+  <data name="HomeQuestions.Album" xml:space="preserve"><value>«{0}» подходит к нескольким изданиям. Выберите своё, и приложение соберёт альбом</value></data>
+  <data name="HomeQuestions.Name" xml:space="preserve"><value>Название «{0}» выглядит неаккуратно. Проверьте, что предлагает приложение</value></data>
+  <data name="HomeQuestions.Part" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="HomeQuestions.Open" xml:space="preserve"><value>Посмотреть</value></data>
   <data name="Background.Tidy" xml:space="preserve"><value>Исправлять названия и обложки</value></data>
   <data name="Background.TidyHint" xml:space="preserve"><value>По Wi-Fi: убирает из названий треков номера, повтор исполнителя и названия сайтов, в том числе в тегах и имени файла, заменяет плохие обложки альбомов и собирает разбросанные треки в альбомы и папки. Где можно, узнаёт трек по звуку. Любое исправление можно вернуть в «Здоровье библиотеки»</value></data>
   <data name="Setup.Title" xml:space="preserve"><value>Быстрая настройка</value></data>

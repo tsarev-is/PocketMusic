@@ -63,6 +63,26 @@ public sealed class AlbumRegroupWorkTests
     private bool IsGathered(params AlbumRig.Added[] files) => files.All(f => _rig.Relative(f).StartsWith("Brad Sucks/2008 - Out of It/", StringComparison.Ordinal));
 
     [Test]
+    public async Task CopiesDoNotWaitForTheAlbumsMusicBrainzDoesNotAnswerAbout()
+    {
+        var library = _rig.Library;
+        await ScatterAsync();
+        await library.TrackAsync("Copy", album: "A");
+        await library.TrackAsync("Copy", album: "B");
+        var merger = new DuplicateMerger(library.Writer, library.Events, new HealthSignals(), library.Time);
+        var work = new AlbumRegroupWork(_rig.Albums, _switches, _calm, library.Log.For<AlbumRegroupWork>(),
+            new DuplicateCopies(library.Writer, merger, _rig.Rig.Playing, new HealthSignals(), library.Log.For<DuplicateCopies>()));
+
+        Assert.That(await work.NextAsync(null, 1, default), Has.Count.EqualTo(1), "an album still waits");
+        Assert.That(library.Read(c => c.Scalar<long>("SELECT count(*) FROM duplicate_merge WHERE automatic = 1")), Is.EqualTo(1));
+
+        _presence.IsVisible = true;
+        await library.TrackAsync("Copy", album: "C");
+        Assert.That(await work.NextAsync(null, 1, default), Is.Empty);
+        Assert.That(library.Read(c => c.Scalar<long>("SELECT count(*) FROM duplicate_merge WHERE automatic = 1")), Is.EqualTo(1), "the app is on the screen");
+    }
+
+    [Test]
     public async Task TheNamesAreTidiedFirstThenTheAlbumIsGathered()
     {
         _coordinator.Start();

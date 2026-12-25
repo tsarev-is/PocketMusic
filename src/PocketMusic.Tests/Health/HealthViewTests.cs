@@ -1,3 +1,6 @@
+using Avalonia.Interactivity;
+using PocketMusic.Tests.Shell;
+using PocketMusic.Home;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
@@ -500,6 +503,101 @@ public sealed class HealthViewTests
             Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task CopiesTheAppJoinedAreListedAndPutBack()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var kept = await library.TrackAsync("Song", album: "A");
+        var spare = await library.TrackAsync("Song", album: "B");
+        using var fixture = new Fixture(library);
+        var merger = new DuplicateMerger(library.Writer, library.Events, fixture.Signals, library.Time);
+        await new DuplicateCopies(library.Writer, merger, new FakePlaying(), fixture.Signals, library.Log.For<DuplicateCopies>()).RunAsync(() => true, default);
+        var view = new HealthCategoryView(fixture.Category(HealthCategory.AutoFixed));
+        var sheets = new SheetHost { Page = view };
+        var window = DesignTestApp.Show(sheets);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Song").Description, Is.EqualTo("Artist · Две копии стали одной, лишняя в корзине"));
+
+            Click(ButtonNamed(view, "Действия, Song"));
+            Click(ButtonNamed(sheets, "Вернуть как было"));
+            await fixture.SettleAsync();
+            Assert.That(VisibleText(view).Select(t => t.Text), Does.Contain("В порядке"));
+            Assert.That(library.Read(c => c.Scalar<long>("SELECT count(*) FROM track WHERE state = 'active'")), Is.EqualTo(2));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTest]
+    public async Task AComputerShowsTheCopiesFoundByTheirNamesAndNothingThatWaitsForTheAnalysis()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await library.TrackAsync("Song", album: "A");
+        await library.TrackAsync("Song", album: "B");
+        using var fixture = new Fixture(library);
+        HostFeatures.Current = new(IsPhone: false, AnalyzesMusic: false);
+        var report = fixture.Report();
+        var view = new HealthReportView(report);
+        var window = DesignTestApp.Show(view);
+        try
+        {
+            await fixture.SettleAsync();
+            Assert.That(Row(view, "Возможные дубликаты").Value, Is.EqualTo("2"));
+            Assert.That(report.Rows.Select(row => row.Count.Category), Does.Not.Contain(HealthCategory.Upscale).And.Not.Contain(HealthCategory.Broken));
+            Assert.That(report.AnalysisLine, Is.Null);
+        }
+        finally
+        {
+            window.Close();
+            HostFeatures.Current = new();
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task HomeAsksWhatTheAppDoesNotDecideUntilItIsPutOff()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        using var fixture = new Fixture(library);
+        var settings = new MemorySettings();
+        LibraryQuestionsViewModel Questions() => new(library.Queries(), fixture.Signals, library.Events, settings, new ShellNavigator(new PageRegistry()), TimeProvider.System,
+            NullLogger<LibraryQuestionsViewModel>.Instance);
+        using var home = new HomeViewModel(new FakeHomeSource(), new ShellNavigator(new PageRegistry()), questions: Questions());
+        var window = DesignTestApp.Show(new HomeView(home));
+        try
+        {
+            var card = ShellHarness.Find<Border>(window, "LibraryQuestions")!;
+            Assert.That(card.IsVisible, Is.False, "nothing to decide");
+
+            await OfferAsync(await library.TrackAsync("Гранит", album: "A"), await library.TrackAsync("Гранит", album: "B"));
+            ShellHarness.PumpUntil(() => card.IsVisible);
+            Assert.That(Texts(), Is.SupersetOf(new[] { "Две копии одной песни?",
+                "«Гранит», похоже, есть в библиотеке не один раз. Послушайте и выберите, какую копию оставить", "Посмотреть", "Позже" }));
+
+            ShellHarness.Find<Button>(card, "LibraryQuestionsLater")!.RaiseEvent(new(Button.ClickEvent));
+            Assert.That(card.IsVisible, Is.False);
+            var restarted = Questions();
+            await restarted.ReadAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.That(restarted.IsOffered, Is.False, "the answer outlives a restart");
+
+            await library.Writer.ExecuteAsync(c => c.Execute(
+                "INSERT INTO album_change (kind, state, cohort, title, matched, total, created_at, updated_at) VALUES ('regroup', 'offer', 'k', 'Twice', 2, 5, 1, 1)"));
+            fixture.Signals.Raise();
+            ShellHarness.PumpUntil(() => card.IsVisible);
+            Assert.That(Texts(), Is.SupersetOf(new[] { "Библиотеке нужно ваше решение", "Возможные дубликаты: 1 · Несобранные альбомы: 1" }));
+        }
+        finally { window.Close(); }
+
+        async Task OfferAsync((long Track, long File) a, (long Track, long File) b)
+        {
+            await library.Writer.ExecuteAsync(c => c.Execute("INSERT INTO duplicate_offer (track_id, group_id) VALUES (@a, @a), (@b, @a)", ("@a", a.Track), ("@b", b.Track)));
+            fixture.Signals.Raise();
+        }
+
+        string[] Texts() => [.. ShellHarness.Find<Border>(window, "LibraryQuestions")!.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")];
     }
 
     [AvaloniaTest]

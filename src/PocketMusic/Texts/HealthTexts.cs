@@ -554,6 +554,7 @@ public static class HealthTexts
     internal static string AlbumGathered => Strings.Health_AlbumGathered;
     internal static string AlbumWaits => Strings.Health_AlbumWaits;
     internal static string RevertBusy => Strings.Health_RevertBusy;
+    internal static string CopiesJoined => Strings.Health_CopiesJoined;
 
     /// <summary>
     /// «2005 · US · Дисков: 2 · есть 3 из 14».

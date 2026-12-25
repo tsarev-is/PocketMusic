@@ -168,6 +168,8 @@ public static class TableClasses
         ["unsupported_file"] = TableClass.Excluded,
         ["duplicate_merge"] = TableClass.Excluded,
         ["duplicate_merge_move"] = TableClass.Excluded,
+        ["duplicate_offer"] = TableClass.Excluded,
+        ["restored_track"] = TableClass.Excluded,
         ["health_batch_item"] = TableClass.Excluded,
         ["health_recognize"] = TableClass.Excluded,
         // The downloads, album groups, held imports and tag backups of «Найти копию лучше» and «Исправить теги» are work of this phone.

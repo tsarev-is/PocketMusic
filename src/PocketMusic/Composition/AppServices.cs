@@ -284,6 +284,7 @@ public static class AppServices
         services.AddSingleton<PocketMusic.Core.Background.BackgroundProcesses>();
         services.AddSingleton<PocketMusic.Settings.BackgroundSettingsViewModel>();
         services.AddSingleton<PocketMusic.Settings.QuickSetupViewModel>();
+        services.AddSingleton<LibraryQuestionsViewModel>();
         services.AddSingleton<BackgroundCalm>();
         services.AddSingleton<NetworkPoolJob>();
         services.AddSingleton<INetworkStreamSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>());
@@ -638,6 +639,7 @@ public static class AppServices
             sp.GetRequiredService<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>(), sp.GetRequiredService<PocketMusic.Core.Analysis.AnalysisStore>(),
             sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthSignals>(),
             () => HostFeatures.Current.AnalyzesMusic && sp.GetRequiredService<PocketMusic.Core.Background.BackgroundSwitches>().Analysis, gathersAlbums: true));
+        services.AddSingleton<PocketMusic.Core.Library.Health.DuplicateCopies>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumRegroups>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumRegroupWork>();
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumRegroupWork>());

@@ -309,7 +309,8 @@ public sealed class HealthCategoryView : UserControl
                 break;
             case HealthCategory.AutoFixed:
                 parts.Add(item.Subtitle);
-                parts.Add(item.ChangeId is null ? HealthTexts.Was(item) : HealthTexts.Gathered(item.Matched, item.Total));
+                parts.Add(item.MergeId is not null ? HealthTexts.CopiesJoined : item.ChangeId is null ? HealthTexts.Was(item)
+                    : HealthTexts.Gathered(item.Matched, item.Total));
                 break;
             case HealthCategory.Broken:
                 parts.Add(item.TrackId is null && item.Path is { } unreadable ? Folder(unreadable) : item.Subtitle);

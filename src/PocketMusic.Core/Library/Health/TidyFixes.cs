@@ -456,6 +456,7 @@ public sealed class TidyFixes
         {
             c.Execute("UPDATE tidy_name SET state = 'accepted', undo_tags = NULL, updated_at = @now WHERE state = 'fixed' AND automatic = 1 AND undo_pending = 0", ("@now", now));
             c.Execute("UPDATE tidy_cover SET state = 'accepted', updated_at = @now WHERE state = 'fixed'", ("@now", now));
+            c.Execute("UPDATE duplicate_merge SET accepted = 1 WHERE automatic = 1");
             c.Execute("""
                 UPDATE album_change_member SET undo = NULL, tidy_undo = NULL WHERE change_id IN
                     (SELECT id FROM album_change WHERE state = 'done' AND undo_of IS NULL AND decision IS NULL)
