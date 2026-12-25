@@ -25,6 +25,7 @@ internal sealed class NowPlayingSheet
     private readonly NowPlayingView _player;
     private readonly Canvas _overlay;
     private readonly Action _updateCovered;
+    private readonly Func<bool> _fades;
     private readonly (Control Row, int Order)[] _rows;
     private SharedElementTransition? _cover;
     private IDisposable? _completion;
@@ -36,7 +37,7 @@ internal sealed class NowPlayingSheet
     private bool _reduced;
 
     internal NowPlayingSheet(ShellViewModel model, Control layer, Control tabs, MiniPlayerView mini,
-        NowPlayingView player, Canvas overlay, Action updateCovered)
+        NowPlayingView player, Canvas overlay, Action updateCovered, Func<bool> fades)
     {
         _model = model;
         _layer = layer;
@@ -45,6 +46,7 @@ internal sealed class NowPlayingSheet
         _player = player;
         _overlay = overlay;
         _updateCovered = updateCovered;
+        _fades = fades;
         _rows = player.CascadeRows.ToArray();
         _progress = model.IsNowPlayingOpen ? 1 : 0;
         Bind(mini.ExpandSwipe, true);
@@ -98,7 +100,8 @@ internal sealed class NowPlayingSheet
     private void Begin()
     {
         Active = true;
-        _reduced = !Ui.Animations;
+        // Over the bar of a wide window nothing slides: the page takes the place of another.
+        _reduced = !Ui.Animations || _fades();
         _layer.IsVisible = true;
         _updateCovered();
         _player.SyncPosition();

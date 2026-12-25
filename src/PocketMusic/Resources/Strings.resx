@@ -219,7 +219,7 @@
   <data name="LibAddCount" xml:space="preserve"><value>Add ({0})</value></data>
   <data name="LibSelectedCount" xml:space="preserve"><value>{0} selected</value></data>
   <data name="LibNoMatches" xml:space="preserve"><value>Nothing found for “{0}”</value></data>
-  <data name="LibPinDescription" xml:space="preserve"><value>{0} “{1}”, tap: {2}</value></data>
+  <data name="LibPinDescription" xml:space="preserve"><value>{0} “{1}”, press: {2}</value></data>
   <data name="LibPlaylistMetadata" xml:space="preserve"><value>Playlist · {0} · modified {1}</value></data>
   <data name="LibArtistMetadata" xml:space="preserve"><value>{0} · {1} in library</value></data>
   <data name="LibDiscNumber" xml:space="preserve"><value>Disc {0}</value></data>
@@ -354,7 +354,7 @@
     <value>Delete {0} forever?</value>
   </data>
   <data name="SettingsDeleteWarning" xml:space="preserve">
-    <value>The files will be deleted from the phone</value>
+    <value>The files will be deleted from this device</value>
   </data>
   <data name="SettingsDelete" xml:space="preserve">
     <value>Delete</value>
@@ -677,7 +677,7 @@
   <data name="Podcasts.Enable" xml:space="preserve"><value>Turn on</value></data>
   <data name="Podcasts.EnablePodcasts" xml:space="preserve"><value>Turn on podcasts</value></data>
   <data name="Podcasts.Intro" xml:space="preserve"><value>Follow podcasts, download episodes for offline listening and pick up where you left off.</value></data>
-  <data name="Podcasts.Explanation" xml:space="preserve"><value>Feeds, covers and episodes are requested from the servers of authors and download counters. They see the phone's address and the chosen episodes. YouTube channels are requested from YouTube, only while it is on in “Sources”: it sees the phone's address, the channels you follow and the chosen videos. Music listening history and the collection are not sent. Night refresh is turned on separately.</value></data>
+  <data name="Podcasts.Explanation" xml:space="preserve"><value>Feeds, covers and episodes are requested from the servers of authors and download counters. They see your network address and the chosen episodes. YouTube channels are requested from YouTube, only while it is on in “Sources”: it sees your network address, the channels you follow and the chosen videos. Music listening history and the collection are not sent. Night refresh is turned on separately.</value></data>
   <data name="Podcasts.ExportFailed" xml:space="preserve"><value>Couldn't save the OPML file</value></data>
   <data name="Podcasts.ExportOpml" xml:space="preserve"><value>Export OPML</value></data>
   <data name="Podcasts.Exported" xml:space="preserve"><value>Subscriptions saved to Playlists/podcasts.opml</value></data>
@@ -715,8 +715,8 @@
   <data name="Podcasts.ResetProgress" xml:space="preserve"><value>Reset progress</value></data>
   <data name="Podcasts.ResumeDownload" xml:space="preserve"><value>Resume download</value></data>
   <data name="Podcasts.RetryDownload" xml:space="preserve"><value>Retry download</value></data>
-  <data name="Podcasts.SearchExplanation" xml:space="preserve"><value>The text you entered goes to Apple (itunes.apple.com) along with the phone's address. Listening history, subscriptions and the collection are not sent.</value></data>
-  <data name="Podcasts.SearchHint" xml:space="preserve"><value>Only the text goes to Apple, when you tap “Find”</value></data>
+  <data name="Podcasts.SearchExplanation" xml:space="preserve"><value>The text you entered goes to Apple (itunes.apple.com) along with your network address. Listening history, subscriptions and the collection are not sent.</value></data>
+  <data name="Podcasts.SearchHint" xml:space="preserve"><value>Only the text goes to Apple, when you press “Find”</value></data>
   <data name="Podcasts.SearchName" xml:space="preserve"><value>Podcast search via iTunes</value></data>
   <data name="Podcasts.SettingFailed" xml:space="preserve"><value>Couldn't change the setting</value></data>
   <data name="Podcasts.SizeFailed" xml:space="preserve"><value>Couldn't get the size of the downloads</value></data>
@@ -732,7 +732,7 @@
   <data name="Podcasts.UnsubscribeQuestion" xml:space="preserve"><value>Unsubscribe?</value></data>
   <data name="Podcasts.UnsubscribeText" xml:space="preserve"><value>Progress and downloads of the podcast “{0}” will be deleted</value></data>
   <data name="Podcasts.Unsubscribed" xml:space="preserve"><value>Subscription removed</value></data>
-  <data name="Podcasts.WhatGoesOut" xml:space="preserve"><value>What leaves the phone</value></data>
+  <data name="Podcasts.WhatGoesOut" xml:space="preserve"><value>What leaves this device</value></data>
   <data name="Recaps.Albums" xml:space="preserve"><value>Albums</value></data>
   <data name="Recaps.Artists" xml:space="preserve"><value>Artists</value></data>
   <data name="Recaps.Back" xml:space="preserve"><value>Back</value></data>
@@ -787,7 +787,7 @@
   <data name="Settings.SoulseekIdle" xml:space="preserve"><value>Not connected · will connect on search</value></data>
   <data name="Settings.SoulseekInvalidName" xml:space="preserve"><value>Invalid Soulseek account name. Choose another name</value></data>
   <data name="Settings.SoulseekLibraryFolder" xml:space="preserve"><value>Library/ folder</value></data>
-  <data name="Settings.SoulseekNewAccount" xml:space="preserve"><value>No Soulseek account? Make up a name and a password and tap “Sign in”: the first sign-in creates the account. No email or sign-up is needed. If the name is taken, choose another.</value></data>
+  <data name="Settings.SoulseekNewAccount" xml:space="preserve"><value>No Soulseek account? Make up a name and a password and press “Sign in”: the first sign-in creates the account. No email or sign-up is needed. If the name is taken, choose another.</value></data>
   <data name="Settings.SoulseekNoLimit" xml:space="preserve"><value>No limit</value></data>
   <data name="Settings.SoulseekNotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="Settings.SoulseekOff" xml:space="preserve"><value>Soulseek is off</value></data>
@@ -856,7 +856,7 @@
   <data name="Stats.Popularity" xml:space="preserve"><value>Popularity</value></data>
   <data name="Stats.PopularityNotRanked" xml:space="preserve"><value>Popularity is not used for ranking.</value></data>
   <data name="Stats.RankedName" xml:space="preserve"><value>{0}. {1} “{2}”, {3}</value></data>
-  <data name="Stats.ReadFailed" xml:space="preserve"><value>Couldn't read the data on the phone.</value></data>
+  <data name="Stats.ReadFailed" xml:space="preserve"><value>Couldn't read the data.</value></data>
   <data name="Stats.Recommendations" xml:space="preserve"><value>Recommendations</value></data>
   <data name="Stats.RecommendationsGuessed" xml:space="preserve"><value>Recommendations guessed {0}</value></data>
   <data name="Stats.Recommended" xml:space="preserve"><value>Recommended</value></data>
@@ -1032,7 +1032,7 @@
   <data name="Radio.ServiceHint" xml:space="preserve"><value>Station search in the Radio Browser catalog and station streams from their servers, only while a station plays</value></data>
   <data name="Radio.SheetCatalog" xml:space="preserve"><value>Your search text, chosen genre and country go to the public Radio Browser catalog. Station logos load from their addresses.</value></data>
   <data name="Radio.SheetNever" xml:space="preserve"><value>The catalog never learns which station you listen to. Your listening history, ♥ marks and collection are never sent.</value></data>
-  <data name="Radio.SheetStream" xml:space="preserve"><value>The stream comes from the station's server only while it plays. The server sees the phone's address and the listening time.</value></data>
+  <data name="Radio.SheetStream" xml:space="preserve"><value>The stream comes from the station's server only while it plays. The server sees your network address and the listening time.</value></data>
   <data name="Radio.SheetTitle" xml:space="preserve"><value>What goes out</value></data>
   <data name="Radio.StationServer" xml:space="preserve"><value>Station server</value></data>
   <data name="Radio.StationSpeech" xml:space="preserve"><value>Station “{0}”</value></data>
@@ -1078,7 +1078,7 @@
   <data name="Recommendations.EvidenceOnRepeat" xml:space="preserve"><value>Plays in 30 days: {0}</value></data>
   <data name="Recommendations.EvidenceOwnCollection" xml:space="preserve"><value>No particular reason to pick this one</value></data>
   <data name="Recommendations.EvidenceProducer" xml:space="preserve"><value>Producer, according to MusicBrainz</value></data>
-  <data name="Recommendations.EvidenceSound" xml:space="preserve"><value>From sound analysis on the phone</value></data>
+  <data name="Recommendations.EvidenceSound" xml:space="preserve"><value>From sound analysis on this device</value></data>
   <data name="Recommendations.EvidenceStyle" xml:space="preserve"><value>Shared style: {0}</value></data>
   <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Sounds like what you often play</value></data>
   <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>Based on your plays at these hours over eight weeks</value></data>
@@ -1204,7 +1204,7 @@
   <data name="Recommendations.YearsFrom" xml:space="preserve"><value>from {0}</value></data>
   <data name="Recommendations.YearsInvalid" xml:space="preserve"><value>Enter years as four digits, the first no later than the second</value></data>
   <data name="Recommendations.YearsTo" xml:space="preserve"><value>until {0}</value></data>
-  <data name="Sound.About" xml:space="preserve"><value>The model detects the tempo, mood, vocals and styles of tracks. The analysis runs on the phone; music and results are never sent anywhere.</value></data>
+  <data name="Sound.About" xml:space="preserve"><value>The model detects the tempo, mood, vocals and styles of tracks. The analysis runs on this device; music and results are never sent anywhere.</value></data>
   <data name="Sound.Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Sound.Continue" xml:space="preserve"><value>Continue</value></data>
   <data name="Sound.Damaged" xml:space="preserve"><value>Model file is damaged</value></data>
@@ -1401,7 +1401,7 @@
   <data name="Editions.AutoplayDefaultHint" xml:space="preserve"><value>Similar tracks play after the queue</value></data>
   <data name="Editions.AutoplayHint" xml:space="preserve"><value>Similar tracks from the collection after the queue ends</value></data>
   <data name="Editions.Candidates" xml:space="preserve"><value>“Discoveries” candidates</value></data>
-  <data name="Editions.CandidatesHint" xml:space="preserve"><value>At night on Wi-Fi the app looks for artists that aren't in your collection: once a week on YouTube Music, Bandcamp and SoundCloud, and for radio and mixes every night on YouTube Music, up to 100 searches. Once a week it also looks for new releases in your top styles on Bandcamp. If sound analysis is installed, it downloads up to 100 previews of what it found and compares them on the phone. Only the names of these artists, the style names and the preview requests are sent</value></data>
+  <data name="Editions.CandidatesHint" xml:space="preserve"><value>At night on Wi-Fi the app looks for artists that aren't in your collection: once a week on YouTube Music, Bandcamp and SoundCloud, and for radio and mixes every night on YouTube Music, up to 100 searches. Once a week it also looks for new releases in your top styles on Bandcamp. If sound analysis is installed, it downloads up to 100 previews of what it found and compares them on this device. Only the names of these artists, the style names and the preview requests are sent</value></data>
   <data name="Editions.ColdStart" xml:space="preserve"><value>Mixes will get more accurate in a few days</value></data>
   <data name="Editions.Delayed" xml:space="preserve"><value>The update is delayed</value></data>
   <data name="Editions.Discography" xml:space="preserve"><value>Discography</value></data>
@@ -1456,7 +1456,7 @@
   <data name="Editions.Previous" xml:space="preserve"><value>Previous edition</value></data>
   <data name="Editions.Queued" xml:space="preserve"><value>Queued</value></data>
   <data name="Editions.RadioEnded" xml:space="preserve"><value>No more similar tracks</value></data>
-  <data name="Editions.ReadFailed" xml:space="preserve"><value>Couldn't read data on the phone.</value></data>
+  <data name="Editions.ReadFailed" xml:space="preserve"><value>Couldn't read data.</value></data>
   <data name="Editions.Refuse" xml:space="preserve"><value>Not interested</value></data>
   <data name="Editions.Refused" xml:space="preserve"><value>Hidden</value></data>
   <data name="Editions.RightNowHint" xml:space="preserve"><value>Will appear once there's history for this time of day</value></data>
@@ -1774,7 +1774,7 @@
   <data name="Links.Match" xml:space="preserve"><value>Matches the link</value></data>
   <data name="Links.NoAlbum" xml:space="preserve"><value>No exact match. Pick the album in the results</value></data>
   <data name="Links.NothingToOpen" xml:space="preserve"><value>This link has no track, album or artist</value></data>
-  <data name="Links.Offline" xml:space="preserve"><value>No network. Check the connection and tap “Retry”</value></data>
+  <data name="Links.Offline" xml:space="preserve"><value>No network. Check the connection and press “Retry”</value></data>
   <data name="Links.OpenAlbum" xml:space="preserve"><value>Open album</value></data>
   <data name="Links.OpenArtist" xml:space="preserve"><value>Open artist</value></data>
   <data name="Links.PlaylistNotTransferred" xml:space="preserve"><value>{0} playlists can't be transferred by link. Find the tracks by title</value></data>
@@ -1859,6 +1859,7 @@
   <data name="Search.OnlineBackToSearch" xml:space="preserve"><value>Back to search</value></data>
   <data name="Search.OnlineBandcampBlocked" xml:space="preserve"><value>Bandcamp is unreachable from this network. Try later or choose another source</value></data>
   <data name="Search.OnlineBandcampBroken" xml:space="preserve"><value>Bandcamp: couldn't read the answer. Try later or update the app</value></data>
+  <data name="Search.OnlineBandcampFreeComputer" xml:space="preserve"><value>Free on Bandcamp: download the archive in the format you need in the browser and add it with “Add files”</value></data>
   <data name="Search.OnlineBandcampFree" xml:space="preserve"><value>Free on Bandcamp: download the archive in the format you need in the browser and share it with PocketMusic</value></data>
   <data name="Search.OnlineBandcampLimited" xml:space="preserve"><value>Bandcamp limited listening to this release</value></data>
   <data name="Search.OnlineBandcampPageMissing" xml:space="preserve"><value>Bandcamp page not found</value></data>
@@ -1895,7 +1896,7 @@
   <data name="Search.OnlineFindInNetworkButton" xml:space="preserve"><value>Find online</value></data>
   <data name="Search.OnlineFreeSlot" xml:space="preserve"><value>free slot</value></data>
   <data name="Search.OnlineHigherQuality" xml:space="preserve"><value>higher quality</value></data>
-  <data name="Search.OnlineHint" xml:space="preserve"><value>Type at least 3 characters or tap “Find”</value></data>
+  <data name="Search.OnlineHint" xml:space="preserve"><value>Type at least 3 characters or press “Find”</value></data>
   <data name="Search.OnlineInterrupted" xml:space="preserve"><value>The search was interrupted</value></data>
   <data name="Search.OnlineKindAlbum" xml:space="preserve"><value>Album</value></data>
   <data name="Search.OnlineKindCompilation" xml:space="preserve"><value>Compilation</value></data>
@@ -2051,7 +2052,7 @@
   <data name="DataSafety.PrivateNotReadable" xml:space="preserve"><value>The private part can't be read now</value></data>
   <data name="DataSafety.PrivatePartNo" xml:space="preserve"><value>Private part (history): no</value></data>
   <data name="DataSafety.PrivatePartYes" xml:space="preserve"><value>Private part (history): yes</value></data>
-  <data name="DataSafety.ReplacesLibrary" xml:space="preserve"><value>The library on this phone will be replaced. The previous database is kept until the next backup.</value></data>
+  <data name="DataSafety.ReplacesLibrary" xml:space="preserve"><value>The library on this device will be replaced. The previous database is kept until the next backup.</value></data>
   <data name="DataSafety.Restore" xml:space="preserve"><value>Restore</value></data>
   <data name="DataSafety.RestoreFailed" xml:space="preserve"><value>Couldn't restore. The library wasn't changed.</value></data>
   <data name="DataSafety.RestoreQuestion" xml:space="preserve"><value>Restore?</value></data>
@@ -2059,7 +2060,7 @@
   <data name="DataSafety.RestoreWithoutHistory" xml:space="preserve"><value>Restore without history</value></data>
   <data name="DataSafety.Retry" xml:space="preserve"><value>Retry</value></data>
   <data name="DataSafety.SnapshotsHeading" xml:space="preserve"><value>Backups</value></data>
-  <data name="DataSafety.StageBinding" xml:space="preserve"><value>Finding files on the phone</value></data>
+  <data name="DataSafety.StageBinding" xml:space="preserve"><value>Finding files on this device</value></data>
   <data name="DataSafety.StageDecrypting" xml:space="preserve"><value>Checking the password and reading history</value></data>
   <data name="DataSafety.StageMigrating" xml:space="preserve"><value>Updating the database</value></data>
   <data name="DataSafety.StageSwitching" xml:space="preserve"><value>Replacing the library</value></data>
@@ -2248,7 +2249,7 @@
   <data name="Transfer.EmptyTitle" xml:space="preserve"><value>Nothing here yet</value></data>
   <data name="Transfer.Expanded" xml:space="preserve"><value>expanded</value></data>
   <data name="Transfer.Finished" xml:space="preserve"><value>Transfer complete</value></data>
-  <data name="Transfer.FollowDisclosure" xml:space="preserve"><value>If the artist ID (MBID) is unknown, the app sends the name to MusicBrainz to pick the artist. If there are several matches, the app requests releases of up to five artists by their MBID from MusicBrainz and gets covers from Cover Art Archive by release group IDs. Once a day over Wi-Fi, New Releases checks for new releases by MBID. Without an MBID, the check waits for your choice. The archive and the Spotify and YouTube IDs stay on the phone. Auto-download is off.</value></data>
+  <data name="Transfer.FollowDisclosure" xml:space="preserve"><value>If the artist ID (MBID) is unknown, the app sends the name to MusicBrainz to pick the artist. If there are several matches, the app requests releases of up to five artists by their MBID from MusicBrainz and gets covers from Cover Art Archive by release group IDs. Once a day over Wi-Fi, New Releases checks for new releases by MBID. Without an MBID, the check waits for your choice. The archive and the Spotify and YouTube IDs stay on this device. Auto-download is off.</value></data>
   <data name="Transfer.FollowFailed" xml:space="preserve"><value>Couldn't follow</value></data>
   <data name="Transfer.FromArchive" xml:space="preserve"><value>From archive · {0}</value></data>
   <data name="Transfer.Heart" xml:space="preserve"><value>Mark as liked</value></data>
@@ -2407,6 +2408,7 @@
   <data name="Downloads.DownloadingLower" xml:space="preserve"><value>downloading</value></data>
   <data name="Downloads.Downloads" xml:space="preserve"><value>Downloads</value></data>
   <data name="Downloads.EditionMismatch" xml:space="preserve"><value>Edition mismatch</value></data>
+  <data name="Downloads.EmptyTextComputer" xml:space="preserve"><value>Download from search, or paste a link there</value></data>
   <data name="Downloads.EmptyText" xml:space="preserve"><value>Download from search or share a link with the app</value></data>
   <data name="Downloads.EmptyTitle" xml:space="preserve"><value>No downloads</value></data>
   <data name="Downloads.EnterArtist" xml:space="preserve"><value>Enter an artist name</value></data>
@@ -2537,7 +2539,7 @@
   <data name="Downloads.Stopped" xml:space="preserve"><value>Stopped</value></data>
   <data name="Downloads.StoppedBanner" xml:space="preserve"><value>Downloads paused</value></data>
   <data name="Downloads.Stream" xml:space="preserve"><value>stream</value></data>
-  <data name="Downloads.SubmitArtist" xml:space="preserve"><value>Tap “Find” to search by name</value></data>
+  <data name="Downloads.SubmitArtist" xml:space="preserve"><value>Press “Find” to search by name</value></data>
   <data name="Downloads.SuccessShare" xml:space="preserve"><value>{0}% successful in the last day</value></data>
   <data name="Downloads.SystemStopped" xml:space="preserve"><value>Paused by the system, will resume on its own</value></data>
   <data name="Downloads.TitleStatus" xml:space="preserve"><value>“{0}”: {1}</value></data>
@@ -2642,7 +2644,7 @@
   <data name="Recheck.ServiceOff" xml:space="preserve"><value>source off, not used</value></data>
   <data name="Recheck.ServiceSignedOut" xml:space="preserve"><value>not signed in, not used</value></data>
   <data name="Recheck.ServiceUsed" xml:space="preserve"><value>used</value></data>
-  <data name="Recheck.SheetTitle" xml:space="preserve"><value>What leaves the phone</value></data>
+  <data name="Recheck.SheetTitle" xml:space="preserve"><value>What leaves this device</value></data>
   <data name="Recheck.StopCharging" xml:space="preserve"><value>to save the battery</value></data>
   <data name="Recheck.StopConsent" xml:space="preserve"><value>recheck turned off</value></data>
   <data name="Recheck.StopLimit" xml:space="preserve"><value>today's limit</value></data>
@@ -2705,6 +2707,9 @@
   <data name="Window.ClosingHint" xml:space="preserve"><value>In the tray music goes on, and the phone can sync</value></data>
   <data name="Window.ToTray" xml:space="preserve"><value>Stay in the tray</value></data>
   <data name="Window.Quit" xml:space="preserve"><value>Quit the app</value></data>
+  <data name="Window.TrayIcon" xml:space="preserve"><value>Tray icon</value></data>
+  <data name="Window.TrayIconPlain" xml:space="preserve"><value>Monochrome</value></data>
+  <data name="Window.TrayIconColor" xml:space="preserve"><value>In color</value></data>
   <data name="Window.StartsWithSystem" xml:space="preserve"><value>Start with the system</value></data>
   <data name="Window.StartsWithSystemHint" xml:space="preserve"><value>The app starts in the tray, without its window</value></data>
   <data name="Tray.Open" xml:space="preserve"><value>Open Pocket Music</value></data>
@@ -2945,6 +2950,7 @@
   <data name="Shell.NotInPlaylists" xml:space="preserve"><value>Not in any playlist</value></data>
   <data name="Shell.NotVerified" xml:space="preserve"><value>Not checked yet</value></data>
   <data name="Shell.NothingNext" xml:space="preserve"><value>Nothing up next</value></data>
+  <data name="Shell.NothingNextHintComputer" xml:space="preserve"><value>Right-click a track in a list and choose “Add to queue”</value></data>
   <data name="Shell.NothingNextHint" xml:space="preserve"><value>Swipe right to add a track to the end of the queue</value></data>
   <data name="Shell.NowPlaying" xml:space="preserve"><value>Now Playing</value></data>
   <data name="Shell.Open" xml:space="preserve"><value>Open</value></data>
@@ -2969,8 +2975,8 @@
   <data name="Shell.Previous" xml:space="preserve"><value>Previous</value></data>
   <data name="Shell.ProvenanceCollection" xml:space="preserve"><value>Found in the collection</value></data>
   <data name="Shell.ProvenanceDownload" xml:space="preserve"><value>Downloaded</value></data>
-  <data name="Shell.ProvenanceFolderCopy" xml:space="preserve"><value>Copied from a phone folder</value></data>
-  <data name="Shell.ProvenanceFolderMove" xml:space="preserve"><value>Moved from a phone folder</value></data>
+  <data name="Shell.ProvenanceFolderCopy" xml:space="preserve"><value>Copied from another folder</value></data>
+  <data name="Shell.ProvenanceFolderMove" xml:space="preserve"><value>Moved from another folder</value></data>
   <data name="Shell.ProvenanceInbox" xml:space="preserve"><value>From the Inbox folder</value></data>
   <data name="Shell.ProvenancePicker" xml:space="preserve"><value>Added from files</value></data>
   <data name="Shell.ProvenanceSection" xml:space="preserve"><value>Origin and check</value></data>
@@ -2992,11 +2998,15 @@
   <data name="Shell.SeekForward" xml:space="preserve"><value>Forward 10 s</value></data>
   <data name="Shell.SeekToLine" xml:space="preserve"><value>Seek to line</value></data>
   <data name="Shell.SelectLines" xml:space="preserve"><value>Select lines</value></data>
-  <data name="Shell.SelectLinesPrompt" xml:space="preserve"><value>Tap the lines you want</value></data>
+  <data name="Shell.SelectLinesPrompt" xml:space="preserve"><value>Select the lines you want</value></data>
   <data name="Shell.SelectedLines" xml:space="preserve"><value>{0} selected</value></data>
   <data name="Shell.SelectionLimit" xml:space="preserve"><value>You can select up to 5 lines</value></data>
   <data name="Shell.SeparateArtists" xml:space="preserve"><value>Separate artists</value></data>
   <data name="Shell.Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Share.LinkCopied" xml:space="preserve"><value>Link copied to the clipboard</value></data>
+  <data name="Share.FileLinkCopied" xml:space="preserve"><value>Link copied to the clipboard. The track can be downloaded while Pocket Music is open on this computer</value></data>
+  <data name="Share.LyricsCopied" xml:space="preserve"><value>Lyrics copied to the clipboard</value></data>
+  <data name="Share.CopyFailed" xml:space="preserve"><value>Couldn't copy the text. Try again</value></data>
   <data name="Share.SoulseekOff" xml:space="preserve"><value>Turn on Soulseek to share this track</value></data>
   <data name="Share.SharingOff" xml:space="preserve"><value>Turn on “Share collection” in the Soulseek settings to share this track</value></data>
   <data name="Share.NotInCollection" xml:space="preserve"><value>This track isn't in the shared collection, it can't be sent</value></data>
@@ -3074,7 +3084,7 @@
   <data name="Upgrades.MarkedButOff" xml:space="preserve"><value>Track marked. Search by marks is off</value></data>
   <data name="Upgrades.Marks" xml:space="preserve"><value>Soulseek marks</value></data>
   <data name="Upgrades.MarksAllow" xml:space="preserve"><value>Search by marks</value></data>
-  <data name="Upgrades.MarksConsentPress" xml:space="preserve"><value>Results will appear in “Needs review”. A download starts only when you tap.</value></data>
+  <data name="Upgrades.MarksConsentPress" xml:space="preserve"><value>Results will appear in “Needs review”. A download starts only when you choose it.</value></data>
   <data name="Upgrades.MarksConsentSends" xml:space="preserve"><value>The Soulseek network receives the artist and title of marked tracks.</value></data>
   <data name="Upgrades.MarksConsentWhen" xml:space="preserve"><value>The search runs only when Soulseek is already connected for another reason, and no more often than the server allows. It never connects the client by itself.</value></data>
   <data name="Upgrades.MarksEmpty" xml:space="preserve"><value>No marked tracks</value></data>
@@ -3242,7 +3252,7 @@
   <data name="Podcasts.FindChannel" xml:space="preserve"><value>Find a YouTube channel</value></data>
   <data name="Podcasts.ChannelName" xml:space="preserve"><value>Channel name</value></data>
   <data name="Podcasts.Channels" xml:space="preserve"><value>YouTube channels</value></data>
-  <data name="Podcasts.FindChannelHint" xml:space="preserve"><value>The text goes to YouTube when you tap “Find”</value></data>
+  <data name="Podcasts.FindChannelHint" xml:space="preserve"><value>The text goes to YouTube when you press “Find”</value></data>
   <data name="Podcasts.ChannelsUnavailable" xml:space="preserve"><value>YouTube search is unavailable now, you can add a channel by link</value></data>
   <data name="Podcasts.LinkHint" xml:space="preserve"><value>An RSS feed of a podcast, or a YouTube channel, playlist or video. A video adds its channel.</value></data>
   <data name="Podcasts.ChooseEpisodes" xml:space="preserve"><value>Choose episodes to download</value></data>

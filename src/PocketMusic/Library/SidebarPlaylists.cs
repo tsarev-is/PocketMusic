@@ -101,6 +101,7 @@ internal sealed class SidebarPlaylists : DockPanel
         name.IsVisible = _names;
         face.ColumnSpacing = _names ? 12 : 0;
         ToolTip.SetTip(row, _names ? null : name.Text);
+        ToolTip.SetPlacement(row, PlacementMode.Right);
     }
 
     private void OnLibrary(object? sender, Core.Library.LibraryChange e) => Schedule();

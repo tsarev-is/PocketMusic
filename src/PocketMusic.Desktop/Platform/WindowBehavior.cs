@@ -23,7 +23,7 @@ namespace PocketMusic.Desktop.Platform;
 /// </param>
 internal sealed class WindowBehavior(IAppSettings settings, ILogger<WindowBehavior> logger, string? autostart = null, string? program = null) : IWindowBehavior
 {
-    private const string TrayKey = "desktop.tray", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "PocketMusic";
+    private const string TrayKey = "desktop.tray", IconKey = "desktop.tray.icon", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "PocketMusic";
 
     private readonly string _entry = Path.Combine(autostart ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify), "autostart"), "pocket-music.desktop");
@@ -35,6 +35,22 @@ internal sealed class WindowBehavior(IAppSettings settings, ILogger<WindowBehavi
     {
         get => settings.Get(TrayKey) != "0";
         set => settings.Set(TrayKey, value ? "1" : "0");
+    }
+
+    /// <summary>
+    /// Raised when the owner has chosen another icon for the tray.
+    /// </summary>
+    public event Action? TrayIconChanged;
+
+    /// <inheritdoc />
+    public bool HasPlainTrayIcon
+    {
+        get => settings.Get(IconKey) != "color";
+        set
+        {
+            settings.Set(IconKey, value ? "plain" : "color");
+            TrayIconChanged?.Invoke();
+        }
     }
 
     /// <inheritdoc />

@@ -60,6 +60,13 @@ internal sealed class MoreSettingsView : SettingsPageView
             closing.Value = Label(stays);
             return Task.CompletedTask;
         })) { Name = "WindowClosing", Icon = Icons.Close, Value = Label(window.StaysInTray), Description = Strings.Window_ClosingHint };
+        SettingsRow icon = null!;
+        icon = new SettingsRow(Strings.Window_TrayIcon, Strings.SettingsOpen, () => OpenChoice(icon, Strings.Window_TrayIcon, window.HasPlainTrayIcon, Look, [true, false], plain =>
+        {
+            window.HasPlainTrayIcon = plain;
+            icon.Value = Look(plain);
+            return Task.CompletedTask;
+        })) { Name = "WindowTrayIcon", Icon = Icons.Palette, Value = Look(window.HasPlainTrayIcon) };
         SettingsRow start = null!;
         start = Toggle(Strings.Window_StartsWithSystem, () =>
         {
@@ -70,8 +77,9 @@ internal sealed class MoreSettingsView : SettingsPageView
         start.Icon = Icons.PlayArrow;
         start.Description = Strings.Window_StartsWithSystemHint;
         start.IsOn = window.StartsWithSystem;
-        return new SettingsCard(closing, start);
+        return new SettingsCard(closing, icon, start);
 
+        static string Look(bool plain) => plain ? Strings.Window_TrayIconPlain : Strings.Window_TrayIconColor;
         static string Label(bool stays) => stays ? Strings.Window_ToTray : Strings.Window_Quit;
     }
 }

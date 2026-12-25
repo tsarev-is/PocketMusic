@@ -36,7 +36,7 @@ internal sealed class WidePlayerControls : Grid
     private readonly RepeatModeButton _repeat = new() { Name = "WideRepeat" };
     private readonly PlayPauseButton _playPause = new() { Name = "WidePlayPause" };
     private readonly DownloadButton _download = new() { Name = "WideDownload", IsVisible = false };
-    private readonly Button _previous, _next, _favorite, _lessLike, _moreLike, _menu, _lyrics, _queue, _timer, _output, _mute, _expand;
+    private readonly Button _previous, _next, _favorite, _lessLike, _moreLike, _menu, _lyrics, _queue, _output, _mute, _expand;
     private readonly Slider _level = new()
     {
         Name = "VolumeSlider", Minimum = 0, Maximum = 1, SmallChange = .05, LargeChange = .1, Width = 112, VerticalAlignment = VerticalAlignment.Center,
@@ -78,7 +78,8 @@ internal sealed class WidePlayerControls : Grid
         {
             if (player?.NetworkTrack is { } outside) player.Network?.Download(outside);
         };
-        _answers.Children.AddRange([_download, _favorite, _lessLike, _moreLike, _menu]);
+        // What not every track has stands first: the row ends at one place, so the heart and the menu never move.
+        _answers.Children.AddRange([_download, _lessLike, _moreLike, _favorite, _menu]);
         _track = new TrackZone(mini, _answers);
 
         _previous = Tool("WidePrevious", Icons.SkipPrevious, ShellTexts.Previous, () => _ = session.SkipAsync(next: false));
@@ -107,14 +108,17 @@ internal sealed class WidePlayerControls : Grid
 
         _lyrics = Tool("WideLyrics", Icons.Lyrics, ShellTexts.Lyrics, () => LyricsRequested?.Invoke());
         _queue = Tool("WideQueue", Icons.QueueMusic, ShellTexts.Queue, () => QueueRequested?.Invoke());
-        _timer = Tool("WideTimer", Icons.Timer, ShellTexts.TimerTitle, () => player?.OpenLayer(NowPlayingLayer.Timer));
         _output = Tool("WideOutput", Icons.Devices, ShellTexts.Output, () => player?.ShowOutputSwitcher());
         _mute = Tool("WideMute", Icons.VolumeUp, Strings.Controls_Mute, Mute);
         _expand = Tool("WideExpand", Icons.OpenInFull, ShellTexts.Expand, () => mini.OpenButton.RaiseEvent(new(Button.ClickEvent)));
         _tools.HorizontalAlignment = HorizontalAlignment.Right;
         _tools.Margin = new Thickness(0, 0, 16, 0);
-        _tools.Children.AddRange([_lyrics, _queue, _timer, _output, _mute, _level, _expand]);
+        _tools.Children.AddRange([_lyrics, _queue, _output, _mute, _level, _expand]);
         _mute.IsVisible = _level.IsVisible = volume is not null;
+
+        // A tip below would leave the window, and one at the pointer covers the buttons.
+        foreach (var button in _answers.Children.Concat(transport.Children).Concat(_tools.Children))
+            ToolTip.SetPlacement(button, PlacementMode.Top);
 
         this.Place(_track, 0);
         this.Place(middle, 1);
@@ -158,6 +162,20 @@ internal sealed class WidePlayerControls : Grid
     /// Whether it is.
     /// </param>
     internal void ShowQueueOpen(bool open) => Mark(_queue, open, ShellTexts.Queue);
+
+    /// <summary>
+    /// Turns the button at the right end round while the full player is open.
+    /// </summary>
+    /// <param name="open">
+    /// Whether it is.
+    /// </param>
+    internal void ShowExpanded(bool open)
+    {
+        ((PmIcon)_expand.Content!).Text = open ? Icons.CloseFullscreen : Icons.OpenInFull;
+        var label = open ? ShellTexts.Collapse : ShellTexts.Expand;
+        AutomationProperties.SetName(_expand, label);
+        ToolTip.SetTip(_expand, label);
+    }
 
     /// <summary>
     /// Takes the track out of the bar, or puts it back: a narrow window shows it as the mini player of the phone.
@@ -211,7 +229,7 @@ internal sealed class WidePlayerControls : Grid
             return;
         button.Tag = on;
         icon.IsFilled = on;
-        icon.Role(TextBlock.ForegroundProperty, on ? "Accent" : "Text.Primary");
+        icon.ShowOn(on);
         AutomationProperties.SetName(button, on ? string.Format(Strings.ActionState, label, Strings.Selected) : label);
     }
 
@@ -233,7 +251,7 @@ internal sealed class WidePlayerControls : Grid
         ShowEpisode(_session.State.Episode is not null);
         if (_player is not { } player)
         {
-            _answers.IsVisible = _shuffle.IsVisible = _repeat.IsVisible = _lyrics.IsVisible = _queue.IsVisible = _timer.IsVisible = _output.IsVisible = false;
+            _answers.IsVisible = _shuffle.IsVisible = _repeat.IsVisible = _lyrics.IsVisible = _queue.IsVisible = _output.IsVisible = false;
             return;
         }
 
@@ -241,10 +259,13 @@ internal sealed class WidePlayerControls : Grid
         var track = !_session.IsPreview && !player.IsRadio && _session.State.Episode is null;
         _shuffle.IsVisible = _repeat.IsVisible = _queue.IsVisible = track;
         _favorite.IsVisible = track;
-        _lyrics.IsVisible = track && player.HasLyrics;
-        _timer.IsVisible = _full && !_session.IsPreview;
+        // Open lyrics can be closed again, also when nothing was found.
+        _lyrics.IsVisible = track && (player.HasLyrics || player.IsLyricsOpen);
+        Mark(_lyrics, player.IsLyricsOpen, ShellTexts.Lyrics);
         _menu.IsVisible = _full && !_session.IsPreview;
-        _lessLike.IsVisible = _moreLike.IsVisible = track && player.CanReact;
+        // Until it is known whether the app chose the next track the thumbs stay as they are, instead of going and coming back.
+        if (!track || player.IsReactKnown)
+            _lessLike.IsVisible = _moreLike.IsVisible = track && player.CanReact;
         if (_shuffle.Shuffling != player.Shuffle)
             _shuffle.Shuffling = player.Shuffle;
         var mode = player.Repeat switch { CoreRepeat.All => RepeatMode.All, CoreRepeat.One => RepeatMode.One, _ => RepeatMode.Off };
@@ -255,8 +276,6 @@ internal sealed class WidePlayerControls : Grid
         Mark(_moreLike, player.Reaction == TasteReaction.MoreLike, RecommendationTexts.MoreLike);
         Mark(_lessLike, player.Reaction == TasteReaction.LessLike, RecommendationTexts.LessLike);
         ShowOutput(player);
-        Mark(_timer, player.IsTimerActive, ShellTexts.TimerTitle);
-        ToolTip.SetTip(_timer, player.IsTimerActive ? ShellTexts.TimerTitle + ": " + player.TimerText : ShellTexts.TimerTitle);
         _download.IsVisible = track && player.NetworkTrack is not null && player.Network is not null;
         if (_download.IsVisible)
             NetworkTrackButtons.Show(_download, player.Network!.StateOf(player.NetworkTrack!.Value), _session.Title);
@@ -300,7 +319,7 @@ internal sealed class WidePlayerControls : Grid
             return;
         var icon = (PmIcon)_favorite.Content!;
         icon.IsFilled = player.Favorite.IsFavorite;
-        icon.Role(TextBlock.ForegroundProperty, player.Favorite.IsFavorite ? "Accent" : "Text.Primary");
+        icon.ShowOn(player.Favorite.IsFavorite);
         AutomationProperties.SetName(_favorite, player.Favorite.ActionText);
         ToolTip.SetTip(_favorite, player.Favorite.ActionText);
     }
@@ -347,7 +366,7 @@ internal sealed class WidePlayerControls : Grid
     }
 
     /// <summary>
-    /// What plays and the answers right after its name: a long name gives way, a short one leaves no gap before them.
+    /// What plays, and the answers at the right end: they stay in their place whatever the length of the name.
     /// </summary>
     private sealed class TrackZone : Panel
     {
@@ -374,13 +393,14 @@ internal sealed class WidePlayerControls : Grid
         {
             _after.Measure(availableSize);
             _name.Measure(availableSize.WithWidth(Math.Max(0, availableSize.Width - _after.DesiredSize.Width)));
-            return new Size(Math.Min(availableSize.Width, _name.DesiredSize.Width + _after.DesiredSize.Width), Math.Max(_name.DesiredSize.Height, _after.DesiredSize.Height));
+            return new Size(double.IsInfinity(availableSize.Width) ? _name.DesiredSize.Width + _after.DesiredSize.Width : availableSize.Width,
+                Math.Max(_name.DesiredSize.Height, _after.DesiredSize.Height));
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
-            var width = Math.Min(_name.DesiredSize.Width, Math.Max(0, finalSize.Width - _after.DesiredSize.Width));
-            _name.Arrange(new Rect(0, 0, width, finalSize.Height));
+            var width = Math.Max(0, finalSize.Width - _after.DesiredSize.Width);
+            _name.Arrange(new Rect(0, 0, Math.Min(_name.DesiredSize.Width, width), finalSize.Height));
             _after.Arrange(new Rect(width, 0, _after.DesiredSize.Width, finalSize.Height));
             return finalSize;
         }

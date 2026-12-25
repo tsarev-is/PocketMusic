@@ -35,9 +35,8 @@ internal static class NetworkTrackSettingsRows
     /// </returns>
     internal static SettingsRow Mode(ISettingsStore settings, Func<Func<Task>, Task> run, string label)
     {
-        // «Только Wi-Fi» set before stays as it is until the owner chooses again.
-        IEnumerable<NetworkTrackMode> values = HostFeatures.Current.IsPhone ? Enum.GetValues<NetworkTrackMode>()
-            : [settings.Get(NetworkTrackSettings.Mode) == NetworkTrackMode.WifiOnly ? NetworkTrackMode.WifiOnly : NetworkTrackMode.WifiAndMobile, NetworkTrackMode.Off];
+        // «Только Wi-Fi» set before stays as it is until the owner chooses again: then «on» means every network.
+        IEnumerable<NetworkTrackMode> values = HostFeatures.Current.IsPhone ? Enum.GetValues<NetworkTrackMode>() : [NetworkTrackMode.WifiAndMobile, NetworkTrackMode.Off];
         var row = Choice(settings, NetworkTrackSettings.Mode, run, label, NetworkTrackTexts.Mode, values);
         row.Name = "NetworkTracksRow";
         row.Description = NetworkTrackTexts.Hint;
@@ -151,7 +150,7 @@ internal static class NetworkTrackSettingsRows
             {
                 var option = new RadioButton
                 {
-                    Content = SettingsLayout.Text(text(value)), IsChecked = Equals(selected, value), GroupName = "NetworkTrackOptions", HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Content = SettingsLayout.Text(text(value)), IsChecked = Equals(selected, value) || text(selected) == text(value), GroupName = "NetworkTrackOptions", HorizontalAlignment = HorizontalAlignment.Stretch,
                 };
                 option.Classes.Add("choice");
                 AutomationProperties.SetName(option, text(value));

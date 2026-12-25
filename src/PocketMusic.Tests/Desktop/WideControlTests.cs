@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.NUnit;
@@ -42,6 +43,21 @@ public sealed class WideControlTests
     }
 
     [AvaloniaTest]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AMenuOfAComputer_RepeatsNoNameOfItsRow_ButSaysWhatTheRowDoesNot(bool tellsMore)
+    {
+        var host = Host(phone: false);
+        Press(new Point(300, 200));
+        var menu = Menu(host, tellsMore);
+
+        Assert.That(menu.Header.IsVisible, Is.EqualTo(tellsMore));
+        Assert.That(menu.IsKeyboardFocusWithin, Is.True);
+        if (!tellsMore)
+            Assert.That(AutomationProperties.GetName(menu), Is.EqualTo("Honey, The Copper Foxes"));
+    }
+
+    [AvaloniaTest]
     public void ASheetOfAComputer_IsAWindowInTheMiddle_WithAButtonToClose()
     {
         var host = Host(phone: false);
@@ -63,6 +79,7 @@ public sealed class WideControlTests
         Press(new Point(300, 200));
         var menu = Menu(host);
         Assert.That(menu.IsFloating, Is.False);
+        Assert.That(menu.Header.IsVisible, Is.True);
         Assert.That(At(menu, host).Y + menu.Bounds.Height, Is.EqualTo(800).Within(.5));
     }
 
@@ -123,6 +140,94 @@ public sealed class WideControlTests
         Assert.That(card.Bounds.Width, Is.LessThan(200));
     }
 
+    [AvaloniaTest]
+    public void AMouse_SelectsATrackWithCtrl_AndADragOfItQueuesNothing()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        var row = new TrackRow { Model = new("Honey", "The Copper Foxes", "Rust & Honey", TimeSpan.FromMinutes(3)) };
+        int held = 0, queued = 0, played = 0;
+        row.HoldRequested += () => held++;
+        row.QueueAtEndRequested += () => queued++;
+        row.PlayRequested += () => played++;
+        Show(row, 1000);
+
+        var at = row.TranslatePoint(new Point(200, row.Bounds.Height / 2), _window!)!.Value;
+        Drag(at, at + new Point(600, 0));
+        Assert.That((held, queued), Is.EqualTo((0, 0)));
+
+        played = 0;
+        _window!.MouseDown(at, MouseButton.Left, RawInputModifiers.Control);
+        _window.MouseUp(at, MouseButton.Left, RawInputModifiers.Control);
+        Pump();
+        Assert.That((held, played), Is.EqualTo((1, 0)));
+    }
+
+    [AvaloniaTest]
+    public void AMouse_MovesARowByItsHandle_WithoutWaiting()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        var panel = new StackPanel { Width = 200, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        for (var i = 0; i < 4; i++) panel.Children.Add(new Border { Height = 50, Background = Avalonia.Media.Brushes.Gray });
+        int? moved = null;
+        PocketMusic.Library.LibraryDrag.Pin(panel.Children[0], panel, 0, null, to => moved = to, () => { });
+        Show(panel, 1000);
+
+        var from = panel.TranslatePoint(new Point(100, 25), _window!)!.Value;
+        Drag(from, from + new Point(0, 100));
+        Assert.That(moved, Is.EqualTo(2));
+    }
+
+    private void Drag(Point from, Point to)
+    {
+        _window!.MouseDown(from, MouseButton.Left);
+        for (var i = 1; i <= 5; i++) _window.MouseMove(from + (to - from) * i / 5);
+        _window.MouseUp(to, MouseButton.Left);
+        Pump();
+    }
+
+    [AvaloniaTest]
+    public void ThePictureOfAPage_KeepsItsPlaceOnAPhone_AndStandsAtTheLeftInAWideWindow()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        var picture = new Border { Width = 220, Height = 220, HorizontalAlignment = HorizontalAlignment.Center };
+        Show(new PictureHeading(picture), 400);
+        Assert.That(picture.TranslatePoint(default, _window!)!.Value.X, Is.EqualTo(90).Within(1));
+
+        _window!.Width = 1200;
+        Pump();
+        Assert.That(picture.TranslatePoint(default, _window)!.Value.X, Is.EqualTo(0).Within(1));
+    }
+
+    [AvaloniaTest]
+    public void ASignUnderThePointer_ChangesItsColor_AndGetsNothingBehindIt()
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        var button = Ui.IconButton(Icons.Settings, "Settings", () => { });
+        var toggle = new ShuffleButton { Shuffling = true };
+        Show(new StackPanel { Styles = { new DesignSystem.Styles.PointerStyles() }, Children = { button, toggle } }, 1200);
+        var icon = (PmIcon)toggle.Content!;
+        var rest = Color(button, Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty);
+        var on = Color(icon, TextBlock.ForegroundProperty);
+
+        Assert.That(Color(button, Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty), Is.Not.EqualTo(Avalonia.Media.Colors.Transparent),
+            "a fill that fades to the white Transparent flashes");
+
+        _window!.MouseMove(button.TranslatePoint(new Point(24, 24), _window)!.Value);
+        Pump();
+        Assert.That(button.IsPointerOver, Is.True);
+        Assert.That(Color(button, Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty), Is.Not.EqualTo(rest));
+        Assert.That(((Avalonia.Media.ISolidColorBrush)button.Presenter!.Background!).Color.A, Is.Zero);
+
+        _window!.MouseMove(toggle.TranslatePoint(new Point(24, 24), _window)!.Value);
+        Pump();
+        Assert.That(Color(icon, TextBlock.ForegroundProperty), Is.EqualTo(on), "it keeps the accent that says it is on");
+        Assert.That(on, Is.Not.EqualTo(rest));
+    }
+
+    // Without the transition that may still run.
+    private static Avalonia.Media.Color Color(AvaloniaObject control, StyledProperty<Avalonia.Media.IBrush?> property) =>
+        ((Avalonia.Media.ISolidColorBrush)control.GetBaseValue(property).Value!).Color;
+
     private static PictureHeading Heading()
     {
         var heading = new PictureHeading(new Border { Width = 220, Height = 220 });
@@ -133,10 +238,11 @@ public sealed class WideControlTests
     private static List<string?> Texts(TrackRow row) =>
         row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToList();
 
-    private static BottomSheet Menu(SheetHost host)
+    private static BottomSheet Menu(SheetHost host, bool tellsMore = false)
     {
         var menu = ActionMenu.Create("Honey", "The Copper Foxes", null,
-            [[new MenuAction("Play next", Icons.SkipNext, () => null), new MenuAction("Add to queue", Icons.QueueMusic, () => null)]], host, new SnackbarQueue(TimeProvider.System, null!));
+            [[new MenuAction("Play next", Icons.SkipNext, () => null), new MenuAction("Add to queue", Icons.QueueMusic, () => null)]], host, new SnackbarQueue(TimeProvider.System, null!),
+            tellsMore: tellsMore);
         host.Show(menu);
         Pump();
         return menu;

@@ -17,6 +17,15 @@ namespace PocketMusic.Desktop.Platform;
 /// </param>
 internal sealed record DesktopPackage(string Path, AppUpdateSource Source)
 {
+    private readonly (long, DateTime) _stamp = StampOf(Path);
+
+    /// <summary>
+    /// Gets a value indicating whether the file this process was started from still stands in its place, and not another one of that name.
+    /// </summary>
+    internal bool IsInPlace => File.Exists(Path) && StampOf(Path) == _stamp;
+
+    private static (long, DateTime) StampOf(string path) => new FileInfo(path) is { Exists: true } file ? (file.Length, file.LastWriteTimeUtc) : default;
+
     /// <summary>
     /// The file the uninstaller of Windows is in; it stands beside an installed program.
     /// </summary>
@@ -87,8 +96,9 @@ internal sealed class DesktopInstaller(DesktopPackage package, Action quit, ILog
             }
             else
             {
+                if (!package.IsInPlace)
+                    throw new InvalidOperationException("Another file has taken the place of the app.");
                 Replace(file, package.Path);
-                _start(package.Path, ["--after", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -102,8 +112,10 @@ internal sealed class DesktopInstaller(DesktopPackage package, Action quit, ILog
     }
 
     // The running app keeps reading its own file: the name goes over to the new one in a single step, and a full disk changes nothing.
-    private static void Replace(string file, string target)
+    // A version that does not even start gives the place back.
+    private void Replace(string file, string target)
     {
+        var former = Core.Platform.HiddenName.Beside(target, ".pocketmusic.former");
         var part = Core.Platform.HiddenName.Beside(target, ".pocketmusic.update");
         try
         {
@@ -116,7 +128,18 @@ internal sealed class DesktopInstaller(DesktopPackage package, Action quit, ILog
 
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(part, File.GetUnixFileMode(target) | UnixFileMode.UserExecute);
-            File.Move(part, target, overwrite: true);
+            File.Replace(part, target, former);
+            try
+            {
+                _start(target, ["--after", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+            }
+            catch
+            {
+                File.Move(former, target, overwrite: true);
+                throw;
+            }
+
+            File.Delete(former);
         }
         finally
         {

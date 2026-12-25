@@ -40,10 +40,18 @@ public sealed class DesktopPlatformTests
         Assert.That(installer.Install(Path.Combine(_folder, "missing.AppImage")), Is.False);
         Assert.That((File.ReadAllText(image), quits, started.Count), Is.EqualTo(("old", 0, 0)));
 
+        var broken = new DesktopInstaller(package, () => quits++, NullLogger<DesktopInstaller>.Instance, (_, _) => throw new System.ComponentModel.Win32Exception());
+        Assert.That(broken.Install(update), Is.False, "a version that does not start");
+        Assert.That((File.ReadAllText(image), quits), Is.EqualTo(("old", 0)));
+
         Assert.That(installer.Install(update), Is.True);
         Assert.That((File.ReadAllText(image), quits, started.Single()), Is.EqualTo(("new", 1, image + " --after")));
         Assert.That(File.GetUnixFileMode(image) & UnixFileMode.UserExecute, Is.Not.Zero);
         Assert.That(Directory.GetFiles(_folder).Select(Path.GetFileName), Is.EquivalentTo(new[] { "Music.AppImage", "PocketMusic-0.2.0.AppImage" }));
+
+        File.WriteAllText(image, "something else of the owner");
+        Assert.That(installer.Install(update), Is.False);
+        Assert.That(File.ReadAllText(image), Is.EqualTo("something else of the owner"));
     }
 
     [Test]
@@ -315,6 +323,34 @@ public sealed class DesktopPlatformTests
 
         behavior.StaysInTray = false;
         Assert.That(new WindowBehavior(new FileSettings(path), NullLogger<WindowBehavior>.Instance, _folder, "/opt/app").StaysInTray, Is.False);
+    }
+
+    [Test]
+    public void TheIconInTheTray_IsMonochromeUnlessTheOwnerSaysOtherwise()
+    {
+        var path = Path.Combine(_folder, "settings.json");
+        var behavior = new WindowBehavior(new FileSettings(path), NullLogger<WindowBehavior>.Instance, _folder, "/opt/app");
+        var asked = 0;
+        behavior.TrayIconChanged += () => asked++;
+        Assert.That(behavior.HasPlainTrayIcon, Is.True);
+
+        behavior.HasPlainTrayIcon = false;
+        Assert.That((asked, new WindowBehavior(new FileSettings(path), NullLogger<WindowBehavior>.Instance, _folder, "/opt/app").HasPlainTrayIcon), Is.EqualTo((1, false)));
+        behavior.HasPlainTrayIcon = true;
+        Assert.That((asked, behavior.HasPlainTrayIcon), Is.EqualTo((2, true)));
+    }
+
+    [TestCase("KDE", "[Wallpapers]\nusersWallpapers=", true, true)]
+    [TestCase("KDE", "", false, false)]
+    [TestCase("KDE", "[Theme]\nname=breeze-dark", false, true)]
+    [TestCase("KDE", "[Theme]\nname=breeze-light", true, false)]
+    [TestCase("KDE", "[Other]\nname=dark\n[Theme]\nname=default", false, false)]
+    [TestCase("ubuntu:GNOME", "", false, true)]
+    [TestCase("XFCE", "", true, true)]
+    [TestCase(null, "", false, false)]
+    public void ThePanel_IsDarkWhereItsThemeSaysSo(string? desktop, string plasma, bool darkApps, bool dark)
+    {
+        Assert.That(PanelTone.IsDark(desktop, plasma.Split('\n'), darkApps), Is.EqualTo(dark));
     }
 
     [Test]

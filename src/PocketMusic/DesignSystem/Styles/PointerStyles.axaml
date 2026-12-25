@@ -1,17 +1,116 @@
-<!-- A mouse rests on a button without pressing it: the button keeps its colors, a quiet one gets the fill of a press. Not used on the phone. -->
+<!-- How the buttons of a computer answer the pointer. Not used on the phone.
+     A sign answers with its own color and has nothing behind it; a button with a shape answers with its fill and its outline. -->
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:PocketMusic.DesignSystem.Controls"
         x:Class="PocketMusic.DesignSystem.Styles.PointerStyles">
-    <Style Selector="Button:not(.row):pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+    <!-- The base theme colors a button under the pointer by itself: the button keeps its own colors, which the styles below change. -->
+    <Style Selector="Button:not(.row):pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.nav:pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{ReflectionBinding Background, RelativeSource={RelativeSource TemplatedParent}}" />
         <Setter Property="Foreground" Value="{ReflectionBinding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
-        <Setter Property="Opacity" Value="0.88" />
+        <Setter Property="BorderBrush" Value="{ReflectionBinding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
     </Style>
-    <Style Selector="Button.icon:not(.on-picture):not(.primary):not(.selected):pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.text:not(.primary):not(.selected):pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+
+    <!-- A sign, and a tab at the side: quiet at rest, bright under the pointer. -->
+    <Style Selector="Button.icon:not(.on-picture):not(.primary):not(.selected), Button.nav">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+                <DoubleTransition Property="Opacity" Duration="{StaticResource Motion.Press}" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.icon:not(.on-picture):not(.primary):not(.selected):pointerover, Button.nav:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    </Style>
+    <Style Selector="Button.icon:not(.on-picture):not(.primary):not(.selected):pressed, Button.nav:pressed">
+        <Setter Property="Opacity" Value="0.6" />
+    </Style>
+    <!-- Every text has a color of its own, so that of its button does not reach it. -->
+    <Style Selector="Button.icon:not(.on-picture):not(.primary):not(.selected) TextBlock, Button.nav TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.icon:not(.on-picture):not(.primary):not(.selected):pointerover TextBlock, Button.nav:pointerover TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    </Style>
+    <Style Selector="c|PmIcon.on">
+        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Button.icon c|PmIcon.on">
+        <Setter Property="Opacity" Value="0.82" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="{StaticResource Motion.Press}" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.icon:pointerover c|PmIcon.on">
         <Setter Property="Opacity" Value="1" />
     </Style>
+
+    <!-- Over a picture the dark circle belongs to the button: it gets darker. -->
+    <Style Selector="Button.icon.on-picture:pointerover">
+        <Setter Property="Background" Value="{StaticResource OnMedia.Backing.Pressed}" />
+    </Style>
+
+    <!-- A filled button gets a little paler. -->
+    <Style Selector="Button.primary, Button.selected">
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="{StaticResource Motion.Press}" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.primary:pointerover, Button.selected:pointerover">
+        <Setter Property="Opacity" Value="0.88" />
+    </Style>
+
+    <!-- Whatever has no fill at rest fades from and to a clear one of the same hue: a press, a hover, a tab that is no longer the chosen one. -->
+    <Style Selector="Button.text:not(.primary):not(.selected), Button.icon:not(.on-picture):not(.primary):not(.selected), Button.link, Button.nav">
+        <Setter Property="Background" Value="{DynamicResource Surface3.Clear}" />
+    </Style>
+
+    <!-- A text alone gets a soft fill, a button with an outline a lighter fill and a clear outline. -->
+    <Style Selector="Button.text:not(.nav):not(.primary):not(.selected):pointerover">
+        <Setter Property="Background" Value="{DynamicResource Surface3}" />
+    </Style>
+    <!-- The surface of a message is dark in the light theme: the fill would hide the text of its button. -->
+    <Style Selector="c|SnackbarHost Button.text:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Surface3.Clear}" />
+        <Setter Property="Opacity" Value="0.8" />
+    </Style>
+    <Style Selector="Button.chip:not(.selected):not(.primary):pointerover, Button.secondary:not(.primary):not(.selected):pointerover">
+        <Setter Property="Background" Value="{DynamicResource ChipAndSecondaryPressedBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Text.Tertiary}" />
+    </Style>
+    <Style Selector="c|BottomSheet Button.chip:not(.selected):not(.primary):pointerover, c|BottomSheet Button.secondary:not(.primary):not(.selected):pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource Text.Tertiary}" />
+    </Style>
+
+    <!-- A text that opens a page is underlined, as the artist in the bar of the player is. -->
     <Style Selector="Button.link:pointerover">
         <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.link:pointerover TextBlock">
+        <Setter Property="TextDecorations" Value="Underline" />
+    </Style>
+
+    <!-- A tip at the pointer covers the button and its neighbors and takes the pointer away from them. -->
+    <Style Selector="Button">
+        <Setter Property="ToolTip.Placement" Value="Bottom" />
+        <Setter Property="ToolTip.VerticalOffset" Value="4" />
+    </Style>
+    <!-- It is there at once: its window is not transparent everywhere, and a fade would begin with a white rectangle. -->
+    <Style Selector="ToolTip">
+        <Setter Property="Transitions">
+            <Transitions />
+        </Setter>
     </Style>
 </Styles>

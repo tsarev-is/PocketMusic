@@ -24,6 +24,7 @@ VIAddVersionKey LegalCopyright "MIT License"
 !define MUI_ICON icon.ico
 !define MUI_UNICON icon.ico
 !define MUI_FINISHPAGE_RUN "${APP}"
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -34,6 +35,11 @@ VIAddVersionKey LegalCopyright "MIT License"
 
 LangString Running ${LANG_ENGLISH} "Pocket Music is running. Quit it (also from the tray) and try again."
 LangString Running ${LANG_RUSSIAN} "Pocket Music запущен. Закройте его (в том числе в трее) и повторите."
+
+LangString Foreign ${LANG_ENGLISH} "This folder holds other files. Choose an empty one or a new one."
+LangString Foreign ${LANG_RUSSIAN} "В этой папке есть другие файлы. Выберите пустую или новую."
+LangString Space ${LANG_ENGLISH} "There is not enough free space on the disk."
+LangString Space ${LANG_RUSSIAN} "На диске не хватает места."
 
 Var Update
 
@@ -65,6 +71,37 @@ FunctionEnd
 !insertmacro WAIT_FOR_APP ""
 !insertmacro WAIT_FOR_APP "un."
 
+; The installer overwrites and the uninstaller deletes by name: a folder with files of somebody else is not taken. $2 is 1 when it may be.
+Function LookAtFolder
+    StrCpy $2 1
+    StrCmp $INSTDIR "$LOCALAPPDATA\Programs\Pocket Music" done
+    IfFileExists "${APP}" done
+    ClearErrors
+    FindFirst $3 $4 "$INSTDIR\*.*"
+    IfErrors done
+    next:
+    StrCmp $4 "" close
+    StrCmp $4 "." more
+    StrCmp $4 ".." more
+    StrCpy $2 0
+    Goto close
+    more:
+    ClearErrors
+    FindNext $3 $4
+    IfErrors close
+    Goto next
+    close:
+    FindClose $3
+    done:
+FunctionEnd
+
+Function CheckFolder
+    Call LookAtFolder
+    StrCmp $2 1 +3
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(Foreign)"
+    Abort
+FunctionEnd
+
 Function .onInit
     StrCpy $Update 0
     ${GetParameters} $0
@@ -75,7 +112,24 @@ Function .onInit
 FunctionEnd
 
 Section
+    Call LookAtFolder
+    StrCmp $2 1 +3
+    SetErrorLevel 4
+    Quit
     Call WaitForApp
+
+    ; A half replaced app does not start: without room for all of it nothing is touched, and the app comes back as it was.
+    ${GetRoot} "$INSTDIR" $3
+    ${DriveSpace} "$3\" "/D=F /S=M" $4
+    IntOp $5 ${SIZE} / 1024
+    IntCmp $4 $5 0 0 room
+    IfSilent +2
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(Space)"
+    StrCmp $Update 1 0 +2
+    Exec '"${APP}"'
+    SetErrorLevel 5
+    Quit
+    room:
     SetOutPath "$INSTDIR"
     File /r "app\*.*"
     WriteUninstaller "$INSTDIR\Uninstall.exe"

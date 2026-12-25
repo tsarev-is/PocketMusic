@@ -554,7 +554,7 @@ public sealed partial class SearchView
             }));
         }
 
-        host.Show(ActionMenu.Create(title, "", null, [actions], host, messages));
+        host.Show(ActionMenu.Create(title, "", null, [actions], host, messages, tellsMore: true));
     }
 
     // The sheet of «Подробности» when the Soulseek server excluded a phrase of the query.

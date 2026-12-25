@@ -191,7 +191,7 @@ public sealed partial class LibraryScreen
         {
             if (row is not { } current) return;
             if (current.Status == "not_in_library") screen.ShowImportedTrackMenu(current);
-            else screen.actions.Run(() => screen.actions.MenuAsync(current, screen.model));
+            else screen.actions.Run(() => screen.actions.MenuAsync(current, screen.model, why: screen.WhyItem(current, track)));
         }
 
         private void UpdateModel()

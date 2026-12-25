@@ -219,7 +219,7 @@
     <data name="LibAddCount" xml:space="preserve"><value>Добавить ({0})</value></data>
     <data name="LibSelectedCount" xml:space="preserve"><value>Выбрано {0}</value></data>
     <data name="LibNoMatches" xml:space="preserve"><value>Ничего не найдено по „{0}“</value></data>
-    <data name="LibPinDescription" xml:space="preserve"><value>{0} „{1}“, касание: {2}</value></data>
+    <data name="LibPinDescription" xml:space="preserve"><value>{0} „{1}“, по нажатию: {2}</value></data>
     <data name="LibPlaylistMetadata" xml:space="preserve"><value>Плейлист · {0} · изменён {1}</value></data>
     <data name="LibArtistMetadata" xml:space="preserve"><value>{0} · {1} в библиотеке</value></data>
     <data name="LibDiscNumber" xml:space="preserve"><value>Диск {0}</value></data>
@@ -354,7 +354,7 @@
     <value>Удалить {0} навсегда?</value>
   </data>
   <data name="SettingsDeleteWarning" xml:space="preserve">
-    <value>Файлы будут удалены с телефона</value>
+    <value>Файлы будут удалены с этого устройства</value>
   </data>
   <data name="SettingsDelete" xml:space="preserve">
     <value>Удалить</value>
@@ -677,7 +677,7 @@
   <data name="Podcasts.Enable" xml:space="preserve"><value>Включить</value></data>
   <data name="Podcasts.EnablePodcasts" xml:space="preserve"><value>Включить подкасты</value></data>
   <data name="Podcasts.Intro" xml:space="preserve"><value>Подписывайтесь на подкасты, скачивайте эпизоды и слушайте без интернета. Плеер запомнит, где вы остановились.</value></data>
-  <data name="Podcasts.Explanation" xml:space="preserve"><value>Ленты, обложки и эпизоды запрашиваются с серверов авторов и счётчиков скачиваний. Они видят адрес телефона и выбранные эпизоды. Каналы YouTube запрашиваются у YouTube, только пока он включён в «Источниках»: он видит адрес телефона, каналы из подписок и выбранные видео. История прослушиваний музыки и коллекция не отправляются. Ночное обновление включается отдельно.</value></data>
+  <data name="Podcasts.Explanation" xml:space="preserve"><value>Ленты, обложки и эпизоды запрашиваются с серверов авторов и счётчиков скачиваний. Они видят ваш сетевой адрес и выбранные эпизоды. Каналы YouTube запрашиваются у YouTube, только пока он включён в «Источниках»: он видит ваш сетевой адрес, каналы из подписок и выбранные видео. История прослушиваний музыки и коллекция не отправляются. Ночное обновление включается отдельно.</value></data>
   <data name="Podcasts.ExportFailed" xml:space="preserve"><value>Не удалось сохранить файл OPML</value></data>
   <data name="Podcasts.ExportOpml" xml:space="preserve"><value>Выгрузить OPML</value></data>
   <data name="Podcasts.Exported" xml:space="preserve"><value>Подписки сохранены в Playlists/podcasts.opml</value></data>
@@ -716,7 +716,7 @@
   <data name="Podcasts.ResetProgress" xml:space="preserve"><value>Сбросить прогресс</value></data>
   <data name="Podcasts.ResumeDownload" xml:space="preserve"><value>Продолжить загрузку</value></data>
   <data name="Podcasts.RetryDownload" xml:space="preserve"><value>Повторить загрузку</value></data>
-  <data name="Podcasts.SearchExplanation" xml:space="preserve"><value>Текст, который вы ввели, уходит в Apple (itunes.apple.com) вместе с адресом телефона. История прослушиваний, подписки и коллекция не отправляются.</value></data>
+  <data name="Podcasts.SearchExplanation" xml:space="preserve"><value>Текст, который вы ввели, уходит в Apple (itunes.apple.com) вместе с вашим сетевым адресом. История прослушиваний, подписки и коллекция не отправляются.</value></data>
   <data name="Podcasts.SearchHint" xml:space="preserve"><value>В Apple уходит только текст по нажатию «Найти»</value></data>
   <data name="Podcasts.SearchName" xml:space="preserve"><value>Поиск подкастов через iTunes</value></data>
   <data name="Podcasts.SettingFailed" xml:space="preserve"><value>Не удалось изменить настройку</value></data>
@@ -860,7 +860,7 @@
   <data name="Stats.Popularity" xml:space="preserve"><value>Популярность</value></data>
   <data name="Stats.PopularityNotRanked" xml:space="preserve"><value>Популярность не участвует в ранжировании.</value></data>
   <data name="Stats.RankedName" xml:space="preserve"><value>{0}. {1} „{2}“, {3}</value></data>
-  <data name="Stats.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные на телефоне.</value></data>
+  <data name="Stats.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные.</value></data>
   <data name="Stats.Recommendations" xml:space="preserve"><value>Рекомендации</value></data>
   <data name="Stats.RecommendationsGuessed" xml:space="preserve"><value>Рекомендации угадали {0}</value></data>
   <data name="Stats.Recommended" xml:space="preserve"><value>Рекомендовано</value></data>
@@ -1038,7 +1038,7 @@
   <data name="Radio.ServiceHint" xml:space="preserve"><value>Поиск станций в каталоге Radio Browser и потоки станций с их серверов, только пока станция играет</value></data>
   <data name="Radio.SheetCatalog" xml:space="preserve"><value>Текст поиска, выбранный жанр и страна уходят в общественный каталог Radio Browser. Логотипы станций загружаются с их адресов.</value></data>
   <data name="Radio.SheetNever" xml:space="preserve"><value>Каталог не узнаёт, какую станцию вы слушаете. История прослушиваний, отметки ♥ и коллекция не отправляются никогда.</value></data>
-  <data name="Radio.SheetStream" xml:space="preserve"><value>Поток идёт с сервера станции, только пока она играет. Сервер видит адрес телефона и время прослушивания.</value></data>
+  <data name="Radio.SheetStream" xml:space="preserve"><value>Поток идёт с сервера станции, только пока она играет. Сервер видит ваш сетевой адрес и время прослушивания.</value></data>
   <data name="Radio.SheetTitle" xml:space="preserve"><value>Что уходит наружу</value></data>
   <data name="Radio.StationServer" xml:space="preserve"><value>Сервер станции</value></data>
   <data name="Radio.StationSpeech" xml:space="preserve"><value>Станция „{0}“</value></data>
@@ -1084,7 +1084,7 @@
   <data name="Recommendations.EvidenceOnRepeat" xml:space="preserve"><value>Прослушиваний за 30 дней: {0}</value></data>
   <data name="Recommendations.EvidenceOwnCollection" xml:space="preserve"><value>Отдельной причины выбрать именно его нет</value></data>
   <data name="Recommendations.EvidenceProducer" xml:space="preserve"><value>Продюсер, по данным MusicBrainz</value></data>
-  <data name="Recommendations.EvidenceSound" xml:space="preserve"><value>По анализу звучания на телефоне</value></data>
+  <data name="Recommendations.EvidenceSound" xml:space="preserve"><value>По анализу звучания на этом устройстве</value></data>
   <data name="Recommendations.EvidenceStyle" xml:space="preserve"><value>Общий стиль: {0}</value></data>
   <data name="Recommendations.EvidenceTasteFacet" xml:space="preserve"><value>Звучит как то, что вы часто слушаете</value></data>
   <data name="Recommendations.EvidenceUsualNow" xml:space="preserve"><value>По вашим прослушиваниям в эти часы за восемь недель</value></data>
@@ -1210,7 +1210,7 @@
   <data name="Recommendations.YearsFrom" xml:space="preserve"><value>с {0}</value></data>
   <data name="Recommendations.YearsInvalid" xml:space="preserve"><value>Укажите годы четырьмя цифрами, первый не позже второго</value></data>
   <data name="Recommendations.YearsTo" xml:space="preserve"><value>по {0}</value></data>
-  <data name="Sound.About" xml:space="preserve"><value>Модель определяет темп, настроение, вокал и стили треков. Анализ идёт на телефоне, музыка и результаты никуда не отправляются.</value></data>
+  <data name="Sound.About" xml:space="preserve"><value>Модель определяет темп, настроение, вокал и стили треков. Анализ идёт на этом устройстве, музыка и результаты никуда не отправляются.</value></data>
   <data name="Sound.Cancel" xml:space="preserve"><value>Отменить</value></data>
   <data name="Sound.Continue" xml:space="preserve"><value>Продолжить</value></data>
   <data name="Sound.Damaged" xml:space="preserve"><value>Файл модели повреждён</value></data>
@@ -1407,7 +1407,7 @@
   <data name="Editions.AutoplayDefaultHint" xml:space="preserve"><value>После очереди играют похожие треки</value></data>
   <data name="Editions.AutoplayHint" xml:space="preserve"><value>Похожие треки из коллекции после конца очереди</value></data>
   <data name="Editions.Candidates" xml:space="preserve"><value>Кандидаты „Открытий“</value></data>
-  <data name="Editions.CandidatesHint" xml:space="preserve"><value>Ночью по Wi-Fi приложение ищет исполнителей, которых нет в коллекции: раз в неделю в YouTube Music, Bandcamp и SoundCloud, а для радио и миксов каждую ночь в YouTube Music, до 100 поисков. Раз в неделю оно ищет и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на телефоне. Уходят только имена этих исполнителей, названия стилей и запросы фрагментов</value></data>
+  <data name="Editions.CandidatesHint" xml:space="preserve"><value>Ночью по Wi-Fi приложение ищет исполнителей, которых нет в коллекции: раз в неделю в YouTube Music, Bandcamp и SoundCloud, а для радио и миксов каждую ночь в YouTube Music, до 100 поисков. Раз в неделю оно ищет и новинки ваших главных стилей в Bandcamp. Если установлен анализ звучания, загружает до 100 фрагментов найденного и сравнивает их на этом устройстве. Уходят только имена этих исполнителей, названия стилей и запросы фрагментов</value></data>
   <data name="Editions.ColdStart" xml:space="preserve"><value>Подборки станут точнее через несколько дней</value></data>
   <data name="Editions.Delayed" xml:space="preserve"><value>Обновление задержалось</value></data>
   <data name="Editions.Discography" xml:space="preserve"><value>Дискография</value></data>
@@ -1462,7 +1462,7 @@
   <data name="Editions.Previous" xml:space="preserve"><value>Прошлый выпуск</value></data>
   <data name="Editions.Queued" xml:space="preserve"><value>В очереди</value></data>
   <data name="Editions.RadioEnded" xml:space="preserve"><value>Похожие треки закончились</value></data>
-  <data name="Editions.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные на телефоне.</value></data>
+  <data name="Editions.ReadFailed" xml:space="preserve"><value>Не удалось прочитать данные.</value></data>
   <data name="Editions.Refuse" xml:space="preserve"><value>Не интересно</value></data>
   <data name="Editions.Refused" xml:space="preserve"><value>Скрыто</value></data>
   <data name="Editions.RightNowHint" xml:space="preserve"><value>Появится, когда накопится история в это время суток</value></data>
@@ -1873,6 +1873,7 @@
   <data name="Search.OnlineBackToSearch" xml:space="preserve"><value>Назад к поиску</value></data>
   <data name="Search.OnlineBandcampBlocked" xml:space="preserve"><value>Bandcamp недоступен из текущей сети. Попробуйте позже или выберите другой источник</value></data>
   <data name="Search.OnlineBandcampBroken" xml:space="preserve"><value>Bandcamp: не удалось прочитать ответ. Попробуйте позже или обновите приложение</value></data>
+  <data name="Search.OnlineBandcampFreeComputer" xml:space="preserve"><value>Бесплатно на Bandcamp: скачайте архив в нужном формате в браузере и добавьте его кнопкой «Добавить файлы»</value></data>
   <data name="Search.OnlineBandcampFree" xml:space="preserve"><value>Бесплатно на Bandcamp: скачайте архив в нужном формате в браузере и поделитесь им с PocketMusic</value></data>
   <data name="Search.OnlineBandcampLimited" xml:space="preserve"><value>Bandcamp ограничил прослушивание этого релиза</value></data>
   <data name="Search.OnlineBandcampPageMissing" xml:space="preserve"><value>Страница Bandcamp не найдена</value></data>
@@ -2065,7 +2066,7 @@
   <data name="DataSafety.PrivateNotReadable" xml:space="preserve"><value>Закрытая часть сейчас не читается</value></data>
   <data name="DataSafety.PrivatePartNo" xml:space="preserve"><value>Закрытая часть (история): нет</value></data>
   <data name="DataSafety.PrivatePartYes" xml:space="preserve"><value>Закрытая часть (история): есть</value></data>
-  <data name="DataSafety.ReplacesLibrary" xml:space="preserve"><value>Библиотека этого телефона будет заменена. Прежняя база хранится до следующей копии.</value></data>
+  <data name="DataSafety.ReplacesLibrary" xml:space="preserve"><value>Библиотека этого устройства будет заменена. Прежняя база хранится до следующей копии.</value></data>
   <data name="DataSafety.Restore" xml:space="preserve"><value>Восстановить</value></data>
   <data name="DataSafety.RestoreFailed" xml:space="preserve"><value>Не удалось восстановить. Библиотека не изменена.</value></data>
   <data name="DataSafety.RestoreQuestion" xml:space="preserve"><value>Восстановить?</value></data>
@@ -2073,7 +2074,7 @@
   <data name="DataSafety.RestoreWithoutHistory" xml:space="preserve"><value>Восстановить без истории</value></data>
   <data name="DataSafety.Retry" xml:space="preserve"><value>Повторить</value></data>
   <data name="DataSafety.SnapshotsHeading" xml:space="preserve"><value>Копии</value></data>
-  <data name="DataSafety.StageBinding" xml:space="preserve"><value>Поиск файлов на телефоне</value></data>
+  <data name="DataSafety.StageBinding" xml:space="preserve"><value>Поиск файлов на этом устройстве</value></data>
   <data name="DataSafety.StageDecrypting" xml:space="preserve"><value>Проверка пароля и чтение истории</value></data>
   <data name="DataSafety.StageMigrating" xml:space="preserve"><value>Обновление базы</value></data>
   <data name="DataSafety.StageSwitching" xml:space="preserve"><value>Замена библиотеки</value></data>
@@ -2269,7 +2270,7 @@
   <data name="Transfer.EmptyTitle" xml:space="preserve"><value>Пока пусто</value></data>
   <data name="Transfer.Expanded" xml:space="preserve"><value>развёрнуто</value></data>
   <data name="Transfer.Finished" xml:space="preserve"><value>Перенос завершён</value></data>
-  <data name="Transfer.FollowDisclosure" xml:space="preserve"><value>Если идентификатор исполнителя (MBID) неизвестен, приложение отправит имя в MusicBrainz для выбора исполнителя. Если совпадений несколько, приложение запросит в MusicBrainz релизы до пяти исполнителей по их MBID, а в Cover Art Archive получит обложки по идентификаторам групп релизов. Раз в сутки по Wi-Fi радар проверяет новые релизы по MBID. Без MBID проверка ждёт вашего выбора. Архив и идентификаторы Spotify и YouTube остаются на телефоне. Автозагрузка выключена.</value></data>
+  <data name="Transfer.FollowDisclosure" xml:space="preserve"><value>Если идентификатор исполнителя (MBID) неизвестен, приложение отправит имя в MusicBrainz для выбора исполнителя. Если совпадений несколько, приложение запросит в MusicBrainz релизы до пяти исполнителей по их MBID, а в Cover Art Archive получит обложки по идентификаторам групп релизов. Раз в сутки по Wi-Fi радар проверяет новые релизы по MBID. Без MBID проверка ждёт вашего выбора. Архив и идентификаторы Spotify и YouTube остаются на этом устройстве. Автозагрузка выключена.</value></data>
   <data name="Transfer.FollowFailed" xml:space="preserve"><value>Не удалось подписаться</value></data>
   <data name="Transfer.FromArchive" xml:space="preserve"><value>Из архива · {0}</value></data>
   <data name="Transfer.Heart" xml:space="preserve"><value>Отметить любимым</value></data>
@@ -2433,6 +2434,7 @@
   <data name="Downloads.DownloadingLower" xml:space="preserve"><value>скачивается</value></data>
   <data name="Downloads.Downloads" xml:space="preserve"><value>Загрузки</value></data>
   <data name="Downloads.EditionMismatch" xml:space="preserve"><value>Расхождение с изданием</value></data>
+  <data name="Downloads.EmptyTextComputer" xml:space="preserve"><value>Скачивайте из поиска или вставьте туда ссылку</value></data>
   <data name="Downloads.EmptyText" xml:space="preserve"><value>Скачивайте из поиска или делитесь ссылкой с приложением</value></data>
   <data name="Downloads.EmptyTitle" xml:space="preserve"><value>Загрузок нет</value></data>
   <data name="Downloads.EnterArtist" xml:space="preserve"><value>Введите имя исполнителя</value></data>
@@ -2736,6 +2738,9 @@
   <data name="Window.ClosingHint" xml:space="preserve"><value>В трее музыка играет дальше, а телефон может синхронизироваться</value></data>
   <data name="Window.ToTray" xml:space="preserve"><value>Свернуть в трей</value></data>
   <data name="Window.Quit" xml:space="preserve"><value>Закрыть приложение</value></data>
+  <data name="Window.TrayIcon" xml:space="preserve"><value>Значок в трее</value></data>
+  <data name="Window.TrayIconPlain" xml:space="preserve"><value>Монохромный</value></data>
+  <data name="Window.TrayIconColor" xml:space="preserve"><value>Цветной</value></data>
   <data name="Window.StartsWithSystem" xml:space="preserve"><value>Запускать вместе с системой</value></data>
   <data name="Window.StartsWithSystemHint" xml:space="preserve"><value>Приложение откроется в трее, без окна</value></data>
   <data name="Tray.Open" xml:space="preserve"><value>Открыть Pocket Music</value></data>
@@ -2977,6 +2982,7 @@
   <data name="Shell.NotInPlaylists" xml:space="preserve"><value>Нет в плейлистах</value></data>
   <data name="Shell.NotVerified" xml:space="preserve"><value>Проверка ещё не выполнена</value></data>
   <data name="Shell.NothingNext" xml:space="preserve"><value>Дальше ничего нет</value></data>
+  <data name="Shell.NothingNextHintComputer" xml:space="preserve"><value>Нажмите на трек в списке правой кнопкой и выберите «В конец очереди»</value></data>
   <data name="Shell.NothingNextHint" xml:space="preserve"><value>Свайп вправо добавляет трек в конец очереди</value></data>
   <data name="Shell.NowPlaying" xml:space="preserve"><value>Сейчас играет</value></data>
   <data name="Shell.Open" xml:space="preserve"><value>Открыть</value></data>
@@ -3001,8 +3007,8 @@
   <data name="Shell.Previous" xml:space="preserve"><value>Предыдущий</value></data>
   <data name="Shell.ProvenanceCollection" xml:space="preserve"><value>Найден в коллекции</value></data>
   <data name="Shell.ProvenanceDownload" xml:space="preserve"><value>Скачан</value></data>
-  <data name="Shell.ProvenanceFolderCopy" xml:space="preserve"><value>Скопирован из папки телефона</value></data>
-  <data name="Shell.ProvenanceFolderMove" xml:space="preserve"><value>Перенесён из папки телефона</value></data>
+  <data name="Shell.ProvenanceFolderCopy" xml:space="preserve"><value>Скопирован из другой папки</value></data>
+  <data name="Shell.ProvenanceFolderMove" xml:space="preserve"><value>Перенесён из другой папки</value></data>
   <data name="Shell.ProvenanceInbox" xml:space="preserve"><value>Из папки Inbox</value></data>
   <data name="Shell.ProvenancePicker" xml:space="preserve"><value>Добавлен из файлов</value></data>
   <data name="Shell.ProvenanceSection" xml:space="preserve"><value>Происхождение и проверка</value></data>
@@ -3024,11 +3030,15 @@
   <data name="Shell.SeekForward" xml:space="preserve"><value>Перемотать на 10 с вперёд</value></data>
   <data name="Shell.SeekToLine" xml:space="preserve"><value>Перемотать к строке</value></data>
   <data name="Shell.SelectLines" xml:space="preserve"><value>Выбрать строки</value></data>
-  <data name="Shell.SelectLinesPrompt" xml:space="preserve"><value>Коснитесь нужных строк</value></data>
+  <data name="Shell.SelectLinesPrompt" xml:space="preserve"><value>Выберите нужные строки</value></data>
   <data name="Shell.SelectedLines" xml:space="preserve"><value>Выбрано {0}</value></data>
   <data name="Shell.SelectionLimit" xml:space="preserve"><value>Можно выбрать до 5 строк</value></data>
   <data name="Shell.SeparateArtists" xml:space="preserve"><value>Разъединить исполнителей</value></data>
   <data name="Shell.Settings" xml:space="preserve"><value>Настройки</value></data>
+  <data name="Share.LinkCopied" xml:space="preserve"><value>Ссылка скопирована в буфер обмена</value></data>
+  <data name="Share.FileLinkCopied" xml:space="preserve"><value>Ссылка скопирована в буфер обмена. Трек можно скачать, пока на этом компьютере открыт Pocket Music</value></data>
+  <data name="Share.LyricsCopied" xml:space="preserve"><value>Текст скопирован в буфер обмена</value></data>
+  <data name="Share.CopyFailed" xml:space="preserve"><value>Не удалось скопировать текст. Попробуйте ещё раз</value></data>
   <data name="Share.SoulseekOff" xml:space="preserve"><value>Активируйте Soulseek, чтобы поделиться этим треком</value></data>
   <data name="Share.SharingOff" xml:space="preserve"><value>Включите «Раздавать коллекцию» в настройках Soulseek, чтобы поделиться этим треком</value></data>
   <data name="Share.NotInCollection" xml:space="preserve"><value>Этого трека нет в раздаче, отправить его нельзя</value></data>

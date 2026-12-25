@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using Microsoft.Extensions.Logging;
@@ -19,13 +20,17 @@ namespace PocketMusic.Desktop.Shell;
 /// <param name="language">
 /// The language of the menu.
 /// </param>
+/// <param name="behavior">
+/// Which icon the owner wants.
+/// </param>
 /// <param name="logger">
 /// The log.
 /// </param>
-internal sealed class Tray(PlaybackSession session, DesktopLanguage language, ILogger<Tray> logger) : IDisposable
+internal sealed class Tray(PlaybackSession session, DesktopLanguage language, WindowBehavior behavior, ILogger<Tray> logger) : IDisposable
 {
     private TrayIcon? _icon;
     private NativeMenuItem? _play;
+    private string? _shown;
     private Action _open = () => { };
     private Action _quit = () => { };
 
@@ -43,11 +48,20 @@ internal sealed class Tray(PlaybackSession session, DesktopLanguage language, IL
         (_open, _quit) = (open, quit);
         try
         {
-            using var picture = AssetLoader.Open(new Uri("avares://PocketMusic.Desktop/Assets/icon.png"));
-            _icon = new TrayIcon { Icon = new WindowIcon(picture), ToolTipText = "Pocket Music" };
+            _icon = new TrayIcon { ToolTipText = "Pocket Music" };
+            Draw();
             _icon.Clicked += (_, _) => open();
             FillMenu();
             _icon.IsVisible = true;
+            // Only an icon of the application reaches the desktop: one that stands alone is never made.
+            if (Application.Current is { } app)
+            {
+                TrayIcon.SetIcons(app, [_icon]);
+                if (app.PlatformSettings is { } system)
+                    system.ColorValuesChanged += OnColors;
+            }
+
+            behavior.TrayIconChanged += Draw;
             language.Changed += FillMenu;
             session.PropertyChanged += OnSession;
         }
@@ -96,14 +110,40 @@ internal sealed class Tray(PlaybackSession session, DesktopLanguage language, IL
     {
         language.Changed -= FillMenu;
         session.PropertyChanged -= OnSession;
+        behavior.TrayIconChanged -= Draw;
+        if (Application.Current is { } app)
+        {
+            if (app.PlatformSettings is { } system)
+                system.ColorValuesChanged -= OnColors;
+            TrayIcon.SetIcons(app, null);
+        }
+
         _icon?.Dispose();
         _icon = null;
+    }
+
+    private void OnColors(object? sender, PlatformColorValues colors) => Draw();
+
+    private void Draw()
+    {
+        if (_icon is null)
+            return;
+        var dark = PanelTone.IsDark(Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark);
+        var name = !behavior.HasPlainTrayIcon ? "icon" : dark ? "tray-light" : "tray-dark";
+        if (name == _shown)
+            return;
+        _shown = name;
+        using var picture = AssetLoader.Open(new Uri($"avares://PocketMusic.Desktop/Assets/{name}.png"));
+        _icon.Icon = new WindowIcon(picture);
     }
 
     private void OnSession(object? sender, PropertyChangedEventArgs e)
     {
         if (_play is not null && _play.Header != PlayLabel)
             _play.Header = PlayLabel;
+        // On Linux the text is also the name by which the panel remembers the icon: with a new one for every track it would be a new icon.
+        if (OperatingSystem.IsLinux())
+            return;
         var title = session.Title is { Length: > 0 } playing ? playing : "Pocket Music";
         if (_icon is not null && _icon.ToolTipText != title)
             _icon.ToolTipText = title;

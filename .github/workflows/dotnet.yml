@@ -247,7 +247,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '[.[].tagName | select(startswith("v"))][0] // empty')
+          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '[.[].tagName | select(startswith("v"))][0] // empty')
           if [ -z "$last" ]; then
             echo "No release to compare with."
             exit 0

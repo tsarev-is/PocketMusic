@@ -162,6 +162,22 @@ internal sealed class TrackFile
     public static string NameOf(string id) => Convert.ToHexString(Encoding.UTF8.GetBytes(id));
 
     /// <summary>
+    /// Whether a file of the folder can only have come from this cache.
+    /// </summary>
+    /// <param name="name">
+    /// Its name.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> for bytes and maps, finished or not.
+    /// </returns>
+    public static bool IsOwn(string name)
+    {
+        var end = name.IndexOfAny(['-', '.']);
+        return end > 0 && name.AsSpan(0, end).IndexOfAnyExcept("0123456789ABCDEF") < 0
+            && (name.EndsWith(MapEnding, StringComparison.Ordinal) || name.EndsWith(DataEnding, StringComparison.Ordinal) || name.EndsWith(MapEnding + ".part", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// The name of the file with the bytes.
     /// </summary>
     public string DataName => _data;
@@ -199,6 +215,8 @@ internal sealed class TrackFile
                 try
                 {
                     _handle = File.OpenHandle(DataPath, known ? FileMode.Open : FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+                    if (!known)
+                        SparseFile.Allow(_handle);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {

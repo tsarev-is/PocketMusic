@@ -81,3 +81,4 @@ left_panel_open f716
 computer e31e
 smartphone e7ba
 devices e326
+close_fullscreen f1cf

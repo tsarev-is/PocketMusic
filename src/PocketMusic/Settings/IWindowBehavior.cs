@@ -11,6 +11,11 @@ public interface IWindowBehavior
     bool StaysInTray { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the icon in the tray has one color, as those of the system, instead of the colors of the app.
+    /// </summary>
+    bool HasPlainTrayIcon { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether the app starts in the tray when the owner signs in.
     /// </summary>
     bool StartsWithSystem { get; }

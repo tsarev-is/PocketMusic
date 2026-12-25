@@ -102,8 +102,6 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
         {
             bus = new DBusConnection(address);
             await bus.ConnectAsync();
-            bus.AddMethodHandler(this);
-            await bus.RequestNameAsync(Name, RequestNameOptions.None);
             // The app was closed in the meantime.
             if (_disposed)
             {
@@ -111,15 +109,23 @@ internal sealed class Mpris : IPathMethodHandler, IDisposable
                 return;
             }
 
+            // The desktop reads the player the moment its name appears and then hears only of changes: with the facts read later it
+            // would remember a player without a next track, and the key for it would do nothing.
             _bus = bus;
             _told = Read();
             _session.PropertyChanged += OnChanged;
             _playback.VolumeChanged += Tell;
             _playback.Sought += OnSought;
+            bus.AddMethodHandler(this);
+            await bus.RequestNameAsync(Name, RequestNameOptions.None);
         }
         catch (Exception exception) when (exception is DBusExceptionBase or IOException)
         {
             // A connection that is not used is not kept: the bus would go on seeing a player that answers nothing.
+            _session.PropertyChanged -= OnChanged;
+            _playback.VolumeChanged -= Tell;
+            _playback.Sought -= OnSought;
+            _bus = null;
             bus?.Dispose();
             _logger.LogInformation($"The media controls of the desktop are not available ({exception.GetType().Name}).");
         }

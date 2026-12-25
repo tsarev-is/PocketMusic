@@ -609,6 +609,20 @@ public sealed class TrackRow : TemplatedControl
         }
         if (!buttons.IsLeftButtonPressed) return;
         var onButton = args.Source is Visual source && source != play && !play.IsVisualAncestorOf(source);
+        if (!Touch.Is(args))
+        {
+            // A mouse selects with Ctrl, as in any list of files.
+            if (!onButton && args.KeyModifiers.HasFlag(KeyModifiers.Control) && HoldRequested is { } select)
+            {
+                args.Handled = true;
+                select();
+                return;
+            }
+
+            if (!onButton) Touched?.Invoke();
+            suppressClick = false;
+            return;
+        }
         if (!onButton) Touched?.Invoke();
         ResetPosition();
         origin = args.GetPosition(this);

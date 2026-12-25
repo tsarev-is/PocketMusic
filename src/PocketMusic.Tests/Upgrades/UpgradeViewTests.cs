@@ -214,7 +214,7 @@ public sealed class UpgradeViewTests
         await rig.Marks.Ready;
         await rig.ExecuteAsync("ALTER TABLE upgrade_mark_find RENAME TO upgrade_mark_find_away");
         using var page = Page.Show(new SoulseekMarksView(new SoulseekMarksViewModel(rig.Marks, NullLogger<SoulseekMarksViewModel>.Instance)));
-        await page.WaitAsync(() => page.Text.Contains("Не удалось прочитать данные на телефоне."), "the failure");
+        await page.WaitAsync(() => page.Text.Contains("Не удалось прочитать данные."), "the failure");
         Assert.That(page.Text, Has.None.Contains("Отмеченных треков нет"));
 
         await rig.ExecuteAsync("ALTER TABLE upgrade_mark_find_away RENAME TO upgrade_mark_find");

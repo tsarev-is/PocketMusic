@@ -296,7 +296,8 @@ public sealed class StoredItemsView : UserControl
                 return null;
             }, IsDestructive: true),
         ];
-        host.Show(ActionMenu.Create(title, unavailable ?? "", null, actions.Count == 0 ? [delete] : [actions, delete], host, _model.Messages));
+        host.Show(ActionMenu.Create(title, unavailable ?? "", null, actions.Count == 0 ? [delete] : [actions, delete], host, _model.Messages,
+            tellsMore: unavailable is not null));
     }
 
     private Control AlbumRow(HiddenAlbum album)

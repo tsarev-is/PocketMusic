@@ -421,4 +421,9 @@ public static class Icons
     /// Material symbol devices (U+E326).
     /// </summary>
     public const string Devices = "\ue326";
+
+    /// <summary>
+    /// Material symbol close_fullscreen (U+F1CF).
+    /// </summary>
+    public const string CloseFullscreen = "\uf1cf";
 }

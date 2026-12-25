@@ -196,7 +196,11 @@ public sealed class SeekBar : StackPanel
         elapsed.TextAlignment = TextAlignment.Right;
         elapsed.MinWidth = label.MinWidth = 48;
         label.MinHeight = 24;
-        label.Padding = default;
+        // A fill of the height of a button would stand around the small time: it answers the pointer as a link does.
+        label.Classes.Remove("text");
+        label.Classes.Remove("flat");
+        label.Classes.Add("link");
+        label.ClearValue(Button.PaddingProperty);
         label.HorizontalContentAlignment = HorizontalAlignment.Left;
         label.VerticalContentAlignment = VerticalAlignment.Center;
         Children.Add(times);

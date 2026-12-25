@@ -21,7 +21,7 @@ public sealed class ShuffleButton : Button
         set
         {
             icon.IsFilled = value;
-            icon.Role(TextBlock.ForegroundProperty, value ? "Accent" : "Text.Primary");
+            icon.ShowOn(value);
             AutomationProperties.SetName(this, value ? Strings.ShuffleOn : Strings.ShuffleOff);
         }
     }

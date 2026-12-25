@@ -391,6 +391,13 @@ public sealed class ShellView : UserControl, IShellSurface
                 _wideControls.QueueRequested += ToggleQueue;
                 _wideControls.MenuRequested += () => _nowPlaying?.ShowMenu();
                 _mini.ArtistRequested += () => _nowPlaying?.OpenArtist(_mini);
+                // The cover in the bar and the button at its other end open the full player and close it again.
+                _mini.Toggle = () =>
+                {
+                    if (model.IsNowPlayingOpen) model.CloseNowPlaying();
+                    else mini.Open();
+                };
+                _wideControls.ShowExpanded(model.IsNowPlayingOpen);
                 bar.Children.Add(_wideControls);
             }
             _miniSlot.Child = bar;
@@ -417,13 +424,14 @@ public sealed class ShellView : UserControl, IShellSurface
             _nowPlaying.SetGestureExclusion(new GestureZone(this));
             if (_mini is not null)
             {
-                PlayerSheet = new NowPlayingSheet(model, _nowPlayingLayer, _tabBar, _mini, _nowPlaying, _coverLayer, UpdateCovered);
+                PlayerSheet = new NowPlayingSheet(model, _nowPlayingLayer, _tabBar, _mini, _nowPlaying, _coverLayer, UpdateCovered, () => _wide);
             }
             _nowPlayingLayer.Children.Add(new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = _nowPlaying });
             _lyricsLayer.Children.Add(new ThemeVariantScope { Name = "LyricsScope", RequestedThemeVariant = ThemeVariant.Dark });
         }
 
-        Overlay(_nowPlayingLayer);
+        PlacePlayer();
+        _page.Children.Add(_nowPlayingLayer);
         Overlay(_lyricsLayer);
         Overlay(_coverLayer);
 
@@ -577,6 +585,7 @@ public sealed class ShellView : UserControl, IShellSurface
         var sidebar = room && !_narrowSide;
         // The page has no room for the names in a smaller window: the button would do nothing there.
         if (_sideToggle is not null) _sideToggle.IsVisible = room;
+        _nowPlaying?.StandOverBar(wide);
         if (wide == _wide && sidebar == _sidebar && !anew)
         {
             return;
@@ -608,6 +617,7 @@ public sealed class ShellView : UserControl, IShellSurface
                 face.Spacing = sidebar ? 16 : 2;
                 label.IsVisible = sidebar || !wide;
                 ToolTip.SetTip(button, wide && !sidebar ? tab.Title : null);
+                ToolTip.SetPlacement(button, PlacementMode.Right);
                 label.FontSize = sidebar ? 15 : 12;
                 label.VerticalAlignment = sidebar ? VerticalAlignment.Center : VerticalAlignment.Stretch;
                 button.HorizontalContentAlignment = sidebar ? HorizontalAlignment.Left : HorizontalAlignment.Center;
@@ -617,6 +627,7 @@ public sealed class ShellView : UserControl, IShellSurface
             UpdateTabButton(tab);
         }
 
+        PlacePlayer();
         ShowSidebar(wide, sidebar, room);
         if (_wideControls is not null && _mini is not null)
         {
@@ -640,6 +651,14 @@ public sealed class ShellView : UserControl, IShellSurface
         {
             UpdateCovered();
         }
+    }
+
+    // The full player of a wide window leaves its bar and the queue beside it in sight.
+    private void PlacePlayer()
+    {
+        Grid.SetRowSpan(_nowPlayingLayer, _wide ? 2 : 3);
+        Grid.SetColumnSpan(_nowPlayingLayer, _wide ? 2 : 3);
+        _nowPlaying?.StandOverBar(_wide);
     }
 
     private void ShowSidebar(bool shown, bool names, bool room)
@@ -772,8 +791,19 @@ public sealed class ShellView : UserControl, IShellSurface
         AutomationProperties.SetItemStatus(button, tab.IsSelected ? Strings.Controls_Selected : string.Empty);
         icon.IsFilled = tab.IsSelected;
         var color = tab.IsSelected ? "Accent" : "Text.Secondary";
-        icon.Role(TextBlock.ForegroundProperty, color);
-        label.Role(TextBlock.ForegroundProperty, color);
+        // On a computer the button colors both, and the one under the pointer lights up.
+        button.Classes.Set("nav", _wide);
+        if (_wide && !tab.IsSelected)
+        {
+            icon.ClearValue(TextBlock.ForegroundProperty);
+            label.ClearValue(TextBlock.ForegroundProperty);
+        }
+        else
+        {
+            icon.Role(TextBlock.ForegroundProperty, color);
+            label.Role(TextBlock.ForegroundProperty, color);
+        }
+
         label.FontWeight = tab.IsSelected ? FontWeight.SemiBold : FontWeight.Normal;
         if (_wide && tab.IsSelected) button.Role(BackgroundProperty, "Surface2");
         else button.ClearValue(BackgroundProperty);
@@ -1190,6 +1220,8 @@ public sealed class ShellView : UserControl, IShellSurface
         }
         PlayerSheet?.Settle();
         ApplySystemBars();
+        _wideControls?.ShowExpanded(open);
+        if (open && _wide) return;
         if (open) _nowPlaying?.MenuButton.Focus();
         else _mini?.OpenButton.Focus();
     }
@@ -1213,7 +1245,7 @@ public sealed class ShellView : UserControl, IShellSurface
         _statusSlot.IsVisible = !covered && !gated && !under && !full;
         HostStatus();
         _tabHost.IsVisible = !covered && !gated && !under;
-        _miniSlot.IsVisible = !covered && model.MiniPlayer?.IsVisible == true && !under && !full;
+        _miniSlot.IsVisible = !covered && model.MiniPlayer?.IsVisible == true && (!under || _wide) && !full;
         _tabBar.IsVisible = !covered && !under && !full;
         if (full != _fullScreen)
         {
@@ -1366,6 +1398,8 @@ public sealed class ShellView : UserControl, IShellSurface
         var inset = 0.0;
         if (_snackbarHost is { IsVisible: true } host && host.Bounds.Height > 0 && !_fullScreen && _model?.IsNowPlayingOpen != true
             && !_sheets.IsOpen && !_rowSheets.IsOpen
+            // The small message of a computer floats over the page, which does not move for it.
+            && HostFeatures.Current.IsPhone
             // Its laid-out place, not the slide of its entrance.
             && host.GetVisualParent() is { } parent && parent.TranslatePoint(new Point(0, host.Bounds.Top), this) is { } top)
         {
@@ -1626,7 +1660,7 @@ public sealed class ShellView : UserControl, IShellSurface
     // The size of the window is settled only after the layout that changed the player.
     private void MoveLyrics()
     {
-        if (_lyrics is null || _model?.NowPlaying?.LyricsBeside == NowPlayingView.IsWide(Bounds.Size)) return;
+        if (_lyrics is null || _model?.NowPlaying?.LyricsBeside == _wide) return;
         if (_model?.NowPlaying is not { IsLyricsOpen: true, Lyrics: { } lyrics }) return;
         _finishLyrics?.Invoke();
         _nowPlaying!.ShowLyrics(null);
@@ -1645,7 +1679,7 @@ public sealed class ShellView : UserControl, IShellSurface
         }
 
         _finishLyrics?.Invoke();
-        nowPlaying.LyricsBeside = _nowPlaying is not null && NowPlayingView.IsWide(Bounds.Size);
+        nowPlaying.LyricsBeside = _nowPlaying is not null && _wide;
         if (nowPlaying.LyricsBeside)
         {
             _lyrics = new LyricsView(lyrics, nowPlaying.CloseLyrics, beside: true) { Sheets = _sheets, Snackbars = _model?.Snackbars };
@@ -1788,7 +1822,6 @@ public sealed class ShellView : UserControl, IShellSurface
         var sheet = ActionMenu.Create(row.Text, row.Secondary ?? string.Empty, null, [actions, .. more], _rowSheets, snackbars, row.Placeholder,
             art => Search.NetworkThumbnail.Bind(art, queue.Covers, row.Cover));
         sheet.Name = "QueueRowActions";
-        sheet.IsBesideItsSubject = true;
         var names = new Dictionary<string, string>
         {
             [ShellTexts.Remove] = "QueueRemove", [ShellTexts.MoveUp] = "QueueMoveUp", [ShellTexts.MoveDown] = "QueueMoveDown",

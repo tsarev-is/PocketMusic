@@ -396,14 +396,44 @@ public sealed class AppUpdaterTests
             Assert.That(updater.State, Is.EqualTo(AppUpdateState.Current));
         }
 
+        // The phone has so many releases that the one of the computer stands in the next part of the list.
+        _gitHub.List = $"[{string.Join(",", Enumerable.Repeat(Release("v9.9.9"), 100))}]";
+        _gitHub.NextList = $"[{Release("desktop-v0.10.0")}]";
+        var far = Updater("0.2.0", AppUpdateSource.Linux);
+        await far.CheckAsync();
+        Assert.That((far.State, far.Version), Is.EqualTo((AppUpdateState.Ready, "0.10.0")).Or.EqualTo((AppUpdateState.Available, "0.10.0")));
+
         _gitHub.List = $"[{Release("v9.9.9")}]";
         var none = Updater("0.2.0", AppUpdateSource.Linux);
         await none.CheckAsync();
         Assert.That(none.State, Is.EqualTo(AppUpdateState.NotFound));
     }
 
+    [Test]
+    public async Task OnAComputer_APackageDamagedAfterTheDownload_IsNotInstalled()
+    {
+        _gitHub.List = $$"""
+            [{"tag_name":"desktop-v0.3.0","assets":[{"name":"PocketMusic-x86_64.AppImage","size":{{Package.Length}},"digest":"sha256:{{_gitHub.Digest}}",
+              "browser_download_url":"https://github.com/tsarev-is/PocketMusic/releases/download/desktop-v0.3.0/PocketMusic-x86_64.AppImage"}]}]
+            """;
+        var updater = Updater("0.2.0", AppUpdateSource.Linux);
+        await updater.CheckAsync();
+        await updater.DownloadAsync();
+        var package = updater.Package!;
+        Assert.That(await updater.TakePackageAsync(), Is.EqualTo(package));
+
+        await File.WriteAllTextAsync(package, "half of it");
+
+        // Also after a restart, when only the name of the file is known.
+        var later = Updater("0.2.0", AppUpdateSource.Linux);
+        Assert.That(later.State, Is.EqualTo(AppUpdateState.Ready));
+        Assert.That(await later.TakePackageAsync(), Is.Null);
+        Assert.That((File.Exists(package), later.State), Is.EqualTo((false, AppUpdateState.Unknown)));
+    }
+
     private sealed class GitHub : HttpMessageHandler
     {
+        public string NextList { get; set; } = "[]";
         public List<string> Requests { get; } = [];
         public string Version { get; set; } = "0.9.0";
         public string Digest { get; set; } = Convert.ToHexStringLower(SHA256.HashData(Package));
@@ -425,7 +455,7 @@ public sealed class AppUpdaterTests
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Package) });
 
             if (address.Query.Length > 0)
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(List) });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(address.Query.Contains("&page=") ? NextList : List) });
 
             var owner = Change == "wrong address" ? "other" : "tsarev-is";
             var name = Change == "no package" ? "notes.txt" : $"PocketMusic-{Version}.apk";

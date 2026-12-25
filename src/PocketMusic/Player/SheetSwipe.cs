@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using PocketMusic.Core.Presentation;
+using PocketMusic.DesignSystem.Controls;
 using Direction = PocketMusic.Core.Presentation.SwipeDirection;
 
 namespace PocketMusic.Player;
@@ -43,7 +44,7 @@ internal sealed class SheetSwipe
 
     private void Press(object? sender, PointerPressedEventArgs e)
     {
-        if (_pointer != null || !e.GetCurrentPoint(_surface).Properties.IsLeftButtonPressed || !_canStart(e)) return;
+        if (_pointer != null || !Touch.Is(e) || !e.GetCurrentPoint(_surface).Properties.IsLeftButtonPressed || !_canStart(e)) return;
         _origin = Position(e);
         _velocity.Start(Timestamp(e), _origin.Y);
         _pointer = e.Pointer;

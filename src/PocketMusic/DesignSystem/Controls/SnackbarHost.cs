@@ -14,7 +14,10 @@ namespace PocketMusic.DesignSystem.Controls;
 /// </summary>
 public sealed class SnackbarHost : Border
 {
+    // Room for the text and both buttons in one row.
+    private const double RowWidth = 640;
     private readonly SnackbarQueue queue;
+    private readonly bool floats = !HostFeatures.Current.IsPhone;
     private readonly TextBlock message = Ui.Text("");
     private readonly Button action;
     private readonly Button offer;
@@ -29,6 +32,15 @@ public sealed class SnackbarHost : Border
     {
         this.queue = queue;
         SetSlot(0);
+        if (floats)
+        {
+            // In a wide window a strip from edge to edge leaves its text far from the eye: the message is as wide as its text,
+            // but a single word does not shrink it to a stub.
+            HorizontalAlignment = HorizontalAlignment.Center;
+            MinWidth = 360;
+            MaxWidth = RowWidth;
+        }
+
         VerticalAlignment = VerticalAlignment.Bottom;
         CornerRadius = new(12);
         Padding = new(16, 0, 8, 0);
@@ -53,7 +65,8 @@ public sealed class SnackbarHost : Border
         offer.HorizontalAlignment = HorizontalAlignment.Right;
         // A long name in it ends with an ellipsis: the row does not grow, and the undo keeps its size.
         offer.ContentTemplate = new FuncDataTemplate<string>((text, _) => OfferLabel(text));
-        grid = new Grid { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8 };
+        // A message without a button is lower than the plate: it stands in its middle, not at its top.
+        grid = new Grid { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         grid.Place(message, 0); grid.Place(action, 1);
         Grid.SetRow(offer, 1);
         Grid.SetColumnSpan(offer, 2);
@@ -77,7 +90,7 @@ public sealed class SnackbarHost : Border
     /// Positions the message above the supplied bottom surfaces and system inset.
     /// </summary>
     public void SetSlot(double bottomPanelHeight, double miniPlayerHeight = 0, double systemInset = 0) =>
-        Margin = new Thickness(8, 0, 8, 8 + systemInset + bottomPanelHeight + miniPlayerHeight);
+        Margin = new Thickness(8, 0, 8, (floats ? 16 : 8) + systemInset + bottomPanelHeight + miniPlayerHeight);
 
     private static TextBlock OfferLabel(string? text)
     {
@@ -86,6 +99,19 @@ public sealed class SnackbarHost : Border
         label.TextWrapping = Avalonia.Media.TextWrapping.NoWrap;
         label.Role(TextBlock.ForegroundProperty, "Accent.Inverse");
         return label;
+    }
+
+    // A second row under a short text leaves a hole beside it: both buttons follow the text while the window has the room.
+    private void Arrange(bool offers)
+    {
+        var inRow = offers && TopLevel.GetTopLevel(this) is { ClientSize.Width: >= RowWidth };
+        grid.ColumnDefinitions = new(inRow ? "*,Auto,Auto" : "*,Auto");
+        Grid.SetColumn(action, inRow ? 2 : 1);
+        Grid.SetRow(offer, inRow ? 0 : 1);
+        Grid.SetColumn(offer, inRow ? 1 : 0);
+        Grid.SetColumnSpan(offer, inRow ? 1 : 2);
+        offer.MaxWidth = inRow ? 300 : double.PositiveInfinity;
+        message.HorizontalAlignment = action.IsVisible ? HorizontalAlignment.Left : HorizontalAlignment.Center;
     }
 
     private void Changed()
@@ -102,6 +128,11 @@ public sealed class SnackbarHost : Border
         if (offers != grid.Children.Contains(offer))
         {
             if (offers) grid.Children.Add(offer); else grid.Children.Remove(offer);
+        }
+
+        if (floats)
+        {
+            Arrange(offers);
         }
 
         AutomationProperties.SetName(this, shown.Text + (action.IsVisible ? ", " + action.Content : "") + (offers ? ", " + offer.Content : ""));

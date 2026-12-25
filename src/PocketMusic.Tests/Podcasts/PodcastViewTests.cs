@@ -90,7 +90,7 @@ public sealed class PodcastViewTests
         using var scene = new PodcastScene(rig, new PodcastsRef());
         Assert.That(scene.All<TextBlock>().Select(t => t.Text), Does.Not.Contain(PodcastConsent.Explanation));
         scene.Click(scene.Get<Button>("PodcastEnable"));
-        Assert.That(scene.Get<TextBlock>("PodcastConsentSheet").Text, Does.Contain("счётчиков").And.Contains("адрес телефона"));
+        Assert.That(scene.Get<TextBlock>("PodcastConsentSheet").Text, Does.Contain("счётчиков").And.Contains("сетевой адрес"));
         Assert.That(rig.Services.Podcasts.Enabled, Is.False);
         scene.Click(scene.Get<Button>("PodcastConsentAccept"));
         scene.Wait(() => rig.Services.Podcasts.Enabled && !rig.Model.Busy && scene.All<SettingsRow>().Any(r => r.Name == "PodcastLink"));

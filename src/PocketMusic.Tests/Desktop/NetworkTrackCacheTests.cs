@@ -49,6 +49,24 @@ public sealed class NetworkTrackCacheTests
     }
 
     [Test]
+    public void FilesOfSomebodyElse_StayInTheFolder_AndLeftoversGo()
+    {
+        var cache = Cache();
+        Play(cache, Id);
+        cache.Dispose();
+        var folder = Path.GetDirectoryName(Directory.EnumerateFiles(_folder, "*" + TrackFile.MapEnding, SearchOption.AllDirectories).Single())!;
+        var foreign = new[] { "cover.jpg", "list.map", "my-notes.data" }.Select(name => Path.Combine(folder, name)).ToArray();
+        var left = Path.Combine(folder, TrackFile.NameOf("yt:gone") + "-1.data");
+        foreach (var file in foreign.Append(left))
+            File.WriteAllText(file, "x");
+
+        Assert.That(Cache().IsWhole(Id), Is.True);
+
+        Assert.That(foreign.All(File.Exists), Is.True);
+        Assert.That(File.Exists(left), Is.False);
+    }
+
+    [Test]
     public async Task ASeek_AsksFromThere_AndAPartIsNeverTakenForTheWhole()
     {
         var cache = Cache();

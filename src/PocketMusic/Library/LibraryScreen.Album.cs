@@ -51,7 +51,7 @@ public sealed partial class LibraryScreen
             if (icon.IsFilled != liked)
             {
                 icon.IsFilled = liked;
-                icon.Role(TextBlock.ForegroundProperty, liked ? "Accent" : "Text.Primary");
+                icon.ShowOn(liked);
                 AutomationProperties.SetName(heart, liked ? Strings.FavoriteRemoveAction : Strings.FavoriteAddAction);
             }
             header.Facts.Text = TextFormat.JoinParts(LibraryLabels.ReleaseType(info.ReleaseType), info.Date,

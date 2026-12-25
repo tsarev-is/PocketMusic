@@ -26,8 +26,11 @@ internal class PictureHeading : Grid
         this.Place(Details, 0, 1);
         SetColumnSpan(picture, 2);
         SetColumnSpan(Details, 2);
-        picture.HorizontalAlignment = HorizontalAlignment.Left;
+        _alignment = picture.HorizontalAlignment;
     }
+
+    // The place its page gave the picture: a phone keeps it.
+    private readonly HorizontalAlignment _alignment;
 
     /// <summary>
     /// Gets what stands under the picture or beside it.
@@ -63,6 +66,7 @@ internal class PictureHeading : Grid
             Details.Margin = new Thickness(wide ? Gap : 0, 0, 0, 0);
             Details.VerticalAlignment = wide ? VerticalAlignment.Center : VerticalAlignment.Stretch;
             Children[0].VerticalAlignment = VerticalAlignment.Top;
+            Children[0].HorizontalAlignment = wide ? HorizontalAlignment.Left : _alignment;
             Arrange(wide);
         }
 

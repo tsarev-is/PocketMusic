@@ -115,13 +115,16 @@ public sealed class AppUpdateViewModel(AppUpdater updater, IAppInstaller install
     /// <returns>
     /// A task that completes when the dialog is open or the check ended.
     /// </returns>
-    public Task InstallAsync()
+    public async Task InstallAsync()
     {
-        if (updater.Package is not { } package)
-            return updater.CheckAsync();
+        if (await updater.TakePackageAsync() is not { } package)
+        {
+            await updater.CheckAsync();
+            return;
+        }
+
         if (!installer.Install(package))
             messages.Show(new SnackbarMessage(Strings.Updates_CannotInstall));
-        return Task.CompletedTask;
     }
 
     internal void StartObserving() => updater.Changed += Raise;

@@ -34,6 +34,12 @@ public sealed partial class NowPlayingViewModel
     private bool _canReact;
 
     /// <summary>
+    /// Whether <see cref="CanReact"/> is the last word about the current track: why it plays is read a moment after it has begun.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isReactKnown = true;
+
+    /// <summary>
     /// The answer the owner gave to the current track: more or less like it, or <see langword="null"/>.
     /// </summary>
     [ObservableProperty]
@@ -167,6 +173,7 @@ public sealed partial class NowPlayingViewModel
         CanReact = entry is not null && (NetworkTrackIds.IsNetwork(entry.TrackId) || Session.Queue.IsOffer(entry));
         Reaction = null;
         _targets = null;
+        IsReactKnown = entry is null || CanReact;
         if (entry is null)
         {
             return;
@@ -176,16 +183,30 @@ public sealed partial class NowPlayingViewModel
 
         recommendations.Run(async () =>
         {
-            var why = await recommendations.WhyAsync(entry);
-            UiThread.Run(() =>
+            (Explanation Reason, string Surface)? why = null;
+            try
             {
-                if (_whyEntry == key && why is { } found)
+                why = await recommendations.WhyAsync(entry);
+            }
+            finally
+            {
+                UiThread.Run(() =>
                 {
-                    _whySurface = found.Surface;
-                    Why = found.Reason;
-                    CanReact = true;
-                }
-            });
+                    if (_whyEntry != key)
+                    {
+                        return;
+                    }
+
+                    if (why is { } found)
+                    {
+                        _whySurface = found.Surface;
+                        Why = found.Reason;
+                        CanReact = true;
+                    }
+
+                    IsReactKnown = true;
+                });
+            }
         });
     }
 }

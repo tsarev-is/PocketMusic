@@ -38,13 +38,22 @@ public sealed partial class LibraryScreen
     {
         if (model.Generated && actions.Recommendations is { } recommendations && reasons.TryGetValue(row.Id, out var reason))
         {
-            track.SetInlineAction(RecommendationTexts.WhyTitle, () =>
+            // On a computer the reason stands in the menu of the row.
+            if (HostFeatures.Current.IsPhone)
             {
-                if (actions.Sheets is { } host)
+                track.SetInlineAction(RecommendationTexts.WhyTitle, () =>
                 {
-                    recommendations.Run(() => recommendations.ShowWhyAsync(host, row.Id, reason, reasonSurface, open: actions.Open));
-                }
-            }, Icons.Info);
+                    if (actions.Sheets is { } host)
+                    {
+                        recommendations.Run(() => recommendations.ShowWhyAsync(host, row.Id, reason, reasonSurface, open: actions.Open));
+                    }
+                }, Icons.Info);
+            }
+            else
+            {
+                track.SetInlineAction(null, null);
+            }
+
             WatchRows();
         }
         else
@@ -52,6 +61,9 @@ public sealed partial class LibraryScreen
             track.SetInlineAction(null, null);
         }
     }
+
+    private MenuAction? WhyItem(ListRow row, Control returnTo) =>
+        model.Generated && reasons.TryGetValue(row.Id, out var reason) ? actions.WhyItem(row.Id, reason, reasonSurface, returnTo) : null;
 
     // A row of a generated list counts as shown after a second on the screen. The timer runs only while a row is still waiting for it.
     private void WatchRows()

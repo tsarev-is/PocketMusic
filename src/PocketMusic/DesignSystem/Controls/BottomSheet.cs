@@ -156,7 +156,8 @@ public sealed class BottomSheet : Border
                 // Whoever does not see the row hears what the menu is about from the menu itself.
                 Header.IsVisible = false;
                 Focusable = true;
-                AutomationProperties.SetName(this, AutomationProperties.GetName(Header));
+                AutomationProperties.SetName(this, AutomationProperties.GetName(Header)
+                    ?? Header.GetLogicalDescendants().Prepend(Header).OfType<TextBlock>().FirstOrDefault()?.Text);
             }
             else
             {

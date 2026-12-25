@@ -39,7 +39,7 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     /// <summary>
     /// The newest releases of every kind.
     /// </summary>
-    internal static Uri List { get; } = new($"https://api.github.com/repos/{Repository}/releases?per_page=50");
+    internal static Uri List { get; } = new($"https://api.github.com/repos/{Repository}/releases?per_page=100");
 
     /// <summary>
     /// Reads a version <c>X.Y.Z</c>.
@@ -50,6 +50,34 @@ internal sealed partial record AppRelease(Version Version, Uri Package, long Siz
     /// <returns>
     /// The version, or <see langword="null"/> for any other text.
     /// </returns>
+    internal const int ListPages = 10;
+
+    /// <summary>
+    /// The address of a part of the list: the releases of the phone, which are more, push those of a computer to a later one.
+    /// </summary>
+    /// <param name="page">
+    /// Its number, from one.
+    /// </param>
+    /// <returns>
+    /// The address.
+    /// </returns>
+    internal static Uri Page(int page) => page == 1 ? List : new($"{List.AbsoluteUri}&page={page}");
+
+    /// <summary>
+    /// Whether an answer is a full part of the list, so that another one may follow.
+    /// </summary>
+    /// <param name="json">
+    /// The answer.
+    /// </param>
+    /// <returns>
+    /// <see langword="false"/> for the last part and for a single release.
+    /// </returns>
+    internal static bool IsFull(ReadOnlyMemory<byte> json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.ValueKind == JsonValueKind.Array && document.RootElement.GetArrayLength() >= 100;
+    }
+
     internal static Version? ParseVersion(string? text) =>
         text is not null && VersionPattern().IsMatch(text) ? Version.Parse(text) : null;
 

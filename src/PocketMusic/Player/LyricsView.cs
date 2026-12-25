@@ -118,7 +118,8 @@ public sealed class LyricsView : Grid
         // The colour of the cover tints the whole page, evenly, so the fades at the edges of the lines match it everywhere.
         Background = _backdrop;
 
-        var back = Ui.IconButton(Icons.KeyboardArrowDown, ShellTexts.Collapse, close);
+        var phone = HostFeatures.Current.IsPhone;
+        var back = Ui.IconButton(phone ? Icons.KeyboardArrowDown : Icons.Close, phone ? ShellTexts.Collapse : ShellTexts.Close, close);
         back.Name = "LyricsClose";
         _title = Ui.Text(model.Title, "Headline", 2);
         _title.Name = "LyricsTitle";
@@ -129,8 +130,8 @@ public sealed class LyricsView : Grid
         _artist.Foreground = Muted;
         _menu = Ui.IconButton(Icons.MoreVert, ShellTexts.LyricsMenu, ShowMenu);
         _menu.Name = "LyricsMenuButton";
-        _header = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto"), ColumnSpacing = 12, Margin = new Thickness(4, 4, 4, 8) };
-        _header.Place(back, 0);
+        _header = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto,Auto"), ColumnSpacing = 12, Margin = new Thickness(4, 4, 4, 8) };
+        _header.Place(back, phone ? 0 : 4);
         _header.Place(_cover, 1);
         _header.Place(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _title, _artist } }, 2);
         _header.Place(_menu, 3);
@@ -179,7 +180,7 @@ public sealed class LyricsView : Grid
         _hint.Name = "LyricsHint";
         _hint.Foreground = Muted;
         _hint.IsVisible = false;
-        _share = Ui.Button(ShellTexts.Share, () => model.Share(), "primary");
+        _share = Ui.Button(ShellTexts.Share, () => _ = ShareAsync(), "primary");
         _share.Name = "LyricsShare";
         _share.IsVisible = false;
         AutomationProperties.SetName(_share, ShellTexts.Share);
@@ -246,6 +247,11 @@ public sealed class LyricsView : Grid
     /// Gets or sets the snackbars the menu «⋮» reports to; the app's own otherwise.
     /// </summary>
     public SnackbarQueue? Snackbars { get; set; }
+
+    private async Task ShareAsync()
+    {
+        if (await _model.ShareOrCopyAsync() is { } told) (Snackbars ?? Ui.Service<SnackbarQueue>())?.Show(new(told));
+    }
 
     /// <summary>
     /// Keeps the content inside the safe area.
@@ -711,7 +717,6 @@ public sealed class LyricsView : Grid
             },
         };
         var sheet = ActionMenu.Create(_model.Title, _model.Artist, _cover.Source, actions, sheets, snackbars);
-        sheet.IsBesideItsSubject = true;
         sheets.Show(sheet, _menu);
     }
 

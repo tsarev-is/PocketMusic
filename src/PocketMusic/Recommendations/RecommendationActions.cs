@@ -193,7 +193,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         : Item(label, glyph, () =>
         {
             host.Show(ActionMenu.Create(label, targets.Track.Name, null, [artists.Select(artist => Item(artist.Name, Icons.Person, () => act(artist)))], host, messages,
-                PlaceholderOf(trackId, targets)), returnTo);
+                PlaceholderOf(trackId, targets), tellsMore: true), returnTo);
             return Task.CompletedTask;
         });
 
@@ -209,7 +209,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
 
         host.Show(ActionMenu.Create(RecommendationTexts.LessLike, targets.Track.Name, null,
             [[Thumb(TasteReaction.LessLike, trackId, surface, (await reactions.GivenAsync(trackId))?.Reaction)], Excludable(targets, trackId, surface)],
-            host, messages, PlaceholderOf(trackId, targets)));
+            host, messages, PlaceholderOf(trackId, targets), tellsMore: true));
     }
 
     /// <summary>
@@ -277,7 +277,7 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         Item(RecommendationTexts.Never, Icons.Block, () =>
         {
             host.Show(ActionMenu.Create(RecommendationTexts.NeverPlay, targets.Track.Name, null, [Excludable(targets, trackId, surface)], host, messages,
-                PlaceholderOf(trackId, targets)), returnTo);
+                PlaceholderOf(trackId, targets), tellsMore: true), returnTo);
             return Task.CompletedTask;
         }),
     ];

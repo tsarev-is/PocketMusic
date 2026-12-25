@@ -80,7 +80,8 @@ public sealed partial class ImportEntryViewModel
         try
         {
             var folders = await Task.Run(() => paths.Where(Directory.Exists).Select(path => _finder?.Read(path)).OfType<FoundFolder>().ToList()).ConfigureAwait(false);
-            var files = paths.Where(File.Exists).Select(path => new ImportSource(path, Path.GetFileName(path), new FileInfo(path).Length)).ToList();
+            // As an address, the way the picker names files: a bare path inside Inbox is an original the import may clear away.
+            var files = paths.Where(File.Exists).Select(path => new ImportSource(new Uri(path).AbsoluteUri, Path.GetFileName(path), new FileInfo(path).Length)).ToList();
             if (files.Count == 0 && folders.All(folder => folder.FileCount == 0))
             {
                 UiThread.Run(() => _messages?.Show(new(Resources.Strings.Import_NothingNew)));

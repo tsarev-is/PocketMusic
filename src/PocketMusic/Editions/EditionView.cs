@@ -176,8 +176,9 @@ public sealed class EditionView : UserControl
             Model = new(row.Title, row.Artist, row.Album ?? string.Empty, TimeSpan.FromMilliseconds(row.DurationMs), UnavailableReason: row.Playable ? null : Strings.FileMissing) { Disliked = SaidOf(row), Excluded = row.Excluded },
         };
         track.PlayRequested += () => Play(row.Position, false);
-        track.MenuRequested += () => _actions.ShowTrackMenu(id, surface);
-        track.HoldRequested += () => _actions.ShowTrackMenu(id, surface);
+        void Menu() => _actions.ShowTrackMenu(id, surface, _actions.WhyItem(id, row.Reason, surface, track));
+        track.MenuRequested += Menu;
+        track.HoldRequested += Menu;
         track.QueueAtEndRequested += () => _actions.Run(() => _actions.AppendFromSwipeAsync(id));
         if (!row.Playable)
         {
@@ -186,7 +187,7 @@ public sealed class EditionView : UserControl
                 track.SetInlineAction(EditionTexts.FindCopy, () => find.FindCopy($"{row.Artist} {row.Title}".Trim()));
             }
         }
-        else if (row.Reason is { } reason && _actions.Recommendations is { } recommendations)
+        else if (HostFeatures.Current.IsPhone && row.Reason is { } reason && _actions.Recommendations is { } recommendations)
         {
             track.SetInlineAction(RecommendationTexts.WhyTitle, () =>
             {

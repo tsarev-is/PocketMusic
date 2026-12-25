@@ -1040,7 +1040,7 @@ public sealed partial class LibraryScreenTests
     public async Task ArtistRowsAndPinsOpenFromEveryCorner(int corner)
     {
         await using var h = Start(arrange: _ => actions.Pins.PinAsync(new("release", 1)).GetAwaiter().GetResult());
-        var pin = Button(Screen(h), "Альбом „Album 1“, касание: открыть");
+        var pin = Button(Screen(h), "Альбом „Album 1“, по нажатию: открыть");
         DesignControlTests.TapRowCorner(h.Window, pin, corner);
         Assert.That(Screen(h).Model.Target, Is.EqualTo(new AlbumRef(1)));
         h.Shell.HandleBack();
@@ -1068,7 +1068,7 @@ public sealed partial class LibraryScreenTests
                 actions.Pins.PinAsync(target).GetAwaiter().GetResult();
             actions.Pins.SetActionAsync(new("release", 1), "play").GetAwaiter().GetResult();
         });
-        var tile = Button(Screen(h), "Альбом „Album 1“, касание: играть");
+        var tile = Button(Screen(h), "Альбом „Album 1“, по нажатию: играть");
         Assert.That(tile.GetVisualAncestors().OfType<UniformGrid>().First().Columns, Is.EqualTo(columns));
         h.Click(Button((StackPanel)tile.Parent!, "Ещё"));
         var shuffle = Button(h.View.Sheets, "Перемешать");
@@ -1535,8 +1535,8 @@ public sealed partial class LibraryScreenTests
                 actions.Pins.PinAsync(new("playlist", id)).GetAwaiter().GetResult();
             }
         });
-        var seventh = Button(Screen(h), "Плейлист „Плейлист 7“, касание: открыть");
-        var first = Button(Screen(h), "Плейлист „Плейлист 1“, касание: открыть");
+        var seventh = Button(Screen(h), "Плейлист „Плейлист 7“, по нажатию: открыть");
+        var first = Button(Screen(h), "Плейлист „Плейлист 1“, по нажатию: открыть");
         IPointer? pointer = null;
         seventh.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         h.View.FinishTransitions(); h.Pump();

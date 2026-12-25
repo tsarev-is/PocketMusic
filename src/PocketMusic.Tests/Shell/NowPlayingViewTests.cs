@@ -1238,6 +1238,27 @@ public sealed class NowPlayingViewTests
     }
 
     [AvaloniaTest]
+    public async Task Share_OnAComputer_CopiesTheLinkAndSaysSo()
+    {
+        await using var shell = ShellHarness.Create(network: true, sharing: true);
+        shell.Network!.Add("Stream", "Artist");
+        var clipboard = new RecordingClipboard();
+        using var share = new PocketMusic.Sharing.TrackShareActions(new(shell.Library.Writer, new(shell.Library.Writer, shell.Library.Time)), clipboard,
+            shell.Snackbars, shell.Navigator, Microsoft.Extensions.Logging.Abstractions.NullLogger<PocketMusic.Sharing.TrackShareActions>.Instance);
+
+        share.Share(-1);
+        await share.Pending;
+        Assert.That(clipboard.Copied, Is.EqualTo(new[] { "https://music.youtube.com/watch?v=Stream" }), "the link alone");
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Ссылка скопирована в буфер обмена"));
+
+        shell.Snackbars.Dismiss(shell.Snackbars.Current);
+        clipboard.Refuses = true;
+        share.Share(-1);
+        await share.Pending;
+        Assert.That(shell.Snackbars.Current!.Text, Is.EqualTo("Не удалось поделиться треком. Попробуйте ещё раз"));
+    }
+
+    [AvaloniaTest]
     public async Task Share_IsNotThereForAStation()
     {
         await using var shell = ShellHarness.Create(sharing: true);

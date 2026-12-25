@@ -167,9 +167,22 @@ internal sealed class NetworkTrackReader(string id, NetworkTrackCache cache, ITr
             return known;
         lock (_gate)
             ObjectDisposedException.ThrowIf(_disposed, this);
-        _file = cache.Enter(this, id);
-        _length ??= _file.Length;
-        return _file;
+        var file = cache.Enter(this, id);
+        lock (_gate)
+        {
+            // Closed while the disk was slow: nobody else would give the track back.
+            if (!_disposed)
+                _file = file;
+        }
+
+        if (_file is null)
+        {
+            cache.Leave(this, file);
+            throw new ObjectDisposedException(nameof(NetworkTrackReader));
+        }
+
+        _length ??= file.Length;
+        return file;
     }
 
     private int ReadKept(TrackFile file, Span<byte> buffer)

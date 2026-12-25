@@ -188,6 +188,49 @@ public sealed partial class LibraryScreenTests
     }
 
     [AvaloniaTest]
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task OnAComputer_WhyATrackIsInAMixStandsInItsMenu_NotInItsRow(bool playlist)
+    {
+        HostFeatures.Current = new(IsPhone: false);
+        try
+        {
+            await using var h = StartEditions();
+            Control page;
+            if (playlist)
+            {
+                await h.Library.Writer.ExecuteAsync(c =>
+                {
+                    c.Execute("INSERT INTO playlist(id,name,name_norm,kind,source,created_at,modified_at) VALUES(50,'Микс 1','микс 1','generated',@mix,1,7)", ("@mix", RecommendationSurfaces.Mix));
+                    c.Execute("INSERT INTO playlist_item(playlist_id,pos,track_id,reason_json) VALUES(50,0,1,@reason)", ("@reason", new Explanation(ExplanationKind.MemberOf, "Земфира", "Pearl Jam").ToJson()));
+                });
+                Assert.That(h.Navigator.Open(new PlaylistRef(50)), Is.True);
+                h.View.FinishTransitions();
+                page = Screen(h);
+            }
+            else
+            {
+                await PublishAsync(EditionCatalog.Mix, Day(1), 0, MixRows());
+                page = Open(h, new EditionRef(EditionCatalog.Mix.Generator));
+            }
+
+            TrackRow? row = null;
+            ShellHarness.PumpUntil(() => (row = Find<TrackRow>(page, r => r.TrackId is not null)) is not null);
+            Assert.That(Find<Button>(page, b => b.Name == "TrackRowInlineAction"), Is.Null);
+
+            h.Click(Find<Button>(row!, b => AutomationProperties.GetName(b)?.StartsWith("Ещё", StringComparison.Ordinal) == true)!);
+            Button? why = null;
+            ShellHarness.PumpUntil(() => (why = Find<Button>(h.View.Sheets, b => AutomationProperties.GetName(b) == "Почему этот трек")) is not null);
+            h.Click(why!);
+            ShellHarness.PumpUntil(() => Find<TextBlock>(h.View.Sheets, t => t.Name == "WhyReason") is not null);
+        }
+        finally
+        {
+            HostFeatures.Current = new();
+        }
+    }
+
+    [AvaloniaTest]
     public async Task MixesAfterAGapAreNumberedWithoutOneOnHomeOnTheirPageInThePlayerAndInTheHistory()
     {
         await using var h = StartEditions(home: true);

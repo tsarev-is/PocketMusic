@@ -90,7 +90,7 @@ public class ItemSurface : Button
         }
         if (!buttons.IsLeftButtonPressed) return;
         held = false;
-        if (MenuRequested is null) return;
+        if (MenuRequested is null || !Touch.Is(e)) return;
 
         pointer = e.Pointer;
         pressedAt = Stopwatch.GetTimestamp();

@@ -124,7 +124,7 @@ public static class DownloadTexts
     /// The empty state of «Загрузки».
     /// </summary>
     public static string EmptyTitle => Strings.Downloads_EmptyTitle;
-    public static string EmptyText => Strings.Downloads_EmptyText;
+    public static string EmptyText => HostFeatures.Current.IsPhone ? Strings.Downloads_EmptyText : Strings.Downloads_EmptyTextComputer;
     public static string FindMusic => Strings.Downloads_FindMusic;
 
     /// <summary>

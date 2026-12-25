@@ -13,7 +13,8 @@ using PocketMusic.ViewModels;
 namespace PocketMusic.Sharing;
 
 /// <summary>
-/// «Поделиться» of a track wherever it stands: the share sheet with a link to the same copy, or the reason why there is nothing to send yet.
+/// «Поделиться» of a track wherever it stands: the share sheet, or on a computer the clipboard, with a link to the same copy, or the reason why
+/// there is nothing to send yet.
 /// </summary>
 public sealed class TrackShareActions : IDisposable
 {
@@ -133,6 +134,14 @@ public sealed class TrackShareActions : IDisposable
                         : new(reason, ActionLabel: ShellTexts.Settings, Action: () => _navigator.Open(new SettingsSoulseekRef())));
                 }
 
+                return;
+            }
+
+            if (_share is ICopyText clipboard)
+            {
+                var copied = track is not null && SharedTrackText.Link(track) is { } link && await clipboard.CopyAsync(link);
+                _messages.Show(new(!copied ? Strings.Share_Failed : track!.File is null ? Strings.Share_LinkCopied : Strings.Share_FileLinkCopied));
+                if (copied && track!.File is not null) Offered = _soulseek is null ? Task.CompletedTask : OfferAsync(_soulseek);
                 return;
             }
 

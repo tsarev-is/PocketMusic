@@ -716,6 +716,24 @@ internal sealed class RecordingShare : IShareText
     }
 }
 
+/// <summary>
+/// A computer: no share sheet, a clipboard that may refuse.
+/// </summary>
+internal sealed class RecordingClipboard : IShareText, ICopyText
+{
+    public List<string> Copied { get; } = [];
+
+    public bool Refuses { get; set; }
+
+    public bool Share(string text) => throw new InvalidOperationException("A computer has no share sheet.");
+
+    public Task<bool> CopyAsync(string text)
+    {
+        if (!Refuses) Copied.Add(text);
+        return Task.FromResult(!Refuses);
+    }
+}
+
 internal sealed class MemoryPlaylists(CoordinatorPlayback playback) : IPlaylistLookup
 {
     public bool Fails { get; set; }

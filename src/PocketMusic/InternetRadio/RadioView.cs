@@ -358,7 +358,7 @@ internal sealed class RadioView : UserControl
             }) { Name = "RadioOpenSite" });
         }
 
-        host.Show(new BottomSheet(PlayerSheets.Header(station.Name), items) { Kind = SheetKind.Menu });
+        host.Show(new BottomSheet(PlayerSheets.Header(station.Name), items) { Kind = SheetKind.Menu, IsBesideItsSubject = true });
     }
 
     private void ShowConsent()

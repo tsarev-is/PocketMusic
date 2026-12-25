@@ -45,7 +45,8 @@ internal sealed class FakeImportStreams : IImportStreams
             return new FailingStream(bytes.AsSpan(0, bytes.Length / 2).ToArray());
         }
 
-        return _data.TryGetValue(reference, out var data) ? new MemoryStream(data) : new FileStream(reference, FileMode.Open, FileAccess.Read);
+        return _data.TryGetValue(reference, out var data) ? new MemoryStream(data)
+            : new FileStream(reference.StartsWith("file:", StringComparison.Ordinal) ? new Uri(reference).LocalPath : reference, FileMode.Open, FileAccess.Read);
     }
 
     private sealed class FailingStream(byte[] head) : MemoryStream(head)

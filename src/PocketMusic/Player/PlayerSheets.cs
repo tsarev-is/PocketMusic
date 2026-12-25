@@ -589,20 +589,17 @@ internal static class PlayerSheets
         }
 
         void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => Update();
-        queue.PropertyChanged += OnChanged;
-        Update();
         var sheet = new BottomSheet(Header(ShellTexts.Queue), view, footer) { Kind = SheetKind.Panel };
         view.Sheet = sheet;
-        void OnClosed(BottomSheet closed)
-        {
-            if (ReferenceEquals(closed, sheet))
-            {
-                queue.PropertyChanged -= OnChanged;
-                sheets.Closed -= OnClosed;
-            }
-        }
 
-        sheets.Closed += OnClosed;
+        // The queue outlives the sheet, which can also go together with its page, without being closed.
+        sheet.AttachedToVisualTree += (_, _) =>
+        {
+            queue.PropertyChanged += OnChanged;
+            Update();
+        };
+        sheet.DetachedFromVisualTree += (_, _) => queue.PropertyChanged -= OnChanged;
+        Update();
         return sheet;
     }
 

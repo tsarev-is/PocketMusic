@@ -3,6 +3,7 @@ using Avalonia.Animation;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -120,18 +121,21 @@ public sealed class MiniPlayerView : Border
         };
         _open.Click += (_, _) =>
         {
-            if (!Swipe.ConsumeClick())
-                model.Open();
+            if (Swipe.ConsumeClick())
+                return;
+            if (!IsTinted && Toggle is { } toggle) toggle();
+            else model.Open();
         };
 
-        _artist.PointerPressed += (_, e) =>
+        // The surface answers for everything on it and lets no part of its content hear the mouse: the artist is found by the place.
+        _open.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (IsTinted || ArtistRequested is not { } open || !e.GetCurrentPoint(_artist).Properties.IsLeftButtonPressed) return;
+            if (ArtistRequested is not { } open || !IsOnArtist(e) || !e.GetCurrentPoint(_open).Properties.IsLeftButtonPressed) return;
             e.Handled = true;
             open();
-        };
-        _artist.PointerEntered += (_, _) => _artist.TextDecorations = IsTinted || ArtistRequested is null ? null : TextDecorations.Underline;
-        _artist.PointerExited += (_, _) => _artist.TextDecorations = null;
+        }, RoutingStrategies.Tunnel);
+        _open.PointerMoved += (_, e) => PointAtArtist(IsOnArtist(e));
+        _open.PointerExited += (_, _) => PointAtArtist(false);
 
         _playPause.Click += (_, _) =>
         {
@@ -182,6 +186,11 @@ public sealed class MiniPlayerView : Border
     internal Artwork Cover => _cover;
 
     /// <summary>
+    /// Gets or sets what a press does in the bar of a wide window, which stays under the full player.
+    /// </summary>
+    internal Action? Toggle { get; set; }
+
+    /// <summary>
     /// Gets or sets whether the view colors its own background after the cover and draws the line of the position.
     /// </summary>
     internal bool IsTinted
@@ -195,13 +204,23 @@ public sealed class MiniPlayerView : Border
             // In a wide window this is the left end of the bar: what plays, with a larger cover. The controls stand in the middle of it.
             MaxHeight = value ? MaxHeightAtLargeFont : double.PositiveInfinity;
             _cover.Width = _cover.Height = value ? CoverSize : WideCoverSize;
-            _artist.Cursor = value ? null : new Cursor(StandardCursorType.Hand);
+            PointAtArtist(false);
             ShowButtons();
             UpdateTint();
         }
     }
 
     private bool _tinted = true;
+
+    // Only the letters of the name, not the rest of its line.
+    private bool IsOnArtist(PointerEventArgs e) => !IsTinted && ArtistRequested is not null && _artist.IsEffectivelyVisible
+        && e.GetPosition(_artist) is var at && at.X >= 0 && at.Y >= 0 && at.Y < _artist.Bounds.Height && at.X < Math.Min(_artist.Bounds.Width, _artist.TextLayout.Width);
+
+    private void PointAtArtist(bool on)
+    {
+        _artist.TextDecorations = on ? TextDecorations.Underline : null;
+        _open.Cursor = on ? new Cursor(StandardCursorType.Hand) : null;
+    }
 
     /// <summary>
     /// Mixes <c>surface1</c> with 12 % of the accent; the change runs 400 ms.

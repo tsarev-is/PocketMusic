@@ -528,7 +528,7 @@ internal sealed class PodcastView : UserControl
         if (!episode.Played)
             Add(Strings.Podcasts_MarkPlayed, () => _model.RunAsync(_ => _model.Store.ProgressAsync(episode, episode.Position, true), Strings.Podcasts_MarkFailed));
         Add(Strings.Podcasts_ResetProgress, () => _model.ResetAsync(episode));
-        host.Show(new BottomSheet(SettingsLayout.Heading(episode.Title), menu) { Kind = SheetKind.Menu });
+        host.Show(new BottomSheet(SettingsLayout.Heading(episode.Title), menu) { Kind = SheetKind.Menu, IsBesideItsSubject = true });
     }
 
     private void AddLink(string address = "")

@@ -24,7 +24,7 @@ namespace PocketMusic.Desktop.Platform;
 /// <summary>
 /// The window of the app, for the ports that open a dialog or use the clipboard.
 /// </summary>
-internal sealed class WindowPorts(ILogger<WindowPorts> logger) : IShareText, IShareImage, ISourceLinkLauncher, IImagePicker, IAppLifecycle
+internal sealed class WindowPorts(ILogger<WindowPorts> logger) : IShareText, ICopyText, IShareImage, ISourceLinkLauncher, IImagePicker, IAppLifecycle
 {
     /// <summary>
     /// The window; set when it is made.
@@ -35,10 +35,28 @@ internal sealed class WindowPorts(ILogger<WindowPorts> logger) : IShareText, ISh
     public bool Share(string text)
     {
         // A desktop has no share sheet: the text goes to the clipboard.
+        if (Window?.Clipboard is null)
+            return false;
+        _ = CopyAsync(text);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> CopyAsync(string text)
+    {
         if (Window?.Clipboard is not { } clipboard)
             return false;
-        _ = clipboard.SetTextAsync(text);
-        return true;
+        try
+        {
+            await clipboard.SetTextAsync(text).ConfigureAwait(true);
+            return true;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Another program may hold the clipboard.
+            logger.LogWarning($"The text could not be copied ({exception.GetType().Name}).");
+            return false;
+        }
     }
 
     bool IShareImage.Share(string path)

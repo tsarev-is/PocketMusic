@@ -58,6 +58,7 @@
         <Compile Include="..\PocketMusic.Desktop\Platform\FolderVolume.cs" Link="DesktopApp\FolderVolume.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\FolderWatcher.cs" Link="DesktopApp\FolderWatcher.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\FileSettings.cs" Link="DesktopApp\FileSettings.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\PanelTone.cs" Link="DesktopApp\PanelTone.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\SingleInstance.cs" Link="DesktopApp\SingleInstance.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\WindowBehavior.cs" Link="DesktopApp\WindowBehavior.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\ForwardStream.cs" Link="DesktopApp\ForwardStream.cs" />
@@ -71,6 +72,7 @@
         <Compile Include="..\PocketMusic.Desktop\Playback\MpvDeck.cs" Link="DesktopApp\MpvDeck.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\NetworkSource.cs" Link="DesktopApp\NetworkSource.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\ByteRanges.cs" Link="DesktopApp\ByteRanges.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Playback\SparseFile.cs" Link="DesktopApp\SparseFile.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\TrackFile.cs" Link="DesktopApp\TrackFile.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\NetworkTrackStreams.cs" Link="DesktopApp\NetworkTrackStreams.cs" />
         <Compile Include="..\PocketMusic.Desktop\Playback\NetworkTrackReader.cs" Link="DesktopApp\NetworkTrackReader.cs" />

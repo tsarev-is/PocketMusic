@@ -314,7 +314,7 @@ public sealed class LyricsScreenTests
         {
             Assert.That(lyrics.IsSelecting, Is.True);
             Assert.That(lyrics.SelectedCount, Is.Zero);
-            Assert.That(shell.Get<TextBlock>("LyricsSelected").Text, Is.EqualTo("Коснитесь нужных строк"), "what to do, not «Выбрано 0»");
+            Assert.That(shell.Get<TextBlock>("LyricsSelected").Text, Is.EqualTo("Выберите нужные строки"), "what to do, not «Выбрано 0»");
             Assert.That(shell.Get<Button>("LyricsShare").IsVisible, Is.False, "nothing to share yet");
         });
 

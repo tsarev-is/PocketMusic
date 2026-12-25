@@ -165,6 +165,9 @@ internal static class Ui
         var button = Button("", click, "icon");
         button.Content = new PmIcon { Text = glyph };
         AutomationProperties.SetName(button, name);
+        // A sign without a caption is explained under the pointer; the name may change with the state of the button.
+        if (!HostFeatures.Current.IsPhone)
+            button.Bind(ToolTip.TipProperty, button.GetObservable(AutomationProperties.NameProperty));
         return button;
     }
 

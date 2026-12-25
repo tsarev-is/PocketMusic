@@ -261,7 +261,6 @@ public sealed class NetworkTrackActions : IDisposable
             Intend(track);
             var sheet = ActionMenu.Create(track.Title, track.Artist + ", " + NetworkTrackTexts.FromNetwork, null, await MenuAsync(host, track, surface, why, returnTo), host, _messages,
                 Core.Presentation.ArtworkPlaceholders.ForTrack(trackId, null), art => NetworkThumbnail.Bind(art, _covers, NetworkCovers.KeyOf(track)));
-            sheet.IsBesideItsSubject = true;
             host.Show(sheet, returnTo);
         }
     }

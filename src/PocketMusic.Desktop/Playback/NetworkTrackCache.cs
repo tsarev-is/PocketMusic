@@ -179,6 +179,10 @@ internal sealed class NetworkTrackCache : INetworkTrackCache, INetworkPrefetcher
         lock (_gate)
             _held = [current, next];
         _policy.Hold(current, next);
+
+        // What was held may have been all that kept the cache above its limit. The player does not wait for the disk.
+        if (_policy.MakeRoom(0) is { Count: > 0 })
+            _ = Task.Run(() => RemoveAll(_policy.MakeRoom(0)));
     }
 
     /// <inheritdoc />
@@ -395,7 +399,7 @@ internal sealed class NetworkTrackCache : INetworkTrackCache, INetworkPrefetcher
             }
 
             // Left by an app that ended before it could write the map, or damaged.
-            foreach (var left in Directory.EnumerateFiles(_folder).Where(path => !kept.Contains(Path.GetFileName(path))).ToArray())
+            foreach (var left in Directory.EnumerateFiles(_folder).Where(path => TrackFile.IsOwn(Path.GetFileName(path)) && !kept.Contains(Path.GetFileName(path))).ToArray())
                 File.Delete(left);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
