@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
@@ -122,7 +121,6 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
     // Each portion is one transaction: what the user does meanwhile must not wait long for it.
     private const int CreditsPortion = 50;
-    private const long MaxCoverBytes = 20 * 1024 * 1024;
 
     // Raised when the scan takes files it left out before.
     private const string RejectionRules = "1";
@@ -483,7 +481,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         var isFirstScan = scope.IsFull && totalFiles == 0;
         _progress.Report(new ScanProgressState(ScanPhase.Checking, 0, 0, isFirstScan));
 
-        Dictionary<string, DiskEntry> disk;
+        Dictionary<string, FileStamp> disk;
         HashSet<string> folders;
         IReadOnlyList<string> unlisted;
         try
@@ -517,7 +515,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         {
             if (snapshot.TryGetValue(path, out var known))
             {
-                if (known.Size == entry.Size && known.Mtime == entry.Mtime)
+                if (known.Size == entry.Size && known.Mtime == entry.MtimeMs)
                 {
                     if (known.TechRecheck) recheck.Add(known);
                     if (known.State == "missing" || known.WaitingForAnalysis)
@@ -583,7 +581,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             var rejected = 0;
             var processed = 0;
             var claimed = new HashSet<long>();
-            var folderCovers = new ConcurrentDictionary<string, FolderArtwork?>(StringComparer.Ordinal);
+            var reader = new ScannedFileReader(_files, _tags, _logger);
             if (toRead.Count > 0)
             {
                 _progress.Report(new ScanProgressState(ScanPhase.Reading, 0, toRead.Count, isFirstScan));
@@ -593,18 +591,18 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await WaitIfPausedAsync(cancellationToken).ConfigureAwait(false);
-                var items = new ReadItem?[batch.Length];
+                var items = new ScannedFile?[batch.Length];
                 await Parallel.ForEachAsync(
                     Enumerable.Range(0, batch.Length),
                     new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
                     (i, _) =>
                     {
-                        items[i] = ReadOne(batch[i], disk[batch[i]], folderCovers);
+                        items[i] = reader.Read(batch[i], disk[batch[i]]);
                         return ValueTask.CompletedTask;
                     }).ConfigureAwait(false);
 
                 var requests = new List<IndexRequest>();
-                var skipRows = new List<(string Path, DiskEntry Entry, string Code, string Format)>();
+                var skipRows = new List<(string Path, FileStamp Entry, string Code, string Format)>();
                 var retired = new List<long>();
                 var covers = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var item in items)
@@ -630,7 +628,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
                         // A read error says nothing about the bytes: the row keeps the file in the report of broken files, and its stamp
                         // never matches, so the next scan reads the file again.
-                        skipRows.Add((item.Path, item.Sniff.IoError ? item.Entry with { Mtime = -1 } : item.Entry, code, item.Sniff.Codec));
+                        skipRows.Add((item.Path, item.Sniff.IoError ? item.Stamp with { MtimeMs = -1 } : item.Stamp, code, item.Sniff.Codec));
                         if (!item.Sniff.IoError && snapshot.TryGetValue(item.Path, out var replaced) && replaced.State == "published")
                         {
                             // The indexed audio was replaced in place by a file the library does not accept: that copy is gone.
@@ -643,18 +641,18 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                     long? replaces = null;
                     string? sha = null;
                     var atPath = snapshot.GetValueOrDefault(item.Path);
-                    if ((atPath is null || atPath.State == "missing") && candidates.TryGetValue(item.Entry.Size, out var sameSize))
+                    if ((atPath is null || atPath.State == "missing") && candidates.TryGetValue(item.Stamp.Size, out var sameSize))
                     {
                         var open = sameSize.Where(c => !claimed.Contains(c.Id)).ToList();
                         FileSnapshot? match = null;
                         if (open.Any(c => c.Sha256 is not null))
                         {
-                            sha ??= TryHash(item.Path);
+                            sha ??= reader.Hash(item.Path);
                             match = open.FirstOrDefault(c => c.Sha256 is not null && c.Sha256 == sha);
                         }
 
                         string[] digests = [item.Tags!.Digest(), item.Tags.EarlierDigest()];
-                        match ??= open.FirstOrDefault(c => c.Sha256 is null && c.Mtime == item.Entry.Mtime && digests.Contains(c.TagDigest));
+                        match ??= open.FirstOrDefault(c => c.Sha256 is null && c.Mtime == item.Stamp.MtimeMs && digests.Contains(c.TagDigest));
                         if (match is not null)
                         {
                             claimed.Add(match.Id);
@@ -663,7 +661,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                         }
                     }
 
-                    if (sha is null && atPath is { Sha256: { } before } && atPath.Size == item.Entry.Size && trashed.Contains(atPath.Id) && TryHash(item.Path) == before)
+                    if (sha is null && atPath is { Sha256: { } before } && atPath.Size == item.Stamp.Size && trashed.Contains(atPath.Id) && reader.Hash(item.Path) == before)
                     {
                         sha = before;
                     }
@@ -679,7 +677,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                     }
 
                     requests.Add(new IndexRequest(
-                        new FileFacts(item.Path, item.Entry.Size, item.Entry.Mtime, item.Sniff, item.FolderArtwork),
+                        new FileFacts(item.Path, item.Stamp.Size, item.Stamp.MtimeMs, item.Sniff, item.FolderArtwork),
                         item.Tags!,
                         sha,
                         Provenance.LocalScan,
@@ -696,7 +694,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            await AttachNewFolderCoversAsync(libraryRoot, toRead, folderCovers, cancellationToken).ConfigureAwait(false);
+            await AttachNewFolderCoversAsync(libraryRoot, toRead, reader, cancellationToken).ConfigureAwait(false);
             if (!StorageStillAvailable(libraryRoot))
             {
                 _logger.LogWarning("Storage went away during the scan; nothing is marked missing.");
@@ -708,7 +706,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             var unclaimed = disappeared.Where(f => !claimed.Contains(f.Id)).ToList();
             // A path that differs from a listed one only by case was renamed: shared storage ignores case, so the old path still opens.
             var listedAnyCase = disk.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var lost = unclaimed.Where(f => listedAnyCase.Contains(f.Path) || !StillResolves(f.Path)).ToList();
+            var lost = unclaimed.Where(f => listedAnyCase.Contains(f.Path) || !reader.StillResolves(f.Path)).ToList();
             if (lost.Count < unclaimed.Count)
             {
                 _logger.LogWarning("The folder listing left out {Count} files that still open by their path; they stay in the library.", unclaimed.Count - lost.Count);
@@ -744,7 +742,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
 
             // The rule «Сборник без признака» over the whole library: a query of the facts kept in the database, no file is opened.
             await AssembleAsync(null, cancellationToken).ConfigureAwait(false);
-            await CreditsPassAsync(cancellationToken).ConfigureAwait(false);
+            await CreditsPassAsync(reader, cancellationToken).ConfigureAwait(false);
 
             // «Неподдерживаемые форматы» changes without any track: the open report learns it from its own event.
             if (await database.ReadAsync(UnsupportedStamp, cancellationToken).ConfigureAwait(false) != unsupportedBefore)
@@ -778,29 +776,6 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Asks storage for one file by its path. The Android document provider can list every folder empty while each file still opens, so a file
-    /// missing from the listing is lost only when this lookup does not find it either; a failed lookup proves nothing and keeps the file.
-    /// </summary>
-    /// <param name="path">
-    /// Absolute path of a file the listing did not return.
-    /// </param>
-    /// <returns>
-    /// <see langword="true"/> when the file is still there or the lookup failed.
-    /// </returns>
-    private bool StillResolves(string path)
-    {
-        try
-        {
-            return _files.FileExists(path);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogDebug(exception, "File lookup failed, the file is kept: {Path}", path);
-            return true;
-        }
-    }
-
     private void EnsureAvailable(string libraryRoot)
     {
         if (!StorageStillAvailable(libraryRoot))
@@ -812,7 +787,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     private async Task<IReadOnlyList<IndexOutcome>> WriteBatchAsync(
         string libraryRoot,
         IReadOnlyList<IndexRequest> requests,
-        IReadOnlyList<(string Path, DiskEntry Entry, string Code, string Format)> skipRows,
+        IReadOnlyList<(string Path, FileStamp Entry, string Code, string Format)> skipRows,
         IReadOnlyList<long> retired,
         CancellationToken cancellationToken)
     {
@@ -843,7 +818,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             {
                 c.Execute(
                     "INSERT INTO scan_skip (path, size, mtime, code) VALUES (@p, @s, @m, @c) ON CONFLICT (path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, code = excluded.code",
-                    ("@p", path), ("@s", entry.Size), ("@m", entry.Mtime), ("@c", code));
+                    ("@p", path), ("@s", entry.Size), ("@m", entry.MtimeMs), ("@c", code));
                 RecordUnsupported(c, path, code == LibraryCodes.Unsupported ? format : null, entry, now);
             }
 
@@ -1068,7 +1043,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     /// so a pass cut off by a kill goes on where it stopped. Only the tags of credits that may be joint ones are read; no file is written.
     /// A credit whose files are gone or cannot be read waits for the pass after they are back.
     /// </summary>
-    private async Task CreditsPassAsync(CancellationToken cancellationToken)
+    private async Task CreditsPassAsync(ScannedFileReader reader, CancellationToken cancellationToken)
     {
         var after = 0L;
         while (await _writer.Database.ReadAsync(c => JointCredits.Pending(c, after, CreditsPortion), cancellationToken).ConfigureAwait(false) is { Count: > 0 } portion)
@@ -1083,7 +1058,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 new ParallelOptions { MaxDegreeOfParallelism = _options.TagReadParallelism, CancellationToken = cancellationToken },
                 (artist, _) =>
                 {
-                    if (!TryReadCredit(artist.Path!, artist.Name, out var credit))
+                    if (!reader.TryReadCredit(artist.Path!, artist.Name, out var credit))
                     {
                         unread.Add(artist.Id);
                     }
@@ -1099,74 +1074,6 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
     }
 
-    // The artists a file names behind the credit, for its track or for its album; false when the file cannot be read now.
-    private bool TryReadCredit(string path, string name, out ArtistRef? credit)
-    {
-        credit = null;
-        try
-        {
-            var sniff = _tags.Sniff(path);
-            if (sniff.Status != SniffStatus.Supported)
-            {
-                return !sniff.IoError;
-            }
-
-            var tags = _tags.Read(path, sniff, withArtwork: false);
-            var credits = TrackDescriptor.From(path, tags);
-            credit = credits.Artists.Append(credits.AlbumArtist).FirstOrDefault(credit => credit.Parts.Count > 1 && credit.NameNorm == NameNormalizer.Normalize(name));
-            return !tags.ReadInterrupted;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
-    private string? TryHash(string path)
-    {
-        try
-        {
-            return _files.ComputeSha256(path);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogDebug(exception, "File could not be hashed: {Path}", path);
-            return null;
-        }
-    }
-
-    private ReadItem? ReadOne(string path, DiskEntry entry, ConcurrentDictionary<string, FolderArtwork?> folderCovers)
-    {
-        try
-        {
-            var sniff = _tags.Sniff(path);
-            if (sniff.Status != SniffStatus.Supported)
-            {
-                // Gone since the listing: nothing to record.
-                return sniff.IoError && !StillResolves(path) ? null : new ReadItem(path, entry, sniff, null, null);
-            }
-
-            var tags = _tags.Read(path, sniff);
-            if (tags.ReadInterrupted)
-            {
-                // The tags are only a part of what is written there: the names and marks of the track are not taken from them.
-                return StillResolves(path) ? new ReadItem(path, entry, SniffResult.Damaged("The tags could not be read.") with { IoError = true }, null, null) : null;
-            }
-
-            var folder = Path.GetDirectoryName(path)!;
-            var cover = folderCovers.GetOrAdd(folder, FindFolderArtwork);
-            return new ReadItem(path, entry, sniff, tags, cover);
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return new ReadItem(path, entry, SniffResult.Damaged(exception.Message) with { IoError = true }, null, null);
-        }
-    }
-
     /// <summary>
     /// Gives the tracks of a folder the cover image that was added or replaced there. The audio files did not change, so they are not
     /// read again; without this an album would keep its placeholder until one of its files changed.
@@ -1177,8 +1084,8 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     /// <param name="toRead">
     /// The new and changed paths of this pass; an image among them is new or changed.
     /// </param>
-    /// <param name="folderCovers">
-    /// The folder covers found by this pass.
+    /// <param name="reader">
+    /// Knows the folder covers found by this pass.
     /// </param>
     /// <param name="cancellationToken">
     /// Cancels the work.
@@ -1187,13 +1094,13 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     /// A task that completes when the tracks carry their folder cover.
     /// </returns>
     private async Task AttachNewFolderCoversAsync(string libraryRoot, IReadOnlyList<string> toRead,
-        ConcurrentDictionary<string, FolderArtwork?> folderCovers, CancellationToken cancellationToken)
+        ScannedFileReader reader, CancellationToken cancellationToken)
     {
         var folders = toRead.Where(FolderCoverFile.IsCover).Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         foreach (var folder in folders)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (folderCovers.GetOrAdd(folder, FindFolderArtwork) is not { } cover)
+            if (reader.CoverOf(folder) is not { } cover)
             {
                 continue;
             }
@@ -1214,43 +1121,9 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         }
     }
 
-    private FolderArtwork? FindFolderArtwork(string folder)
-    {
-        try
-        {
-            var files = _files.List(folder).Where(e => !e.IsDirectory && FolderCoverFile.IsCover(e.Path))
-                .OrderBy(e => FolderCoverFile.Rank(e.Path))
-                .ThenBy(e => e.Path, StringComparer.Ordinal)
-                .ToList();
-            foreach (var file in files)
-            {
-                if (_files.GetStamp(file.Path)?.Size > MaxCoverBytes)
-                {
-                    continue;
-                }
-
-                var bytes = _files.ReadBytes(file.Path);
-                var image = ImageProbe.TryRead(bytes);
-                if (image is null)
-                {
-                    _logger.LogWarning("{Code} Folder cover does not decode: {Path}", LibraryCodes.ArtworkBad, file.Path);
-                    continue;
-                }
-
-                return new FolderArtwork(file.Path, new ArtworkFacts(Convert.ToHexStringLower(SHA256.HashData(bytes)), image.Mime, image.Width, image.Height));
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogDebug(exception, "Folder cover lookup failed in {Path}", folder);
-        }
-
-        return null;
-    }
-
     private WalkResult Walk(IReadOnlyList<string> roots, IReadOnlySet<string> excluded)
     {
-        var files = new Dictionary<string, DiskEntry>(StringComparer.Ordinal);
+        var files = new Dictionary<string, FileStamp>(StringComparer.Ordinal);
         var folders = new HashSet<string>(StringComparer.Ordinal);
         var unlisted = new List<string>();
         var stack = new Stack<string>();
@@ -1289,7 +1162,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
                 if (entry.IsDirectory)
                     stack.Push(entry.Path);
                 else if (!excluded.Contains(entry.Path) && !_reservations.IsReserved(entry.Path))
-                    files[entry.Path] = new DiskEntry(entry.Stamp.Size, entry.Stamp.MtimeMs);
+                    files[entry.Path] = entry.Stamp;
             }
         }
 
@@ -1299,17 +1172,17 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     // The files of unfinished swaps, whichever service swaps them: the service that does puts the library in order.
     private const string ExcludedPaths = "SELECT path FROM v_file_swap_scan_exclusion UNION " + Metadata.Enrichment.EnrichmentStore.UnfinishedSwapPaths;
 
-    private static (Dictionary<string, FileSnapshot> Snapshot, Dictionary<string, DiskEntry> Skips, List<FileSnapshot> Missing, long Total, HashSet<string> Excluded) LoadSnapshot(
+    private static (Dictionary<string, FileSnapshot> Snapshot, Dictionary<string, FileStamp> Skips, List<FileSnapshot> Missing, long Total, HashSet<string> Excluded) LoadSnapshot(
         SqliteConnection c, IReadOnlyList<string> roots)
     {
         var excluded = c.Query(ExcludedPaths, row => row.GetString(0)).ToHashSet(StringComparer.Ordinal);
         var snapshot = LoadFiles(c, roots, "1 = 1").Where(f => !excluded.Contains(f.Path)).ToDictionary(f => f.Path, StringComparer.Ordinal);
-        var skips = new Dictionary<string, DiskEntry>(StringComparer.Ordinal);
+        var skips = new Dictionary<string, FileStamp>(StringComparer.Ordinal);
         foreach (var root in roots)
         {
             foreach (var (path, entry) in c.Query(
                 "SELECT path, size, mtime FROM scan_skip WHERE path = @root OR substr(path, 1, length(@prefix)) = @prefix",
-                r => (r.GetString(0), new DiskEntry(r.GetInt64(1), r.GetInt64(2))),
+                r => (r.GetString(0), new FileStamp(r.GetInt64(1), r.GetInt64(2))),
                 ("@root", root), ("@prefix", root + Path.DirectorySeparatorChar)))
             {
                 skips[path] = entry;
@@ -1385,7 +1258,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     /// Keeps the row of «Неподдерживаемые форматы» for a file of the collection: written for a container the library does not take,
     /// removed for anything else at that path.
     /// </summary>
-    private static void RecordUnsupported(SqliteConnection c, string path, string? format, DiskEntry entry, long now)
+    private static void RecordUnsupported(SqliteConnection c, string path, string? format, FileStamp entry, long now)
     {
         if (format is null)
         {
@@ -1398,7 +1271,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             INSERT INTO unsupported_file (path, container, size, mtime, seen_at) VALUES (@p, @c, @s, @m, @now)
             ON CONFLICT (path) DO UPDATE SET container = excluded.container, size = excluded.size, mtime = excluded.mtime
             """,
-            ("@p", path), ("@c", format), ("@s", entry.Size), ("@m", entry.Mtime), ("@now", now));
+            ("@p", path), ("@c", format), ("@s", entry.Size), ("@m", entry.MtimeMs), ("@now", now));
     }
 
     /// <summary>
@@ -1422,7 +1295,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
             return;
         }
 
-        Dictionary<string, DiskEntry> disk;
+        Dictionary<string, FileStamp> disk;
         IReadOnlyList<string> unlisted;
         try
         {
@@ -1437,9 +1310,9 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         var prefix = inbox + Path.DirectorySeparatorChar;
         var known = await _writer.Database.ReadAsync(c => c.Query(
             "SELECT path, size, mtime FROM unsupported_file WHERE substr(path, 1, length(@prefix)) = @prefix",
-            r => (Path: r.GetString(0), Entry: new DiskEntry(r.GetInt64(1), r.GetInt64(2))), ("@prefix", prefix))
+            r => (Path: r.GetString(0), Entry: new FileStamp(r.GetInt64(1), r.GetInt64(2))), ("@prefix", prefix))
             .ToDictionary(row => row.Path, row => row.Entry, StringComparer.Ordinal), cancellationToken).ConfigureAwait(false);
-        var found = new List<(string Path, DiskEntry Entry, string? Format)>();
+        var found = new List<(string Path, FileStamp Entry, string? Format)>();
         foreach (var (path, entry) in disk)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1490,9 +1363,7 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
         FROM (SELECT path, container, size, mtime FROM unsupported_file ORDER BY path)
         """) ?? "";
 
-    private readonly record struct DiskEntry(long Size, long Mtime);
-
-    private sealed record WalkResult(Dictionary<string, DiskEntry> Files, HashSet<string> Folders, IReadOnlyList<string> Unlisted);
+    private sealed record WalkResult(Dictionary<string, FileStamp> Files, HashSet<string> Folders, IReadOnlyList<string> Unlisted);
 
     /// <summary>
     /// Access or the storage went away between the listing and a write; the write is rolled back.
@@ -1502,6 +1373,4 @@ public sealed class LibraryScanner : ILibraryScanner, IDisposable
     }
 
     private sealed record FileSnapshot(long Id, string Path, long Size, long Mtime, string? Sha256, string? TagDigest, string State, bool WaitingForAnalysis = false, bool TechRecheck = false);
-
-    private sealed record ReadItem(string Path, DiskEntry Entry, SniffResult Sniff, TagSnapshot? Tags, FolderArtwork? FolderArtwork);
 }

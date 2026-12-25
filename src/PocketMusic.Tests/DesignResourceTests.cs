@@ -94,7 +94,7 @@ public sealed partial class DesignResourceTests
             var declaredClasses = Path.GetExtension(screen) == ".axaml"
                 ? XElement.Parse(code).DescendantsAndSelf().Attributes("Classes")
                     .SelectMany(a => a.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-                : Regex.Matches(Regex.Replace(code, @"(?m)^\s*//.*$", ""), @"""(flat|row)""").Select(match => match.Groups[1].Value);
+                : Regex.Matches(Regex.Replace(code, @"(?m)^\s*//.*$", ""), @"(?<!Classes\.Remove\()""(flat|row)""").Select(match => match.Groups[1].Value);
             Assert.Multiple(() =>
             {
                 Assert.That(code, Does.Not.Contain("ItemFeedback"), screen);
