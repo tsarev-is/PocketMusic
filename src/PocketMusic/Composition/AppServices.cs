@@ -637,7 +637,7 @@ public static class AppServices
             sp.GetRequiredService<ILogger<PocketMusic.Core.Library.Health.TidyFixes>>(),
             sp.GetRequiredService<PocketMusic.Core.Metadata.MusicBrainz.MusicBrainzClient>(), sp.GetRequiredService<PocketMusic.Core.Analysis.AnalysisStore>(),
             sp.GetRequiredService<PocketMusic.Core.Library.Health.HealthSignals>(),
-            () => sp.GetRequiredService<PocketMusic.Core.Background.BackgroundSwitches>().Analysis, gathersAlbums: true));
+            () => HostFeatures.Current.AnalyzesMusic && sp.GetRequiredService<PocketMusic.Core.Background.BackgroundSwitches>().Analysis, gathersAlbums: true));
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumRegroups>();
         services.AddSingleton<PocketMusic.Core.Library.Health.AlbumRegroupWork>();
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceWork>(sp => sp.GetRequiredService<PocketMusic.Core.Library.Health.AlbumRegroupWork>());

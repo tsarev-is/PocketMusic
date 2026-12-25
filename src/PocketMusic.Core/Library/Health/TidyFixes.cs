@@ -737,7 +737,7 @@ public sealed class TidyFixes
         bool StillWanted(SqliteConnection c) => c.Scalar<long>(
             $"""
             SELECT NOT EXISTS (SELECT 1 FROM owner_edit o WHERE o.file_id = @f)
-                AND NOT EXISTS (SELECT 1 FROM enrichment_item e WHERE e.file_id = @f AND (e.outcome IN ('pending', 'found', 'needs_review', 'unavailable')
+                AND NOT EXISTS (SELECT 1 FROM enrichment_item e WHERE e.file_id = @f AND (e.outcome IN ('pending', 'found', 'needs_review')
                     OR e.outcome = 'kept' AND NOT EXISTS (SELECT 1 FROM tidy_name x WHERE x.file_id = @f AND x.owns_item = 1)))
                 AND NOT EXISTS (SELECT 1 FROM tidy_name x WHERE x.file_id = @f AND x.state IN ({(automatic ? "'offer', 'fixed', 'undone', 'kept', 'accepted'" : "'undone', 'kept'")}))
             """, ("@f", fileId)) == 1;

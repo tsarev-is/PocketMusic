@@ -124,20 +124,22 @@ public sealed class EnrichmentStore(LibraryDbWriter writer, TimeProvider time, M
         return await writer.Database.ReadAsync(c =>
         {
             // Every selection goes along its index in the order of the files and stops at the size of the portion.
-            List<(long Id, long Tries)> Read(string from) => c.Query(from + " LIMIT @n", r => (r.GetInt64(0), r.GetInt64(1)), ("@n", count));
+            List<(long Id, long Tries, bool IsStep)> Read(string from, bool isStep = true) =>
+                c.Query(from + " LIMIT @n", r => (r.GetInt64(0), r.GetInt64(1), isStep), ("@n", count));
             string Step(string column, string tried) =>
                 $"""
                 SELECT s.file_id, coalesce(i.attempts, 0) FROM enrichment_step s LEFT JOIN enrichment_item i ON i.file_id = s.file_id AND i.outcome = 'pending'
                 WHERE s.{column} = 'pending' AND coalesce(i.attempts, 0) {tried} ORDER BY s.file_id
                 """;
             const string Item = "SELECT file_id, attempts FROM enrichment_item WHERE outcome = 'pending'";
-            List<(long Id, long Tries)> found = [.. Read(Item + " AND attempts = 0 ORDER BY file_id"), .. Read(Step("lyrics_step", "= 0")), .. Read(Step("credits_step", "= 0"))];
+            List<(long Id, long Tries, bool IsStep)> found = [.. Read(Item + " AND attempts = 0 ORDER BY file_id", isStep: false), .. Read(Step("lyrics_step", "= 0")), .. Read(Step("credits_step", "= 0"))];
             if (found.Select(f => f.Id).Distinct().Count() < count)
             {
-                found.AddRange([.. Read(Item + " AND attempts > 0 ORDER BY file_id"), .. Read(Step("lyrics_step", "> 0")), .. Read(Step("credits_step", "> 0"))]);
+                found.AddRange([.. Read(Item + " AND attempts > 0 ORDER BY file_id", isStep: false), .. Read(Step("lyrics_step", "> 0")), .. Read(Step("credits_step", "> 0"))]);
             }
 
-            return (IReadOnlyList<long>)[.. found.Distinct().OrderBy(f => f.Tries).ThenBy(f => f.Id).Take(count).Select(f => f.Id)];
+            // What a file is goes before the words and the credits of it: with a service that answers seldom the names would never have their turn.
+            return (IReadOnlyList<long>)[.. found.OrderBy(f => f.Tries).ThenBy(f => f.IsStep).ThenBy(f => f.Id).Select(f => f.Id).Distinct().Take(count)];
         }, cancellationToken).ConfigureAwait(false);
     }
 

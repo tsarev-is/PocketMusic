@@ -125,6 +125,7 @@ public sealed record TidyCandidate(long TrackId, long FileId, long? ReleaseId, s
 
     /// <summary>
     /// Whether the enrichment still has to do with the file (it waits, it found the recording, it waits for the owner's choice): the pass leaves it.
+    /// A service that does not answer holds nothing up: its names come later over the tidy ones.
     /// </summary>
     public bool EnrichmentBusy { get; init; }
 
@@ -287,7 +288,7 @@ internal static class TidyNames
                 StoredSource = stored is null ? null : row.FixSource,
                 Confirmed = row.ConfirmedTitle is { } confirmed && confirmed == row.Title,
                 OwnerKept = row.OwnerEdited || row.Outcome == "kept" && !row.Owned,
-                EnrichmentBusy = row.Outcome is "pending" or "found" or "needs_review" or "unavailable",
+                EnrichmentBusy = row.Outcome is "pending" or "found" or "needs_review",
             });
         }
 

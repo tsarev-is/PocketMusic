@@ -87,6 +87,17 @@ public sealed class TidyFixesTests
 
     // The safe rules
 
+    // A computer makes no fingerprints, and MusicBrainz answers nothing for hours: the names do not wait for them.
+    [Test]
+    public async Task WithoutTheAnalysisAndWithAServiceThatDoesNotAnswerTheSafeRulesWork()
+    {
+        var (file, track, _) = await AddAsync("a.mp3", "1.Kla$ x kraenkova - Черный гранит", "1.Kla$, kraenkova", analysed: false);
+        await SqlAsync("UPDATE enrichment_item SET outcome = 'unavailable' WHERE file_id = @f", file);
+
+        Assert.That(await Fixes(analysisOn: false).TidyAsync(file, Intent, default), Is.EqualTo(TidyStep.Fixed));
+        Assert.That(ShownOf(track).Title, Is.EqualTo("Черный гранит"));
+    }
+
     [Test]
     public async Task TheRulesPutTheCleanNamesIntoTheTagsAndTheNameOfTheFileAndUndoPutsBoth()
     {

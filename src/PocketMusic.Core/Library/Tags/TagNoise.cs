@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Search.Matching;
 using PocketMusic.Core.Search.Text;
 using PocketMusic.Core.Text;
@@ -431,6 +432,21 @@ public static partial class TagNoise
     }
 
     /// <summary>
+    /// Takes the artist out of a title like «Artist - Song».
+    /// </summary>
+    /// <param name="title">
+    /// The title.
+    /// </param>
+    /// <param name="artists">
+    /// The artists of the track.
+    /// </param>
+    /// <returns>
+    /// The name of the song; the title itself when it does not begin with the artist.
+    /// </returns>
+    internal static string WithoutArtist(string title, IReadOnlyList<string> artists) =>
+        Split(title) is var (left, right) && IsAnyOf(artists, left) ? right : title;
+
+    /// <summary>
     /// The mark of the words of a song in a title: «(Explicit)», «[Clean Version]».
     /// </summary>
     /// <param name="title">
@@ -717,7 +733,19 @@ public static partial class TagNoise
             names.Add(input.AlbumArtist);
         }
 
-        return names.Any(name => Same(name, text));
+        return IsAnyOf(names, text);
+    }
+
+    // «A x B», «A feat. B», «A и B»: a joint credit is the artist when every name of it is one of the track.
+    private static bool IsAnyOf(IReadOnlyList<string> names, string text)
+    {
+        if (names.Any(name => Same(name, text)))
+        {
+            return true;
+        }
+
+        var parts = CreditText.Names(text);
+        return parts.Count > 1 && names.SelectMany(name => CreditText.Names(name).Append(name)).ToList() is var known && parts.All(part => known.Exists(name => Same(name, part)));
     }
 
     private static bool IsArtistName(string text, TidyInput input) => input.Artists.Concat(input.Credits).Any(name => Same(name, text));

@@ -41,6 +41,12 @@ public sealed class TagNoiseTests
         });
     }
 
+    [TestCase("1.Kla$ x kraenkova - Черный гранит", "1.Kla$, kraenkova", "Черный гранит")]
+    [TestCase("Artist feat. Guest - Song", "Artist & Guest", "Song")]
+    [TestCase("Artist x Stranger - Song", "Artist", null)]
+    public void AJointCreditInFrontOfTheTitleGoesWhenAllItsNamesAreOfTheTrack(string title, string artist, string? expected) =>
+        Assert.That(Propose(title, artist).Sure.Title, Is.EqualTo(expected));
+
     // «6. Schokk - Бамберг» and «01. Change - live» of SoundCloud, cut at the dash with the number left in the artist.
     [TestCase("Бамберг", "6. Schokk", "Бамберг", "SCHOKK", null, "Schokk", null)]
     [TestCase("live", "01. Change", null, "Aparatba", "Change - live", "Aparatba", null)]
