@@ -24,7 +24,6 @@ public static class DownloadTexts
     /// <summary>
     /// Track provenance labels.
     /// </summary>
-    internal static string OriginHeading => Strings.Downloads_OriginHeading;
     internal static string Source => Strings.Downloads_Source;
     internal static string OpenSource => Strings.Downloads_OpenSource;
     internal static string ImportedFile => Strings.Downloads_ImportedFile;
@@ -35,19 +34,11 @@ public static class DownloadTexts
     internal static string Stream => Strings.Downloads_Stream;
 
     /// <summary>
-    /// Labels and status messages for an explicit artist lookup.
+    /// The button of the artist lookup.
     /// </summary>
     internal static string FindAndDownload => Strings.Downloads_FindAndDownload;
-    internal static string SearchCollection => Strings.Downloads_SearchCollection;
-    internal static string Find => Strings.Downloads_Find;
-    internal static string EnterArtist => Strings.Downloads_EnterArtist;
-    internal static string FindingTracks => Strings.Downloads_FindingTracks;
-    internal static string NoArtistTracks => Strings.Downloads_NoArtistTracks;
-    internal static string ArtistSearchFailed => Strings.Downloads_ArtistSearchFailed;
-    internal static string SubmitArtist => Strings.Downloads_SubmitArtist;
 
     internal static string DownloadByLink(string source) => Loc.Format(Strings.Downloads_DownloadByLink, SourceLabel(source));
-    internal static string DownloadTrack(string title) => Loc.Format(Strings.Downloads_DownloadTrack, title);
 
     /// <summary>
     /// The reason of a SoundCloud track that is deleted, private or closed.

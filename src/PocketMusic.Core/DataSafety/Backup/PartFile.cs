@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using PocketMusic.Core.DataSafety.Crypto;
 
@@ -358,10 +357,5 @@ public static class PartFile
     internal static byte[] BlockContext(byte[] headerBytes, bool last)
     {
         return [.. headerBytes, last ? (byte)1 : (byte)0];
-    }
-
-    internal static byte[] AsciiBytes(string value)
-    {
-        return Encoding.ASCII.GetBytes(value);
     }
 }

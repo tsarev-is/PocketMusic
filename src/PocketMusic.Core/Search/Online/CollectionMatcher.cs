@@ -193,7 +193,7 @@ public sealed class CollectionMatcher(LibraryDatabase database, AlbumTotals tota
             LEFT JOIN file f ON f.id = tf.file_id
             WHERE t.state = 'active' AND rel.hidden_at IS NULL AND (rel.title_norm = @title OR pm_translit(rel.title_norm) = @translit)
             """,
-            r => (Title: r.GetString(0), Duration: r.IsDBNull(1) ? (long?)null : r.GetInt64(1), Artist: r.GetString(2)),
+            r => (Title: r.GetString(0), Duration: r.GetInt64OrNull(1), Artist: r.GetString(2)),
             ("@title", titleKey), ("@translit", translit)), token).ConfigureAwait(false);
         var pool = locals
             .Where(l => album.Artists.Count == 0 || RecordingMatcher.ArtistSimilarity(album.Artists, [l.Artist]) >= RecordingClusterer.ArtistThreshold)

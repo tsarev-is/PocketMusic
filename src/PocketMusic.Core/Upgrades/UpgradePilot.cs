@@ -109,11 +109,6 @@ public sealed class UpgradePilot
     /// </summary>
     public const int LeastSamples = 50;
 
-    /// <summary>
-    /// The tracks chosen when the list opens.
-    /// </summary>
-    public const int SuggestedTracks = 40;
-
     private readonly LibraryDbWriter _writer;
     private readonly UpgradeBudget _budget;
     private readonly OperationGrant _grant;

@@ -240,7 +240,6 @@ public static class ShellTexts
     public static string MusicBrainzSearchAgain => Strings.Shell_MusicBrainzSearchAgain;
     public static string MusicBrainzKeep => Strings.Shell_MusicBrainzKeep;
     public static string MusicBrainzEnable => Strings.Shell_MusicBrainzEnable;
-    public static string MusicBrainzChoose => Strings.Shell_MusicBrainzChoose;
     public static string MusicBrainzCoverOff => Strings.Shell_MusicBrainzCoverOff;
 
     /// <summary>
@@ -324,8 +323,6 @@ public static class ShellTexts
     public static string OriginalFormatLabel => Strings.Shell_OriginalFormatLabel;
     public static string VerificationLabel => Strings.Shell_VerificationLabel;
     public static string NotVerified => Strings.Shell_NotVerified;
-    public static string AcoustIdVerified => Strings.Shell_AcoustIdVerified;
-    public static string AcoustIdMismatch => Strings.Shell_AcoustIdMismatch;
     public static string FullBand => Strings.Shell_FullBand;
 
     /// <summary>
@@ -364,27 +361,6 @@ public static class ShellTexts
     /// The phrase.
     /// </returns>
     public static string UnknownSource(string found) => Loc.Format(Strings.Shell_UnknownSource, found);
-
-    /// <summary>
-    /// The mark of a file whose spectrum ends early: «Срез на 16 кГц. Возможно, из 128 кбит/с».
-    /// </summary>
-    /// <param name="bandLimitHz">
-    /// The highest frequency of the file.
-    /// </param>
-    /// <returns>
-    /// The mark, or <see langword="null"/> for a file with the full band.
-    /// </returns>
-    public static string? BandLimit(int bandLimitHz)
-    {
-        var bitrate = bandLimitHz switch
-        {
-            <= 11_500 => 64,
-            <= 16_500 => 128,
-            <= 19_200 => 192,
-            _ => 0,
-        };
-        return bitrate == 0 ? null : Loc.Format(Strings.Shell_BandLimit, Math.Round(bandLimitHz / 1000.0), bitrate);
-    }
 
     /// <summary>
     /// What a credited person did, in the words of the interface: «музыка», «слова», «сведение», an instrument or the kind of vocals.

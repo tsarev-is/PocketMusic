@@ -60,16 +60,6 @@ public sealed record SurfaceMetrics(long WeekEndUtc, string Surface, int Shown, 
     /// The share of finished tracks among those that sounded.
     /// </summary>
     public double FinishedShare => Played == 0 ? 0 : (double)Finished / Played;
-
-    /// <summary>
-    /// Saved for each hundred shown.
-    /// </summary>
-    public double SavedPer100 => Shown == 0 ? 0 : 100.0 * Saved / Shown;
-
-    /// <summary>
-    /// «Меньше такого» and «Никогда» for each hundred shown.
-    /// </summary>
-    public double DislikedPer100 => Shown == 0 ? 0 : 100.0 * Disliked / Shown;
 }
 
 /// <summary>

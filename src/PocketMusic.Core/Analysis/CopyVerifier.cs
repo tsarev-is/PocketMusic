@@ -120,11 +120,6 @@ public interface ICopyAudioAnalyzer
     /// The decoded copy, or <see langword="null"/> when this analyzer keeps nothing between the two.
     /// </returns>
     DecodedCopy? Decode(string path, CopyComparison comparison, CancellationToken token) => null;
-
-    /// <summary>
-    /// Compares only the opening audio available in both files.
-    /// </summary>
-    ComparedCopies? CompareOpening(string current, string candidate, Action checkpoint, CancellationToken token) => null;
 }
 
 /// <summary>
@@ -317,74 +312,5 @@ public sealed class CopyVerifier(ICopyAudioAnalyzer analyzer, IAnalysisCondition
         }
     }
 
-    internal async Task<OpeningComparison> CompareOpeningAsync(string currentPath, string candidatePath, CancellationToken token)
-    {
-        if (device.Hot || !await _worker.WaitAsync(0, token).ConfigureAwait(false))
-            return OpeningComparison.Inconclusive;
-        try
-        {
-            var pair = await Task.Run(() => analyzer.CompareOpening(currentPath, candidatePath, () =>
-            {
-                token.ThrowIfCancellationRequested();
-                if (device.Hot) throw new CoolingRequired();
-            }, token), token).ConfigureAwait(false);
-            if (pair is null || pair.Current.DurationMs < 39000 || pair.Candidate.DurationMs < 39000
-                || pair.Current.LoudnessLufs is not > -40 || pair.Candidate.LoudnessLufs is not > -40)
-                return OpeningComparison.Inconclusive;
-            return pair.Alignment switch
-            {
-                { WindowsAgree: true, Coverage: >= 0.90 } => OpeningComparison.Matches,
-                { WindowsContradict: true } => OpeningComparison.ClearlyDifferent,
-                _ => OpeningComparison.Inconclusive,
-            };
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
-            or AnalysisEnvironmentException or InvalidDataException or InvalidOperationException or CoolingRequired)
-        {
-            return OpeningComparison.Inconclusive;
-        }
-        finally
-        {
-            _worker.Release();
-        }
-    }
-
     private sealed class CoolingRequired : Exception;
-}
-
-/// <summary>
-/// The result of comparing only the opening audio.
-/// </summary>
-public enum OpeningComparison
-{
-    /// <summary>
-    /// The opening does not support a conclusion.
-    /// </summary>
-    Inconclusive,
-    /// <summary>
-    /// The openings are consistent.
-    /// </summary>
-    Matches,
-    /// <summary>
-    /// The openings differ enough to cancel the download.
-    /// </summary>
-    ClearlyDifferent,
-}
-
-/// <summary>
-/// Optional early download checkpoint. Completion always runs the ordinary full verification.
-/// </summary>
-public sealed class CopyDownloadOpeningCheck(bool enabled = false)
-{
-    /// <summary>
-    /// Checks the opening if enabled and cancels the download on a clear mismatch.
-    /// </summary>
-    public Task CheckAsync(CopyVerifier verifier, string currentPath, string partialPath, CancellationTokenSource download) =>
-        CheckAsync(token => verifier.CompareOpeningAsync(currentPath, partialPath, token), download);
-
-    internal async Task CheckAsync(Func<CancellationToken, Task<OpeningComparison>> compare, CancellationTokenSource download)
-    {
-        if (enabled && await compare(download.Token).ConfigureAwait(false) == OpeningComparison.ClearlyDifferent)
-            await download.CancelAsync().ConfigureAwait(false);
-    }
 }

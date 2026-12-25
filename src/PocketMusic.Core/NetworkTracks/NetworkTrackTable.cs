@@ -124,11 +124,6 @@ internal static class NetworkTrackTable
     /// </summary>
     internal const string TrackSignals = "('recording', 'network_track')";
 
-    /// <summary>
-    /// The signal types that concern an artist.
-    /// </summary>
-    internal const string ArtistSignals = "('artist', 'network_artist')";
-
     internal static string SignalType(Recommendations.Signals.FeedbackTargetType type, long id) => type switch
     {
         Recommendations.Signals.FeedbackTargetType.Artist => id < 0 ? "network_artist" : "artist",

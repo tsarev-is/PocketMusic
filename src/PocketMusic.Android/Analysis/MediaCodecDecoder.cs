@@ -104,14 +104,6 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
     }
 
     /// <inheritdoc />
-    public ComparedCopies Compare(string current, string candidate, CopyComparison comparison, DecodedCopy? decoded, Action checkpoint, CancellationToken token) =>
-        Compare(current, candidate, comparison, decoded, checkpoint, token, null);
-
-    /// <inheritdoc />
-    public ComparedCopies CompareOpening(string current, string candidate, Action checkpoint, CancellationToken token) =>
-        Compare(current, candidate, CopyComparison.Alignment, null, checkpoint, token, 40000);
-
-    /// <inheritdoc />
     public DecodedCopy Decode(string path, CopyComparison comparison, CancellationToken token) =>
         Background(() =>
         {
@@ -120,17 +112,17 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
             return new DecodedCopy(decoded.Measurements!, decoded.Comparison, comparison);
         });
 
-    private ComparedCopies Compare(string current, string candidate, CopyComparison comparison, DecodedCopy? decoded, Action checkpoint,
-        CancellationToken token, int? limitMs) =>
+    /// <inheritdoc />
+    public ComparedCopies Compare(string current, string candidate, CopyComparison comparison, DecodedCopy? decoded, Action checkpoint, CancellationToken token) =>
         Background(() =>
         {
             // A held copy stops the comparison before either file is decoded.
             guard.ThrowIfHeld(current, candidate);
             if (decoded?.Stream is { OverBudget: true }) throw new CopyTooLongException();
             var plan = Plan.Measurements with { Comparison = comparison, StopsOverBudget = true };
-            var first = Decode("copy", current, token, checkpoint, limitMs, plan);
+            var first = Decode("copy", current, token, checkpoint, plan);
             using var a = first.Comparison;
-            var second = decoded?.Stream is null ? Decode("copy", candidate, token, checkpoint, limitMs, plan) : null;
+            var second = decoded?.Stream is null ? Decode("copy", candidate, token, checkpoint, plan) : null;
             using var b = second?.Comparison;
             checkpoint();
             return new ComparedCopies(first.Measurements!, second?.Measurements ?? decoded!.Measurements,
@@ -180,7 +172,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
         public bool StopsOverBudget { get; init; }
     }
 
-    private Decoded Decode(string kind, string path, CancellationToken token, Action? checkpoint = null, int? limitMs = null, Plan? plan = null)
+    private Decoded Decode(string kind, string path, CancellationToken token, Action? checkpoint = null, Plan? plan = null)
     {
         using var mark = guard.Enter(kind, path);
         using var document = files.OpenAudioDocument(path);
@@ -198,7 +190,7 @@ internal sealed class MediaCodecDecoder(AndroidPublishFileSystem files, DecodeGu
                 throw new InvalidDataException("Extractor could not open the encoded stream.", ex);
             }
             var lame = sniff.Container == ContainerKind.Mp3 ? Mp3Header.Read(source) : default;
-            return DecodeTrack(extractor, sniff, lame.Mode, lame.HeaderBytes, token, checkpoint, limitMs, plan ?? Plan.Measurements);
+            return DecodeTrack(extractor, sniff, lame.Mode, lame.HeaderBytes, token, checkpoint, null, plan ?? Plan.Measurements);
         }
         catch (MediaCodec.CodecException ex) when (ex.ErrorCode is MediaCodecErrorCode.InsufficientResource or MediaCodecErrorCode.Reclaimed)
         {

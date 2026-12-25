@@ -40,48 +40,6 @@ public sealed partial class AlbumQualityOffers
         """;
 
     /// <summary>
-    /// Reads the offer of one track.
-    /// </summary>
-    /// <param name="trackId">
-    /// The track.
-    /// </param>
-    /// <param name="token">
-    /// Cancels the read.
-    /// </param>
-    /// <returns>
-    /// The offer, or <see langword="null"/>.
-    /// </returns>
-    public async Task<TrackQualityOffer?> FindTrackAsync(long trackId, CancellationToken token = default)
-    {
-        await writer.Ready.WaitAsync(token).ConfigureAwait(false);
-        var goal = Goal;
-        return await writer.Database.ReadAsync(c => ReadTracks(c, trackId, goal).SingleOrDefault(), token).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// «Не предлагать» of a track: the offer goes, and the track is offered only a copy that is better than this one.
-    /// </summary>
-    /// <param name="trackId">
-    /// The track.
-    /// </param>
-    /// <returns>
-    /// A task that completes when the answer is saved.
-    /// </returns>
-    public async Task RefuseTrackAsync(long trackId)
-    {
-        await writer.ExecuteAsync(c =>
-        {
-            c.Execute("""
-                INSERT INTO track_quality_check (track_id, refused_codec, refused_kbps)
-                SELECT track_id, codec, kbps FROM track_quality_offer WHERE track_id = @t
-                ON CONFLICT (track_id) DO UPDATE SET refused_codec = excluded.refused_codec, refused_kbps = excluded.refused_kbps
-                """, ("@t", trackId));
-            c.Execute("DELETE FROM track_quality_offer WHERE track_id = @t", ("@t", trackId));
-        }).ConfigureAwait(false);
-        Changed?.Invoke();
-    }
-
-    /// <summary>
     /// The single tracks whose turn came: never asked about first, then the ones asked about longest ago. A track with another file since its
     /// check, or checked under a lower «Достаточное качество», is due at once.
     /// </summary>

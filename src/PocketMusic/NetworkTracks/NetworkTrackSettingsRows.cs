@@ -52,10 +52,13 @@ internal static class NetworkTrackSettingsRows
     /// <param name="run">
     /// Runs the saving and tells its failure.
     /// </param>
+    /// <param name="ready">
+    /// Counts the tracks that are ready without the network, or <see langword="null"/> when nothing counts them.
+    /// </param>
     /// <returns>
     /// The row.
     /// </returns>
-    internal static SettingsRow Cache(ISettingsStore settings, Func<Func<Task>, Task> run, Func<Task<int>>? ready = null)
+    internal static SettingsRow Cache(ISettingsStore settings, Func<Func<Task>, Task> run, Func<Task<int>>? ready)
     {
         var row = Choice(settings, NetworkTrackSettings.CacheLimit, run, NetworkTrackTexts.Cache, NetworkTrackTexts.CacheLimit, NetworkTrackSettings.CacheLimits);
         row.Name = "NetworkCacheRow";

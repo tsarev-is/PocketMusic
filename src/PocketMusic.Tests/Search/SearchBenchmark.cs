@@ -2,12 +2,12 @@ using Microsoft.Data.Sqlite;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Search.Text;
 
-namespace PocketMusic.Core.Search;
+namespace PocketMusic.Tests.Search;
 
 /// <summary>
-/// A synthetic collection and a fixed set of 200 queries for measuring search time (on a PC and on the phone).
+/// A synthetic collection and a fixed set of 200 queries for measuring search time.
 /// </summary>
-public static class SearchBenchmark
+internal static class SearchBenchmark
 {
     private static readonly string[] RussianWords =
     [

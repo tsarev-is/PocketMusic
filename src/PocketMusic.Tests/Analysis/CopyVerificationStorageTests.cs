@@ -343,25 +343,6 @@ public sealed class CopyVerificationStorageTests
     }
 
     [Test]
-    public async Task Nominal320WithUnknownEffectiveBitrateIsMeasuredAs128BeforeTargetEvaluation()
-    {
-        await using var fixture = await DataSafetyFixture.CreateAsync();
-        var initial = await fixture.Publisher.PublishAsync(fixture.Share(fixture.Stage("Quality")));
-        var track = initial.TrackId!.Value;
-        var swaps = fixture.Swaps();
-        var version = (await swaps.GetVersionAsync(track))!;
-        await fixture.Library.Writer.ExecuteAsync(c => c.Execute("UPDATE file SET bitrate=320 WHERE id=@id", ("@id", version.FileId)));
-        var decoder = new Decoder();
-        var quality = new AudioQualityReader(fixture.Library.Writer, decoder, fixture.Files);
-        var first = await quality.ReadAsync(version.FileId);
-        Assert.That(first, Is.EqualTo(new AudioFileProfile(128, new("mp3", 320, AudioBitrateMode.Variable))));
-        Assert.That(await quality.ReadAsync(version.FileId), Is.EqualTo(first));
-        Assert.That((await quality.ReadAsync(version.FileId, sourceNamesV0: true))?.Nominal.Mode, Is.EqualTo(AudioBitrateMode.LameV0));
-        Assert.That((await quality.ReadAsync(version.FileId))?.Nominal.Mode, Is.EqualTo(AudioBitrateMode.LameV0));
-        Assert.That(decoder.Staged, Has.Count.EqualTo(1));
-    }
-
-    [Test]
     public async Task BackupClassifiesMeasurementsAndOffsetsWithTheirPublishedFiles()
     {
         await using var fixture = await DataSafetyFixture.CreateAsync();

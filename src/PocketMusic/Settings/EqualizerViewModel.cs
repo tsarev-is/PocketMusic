@@ -170,24 +170,6 @@ public sealed class EqualizerViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Sets one band of the selected segment; the preset becomes «Своя» unless the bands match another one.
-    /// </summary>
-    /// <param name="index">
-    /// The band, from 0 for 31 Hz.
-    /// </param>
-    /// <param name="gain">
-    /// The gain, dB.
-    /// </param>
-    /// <returns>
-    /// A task that completes when the setting is saved.
-    /// </returns>
-    public Task SetBandAsync(int index, decimal gain)
-    {
-        EndDrag();
-        return SaveCurveAsync(Curve.WithBand(index, gain));
-    }
-
-    /// <summary>
     /// Moves one band with its slider. The screen follows at once; the setting, and so the sound, at most every 50 ms
     /// while the slider moves and at once when it is let go.
     /// </summary>

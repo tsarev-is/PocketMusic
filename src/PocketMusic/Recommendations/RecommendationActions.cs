@@ -146,27 +146,6 @@ public sealed class RecommendationActions(TasteReactions reactions, ExposureLog 
         messages.Show(new(RecommendationTexts.Returned));
     }
 
-    /// <summary>
-    /// «Исключить исполнителя» and «Вернуть исполнителя» for the menu of a track.
-    /// </summary>
-    /// <param name="host">
-    /// Where the choice between several artists opens.
-    /// </param>
-    /// <param name="trackId">
-    /// The track.
-    /// </param>
-    /// <param name="surface">
-    /// The list it stands in.
-    /// </param>
-    /// <param name="returnTo">
-    /// Takes the focus when the choice closes.
-    /// </param>
-    /// <returns>
-    /// The items; none for a track without a known artist.
-    /// </returns>
-    internal async Task<IReadOnlyList<MenuAction>> ArtistItemsAsync(SheetHost host, long trackId, string surface, Avalonia.Controls.Control? returnTo = null) =>
-        await reactions.TargetsAsync(trackId) is { } targets ? ArtistItems(host, trackId, targets, surface, returnTo) : [];
-
     internal MenuAction[] ArtistItems(SheetHost host, long trackId, ReactionTargets targets, string surface, Avalonia.Controls.Control? returnTo) =>
     [
         .. targets.Allowed.Count > 0 ? [ExcludeItem(host, trackId, targets, surface, returnTo)] : Array.Empty<MenuAction>(),

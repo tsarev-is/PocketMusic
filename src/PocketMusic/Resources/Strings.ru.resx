@@ -19,7 +19,6 @@
     <data name="EmptyHelp" xml:space="preserve"><value>Соберите любимые треки в плейлист.</value></data>
     <data name="CreatePlaylist" xml:space="preserve"><value>Новый плейлист</value></data>
     <data name="ReadError" xml:space="preserve"><value>Не удалось открыть библиотеку. Повторите или перезапустите приложение.</value></data>
-    <data name="SpaceError" xml:space="preserve"><value>Не хватает места для файла. Освободите место и повторите.</value></data>
     <data name="FileMissing" xml:space="preserve"><value>Файл не найден</value></data>
     <data name="FavoriteAdd" xml:space="preserve"><value>Добавить в любимое, не в любимом</value></data>
     <data name="FavoriteRemove" xml:space="preserve"><value>Убрать из любимого, в любимом</value></data>
@@ -78,8 +77,6 @@
     <data name="LibraryFolderErrorTitle" xml:space="preserve"><value>Не удалось создать папку Music/&#x2060;PocketMusic.</value></data>
     <data name="LibraryFolderErrorText" xml:space="preserve"><value>Освободите место и повторите.</value></data>
     <data name="LibraryScanStarted" xml:space="preserve"><value>Сканирование коллекции началось</value></data>
-    <data name="LibraryScanFinishedOne" xml:space="preserve"><value>Сканирование завершено, добавлен {0}</value></data>
-    <data name="LibraryScanFinishedMany" xml:space="preserve"><value>Сканирование завершено, добавлено {0}</value></data>
     <data name="LibraryEmptyTitle" xml:space="preserve"><value>Библиотека пуста</value></data>
     <data name="LibraryEmptyText" xml:space="preserve"><value>Положите музыку в папку Music/&#x2060;PocketMusic/Library, и она появится здесь.</value></data>
     <data name="FavoriteAddAction" xml:space="preserve"><value>Добавить в любимое</value></data>
@@ -193,7 +190,6 @@
     <data name="LibOnlyFavorites" xml:space="preserve"><value>Только любимое</value></data>
     <data name="LibEmptyTracks" xml:space="preserve"><value>Треков пока нет</value></data>
     <data name="LibEmptyArtist" xml:space="preserve"><value>У исполнителя не осталось треков в библиотеке</value></data>
-    <data name="LibRemoved" xml:space="preserve"><value>Убрано</value></data>
     <data name="LibRemovedFromLibrary" xml:space="preserve"><value>Убрано из библиотеки</value></data>
     <data name="LibRemove" xml:space="preserve"><value>Убрать</value></data>
     <data name="LibReturnFile" xml:space="preserve"><value>Файл не найден. Верните его в Music/&#x2060;PocketMusic или уберите трек</value></data>
@@ -503,7 +499,6 @@
     <data name="ExtractorBundled" xml:space="preserve"><value>из приложения</value></data>
     <data name="ExtractorDownloaded" xml:space="preserve"><value>скачана</value></data>
     <data name="ExtractorPrevious" xml:space="preserve"><value>Предыдущая версия: {0}</value></data>
-    <data name="ExtractorNoPrevious" xml:space="preserve"><value>Предыдущая версия отсутствует</value></data>
     <data name="ExtractorChannel" xml:space="preserve"><value>Канал обновлений</value></data>
     <data name="ExtractorAutomatic" xml:space="preserve"><value>Проверять обновления автоматически</value></data>
     <data name="ExtractorCheck" xml:space="preserve"><value>Проверить обновление</value></data>
@@ -573,7 +568,6 @@
   <data name="ExtractorStable" xml:space="preserve"><value>Стабильный</value></data>
   <data name="ExtractorNightly" xml:space="preserve"><value>Ночной</value></data>
     <data name="AnalysisProgress" xml:space="preserve"><value>Анализ библиотеки: {0:N0} из {1:N0}</value></data>
-    <data name="AnalysisLoudness" xml:space="preserve"><value>Громкость</value></data>
     <data name="AnalysisTagged" xml:space="preserve"><value>из тегов</value></data>
     <data name="AnalysisCalculated" xml:space="preserve"><value>рассчитано</value></data>
     <data name="AnalysisUndefined" xml:space="preserve"><value>не определена</value></data>
@@ -594,7 +588,6 @@
     <data name="VerificationInvalid" xml:space="preserve"><value>Сервис не принял отпечаток</value></data>
     <data name="VerificationKey" xml:space="preserve"><value>Нужен ключ AcoustID</value></data>
     <data name="VerificationDisabled" xml:space="preserve"><value>Выключено</value></data>
-    <data name="VerificationTitle" xml:space="preserve"><value>Проверка</value></data>
     <data name="AnalysisIdentity" xml:space="preserve"><value>Идентичность</value></data>
     <data name="AnalysisFingerprint" xml:space="preserve"><value>по отпечатку</value></data>
     <data name="AnalysisNoData" xml:space="preserve"><value>нет данных</value></data>
@@ -934,7 +927,6 @@
   <data name="Equalizer.Unavailable" xml:space="preserve"><value>Эквалайзер недоступен на этом устройстве</value></data>
   <data name="Radio.Add" xml:space="preserve"><value>Добавить</value></data>
   <data name="Radio.AddByLink" xml:space="preserve"><value>Добавить по ссылке</value></data>
-  <data name="Radio.Added" xml:space="preserve"><value>Станция в избранном</value></data>
   <data name="Radio.AddedToWishlist" xml:space="preserve"><value>Добавлено в желаемое</value></data>
   <data name="Radio.AlreadyInWishlist" xml:space="preserve"><value>Уже в желаемом</value></data>
   <data name="Radio.AnyCountry" xml:space="preserve"><value>Любая страна</value></data>
@@ -1010,7 +1002,6 @@
   <data name="Radio.Favorites" xml:space="preserve"><value>Избранные</value></data>
   <data name="Radio.LinkField" xml:space="preserve"><value>Адрес потока или плейлиста</value></data>
   <data name="Radio.LinkWifiOnly" xml:space="preserve"><value>Включено «Радио только по Wi-Fi», а телефон сейчас в мобильной сети</value></data>
-  <data name="Radio.Logo" xml:space="preserve"><value>Логотип станции</value></data>
   <data name="Radio.More" xml:space="preserve"><value>Ещё</value></data>
   <data name="Radio.NameField" xml:space="preserve"><value>Название</value></data>
   <data name="Radio.NoFavoritesText" xml:space="preserve"><value>Найдите станцию или добавьте её по ссылке</value></data>
@@ -1033,7 +1024,6 @@
   <data name="Radio.RemoveFavorite" xml:space="preserve"><value>Убрать из избранного</value></data>
   <data name="Radio.Retry" xml:space="preserve"><value>Повторить</value></data>
   <data name="Radio.Search" xml:space="preserve"><value>Найти станцию</value></data>
-  <data name="Radio.Searching" xml:space="preserve"><value>Ищем станции</value></data>
   <data name="Radio.Section" xml:space="preserve"><value>Радио</value></data>
   <data name="Radio.ServiceHint" xml:space="preserve"><value>Поиск станций в каталоге Radio Browser и потоки станций с их серверов, только пока станция играет</value></data>
   <data name="Radio.SheetCatalog" xml:space="preserve"><value>Текст поиска, выбранный жанр и страна уходят в общественный каталог Radio Browser. Логотипы станций загружаются с их адресов.</value></data>
@@ -1498,7 +1488,6 @@
   <data name="Health.CoversFound.One" xml:space="preserve"><value>Найдено {0} обложка</value></data>
   <data name="Health.CoversProgress" xml:space="preserve"><value>Обложки: {0} из {1}</value></data>
   <data name="Health.Cutoff" xml:space="preserve"><value>Срез на {0} кГц, возможно из {1} кбит/с</value></data>
-  <data name="Health.Details" xml:space="preserve"><value>Подробнее</value></data>
   <data name="Health.DifferentTracks" xml:space="preserve"><value>Это разные треки</value></data>
   <data name="Health.Discard" xml:space="preserve"><value>Не сохранять</value></data>
   <data name="Health.DiscardQuestion" xml:space="preserve"><value>Не сохранять изменения?</value></data>
@@ -1624,7 +1613,6 @@
   <data name="Health.TracksReplaced.Many" xml:space="preserve"><value>Заменено {0} треков</value></data>
   <data name="Health.TracksReplaced.One" xml:space="preserve"><value>Заменён {0} трек</value></data>
   <data name="Health.Unchecked" xml:space="preserve"><value>Не проверено: {0}</value></data>
-  <data name="Health.Undo" xml:space="preserve"><value>Отменить</value></data>
   <data name="Health.WaitingAccess" xml:space="preserve"><value>ждёт доступа к папке</value></data>
   <data name="Health.WaitingCharge" xml:space="preserve"><value>ждёт зарядки</value></data>
   <data name="Health.WaitingUse" xml:space="preserve"><value>ждёт, пока вы в приложении</value></data>
@@ -1839,7 +1827,6 @@
   <data name="Search.OnlineAddedToWishlist" xml:space="preserve"><value>Добавлено в список желаний</value></data>
   <data name="Search.OnlineAlbums" xml:space="preserve"><value>Альбомы</value></data>
   <data name="Search.OnlineAlreadyInWishlist" xml:space="preserve"><value>Уже в списке желаний</value></data>
-  <data name="Search.OnlineAlreadyOwned" xml:space="preserve"><value>Этот трек уже в коллекции</value></data>
   <data name="Search.OnlineAnyFormat" xml:space="preserve"><value>Любой формат</value></data>
   <data name="Search.OnlineAnySource" xml:space="preserve"><value>Все источники</value></data>
   <data name="Search.OnlineArtistAccount" xml:space="preserve"><value>аккаунт исполнителя</value></data>
@@ -1863,9 +1850,7 @@
   <data name="Search.OnlineConnectionLostTryLater" xml:space="preserve"><value>Соединение с {0} потеряно. Попробуйте позже</value></data>
   <data name="Search.OnlineCopyDownloadFailed" xml:space="preserve"><value>не скачалась</value></data>
   <data name="Search.OnlineDisabled" xml:space="preserve"><value>YouTube Music выключен в настройках</value></data>
-  <data name="Search.OnlineDiscography" xml:space="preserve"><value>Дискография</value></data>
   <data name="Search.OnlineDownload" xml:space="preserve"><value>Скачать</value></data>
-  <data name="Search.OnlineDownloadAlbum" xml:space="preserve"><value>Скачать альбом</value></data>
   <data name="Search.OnlineDownloadStarted" xml:space="preserve"><value>Добавлено в загрузки</value></data>
   <data name="Search.OnlineDurationDiffers" xml:space="preserve"><value>длительность отличается</value></data>
   <data name="Search.OnlineDurationUnchecked" xml:space="preserve"><value>длительность не проверена</value></data>
@@ -1890,7 +1875,6 @@
   <data name="Search.OnlineKindCompilation" xml:space="preserve"><value>Сборник</value></data>
   <data name="Search.OnlineKindPlaylist" xml:space="preserve"><value>Плейлист</value></data>
   <data name="Search.OnlineKindSingle" xml:space="preserve"><value>Сингл</value></data>
-  <data name="Search.OnlineMissing" xml:space="preserve"><value>нет</value></data>
   <data name="Search.OnlineModeCollection" xml:space="preserve"><value>Коллекция</value></data>
   <data name="Search.OnlineModeFindAndDownload" xml:space="preserve"><value>Найти и скачать</value></data>
   <data name="Search.OnlineModeName" xml:space="preserve"><value>Где искать</value></data>
@@ -2369,7 +2353,6 @@
   <data name="Downloads.AnnounceFailed" xml:space="preserve"><value>„{0}“: ошибка. {1}</value></data>
   <data name="Downloads.ArchiveRejected" xml:space="preserve"><value>Архив не импортирован</value></data>
   <data name="Downloads.ArtistAccount" xml:space="preserve"><value>аккаунт исполнителя</value></data>
-  <data name="Downloads.ArtistSearchFailed" xml:space="preserve"><value>Не удалось найти исполнителя</value></data>
   <data name="Downloads.AwaitingReviewBecause" xml:space="preserve"><value>Ждёт проверки: {0}</value></data>
   <data name="Downloads.BetterCopyFor" xml:space="preserve"><value>Копия лучше для: </value></data>
   <data name="Downloads.ButtonChoiceName" xml:space="preserve"><value>Нужен ваш выбор: {0}</value></data>
@@ -2402,7 +2385,6 @@
   <data name="Downloads.DoneProgress" xml:space="preserve"><value>Готово · {0}</value></data>
   <data name="Downloads.DownloadByLink" xml:space="preserve"><value>Скачать по ссылке · {0}</value></data>
   <data name="Downloads.DownloadFailed" xml:space="preserve"><value>Не удалось скачать</value></data>
-  <data name="Downloads.DownloadTrack" xml:space="preserve"><value>Скачать · {0}</value></data>
   <data name="Downloads.DownloadedOf" xml:space="preserve"><value>Скачано {0} из {1}</value></data>
   <data name="Downloads.Downloading" xml:space="preserve"><value>Скачивается</value></data>
   <data name="Downloads.DownloadingLower" xml:space="preserve"><value>скачивается</value></data>
@@ -2411,14 +2393,11 @@
   <data name="Downloads.EmptyTextComputer" xml:space="preserve"><value>Скачивайте из поиска или вставьте туда ссылку</value></data>
   <data name="Downloads.EmptyText" xml:space="preserve"><value>Скачивайте из поиска или делитесь ссылкой с приложением</value></data>
   <data name="Downloads.EmptyTitle" xml:space="preserve"><value>Загрузок нет</value></data>
-  <data name="Downloads.EnterArtist" xml:space="preserve"><value>Введите имя исполнителя</value></data>
   <data name="Downloads.Expanded" xml:space="preserve"><value>развёрнуто</value></data>
   <data name="Downloads.FileRepair" xml:space="preserve"><value>Исправление файла</value></data>
-  <data name="Downloads.Find" xml:space="preserve"><value>Найти</value></data>
   <data name="Downloads.FindAndDownload" xml:space="preserve"><value>Найти и скачать</value></data>
   <data name="Downloads.FindMusic" xml:space="preserve"><value>Найти музыку</value></data>
   <data name="Downloads.FindingSource" xml:space="preserve"><value>Ищем источник</value></data>
-  <data name="Downloads.FindingTracks" xml:space="preserve"><value>Ищем треки</value></data>
   <data name="Downloads.ImportedFile" xml:space="preserve"><value>Импортирован из файла</value></data>
   <data name="Downloads.KeepDownloading" xml:space="preserve"><value>Не отменять</value></data>
   <data name="Downloads.KindAlbum" xml:space="preserve"><value>Альбом</value></data>
@@ -2429,7 +2408,6 @@
   <data name="Downloads.LastAttempt" xml:space="preserve"><value>последняя попытка в {0}</value></data>
   <data name="Downloads.LinkAdded" xml:space="preserve"><value>Ссылка добавлена в загрузки</value></data>
   <data name="Downloads.Megabytes" xml:space="preserve"><value>{0} МБ</value></data>
-  <data name="Downloads.NoArtistTracks" xml:space="preserve"><value>Треки не найдены</value></data>
   <data name="Downloads.NoLink" xml:space="preserve"><value>В тексте нет ссылки</value></data>
   <data name="Downloads.NoOperations" xml:space="preserve"><value>За сутки операций не было</value></data>
   <data name="Downloads.NoSource" xml:space="preserve"><value>Нет источника</value></data>
@@ -2447,7 +2425,6 @@
   <data name="Downloads.Official" xml:space="preserve"><value>официальный</value></data>
   <data name="Downloads.Open" xml:space="preserve"><value>Открыть</value></data>
   <data name="Downloads.OpenSource" xml:space="preserve"><value>Открыть источник</value></data>
-  <data name="Downloads.OriginHeading" xml:space="preserve"><value>Происхождение файла</value></data>
   <data name="Downloads.PartialPlaylist" xml:space="preserve"><value>Частичный плейлист: {0} из {1} доступны</value></data>
   <data name="Downloads.PartlyDownloadedProgress" xml:space="preserve"><value>Скачано частично: {0}</value></data>
   <data name="Downloads.Pause" xml:space="preserve"><value>Пауза</value></data>
@@ -2515,7 +2492,6 @@
   <data name="Downloads.ResumeAll" xml:space="preserve"><value>Продолжить все</value></data>
   <data name="Downloads.Reupload" xml:space="preserve"><value>перезаливка</value></data>
   <data name="Downloads.RowName" xml:space="preserve"><value>{0} „{1}“, {2}</value></data>
-  <data name="Downloads.SearchCollection" xml:space="preserve"><value>Искать в коллекции</value></data>
   <data name="Downloads.Seconds" xml:space="preserve"><value>{0} с</value></data>
   <data name="Downloads.SectionActive" xml:space="preserve"><value>Активные</value></data>
   <data name="Downloads.SectionErrors" xml:space="preserve"><value>Ошибки</value></data>
@@ -2541,7 +2517,6 @@
   <data name="Downloads.Stopped" xml:space="preserve"><value>Приостановлено</value></data>
   <data name="Downloads.StoppedBanner" xml:space="preserve"><value>Загрузки приостановлены</value></data>
   <data name="Downloads.Stream" xml:space="preserve"><value>поток</value></data>
-  <data name="Downloads.SubmitArtist" xml:space="preserve"><value>Нажмите «Найти» для поиска по имени</value></data>
   <data name="Downloads.SuccessShare" xml:space="preserve"><value>{0} % успешных за сутки</value></data>
   <data name="Downloads.SystemStopped" xml:space="preserve"><value>Приостановлено системой, продолжится само</value></data>
   <data name="Downloads.TitleStatus" xml:space="preserve"><value>„{0}“: {1}</value></data>
@@ -2821,8 +2796,6 @@
   <data name="Player.TelegramMessage" xml:space="preserve"><value>сообщение {0}</value></data>
   <data name="Player.TimerEndOfEpisode" xml:space="preserve"><value>До конца эпизода</value></data>
   <data name="Shell.AboutTrack" xml:space="preserve"><value>О треке</value></data>
-  <data name="Shell.AcoustIdMismatch" xml:space="preserve"><value>AcoustID не подтвердил запись</value></data>
-  <data name="Shell.AcoustIdVerified" xml:space="preserve"><value>Проверено AcoustID</value></data>
   <data name="Shell.ActionNotAvailable" xml:space="preserve"><value>Недоступно в этой версии</value></data>
   <data name="Shell.AlbumNotFound" xml:space="preserve"><value>Альбом этого трека не найден</value></data>
   <data name="Shell.AlbumUnavailable" xml:space="preserve"><value>Сейчас не получается найти альбом</value></data>
@@ -2830,7 +2803,6 @@
   <data name="Shell.ArtistCorrected" xml:space="preserve"><value>«{0}» теперь «{1}»</value></data>
   <data name="Shell.ArtistRequired" xml:space="preserve"><value>Введите исполнителя</value></data>
   <data name="Shell.ArtistSeparated" xml:space="preserve"><value>«{0}» снова отдельный исполнитель</value></data>
-  <data name="Shell.BandLimit" xml:space="preserve"><value>Срез на {0} кГц. Возможно, из {1} кбит/с</value></data>
   <data name="Shell.CancelSelection" xml:space="preserve"><value>Отменить выбор</value></data>
   <data name="Shell.Channels.Few" xml:space="preserve"><value>канала</value></data>
   <data name="Shell.Channels.Many" xml:space="preserve"><value>каналов</value></data>
@@ -2935,7 +2907,6 @@
   <data name="Shell.More" xml:space="preserve"><value>Ещё</value></data>
   <data name="Shell.MoveDown" xml:space="preserve"><value>Ниже</value></data>
   <data name="Shell.MoveUp" xml:space="preserve"><value>Выше</value></data>
-  <data name="Shell.MusicBrainzChoose" xml:space="preserve"><value>Выбрать: </value></data>
   <data name="Shell.MusicBrainzCoverLabel" xml:space="preserve"><value>Обложка</value></data>
   <data name="Shell.MusicBrainzCoverOff" xml:space="preserve"><value>Не загружена: Cover Art Archive выключен</value></data>
   <data name="Shell.MusicBrainzDisabled" xml:space="preserve"><value>Выключено</value></data>
@@ -3302,7 +3273,6 @@
   <data name="Sync.SyncNow" xml:space="preserve"><value>Синхронизировать с {0}</value></data>
   <data name="Sync.Last" xml:space="preserve"><value>Последняя синхронизация: {0}</value></data>
   <data name="Sync.NeverSynced" xml:space="preserve"><value>Ещё не синхронизировалось</value></data>
-  <data name="Sync.Devices" xml:space="preserve"><value>Знакомые устройства</value></data>
   <data name="Sync.Looking" xml:space="preserve"><value>Поиск: {0}</value></data>
   <data name="Sync.LookingHint" xml:space="preserve"><value>Запустите Pocket Music на компьютере. Оба устройства должны быть в одной сети.</value></data>
   <data name="Sync.Connecting" xml:space="preserve"><value>Подключение</value></data>

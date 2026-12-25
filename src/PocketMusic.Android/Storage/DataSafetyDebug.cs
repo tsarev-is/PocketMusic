@@ -71,7 +71,6 @@ internal static class DataSafetyDebug
             await Step("analyze", () => analyzer.Analyze(path, CancellationToken.None) is var m
                 ? $"durationMs={m.DurationMs} lufs={m.LoudnessLufs} profile={m.Profile}" : "").ConfigureAwait(false);
             await Step("compare", () => copies.Compare(path, path, PocketMusic.Core.Analysis.CopyComparison.WholeTrack, null, () => { }, CancellationToken.None).Alignment.Coverage.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
-            await Step("opening", () => copies.CompareOpening(path, path, () => { }, CancellationToken.None)?.Alignment.Coverage.ToString(CultureInfo.InvariantCulture) ?? "none").ConfigureAwait(false);
         }
         for (var round = 0; round < rounds; round++)
         {

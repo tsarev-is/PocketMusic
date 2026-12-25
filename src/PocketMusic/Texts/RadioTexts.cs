@@ -37,7 +37,6 @@ public static class RadioTexts
     public static string Change => Strings.Radio_Change;
     public static string Paused => Strings.Radio_Paused;
     public static string CatalogUnavailable => Strings.Radio_CatalogUnavailable;
-    public static string Searching => Strings.Radio_Searching;
     public static string NoFavoritesTitle => Strings.Radio_NoFavoritesTitle;
     public static string NoFavoritesText => Strings.Radio_NoFavoritesText;
     public static string NoRecentTitle => Strings.Radio_NoRecentTitle;
@@ -59,7 +58,6 @@ public static class RadioTexts
     public static string NotAddress => Strings.Radio_NotAddress;
     public static string Unreachable => Strings.Radio_Unreachable;
     public static string LinkWifiOnly => Strings.Radio_LinkWifiOnly;
-    public static string Added => Strings.Radio_Added;
     public static string Country => Strings.Radio_Country;
     public static string AnyCountry => Strings.Radio_AnyCountry;
     public static string AnyGenre => Strings.Radio_AnyGenre;
@@ -68,7 +66,6 @@ public static class RadioTexts
     public static string StreamOperation => Strings.Radio_StreamOperation;
     public static string StationServer => Strings.Radio_StationServer;
     public static string ConsentRequired => Strings.Radio_ConsentRequired;
-    public static string Logo => Strings.Radio_Logo;
 
     /// <summary>
     /// The line under the name of a station in the player: its track, or its state.

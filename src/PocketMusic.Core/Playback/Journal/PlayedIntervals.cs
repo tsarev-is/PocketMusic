@@ -45,11 +45,6 @@ public sealed class PlayedIntervals
     public long MaxPositionMs { get; private set; }
 
     /// <summary>
-    /// Current anchor position in milliseconds.
-    /// </summary>
-    public long CurrentAnchorMs => _anchorMs;
-
-    /// <summary>
     /// Merged disjoint half-open intervals <c>[StartMs, EndMs)</c> in ascending order.
     /// </summary>
     public IReadOnlyList<(long StartMs, long EndMs)> Segments => _segments;

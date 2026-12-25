@@ -142,11 +142,6 @@ public static class OnlineSearchTexts
     public static string ToArtist => Strings.Search_OnlineToArtist;
 
     /// <summary>
-    /// The action that downloads the whole album.
-    /// </summary>
-    public static string DownloadAlbum => Strings.Search_OnlineDownloadAlbum;
-
-    /// <summary>
     /// The title of the sheet of other copies.
     /// </summary>
     public static string OtherCopiesTitle => Strings.Search_OnlineOtherCopiesTitle;
@@ -248,16 +243,6 @@ public static class OnlineSearchTexts
     public static string OwnedArtist => Strings.Search_OnlineOwnedArtist;
 
     /// <summary>
-    /// The mark of an album track that is missing.
-    /// </summary>
-    public static string Missing => Strings.Search_OnlineMissing;
-
-    /// <summary>
-    /// The heading of the discography on the page of an artist.
-    /// </summary>
-    public static string Discography => Strings.Search_OnlineDiscography;
-
-    /// <summary>
     /// The text under a card while the preview is being prepared.
     /// </summary>
     public static string PreparingPreview => Strings.Search_OnlinePreparingPreview;
@@ -296,11 +281,6 @@ public static class OnlineSearchTexts
     /// The snackbar after «Скачать».
     /// </summary>
     public static string DownloadStarted => Strings.Search_OnlineDownloadStarted;
-
-    /// <summary>
-    /// The snackbar when the track is already in the collection.
-    /// </summary>
-    public static string AlreadyOwned => Strings.Search_OnlineAlreadyOwned;
 
     /// <summary>
     /// The snackbar when the app cannot download from the source of the copy yet.

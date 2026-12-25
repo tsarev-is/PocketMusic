@@ -56,10 +56,6 @@ public sealed class PublishJournal : IPathReservations
         return _reserved.ContainsKey(path);
     }
 
-    internal bool TryReserveTemporary(string path) => _reserved.TryAdd(path, 0);
-
-    internal void ReleaseTemporary(string path) => _reserved.TryRemove(path, out _);
-
     /// <summary>
     /// Fills the set of reserved paths from the unfinished journal rows; the scanner and a new publication see them.
     /// </summary>
@@ -328,19 +324,6 @@ public sealed class PublishJournal : IPathReservations
         return await _writer.Database.ReadAsync(
             c => (IReadOnlyList<PublishJob>)c.Query($"SELECT {Columns} FROM publish_job WHERE state = 'published' AND (cleaned = 0 OR media_scanned = 0) ORDER BY id", Map),
             cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Failed jobs of a kind that can be retried by the owner («Повторить»).
-    /// </summary>
-    /// <returns>
-    /// The failed jobs in the order they were created.
-    /// </returns>
-    public async Task<IReadOnlyList<PublishJob>> GetFailedAsync()
-    {
-        await _writer.Ready.ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(
-            c => (IReadOnlyList<PublishJob>)c.Query($"SELECT {Columns} FROM publish_job WHERE state = 'failed' ORDER BY id", Map)).ConfigureAwait(false);
     }
 
     /// <summary>

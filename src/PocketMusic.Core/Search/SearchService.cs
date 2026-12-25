@@ -51,11 +51,6 @@ public class SearchService
     }
 
     /// <summary>
-    /// Number of the latest request.
-    /// </summary>
-    public long LatestSequence => Interlocked.Read(ref _sequence);
-
-    /// <summary>
     /// Tells whether a request is still the latest one.
     /// </summary>
     /// <param name="sequence">

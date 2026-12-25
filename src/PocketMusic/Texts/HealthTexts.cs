@@ -53,7 +53,6 @@ public static class HealthTexts
     internal static string FindLyrics => Strings.Health_FindLyrics;
     internal static string FixTags => Strings.Health_FixTags;
     internal static string Enable => Strings.Health_Enable;
-    internal static string Undo => Strings.Health_Undo;
     internal static string FixNames => Strings.Health_FixNames;
     internal static string FixAllNames => Strings.Health_FixAllNames;
     internal static string KeepNames => Strings.Health_KeepNames;
@@ -253,7 +252,6 @@ public static class HealthTexts
     internal static string FileMissing => Strings.Health_FileMissing;
     internal static string FindFile => Strings.Health_FindFile;
     internal static string NotAnImage => Strings.Health_NotAnImage;
-    internal static string Details => Strings.Health_Details;
 
     /// <summary>
     /// The second line of a category row: what it checks. Every row has two lines, so that the skeletons and the counts are of one height.

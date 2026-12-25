@@ -173,7 +173,6 @@ public sealed record ReleaseOffer(long Id, string Key, string Artist, string? Ti
     public string? ReleaseGroup => Key.StartsWith(ReleaseGroupPrefix, StringComparison.Ordinal) ? Key[ReleaseGroupPrefix.Length..] : null;
 
     internal const string ReleaseGroupPrefix = "mbrg:";
-    internal const string ArtistPrefix = "mbid:";
     internal const string BandcampPrefix = "bandcamp:";
 }
 

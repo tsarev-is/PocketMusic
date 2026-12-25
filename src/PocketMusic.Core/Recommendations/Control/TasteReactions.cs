@@ -105,23 +105,6 @@ public sealed record ReactionReceipt(TasteReaction Reaction, string ActionId, Ne
 internal sealed record ThumbSignal(string Action, string Kind, string Type, long Target, string? Style, long At, string Surface, long Track);
 
 /// <summary>
-/// Where the library shows a track.
-/// </summary>
-/// <param name="TrackId">
-/// The track, or another copy of the same recording when this one is not shown.
-/// </param>
-/// <param name="Title">
-/// Its title.
-/// </param>
-/// <param name="ReleaseId">
-/// Its album, or <see langword="null"/>.
-/// </param>
-/// <param name="Folder">
-/// The folder of its file; without an album there always is one.
-/// </param>
-public sealed record TrackPlace(long TrackId, string Title, long? ReleaseId, string? Folder);
-
-/// <summary>
 /// The reactions «Больше такого», «Меньше такого», «Не сейчас» and «Никогда». They stay on the phone; «Никогда» goes to the open part
 /// of a backup like ♥.
 /// </summary>
@@ -229,32 +212,6 @@ public sealed class TasteReactions
                 Allowed = [.. artists[true].Concat(artists[false]).DistinctBy(artist => artist.Id).Where(artist => excluded.All(e => e.Id != artist.Id))],
             };
         }, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Finds a track where the owner can go to it: not a hidden one, and not one in the trash.
-    /// </summary>
-    /// <param name="trackId">
-    /// The track.
-    /// </param>
-    /// <param name="cancellationToken">
-    /// Cancels the reading.
-    /// </param>
-    /// <returns>
-    /// Its place, or <see langword="null"/> when no screen shows it.
-    /// </returns>
-    public async Task<TrackPlace?> PlaceAsync(long trackId, CancellationToken cancellationToken = default)
-    {
-        await _writer.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await _writer.Database.ReadAsync(c => c.Query(
-            """
-            SELECT t.id, coalesce(t.title_override, r.title), t.release_id, f.path FROM v_track_visible t JOIN recording r ON r.id = t.recording_id
-            LEFT JOIN file f ON f.id = (SELECT file_id FROM v_track_playable_file WHERE track_id = t.id)
-            WHERE t.recording_id = (SELECT recording_id FROM track WHERE id = @id) AND (t.release_id IS NOT NULL OR f.path IS NOT NULL)
-            ORDER BY t.id = @id DESC, t.id LIMIT 1
-            """,
-            r => new TrackPlace(r.GetInt64(0), r.GetString(1), r.GetInt64OrNull(2), Path.GetDirectoryName(r.GetStringOrNull(3))), ("@id", trackId)).FirstOrDefault(), cancellationToken)
-            .ConfigureAwait(false);
     }
 
     /// <summary>
