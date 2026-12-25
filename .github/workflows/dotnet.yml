@@ -266,7 +266,7 @@ jobs:
             exit 1
           fi
           awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^(## \[|\[[^]]+\]: )/ { exit } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" "$RUNNER_TEMP/PocketMusic-$VERSION.apk" --target "$GITHUB_SHA" --title "Pocket Music $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "$RUNNER_TEMP/PocketMusic-$VERSION.apk" --target "$GITHUB_SHA" --title "Pocket Music $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest
 
   desktop-release:
     name: Release of the desktop client
@@ -306,3 +306,29 @@ jobs:
           NOTES
           gh release create "desktop-v$VERSION" "$RUNNER_TEMP/desktop/PocketMusic-x86_64.AppImage" "$RUNNER_TEMP/desktop/PocketMusic-Setup-x64.exe" \
             --target "$GITHUB_SHA" --title "Pocket Music for the computer $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest=false
+
+  # GitHub has one latest release, and it is the one of the phone. The links to the desktop client lead to this release of their own:
+  # its tag and the names of its files never change, and only a new version of the client replaces them.
+  desktop-latest:
+    name: Links to the latest desktop client
+    needs: [ version, desktop-release ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.desktop-version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/desktop
+
+      - name: Replace the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash build/desktop/publish-latest.sh "$VERSION" "$GITHUB_SHA" "$RUNNER_TEMP/desktop"

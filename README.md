@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/tsarev-is/PocketMusic/releases/latest"><img src="https://img.shields.io/github/v/release/tsarev-is/PocketMusic?label=Download%20APK&style=for-the-badge&color=3D7BF7" alt="Download APK"></a>
+  <a href="#desktop-client"><img src="https://img.shields.io/github/v/release/tsarev-is/PocketMusic?filter=desktop-v*&label=Linux%20and%20Windows&style=for-the-badge&color=3D7BF7" alt="Download for Linux and Windows"></a>
 </p>
 
 <p align="center">
@@ -138,10 +139,10 @@ The script builds a release, checks its signature and installs it. A build signe
 
 ## Desktop client
 
-The library, playlists, search, mixes, player and lyrics of the app in a window, for 64-bit Linux and Windows. Its files are in the [releases](https://github.com/tsarev-is/PocketMusic/releases) whose names begin with “Pocket Music for the computer”:
+The library, playlists, search, mixes, player and lyrics of the app in a window, for 64-bit Linux and Windows. These links always give the latest version:
 
-- Linux: download `PocketMusic-x86_64.AppImage`, allow it to run (`chmod +x`) and open it. It needs a system with glibc 2.36 or newer, such as Debian 12 or Ubuntu 24.04.
-- Windows: run `PocketMusic-Setup-x64.exe`. It installs the app for you alone and needs no administrator. The file is not signed, so Windows may warn about an unknown publisher: “More info”, “Run anyway”.
+- Linux: download [PocketMusic-x86_64.AppImage](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-x86_64.AppImage), allow it to run (`chmod +x`) and open it. It needs a system with glibc 2.36 or newer, such as Debian 12 or Ubuntu 24.04.
+- Windows: download and run [PocketMusic-Setup-x64.exe](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-Setup-x64.exe). It installs the app for you alone and needs no administrator. The file is not signed, so Windows may warn about an unknown publisher: “More info”, “Run anyway”.
 
 The app looks for a new version by itself and shows it on Home; one button downloads and installs it. The same button is in “Settings”, “More”, “About”.
 

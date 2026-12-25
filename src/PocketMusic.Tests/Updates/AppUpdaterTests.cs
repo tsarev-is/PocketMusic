@@ -379,7 +379,7 @@ public sealed class AppUpdaterTests
                  "browser_download_url":"https://github.com/tsarev-is/PocketMusic/releases/download/{{tag}}/{{name}}"}
                 """))}}]}
             """;
-        _gitHub.List = $"[{Release("v9.9.9")},{Release("desktop-v0.4.0", ",\"prerelease\":true")},{Release("desktop-v0.2.0")},{Release("desktop-v0.10.0")},{Release("desktop-v0.3.0")}]";
+        _gitHub.List = $"[{Release("desktop-latest")},{Release("v9.9.9")},{Release("desktop-v0.4.0", ",\"prerelease\":true")},{Release("desktop-v0.2.0")},{Release("desktop-v0.10.0")},{Release("desktop-v0.3.0")}]";
         foreach (var source in new[] { AppUpdateSource.Linux, AppUpdateSource.Windows })
         {
             _gitHub.Requests.Clear();
