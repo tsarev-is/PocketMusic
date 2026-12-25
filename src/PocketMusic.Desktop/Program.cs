@@ -40,10 +40,10 @@ internal static class Program
             return options.Unknown is null ? 0 : 2;
         }
 
-        if (!MpvCore.IsInstalled())
+        if (!MpvCore.IsInstalled(out var problem))
         {
-            Console.Error.WriteLine("Pocket Music plays music with libmpv, which is not installed. Linux: install the package mpv or libmpv2; "
-                + "Windows: put libmpv-2.dll beside the program.");
+            Console.Error.WriteLine("Pocket Music plays music with libmpv, which could not be loaded. Linux: install the package mpv or libmpv2; "
+                + $"Windows: put libmpv-2.dll beside the program.\n{problem}");
             return 3;
         }
 

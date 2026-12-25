@@ -185,6 +185,13 @@ jobs:
           version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
           bash build/desktop/check-appimage.sh "$RUNNER_TEMP/$PACKAGE" "$version"
 
+      # As the catalog of AppImages tries it: on the oldest system it has to start on, without a network.
+      - name: Start the AppImage on Ubuntu 22.04
+        if: matrix.system == 'linux'
+        run: |
+          version=$(grep -oP '<Version>\K[^<]+' src/PocketMusic.Desktop/PocketMusic.Desktop.csproj)
+          bash build/desktop/check-oldest.sh "$RUNNER_TEMP/$PACKAGE" "$version"
+
       - name: Make the installer
         if: matrix.system == 'windows'
         run: |

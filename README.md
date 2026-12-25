@@ -141,7 +141,7 @@ The script builds a release, checks its signature and installs it. A build signe
 
 The library, playlists, search, mixes, player and lyrics of the app in a window, for 64-bit Linux and Windows. These links always give the latest version:
 
-- Linux: download [PocketMusic-x86_64.AppImage](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-x86_64.AppImage), allow it to run (`chmod +x`) and open it. It needs a system with glibc 2.36 or newer, such as Debian 12 or Ubuntu 24.04.
+- Linux: download [PocketMusic-x86_64.AppImage](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-x86_64.AppImage), allow it to run (`chmod +x`) and open it. It needs a system with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12.
 - Windows: download and run [PocketMusic-Setup-x64.exe](https://github.com/tsarev-is/PocketMusic/releases/download/desktop-latest/PocketMusic-Setup-x64.exe). It installs the app for you alone and needs no administrator. The file is not signed, so Windows may warn about an unknown publisher: “More info”, “Run anyway”.
 
 The app looks for a new version by itself and shows it on Home; one button downloads and installs it. The same button is in “Settings”, “More”, “About”.

@@ -109,16 +109,30 @@ internal sealed unsafe partial class MpvCore : IMpvCore
     /// <returns>
     /// <see langword="true" /> when a player can be made.
     /// </returns>
-    public static bool IsInstalled()
+    public static bool IsInstalled() => IsInstalled(out _);
+
+    /// <summary>
+    /// Whether the library is installed, and what keeps it from being loaded.
+    /// </summary>
+    /// <param name="problem">
+    /// What the system says about a library it cannot load: it may be there and miss another one.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when a player can be made.
+    /// </returns>
+    public static bool IsInstalled(out string? problem)
     {
         try
         {
-            return ClientVersion() >> 16 >= 2;
+            var version = ClientVersion();
+            problem = version >> 16 >= 2 ? null : $"Its client interface {version >> 16}.{version & 0xFFFF} is too old.";
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            return false;
+            problem = exception.Message;
         }
+
+        return problem is null;
     }
 
     /// <inheritdoc />
