@@ -20,8 +20,7 @@ public sealed record QueueBefore(string Device, string? Title);
 
 /// <summary>
 /// Keeps the paired devices of the owner together without a press of a button. The computer listens; the phone comes to it while the app is
-/// open or music plays, and once more after that. The phone comes only over a network without a tariff, and a sync of the library never runs
-/// while music plays on it.
+/// open or music plays, and once more after that. The phone comes only over a network without a tariff.
 /// </summary>
 public sealed class DeviceLink : IEditionPartner
 {
@@ -259,7 +258,8 @@ public sealed class DeviceLink : IEditionPartner
         // A busy computer is there; it is asked again soon.
         if (news is null)
             return reason == SyncFailure.Busy;
-        if (_playing.IsPlaying || _libraryAfter.TryGetValue(id, out var after) && _time.GetUtcNow() < after)
+        // Music does not put it off: here it also counts as playing while only the computer plays, and it may play all day.
+        if (_libraryAfter.TryGetValue(id, out var after) && _time.GetUtcNow() < after)
             return true;
         // On the screen the app does not read its whole library because of a change made just now. That goes over when the owner leaves.
         var wantsSync = news.WantsSync || await _moments.WantsSyncAsync(id, _switches.IsOn(SyncSwitches.Music(id))).ConfigureAwait(false);

@@ -747,6 +747,20 @@ public sealed class DeviceLinkTests
     }
 
     [Test]
+    public async Task MusicAddedOnTheComputer_ComesToThePhone_WhileMusicPlays()
+    {
+        var phone = new Linked(Guest);
+        // On the phone this is also true while only the computer plays.
+        Guest.Playing.Play(1);
+        await Host.PutAsync(("Five", 5));
+
+        Assert.That(await phone.Link.VisitAsync(CancellationToken.None), Is.True);
+
+        Assert.That(Guest.Track("Five"), Is.Positive);
+        Assert.That(Guest.Playing.IsPlaying, Is.True);
+    }
+
+    [Test]
     public async Task ACorrectionOfBoth_KeepsTheLaterName()
     {
         async Task RenameAsync(SyncSide side, string next)

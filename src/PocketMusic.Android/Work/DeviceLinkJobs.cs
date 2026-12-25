@@ -7,15 +7,15 @@ using PocketMusic.Core.Sync;
 namespace PocketMusic.Android.Work;
 
 /// <summary>
-/// Visits the paired computer while the app is closed: once after the owner has left it, and a few times a day, so that music added on the
-/// computer is here in the morning. Without a paired computer nothing is scheduled.
+/// Visits the paired computer while the app is closed: once after the owner has left it, and every hour, so that music added on the
+/// computer comes by itself. Without a paired computer nothing is scheduled.
 /// </summary>
 internal static class DeviceLinkJobs
 {
     internal const int OnceJobId = 7053;
     internal const int PeriodicJobId = 7054;
 
-    private static readonly TimeSpan Period = TimeSpan.FromHours(4);
+    private static readonly TimeSpan Period = TimeSpan.FromHours(1);
 
     // The app itself makes the visit right after it is left; the job is for what the system cut short.
     private static readonly TimeSpan Delay = TimeSpan.FromSeconds(45);
@@ -54,7 +54,8 @@ internal static class DeviceLinkJobs
             Schedule(scheduler, builder, services);
         }
 
-        if (scheduler.GetPendingJob(PeriodicJobId) is null)
+        // A job of an earlier version may still have another period.
+        if (scheduler.GetPendingJob(PeriodicJobId) is not { } pending || pending.IntervalMillis != (long)Period.TotalMilliseconds)
         {
             using var builder = new JobInfo.Builder(PeriodicJobId, component);
             builder.SetRequiredNetworkType(NetworkType.Unmetered);
