@@ -116,13 +116,13 @@ public sealed partial class PlaybackCoordinator
     /// The station.
     /// </param>
     /// <param name="favorites">
-    /// The favourite stations.
+    /// The favourite stations; the known ones when <see langword="null"/>.
     /// </param>
-    public void RestoreRadio(RadioStation station, IReadOnlyList<RadioStation> favorites)
+    public void RestoreRadio(RadioStation station, IReadOnlyList<RadioStation>? favorites = null)
     {
         if (_player is not IRadioPlayer)
             return;
-        _radioFavorites = favorites;
+        _radioFavorites = favorites ?? _radioFavorites;
         _player.Pause();
         if (!_window.Items.IsEmpty)
             Install(PlaybackWindow.Empty, 0, reset: true);
