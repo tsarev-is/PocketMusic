@@ -32,4 +32,35 @@ public sealed class SharedStartTests
         Assert.That(Directory.Exists(kept), Is.False);
         Assert.That(library.Log.Entries.Count(entry => entry.Message.Contains("the enrichment", StringComparison.Ordinal)), Is.EqualTo(1));
     }
+
+    [Test]
+    public async Task TheLibraryOpens_WithoutWaitingForTheDownloads_WhateverElseFails()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        var order = new List<string>();
+        var never = new TaskCompletionSource();
+        await AppStart.OpenLibraryAsync(new StartSteps(library.Log.For<StartSteps>()), services, () => order.Add("the watcher"), () => null, () =>
+        {
+            order.Add("the downloads");
+            return never.Task;
+        }).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.That(order, Is.EqualTo(new[] { "the watcher", "the downloads" }));
+        Assert.That(library.Log.Entries.Count(entry => entry.Message.EndsWith("failed: the library.", StringComparison.Ordinal)), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task NothingBegins_OnceTheAppIsBeingClosed()
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        var began = false;
+        var opening = AppStart.OpenLibraryAsync(new StartSteps(library.Log.For<StartSteps>(), new CancellationToken(true)), services, () => began = true, () => null,
+            () => Task.CompletedTask);
+
+        Assert.That(async () => await opening, Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(began, Is.False);
+        Assert.That(library.Log.Entries.Where(entry => entry.Message.Contains("step of the start", StringComparison.Ordinal)), Is.Empty);
+    }
 }

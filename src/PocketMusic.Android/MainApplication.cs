@@ -22,9 +22,7 @@ using PocketMusic.Core.DataSafety.Inbox;
 using PocketMusic.Core.DataSafety.Migrations;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.DataSafety.Reconciliation;
-using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
-using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Scanning;
@@ -35,14 +33,12 @@ using PocketMusic.ViewModels;
 using PocketMusic.Views;
 using PocketMusic.Android.DesignSystem;
 using PocketMusic.DesignSystem;
-using PocketMusic.DesignSystem.Controls;
 using Android.Views;
 using AndroidX.Core.View;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Android.Shell;
-using PocketMusic.Core.Lyrics;
 using PocketMusic.Home;
 using PocketMusic.Player;
 using PocketMusic.Shell;
@@ -50,6 +46,7 @@ using PocketMusic.Android.Diagnostics;
 using PocketMusic.Core.Diagnostics;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Settings;
+using PocketMusic.Core.Updates;
 using PocketMusic.Settings;
 using PocketMusic.Composition;
 
@@ -122,22 +119,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             // as interrupted in the library even while analysis waits for the charger.
             _ = Services.GetRequiredService<PocketMusic.Core.Analysis.DecodeRecovery>().EnsureAsync();
         });
-        var settings = Services.GetRequiredService<ISettingsStore>();
-        try
-        {
-            if (!Services.GetRequiredService<IStorageAccess>().AwaitingUpgradeGrant)
-                Services.GetRequiredService<RestoreSwitcher>().RecoverAtStartup();
-            settings.Reload();
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            Services.GetRequiredService<ILogger<MainApplication>>().LogWarning(exception, "Settings could not be loaded at startup.");
-        }
-        Services.GetRequiredService<PlaybackSettingsBridge>();
-        // A radio goes on also when the system started the process for its notification and no screen is open.
-        Services.GetRequiredService<PocketMusic.Core.Recommendations.Endless.EndlessQueue>().Start();
-        AppStart.RegisterPages(Services);
-        HeadingMarker.Install();
+        AppStart.LoadSettings(Services, Services.GetRequiredService<ILogger<MainApplication>>());
+        AppStart.PrepareInterface(Services);
         base.OnCreate();
         App.ReleaseInterfaceUpdates();
         _ = Task.Run(async () =>
@@ -248,28 +231,19 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<CarModeController>();
         services.AddSingleton<CarModeViewModel>();
         services.AddSingleton<MediaControllerPlaybackService>();
-        // Everything the app plays goes to the device that was chosen: this one, or a paired computer.
-        services.AddSingleton(sp =>
+        services.AddPlayer<MediaControllerPlaybackService>(_ =>
         {
             var handler = new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!);
-            return new PocketMusic.Core.Sync.RemotePlayback(sp.GetRequiredService<MediaControllerPlaybackService>(),
-                () => ActivatorUtilities.CreateInstance<PocketMusic.Core.Sync.RemoteParts>(sp), sp.GetRequiredService<PlaybackChoices>(), action =>
-                {
-                    if (global::Android.OS.Looper.MainLooper!.IsCurrentThread)
-                        action();
-                    else
-                        handler.Post(action);
-                }, sp.GetRequiredService<ILogger<PocketMusic.Core.Sync.RemotePlayback>>());
+            return action =>
+            {
+                if (global::Android.OS.Looper.MainLooper!.IsCurrentThread)
+                    action();
+                else
+                    handler.Post(action);
+            };
         });
         services.AddSingleton<ComputerRouting>();
-        // The other way round: a paired computer controls the player of this phone.
-        services.AddSingleton<PocketMusic.Core.Playback.IControlledPlayer>(sp => sp.GetRequiredService<MediaControllerPlaybackService>());
-        services.AddSingleton<PocketMusic.Core.Sync.RemoteHost>();
         services.AddSingleton<PocketMusic.Core.Sync.RemoteOffers>();
-        services.AddSingleton<PocketMusic.Core.Sync.RemoteFollow>();
-        services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
-        services.AddSingleton<PocketMusic.Core.Playback.IQueueTransfer>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
-        services.AddSingleton<PocketMusic.Core.DataSafety.Restore.IPlaybackReset>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
         services.AddSingleton<AndroidPublishFileSystem>();
         services.AddSingleton<IPublishFileSystem>(sp => sp.GetRequiredService<AndroidPublishFileSystem>());
 #if DEBUG
@@ -286,6 +260,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton(new PocketMusic.Library.LibraryScrollProbe(() =>
             global::Android.Util.Log.IsLoggable("PMScroll", global::Android.Util.LogPriority.Debug)));
         services.AddSingleton<PocketMusic.Library.IImagePicker, AndroidCoverPicker>();
+        // The clock of the player goes on while the phone sleeps.
         services.AddSingleton(sp => new ListeningJournal(
             sp.GetRequiredService<PlayEventRepository>(),
             AndroidElapsedClock.Instance,
@@ -294,13 +269,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<IPowerStatus, AndroidPowerStatus>();
         services.AddSingleton<PowerJobs>();
         services.AddSingleton<PocketMusic.Core.Background.IBackgroundRunner, OwnerJobs>();
-        services.AddSingleton(sp => new NetworkStock(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<PocketMusic.Core.Recommendations.RecommendationService>(),
-            sp.GetRequiredService<NetworkStreamResolver>(), sp.GetRequiredService<INetworkTrackCache>(), sp.GetRequiredService<INetworkStockFiller>(), sp.GetRequiredService<INetworkTrackAccess>(),
-            sp.GetRequiredService<NetworkTrackStore>(), sp.GetRequiredService<NetworkTrackKeeper>(), sp.GetRequiredService<BackgroundCalm>(), sp.GetRequiredService<ISettingsStore>(),
-            sp.GetRequiredService<IAppSettings>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkStock>>(),
-            token => sp.GetRequiredService<NetworkPoolJob>().RunAsync(token),
-            // Receiving bytes is light work: the system says when the phone is really hot, its forecast is too careful for that.
-            () => (context.GetSystemService(Context.PowerService) as global::Android.OS.PowerManager)?.CurrentThermalStatus >= global::Android.OS.ThermalStatus.Moderate));
+        // Receiving bytes is light work: the system says when the phone is really hot, its forecast is too careful for that.
+        services.AddNetworkStock(() => (context.GetSystemService(Context.PowerService) as global::Android.OS.PowerManager)?.CurrentThermalStatus
+            >= global::Android.OS.ThermalStatus.Moderate);
         services.AddSingleton(sp => new Playback.NetworkTrackCache(context, sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<Playback.NetworkTrackCache>>(), () => sp.GetRequiredService<Playback.NetworkTrackStreams>()));
         services.AddSingleton<INetworkTrackCache>(sp => sp.GetRequiredService<Playback.NetworkTrackCache>());
@@ -318,12 +289,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<ISystemGestureInsets>(sp => sp.GetRequiredService<AndroidSystemGestureInsets>());
         services.AddSingleton<PocketMusic.Android.Search.AndroidSpeechInput>();
         services.AddSingleton<ISpeechInput>(sp => sp.GetRequiredService<PocketMusic.Android.Search.AndroidSpeechInput>());
-        services.AddSingleton(sp => new SettingsCache(folders.Cache, sp.GetRequiredService<ThumbnailCache>(),
-            () =>
-            {
-                ((AndroidArtworkPalette)sp.GetRequiredService<IArtworkPalette>()).Clear();
-                sp.GetRequiredService<BackgroundCache>().Clear();
-            }, sp.GetRequiredService<ILogger<SettingsCache>>(), sp.GetRequiredService<INetworkTrackCache>()));
+        services.AddSettingsCache(folders, sp => ((AndroidArtworkPalette)sp.GetRequiredService<IArtworkPalette>()).Clear());
         services.AddSingleton(_ => AndroidSettingsDiagnostics.ReadVersion(context));
         services.AddSingleton(sp => new PocketMusic.Core.Networking.ConnectionRouteLog(
             sp.GetRequiredService<ILogger<PocketMusic.Core.Networking.ConnectionRouteLog>>(),
@@ -331,7 +297,9 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<AndroidSettingsDiagnostics>();
         services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<AndroidSettingsDiagnostics>());
         services.AddSingleton<PocketMusic.Settings.IAppLanguage, Shell.AndroidAppLanguage>();
-        services.AddAppUpdates(context);
+        services.AddAppUpdater(folders, AppUpdateSource.Phone);
+        services.AddSingleton<PocketMusic.Settings.IAppInstaller, AndroidAppInstaller>();
+        services.AddSingleton<AppUpdateNotifications>();
         services.AddTransient<EqualizerViewModel>();
         services.AddSingleton<Com.Pocketmusic.Playback.PlaybackSources.IPreviewFactory, PocketMusic.Android.Sources.Bandcamp.BandcampPreviewFactory>();
         services.AddSingleton<PocketMusic.Android.Downloads.AndroidMediaVerifier>();
@@ -349,11 +317,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         services.AddSingleton<PocketMusic.Core.Acquisition.IMaintenanceScheduler>(sp => sp.GetRequiredService<MaintenanceBatchScheduler>());
         services.AddSingleton<PocketMusic.Android.Downloads.DownloadNotifications>();
         services.AddSingleton<Work.FollowNotifications>();
-        services.AddSingleton<PocketMusic.Core.Playback.IPreviewPlayback>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
-        services.AddSingleton<PocketMusic.Core.Playback.IRadioPlayback>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
         services.AddSingleton<PodcastJobs>();
-        services.AddSingleton<EpisodeStream>();
-        services.AddSingleton<IPodcastPlayback>(sp => sp.GetRequiredService<PocketMusic.Core.Sync.RemotePlayback>());
         services.AddSingleton<ITrafficMeter, AndroidTrafficMeter>();
         services.AddSingleton<PocketMusic.Core.Upgrades.IUpgradeConditions, AndroidUpgradeConditions>();
         services.AddSingleton<UpgradeJobs>();
@@ -375,54 +339,16 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     private static async Task StartLibraryAsync(IServiceProvider services)
     {
         var logger = services.GetRequiredService<ILogger<MainApplication>>();
-
-        // Every step has its own try: one that fails does not hold the others.
-        await AppStart.RunStepAsync(logger, "clearing the previous export copies", () =>
-        {
-            services.GetRequiredService<PocketMusic.Core.Sources.Imports.HistoryExportCache>().ClearPreviousCopies();
-            return Task.CompletedTask;
-        }).ConfigureAwait(false);
-
-        // The watcher follows the collection status: it starts once the folders exist, after any grant or retry.
-        await AppStart.RunStepAsync(logger, "the collection watcher", () =>
-        {
-            services.GetRequiredService<CollectionWatcher>();
-            return Task.CompletedTask;
-        }).ConfigureAwait(false);
-
-        // The recovery of the import does not wait for the scan (which can take minutes): it waits only for the database. What
-        // another process left is told apart from the files this one is receiving, so files shared during the start are safe.
-        // Not awaited: without a database (a failed migration) it never ends, and the start must go on to its own screens.
-        _ = AppStart.RecoverImportAsync(services, logger);
-
-        // The journal recovery and the ♥ sets wait for the migrations in the same way, not for the scan or the backups.
-        _ = AppStart.RecoverJournalAsync(services, logger);
-
-        // Downloads: what a stopped process left is reconciled once the database is migrated, then the queue runs again.
-        _ = StartDownloadsAsync(services, logger);
-
-        // The search index is built in the background once the database is migrated.
-        _ = AppStart.EnsureSearchIndexAsync(services, logger);
-
-        // The names the app gave to mixes, recaps and the unknown artist follow the interface language.
-        _ = AppStart.RefreshLocalizedNamesAsync(services, () => Shell.AndroidLanguage.Applied, logger);
+        var steps = new StartSteps(logger);
 
         // The widget is drawn anew: a force stop has cancelled its buttons.
         _ = RedrawWidgetAsync(services, logger);
-        await AppStart.RunStepAsync(logger, "the library", () => services.GetRequiredService<LibraryStartup>().StartAsync()).ConfigureAwait(false);
 
-        // Not awaited for the same reason as the import: it waits for the database.
-        _ = AppStart.RunStepAsync(logger, "the recovery of transfers",
-            () => services.GetRequiredService<PocketMusic.Core.Sources.Imports.AccountTransferService>().RecoverAsync());
-
-        // Lyrics are read from the tags in the background, at a low priority, and again on every library change.
-        _ = AppStart.RunStepAsync(logger, "the lyrics", () => services.GetRequiredService<LyricsIndexer>().RunAsync());
-        await AppStart.RunStepAsync(logger, "the nightly backup", () =>
-        {
-            BackupScheduler.EnsureScheduled(services.GetRequiredService<Context>());
-            return Task.CompletedTask;
-        }).ConfigureAwait(false);
-        await AppStart.RunStepAsync(logger, "the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
+        // The watcher follows the collection status: it starts once the folders exist, after any grant or retry.
+        await AppStart.OpenLibraryAsync(steps, services, () => services.GetRequiredService<CollectionWatcher>(), () => Shell.AndroidLanguage.Applied,
+            () => StartDownloadsAsync(services, steps)).ConfigureAwait(false);
+        await steps.RunAsync("the nightly backup", () => BackupScheduler.EnsureScheduled(services.GetRequiredService<Context>())).ConfigureAwait(false);
+        await steps.RunAsync("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -464,22 +390,11 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         }
     }
 
-    private static async Task StartDownloadsAsync(IServiceProvider services, ILogger logger)
+    private static async Task StartDownloadsAsync(IServiceProvider services, StartSteps steps)
     {
         // Without the database nothing below can work.
-        try
-        {
-            await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "The downloads could not be reconciled at start.");
-            return;
-        }
-
+        await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
         var context = services.GetRequiredService<Context>();
-
-        var steps = new StartSteps(logger);
         await steps.RunAsync("the results of AcoustID for the downloads", () =>
             services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().ResultsChanged +=
                 services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().VerificationChanged).ConfigureAwait(false);
@@ -498,35 +413,18 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             analysisJobs.Start();
         }).ConfigureAwait(false);
 
-        // A ♥ on a track outside the collection downloads it, and the limit of the cache follows its setting, from the start of the app.
-        await steps.RunAsync("the keeper of network tracks", () => services.GetRequiredService<NetworkTrackKeeper>()).ConfigureAwait(false);
-        await steps.RunAsync("the limit of the network cache", () => services.GetRequiredService<NetworkCacheLimit>()).ConfigureAwait(false);
-        // One that fails is made again by the next look at the downloads.
-        await steps.RunAsync("the check of the downloads", () => services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>().ReconcileAtStartAsync())
-            .ConfigureAwait(false);
-        await steps.RunAsync("the account of Soulseek", () => services.GetRequiredService<SoulseekSession>().Ready).ConfigureAwait(false);
+        await AppStart.CheckDownloadsAsync(steps, services).ConfigureAwait(false);
         await steps.RunAsync("the recommendations", () => RecommendationScheduler.Start(context, services)).ConfigureAwait(false);
         await steps.RunAsync("the mixes", () => EditionScheduler.Start(context, services)).ConfigureAwait(false);
         await steps.RunAsync("the recaps", () => RecapScheduler.EnsureScheduled(context, services)).ConfigureAwait(false);
-        await steps.RunAsync("the paired computer", () =>
-        {
-            DeviceLinkJobs.Schedule(context, services, once: false);
-            _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.DeviceLink>().RunAsync(isComputer: false, CancellationToken.None));
-            services.GetRequiredService<PocketMusic.Core.Sync.RemoteHost>().Start();
-            _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.RemoteFollow>().RunAsync(CancellationToken.None));
-            _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.RemoteOffers>().RunAsync(CancellationToken.None));
-        }).ConfigureAwait(false);
+        await steps.RunAsync("the paired computer", () => DeviceLinkJobs.Schedule(context, services, once: false)).ConfigureAwait(false);
+        await AppStart.MeetDevicesAsync(steps, services, isComputer: false).ConfigureAwait(false);
+        steps.Beside("the offers of music to the computer", () => Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.RemoteOffers>().RunAsync(steps.Token)));
         await steps.RunAsync("the stock of network tracks", () => NetworkStockScheduler.Start(context, services)).ConfigureAwait(false);
         await steps.RunAsync("the checks of the subscriptions", () => StartFollowChecks(services)).ConfigureAwait(false);
         await steps.RunAsync("the jobs that follow the power", () => services.GetRequiredService<PowerJobs>().Start()).ConfigureAwait(false);
 
-        // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.
-        void Recheck(object? sender, EventArgs e) => _ = RecheckDownloadsAsync(services);
-        await steps.RunAsync("the return of the network", () => services.GetRequiredService<INetworkStatus>().Changed += Recheck).ConfigureAwait(false);
-        await steps.RunAsync("the return of the storage", () => services.GetRequiredService<IStorageAccess>().Changed += Recheck).ConfigureAwait(false);
-        await RecheckDownloadsAsync(services).ConfigureAwait(false);
-        await steps.RunAsync("the wishes the collection has", () => services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistOwnership>().Start())
-            .ConfigureAwait(false);
+        await AppStart.FollowDownloadsAsync(steps, services).ConfigureAwait(false);
         await steps.RunAsync("the end of the scan", () => services.GetRequiredService<Reconciler>().Completion).ConfigureAwait(false);
         await steps.RunAsync("the answers of AcoustID", () => services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().Identified +=
             services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().FingerprintIdentified).ConfigureAwait(false);

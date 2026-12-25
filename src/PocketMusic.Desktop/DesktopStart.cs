@@ -3,13 +3,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Composition;
 using PocketMusic.Core.Acquisition;
-using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Reconciliation;
-using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Indexing;
-using PocketMusic.Core.Lyrics;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
@@ -18,7 +15,6 @@ using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Recommendations.Editions;
 using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Recaps;
-using PocketMusic.Core.Settings;
 using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.Desktop.Platform;
@@ -27,7 +23,6 @@ using PocketMusic.Core.Updates;
 using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem;
 using PocketMusic.Resources;
-using PocketMusic.Shell;
 
 namespace PocketMusic.Desktop;
 
@@ -57,22 +52,9 @@ internal static class DesktopStart
     /// </param>
     public static void Prepare(IServiceProvider services, ILogger logger)
     {
-        var settings = services.GetRequiredService<ISettingsStore>();
-        try
-        {
-            services.GetRequiredService<RestoreSwitcher>().RecoverAtStartup();
-            settings.Reload();
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            logger.LogWarning(exception, "Settings could not be loaded at startup.");
-        }
-
+        AppStart.LoadSettings(services, logger);
         services.GetRequiredService<PlayerInUse>().Attach(services.GetRequiredService<DesktopPlaybackService>());
-        services.GetRequiredService<PlaybackSettingsBridge>();
-        services.GetRequiredService<EndlessQueue>().Start();
-        AppStart.RegisterPages(services);
-        HeadingMarker.Install();
+        AppStart.PrepareInterface(services);
     }
 
     /// <summary>
@@ -92,34 +74,17 @@ internal static class DesktopStart
     /// </returns>
     public static async Task RunAsync(IServiceProvider services, Func<string?> language, StartSteps steps)
     {
-        var (logger, token) = (steps.Logger, steps.Token);
-        await steps.RunAsync("clearing the previous export copies", () => services.GetRequiredService<HistoryExportCache>().ClearPreviousCopies()).ConfigureAwait(false);
-        await steps.RunAsync("the folder watcher", () => services.GetRequiredService<FolderWatcher>()).ConfigureAwait(false);
-        steps.Beside("the recovery of the import", () => AppStart.RecoverImportAsync(services, logger));
-        steps.Beside("the recovery of the journal", () => AppStart.RecoverJournalAsync(services, logger));
         if (HostFeatures.Current.PlaysNetworkTracks)
-        {
-            // A ♥ on a track outside the collection downloads it, and the limit of the cache follows its setting.
-            await steps.RunAsync("the keeper of network tracks", () => services.GetRequiredService<NetworkTrackKeeper>()).ConfigureAwait(false);
-            await steps.RunAsync("the limit of the network cache", () => services.GetRequiredService<NetworkCacheLimit>()).ConfigureAwait(false);
             steps.Beside("the stock of network tracks", () => StockAsync(services, steps));
-        }
-
-        steps.Beside("the downloads", () => StartDownloadsAsync(services, steps));
-        steps.Beside("the search index", () => AppStart.EnsureSearchIndexAsync(services, logger));
-        steps.Beside("the names in the language of the interface", () => AppStart.RefreshLocalizedNamesAsync(services, language, logger));
-        await steps.RunAsync("the saved sign-ins", () => TellOfSecrets(services)).ConfigureAwait(false);
-        await steps.RunAsync("the library", () => services.GetRequiredService<LibraryStartup>().StartAsync(token)).ConfigureAwait(false);
-        steps.Beside("the recovery of transfers", () => services.GetRequiredService<AccountTransferService>().RecoverAsync(token));
-        steps.Beside("the lyrics", () => services.GetRequiredService<LyricsIndexer>().RunAsync());
-        await steps.RunAsync("the remote control of the phones", () => services.GetRequiredService<Core.Sync.RemoteHost>().Start()).ConfigureAwait(false);
-        steps.Beside("the music of the paired phones", () => services.GetRequiredService<Core.Sync.RemoteFollow>().RunAsync(token));
-        steps.Beside("the paired phones", () => services.GetRequiredService<Core.Sync.DeviceLink>().RunAsync(isComputer: true, token));
+        steps.Beside("the saved sign-ins", () => Task.Run(() => TellOfSecrets(services)));
+        await AppStart.OpenLibraryAsync(steps, services, () => services.GetRequiredService<FolderWatcher>(), language, () => StartDownloadsAsync(services, steps))
+            .ConfigureAwait(false);
+        await AppStart.MeetDevicesAsync(steps, services, isComputer: true).ConfigureAwait(false);
         steps.Beside("the mixes", () => MixesAsync(services, steps));
         steps.Beside("the order in the collection", () => MaintainAsync(services, steps));
         if (services.GetService<AppUpdater>() is { } updater)
             steps.Beside("the updates of the app", () => UpdatesAsync(updater, steps));
-        await steps.RunAsync("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
+        await steps.RunAsync("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, steps.Logger)).ConfigureAwait(false);
     }
 
     // The app goes on without them, and they come back by themselves: the owner only must not take it for a lost sign-in.
@@ -143,15 +108,8 @@ internal static class DesktopStart
     private static async Task StartDownloadsAsync(IServiceProvider services, StartSteps steps)
     {
         await services.GetRequiredService<LibraryDbWriter>().Ready.WaitAsync(steps.Token).ConfigureAwait(false);
-        await steps.RunAsync("the check of the downloads", () => services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync()).ConfigureAwait(false);
-        await steps.RunAsync("the account of Soulseek", () => services.GetRequiredService<SoulseekSession>().Ready.WaitAsync(steps.Token)).ConfigureAwait(false);
-        services.GetRequiredService<INetworkStatus>().Changed += (_, _) => Recheck();
-        services.GetRequiredService<IStorageAccess>().Changed += (_, _) => Recheck();
-        await steps.RunAsync("the waiting downloads", RecheckAsync).ConfigureAwait(false);
-        await steps.RunAsync("the wishes the collection has", () => services.GetRequiredService<WishlistOwnership>().Start()).ConfigureAwait(false);
-
-        void Recheck() => steps.Beside("the waiting downloads", RecheckAsync);
-        Task RecheckAsync() => services.GetRequiredService<DownloadCoordinator>().RecheckAsync();
+        await AppStart.CheckDownloadsAsync(steps, services).ConfigureAwait(false);
+        await AppStart.FollowDownloadsAsync(steps, services).ConfigureAwait(false);
     }
 
     // The order in the collection. What an earlier run left half done is settled first.
@@ -168,35 +126,16 @@ internal static class DesktopStart
     private static async Task StockAsync(IServiceProvider services, StartSteps steps)
     {
         var calm = services.GetRequiredService<BackgroundCalm>();
+        var external = services.GetRequiredService<ExternalServices>();
         for (var wait = FirstStock; ; )
         {
             await Task.Delay(wait, steps.Token).ConfigureAwait(false);
             wait = LookForCalm;
-            if (!MayLookForNew(services) || !calm.IsCalm || services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
+            if (!StockConsent.IsGiven(external) || !calm.IsCalm || services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
                 continue;
-            await steps.RunAsync("the stock of network tracks", async () => wait = await FillStockAsync(services, steps.Token).ConfigureAwait(false)).ConfigureAwait(false);
-        }
-    }
-
-    // One choice for the search and for the receiving: «Кандидаты "Открытий"».
-    private static bool MayLookForNew(IServiceProvider services) =>
-        services.GetRequiredService<ExternalServices>().IsOperationEnabled(OutboundOperation.DiscoveryCandidates);
-
-    // One run of the stock, which ends as soon as the owner switches the search off. Gives how long to wait after it.
-    private static async Task<TimeSpan> FillStockAsync(IServiceProvider services, CancellationToken token)
-    {
-        var external = services.GetRequiredService<ExternalServices>();
-        EventHandler? toggled = null;
-        try
-        {
             // It takes no turn at the network: nothing counts the traffic here, and the order in the collection would wait for a whole portion of tracks.
-            using var allowed = new ConditionWatch(() => MayLookForNew(services), look => external.OperationToggled += toggled = (_, _) => look(),
-                _ => external.OperationToggled -= toggled, token);
-            return (await services.GetRequiredService<NetworkStock>().RunAsync(allowed.Token).ConfigureAwait(false)).Wait;
-        }
-        catch (OperationCanceledException)
-        {
-            return LookForCalm;
+            await steps.RunAsync("the stock of network tracks", async () => wait = await StockConsent.RunAsync(external,
+                stop => services.GetRequiredService<NetworkStock>().RunAsync(stop), steps.Token).ConfigureAwait(false) ?? LookForCalm).ConfigureAwait(false);
         }
     }
 

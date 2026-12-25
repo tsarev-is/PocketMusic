@@ -7,11 +7,9 @@ using PocketMusic.Core.Analysis;
 using PocketMusic.Core.Analysis.Sound;
 using PocketMusic.Core.DataSafety.Crypto;
 using PocketMusic.Core.DataSafety.Publishing;
-using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Diagnostics;
 using PocketMusic.Core.Extractor;
 using PocketMusic.Core.Library;
-using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
 using PocketMusic.Core.Library.Import;
@@ -22,14 +20,11 @@ using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Networking;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Playback;
-using PocketMusic.Core.Playback.Journal;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Settings;
-using PocketMusic.Core.Updates;
 using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem;
-using PocketMusic.DesignSystem.Controls;
 using PocketMusic.Desktop.Extractor;
 using PocketMusic.Desktop.Platform;
 using PocketMusic.Desktop.Playback;
@@ -92,7 +87,12 @@ internal static class DesktopServices
         var package = DesktopPackage.Find();
         services.AddSingleton<WindowBehavior>(sp => new(settings, sp.GetRequiredService<ILogger<WindowBehavior>>(), program: package?.Path));
         if (package is not null)
-            AddUpdates(services, folders, package);
+        {
+            services.AddAppUpdater(app, package.Source);
+            services.AddSingleton<Settings.IAppInstaller>(sp => new DesktopInstaller(package, () => sp.GetRequiredService<MainWindow>().Quit(),
+                sp.GetRequiredService<ILogger<DesktopInstaller>>()));
+        }
+
         services.AddSingleton<Settings.IWindowBehavior>(sp => sp.GetRequiredService<WindowBehavior>());
         services.AddSingleton<Func<Window?>>(sp => () => sp.GetRequiredService<MainWindow>().Begin(options.Hidden));
         services.AddSingleton<Mpris>();
@@ -159,11 +159,7 @@ internal static class DesktopServices
         AddPlayback(services, options);
 
         // The settings pages.
-        services.AddSingleton(sp => new SettingsCache(app.Cache, sp.GetRequiredService<ThumbnailCache>(), () =>
-        {
-            sp.GetRequiredService<SkiaArtworkPalette>().Clear();
-            sp.GetRequiredService<BackgroundCache>().Clear();
-        }, sp.GetRequiredService<ILogger<SettingsCache>>(), sp.GetRequiredService<INetworkTrackCache>()));
+        services.AddSettingsCache(app, sp => sp.GetRequiredService<SkiaArtworkPalette>().Clear());
         services.AddSingleton(new InstalledVersion(Version, 1));
         services.AddSingleton<DesktopDiagnostics>();
         services.AddSingleton<ISettingsDiagnostics>(sp => sp.GetRequiredService<DesktopDiagnostics>());
@@ -188,16 +184,6 @@ internal static class DesktopServices
             mayDownload: false));
         services.AddSingleton(new AcoustIdConfiguration(null));
         services.AddSingleton<IMediaVerifier, MpvVerifier>();
-    }
-
-    private static void AddUpdates(IServiceCollection services, DesktopFolders folders, DesktopPackage package)
-    {
-        services.AddSingleton(sp => new AppUpdater(sp.GetRequiredService<OutboundHttpClientFactory>().CreateClient(), Path.Combine(folders.Cache, "updates"), Version,
-            sp.GetRequiredService<INetworkStatus>(), sp.GetRequiredService<ExternalServices>(), sp.GetRequiredService<IAppSettings>(),
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<AppUpdater>>(), package.Source));
-        services.AddSingleton<Settings.IAppInstaller>(sp => new DesktopInstaller(package, () => sp.GetRequiredService<MainWindow>().Quit(),
-            sp.GetRequiredService<ILogger<DesktopInstaller>>()));
-        services.AddSingleton<Settings.AppUpdateViewModel>();
     }
 
     private static void AddNetwork(IServiceCollection services, AppFolders app, YtDlpProgram? extractor)
@@ -247,20 +233,13 @@ internal static class DesktopServices
                 sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkPlayback>>(), sp.GetRequiredService<NetworkStartTimeline>()));
         }
 
-        services.AddSingleton(sp => new NetworkStock(sp.GetRequiredService<LibraryDbWriter>(), sp.GetRequiredService<Core.Recommendations.RecommendationService>(),
-            sp.GetRequiredService<NetworkStreamResolver>(), sp.GetRequiredService<INetworkTrackCache>(), sp.GetRequiredService<INetworkStockFiller>(),
-            sp.GetRequiredService<INetworkTrackAccess>(), sp.GetRequiredService<NetworkTrackStore>(), sp.GetRequiredService<NetworkTrackKeeper>(),
-            sp.GetRequiredService<BackgroundCalm>(), sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<IAppSettings>(),
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NetworkStock>>(),
-            token => sp.GetRequiredService<NetworkPoolJob>().RunAsync(token)));
+        services.AddNetworkStock();
     }
 
     private static void AddPlayback(IServiceCollection services, DesktopOptions options)
     {
-        services.AddSingleton<EpisodeStream>();
         services.AddSingleton<IAppThread, InterfaceThread>();
         services.AddSingleton<AppStreams>();
-        services.AddSingleton<IStreamOpener>(sp => sp.GetRequiredService<AppStreams>());
         services.AddSingleton(sp =>
         {
             var clock = sp.GetRequiredService<TimeProvider>();
@@ -271,36 +250,23 @@ internal static class DesktopServices
             MpvDeck Deck() => new(new MpvCore(clock, options.AudioOutput, "Pocket Music", Find), thread.Post, clock);
             return new MpvPlayer(Deck(), Deck(), streams);
         });
-        services.AddSingleton(sp => new ListeningJournal(sp.GetRequiredService<PlayEventRepository>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<ListeningJournal>>(), sp.GetRequiredService<JournalTuning>()));
         services.AddSingleton<PlayerInUse>();
         services.AddSingleton<IPlayingTracks>(sp => sp.GetRequiredService<PlayerInUse>());
         services.AddSingleton<PlaybackSources>();
         services.AddSingleton<DesktopPlaybackService>();
-        // Everything the app plays goes to the device that was chosen: this one, or a paired phone.
-        services.AddSingleton(sp =>
+        services.AddPlayer<DesktopPlaybackService>(sp =>
         {
             var thread = sp.GetRequiredService<IAppThread>();
-            return new Core.Sync.RemotePlayback(sp.GetRequiredService<DesktopPlaybackService>(), () => ActivatorUtilities.CreateInstance<Core.Sync.RemoteParts>(sp),
-                sp.GetRequiredService<PlaybackChoices>(), action =>
-                {
-                    if (thread.IsCurrent)
-                        action();
-                    else
-                        thread.Post(action);
-                }, sp.GetRequiredService<ILogger<Core.Sync.RemotePlayback>>());
+            return action =>
+            {
+                if (thread.IsCurrent)
+                    action();
+                else
+                    thread.Post(action);
+            };
         });
         services.AddSingleton<ChosenPlayer>();
-        services.AddSingleton<IPlaybackService>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
-        services.AddSingleton<IControlledPlayer>(sp => sp.GetRequiredService<DesktopPlaybackService>());
-        services.AddSingleton<Core.Sync.RemoteHost>();
-        services.AddSingleton<Core.Sync.RemoteFollow>();
         services.AddSingleton<IPlayerVolume>(sp => sp.GetRequiredService<ChosenPlayer>());
-        services.AddSingleton<IQueueTransfer>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
-        services.AddSingleton<IPlaybackReset>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
-        services.AddSingleton<IPreviewPlayback>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
-        services.AddSingleton<IRadioPlayback>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
-        services.AddSingleton<IPodcastPlayback>(sp => sp.GetRequiredService<Core.Sync.RemotePlayback>());
     }
 
     private sealed class NoKeyring : IKeyPlace

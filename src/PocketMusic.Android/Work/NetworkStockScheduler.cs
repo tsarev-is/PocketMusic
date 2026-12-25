@@ -148,44 +148,11 @@ internal static class NetworkStockScheduler
         }
     }
 
-    // A run of the stock that ends as soon as the owner switches the search off.
-    private static async Task<TimeSpan> WatchedAsync(IServiceProvider services, Func<NetworkStock, CancellationToken, Task<StockRun>> run, CancellationToken token)
-    {
-        var external = services.GetRequiredService<ExternalServices>();
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        external.OperationToggled += Look;
-        try
-        {
-            return IsAllowed(services) ? (await run(services.GetRequiredService<NetworkStock>(), stop.Token).ConfigureAwait(false)).Wait : NetworkStock.Full;
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        {
-            return NetworkStock.Full;
-        }
-        finally
-        {
-            external.OperationToggled -= Look;
-        }
+    private static async Task<TimeSpan> WatchedAsync(IServiceProvider services, Func<NetworkStock, CancellationToken, Task<StockRun>> run, CancellationToken token) =>
+        await StockConsent.RunAsync(services.GetRequiredService<ExternalServices>(), stop => run(services.GetRequiredService<NetworkStock>(), stop), token)
+            .ConfigureAwait(false) ?? NetworkStock.Full;
 
-        void Look(object? sender, EventArgs args)
-        {
-            if (IsAllowed(services))
-                return;
-            try
-            {
-                // Away from the caller: it is the thread of the screen.
-                _ = stop.CancelAsync();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The work has ended at the same moment.
-            }
-        }
-    }
-
-    // One choice for the search and for the receiving: «Кандидаты "Открытий"».
-    private static bool IsAllowed(IServiceProvider services) =>
-        services.GetRequiredService<ExternalServices>().IsOperationEnabled(OutboundOperation.DiscoveryCandidates);
+    private static bool IsAllowed(IServiceProvider services) => StockConsent.IsGiven(services.GetRequiredService<ExternalServices>());
 
     private static void Arm(Context context, IServiceProvider services, int? ended, TimeSpan wait)
     {

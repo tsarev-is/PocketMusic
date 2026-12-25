@@ -231,6 +231,7 @@ public static class AppServices
 
         // Listening journal, Continue positions and Favorites.
         services.AddSingleton(JournalTuning.Default);
+        services.AddSingleton<ListeningJournal>();
         services.AddSingleton<PlayEventRepository>();
         services.AddSingleton<ListenStatsRepository>();
         services.AddSingleton<ResumePointRepository>();
@@ -286,6 +287,7 @@ public static class AppServices
         services.AddSingleton<BackgroundCalm>();
         services.AddSingleton<NetworkPoolJob>();
         services.AddSingleton<INetworkStreamSource>(sp => sp.GetRequiredService<PocketMusic.Core.Sources.YouTube.YouTubeStreamResolver>());
+        services.AddSingleton<EpisodeStream>();
         // The start of a track from the network, measured by stages for the log and the debug command.
         services.AddSingleton<NetworkStartTimeline>();
         services.AddSingleton(sp => new NetworkStreamResolver(sp.GetRequiredService<INetworkStreamSource>(), sp.GetRequiredService<NetworkTrackStore>(),

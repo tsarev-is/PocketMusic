@@ -4,30 +4,9 @@ using AndroidX.Core.Content;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Android.Work;
-using PocketMusic.Core.Metadata.Outbound;
-using PocketMusic.Core.Networking;
-using PocketMusic.Core.Platform;
-using PocketMusic.Core.Updates;
 using PocketMusic.Settings;
 
 namespace PocketMusic.Android.Updates;
-
-/// <summary>
-/// Registers the update of the app from its releases on GitHub.
-/// </summary>
-internal static class AppUpdateRegistration
-{
-    internal static void AddAppUpdates(this IServiceCollection services, Context context)
-    {
-        services.AddSingleton(provider => new AppUpdater(provider.GetRequiredService<OutboundHttpClientFactory>().CreateClient(),
-            Path.Combine(context.CacheDir!.AbsolutePath, "updates"), provider.GetRequiredService<InstalledVersion>().Name,
-            provider.GetRequiredService<INetworkStatus>(), provider.GetRequiredService<ExternalServices>(),
-            provider.GetRequiredService<IAppSettings>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<AppUpdater>>()));
-        services.AddSingleton<IAppInstaller, AndroidAppInstaller>();
-        services.AddSingleton<AppUpdateViewModel>();
-        services.AddSingleton<AppUpdateNotifications>();
-    }
-}
 
 /// <summary>
 /// Hands a package to the installer of the system. Android itself refuses a package signed with another key or of an older version.

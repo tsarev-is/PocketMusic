@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.DataSafety.Backup;
 using PocketMusic.Core.DataSafety.Crypto;
 using PocketMusic.Core.DataSafety.Inbox;
@@ -28,7 +29,9 @@ using PocketMusic.Core.Playback;
 using PocketMusic.Core.Podcasts;
 using PocketMusic.Core.Recommendations.Signals;
 using PocketMusic.Core.Settings;
+using PocketMusic.Core.Sources.Imports;
 using PocketMusic.Core.Sources.Soulseek;
+using PocketMusic.Core.Sync;
 using PocketMusic.DesignSystem.Controls;
 using PocketMusic.DesignSystem;
 using PocketMusic.Home;
@@ -41,17 +44,51 @@ using PocketMusic.Views;
 namespace PocketMusic.Composition;
 
 /// <summary>
-/// The steps of the start every head of the app shares.
+/// The phases of the start every head of the app shares: before the window, the library, the downloads, the enrichment. A head puts its own steps
+/// between them.
 /// </summary>
 public static class AppStart
 {
     /// <summary>
-    /// Registers the pages of every section of the app.
+    /// Brings back the settings, also those of a restore that was cut off.
     /// </summary>
     /// <param name="services">
     /// The services of the app.
     /// </param>
-    public static void RegisterPages(IServiceProvider services)
+    /// <param name="logger">
+    /// The log.
+    /// </param>
+    public static void LoadSettings(IServiceProvider services, ILogger logger)
+    {
+        var settings = services.GetRequiredService<ISettingsStore>();
+        try
+        {
+            if (!services.GetRequiredService<IStorageAccess>().AwaitingUpgradeGrant)
+                services.GetRequiredService<RestoreSwitcher>().RecoverAtStartup();
+            settings.Reload();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning(exception, "Settings could not be loaded at startup.");
+        }
+    }
+
+    /// <summary>
+    /// Makes ready what the first screen needs, once the settings and the player are there.
+    /// </summary>
+    /// <param name="services">
+    /// The services of the app.
+    /// </param>
+    public static void PrepareInterface(IServiceProvider services)
+    {
+        services.GetRequiredService<PlaybackSettingsBridge>();
+        // A radio goes on also when the system started the process for its notification and no screen is open.
+        services.GetRequiredService<PocketMusic.Core.Recommendations.Endless.EndlessQueue>().Start();
+        RegisterPages(services);
+        HeadingMarker.Install();
+    }
+
+    private static void RegisterPages(IServiceProvider services)
     {
         var pages = services.GetRequiredService<PageRegistry>();
         PocketMusic.Stats.StatisticsView.Register(pages,
@@ -73,30 +110,52 @@ public static class AppStart
     }
 
     /// <summary>
-    /// Runs one step of the start: one that fails does not hold the others.
+    /// Opens the library: migrations, reconciliation, the first-run step, the scan and the purge of the trash. What does not need the scan goes on beside it.
     /// </summary>
-    /// <param name="logger">
-    /// The log.
+    /// <param name="steps">
+    /// Runs the steps.
     /// </param>
-    /// <param name="step">
-    /// The step in the words of the log.
+    /// <param name="services">
+    /// The services of the app.
     /// </param>
-    /// <param name="run">
-    /// The step itself.
+    /// <param name="watcher">
+    /// Begins to watch the folders of the collection, which follows its status.
+    /// </param>
+    /// <param name="language">
+    /// Gives the language of the interface, or <c>null</c> for the default one.
+    /// </param>
+    /// <param name="downloads">
+    /// The downloads, which wait for the database by themselves.
     /// </param>
     /// <returns>
-    /// A task that completes with the step.
+    /// A task that completes after the first pass.
     /// </returns>
-    public static async Task RunStepAsync(ILogger logger, string step, Func<Task> run)
+    public static async Task OpenLibraryAsync(StartSteps steps, IServiceProvider services, Action watcher, Func<string?> language, Func<Task> downloads)
     {
-        try
+        await steps.RunAsync("clearing the previous export copies", () => services.GetRequiredService<HistoryExportCache>().ClearPreviousCopies()).ConfigureAwait(false);
+        await steps.RunAsync("the watcher of the collection", watcher).ConfigureAwait(false);
+
+        // These wait only for the database, not for the scan, which can take minutes. Nobody waits for them: without a database (a failed migration)
+        // they never end, and the start must go on to its own screens. What another process left of an import is told apart from the files this one
+        // is receiving, so files shared during the start are safe.
+        steps.Beside("the recovery of the import", async () =>
         {
-            await run().ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+            await services.GetRequiredService<ImportService>().ResumeAsync().ConfigureAwait(false);
+            await services.GetRequiredService<ImportProgressService>().RefreshAsync().ConfigureAwait(false);
+        });
+        steps.Beside("the recovery of the listening journal", async () =>
         {
-            logger.LogError(exception, $"A step of the start failed: {step}.");
-        }
+            await services.GetRequiredService<ListeningJournal>().RecoverAsync().ConfigureAwait(false);
+            await services.GetRequiredService<IFavoritesService>().EnsureLoadedAsync().ConfigureAwait(false);
+        });
+        steps.Beside("the downloads", downloads);
+        steps.Beside("the search index", () => EnsureSearchIndexAsync(steps, services));
+        steps.Beside("the names in the language of the interface", () => RefreshLocalizedNamesAsync(services, language, steps.Logger));
+        await steps.RunAsync("the library", () => services.GetRequiredService<LibraryStartup>().StartAsync(steps.Token)).ConfigureAwait(false);
+        steps.Beside("the recovery of transfers", () => services.GetRequiredService<AccountTransferService>().RecoverAsync(steps.Token));
+
+        // Lyrics are read from the tags at a low priority, and again on every library change.
+        steps.Beside("the lyrics", () => services.GetRequiredService<LyricsIndexer>().RunAsync());
     }
 
     /// <summary>
@@ -132,53 +191,20 @@ public static class AppStart
         }
     }
 
-    /// <summary>
-    /// Builds the search index once the database is migrated, and again after a restore.
-    /// </summary>
-    /// <param name="services">
-    /// The services of the app.
-    /// </param>
-    /// <param name="logger">
-    /// The log.
-    /// </param>
-    /// <returns>
-    /// A task that completes after the first check.
-    /// </returns>
-    public static async Task EnsureSearchIndexAsync(IServiceProvider services, ILogger logger)
+    private static async Task EnsureSearchIndexAsync(StartSteps steps, IServiceProvider services)
     {
-        try
-        {
-            await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
-            var index = services.GetRequiredService<PocketMusic.Core.Search.Index.SearchIndexMaintainer>();
+        await services.GetRequiredService<LibraryDbWriter>().Ready.WaitAsync(steps.Token).ConfigureAwait(false);
+        var index = services.GetRequiredService<PocketMusic.Core.Search.Index.SearchIndexMaintainer>();
 
-            // After a restore the database is another file: its index is built again once the collection is ready. This is followed before
-            // the first check, which may fail or take long.
-            var status = services.GetRequiredService<ICollectionStatus>();
-            status.StatusChanged += (_, _) =>
-            {
-                if (status.Status == CollectionStatus.Ready)
-                {
-                    _ = CheckAsync();
-                }
-            };
-            await CheckAsync().ConfigureAwait(false);
-
-            async Task CheckAsync()
-            {
-                try
-                {
-                    await index.EnsureAsync().ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OutOfMemoryException)
-                {
-                    logger.LogError(exception, "The search index could not be built.");
-                }
-            }
-        }
-        catch (Exception exception)
+        // After a restore the database is another file: its index is built again once the collection is ready. This is followed before the first
+        // check, which may fail or take long.
+        var status = services.GetRequiredService<ICollectionStatus>();
+        status.StatusChanged += (_, _) =>
         {
-            logger.LogError(exception, "The search index could not be built.");
-        }
+            if (status.Status == CollectionStatus.Ready)
+                steps.Beside("the search index", () => index.EnsureAsync());
+        };
+        await index.EnsureAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -202,53 +228,75 @@ public static class AppStart
     }
 
     /// <summary>
-    /// Goes on with the import a stopped process left.
+    /// Reconciles the downloads a stopped process left, once the database is ready.
     /// </summary>
+    /// <param name="steps">
+    /// Runs the steps.
+    /// </param>
     /// <param name="services">
     /// The services of the app.
     /// </param>
-    /// <param name="logger">
-    /// The log.
-    /// </param>
     /// <returns>
-    /// A task that completes with the recovery.
+    /// A task that completes when the queue agrees with the files.
     /// </returns>
-    public static async Task RecoverImportAsync(IServiceProvider services, ILogger logger)
+    public static async Task CheckDownloadsAsync(StartSteps steps, IServiceProvider services)
     {
-        try
+        if (HostFeatures.Current.PlaysNetworkTracks)
         {
-            await services.GetRequiredService<ImportService>().ResumeAsync().ConfigureAwait(false);
-            await services.GetRequiredService<ImportProgressService>().RefreshAsync().ConfigureAwait(false);
+            // A ♥ on a track outside the collection downloads it, and the limit of the cache follows its setting, from the start of the app.
+            await steps.RunAsync("the keeper of network tracks", () => services.GetRequiredService<NetworkTrackKeeper>()).ConfigureAwait(false);
+            await steps.RunAsync("the limit of the network cache", () => services.GetRequiredService<NetworkCacheLimit>()).ConfigureAwait(false);
         }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "The import could not be recovered.");
-        }
+
+        // One that fails is made again by the next look at the downloads.
+        await steps.RunAsync("the check of the downloads", () => services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync()).ConfigureAwait(false);
+        await steps.RunAsync("the account of Soulseek", () => services.GetRequiredService<SoulseekSession>().Ready.WaitAsync(steps.Token)).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Settles the listening journal a stopped process left and loads the favourites.
+    /// Lets the queue run: a returned network, a granted access or a freed volume lets waiting downloads go on without a touch.
     /// </summary>
+    /// <param name="steps">
+    /// Runs the steps.
+    /// </param>
     /// <param name="services">
     /// The services of the app.
     /// </param>
-    /// <param name="logger">
-    /// The log.
+    /// <returns>
+    /// A task that completes after the first look at the waiting downloads.
+    /// </returns>
+    public static async Task FollowDownloadsAsync(StartSteps steps, IServiceProvider services)
+    {
+        const string Waiting = "the waiting downloads";
+        void Recheck(object? sender, EventArgs e) => steps.Beside(Waiting, RecheckAsync);
+        Task RecheckAsync() => services.GetRequiredService<DownloadCoordinator>().RecheckAsync();
+
+        await steps.RunAsync("the return of the network", () => services.GetRequiredService<INetworkStatus>().Changed += Recheck).ConfigureAwait(false);
+        await steps.RunAsync("the return of the storage", () => services.GetRequiredService<IStorageAccess>().Changed += Recheck).ConfigureAwait(false);
+        await steps.RunAsync(Waiting, RecheckAsync).ConfigureAwait(false);
+        await steps.RunAsync("the wishes the collection has", () => services.GetRequiredService<WishlistOwnership>().Start()).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Lets the paired devices meet this one.
+    /// </summary>
+    /// <param name="steps">
+    /// Runs the steps.
+    /// </param>
+    /// <param name="services">
+    /// The services of the app.
+    /// </param>
+    /// <param name="isComputer">
+    /// Whether this device is the one that listens.
     /// </param>
     /// <returns>
-    /// A task that completes with the recovery.
+    /// A task that completes when they may come.
     /// </returns>
-    public static async Task RecoverJournalAsync(IServiceProvider services, ILogger logger)
+    public static async Task MeetDevicesAsync(StartSteps steps, IServiceProvider services, bool isComputer)
     {
-        try
-        {
-            await services.GetRequiredService<ListeningJournal>().RecoverAsync().ConfigureAwait(false);
-            await services.GetRequiredService<IFavoritesService>().EnsureLoadedAsync().ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "The listening journal could not be recovered.");
-        }
+        await steps.RunAsync("the remote control", () => services.GetRequiredService<RemoteHost>().Start()).ConfigureAwait(false);
+        steps.Beside("the music of the paired devices", () => Task.Run(() => services.GetRequiredService<RemoteFollow>().RunAsync(steps.Token)));
+        steps.Beside("the paired devices", () => Task.Run(() => services.GetRequiredService<DeviceLink>().RunAsync(isComputer, steps.Token)));
     }
 
     /// <summary>
