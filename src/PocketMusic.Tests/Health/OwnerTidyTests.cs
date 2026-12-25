@@ -2,8 +2,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Health;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Tests.Acquisition;
+using PocketMusic.Tests.Metadata;
 
 namespace PocketMusic.Tests.Health;
 
@@ -12,6 +14,17 @@ namespace PocketMusic.Tests.Health;
 /// </summary>
 public sealed class OwnerTidyTests
 {
+    private readonly FakeNetwork _network = new();
+    private readonly BackgroundSwitches _switches = new(new MemorySettings());
+    private BackgroundCalm _calm = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _network.IsUnmetered = true;
+        _calm = new(new AppPresence { IsVisible = false }, new FakePlaying(), _network);
+    }
+
     [Test]
     public async Task TheAlbumsFollowOnlyAFinishedPassOfTheNames()
     {
@@ -20,12 +33,12 @@ public sealed class OwnerTidyTests
         var names = new Work("names") { OnItem = item => { if (item == 2) stop.Cancel(); } };
         var albums = new Work("albums");
 
-        Assert.That(await OwnerTidy.RunAsync(batches, names, albums, stop.Token), Is.EqualTo(BackgroundResult.Later));
+        Assert.That(await OwnerTidy.RunAsync(batches, names, albums, _calm, _switches, stop.Token), Is.EqualTo(BackgroundResult.Later));
         Assert.That(names.Processed, Is.EqualTo(new long[] { 1, 2 }));
         Assert.That(albums.Asked, Is.False);
 
         names.Processed.Clear();
-        Assert.That(await OwnerTidy.RunAsync(batches, names, albums, default), Is.EqualTo(BackgroundResult.Done));
+        Assert.That(await OwnerTidy.RunAsync(batches, names, albums, _calm, _switches, default), Is.EqualTo(BackgroundResult.Done));
         Assert.That(names.Processed, Is.EqualTo(new long[] { 1, 2, 3 }), "from the first file again");
         Assert.That(albums.Processed, Is.EqualTo(new long[] { 1, 2, 3 }));
     }
@@ -37,7 +50,18 @@ public sealed class OwnerTidyTests
         using var stop = new CancellationTokenSource();
         var albums = new Work("albums") { OnItem = _ => stop.Cancel() };
 
-        Assert.That(await OwnerTidy.RunAsync(batches, new Work("names"), albums, stop.Token), Is.EqualTo(BackgroundResult.Later));
+        Assert.That(await OwnerTidy.RunAsync(batches, new Work("names"), albums, _calm, _switches, stop.Token), Is.EqualTo(BackgroundResult.Later));
+    }
+
+    [Test]
+    public async Task AlbumsThatLostTheWifi_AreLeftForLater()
+    {
+        var batches = new MaintenanceBatches(new MemorySettings(), new FakeThermal(), NullLogger<MaintenanceBatches>.Instance);
+        var albums = new Work("albums") { OnItem = _ => _network.IsUnmetered = false };
+
+        Assert.That(await OwnerTidy.RunAsync(batches, new Work("names"), albums, _calm, _switches, default), Is.EqualTo(BackgroundResult.Later));
+        Assert.That(albums.Processed, Is.EqualTo(new long[] { 1 }));
+        Assert.That(batches.CursorOf("albums"), Is.Null, "the album it stopped at has its turn again");
     }
 
     private sealed class Work(string name) : IMaintenanceWork

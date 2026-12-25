@@ -364,7 +364,7 @@ public sealed class DesktopSafetyTests
 
         await downloads.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.That(downloads.IsDownloadJobPending, Is.False);
-        Assert.That(downloads.ScheduleLocalDownloads(), Is.EqualTo(ScheduleResult.Refused));
+        Assert.That(downloads.ScheduleDownloads(DownloadNetwork.Any, 0), Is.EqualTo(ScheduleResult.NotVisible), "a refusal would leave the queue to the owner");
     }
 
     private DesktopStorage Storage() => new(_settings, Path.Combine(_folder, "own"), NullLogger<DesktopStorage>.Instance, _ => _volume);

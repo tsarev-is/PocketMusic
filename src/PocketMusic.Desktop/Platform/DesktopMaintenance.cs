@@ -5,6 +5,7 @@ using PocketMusic.Core.Background;
 using PocketMusic.Core.DataSafety.Reconciliation;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Health;
+using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Recommendations.Editions;
 
@@ -191,7 +192,8 @@ internal sealed class DesktopMaintenance(IServiceProvider services, TimeProvider
         try
         {
             return await OwnerTidy.RunAsync(services.GetRequiredService<MaintenanceBatches>(), services.GetRequiredService<TidyWork>(),
-                services.GetRequiredService<AlbumRegroupWork>(), token).ConfigureAwait(false);
+                services.GetRequiredService<AlbumRegroupWork>(), services.GetRequiredService<BackgroundCalm>(),
+                services.GetRequiredService<BackgroundSwitches>(), token).ConfigureAwait(false);
         }
         finally
         {

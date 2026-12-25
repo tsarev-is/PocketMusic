@@ -129,7 +129,8 @@ internal sealed class OwnerJobs(Context context, ILogger<OwnerJobs> logger) : IB
             case BackgroundProcess.Tidy:
                 // The pass takes the turn at the network for each file.
                 return await OwnerTidy.RunAsync(services.GetRequiredService<MaintenanceBatches>(), services.GetRequiredService<TidyWork>(),
-                    services.GetRequiredService<AlbumRegroupWork>(), token).ConfigureAwait(false);
+                    services.GetRequiredService<AlbumRegroupWork>(), services.GetRequiredService<BackgroundCalm>(),
+                    services.GetRequiredService<BackgroundSwitches>(), token).ConfigureAwait(false);
         }
 
         using var turn = await services.GetRequiredService<BackgroundNetwork>().EnterAsync(token).ConfigureAwait(false);

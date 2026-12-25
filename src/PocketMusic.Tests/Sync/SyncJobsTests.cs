@@ -38,6 +38,29 @@ public sealed class SyncJobsTests
     }
 
     [Test]
+    public async Task TheStopOfAJobThatWasReplaced_LeavesTheNextSyncAlone()
+    {
+        var number = 0;
+        var jobs = new SyncJobs(run =>
+        {
+            number = run;
+            return false;
+        }, () => { }, NullLogger.Instance);
+        await jobs.RunAsync(_ => Task.CompletedTask);
+        var first = number;
+        await jobs.RunAsync(token =>
+        {
+            jobs.Find(number)!.Started.TrySetResult();
+            jobs.Stop(first);
+            Assert.That(token.IsCancellationRequested, Is.False, "the stop of the first job comes after the start of the second");
+            jobs.Stop(number);
+            Assert.That(token.IsCancellationRequested, Is.True);
+            return Task.CompletedTask;
+        });
+        jobs.Stop(number);
+    }
+
+    [Test]
     public async Task AJobThatRuns_EndsItself_AndItsStopEndsTheSync()
     {
         var cancelled = 0;

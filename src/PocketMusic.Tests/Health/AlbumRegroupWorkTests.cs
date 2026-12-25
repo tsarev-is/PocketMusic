@@ -2,6 +2,7 @@ using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Background;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
+using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
@@ -22,6 +23,7 @@ public sealed class AlbumRegroupWorkTests
     private BackgroundSwitches _switches = null!;
     private AlbumRegroupWork _work = null!;
     private TidyWork _tidy = null!;
+    private BackgroundCalm _calm = null!;
     private TidyCoordinator _coordinator = null!;
 
     [SetUp]
@@ -33,6 +35,7 @@ public sealed class AlbumRegroupWorkTests
         _switches = new BackgroundSwitches(new MemorySettings());
         var (rig, library) = (_rig.Rig, _rig.Library);
         var calm = new BackgroundCalm(_presence, rig.Playing, rig.Connectivity);
+        _calm = calm;
         _work = new AlbumRegroupWork(_rig.Albums, _switches, calm, library.Log.For<AlbumRegroupWork>());
         var fixes = new TidyFixes(library.Writer, rig.Rewriter, library.Tags, rig.Services, library.Time, library.Log.For<TidyFixes>(), rig.Client, analysisOn: () => false,
             gathersAlbums: true);
@@ -99,6 +102,36 @@ public sealed class AlbumRegroupWorkTests
         Assert.That(await _work.NextAsync(null, 50, default), Is.Empty);
         Assert.That(await RunAsync(_work), Is.EqualTo(MaintenanceOutcome.Done));
         Assert.That(files.Select(_rig.PathOf), Is.EqualTo(files.Select(f => f.Path)));
+    }
+
+    // The owner asks for the order by hand, and the Wi-Fi goes in the middle: the passes would step over the rest and call it their end.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TheOrderAskedForByHand_StopsWhereTheWifiWent_AndIsNotCalledDone(bool comesBackAtOnce)
+    {
+        AlbumRig.Added[] files = [.. await ScatterAsync(), await _rig.AddAsync("Mess/c.mp3", Songs[2], title: "rec song C (Official Video)")];
+        var (rig, library, network) = (_rig.Rig, _rig.Library, _rig.Rig.Connectivity);
+        string[] Titles() => [.. files.Select(f => rig.TagsOf(_rig.PathOf(f)).Title!)];
+        void Lose(object? sender, LibraryChange change)
+        {
+            library.Events.Changed -= Lose;
+            network.IsUnmetered = false;
+            network.Raise();
+            network.IsUnmetered = comesBackAtOnce;
+            network.Raise();
+        }
+
+        library.Events.Changed += Lose;
+        Assert.That(await OwnerTidy.RunAsync(rig.Batches, _tidy, _work, _calm, _switches, default), Is.EqualTo(BackgroundResult.Later));
+        Assert.That(Titles()[2], Does.Contain("Official Video"), "it did not come to the last file");
+        Assert.That(rig.Batches.CursorOf(TidyWork.WorkName) ?? 0, Is.LessThan(files[2].File), "the file it did not come to is not passed over");
+        Assert.That(IsGathered(files), Is.False, "the albums need all the names");
+
+        network.IsUnmetered = true;
+        network.Raise();
+        Assert.That(await OwnerTidy.RunAsync(rig.Batches, _tidy, _work, _calm, _switches, default), Is.EqualTo(BackgroundResult.Done));
+        Assert.That(Titles(), Has.None.Contains("Official Video"));
+        Assert.That(IsGathered(files), Is.True);
     }
 
     // A computer: the window is open and music plays, and the album is gathered all the same, except for a file that plays.

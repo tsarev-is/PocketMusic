@@ -73,6 +73,24 @@ internal sealed class SyncJobs(Func<int, bool> schedule, Action cancel, ILogger 
     }
 
     /// <summary>
+    /// The system stops a job: only the sync that job was asked for ends, not the one that has taken its place since.
+    /// </summary>
+    /// <param name="number">
+    /// The number the job carries.
+    /// </param>
+    public void Stop(int number)
+    {
+        try
+        {
+            Find(number)?.Stop.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // It has just ended by itself.
+        }
+    }
+
+    /// <summary>
     /// Runs a sync with a job around it.
     /// </summary>
     /// <param name="work">

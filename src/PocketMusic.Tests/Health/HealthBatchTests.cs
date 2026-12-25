@@ -181,6 +181,27 @@ public sealed class HealthBatchTests
             r => (r.GetInt64(0), r.GetString(1)))), Is.EqualTo(new[] { (bad, "failed"), (good, "found") }));
     }
 
+    // The services are closed under the search: neither its failure nor its answer is one of the service.
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ATrackWhoseSearchWasCutOffByTheEndOfTheApp_StaysPending_WithoutAWord(bool fails)
+    {
+        await using var library = await TempLibrary.CreateAsync();
+        var track = (await library.TrackAsync("Song")).Track;
+        var finder = new FakeLyrics { [track] = LyricsFindResult.Unavailable };
+        using var batch = new HealthBatch(library.Writer, null, finder, new FakeNetwork(), new HealthSignals(), library.Time, library.Log.For<HealthBatch>());
+        finder.BeforeAnswer = () =>
+        {
+            batch.Dispose();
+            ObjectDisposedException.ThrowIf(fails, batch);
+        };
+
+        await batch.StartAsync(HealthBatchKind.Lyrics, [track]);
+        await batch.WhenIdleAsync();
+        Assert.That((await batch.ProgressAsync(HealthBatchKind.Lyrics))!.Done, Is.Zero, "the next start asks again");
+        Assert.That(library.Log.Entries.Where(entry => entry.Message.Contains("batch", StringComparison.Ordinal)), Is.Empty);
+    }
+
     [Test]
     public async Task ABatchThatEndedIsNotToldAgainWhenTheNetworkComesBack()
     {

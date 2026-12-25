@@ -46,6 +46,11 @@ public sealed class StartSteps(ILogger logger, CancellationToken token = default
         {
             await run().ConfigureAwait(false);
         }
+        catch (ObjectDisposedException) when (token.IsCancellationRequested)
+        {
+            // The services were closed under it: what it left is settled at the next start.
+            token.ThrowIfCancellationRequested();
+        }
         catch (Exception exception) when (exception is not OutOfMemoryException && !(exception is OperationCanceledException && token.IsCancellationRequested))
         {
             logger.LogError(exception, $"A step of the start failed: {step}.");
@@ -81,12 +86,15 @@ public sealed class StartSteps(ILogger logger, CancellationToken token = default
     /// </param>
     public void Beside(string step, Func<Task> run)
     {
-        var work = GoAsync();
+        // Known before it begins: the close must also wait for work that has not come to its first pause yet.
+        var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
             _beside.RemoveAll(task => task.IsCompleted);
-            _beside.Add(work);
+            _beside.Add(over.Task);
         }
+
+        _ = GoAsync();
 
         async Task GoAsync()
         {
@@ -97,6 +105,10 @@ public sealed class StartSteps(ILogger logger, CancellationToken token = default
             catch (OperationCanceledException)
             {
                 // The app is being closed.
+            }
+            finally
+            {
+                over.SetResult();
             }
         }
     }

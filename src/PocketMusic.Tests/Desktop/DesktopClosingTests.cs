@@ -97,4 +97,29 @@ public sealed class DesktopClosingTests
         });
         Assert.That(done, Has.Count.EqualTo(1));
     }
+
+    [Test]
+    public async Task TheCloseWaitsForWork_ThatHasNotComeToItsFirstPause_AndItsClosedServicesAreNotAFailure()
+    {
+        var log = new TestLog();
+        using var lifetime = new CancellationTokenSource();
+        using var began = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var steps = new StartSteps(log.For<StartSteps>(), lifetime.Token);
+        var network = Task.Run(() => steps.Beside("a network that came back", () =>
+        {
+            began.Set();
+            release.Wait();
+            throw new ObjectDisposedException("the services");
+        }));
+        began.Wait();
+
+        lifetime.Cancel();
+        var over = steps.WhenOverAsync();
+        Assert.That(over.IsCompleted, Is.False);
+        release.Set();
+        await over.WaitAsync(TimeSpan.FromSeconds(10));
+        await network;
+        Assert.That(log.Entries, Is.Empty);
+    }
 }

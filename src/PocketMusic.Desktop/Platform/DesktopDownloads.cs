@@ -68,8 +68,9 @@ internal sealed class DesktopDownloads(IServiceProvider services, ILogger<Deskto
     {
         lock (_gate)
         {
+            // Not a refusal: that would leave the queue to the owner, and it goes on by itself at the next start.
             if (_closed)
-                return ScheduleResult.Refused;
+                return ScheduleResult.NotVisible;
             // A press that comes while the queue is ending must not be lost.
             _again = true;
             if (_run is null)

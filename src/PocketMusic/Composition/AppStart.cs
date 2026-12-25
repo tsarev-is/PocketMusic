@@ -295,7 +295,8 @@ public static class AppStart
     public static async Task MeetDevicesAsync(StartSteps steps, IServiceProvider services, bool isComputer)
     {
         await steps.RunAsync("the remote control", () => services.GetRequiredService<RemoteHost>().Start()).ConfigureAwait(false);
-        steps.Beside("the music of the paired devices", () => Task.Run(() => services.GetRequiredService<RemoteFollow>().RunAsync(steps.Token)));
+        // It listens before anybody can come: a device that connects at once tells only once that it plays.
+        steps.Beside("the music of the paired devices", () => services.GetRequiredService<RemoteFollow>().RunAsync(steps.Token));
         steps.Beside("the paired devices", () => Task.Run(() => services.GetRequiredService<DeviceLink>().RunAsync(isComputer, steps.Token)));
     }
 

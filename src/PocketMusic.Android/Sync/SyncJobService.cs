@@ -95,9 +95,6 @@ public sealed class SyncJobService : JobService
     private const string ChannelId = "sync";
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromSeconds(1);
 
-    // The sync this job was started for. The system makes a service object for the jobs of one time, and stops a job when its successor may run already.
-    private SyncRun? _run;
-
     /// <summary>
     /// Gives the channel its name in a new interface language.
     /// </summary>
@@ -112,11 +109,10 @@ public sealed class SyncJobService : JobService
         // The process was ended in between: the owner starts the sync again, it goes on from where it was. The job of a sync that is over must not
         // take the next one with it when the system replaces it.
         var keeper = MainApplication.Services.GetRequiredService<AndroidSyncKeeper>();
-        if (parameters is null || keeper.Jobs.Find(parameters.Extras?.GetInt(RunExtra) ?? 0) is not { } run)
+        if (parameters is null || keeper.Jobs.Find(RunOf(parameters)) is not { } run)
             return false;
         var sync = MainApplication.Services.GetRequiredService<DeviceSync>();
         Show(parameters, sync.Status);
-        Volatile.Write(ref _run, run);
         run.Started.TrySetResult();
         _ = FollowAsync(parameters, run, sync);
         return true;
@@ -125,18 +121,14 @@ public sealed class SyncJobService : JobService
     /// <inheritdoc />
     public override bool OnStopJob(JobParameters? parameters)
     {
-        try
-        {
-            Volatile.Read(ref _run)?.Stop.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // It has just ended by itself.
-        }
+        // The system may stop a job after its successor was started: the number tells whose stop it is.
+        MainApplication.Services.GetRequiredService<AndroidSyncKeeper>().Jobs.Stop(RunOf(parameters));
 
         // Nothing runs again by itself: the owner starts a sync.
         return false;
     }
+
+    private static int RunOf(JobParameters? parameters) => parameters?.Extras?.GetInt(RunExtra) ?? 0;
 
     private async Task FollowAsync(JobParameters parameters, SyncRun run, DeviceSync sync)
     {
