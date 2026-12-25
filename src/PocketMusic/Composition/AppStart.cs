@@ -11,6 +11,7 @@ using PocketMusic.Core.Diagnostics;
 using PocketMusic.Core.Library.Artwork;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Favorites;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Library.Import;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Scanning;
@@ -18,6 +19,7 @@ using PocketMusic.Core.Library.State;
 using PocketMusic.Core.Library.Tags;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
@@ -247,6 +249,34 @@ public static class AppStart
         {
             logger.LogError(exception, "The listening journal could not be recovered.");
         }
+    }
+
+    /// <summary>
+    /// Settles what an earlier run left half done in the collection once the scan has ended, and lets its order be kept from now on.
+    /// </summary>
+    /// <param name="steps">
+    /// Runs the steps.
+    /// </param>
+    /// <param name="services">
+    /// The services of the app.
+    /// </param>
+    /// <returns>
+    /// A task that completes when nothing is left half done.
+    /// </returns>
+    public static async Task StartEnrichmentAsync(StartSteps steps, IServiceProvider services)
+    {
+        // Imported tracks wait for MusicBrainz; the coordinator also settles the tag writes a killed process left.
+        await steps.RunAsync("the enrichment", () => services.GetRequiredService<EnrichmentCoordinator>().StartAsync(steps.Token)).ConfigureAwait(false);
+        // A batch of the health report («Найти обложки», «Найти тексты») goes on from where the unloaded process left it.
+        await steps.RunAsync("the batch of the health report", () => services.GetRequiredService<HealthBatch>().Resume()).ConfigureAwait(false);
+        // «Распознать» asked before the unload: the tracks whose AcoustID answered go on to the search by tags.
+        await steps.RunAsync("the recognition asked before", () => services.GetRequiredService<HealthFixes>().FollowUpAsync()).ConfigureAwait(false);
+        // «Отменить» of a file in the trash of the report that failed or was cut off: the file goes back to its place.
+        await steps.RunAsync("the return of files from the trash", () => services.GetRequiredService<HealthFixes>().RecoverAsync()).ConfigureAwait(false);
+        // «Исправить теги» killed in the middle: the file is indexed with its new tags, or left as it was, and the copies go.
+        await steps.RunAsync("the recovery of the tags", () => services.GetRequiredService<LegacyTagsFix>().RecoverAsync(steps.Token)).ConfigureAwait(false);
+        // The tidy pass follows the library, the answers of AcoustID and its switch.
+        await steps.RunAsync("the tidy pass", () => services.GetRequiredService<TidyCoordinator>().Start()).ConfigureAwait(false);
     }
 
     /// <summary>

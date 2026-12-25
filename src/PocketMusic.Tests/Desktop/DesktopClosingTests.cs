@@ -10,6 +10,7 @@ using PocketMusic.Desktop.Platform;
 using PocketMusic.Desktop.Shell;
 using PocketMusic.Player;
 using PocketMusic.Tests.DataSafety;
+using PocketMusic.Tests.Library;
 using PocketMusic.Tests.Shell;
 
 namespace PocketMusic.Tests.Desktop;
@@ -57,5 +58,43 @@ public sealed class DesktopClosingTests
 
         await provider.DisposeAsync();
         Assert.That(privacy.ForLog("closed with hunter-of-tunes"), Does.StartWith("closed with").And.Not.Contain("hunter"));
+    }
+
+    [Test]
+    public async Task TheStart_StopsWithTheApp_WithoutAWord_AndTheCloseWaitsForItsWork()
+    {
+        var log = new TestLog();
+        using var lifetime = new CancellationTokenSource();
+        var steps = new StartSteps(log.For<StartSteps>(), lifetime.Token);
+        var scan = new TaskCompletionSource();
+        var end = new TaskCompletionSource();
+        var done = new List<string>();
+        steps.Beside("the start", async () =>
+        {
+            await steps.RunAsync("a step that fails", Task () => throw new IOException("no space"));
+            steps.Beside("work that ends by itself", async () =>
+            {
+                await end.Task;
+                done.Add("work");
+            });
+            await steps.RunAsync("the end of the scan", () => scan.Task.WaitAsync(steps.Token));
+            await steps.RunAsync("the maintenance", () => done.Add("maintenance"));
+        });
+        Assert.That(log.Entries.Single().Message, Does.Contain("a step that fails"), "it does not hold the others");
+
+        lifetime.Cancel();
+        var over = steps.WhenOverAsync();
+        Assert.That(over.IsCompleted, Is.False);
+        end.SetResult();
+        await over;
+        Assert.That(done, Is.EqualTo(new[] { "work" }), "nothing begins after the end of the app");
+        Assert.That(log.Entries, Has.Count.EqualTo(1), "the end of the app is not a failure");
+
+        steps.Beside("a network that came back", () =>
+        {
+            done.Add("too late");
+            return Task.CompletedTask;
+        });
+        Assert.That(done, Has.Count.EqualTo(1));
     }
 }

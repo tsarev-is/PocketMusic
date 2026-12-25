@@ -479,26 +479,19 @@ public class MainApplication : AvaloniaAndroidApplication<App>
 
         var context = services.GetRequiredService<Context>();
 
-        // Every step has its own try: one that fails does not hold the others.
-        Task Step(string step, Func<Task> run) => AppStart.RunStepAsync(logger, step, run);
-        Task Do(string step, Action run) => Step(step, () =>
-        {
-            run();
-            return Task.CompletedTask;
-        });
-
-        await Do("the results of AcoustID for the downloads", () =>
+        var steps = new StartSteps(logger);
+        await steps.RunAsync("the results of AcoustID for the downloads", () =>
             services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().ResultsChanged +=
                 services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().VerificationChanged).ConfigureAwait(false);
-        await Do("the updates of the extractor", () => ScheduleExtractorUpdates(context, services)).ConfigureAwait(false);
-        await Do("the updates of the app", () =>
+        await steps.RunAsync("the updates of the extractor", () => ScheduleExtractorUpdates(context, services)).ConfigureAwait(false);
+        await steps.RunAsync("the updates of the app", () =>
         {
             AppUpdateScheduler.EnsureScheduled(context);
             // The package of the version that was just installed is deleted.
             _ = services.GetRequiredService<PocketMusic.Core.Updates.AppUpdater>().CheckAtOpeningAsync();
         }).ConfigureAwait(false);
-        await Step("the podcasts", () => services.GetRequiredService<PodcastJobs>().StartAsync()).ConfigureAwait(false);
-        await Do("the analysis", () =>
+        await steps.RunAsync("the podcasts", () => services.GetRequiredService<PodcastJobs>().StartAsync()).ConfigureAwait(false);
+        await steps.RunAsync("the analysis", () =>
         {
             var analysisJobs = services.GetRequiredService<Analysis.AnalysisJobs>();
             services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadJobStore>().FileImported += () => analysisJobs.Refresh();
@@ -506,16 +499,16 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         }).ConfigureAwait(false);
 
         // A ♥ on a track outside the collection downloads it, and the limit of the cache follows its setting, from the start of the app.
-        await Do("the keeper of network tracks", () => services.GetRequiredService<NetworkTrackKeeper>()).ConfigureAwait(false);
-        await Do("the limit of the network cache", () => services.GetRequiredService<NetworkCacheLimit>()).ConfigureAwait(false);
+        await steps.RunAsync("the keeper of network tracks", () => services.GetRequiredService<NetworkTrackKeeper>()).ConfigureAwait(false);
+        await steps.RunAsync("the limit of the network cache", () => services.GetRequiredService<NetworkCacheLimit>()).ConfigureAwait(false);
         // One that fails is made again by the next look at the downloads.
-        await Step("the check of the downloads", () => services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>().ReconcileAtStartAsync())
+        await steps.RunAsync("the check of the downloads", () => services.GetRequiredService<PocketMusic.Core.Acquisition.DownloadCoordinator>().ReconcileAtStartAsync())
             .ConfigureAwait(false);
-        await Step("the account of Soulseek", () => services.GetRequiredService<SoulseekSession>().Ready).ConfigureAwait(false);
-        await Do("the recommendations", () => RecommendationScheduler.Start(context, services)).ConfigureAwait(false);
-        await Do("the mixes", () => EditionScheduler.Start(context, services)).ConfigureAwait(false);
-        await Do("the recaps", () => RecapScheduler.EnsureScheduled(context, services)).ConfigureAwait(false);
-        await Do("the paired computer", () =>
+        await steps.RunAsync("the account of Soulseek", () => services.GetRequiredService<SoulseekSession>().Ready).ConfigureAwait(false);
+        await steps.RunAsync("the recommendations", () => RecommendationScheduler.Start(context, services)).ConfigureAwait(false);
+        await steps.RunAsync("the mixes", () => EditionScheduler.Start(context, services)).ConfigureAwait(false);
+        await steps.RunAsync("the recaps", () => RecapScheduler.EnsureScheduled(context, services)).ConfigureAwait(false);
+        await steps.RunAsync("the paired computer", () =>
         {
             DeviceLinkJobs.Schedule(context, services, once: false);
             _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.DeviceLink>().RunAsync(isComputer: false, CancellationToken.None));
@@ -523,44 +516,28 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.RemoteFollow>().RunAsync(CancellationToken.None));
             _ = Task.Run(() => services.GetRequiredService<PocketMusic.Core.Sync.RemoteOffers>().RunAsync(CancellationToken.None));
         }).ConfigureAwait(false);
-        await Do("the stock of network tracks", () => NetworkStockScheduler.Start(context, services)).ConfigureAwait(false);
-        await Do("the checks of the subscriptions", () => StartFollowChecks(services)).ConfigureAwait(false);
-        await Do("the jobs that follow the power", () => services.GetRequiredService<PowerJobs>().Start()).ConfigureAwait(false);
+        await steps.RunAsync("the stock of network tracks", () => NetworkStockScheduler.Start(context, services)).ConfigureAwait(false);
+        await steps.RunAsync("the checks of the subscriptions", () => StartFollowChecks(services)).ConfigureAwait(false);
+        await steps.RunAsync("the jobs that follow the power", () => services.GetRequiredService<PowerJobs>().Start()).ConfigureAwait(false);
 
         // A returned network, a granted access or a freed volume lets waiting jobs go on without a touch.
         void Recheck(object? sender, EventArgs e) => _ = RecheckDownloadsAsync(services);
-        await Do("the return of the network", () => services.GetRequiredService<INetworkStatus>().Changed += Recheck).ConfigureAwait(false);
-        await Do("the return of the storage", () => services.GetRequiredService<IStorageAccess>().Changed += Recheck).ConfigureAwait(false);
+        await steps.RunAsync("the return of the network", () => services.GetRequiredService<INetworkStatus>().Changed += Recheck).ConfigureAwait(false);
+        await steps.RunAsync("the return of the storage", () => services.GetRequiredService<IStorageAccess>().Changed += Recheck).ConfigureAwait(false);
         await RecheckDownloadsAsync(services).ConfigureAwait(false);
-        await Do("the wishes the collection has", () => services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistOwnership>().Start())
+        await steps.RunAsync("the wishes the collection has", () => services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistOwnership>().Start())
             .ConfigureAwait(false);
-        // Imported tracks wait for MusicBrainz; the coordinator also settles the tag writes a killed process left.
-        await Step("the end of the scan", () => services.GetRequiredService<Reconciler>().Completion).ConfigureAwait(false);
-        await Do("the answers of AcoustID", () => services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().Identified +=
+        await steps.RunAsync("the end of the scan", () => services.GetRequiredService<Reconciler>().Completion).ConfigureAwait(false);
+        await steps.RunAsync("the answers of AcoustID", () => services.GetRequiredService<PocketMusic.Core.Metadata.AcoustId.AcoustIdWork>().Identified +=
             services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().FingerprintIdentified).ConfigureAwait(false);
-        await Step("the enrichment", () => services.GetRequiredService<PocketMusic.Core.Metadata.Enrichment.EnrichmentCoordinator>().StartAsync())
-            .ConfigureAwait(false);
-        // A batch of the health report («Найти обложки», «Найти тексты») goes on from where the unloaded process left it.
-        await Do("the batch of the health report", () => services.GetRequiredService<PocketMusic.Core.Library.Health.HealthBatch>().Resume())
-            .ConfigureAwait(false);
-        // «Распознать» asked before the unload: the tracks whose AcoustID answered go on to the search by tags.
-        await Step("the recognition asked before", () => services.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>().FollowUpAsync())
-            .ConfigureAwait(false);
-        // «Отменить» of a file in the trash of the report that failed or was cut off: the file goes back to its place.
-        await Step("the return of files from the trash", () => services.GetRequiredService<PocketMusic.Core.Library.Health.HealthFixes>().RecoverAsync())
-            .ConfigureAwait(false);
-        // «Исправить теги» killed in the middle: the file is indexed with its new tags, or left as it was, and the copies go.
-        await Step("the recovery of the tags", () => services.GetRequiredService<PocketMusic.Core.Library.Health.LegacyTagsFix>().RecoverAsync())
-            .ConfigureAwait(false);
-        // The tidy pass follows the library, the answers of AcoustID and its switch.
-        await Do("the tidy pass", () => services.GetRequiredService<PocketMusic.Core.Library.Health.TidyCoordinator>().Start()).ConfigureAwait(false);
+        await AppStart.StartEnrichmentAsync(steps, services).ConfigureAwait(false);
         // The pilot of the upgrades: what a withdrawn consent left unfinished is rolled back, then its job is asked for again.
-        await Step("the upgrades", () => services.GetRequiredService<PocketMusic.Core.Upgrades.UpgradePilot>().ResumeAsync()).ConfigureAwait(false);
-        await Do("the marks for Soulseek", () => services.GetRequiredService<PocketMusic.Core.Upgrades.SoulseekMarks>().Start()).ConfigureAwait(false);
+        await steps.RunAsync("the upgrades", () => services.GetRequiredService<PocketMusic.Core.Upgrades.UpgradePilot>().ResumeAsync()).ConfigureAwait(false);
+        await steps.RunAsync("the marks for Soulseek", () => services.GetRequiredService<PocketMusic.Core.Upgrades.SoulseekMarks>().Start()).ConfigureAwait(false);
         // The recheck of the wishlist: its job follows the consent; the start of the app never begins a pass.
-        await Step("the recheck of the wishlist",
+        await steps.RunAsync("the recheck of the wishlist",
             () => services.GetRequiredService<PocketMusic.Core.Acquisition.WishlistRecheck.WishlistRecheckService>().ResumeAsync()).ConfigureAwait(false);
-        await Do("the maintenance", () =>
+        await steps.RunAsync("the maintenance", () =>
         {
             var maintenance = services.GetRequiredService<MaintenanceBatchScheduler>();
             var storage = services.GetRequiredService<IStorageAccess>();

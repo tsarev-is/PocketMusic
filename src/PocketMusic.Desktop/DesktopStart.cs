@@ -8,10 +8,8 @@ using PocketMusic.Core.DataSafety.Reconciliation;
 using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
-using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Lyrics;
-using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
@@ -22,9 +20,11 @@ using PocketMusic.Core.Recommendations.Endless;
 using PocketMusic.Core.Recommendations.Recaps;
 using PocketMusic.Core.Settings;
 using PocketMusic.Core.Sources.Imports;
+using PocketMusic.Core.Sources.Soulseek;
 using PocketMusic.Desktop.Platform;
 using PocketMusic.Desktop.Playback;
 using PocketMusic.Core.Updates;
+using PocketMusic.Core.Upgrades;
 using PocketMusic.DesignSystem;
 using PocketMusic.Resources;
 using PocketMusic.Shell;
@@ -84,50 +84,42 @@ internal static class DesktopStart
     /// <param name="language">
     /// Gives the language of the interface.
     /// </param>
-    /// <param name="logger">
-    /// The log.
-    /// </param>
-    /// <param name="token">
-    /// Ends with the app.
+    /// <param name="steps">
+    /// Runs the steps, until the app is closed.
     /// </param>
     /// <returns>
     /// A task that completes after the first pass.
     /// </returns>
-    public static async Task RunAsync(IServiceProvider services, Func<string?> language, ILogger logger, CancellationToken token)
+    public static async Task RunAsync(IServiceProvider services, Func<string?> language, StartSteps steps)
     {
-        Task Step(string step, Func<Task> run) => AppStart.RunStepAsync(logger, step, run);
-        Task Do(string step, Action run) => Step(step, () =>
-        {
-            run();
-            return Task.CompletedTask;
-        });
-
-        await Do("clearing the previous export copies", () => services.GetRequiredService<HistoryExportCache>().ClearPreviousCopies()).ConfigureAwait(false);
-        await Do("the folder watcher", () => services.GetRequiredService<FolderWatcher>()).ConfigureAwait(false);
-        _ = AppStart.RecoverImportAsync(services, logger);
-        _ = AppStart.RecoverJournalAsync(services, logger);
+        var (logger, token) = (steps.Logger, steps.Token);
+        await steps.RunAsync("clearing the previous export copies", () => services.GetRequiredService<HistoryExportCache>().ClearPreviousCopies()).ConfigureAwait(false);
+        await steps.RunAsync("the folder watcher", () => services.GetRequiredService<FolderWatcher>()).ConfigureAwait(false);
+        steps.Beside("the recovery of the import", () => AppStart.RecoverImportAsync(services, logger));
+        steps.Beside("the recovery of the journal", () => AppStart.RecoverJournalAsync(services, logger));
         if (HostFeatures.Current.PlaysNetworkTracks)
         {
             // A ♥ on a track outside the collection downloads it, and the limit of the cache follows its setting.
-            await Do("the keeper of network tracks", () => services.GetRequiredService<NetworkTrackKeeper>()).ConfigureAwait(false);
-            await Do("the limit of the network cache", () => services.GetRequiredService<NetworkCacheLimit>()).ConfigureAwait(false);
-            _ = StockAsync(services, logger, token);
+            await steps.RunAsync("the keeper of network tracks", () => services.GetRequiredService<NetworkTrackKeeper>()).ConfigureAwait(false);
+            await steps.RunAsync("the limit of the network cache", () => services.GetRequiredService<NetworkCacheLimit>()).ConfigureAwait(false);
+            steps.Beside("the stock of network tracks", () => StockAsync(services, steps));
         }
 
-        _ = StartDownloadsAsync(services, logger);
-        _ = AppStart.EnsureSearchIndexAsync(services, logger);
-        _ = AppStart.RefreshLocalizedNamesAsync(services, language, logger);
-        _ = Do("the saved sign-ins", () => TellOfSecrets(services));
-        await Step("the library", () => services.GetRequiredService<LibraryStartup>().StartAsync()).ConfigureAwait(false);
-        _ = Step("the lyrics", () => services.GetRequiredService<LyricsIndexer>().RunAsync());
-        await Do("the remote control of the phones", () => services.GetRequiredService<Core.Sync.RemoteHost>().Start()).ConfigureAwait(false);
-        _ = Step("the music of the paired phones", () => services.GetRequiredService<Core.Sync.RemoteFollow>().RunAsync(token));
-        _ = Step("the paired phones", () => services.GetRequiredService<Core.Sync.DeviceLink>().RunAsync(isComputer: true, token));
-        _ = MixesAsync(services, logger, token);
-        _ = MaintainAsync(services, logger, token);
+        steps.Beside("the downloads", () => StartDownloadsAsync(services, steps));
+        steps.Beside("the search index", () => AppStart.EnsureSearchIndexAsync(services, logger));
+        steps.Beside("the names in the language of the interface", () => AppStart.RefreshLocalizedNamesAsync(services, language, logger));
+        await steps.RunAsync("the saved sign-ins", () => TellOfSecrets(services)).ConfigureAwait(false);
+        await steps.RunAsync("the library", () => services.GetRequiredService<LibraryStartup>().StartAsync(token)).ConfigureAwait(false);
+        steps.Beside("the recovery of transfers", () => services.GetRequiredService<AccountTransferService>().RecoverAsync(token));
+        steps.Beside("the lyrics", () => services.GetRequiredService<LyricsIndexer>().RunAsync());
+        await steps.RunAsync("the remote control of the phones", () => services.GetRequiredService<Core.Sync.RemoteHost>().Start()).ConfigureAwait(false);
+        steps.Beside("the music of the paired phones", () => services.GetRequiredService<Core.Sync.RemoteFollow>().RunAsync(token));
+        steps.Beside("the paired phones", () => services.GetRequiredService<Core.Sync.DeviceLink>().RunAsync(isComputer: true, token));
+        steps.Beside("the mixes", () => MixesAsync(services, steps));
+        steps.Beside("the order in the collection", () => MaintainAsync(services, steps));
         if (services.GetService<AppUpdater>() is { } updater)
-            _ = UpdatesAsync(updater, logger, token);
-        await Step("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
+            steps.Beside("the updates of the app", () => UpdatesAsync(updater, steps));
+        await steps.RunAsync("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
     }
 
     // The app goes on without them, and they come back by themselves: the owner only must not take it for a lost sign-in.
@@ -138,83 +130,51 @@ internal static class DesktopStart
     }
 
     // A look at every start, and one a day while the app stays in the tray. The new version is only downloaded: the owner installs it.
-    private static async Task UpdatesAsync(AppUpdater updater, ILogger logger, CancellationToken token)
+    private static async Task UpdatesAsync(AppUpdater updater, StartSteps steps)
     {
-        await AppStart.RunStepAsync(logger, "the check for a new version", updater.CheckAtOpeningAsync).ConfigureAwait(false);
-        try
+        await steps.RunAsync("the check for a new version", updater.CheckAtOpeningAsync).ConfigureAwait(false);
+        for (var wait = FirstUpdate; ; wait = UpdatesEvery)
         {
-            for (var wait = FirstUpdate; ; wait = UpdatesEvery)
-            {
-                await Task.Delay(wait, token).ConfigureAwait(false);
-                await AppStart.RunStepAsync(logger, "the new version of the app", () => updater.RunAutomaticallyAsync(token)).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The app is being closed.
+            await Task.Delay(wait, steps.Token).ConfigureAwait(false);
+            await steps.RunAsync("the new version of the app", () => updater.RunAutomaticallyAsync(steps.Token)).ConfigureAwait(false);
         }
     }
 
-    private static async Task StartDownloadsAsync(IServiceProvider services, ILogger logger)
+    private static async Task StartDownloadsAsync(IServiceProvider services, StartSteps steps)
     {
-        try
-        {
-            await services.GetRequiredService<LibraryDbWriter>().Ready.ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            logger.LogError(exception, "The downloads could not be reconciled at start.");
-            return;
-        }
+        await services.GetRequiredService<LibraryDbWriter>().Ready.WaitAsync(steps.Token).ConfigureAwait(false);
+        await steps.RunAsync("the check of the downloads", () => services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync()).ConfigureAwait(false);
+        await steps.RunAsync("the account of Soulseek", () => services.GetRequiredService<SoulseekSession>().Ready.WaitAsync(steps.Token)).ConfigureAwait(false);
+        services.GetRequiredService<INetworkStatus>().Changed += (_, _) => Recheck();
+        services.GetRequiredService<IStorageAccess>().Changed += (_, _) => Recheck();
+        await steps.RunAsync("the waiting downloads", RecheckAsync).ConfigureAwait(false);
+        await steps.RunAsync("the wishes the collection has", () => services.GetRequiredService<WishlistOwnership>().Start()).ConfigureAwait(false);
 
-        await AppStart.RunStepAsync(logger, "the check of the downloads", () => services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync())
-            .ConfigureAwait(false);
-        services.GetRequiredService<INetworkStatus>().Changed += (_, _) => _ = RecheckAsync(services, logger);
-        services.GetRequiredService<IStorageAccess>().Changed += (_, _) => _ = RecheckAsync(services, logger);
-        await RecheckAsync(services, logger).ConfigureAwait(false);
-        await AppStart.RunStepAsync(logger, "the wishes the collection has", () =>
-        {
-            services.GetRequiredService<WishlistOwnership>().Start();
-            return Task.CompletedTask;
-        }).ConfigureAwait(false);
+        void Recheck() => steps.Beside("the waiting downloads", RecheckAsync);
+        Task RecheckAsync() => services.GetRequiredService<DownloadCoordinator>().RecheckAsync();
     }
-
-    private static Task RecheckAsync(IServiceProvider services, ILogger logger) =>
-        AppStart.RunStepAsync(logger, "the waiting downloads", () => services.GetRequiredService<DownloadCoordinator>().RecheckAsync());
 
     // The order in the collection. What an earlier run left half done is settled first.
-    private static async Task MaintainAsync(IServiceProvider services, ILogger logger, CancellationToken token)
+    private static async Task MaintainAsync(IServiceProvider services, StartSteps steps)
     {
-        await AppStart.RunStepAsync(logger, "the end of the scan", () => services.GetRequiredService<Reconciler>().Completion.WaitAsync(token)).ConfigureAwait(false);
-        await AppStart.RunStepAsync(logger, "the enrichment", () => services.GetRequiredService<EnrichmentCoordinator>().StartAsync(token)).ConfigureAwait(false);
-        await AppStart.RunStepAsync(logger, "the tidy pass", () =>
-        {
-            services.GetRequiredService<TidyCoordinator>().Start();
-            return Task.CompletedTask;
-        }).ConfigureAwait(false);
-        await AppStart.RunStepAsync(logger, "the maintenance", () => services.GetRequiredService<DesktopMaintenance>().RunAsync(token)).ConfigureAwait(false);
+        await steps.RunAsync("the end of the scan", () => services.GetRequiredService<Reconciler>().Completion.WaitAsync(steps.Token)).ConfigureAwait(false);
+        await AppStart.StartEnrichmentAsync(steps, services).ConfigureAwait(false);
+        await steps.RunAsync("the marks for Soulseek", () => services.GetRequiredService<SoulseekMarks>().Start()).ConfigureAwait(false);
+        await steps.RunAsync("the maintenance", () => services.GetRequiredService<DesktopMaintenance>().RunAsync(steps.Token)).ConfigureAwait(false);
     }
 
     // New tracks for the mixes and the radio, received ahead, while the network costs nothing. A desktop has no jobs of the system: the work goes
     // on beside the app.
-    private static async Task StockAsync(IServiceProvider services, ILogger logger, CancellationToken token)
+    private static async Task StockAsync(IServiceProvider services, StartSteps steps)
     {
         var calm = services.GetRequiredService<BackgroundCalm>();
-        try
+        for (var wait = FirstStock; ; )
         {
-            for (var wait = FirstStock; ; )
-            {
-                await Task.Delay(wait, token).ConfigureAwait(false);
-                wait = LookForCalm;
-                if (!MayLookForNew(services) || !calm.IsCalm || services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
-                    continue;
-                await AppStart.RunStepAsync(logger, "the stock of network tracks", async () => wait = await FillStockAsync(services, token).ConfigureAwait(false))
-                    .ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The app is being closed.
+            await Task.Delay(wait, steps.Token).ConfigureAwait(false);
+            wait = LookForCalm;
+            if (!MayLookForNew(services) || !calm.IsCalm || services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
+                continue;
+            await steps.RunAsync("the stock of network tracks", async () => wait = await FillStockAsync(services, steps.Token).ConfigureAwait(false)).ConfigureAwait(false);
         }
     }
 
@@ -241,33 +201,26 @@ internal static class DesktopStart
     }
 
     // The mixes are counted from the own library. A desktop has no nightly job: what is due is made while the app is open.
-    private static async Task MixesAsync(IServiceProvider services, ILogger logger, CancellationToken token)
+    private static async Task MixesAsync(IServiceProvider services, StartSteps steps)
     {
         using var timer = new PeriodicTimer(MixesEvery);
-        try
+        await Task.Delay(TimeSpan.FromSeconds(3), steps.Token).ConfigureAwait(false);
+        do
         {
-            await Task.Delay(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
-            do
+            if (services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
+                continue;
+            await steps.RunAsync("the mixes", async () =>
             {
-                if (services.GetRequiredService<ICollectionStatus>().Status != CollectionStatus.Ready)
-                    continue;
-                await AppStart.RunStepAsync(logger, "the mixes", async () =>
-                {
-                    TimeZoneInfo.ClearCachedData();
-                    await services.GetRequiredService<EditionStore>().FollowZoneAsync(token).ConfigureAwait(false);
-                    await services.GetRequiredService<EditionService>().RunDueAsync(ahead: false, token).ConfigureAwait(false);
-                }).ConfigureAwait(false);
-                await AppStart.RunStepAsync(logger, "the recaps", async () =>
-                {
-                    await services.GetRequiredService<RecapStore>().RefreshShelfAsync().ConfigureAwait(false);
-                    await services.GetRequiredService<RecapService>().RunDueAsync(token).ConfigureAwait(false);
-                }).ConfigureAwait(false);
-            }
-            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
+                TimeZoneInfo.ClearCachedData();
+                await services.GetRequiredService<EditionStore>().FollowZoneAsync(steps.Token).ConfigureAwait(false);
+                await services.GetRequiredService<EditionService>().RunDueAsync(ahead: false, steps.Token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            await steps.RunAsync("the recaps", async () =>
+            {
+                await services.GetRequiredService<RecapStore>().RefreshShelfAsync().ConfigureAwait(false);
+                await services.GetRequiredService<RecapService>().RunDueAsync(steps.Token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
-        {
-            // The app is being closed.
-        }
+        while (await timer.WaitForNextTickAsync(steps.Token).ConfigureAwait(false));
     }
 }
