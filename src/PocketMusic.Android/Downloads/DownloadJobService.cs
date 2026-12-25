@@ -114,23 +114,14 @@ public sealed class DownloadJobService : JobService
             await services.GetRequiredService<DownloadCoordinator>().ReconcileAtStartAsync().WaitAsync(run.Token).ConfigureAwait(false);
             Update();
             // The podcast kind shares the owner's UIDT and notification. Its private queue has no music publication step.
-            async Task<bool> EpisodesAsync()
-            {
-                try { return await podcasts.RunAsync(run.Token).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is OperationCanceledException or Core.Metadata.Outbound.OutboundServiceDisabledException)
-                {
-                    run.Token.ThrowIfCancellationRequested();
-                    return false;
-                }
-            }
             var music = runner.RunAsync(run.Token,
                 run.Parameters.JobId switch { AutomaticJobId => DownloadScope.Subscriptions, LocalJobId => DownloadScope.Local, _ => DownloadScope.All });
             if (run.Parameters.IsUserInitiatedJob)
-                retry = await EpisodesAsync().ConfigureAwait(false);
+                retry = await podcasts.RunBesideMusicAsync(run.Token).ConfigureAwait(false);
             await music.WaitAsync(run.Token).ConfigureAwait(false);
             // Another press may have joined the same UIDT while the music queue was running.
             if (run.Parameters.IsUserInitiatedJob && !retry)
-                retry = await EpisodesAsync().ConfigureAwait(false);
+                retry = await podcasts.RunBesideMusicAsync(run.Token).ConfigureAwait(false);
             // The downloads of subscriptions that may not work now wait in a job of their own.
             if (runner.HoldsSubscriptions)
             {

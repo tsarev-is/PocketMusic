@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PocketMusic.Core.Acquisition;
-using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
 using PocketMusic.Core.Podcasts;
 
@@ -113,7 +112,7 @@ internal sealed class DesktopDownloads(IServiceProvider services, ILogger<Deskto
                 var music = runner.RunAsync(token, DownloadScope.All);
                 try
                 {
-                    await EpisodesAsync(token).ConfigureAwait(false);
+                    await services.GetRequiredService<PodcastDownloads>().RunBesideMusicAsync(token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -129,18 +128,6 @@ internal sealed class DesktopDownloads(IServiceProvider services, ILogger<Deskto
             {
                 logger.LogError(exception, "The downloads failed.");
             }
-        }
-    }
-
-    private async Task EpisodesAsync(CancellationToken token)
-    {
-        try
-        {
-            await services.GetRequiredService<PodcastDownloads>().RunAsync(token).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is OperationCanceledException or OutboundServiceDisabledException)
-        {
-            token.ThrowIfCancellationRequested();
         }
     }
 }

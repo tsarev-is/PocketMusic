@@ -154,8 +154,8 @@ public sealed class LrclibClientTests
         var web = new FakeWeb(_rig.Library.Time);
         web.Json(FakeWeb.Path("/api/get"), Answer("get-synced.json"));
         var boundary = new OutboundBoundary(_rig.Journal, _rig.Services, () => true, _rig.Library.Log.For<OutboundBoundary>());
-        using var http = new OutboundHttpClientFactory(boundary).CreateClient(new RequestSpacing(web, LrclibClient.Host, MetadataTuning.Default.LyricsRequestInterval,
-            _rig.Library.Time, () => _rig.Services.IsEnabled(OutboundProvider.Lrclib)));
+        using var http = new OutboundHttpClientFactory(boundary).CreateClient(new HostRequestSpacing(web, MetadataTuning.Default.LyricsRequestInterval,
+            _rig.Library.Time, LrclibClient.Host, () => _rig.Services.IsEnabled(OutboundProvider.Lrclib)));
         var client = new LrclibClient(http, _rig.Agent, MetadataTuning.Default, _rig.Library.Time, _rig.Library.Log.For<LrclibClient>());
         await client.FindAsync(Tram, OutboundIntent.AfterImport, default);
 
@@ -317,7 +317,7 @@ public sealed class LrclibClientTests
         var web = new FakeWeb(_rig.Library.Time);
         web.Json(FakeWeb.Path("/api/get"), Answer("get-synced.json"));
         var boundary = new OutboundBoundary(_rig.Journal, _rig.Services, () => true, _rig.Library.Log.For<OutboundBoundary>());
-        using var http = new OutboundHttpClientFactory(boundary).CreateClient(new RequestSpacing(web, LrclibClient.Host, MetadataTuning.Default.LyricsRequestInterval, _rig.Library.Time));
+        using var http = new OutboundHttpClientFactory(boundary).CreateClient(new HostRequestSpacing(web, MetadataTuning.Default.LyricsRequestInterval, _rig.Library.Time, LrclibClient.Host));
         var client = new LrclibClient(http, _rig.Agent, MetadataTuning.Default, _rig.Library.Time, _rig.Library.Log.For<LrclibClient>());
 
         await client.FindAsync(Tram, OutboundIntent.AfterImport, default);
@@ -334,6 +334,55 @@ public sealed class LrclibClientTests
         await second.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.That(web.Requests, Has.Count.EqualTo(2));
         Assert.That(web.Requests[1].At - web.Requests[0].At, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(500)));
+    }
+
+    [Test]
+    public async Task ARequestHeldUpOnItsWayToTheTransport_KeepsTheNextOneAway()
+    {
+        using var transport = new HeldTransport(_rig.Library.Time);
+        using var http = new HttpClient(new HostRequestSpacing(transport, TimeSpan.FromMilliseconds(500), _rig.Library.Time, LrclibClient.Host));
+
+        // The first request is on its way for longer than the interval before the transport has it.
+        var first = Task.Run(() => http.GetAsync("https://lrclib.net/api/get?first"));
+        Assert.That(transport.Entered.Wait(TimeSpan.FromSeconds(10)), Is.True);
+        _rig.Library.Time.Advance(TimeSpan.FromSeconds(1));
+        var second = Task.Run(() => http.GetAsync("https://lrclib.net/api/get?second"));
+        await Task.Delay(100);
+        transport.Release.Set();
+        for (var i = 0; i < 50 && !second.IsCompleted; i++)
+        {
+            await Task.Delay(10);
+            _rig.Library.Time.Advance(TimeSpan.FromMilliseconds(100));
+        }
+
+        using var one = await first.WaitAsync(TimeSpan.FromSeconds(10));
+        using var two = await second.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That(transport.Handed[1] - transport.Handed[0], Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(500)));
+    }
+
+    // Holds the first request up before it takes it.
+    private sealed class HeldTransport(TimeProvider time) : HttpMessageHandler
+    {
+        private int _calls;
+
+        public ManualResetEventSlim Entered { get; } = new();
+
+        public ManualResetEventSlim Release { get; } = new();
+
+        public List<DateTimeOffset> Handed { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                Entered.Set();
+                Release.Wait(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+
+            lock (Handed)
+                Handed.Add(time.GetUtcNow());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
     }
 
     [TestCase(HttpStatusCode.TooManyRequests)]
