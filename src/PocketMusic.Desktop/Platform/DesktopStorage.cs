@@ -21,7 +21,7 @@ internal sealed class DesktopStorage : IStorageAccess
     public const string VolumeKey = "desktop.music-folder-volume";
 
     private readonly Lock _gate = new();
-    private readonly IAppSettings _settings;
+    private readonly FileSettings _settings;
     private readonly Func<string, string?> _volumeOf;
     private readonly string _own;
     private readonly ILogger<DesktopStorage> _logger;
@@ -45,7 +45,7 @@ internal sealed class DesktopStorage : IStorageAccess
     /// <param name="volumeOf">
     /// Tells the file system of a folder; <c>null</c> asks the system.
     /// </param>
-    public DesktopStorage(IAppSettings settings, string own, ILogger<DesktopStorage> logger, Func<string, string?>? volumeOf = null)
+    public DesktopStorage(FileSettings settings, string own, ILogger<DesktopStorage> logger, Func<string, string?>? volumeOf = null)
     {
         _settings = settings;
         _own = own;
@@ -108,13 +108,12 @@ internal sealed class DesktopStorage : IStorageAccess
     /// <param name="folder">
     /// Its path.
     /// </param>
-    public static void Remember(IAppSettings settings, string folder)
+    public static void Remember(FileSettings settings, string folder)
     {
         folder = Normal(folder);
         if (settings.Get(FolderKey) == folder)
             return;
-        settings.Set(VolumeKey, "");
-        settings.Set(FolderKey, folder);
+        settings.Set((FolderKey, folder), (VolumeKey, ""));
     }
 
     /// <summary>
@@ -136,9 +135,7 @@ internal sealed class DesktopStorage : IStorageAccess
         lock (_gate)
         {
             var volume = _volumeOf(folder);
-            // A write that fails in between leaves no folder with the disk of another one.
-            Remember(_settings, folder);
-            _settings.Set(VolumeKey, volume ?? "");
+            _settings.Set((FolderKey, folder), (VolumeKey, volume ?? ""));
             _place = PlaceOf(folder, volume, seen: true);
             _wasThere = true;
         }
@@ -182,13 +179,25 @@ internal sealed class DesktopStorage : IStorageAccess
             if (_place == place)
             {
                 _place = PlaceOf(folder, known ? place.Volume : now, seen: true);
-                // The last step: a file that cannot be written does not keep the folder away, and the next start looks again.
                 if (!known)
-                    _settings.Set(VolumeKey, now ?? "");
+                    SaveVolume(now ?? "");
             }
         }
 
         return true;
+    }
+
+    // A file that cannot be written does not keep the folder away: the next start looks at its disk again.
+    private void SaveVolume(string volume)
+    {
+        try
+        {
+            _settings.Set(VolumeKey, volume);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning($"The disk of the music folder was not saved ({exception.GetType().Name}).");
+        }
     }
 
     private static bool IsEmpty(string folder)

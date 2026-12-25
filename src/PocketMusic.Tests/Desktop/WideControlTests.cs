@@ -157,7 +157,7 @@ public sealed class WideControlTests
 
         played = 0;
         _window!.MouseDown(at, MouseButton.Left, RawInputModifiers.Control);
-        _window.MouseUp(at, MouseButton.Left, RawInputModifiers.Control);
+        _window!.MouseUp(at, MouseButton.Left, RawInputModifiers.Control);
         Pump();
         Assert.That((held, played), Is.EqualTo((1, 0)));
     }
@@ -180,8 +180,8 @@ public sealed class WideControlTests
     private void Drag(Point from, Point to)
     {
         _window!.MouseDown(from, MouseButton.Left);
-        for (var i = 1; i <= 5; i++) _window.MouseMove(from + (to - from) * i / 5);
-        _window.MouseUp(to, MouseButton.Left);
+        for (var i = 1; i <= 5; i++) _window!.MouseMove(from + (to - from) * i / 5);
+        _window!.MouseUp(to, MouseButton.Left);
         Pump();
     }
 
@@ -212,13 +212,13 @@ public sealed class WideControlTests
         Assert.That(Color(button, Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty), Is.Not.EqualTo(Avalonia.Media.Colors.Transparent),
             "a fill that fades to the white Transparent flashes");
 
-        _window!.MouseMove(button.TranslatePoint(new Point(24, 24), _window)!.Value);
+        _window!.MouseMove(button.TranslatePoint(new Point(24, 24), _window!)!.Value);
         Pump();
         Assert.That(button.IsPointerOver, Is.True);
         Assert.That(Color(button, Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty), Is.Not.EqualTo(rest));
         Assert.That(((Avalonia.Media.ISolidColorBrush)button.Presenter!.Background!).Color.A, Is.Zero);
 
-        _window!.MouseMove(toggle.TranslatePoint(new Point(24, 24), _window)!.Value);
+        _window!.MouseMove(toggle.TranslatePoint(new Point(24, 24), _window!)!.Value);
         Pump();
         Assert.That(Color(icon, TextBlock.ForegroundProperty), Is.EqualTo(on), "it keeps the accent that says it is on");
         Assert.That(on, Is.Not.EqualTo(rest));

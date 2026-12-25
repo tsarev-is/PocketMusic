@@ -33,13 +33,28 @@ internal sealed partial class FileSettings : IAppSettings
     }
 
     /// <inheritdoc />
-    public void Set(string key, string value)
+    public void Set(string key, string value) => Set((key, value));
+
+    /// <summary>
+    /// Saves settings that belong together: the file gets all of them or none.
+    /// </summary>
+    /// <param name="settings">
+    /// The keys with their values.
+    /// </param>
+    public void Set(params ReadOnlySpan<(string Key, string Value)> settings)
     {
         lock (_gate)
         {
-            if (_values.GetValueOrDefault(key) == value)
+            var values = new SortedDictionary<string, string>(_values, StringComparer.Ordinal);
+            var changed = false;
+            foreach (var (key, value) in settings)
+            {
+                changed |= values.GetValueOrDefault(key) != value;
+                values[key] = value;
+            }
+
+            if (!changed)
                 return;
-            var values = new SortedDictionary<string, string>(_values, StringComparer.Ordinal) { [key] = value };
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var temporary = _path + ".tmp";
             using (var stream = File.Create(temporary))

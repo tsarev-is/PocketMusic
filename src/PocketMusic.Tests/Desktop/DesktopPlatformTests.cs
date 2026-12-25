@@ -5,7 +5,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library;
+using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.Platform;
+using PocketMusic.Core.Playback;
 using PocketMusic.Desktop;
 using PocketMusic.Desktop.Extractor;
 using PocketMusic.Desktop.Platform;
@@ -57,7 +59,11 @@ public sealed class DesktopPlatformTests
     public void AnUpdate_TakesThePlaceOfTheAppImage_AndAFailedOneLeavesTheOldFile()
     {
         if (OperatingSystem.IsWindows())
+        {
             Assert.Ignore("An AppImage is a program for Linux.");
+            return;
+        }
+
         var (image, update) = (Path.Combine(_folder, "Music.AppImage"), Path.Combine(_folder, "PocketMusic-0.2.0.AppImage"));
         File.WriteAllText(image, "old");
         File.SetUnixFileMode(image, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -156,35 +162,21 @@ public sealed class DesktopPlatformTests
         var settings = new FileSettings(path);
         var (first, second) = (Directory.CreateDirectory(Path.Combine(_folder, "first")).FullName, Directory.CreateDirectory(Path.Combine(_folder, "second")).FullName);
         string VolumeOf(string folder) => folder == first ? "disk1 /" : "disk2 /";
-        DesktopStorage Storage(IAppSettings from) => new(from, Path.Combine(_folder, "own"), NullLogger<DesktopStorage>.Instance, VolumeOf);
+        DesktopStorage Storage(FileSettings from) => new(from, Path.Combine(_folder, "own"), NullLogger<DesktopStorage>.Instance, VolumeOf);
         Storage(settings).Choose(first);
 
-        // The disk is full after the first of the writes.
-        var full = new FullAfterOneWrite(settings);
-        Assert.That(() => Storage(full).Choose(second), Throws.InstanceOf<IOException>());
+        // Something stands in the way of the new file.
+        var way = Directory.CreateDirectory(path + ".tmp");
+        Assert.That(() => Storage(settings).Choose(second), Throws.InstanceOf<UnauthorizedAccessException>().Or.InstanceOf<IOException>());
 
         var again = Storage(new FileSettings(path));
         Assert.That((again.Folder, again.HasCollectionAccess), Is.EqualTo((first, true)));
 
-        // A folder that is seen for the first time, and nothing can be written: it is taken at the next look.
+        // A folder that is seen for the first time is taken although its disk cannot be saved.
+        way.Delete();
         settings.Set(DesktopStorage.VolumeKey, "");
-        Directory.Move(first, first + "-away");
-        var late = Storage(new FullAfterOneWrite(settings, writes: 0));
-        Directory.Move(first + "-away", first);
-        Assert.That(() => late.HasCollectionAccess, Throws.InstanceOf<IOException>());
-        Assert.That(late.HasCollectionAccess, Is.True);
-    }
-
-    private sealed class FullAfterOneWrite(IAppSettings settings, int writes = 1) : IAppSettings
-    {
-        public string? Get(string key) => settings.Get(key);
-
-        public void Set(string key, string value)
-        {
-            if (writes-- <= 0)
-                throw new IOException("No space left on device");
-            settings.Set(key, value);
-        }
+        Directory.CreateDirectory(path + ".tmp");
+        Assert.That(Storage(settings).HasCollectionAccess, Is.True);
     }
 
     [Test]
@@ -371,18 +363,48 @@ public sealed class DesktopPlatformTests
     }
 
     [Test]
-    public void ThePlaylistOfAStream_GivesItsParts_AndAnEncryptedOneIsRefused()
+    public void ThePlaylistOfAPreview_GivesItsPartsInTheirOrder()
     {
-        var address = new Uri("https://a.example/x/list.m3u8");
-        var parts = HlsPlaylist.Read("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\n1.m4s\n#EXTINF:4,\nhttps://b.example/2.m4s\n", address)!;
-        Assert.That(parts.Parts.Select(part => part.AbsoluteUri),
-            Is.EqualTo(new[] { "https://a.example/x/init.mp4", "https://a.example/x/1.m4s", "https://b.example/2.m4s" }));
-        Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n", address)!.Variant!.AbsoluteUri, Is.EqualTo("https://a.example/x/low.m3u8"));
-        Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n1.ts\n", address), Is.Null);
-        Assert.That(HlsPlaylist.Read("<html>", address), Is.Null);
-        Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:100@0\nall.mp4\n#EXTINF:4,\n#EXT-X-BYTERANGE:100@100\nall.mp4\n", address), Is.Null, "slices of one file");
-        Assert.That(HlsPlaylist.Read("#EXTM3U\n#EXT-X-MAP:URI=\"all.mp4\",BYTERANGE=\"100@0\"\n#EXTINF:4,\n1.m4s\n", address), Is.Null);
+        var web = Web("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nhigh.m3u8\n");
+        web.Route(u => u.AbsolutePath == "/x/low.m3u8", _ => Text("#EXTM3U\n#EXT-X-MAP:URI=\"a.mp4?BYTERANGE=no\"\n#EXTINF:4,\n1.m4s\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"b.mp4\"\n#EXTINF:4,\nhttps://b.sndcdn.com/2.m4s\n"));
+        web.Route(u => u.AbsolutePath.EndsWith("mp4", StringComparison.Ordinal) || u.AbsolutePath.EndsWith("m4s", StringComparison.Ordinal), r => Text($"[{r.RequestUri!.AbsolutePath}]"));
+        using var streams = Previews(web);
+
+        using var source = streams.Find(streams.Preview(Hls))!;
+
+        Assert.That(source.Open(), Is.True);
+        var sound = new StringBuilder();
+        var buffer = new byte[100];
+        for (int count; (count = source.Read(buffer)) > 0;)
+            sound.Append(Encoding.UTF8.GetString(buffer, 0, count));
+        Assert.That(sound.ToString(), Is.EqualTo("[/x/a.mp4][/x/1.m4s][/x/b.mp4][/2.m4s]"));
     }
+
+    [TestCase("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:4,\n1.ts\n")]
+    [TestCase("#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:100@0\nall.mp4\n#EXTINF:4,\n#EXT-X-BYTERANGE:100@100\nall.mp4\n", Description = "slices of one file")]
+    [TestCase("#EXTM3U\n#EXT-X-MAP:URI=\"all.mp4?a=1,2\",BYTERANGE=\"100@0\"\n#EXTINF:4,\n1.m4s\n")]
+    [TestCase("#EXTM3U\n#EXTINF:4,\nhttp://\n")]
+    [TestCase("#EXTM3U\n")]
+    [TestCase("<html>")]
+    public void APlaylistThatCannotBePlayed_IsRefusedBeforeItsParts(string playlist)
+    {
+        var web = Web(playlist);
+        using var streams = Previews(web);
+
+        using var source = streams.Find(streams.Preview(Hls))!;
+
+        Assert.That((source.Open(), streams.LastIssue), Is.EqualTo((false, (PlaybackIssue?)PlaybackIssue.DecodeFailed)));
+        Assert.That(web.Requests, Has.Count.EqualTo(1));
+    }
+
+    private static readonly PreviewItem Hls = new("x", "https://a.sndcdn.com/x/list.m3u8", new Dictionary<string, string>(), "Song", null, null) { Hls = true };
+
+    private static Metadata.FakeWeb Web(string playlist) => new Metadata.FakeWeb(TimeProvider.System).Route(u => u.AbsolutePath == "/x/list.m3u8", _ => Text(playlist));
+
+    private static AppStreams Previews(Metadata.FakeWeb web) =>
+        new(new(new ExternalServices(new MemorySettings())), null!, null!, null!, NullLogger<AppStreams>.Instance, web);
+
+    private static HttpResponseMessage Text(string text) => new() { Content = new StringContent(text) };
 
     [Test]
     public void ABrokenConnection_IsOpenedAgainAtTheSamePlace()

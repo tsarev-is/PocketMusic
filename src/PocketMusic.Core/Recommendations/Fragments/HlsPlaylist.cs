@@ -1,9 +1,10 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace PocketMusic.Core.Recommendations.Fragments;
 
 /// <summary>
-/// What a fragment needs of an HLS playlist: the parts of the stream with their lengths.
+/// What a preview and a fragment need of an HLS playlist: the parts of the stream with their lengths.
 /// </summary>
 /// <param name="Variant">
 /// The first stream of a playlist that only lists streams, otherwise <see langword="null"/>.
@@ -14,7 +15,10 @@ namespace PocketMusic.Core.Recommendations.Fragments;
 /// <param name="Segments">
 /// The parts in their order.
 /// </param>
-internal sealed record HlsPlaylist(Uri? Variant, Uri? Header, IReadOnlyList<(Uri Address, double Seconds)> Segments)
+/// <param name="Whole">
+/// Everything that makes the whole stream, each header at its place.
+/// </param>
+internal sealed record HlsPlaylist(Uri? Variant, Uri? Header, IReadOnlyList<(Uri Address, double Seconds)> Segments, IReadOnlyList<Uri> Whole)
 {
     /// <summary>
     /// Reads a playlist.
@@ -44,6 +48,7 @@ internal sealed record HlsPlaylist(Uri? Variant, Uri? Header, IReadOnlyList<(Uri
 
         Uri? variant = null, header = null;
         var segments = new List<(Uri, double)>();
+        var whole = new List<Uri>();
         var (seconds, isVariant) = (0.0, false);
         foreach (var line in lines.Skip(1))
         {
@@ -59,7 +64,7 @@ internal sealed record HlsPlaylist(Uri? Variant, Uri? Header, IReadOnlyList<(Uri
                     throw new NotSupportedException("The header of the stream is a part of a file.");
                 }
 
-                header = new Uri(address, map);
+                whole.Add(header = new Uri(address, map));
             }
             else if (line.StartsWith("#EXT-X-STREAM-INF:", StringComparison.Ordinal))
             {
@@ -77,14 +82,15 @@ internal sealed record HlsPlaylist(Uri? Variant, Uri? Header, IReadOnlyList<(Uri
                 }
                 else
                 {
-                    segments.Add((new Uri(address, line), seconds));
+                    whole.Add(new Uri(address, line));
+                    segments.Add((whole[^1], seconds));
                 }
 
                 (seconds, isVariant) = (0, false);
             }
         }
 
-        return new HlsPlaylist(segments.Count == 0 ? variant : null, header, segments);
+        return new HlsPlaylist(segments.Count == 0 ? variant : null, header, segments, whole);
     }
 
     /// <summary>
@@ -134,15 +140,10 @@ internal sealed record HlsPlaylist(Uri? Variant, Uri? Header, IReadOnlyList<(Uri
         return [.. Segments.Skip(best.First).Take(best.Count).Select(s => s.Address)];
     }
 
+    // The name is looked for between the values: an address may hold the same letters.
     private static string? Attribute(string line, string name)
     {
-        var at = line.IndexOf(name + "=", StringComparison.Ordinal);
-        if (at < 0)
-        {
-            return null;
-        }
-
-        var value = line[(at + name.Length + 1)..];
-        return value.StartsWith('"') ? value[1..].Split('"')[0] : value.Split(',')[0];
+        var found = Regex.Match(line, $"^#[^:]*:(?:[^=]*=(?:\"[^\"]*\"|[^\",]*),)*? *{name}=(?:\"([^\"]*)\"|([^,]*))", RegexOptions.CultureInvariant);
+        return !found.Success ? null : found.Groups[1].Success ? found.Groups[1].Value : found.Groups[2].Value;
     }
 }
