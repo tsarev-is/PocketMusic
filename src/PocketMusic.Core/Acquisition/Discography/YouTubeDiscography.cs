@@ -16,7 +16,7 @@ namespace PocketMusic.Core.Acquisition.Discography;
 /// Resolves channel releases and inspects a batch of candidate playlists through yt-dlp.
 /// </summary>
 public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectories directories, YouTubeMusicSearch search,
-    YouTubeAlbums albums, MetadataCache cache, TimeProvider time, ILogger<YouTubeDiscography> logger)
+    YouTubeAlbums albums, MetadataCache cache, TimeProvider time, ILogger<YouTubeDiscography> logger) : IAlbumTracklists
 {
     private readonly YouTubeListing _listing = new(runtime, directories, "discography");
 
@@ -121,6 +121,9 @@ public sealed class YouTubeDiscography(IExtractorRuntime runtime, IAppDirectorie
             .Select(s => inspected[s.Key] with { Title = s.Value.Title, Artist = s.Value.Artist, Officiality = s.Value.Officiality })).ToList(),
             failed.Contains(p.Key)), StringComparer.Ordinal);
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<AlbumCopyTrack>> ReadAsync(string id, OutboundIntent intent, CancellationToken token) => ReadAlbumAudioAsync(id, intent, token);
 
     private async Task<IReadOnlyList<AlbumCopyTrack>> ReadAlbumAudioAsync(string id, OutboundIntent intent, CancellationToken token)
     {

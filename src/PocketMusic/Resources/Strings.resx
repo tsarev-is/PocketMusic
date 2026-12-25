@@ -3207,8 +3207,8 @@
   <data name="Setup.Phone" xml:space="preserve"><value>Network and battery</value></data>
   <data name="Setup.LinkHint" xml:space="preserve"><value>Soulseek, quality, network and battery on one page</value></data>
   <data name="Health.TidyOff" xml:space="preserve"><value>Off: names, covers and album folders are not put in order</value></data>
-  <data name="Health.TidyDue" xml:space="preserve"><value>Recommended: some names, covers or album folders can be put in order. At night it is done by itself</value></data>
-  <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Recommended: some names, covers or album folders can be put in order. At night it is done by itself, as the library analysis reaches the tracks</value></data>
+  <data name="Health.TidyDue" xml:space="preserve"><value>Recommended: some names, covers or album folders can be put in order. The app also does it by itself in the background</value></data>
+  <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Recommended: some names, covers or album folders can be put in order. The app also does it by itself in the background, as the library analysis reaches the tracks</value></data>
   <data name="Health.TidyOk" xml:space="preserve"><value>Names, covers and album folders are in order, ready for Soulseek</value></data>
   <data name="Health.TidyStart" xml:space="preserve"><value>Tidy now</value></data>
   <data name="Podcasts.YouTubeChannel" xml:space="preserve"><value>YouTube channel</value></data>

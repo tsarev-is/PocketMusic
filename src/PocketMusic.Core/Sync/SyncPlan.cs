@@ -33,7 +33,13 @@ internal sealed record TrackTime(long Track, long At, bool IsNew = false, bool I
 
 internal sealed record FlagChange(SyncRef Track, SyncFlagKind Kind, int Value, long At);
 
-internal sealed record TagChange(SyncRef Track, SyncTags Tags, long At);
+internal sealed record TagChange(SyncRef Track, SyncTags Tags, long At)
+{
+    /// <summary>
+    /// The place on another album. A number alone is no correction the sync carries.
+    /// </summary>
+    public int? Number { get; init; }
+}
 
 /// <summary>
 /// What a playlist becomes. The uid here is null for a new one. New is also one that stays although the other side deleted it.
@@ -553,17 +559,17 @@ internal sealed class SyncPlan
         }
 
         var (host, guest) = Corrected(h, g);
-        void Side(SidePlan side, SyncTrack own, SyncRef track, (SyncTags Tags, long At) next, bool gives, bool takes)
+        void Side(SidePlan side, SyncTrack own, SyncTrack other, SyncRef track, (SyncTags Tags, long At) next, bool gives, bool takes)
         {
             // The file that comes has the words of the other side.
             if (takes && next.At > 0)
                 side.CopiedTags.Add(new(track, next.Tags, next.At));
             else if (!takes && !gives && (next.Tags != own.Tags || IsLater(next.At, own.EditedAt)))
-                side.Tags.Add(new(track, next.Tags, next.At));
+                side.Tags.Add(new(track, next.Tags, next.At) { Number = next.Tags.Album != own.Tags.Album && next.Tags == other.Tags ? other.Number : null });
         }
 
-        Side(Host, h, song.AtHost!.Value, host, song.HostGives, song.GuestGives);
-        Side(Guest, g, song.AtGuest!.Value, guest, song.GuestGives, song.HostGives);
+        Side(Host, h, g, song.AtHost!.Value, host, song.HostGives, song.GuestGives);
+        Side(Guest, g, h, song.AtGuest!.Value, guest, song.GuestGives, song.HostGives);
     }
 
     private ((SyncTags Tags, long At) Host, (SyncTags Tags, long At) Guest) Corrected(SyncTrack h, SyncTrack g)

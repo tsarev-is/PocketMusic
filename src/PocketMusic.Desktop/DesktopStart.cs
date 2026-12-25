@@ -4,11 +4,14 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Composition;
 using PocketMusic.Core.Acquisition;
 using PocketMusic.Core.Background;
+using PocketMusic.Core.DataSafety.Reconciliation;
 using PocketMusic.Core.DataSafety.Restore;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Lyrics;
+using PocketMusic.Core.Metadata.Enrichment;
 using PocketMusic.Core.Metadata.Outbound;
 using PocketMusic.Core.NetworkTracks;
 using PocketMusic.Core.Platform;
@@ -29,8 +32,9 @@ using PocketMusic.Shell;
 namespace PocketMusic.Desktop;
 
 /// <summary>
-/// The steps of the start. Only the work of the library runs by itself, and nothing here changes the files of the owner. The network is
-/// asked only for the stock of new tracks, under its consent and while nobody uses the app.
+/// The steps of the start, and the work that goes on beside the app: the library, the stock of new tracks, the mixes, and the order in the
+/// collection, each under its own switch and consent. A file of the owner changes only by the fixes of names, covers and albums, and each can be
+/// reverted in the library health.
 /// </summary>
 internal static class DesktopStart
 {
@@ -120,6 +124,7 @@ internal static class DesktopStart
         _ = Step("the music of the paired phones", () => services.GetRequiredService<Core.Sync.RemoteFollow>().RunAsync(token));
         _ = Step("the paired phones", () => services.GetRequiredService<Core.Sync.DeviceLink>().RunAsync(isComputer: true, token));
         _ = MixesAsync(services, logger, token);
+        _ = MaintainAsync(services, logger, token);
         if (services.GetService<AppUpdater>() is { } updater)
             _ = UpdatesAsync(updater, logger, token);
         await Step("the catch-up backup", () => AppStart.CatchUpBackupAsync(services, logger)).ConfigureAwait(false);
@@ -177,8 +182,21 @@ internal static class DesktopStart
     private static Task RecheckAsync(IServiceProvider services, ILogger logger) =>
         AppStart.RunStepAsync(logger, "the waiting downloads", () => services.GetRequiredService<DownloadCoordinator>().RecheckAsync());
 
-    // New tracks for the mixes and the radio, received ahead. A desktop has no jobs of the system: the work looks for a moment in which the
-    // window is away, no music plays and the network costs nothing.
+    // The order in the collection. What an earlier run left half done is settled first.
+    private static async Task MaintainAsync(IServiceProvider services, ILogger logger, CancellationToken token)
+    {
+        await AppStart.RunStepAsync(logger, "the end of the scan", () => services.GetRequiredService<Reconciler>().Completion.WaitAsync(token)).ConfigureAwait(false);
+        await AppStart.RunStepAsync(logger, "the enrichment", () => services.GetRequiredService<EnrichmentCoordinator>().StartAsync(token)).ConfigureAwait(false);
+        await AppStart.RunStepAsync(logger, "the tidy pass", () =>
+        {
+            services.GetRequiredService<TidyCoordinator>().Start();
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+        await AppStart.RunStepAsync(logger, "the maintenance", () => services.GetRequiredService<DesktopMaintenance>().RunAsync(token)).ConfigureAwait(false);
+    }
+
+    // New tracks for the mixes and the radio, received ahead, while the network costs nothing. A desktop has no jobs of the system: the work goes
+    // on beside the app.
     private static async Task StockAsync(IServiceProvider services, ILogger logger, CancellationToken token)
     {
         var calm = services.GetRequiredService<BackgroundCalm>();
@@ -211,8 +229,7 @@ internal static class DesktopStart
         EventHandler? toggled = null;
         try
         {
-            // One automatic load of the network at a time.
-            using var turn = await services.GetRequiredService<BackgroundNetwork>().EnterAsync(token).ConfigureAwait(false);
+            // It takes no turn at the network: nothing counts the traffic here, and the order in the collection would wait for a whole portion of tracks.
             using var allowed = new ConditionWatch(() => MayLookForNew(services), look => external.OperationToggled += toggled = (_, _) => look(),
                 _ => external.OperationToggled -= toggled, token);
             return (await services.GetRequiredService<NetworkStock>().RunAsync(allowed.Token).ConfigureAwait(false)).Wait;

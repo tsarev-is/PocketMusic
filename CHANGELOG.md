@@ -21,6 +21,8 @@ Names of screens and buttons are quoted as they read in the English interface.
 - “The same mixes”: one device makes them, the other takes them over, so both show the same tracks.
 - Every paired device has its own switches: “Sync automatically”, “Continue where you stopped”, “The same mixes” and “Copy music files”.
 - When the password store of the computer is gone for good, “Forget the saved password” in the settings of Soulseek starts anew.
+- A song downloaded as a single joins the rest of its album when the library has it: the app reads the track list of the album on YouTube Music, and the song gets the album, its number and the year. Only songs downloaded from YouTube Music are moved, never an album you have corrected yourself. “Library health” shows the change, and there it can be reverted.
+- Desktop: the app puts names, covers and albums in order, finds lyrics and looks for new tracks by itself while you use it.
 - “Exclude artist” in the menu of a track, in the library, in mixes and in the player, and in the message after “Don't recommend this”, where the button names the artist: the app no longer suggests this artist. “Restore artist” at the same place takes it back.
 - Podcasts from YouTube: subscribe to a channel or a playlist in “Add by link” or with “Find a YouTube channel”. “Subscriptions” shows how many new videos there are since you last looked, and you listen to their audio or download the ones you choose, several at once with “Choose episodes to download”. Nothing is downloaded by itself, and YouTube has to be on in “Sources”.
 - A link to a YouTube channel shared to the app offers “Subscribe” instead of a download, and opens the channel if you already follow it.
@@ -39,6 +41,7 @@ Names of screens and buttons are quoted as they read in the English interface.
 
 - The text of a short message without a button stands in the middle of its plate.
 - The list of episodes no longer moves when you start an episode or a download ends, and “Download new episodes” and “Unsubscribe” no longer stick to the edge of the screen.
+- Editing one name of a WebM song that was copied from a folder keeps its other names: the title, the artist, the album and the number.
 - An excluded artist no longer comes back in joint tracks, under another name, in “Similar artists”, among the artist radios on Home or in new releases.
 - A song you disliked no longer comes back as another copy of the same recording.
 - After you remove a podcast, the episode that plays goes on to its end and no further episodes of it start.

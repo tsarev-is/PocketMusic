@@ -610,7 +610,8 @@ public sealed partial class SyncLibrary
             return;
         var watch = new FileRewriter.EditWatch((c, id) => !SyncChanges.IsNewer(c, SyncChanges.Tags, id, work.Top),
             (c, id) => SyncChanges.Stamp(c, SyncChanges.Tags, id, work.Peer, work.At(change.At)));
-        var edited = form.Tags with { Title = change.Tags.Title, Artist = change.Tags.Artist, Album = change.Tags.Album, AlbumArtist = change.Tags.AlbumArtist };
+        var edited = form.Tags with { Title = change.Tags.Title, Artist = change.Tags.Artist, Album = change.Tags.Album, AlbumArtist = change.Tags.AlbumArtist,
+            TrackNumber = change.Number ?? form.Tags.TrackNumber };
         if (edited == form.Tags)
         {
             await writer.ExecuteAsync(c =>

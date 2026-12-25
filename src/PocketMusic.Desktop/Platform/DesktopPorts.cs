@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net.NetworkInformation;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
@@ -187,55 +186,6 @@ internal sealed class WindowPorts(ILogger<WindowPorts> logger) : IShareText, ICo
 }
 
 /// <summary>
-/// The network of this computer. Whether it is paid by the volume is not known, so only a cable or Wi-Fi counts as free.
-/// </summary>
-internal sealed class DesktopNetwork : INetworkStatus, IDisposable
-{
-    private volatile bool _connected;
-    private volatile bool _free;
-
-    /// <summary>
-    /// Begins to follow the network.
-    /// </summary>
-    public DesktopNetwork()
-    {
-        Read();
-        NetworkChange.NetworkAddressChanged += OnChanged;
-    }
-
-    /// <inheritdoc />
-    public bool IsConnected => _connected;
-
-    /// <inheritdoc />
-    public bool IsUnmetered => _connected && _free;
-
-    /// <inheritdoc />
-    public event EventHandler? Changed;
-
-    /// <inheritdoc />
-    public void Dispose() => NetworkChange.NetworkAddressChanged -= OnChanged;
-
-    private void OnChanged(object? sender, EventArgs args)
-    {
-        var before = (_connected, _free);
-        Read();
-        if (before != (_connected, _free))
-            Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void Read()
-    {
-        // An interface without a gateway leads nowhere: the bridges of containers and virtual machines.
-        var active = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(item => item.OperationalStatus == OperationalStatus.Up && item.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                && item.GetIPProperties().GatewayAddresses.Count > 0)
-            .Select(item => item.NetworkInterfaceType).ToList();
-        _connected = active.Count > 0;
-        _free = active.Any(type => type is not (NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 or NetworkInterfaceType.Ppp));
-    }
-}
-
-/// <summary>
 /// The conditions of background work on a computer: it has power and does not say how hot it is.
 /// </summary>
 /// <param name="storage">
@@ -394,7 +344,7 @@ internal sealed class NoNetworkTracks : INetworkTrackCache, INetworkPrefetcher, 
 /// The things of a phone the shared code asks about and a computer does not have.
 /// </summary>
 internal sealed class NothingOfAPhone : IHaptics, IMediaIndexNotifier, IAccessibilityAnnouncer, IAccessibilityTimeouts, ISystemGestureInsets, ISystemPanels,
-    IBackgroundRunner, IUpgradeScheduler, Core.Acquisition.IMaintenanceScheduler, Core.Acquisition.WishlistRecheck.IRecheckScheduler, IMotionPreferences
+    IUpgradeScheduler, Core.Acquisition.WishlistRecheck.IRecheckScheduler, IMotionPreferences
 {
     /// <inheritdoc />
     public bool AnimationsEnabled => true;
@@ -443,15 +393,7 @@ internal sealed class NothingOfAPhone : IHaptics, IMediaIndexNotifier, IAccessib
     }
 
     /// <inheritdoc />
-    public bool Run(BackgroundProcess process) => false;
-
-    /// <inheritdoc />
     public void Schedule(TimeSpan delay)
-    {
-    }
-
-    /// <inheritdoc />
-    public void Schedule(Core.Acquisition.IMaintenanceWork work)
     {
     }
 

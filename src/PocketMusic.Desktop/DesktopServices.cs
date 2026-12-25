@@ -111,9 +111,12 @@ internal static class DesktopServices
         services.AddSingleton<IMediaIndexNotifier>(sp => sp.GetRequiredService<NothingOfAPhone>());
         services.AddSingleton<ISystemGestureInsets>(sp => sp.GetRequiredService<NothingOfAPhone>());
         services.AddSingleton<ISystemPanels>(sp => sp.GetRequiredService<NothingOfAPhone>());
-        services.AddSingleton<Core.Background.IBackgroundRunner>(sp => sp.GetRequiredService<NothingOfAPhone>());
+        services.AddSingleton<DesktopMaintenance>();
+        services.AddSingleton<Core.Background.IBackgroundRunner>(sp => sp.GetRequiredService<DesktopMaintenance>());
         services.AddSingleton<IUpgradeScheduler>(sp => sp.GetRequiredService<NothingOfAPhone>());
-        services.AddSingleton<Core.Acquisition.IMaintenanceScheduler>(sp => sp.GetRequiredService<NothingOfAPhone>());
+        services.AddSingleton<Core.Acquisition.IMaintenanceScheduler>(sp => sp.GetRequiredService<DesktopMaintenance>());
+        // A computer has the power for the app and for the work behind it at once.
+        services.AddSingleton(new AppPresence { WorksBeside = true });
         services.AddSingleton<Core.Acquisition.WishlistRecheck.IRecheckScheduler>(sp => sp.GetRequiredService<NothingOfAPhone>());
         services.AddSingleton<INetworkStatus, DesktopNetwork>();
         services.AddSingleton(sp => new DesktopConditions(sp.GetRequiredService<IStorageAccess>(), new(sp.GetRequiredService<IPlaybackService>),

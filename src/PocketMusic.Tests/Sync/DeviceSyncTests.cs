@@ -133,6 +133,37 @@ public sealed class DeviceSyncTests
         Assert.That((host.Changed, guest.Changed), Is.EqualTo((0, 0)));
     }
 
+    // A WebM takes no tags: its names are in the library of each device only.
+    [Test]
+    public async Task ASongThatGoesToAnotherAlbum_GoesThereOnBoth_AlsoWithoutTagsInItsFile()
+    {
+        foreach (var title in new[] { "Zaritsa", "Kalinka" })
+            AudioFiles.Copy("webm-opus.webm", Host.Library.Lib(title + ".webm"));
+        await File.AppendAllTextAsync(Host.Library.Lib("Kalinka.webm"), "another file");
+        await Host.Library.ScanAsync();
+        await MoveAsync("Zaritsa", "Zaritsa", 3);
+        await MoveAsync("Kalinka", "Slavic Roots", 4);
+        await _pair.SyncedAsync();
+        Assert.That(Albums(Guest), Is.EqualTo(new[] { "Slavic Roots|4|Kalinka", "Zaritsa|3|Zaritsa" }));
+
+        await MoveAsync("Zaritsa", "Slavic Roots", 1);
+        await _pair.SyncedAsync();
+
+        AssertSame();
+        Assert.That(Albums(Guest), Is.EqualTo(new[] { "Slavic Roots|1|Zaritsa", "Slavic Roots|4|Kalinka" }));
+        Assert.That(Guest.Library.Count("SELECT count(DISTINCT release_id) FROM track"), Is.EqualTo(1));
+
+        static string[] Albums(SyncSide side) => side.Lines("SELECT r.title || '|' || t.track_no || '|' || s.title FROM track t JOIN release r ON r.id = t.release_id JOIN recording s ON s.id = t.recording_id ORDER BY 1");
+
+        async Task MoveAsync(string title, string album, int number)
+        {
+            var track = Host.Track(title);
+            var form = (await Host.Tags.ReadAsync(track))!;
+            var result = await Host.Tags.SaveTrackAsync(track, form.Tags with { Artist = "Kraenkova", Album = album, TrackNumber = number }, form.Tags);
+            Assert.That((result.Changed, result.Failed), Is.EqualTo((1, 0)));
+        }
+    }
+
     private static async Task RenameAsync(SyncSide side, string title, string next)
     {
         var track = side.Track(title);

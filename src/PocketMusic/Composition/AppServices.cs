@@ -460,6 +460,8 @@ public static class AppServices
         services.AddSingleton<PocketMusic.Discography.DiscographyPages>();
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyStore>();
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.YouTubeDiscography>();
+        services.AddSingleton<PocketMusic.Core.Acquisition.Discography.IAlbumTracklists>(sp =>
+            sp.GetRequiredService<PocketMusic.Core.Acquisition.Discography.YouTubeDiscography>());
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.DiscographyCatalog>();
         services.AddSingleton<PocketMusic.Core.Sources.YouTube.YouTubeVideoChannels>();
         services.AddSingleton<PocketMusic.Core.Acquisition.Discography.ArtistSongSearch>();

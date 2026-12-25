@@ -703,7 +703,7 @@ Collection search works offline and looks through artists, albums, tracks and ly
 
 ### Tags, covers and library health
 
-In Track info you can Edit tags and Choose cover. Downloaded tracks are checked against MusicBrainz automatically.
+In Track info you can Edit tags and Choose cover. Downloaded tracks are checked against MusicBrainz automatically. A song downloaded from YouTube Music as a single joins its album when the library has the other songs of it, and this can be reverted in Library health.
 
 Library health (Settings, More) lists what is worth fixing:
 

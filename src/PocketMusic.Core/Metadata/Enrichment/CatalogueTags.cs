@@ -133,7 +133,8 @@ internal static class CatalogueTags
     }
 
     /// <summary>
-    /// The names of a download whose container has no tags (WebM): the library alone knows them, so an edit of one of them has to carry the others.
+    /// The names of a received file whose container has no tags (WebM), a download or a copy from another device: the library alone knows them, so an
+    /// edit of one of them has to carry the others.
     /// </summary>
     /// <param name="c">
     /// A connection.
@@ -148,7 +149,7 @@ internal static class CatalogueTags
     {
         if (c.Scalar<long>("""
                 SELECT EXISTS (SELECT 1 FROM file f JOIN provenance p ON p.file_id = f.id
-                    WHERE f.id = @f AND f.container = 'webm' AND p.source = 'download')
+                    WHERE f.id = @f AND f.container = 'webm' AND p.source <> 'local_scan')
                 """, ("@f", fileId)) == 0 || Read(c, fileId) is not { Tags: var tags })
         {
             return null;

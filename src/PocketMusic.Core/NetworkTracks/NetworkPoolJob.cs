@@ -202,13 +202,15 @@ public sealed class NetworkPoolJob
 
     private bool IsNight => Local.Hour is >= EditionSchedule.NightHour and < NightEnd;
 
-    private bool MayAsk() => (OwnerRun.IsAsked || (_presence is { } presence ? !presence.IsVisible : IsNight) && _power?.Allows != false) &&
-        _network is { IsConnected: true, IsUnmetered: true } && _playing is not { IsPlaying: true };
+    private bool MayAsk() => (OwnerRun.IsAsked || (_presence is { } presence ? !presence.HoldsWork(false) : IsNight) && _power?.Allows != false) &&
+        _network is { IsConnected: true, IsUnmetered: true } && IsQuiet;
+
+    private bool IsQuiet => _presence is { WorksBeside: true } || _playing is not { IsPlaying: true };
 
     private void Check(CancellationToken token)
     {
         ScheduledRun.Check(token);
-        PlaybackDeferredException.ThrowIfHeld(() => _playing is not { IsPlaying: true });
+        PlaybackDeferredException.ThrowIfHeld(() => IsQuiet);
         if (!MayAsk())
         {
             throw new OutboundWifiRequiredException();
@@ -246,7 +248,7 @@ public sealed class NetworkPoolJob
 
         // One intent for an artist: «Что приложение отправляло» shows whose name went out. The budget is that of the night and is written before
         // each request, with the part it goes to: a request cut short still counts for its part when the night goes on.
-        OutboundIntent IntentOf(Artist artist) => OutboundIntent.DiscoveryCandidates(() => _playing is not { IsPlaying: true }, async (_, requestToken) =>
+        OutboundIntent IntentOf(Artist artist) => OutboundIntent.DiscoveryCandidates(() => IsQuiet, async (_, requestToken) =>
         {
             try
             {

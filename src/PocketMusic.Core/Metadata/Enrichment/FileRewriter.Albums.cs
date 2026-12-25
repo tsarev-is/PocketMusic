@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using PocketMusic.Core.DataSafety.Publishing;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
+using PocketMusic.Core.Library.Health;
 using PocketMusic.Core.Library.Indexing;
 using PocketMusic.Core.Library.Layout;
 using PocketMusic.Core.Library.Scanning;
@@ -423,8 +424,10 @@ public sealed partial class FileRewriter
         var sniff = Sniff(file.Old);
         var before = ReadTags(file.Old, sniff);
 
-        var undo = TidyUndo(edit, before, file.Old);
         var writable = TagWriter.CanWrite(sniff.Container);
+        // The names of a download that takes no tags are in the library only: what the change is taken back to comes from there.
+        var known = writable ? null : await _writer.Database.ReadAsync(c => CatalogueTags.OnlyHere(c, file.FileId), token).ConfigureAwait(false);
+        var undo = TidyUndo(edit, known?.ApplyTo(before) ?? before, file.Old);
         if (writable && (edit.CoverPath is not null || edit.SetsFormerCover) && job.UndoOf is null)
         {
             var cover = (_pictures ?? throw new IOException("The cover of a file could not be kept.")).SaveCoverOf(file.Old, sniff);
@@ -684,6 +687,13 @@ public sealed partial class FileRewriter
             {
                 // A tidied name the file waited for is given up: it has the name of its place in the album now.
                 c.Execute("UPDATE enrichment_item SET write_state = NULL, write_tags = NULL WHERE file_id = @f", ("@f", file));
+            }
+
+            // The paired device may have the song without its source, and then it cannot find the album by itself.
+            foreach (var file in c.Query("SELECT file_id FROM album_change_member WHERE change_id = @c AND evidence = @e", r => r.GetInt64(0),
+                ("@c", job.UndoOf ?? job.Id), ("@e", AlbumRegroups.SourceEvidence)))
+            {
+                Sync.SyncChanges.Decided(c, Sync.SyncChanges.Tags, file, now);
             }
         }
 

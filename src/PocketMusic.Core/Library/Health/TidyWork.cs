@@ -171,6 +171,7 @@ public sealed class TidyCoordinator : IDisposable
     private readonly AlbumRegroupWork? _albumWork;
     private readonly AlbumRegroups? _albums;
     private readonly PlaybackFileLeases? _leases;
+    private readonly EnrichmentWork? _enrichment;
     private readonly object _gate = new();
     private DateTimeOffset _began = DateTimeOffset.MinValue;
     private bool _owed;
@@ -224,11 +225,15 @@ public sealed class TidyCoordinator : IDisposable
     /// <param name="leases">
     /// The files the player has open.
     /// </param>
+    /// <param name="enrichment">
+    /// The work that asks what the songs are; the albums go on after it.
+    /// </param>
     public TidyCoordinator(TidyWork work, MaintenanceBatches batches, BackgroundSwitches switches, ExternalServices services, LibraryEvents events,
         LibraryDbWriter writer, IPlayingTracks playing, TimeProvider time, ILogger<TidyCoordinator> logger, AppPresence? presence = null,
         FileRewriter? rewriter = null, IUploadingFiles? uploads = null, AlbumRegroupWork? albumWork = null, AlbumRegroups? albums = null,
-        PlaybackFileLeases? leases = null)
+        PlaybackFileLeases? leases = null, EnrichmentWork? enrichment = null)
     {
+        _enrichment = enrichment;
         _leases = leases;
         _albumWork = albumWork;
         _albums = albums;
@@ -262,6 +267,12 @@ public sealed class TidyCoordinator : IDisposable
         _services.Toggled += OnServiceToggled;
         _playing.Changed += OnPlayingChanged;
         _work.Drained += ScheduleAlbums;
+        if (_enrichment is not null)
+        {
+            // The albums do not look at a song that waits for an answer.
+            _enrichment.Drained += ScheduleAlbums;
+        }
+
         if (_leases is not null)
         {
             _leases.Released += OnTransferEnded;
@@ -289,6 +300,11 @@ public sealed class TidyCoordinator : IDisposable
         _services.Toggled -= OnServiceToggled;
         _playing.Changed -= OnPlayingChanged;
         _work.Drained -= ScheduleAlbums;
+        if (_enrichment is not null)
+        {
+            _enrichment.Drained -= ScheduleAlbums;
+        }
+
         if (_leases is not null)
         {
             _leases.Released -= OnTransferEnded;
@@ -466,7 +482,7 @@ public sealed class TidyCoordinator : IDisposable
 
         lock (_gate)
         {
-            if (_playing.IsPlaying || _presence is { IsVisible: true })
+            if (IsHeld)
             {
                 _owed |= anew;
                 return;
@@ -487,9 +503,11 @@ public sealed class TidyCoordinator : IDisposable
     // The pass over the albums finds by itself what changed: it needs no cursor and is never begun anew.
     private void ScheduleAlbums()
     {
-        if (_albumWork is not null && _switches.Tidy && !_playing.IsPlaying && _presence is not { IsVisible: true })
+        if (_albumWork is not null && _switches.Tidy && !IsHeld)
         {
             _batches.WorkAdded(_albumWork);
         }
     }
+
+    private bool IsHeld => _presence?.HoldsWork(_playing.IsPlaying) ?? _playing.IsPlaying;
 }

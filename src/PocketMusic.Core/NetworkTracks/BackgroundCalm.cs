@@ -76,10 +76,10 @@ public sealed class BackgroundCalm(AppPresence presence, IPlayingTracks playing,
         return changes;
     }
 
-    private bool Works(bool asked) => asked || !presence.IsVisible && !playing.IsPlaying && power?.Allows != false;
+    private bool Works(bool asked) => asked || !presence.HoldsWork(playing.IsPlaying) && power?.Allows != false;
 
     // The owner who starts the work by hand looks at the app at that moment.
-    private bool Is(bool asked, bool tariffFree) => (asked || !presence.IsVisible && power?.Allows != false) && !playing.IsPlaying && network is { IsConnected: true, IsUnmetered: true } &&
+    private bool Is(bool asked, bool tariffFree) => (asked || !presence.HoldsWork(false) && power?.Allows != false) && (presence.WorksBeside || !playing.IsPlaying) && network is { IsConnected: true, IsUnmetered: true } &&
         (!tariffFree || network.IsTariffFree);
 
     /// <summary>

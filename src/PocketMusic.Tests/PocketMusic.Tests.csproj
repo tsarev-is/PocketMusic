@@ -53,6 +53,7 @@
         <Compile Include="..\PocketMusic.Desktop\Platform\DesktopFolders.cs" Link="DesktopApp\DesktopFolders.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\DesktopKeyWrapper.cs" Link="DesktopApp\DesktopKeyWrapper.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\DesktopPackage.cs" Link="DesktopApp\DesktopPackage.cs" />
+        <Compile Include="..\PocketMusic.Desktop\Platform\DesktopNetwork.cs" Link="DesktopApp\DesktopNetwork.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\DesktopStorage.cs" Link="DesktopApp\DesktopStorage.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\FolderHandle.cs" Link="DesktopApp\FolderHandle.cs" />
         <Compile Include="..\PocketMusic.Desktop\Platform\FolderVolume.cs" Link="DesktopApp\FolderVolume.cs" />

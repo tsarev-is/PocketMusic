@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PocketMusic.Core.Acquisition.Discography;
 using PocketMusic.Core.Library;
 using PocketMusic.Core.Library.Data;
 using PocketMusic.Core.Library.Health;
@@ -34,6 +35,11 @@ internal sealed class AlbumRig : IAsyncDisposable
 
     public AlbumRegroups Albums { get; private set; } = null!;
 
+    /// <summary>
+    /// The album pages of YouTube Music.
+    /// </summary>
+    public FakeTracklists Pages { get; } = new();
+
     public static OutboundIntent Intent => OutboundIntent.AutomaticEnrichment(() => true, wifiOnly: true);
 
     public static async Task<AlbumRig> CreateAsync() => new(await MetadataRig.CreateAsync());
@@ -59,7 +65,8 @@ internal sealed class AlbumRig : IAsyncDisposable
     public void Build(string? crashAt = null)
     {
         Rig.Build(crashAt is null ? null : new ThrowingCrashPoint(crashAt));
-        Albums = new AlbumRegroups(Library.Writer, Rig.Rewriter, Library.Tags, Rig.Client, Rig.Services, Library.Time, Library.Log.For<AlbumRegroups>(), Rig.Covers);
+        Albums = new AlbumRegroups(Library.Writer, Rig.Rewriter, Library.Tags, Rig.Client, Rig.Services, Library.Time, Library.Log.For<AlbumRegroups>(), Rig.Covers,
+            tracklists: Pages);
     }
 
     /// <summary>
@@ -178,4 +185,22 @@ internal sealed class AlbumRig : IAsyncDisposable
         .Select(f => Path.GetRelativePath(Library.LibraryRoot, f.Path).Replace(Path.DirectorySeparatorChar, '/'))];
 
     public ValueTask DisposeAsync() => Rig.DisposeAsync();
+}
+
+/// <summary>
+/// The tracklists of YouTube Music, as a test sets them.
+/// </summary>
+internal sealed class FakeTracklists : IAlbumTracklists
+{
+    public Dictionary<string, IReadOnlyList<AlbumCopyTrack>> Albums { get; } = [];
+
+    public List<string> Asked { get; } = [];
+
+    public bool Offline { get; set; }
+
+    public Task<IReadOnlyList<AlbumCopyTrack>> ReadAsync(string id, OutboundIntent intent, CancellationToken token)
+    {
+        Asked.Add(id);
+        return Offline ? throw new HttpRequestException("Offline") : Task.FromResult(Albums.GetValueOrDefault(id) ?? []);
+    }
 }

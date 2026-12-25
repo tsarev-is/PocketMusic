@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Avalonia.Input;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using PocketMusic.Core.Library.Scanning;
 using PocketMusic.Core.Library;
 using PocketMusic.Desktop;
@@ -21,6 +22,35 @@ public sealed class DesktopPlatformTests
 
     [TearDown]
     public void TearDown() => Directory.Delete(_folder, recursive: true);
+
+    [Test]
+    public void ANetworkThatComesBack_IsSeen_AlsoWhenItsAddressComesBeforeItsRoute()
+    {
+        var time = new FakeTimeProvider();
+        var (there, reads, changes) = (false, 0, 0);
+        using var network = new DesktopNetwork(() => (++reads > 0 && there, there), time);
+        network.Changed += (_, _) => changes++;
+
+        // The address is new, the route is not there yet.
+        network.Look(DesktopNetwork.Settle);
+        there = true;
+        Assert.That(network.IsConnected, Is.False);
+        time.Advance(DesktopNetwork.Settle);
+        Assert.That((network.IsConnected, network.IsUnmetered, changes), Is.EqualTo((true, true, 1)));
+
+        // A network that is there is not asked about again and again.
+        var before = reads;
+        time.Advance(TimeSpan.FromHours(1));
+        Assert.That(reads, Is.EqualTo(before));
+
+        // Nothing tells of the return: it goes on looking.
+        there = false;
+        network.Look(DesktopNetwork.Settle);
+        time.Advance(DesktopNetwork.Settle);
+        there = true;
+        time.Advance(DesktopNetwork.Away);
+        Assert.That((network.IsConnected, changes), Is.EqualTo((true, 3)));
+    }
 
     [Test]
     public void AnUpdate_TakesThePlaceOfTheAppImage_AndAFailedOneLeavesTheOldFile()

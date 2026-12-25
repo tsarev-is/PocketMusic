@@ -3239,8 +3239,8 @@
   <data name="Setup.Phone" xml:space="preserve"><value>Сеть и батарея</value></data>
   <data name="Setup.LinkHint" xml:space="preserve"><value>Soulseek, качество, сеть и батарея на одной странице</value></data>
   <data name="Health.TidyOff" xml:space="preserve"><value>Выключено: названия, обложки и папки альбомов не приводятся в порядок</value></data>
-  <data name="Health.TidyDue" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Ночью это делается само</value></data>
-  <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Ночью это делается само, по мере анализа библиотеки</value></data>
+  <data name="Health.TidyDue" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Приложение делает это и само, в фоне</value></data>
+  <data name="Health.TidyAnalyzing" xml:space="preserve"><value>Рекомендуется: часть названий, обложек или папок альбомов можно привести в порядок. Приложение делает это и само, в фоне, по мере анализа библиотеки</value></data>
   <data name="Health.TidyOk" xml:space="preserve"><value>Названия, обложки и папки альбомов в порядке, можно отдавать в Soulseek</value></data>
   <data name="Health.TidyStart" xml:space="preserve"><value>Разобрать</value></data>
   <data name="Podcasts.YouTubeChannel" xml:space="preserve"><value>Канал YouTube</value></data>
